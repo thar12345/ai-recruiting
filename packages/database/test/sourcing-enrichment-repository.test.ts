@@ -56,6 +56,25 @@ describe("sourcing enrichment repository", () => {
     });
   });
 
+  it("binds the post-signal automatic request to the exact Run", async () => {
+    const execute = executor({ outcome: "not_ready", schemaVersion: 1 });
+    await expect(
+      createSourcingEnrichmentRepository(execute).requestSourcingRunEnrichment({
+        correlationId,
+        sourcingRunId: runId,
+      }),
+    ).resolves.toEqual({ outcome: "not_ready", schemaVersion: 1 });
+    expect(sql(execute)).toEqual({
+      text: expect.stringContaining("private.request_sourcing_run_enrichment("),
+      values: [runId, correlationId],
+    });
+    await expect(
+      createSourcingEnrichmentRepository(
+        executor({ outcome: "registered", schemaVersion: 1 }),
+      ).requestSourcingRunEnrichment({ correlationId, sourcingRunId: runId }),
+    ).rejects.toThrow("Invalid enrichment request response.");
+  });
+
   it("binds admission with the GitHub gate as a boolean", async () => {
     const execute = executor({
       outcome: "wait",

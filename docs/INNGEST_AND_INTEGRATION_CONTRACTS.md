@@ -217,9 +217,15 @@ identities and the per-match billing are not yet proven against the account.
 ### A5-21 Stage-2 Person Enrich
 
 `enrich-sourcing-top-k-v1` consumes `provena/sourcing-run.enrich.requested.v1`,
-which the A5 dispatcher publishes from the outbox row reconciliation appends when
-a Crust Run first completes, or from the row `private.request_candidate_enrichment`
-appends for one Member request (its `causationId` is the authorization).
+which the A5 dispatcher publishes from the automatic outbox row or from the row
+`private.request_candidate_enrichment` appends for one Member request (its
+`causationId` is the authorization). The automatic row requires a completed Crust
+Run whose eligible, unsuppressed results all carry receptivity signal evaluations.
+`execute-sourcing-run-v1` offers it through the worker-only
+`private.request_sourcing_run_enrichment` in `request-sourcing-run-enrichment`,
+after the signal steps and outside the route loop, and reconciliation offers it
+again when scoring completes; both hold the Company, Role and Run locks, so the
+later of the two appends it once.
 Concurrency is two total and one per Role, with five retries.
 `register-sourcing-enrichment-work` freezes the policy-pinned top K for an
 automatic request. Each `enrich-sourcing-profile-{chunk}-{call}` step, in chunks

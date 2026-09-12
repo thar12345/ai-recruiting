@@ -2,11 +2,13 @@ import {
   admitSourcingEnrichmentCallResultSchema,
   recoverSourcingEnrichmentWorkResultSchema,
   registerSourcingEnrichmentWorkResultSchema,
+  requestSourcingRunEnrichmentResultSchema,
   settleSourcingEnrichmentCallResultSchema,
   skipSourcingEnrichmentWorkResultSchema,
   type AdmitSourcingEnrichmentCallResult,
   type RecoverSourcingEnrichmentWorkResult,
   type RegisterSourcingEnrichmentWorkResult,
+  type RequestSourcingRunEnrichmentResult,
   type SettleSourcingEnrichmentCallResult,
   type SkipSourcingEnrichmentWorkResult,
   type SourcingEnrichmentCounts,
@@ -154,6 +156,9 @@ export interface SourcingEnrichmentStore {
   readonly skipSourcingEnrichmentWork: (
     input: Readonly<{ correlationId: string; sourcingRunId: string }>,
   ) => Promise<SkipSourcingEnrichmentWorkResult>;
+  readonly requestSourcingRunEnrichment: (
+    input: Readonly<{ correlationId: string; sourcingRunId: string }>,
+  ) => Promise<RequestSourcingRunEnrichmentResult>;
 }
 
 export function parseSkipSourcingEnrichmentWorkResult(
@@ -163,6 +168,16 @@ export function parseSkipSourcingEnrichmentWorkResult(
     skipSourcingEnrichmentWorkResultSchema,
     value,
     "Invalid enrichment skip response.",
+  );
+}
+
+export function parseRequestSourcingRunEnrichmentResult(
+  value: unknown,
+): RequestSourcingRunEnrichmentResult {
+  return parsed(
+    requestSourcingRunEnrichmentResultSchema,
+    value,
+    "Invalid enrichment request response.",
   );
 }
 

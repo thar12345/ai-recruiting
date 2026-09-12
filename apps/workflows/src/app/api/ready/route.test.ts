@@ -593,6 +593,7 @@ function databaseHandle(
     settleSourcingSignalProbeCall: vi.fn(),
     registerSourcingEnrichmentWork: vi.fn(),
     skipSourcingEnrichmentWork: vi.fn(),
+    requestSourcingRunEnrichment: vi.fn(),
     admitSourcingEnrichmentCall: vi.fn(),
     settleSourcingEnrichmentCall: vi.fn(),
     recoverSourcingEnrichmentWork: vi.fn(),

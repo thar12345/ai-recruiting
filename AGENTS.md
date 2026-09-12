@@ -1113,8 +1113,12 @@ own pinned `stage_2_scoring_maximum_milli_usd` (zero for earlier Runs, 10,560
 milli-USD for new ones), and a stage-2 scoring failure leaves the accepted
 stage-1 result without making the Run partial.
 
-When a Crust Run first completes, reconciliation appends one IDs-only
-`provena/sourcing-run.enrich.requested.v1` event on the A5 lane.
+Once a Crust Run has completed and every eligible, unsuppressed result carries a
+receptivity signal evaluation, one IDs-only
+`provena/sourcing-run.enrich.requested.v1` event is appended on the A5 lane:
+`execute-sourcing-run-v1` offers it in `request-sourcing-run-enrichment` after
+the signal steps, outside the route loop, and reconciliation offers it again
+when scoring completes, so whichever happens last appends it.
 `enrich-sourcing-top-k-v1` registers the top K of the active immutable
 `app.sourcing_enrichment_policies` row (`sourcing-enrichment-2026-09-12-v1`: 60
 profiles at 1,000 milli-credits, GitHub follow-ups for at most 30 at 2,000, at

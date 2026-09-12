@@ -2,6 +2,7 @@ import {
   parseAdmitSourcingEnrichmentCallResult,
   parseRecoverSourcingEnrichmentWorkResult,
   parseRegisterSourcingEnrichmentWorkResult,
+  parseRequestSourcingRunEnrichmentResult,
   parseSettleSourcingEnrichmentCallResult,
   parseSkipSourcingEnrichmentWorkResult,
   type SourcingEnrichmentStore,
@@ -43,6 +44,14 @@ export function createSourcingEnrichmentRepository(
       return parseSkipSourcingEnrichmentWorkResult(
         result(
           await execute`select private.skip_sourcing_enrichment_work(
+            ${input.sourcingRunId}::uuid,${input.correlationId}::uuid) as result`,
+        ),
+      );
+    },
+    async requestSourcingRunEnrichment(input) {
+      return parseRequestSourcingRunEnrichmentResult(
+        result(
+          await execute`select private.request_sourcing_run_enrichment(
             ${input.sourcingRunId}::uuid,${input.correlationId}::uuid) as result`,
         ),
       );

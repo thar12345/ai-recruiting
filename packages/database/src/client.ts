@@ -2948,6 +2948,15 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return sourcingEnrichment.skipSourcingEnrichmentWork(...arguments_);
     },
+    requestSourcingRunEnrichment: async (
+      ...arguments_: Parameters<
+        SourcingEnrichmentStore["requestSourcingRunEnrichment"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sourcingEnrichment.requestSourcingRunEnrichment(...arguments_);
+    },
     admitSourcingEnrichmentCall: async (
       ...arguments_: Parameters<
         SourcingEnrichmentStore["admitSourcingEnrichmentCall"]

@@ -753,8 +753,8 @@ rule and are seeded inactive.
 A5-21 adds two-stage fit scoring. Candidate evaluations and scoring work carry
 an evidence stage, and each result points at its accepted evaluation (stage 2
 once enriched), which counts, completion revisions, history and the results
-page read; historical evaluations stay valid. When a Crust Run completes,
-`enrich-sourcing-top-k-v1` enriches at most the active policy's top 60 results
+page read; historical evaluations stay valid. Once a Crust Run has completed and
+its receptivity signals have settled, `enrich-sourcing-top-k-v1` enriches at most the active policy's top 60 results
 (quadrant, then score times receptivity, with suppression rechecked) through
 fenced Person Enrich calls on the `profile` endpoint, stores profile-enrich
 snapshots, requests an identity-free GitHub follow-up only for thin engineering

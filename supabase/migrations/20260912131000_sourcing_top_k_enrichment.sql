@@ -685,8 +685,8 @@ begin
     new_id,stage_one.sourcing_run_result_id,stage_one.sourcing_run_id,stage_one.role_id,
     stage_one.company_id,stage_one.person_id,stage_one.candidacy_id,p_snapshot_id,
     stage_one.strategy_version_id,stage_one.contact_safety_check_id,
-    stage_one.scoring_policy_version,stage_one.thresholds_version,
-    stage_one.scoring_cost_policy_id,policy_record.reserved_cost_milli_usd_per_attempt,
+    policy_record.scoring_policy_version,policy_record.thresholds_version,
+    policy_record.id,policy_record.reserved_cost_milli_usd_per_attempt,
     profile_record.correlation_id,2
   );
   update app.sourcing_enrichment_work_items set stage_2_state='registered',
@@ -746,6 +746,7 @@ begin
   if run_record.id is null or job.job_run_id is null or run_record.source<>'crust_search'
     or run_record.status<>'completed' or job.enrichment_maximum_milli_credits=0
     or not private.sourcing_run_reads_enriched_evidence(p_sourcing_run_id)
+    or not private.sourcing_run_candidate_signals_settled(p_sourcing_run_id)
     or not exists(select 1 from app.sourcing_enrichment_policies
       where activated_at is not null and retired_at is null)
     or exists(select 1 from app.sourcing_enrichment_work_items
@@ -765,6 +766,57 @@ begin
     1,'sourcing:run:'||p_sourcing_run_id::text||':enrichment:automatic',
     p_correlation_id,null
   ) on conflict(idempotency_key) do nothing;
+end
+$function$;
+
+-- Selection ranks by receptivity, so the automatic request waits until every
+-- eligible, unsuppressed result carries a signal evaluation under the active
+-- policy: the same set the signal worker reads.
+create function private.sourcing_run_candidate_signals_settled(p_sourcing_run_id uuid)
+returns boolean language sql stable security definer set search_path='' as $function$
+  select exists(select 1 from app.candidate_signal_policies
+      where activated_at is not null and retired_at is null)
+    and not exists(
+      select 1
+      from app.sourcing_run_results result_row
+      join app.sourcing_runs run_row on run_row.id=result_row.sourcing_run_id
+      join app.roles role_row on role_row.id=run_row.role_id
+      where result_row.sourcing_run_id=p_sourcing_run_id
+        and result_row.eligibility='eligible'
+        and not exists(
+          select 1 from app.candidate_signal_evaluations signal_row
+          join app.candidate_signal_policies policy_row
+            on policy_row.id=signal_row.signal_policy_id
+          where signal_row.sourcing_run_result_id=result_row.id
+            and policy_row.activated_at is not null and policy_row.retired_at is null)
+        and private.find_person_suppression(role_row.company_id,result_row.person_id) is null)
+$function$;
+
+-- Worker-only. The Run executor offers the automatic request after its signal
+-- steps; reconciliation offers it again when scoring completes. Both hold the
+-- Company, Role and Run locks, so whichever happens last appends the event.
+create function private.request_sourcing_run_enrichment(
+  p_sourcing_run_id uuid,p_correlation_id uuid
+)
+returns jsonb language plpgsql volatile security definer set search_path='' as $function$
+declare role_id_value uuid; run_record app.sourcing_runs%rowtype;
+begin
+  if p_sourcing_run_id is null or p_correlation_id is null then
+    return pg_catalog.jsonb_build_object('schemaVersion',1,'outcome','not_found');
+  end if;
+  select role_id into role_id_value from app.sourcing_runs where id=p_sourcing_run_id;
+  perform 1 from app.companies
+    where id=(select company_id from app.roles where id=role_id_value) for update;
+  perform 1 from app.roles where id=role_id_value for update;
+  select * into run_record from app.sourcing_runs where id=p_sourcing_run_id for update;
+  if run_record.id is null then
+    return pg_catalog.jsonb_build_object('schemaVersion',1,'outcome','not_found');
+  end if;
+  perform private.request_automatic_sourcing_enrichment(p_sourcing_run_id,p_correlation_id);
+  return pg_catalog.jsonb_build_object('schemaVersion',1,'outcome',
+    case when exists(select 1 from app.outbox_events
+        where idempotency_key='sourcing:run:'||p_sourcing_run_id::text||':enrichment:automatic')
+      then 'requested' else 'not_ready' end);
 end
 $function$;
 
@@ -1715,6 +1767,8 @@ revoke all on function
   private.finish_sourcing_dev_platform_item(uuid,timestamptz),
   private.release_sourcing_enrichment_calling_attempt(app.sourcing_provider_attempts,timestamptz),
   private.request_automatic_sourcing_enrichment(uuid,uuid),
+  private.sourcing_run_candidate_signals_settled(uuid),
+  private.request_sourcing_run_enrichment(uuid,uuid),
   private.register_sourcing_enrichment_work(uuid,uuid,uuid),
   private.skip_sourcing_enrichment_work(uuid,uuid),
   private.admit_sourcing_enrichment_call(uuid,boolean,uuid),
@@ -1726,6 +1780,7 @@ revoke all on function
   private.request_candidate_enrichment(uuid,uuid,uuid,uuid,uuid,bigint,bigint,uuid,uuid)
   from public,anon,authenticated,provena_web,provena_worker;
 grant execute on function
+  private.request_sourcing_run_enrichment(uuid,uuid),
   private.register_sourcing_enrichment_work(uuid,uuid,uuid),
   private.skip_sourcing_enrichment_work(uuid,uuid),
   private.admit_sourcing_enrichment_call(uuid,boolean,uuid),

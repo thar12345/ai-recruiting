@@ -90,6 +90,7 @@ function store(
       status: "evaluating" as const,
     })),
     recoverSourcingEnrichmentWork: vi.fn(),
+    requestSourcingRunEnrichment: vi.fn(),
     registerSourcingEnrichmentWork: vi.fn(async () => ({
       completionRevision: 2,
       counts,

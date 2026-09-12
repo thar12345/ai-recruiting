@@ -389,47 +389,50 @@ model candidacies {
 }
 
 model candidate_evaluations {
-  id                                                                                                                                                String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sourcing_run_result_id                                                                                                                            String                           @unique(map: "candidate_evaluations_result_key") @db.Uuid
-  role_id                                                                                                                                           String                           @db.Uuid
-  person_id                                                                                                                                         String                           @db.Uuid
-  candidacy_id                                                                                                                                      String?                          @db.Uuid
-  strategy_version_id                                                                                                                               String                           @db.Uuid
-  profile_snapshot_id                                                                                                                               String                           @db.Uuid
-  ai_run_id                                                                                                                                         String                           @db.Uuid
-  score                                                                                                                                             Decimal                          @db.Decimal(8, 4)
-  tier                                                                                                                                              Int                              @db.SmallInt
-  ranking_reason                                                                                                                                    String
-  thresholds_version                                                                                                                                Int
-  created_at                                                                                                                                        DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  sourcing_evaluation_attempt_id                                                                                                                    String?                          @unique(map: "candidate_evaluations_attempt_key") @db.Uuid
-  scoring_cost_policy_id                                                                                                                            String?
-  scoring_policy_version                                                                                                                            Int?
-  evaluation_schema_version                                                                                                                         Int?
-  evidence_coverage                                                                                                                                 Decimal?                         @db.Decimal(8, 4)
-  has_limited_evidence                                                                                                                              Boolean?
-  all_positive_evidence_unknown                                                                                                                     Boolean?
-  manual_review_required                                                                                                                            Boolean?
-  ranking_reason_criterion_ids                                                                                                                      String[]                         @default([])
-  ranking_reason_evidence_json                                                                                                                      Json?
-  needs_enriched_evidence                                                                                                                           Boolean?
-  unresolvable_weight                                                                                                                               Int?                             @db.SmallInt
-  candidacies                                                                                                                                       candidacies[]
-  ai_runs                                                                                                                                           ai_runs                          @relation(fields: [ai_run_id], references: [id], onUpdate: NoAction)
-  sourcing_evaluation_attempts                                                                                                                      sourcing_evaluation_attempts?    @relation(fields: [sourcing_evaluation_attempt_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "candidate_evaluations_attempt_fkey")
-  person_profile_snapshots                                                                                                                          person_profile_snapshots         @relation(fields: [profile_snapshot_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "candidate_evaluations_profile_snapshot_id_fkey")
-  sourcing_run_results_candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results                                              sourcing_run_results?            @relation("candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results", fields: [sourcing_run_result_id, candidacy_id], references: [id, candidacy_id], onUpdate: NoAction, map: "candidate_evaluations_result_candidacy_fkey")
-  sourcing_run_results_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results sourcing_run_results             @relation("candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results", fields: [sourcing_run_result_id, role_id, person_id, profile_snapshot_id, strategy_version_id], references: [id, role_id, person_id, profile_snapshot_id, strategy_version_id], onUpdate: NoAction, map: "candidate_evaluations_run_result_id_fkey")
-  sourcing_scoring_cost_policies                                                                                                                    sourcing_scoring_cost_policies?  @relation(fields: [scoring_cost_policy_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "candidate_evaluations_scoring_policy_fkey")
-  strategy_versions                                                                                                                                 strategy_versions                @relation(fields: [strategy_version_id], references: [id], onUpdate: NoAction)
-  criterion_evaluations                                                                                                                             criterion_evaluations[]
-  sourcing_evaluation_work_items                                                                                                                    sourcing_evaluation_work_items[] @relation("sourcing_evaluation_work_items_accepted")
+  id                                                                                                                            String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourcing_run_result_id                                                                                                        String                           @db.Uuid
+  role_id                                                                                                                       String                           @db.Uuid
+  person_id                                                                                                                     String                           @db.Uuid
+  candidacy_id                                                                                                                  String?                          @db.Uuid
+  strategy_version_id                                                                                                           String                           @db.Uuid
+  profile_snapshot_id                                                                                                           String                           @db.Uuid
+  ai_run_id                                                                                                                     String                           @db.Uuid
+  score                                                                                                                         Decimal                          @db.Decimal(8, 4)
+  tier                                                                                                                          Int                              @db.SmallInt
+  ranking_reason                                                                                                                String
+  thresholds_version                                                                                                            Int
+  created_at                                                                                                                    DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sourcing_evaluation_attempt_id                                                                                                String?                          @unique(map: "candidate_evaluations_attempt_key") @db.Uuid
+  scoring_cost_policy_id                                                                                                        String?
+  scoring_policy_version                                                                                                        Int?
+  evaluation_schema_version                                                                                                     Int?
+  evidence_coverage                                                                                                             Decimal?                         @db.Decimal(8, 4)
+  has_limited_evidence                                                                                                          Boolean?
+  all_positive_evidence_unknown                                                                                                 Boolean?
+  manual_review_required                                                                                                        Boolean?
+  ranking_reason_criterion_ids                                                                                                  String[]                         @default([])
+  ranking_reason_evidence_json                                                                                                  Json?
+  needs_enriched_evidence                                                                                                       Boolean?
+  unresolvable_weight                                                                                                           Int?                             @db.SmallInt
+  evidence_stage                                                                                                                Int                              @default(1) @db.SmallInt
+  candidacies                                                                                                                   candidacies[]
+  ai_runs                                                                                                                       ai_runs                          @relation(fields: [ai_run_id], references: [id], onUpdate: NoAction)
+  sourcing_evaluation_attempts                                                                                                  sourcing_evaluation_attempts?    @relation(fields: [sourcing_evaluation_attempt_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "candidate_evaluations_attempt_fkey")
+  person_profile_snapshots                                                                                                      person_profile_snapshots         @relation(fields: [profile_snapshot_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "candidate_evaluations_profile_snapshot_id_fkey")
+  sourcing_run_results_candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results                          sourcing_run_results?            @relation("candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results", fields: [sourcing_run_result_id, candidacy_id], references: [id, candidacy_id], onUpdate: NoAction, map: "candidate_evaluations_result_candidacy_fkey")
+  sourcing_run_results_candidate_evaluations_sourcing_run_result_id_role_id_person_id_strategy_version_idTosourcing_run_results sourcing_run_results             @relation("candidate_evaluations_sourcing_run_result_id_role_id_person_id_strategy_version_idTosourcing_run_results", fields: [sourcing_run_result_id, role_id, person_id, strategy_version_id], references: [id, role_id, person_id, strategy_version_id], onUpdate: NoAction, map: "candidate_evaluations_run_result_id_fkey")
+  sourcing_scoring_cost_policies                                                                                                sourcing_scoring_cost_policies?  @relation(fields: [scoring_cost_policy_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "candidate_evaluations_scoring_policy_fkey")
+  strategy_versions                                                                                                             strategy_versions                @relation(fields: [strategy_version_id], references: [id], onUpdate: NoAction)
+  criterion_evaluations                                                                                                         criterion_evaluations[]
+  sourcing_evaluation_work_items                                                                                                sourcing_evaluation_work_items[] @relation("sourcing_evaluation_work_items_accepted")
+  sourcing_run_results_sourcing_run_results_accepted_evaluation_id_idTocandidate_evaluations                                    sourcing_run_results?            @relation("sourcing_run_results_accepted_evaluation_id_idTocandidate_evaluations")
 
   @@unique([id, candidacy_id], map: "candidate_evaluations_id_candidacy_key")
   @@unique([id, role_id, person_id], map: "candidate_evaluations_id_role_person_key")
   @@unique([id, strategy_version_id], map: "candidate_evaluations_id_strategy_key")
   @@unique([id, sourcing_run_result_id], map: "candidate_evaluations_id_result_key")
   @@unique([sourcing_run_result_id, ai_run_id], map: "candidate_evaluations_result_ai_run_key")
+  @@unique([sourcing_run_result_id, evidence_stage], map: "candidate_evaluations_result_stage_key")
   @@schema("app")
 }
 
@@ -1738,6 +1741,7 @@ model members {
   sending_domains                                                                           sending_domains[]
   sending_inboxes                                                                           sending_inboxes[]
   sending_policy                                                                            sending_policy[]
+  sourcing_enrichment_authorizations                                                        sourcing_enrichment_authorizations[]
   sourcing_evaluation_replacement_authorizations                                            sourcing_evaluation_replacement_authorizations[]
   sourcing_run_continuations                                                                sourcing_run_continuations[]
   sourcing_run_jobs                                                                         sourcing_run_jobs[]
@@ -1997,38 +2001,39 @@ model operator_tasks {
 }
 
 model outbox_events {
-  id                             String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  aggregate_type                 String
-  aggregate_id                   String                           @db.Uuid
-  event_type                     String
-  payload_json                   Json
-  payload_schema_version         Int
-  idempotency_key                String                           @unique(map: "outbox_events_idempotency_key")
-  correlation_id                 String                           @db.Uuid
-  causation_id                   String?                          @db.Uuid
-  status                         work_status                      @default(pending)
-  first_eligible_at              DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  available_at                   DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  published_at                   DateTime?                        @db.Timestamptz(6)
-  attempt_count                  Int                              @default(0)
-  last_attempt_at                DateTime?                        @db.Timestamptz(6)
-  claimed_by                     String?
-  claim_token                    String?                          @db.Uuid
-  lease_expires_at               DateTime?                        @db.Timestamptz(6)
-  last_error_code                String?
-  created_at                     DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  enrichment_batches             campaign_publication_batches[]
-  candidate_import_jobs          candidate_import_jobs?
-  enrichment_work_items          enrichment_work_items[]
-  enrollment_control_transitions enrollment_control_transitions[]
-  job_runs                       job_runs[]
-  provider_campaign_transitions  provider_campaign_transitions[]
-  reply_classification_handoffs  reply_classification_handoffs[]  @relation("reply_handoff_current_outbox")
-  reply_handoff_dispatches       reply_handoff_dispatches?        @relation("reply_handoff_dispatch_outbox")
-  sourcing_run_jobs              sourcing_run_jobs[]
-  strategy_agent_turns           strategy_agent_turns[]
-  strategy_feedback_reviews      strategy_feedback_reviews[]
-  strategy_generation_jobs       strategy_generation_jobs[]
+  id                                 String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  aggregate_type                     String
+  aggregate_id                       String                               @db.Uuid
+  event_type                         String
+  payload_json                       Json
+  payload_schema_version             Int
+  idempotency_key                    String                               @unique(map: "outbox_events_idempotency_key")
+  correlation_id                     String                               @db.Uuid
+  causation_id                       String?                              @db.Uuid
+  status                             work_status                          @default(pending)
+  first_eligible_at                  DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  available_at                       DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  published_at                       DateTime?                            @db.Timestamptz(6)
+  attempt_count                      Int                                  @default(0)
+  last_attempt_at                    DateTime?                            @db.Timestamptz(6)
+  claimed_by                         String?
+  claim_token                        String?                              @db.Uuid
+  lease_expires_at                   DateTime?                            @db.Timestamptz(6)
+  last_error_code                    String?
+  created_at                         DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  enrichment_batches                 campaign_publication_batches[]
+  candidate_import_jobs              candidate_import_jobs?
+  enrichment_work_items              enrichment_work_items[]
+  enrollment_control_transitions     enrollment_control_transitions[]
+  job_runs                           job_runs[]
+  provider_campaign_transitions      provider_campaign_transitions[]
+  reply_classification_handoffs      reply_classification_handoffs[]      @relation("reply_handoff_current_outbox")
+  reply_handoff_dispatches           reply_handoff_dispatches?            @relation("reply_handoff_dispatch_outbox")
+  sourcing_enrichment_authorizations sourcing_enrichment_authorizations[]
+  sourcing_run_jobs                  sourcing_run_jobs[]
+  strategy_agent_turns               strategy_agent_turns[]
+  strategy_feedback_reviews          strategy_feedback_reviews[]
+  strategy_generation_jobs           strategy_generation_jobs[]
 
   @@index([status, available_at, created_at], map: "outbox_events_dispatch_idx")
   @@index([lease_expires_at], map: "outbox_events_lease_expires_idx")
@@ -2103,38 +2108,40 @@ model person_identifiers {
 }
 
 model person_profile_snapshots {
-  id                                                                     String                                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  person_id                                                              String                                @db.Uuid
-  provider_connection_id                                                 String?                               @db.Uuid
-  external_profile_id                                                    String?
-  profile_schema_version                                                 Int
-  first_name                                                             String?
-  last_name                                                              String?
-  full_name                                                              String
-  current_headline                                                       String?
-  current_company_name                                                   String?
-  current_title                                                          String?
-  country_code                                                           String?
-  profile_json                                                           Json
-  content_checksum                                                       String
-  observed_at                                                            DateTime                              @db.Timestamptz(6)
-  created_at                                                             DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  source_import_row_id                                                   String?                               @db.Uuid
-  photo_url                                                              String?
-  evidence_scope                                                         String                                @default("search")
-  candidacies                                                            candidacies[]
-  candidate_evaluations                                                  candidate_evaluations[]
-  candidate_import_profile_references                                    candidate_import_profile_references[]
-  candidate_signal_evaluations                                           candidate_signal_evaluations[]
-  people_people_current_profile_snapshot_id_idToperson_profile_snapshots people[]                              @relation("people_current_profile_snapshot_id_idToperson_profile_snapshots")
-  person_highlights                                                      person_highlights[]
-  people_person_profile_snapshots_person_idTopeople                      people                                @relation("person_profile_snapshots_person_idTopeople", fields: [person_id], references: [id], onUpdate: NoAction)
-  provider_connections                                                   provider_connections?                 @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  import_rows                                                            import_rows?                          @relation(fields: [source_import_row_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  sourcing_evaluation_work_items                                         sourcing_evaluation_work_items[]
-  sourcing_run_results                                                   sourcing_run_results[]
-  sourcing_search_profile_references                                     sourcing_search_profile_references[]
-  sourcing_search_receipt_rows                                           sourcing_search_receipt_rows[]
+  id                                                                                                                             String                                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  person_id                                                                                                                      String                                @db.Uuid
+  provider_connection_id                                                                                                         String?                               @db.Uuid
+  external_profile_id                                                                                                            String?
+  profile_schema_version                                                                                                         Int
+  first_name                                                                                                                     String?
+  last_name                                                                                                                      String?
+  full_name                                                                                                                      String
+  current_headline                                                                                                               String?
+  current_company_name                                                                                                           String?
+  current_title                                                                                                                  String?
+  country_code                                                                                                                   String?
+  profile_json                                                                                                                   Json
+  content_checksum                                                                                                               String
+  observed_at                                                                                                                    DateTime                              @db.Timestamptz(6)
+  created_at                                                                                                                     DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  source_import_row_id                                                                                                           String?                               @db.Uuid
+  photo_url                                                                                                                      String?
+  evidence_scope                                                                                                                 String                                @default("search")
+  candidacies                                                                                                                    candidacies[]
+  candidate_evaluations                                                                                                          candidate_evaluations[]
+  candidate_import_profile_references                                                                                            candidate_import_profile_references[]
+  candidate_signal_evaluations                                                                                                   candidate_signal_evaluations[]
+  people_people_current_profile_snapshot_id_idToperson_profile_snapshots                                                         people[]                              @relation("people_current_profile_snapshot_id_idToperson_profile_snapshots")
+  person_highlights                                                                                                              person_highlights[]
+  people_person_profile_snapshots_person_idTopeople                                                                              people                                @relation("person_profile_snapshots_person_idTopeople", fields: [person_id], references: [id], onUpdate: NoAction)
+  provider_connections                                                                                                           provider_connections?                 @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  import_rows                                                                                                                    import_rows?                          @relation(fields: [source_import_row_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sourcing_enrichment_work_items_sourcing_enrichment_work_items_base_profile_snapshot_id_person_idToperson_profile_snapshots     sourcing_enrichment_work_items[]      @relation("sourcing_enrichment_work_items_base_profile_snapshot_id_person_idToperson_profile_snapshots")
+  sourcing_enrichment_work_items_sourcing_enrichment_work_items_enriched_profile_snapshot_id_person_idToperson_profile_snapshots sourcing_enrichment_work_items[]      @relation("sourcing_enrichment_work_items_enriched_profile_snapshot_id_person_idToperson_profile_snapshots")
+  sourcing_evaluation_work_items                                                                                                 sourcing_evaluation_work_items[]
+  sourcing_run_results                                                                                                           sourcing_run_results[]
+  sourcing_search_profile_references                                                                                             sourcing_search_profile_references[]
+  sourcing_search_receipt_rows                                                                                                   sourcing_search_receipt_rows[]
 
   @@unique([id, person_id], map: "person_profile_snapshots_id_person_key")
   @@unique([provider_connection_id, external_profile_id, content_checksum], map: "person_profile_snapshots_provider_profile_checksum_key")
@@ -2625,6 +2632,7 @@ model roles {
   job_description_versions_roles_current_job_description_id_idTojob_description_versions job_description_versions?          @relation("roles_current_job_description_id_idTojob_description_versions", fields: [current_job_description_id, id], references: [id, role_id], onUpdate: NoAction, map: "roles_current_job_description_fkey")
   slack_channels                                                                         slack_channels?                    @relation(fields: [slack_channel_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "roles_slack_channel_company_fkey")
   sending_domains                                                                        sending_domains?
+  sourcing_enrichment_work_items                                                         sourcing_enrichment_work_items[]
   sourcing_evaluation_call_permits                                                       sourcing_evaluation_call_permits[]
   sourcing_evaluation_work_items                                                         sourcing_evaluation_work_items[]
   sourcing_runs                                                                          sourcing_runs[]
@@ -2917,6 +2925,9 @@ model sourcing_run_jobs {
   reserved_scoring_ceiling_milli_usd     BigInt                 @default(0)
   employer_facts_maximum_milli_credits   BigInt                 @default(36000)
   signal_probe_maximum_milli_credits     BigInt                 @default(30000)
+  stage_2_scoring_maximum_milli_usd      BigInt                 @default(10560)
+  stage_2_reserved_scoring_milli_usd     BigInt                 @default(0)
+  enrichment_maximum_milli_credits       BigInt                 @default(120000)
   company_brains                         company_brains         @relation(fields: [company_brain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sourcing_run_jobs_company_brain_fkey")
   company_brain_versions                 company_brain_versions @relation(fields: [company_brain_version_id, company_brain_id], references: [id, company_brain_id], onUpdate: NoAction, map: "sourcing_run_jobs_company_brain_version_fkey")
   job_runs                               job_runs               @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "sourcing_run_jobs_job_fkey")
@@ -2936,38 +2947,44 @@ model sourcing_run_jobs {
 }
 
 model sourcing_run_results {
-  id                                                                                                                                                 String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sourcing_run_id                                                                                                                                    String                           @db.Uuid
-  role_id                                                                                                                                            String                           @db.Uuid
-  strategy_version_id                                                                                                                                String                           @db.Uuid
-  person_id                                                                                                                                          String                           @db.Uuid
-  candidacy_id                                                                                                                                       String?                          @db.Uuid
-  profile_snapshot_id                                                                                                                                String                           @db.Uuid
-  provider_rank                                                                                                                                      Int?
-  is_net_new                                                                                                                                         Boolean
-  eligibility                                                                                                                                        String
-  exclusion_reason                                                                                                                                   String?
-  review_disposition                                                                                                                                 String                           @default("pending")
-  contact_safety_check_id                                                                                                                            String?                          @db.Uuid
-  created_at                                                                                                                                         DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  reviewed_at                                                                                                                                        DateTime?                        @db.Timestamptz(6)
-  candidate_evaluations_candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results                                              candidate_evaluations[]          @relation("candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results")
-  candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results candidate_evaluations[]          @relation("candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results")
-  candidate_signal_evaluations                                                                                                                       candidate_signal_evaluations[]
-  contact_safety_checks_contact_safety_checks_sourcing_run_result_id_role_id_person_idTosourcing_run_results                                         contact_safety_checks[]          @relation("contact_safety_checks_sourcing_run_result_id_role_id_person_idTosourcing_run_results")
-  review_actions                                                                                                                                     review_actions[]
-  sourcing_evaluation_work_items                                                                                                                     sourcing_evaluation_work_items[]
-  sourcing_run_continuations                                                                                                                         sourcing_run_continuations?
-  candidacies                                                                                                                                        candidacies?                     @relation(fields: [candidacy_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "sourcing_run_results_candidacy_id_fkey")
-  contact_safety_checks                                                                                                                              contact_safety_checks?           @relation(fields: [contact_safety_check_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "sourcing_run_results_contact_safety_check_id_fkey")
-  people                                                                                                                                             people                           @relation(fields: [person_id], references: [id], onUpdate: NoAction)
-  person_profile_snapshots                                                                                                                           person_profile_snapshots         @relation(fields: [profile_snapshot_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "sourcing_run_results_profile_snapshot_id_fkey")
-  sourcing_runs                                                                                                                                      sourcing_runs                    @relation(fields: [sourcing_run_id, role_id, strategy_version_id], references: [id, role_id, strategy_version_id], onUpdate: NoAction, map: "sourcing_run_results_sourcing_run_id_fkey")
+  id                                                                                                                             String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourcing_run_id                                                                                                                String                               @db.Uuid
+  role_id                                                                                                                        String                               @db.Uuid
+  strategy_version_id                                                                                                            String                               @db.Uuid
+  person_id                                                                                                                      String                               @db.Uuid
+  candidacy_id                                                                                                                   String?                              @db.Uuid
+  profile_snapshot_id                                                                                                            String                               @db.Uuid
+  provider_rank                                                                                                                  Int?
+  is_net_new                                                                                                                     Boolean
+  eligibility                                                                                                                    String
+  exclusion_reason                                                                                                               String?
+  review_disposition                                                                                                             String                               @default("pending")
+  contact_safety_check_id                                                                                                        String?                              @db.Uuid
+  created_at                                                                                                                     DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  reviewed_at                                                                                                                    DateTime?                            @db.Timestamptz(6)
+  accepted_evaluation_id                                                                                                         String?                              @db.Uuid
+  candidate_evaluations_candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results                          candidate_evaluations[]              @relation("candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results")
+  candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_strategy_version_idTosourcing_run_results candidate_evaluations[]              @relation("candidate_evaluations_sourcing_run_result_id_role_id_person_id_strategy_version_idTosourcing_run_results")
+  candidate_signal_evaluations                                                                                                   candidate_signal_evaluations[]
+  contact_safety_checks_contact_safety_checks_sourcing_run_result_id_role_id_person_idTosourcing_run_results                     contact_safety_checks[]              @relation("contact_safety_checks_sourcing_run_result_id_role_id_person_idTosourcing_run_results")
+  review_actions                                                                                                                 review_actions[]
+  sourcing_enrichment_authorizations                                                                                             sourcing_enrichment_authorizations[]
+  sourcing_enrichment_work_items                                                                                                 sourcing_enrichment_work_items[]
+  sourcing_evaluation_work_items                                                                                                 sourcing_evaluation_work_items[]
+  sourcing_run_continuations                                                                                                     sourcing_run_continuations?
+  candidate_evaluations_sourcing_run_results_accepted_evaluation_id_idTocandidate_evaluations                                    candidate_evaluations?               @relation("sourcing_run_results_accepted_evaluation_id_idTocandidate_evaluations", fields: [accepted_evaluation_id, id], references: [id, sourcing_run_result_id], onUpdate: NoAction, map: "sourcing_run_results_accepted_evaluation_fkey")
+  candidacies                                                                                                                    candidacies?                         @relation(fields: [candidacy_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "sourcing_run_results_candidacy_id_fkey")
+  contact_safety_checks                                                                                                          contact_safety_checks?               @relation(fields: [contact_safety_check_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "sourcing_run_results_contact_safety_check_id_fkey")
+  people                                                                                                                         people                               @relation(fields: [person_id], references: [id], onUpdate: NoAction)
+  person_profile_snapshots                                                                                                       person_profile_snapshots             @relation(fields: [profile_snapshot_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "sourcing_run_results_profile_snapshot_id_fkey")
+  sourcing_runs                                                                                                                  sourcing_runs                        @relation(fields: [sourcing_run_id, role_id, strategy_version_id], references: [id, role_id, strategy_version_id], onUpdate: NoAction, map: "sourcing_run_results_sourcing_run_id_fkey")
 
   @@unique([id, candidacy_id], map: "sourcing_run_results_id_candidacy_key")
   @@unique([id, role_id, person_id, profile_snapshot_id, strategy_version_id], map: "sourcing_run_results_id_provenance_key")
   @@unique([id, role_id, person_id], map: "sourcing_run_results_id_role_person_key")
   @@unique([sourcing_run_id, person_id], map: "sourcing_run_results_run_person_key")
+  @@unique([accepted_evaluation_id, id], map: "sourcing_run_results_accepted_evaluation_key")
+  @@unique([id, role_id, person_id, strategy_version_id], map: "sourcing_run_results_id_role_person_strategy_key")
   @@index([sourcing_run_id, eligibility, review_disposition, provider_rank], map: "sourcing_run_results_review_queue_idx")
   @@schema("app")
 }
@@ -3002,6 +3019,7 @@ model sourcing_runs {
   employer_fact_requests                                                                         employer_fact_requests[]
   imports_imports_sourcing_run_idTosourcing_runs                                                 imports[]                                    @relation("imports_sourcing_run_idTosourcing_runs")
   review_bulk_operations                                                                         review_bulk_operations[]
+  sourcing_enrichment_authorizations                                                             sourcing_enrichment_authorizations[]
   sourcing_evaluation_work_items                                                                 sourcing_evaluation_work_items[]
   sourcing_provider_attempts                                                                     sourcing_provider_attempts[]
   sourcing_run_completion_revisions                                                              sourcing_run_completion_revisions[]
@@ -4401,6 +4419,7 @@ model sourcing_provider_attempts {
   employer_fact_requests                     employer_fact_requests[]
   employer_facts                             employer_facts[]
   endpoint_call_gates                        sourcing_endpoint_call_gates?
+  sourcing_enrichment_work_items             sourcing_enrichment_work_items[]
   provider_connections                       provider_connections                        @relation(fields: [provider_connection_id, provider], references: [id, provider], onUpdate: NoAction, map: "sourcing_provider_attempts_connection_fkey")
   import_rows                                import_rows?                                @relation(fields: [import_row_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   sourcing_runs                              sourcing_runs?                              @relation(fields: [sourcing_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -4688,7 +4707,7 @@ model person_identity_subjects {
 
 model sourcing_evaluation_work_items {
   id                                             String                                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sourcing_run_result_id                         String                                          @unique(map: "sourcing_evaluation_work_items_result_key") @db.Uuid
+  sourcing_run_result_id                         String                                          @db.Uuid
   sourcing_run_id                                String                                          @db.Uuid
   role_id                                        String                                          @db.Uuid
   company_id                                     String                                          @db.Uuid
@@ -4724,6 +4743,8 @@ model sourcing_evaluation_work_items {
   recovery_at                                    DateTime?                                       @db.Timestamptz(6)
   next_eligible_at                               DateTime?                                       @db.Timestamptz(6)
   cancel_requested_at                            DateTime?                                       @db.Timestamptz(6)
+  evidence_stage                                 Int                                             @default(1) @db.SmallInt
+  sourcing_enrichment_work_items                 sourcing_enrichment_work_items[]
   sourcing_evaluation_attempts                   sourcing_evaluation_attempts[]
   sourcing_evaluation_call_permits               sourcing_evaluation_call_permits?
   sourcing_evaluation_replacement_authorizations sourcing_evaluation_replacement_authorizations?
@@ -4733,12 +4754,13 @@ model sourcing_evaluation_work_items {
   sourcing_scoring_cost_policies                 sourcing_scoring_cost_policies?                 @relation(fields: [scoring_cost_policy_id, scoring_prompt_version_id], references: [id, prompt_version_id], onUpdate: NoAction, map: "sourcing_evaluation_work_items_policy_fkey")
   person_profile_snapshots                       person_profile_snapshots                        @relation(fields: [profile_snapshot_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "sourcing_evaluation_work_items_profile_fkey")
   ai_prompt_versions                             ai_prompt_versions?                             @relation(fields: [scoring_prompt_version_id, scoring_prompt_schema_hash], references: [id, schema_hash], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_evaluation_work_items_prompt_fkey")
-  sourcing_run_results                           sourcing_run_results                            @relation(fields: [sourcing_run_result_id, role_id, person_id, profile_snapshot_id, strategy_version_id], references: [id, role_id, person_id, profile_snapshot_id, strategy_version_id], onUpdate: NoAction, map: "sourcing_evaluation_work_items_result_fkey")
+  sourcing_run_results                           sourcing_run_results                            @relation(fields: [sourcing_run_result_id, role_id, person_id, strategy_version_id], references: [id, role_id, person_id, strategy_version_id], onUpdate: NoAction, map: "sourcing_evaluation_work_items_result_fkey")
   roles                                          roles                                           @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "sourcing_evaluation_work_items_role_company_fkey")
   sourcing_runs                                  sourcing_runs                                   @relation(fields: [sourcing_run_id, role_id, strategy_version_id], references: [id, role_id, strategy_version_id], onUpdate: NoAction, map: "sourcing_evaluation_work_items_run_fkey")
   sourcing_run_retry_items                       sourcing_run_retry_items?
 
   @@unique([id, work_generation], map: "sourcing_evaluation_work_items_id_generation_key")
+  @@unique([sourcing_run_result_id, evidence_stage], map: "sourcing_evaluation_work_items_result_stage_key")
   @@index([person_id, status, registered_at], map: "sourcing_evaluation_work_items_person_status_idx")
   @@index([sourcing_run_id, status, registered_at, id], map: "sourcing_evaluation_work_items_run_status_idx")
   @@index([recovery_at, id], map: "sourcing_evaluation_work_items_recovery_idx", where: raw("(status = ANY (ARRAY['awaiting_prompt'::text, 'pending'::text, 'processing'::text]))"))
@@ -5002,6 +5024,7 @@ model sourcing_run_completion_revisions {
   expansion_unavailable_reason     String
   completed_at                     DateTime                       @db.Timestamptz(6)
   created_at                       DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  enriched_count                   Int                            @default(0)
   sourcing_runs                    sourcing_runs                  @relation(fields: [sourcing_run_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "sourcing_run_completion_revisions_run_fkey")
   strategy_expansion_proposals     strategy_expansion_proposals[]
   strategy_feedback_reviews        strategy_feedback_reviews[]
@@ -5185,6 +5208,111 @@ model strategy_generation_candidates {
 
   @@unique([job_run_id, refinement_cycle, iteration], map: "strategy_generation_candidates_iteration_key")
   @@index([job_run_id, execution_attempt_number], map: "strategy_generation_candidates_job_idx")
+  @@schema("app")
+}
+
+model schema_revisions {
+  revision                 String             @id
+  applied_at               DateTime           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  release_sha              String?
+  minimum_runtime_revision String
+  schema_revisions         schema_revisions   @relation("schema_revisionsToschema_revisions", fields: [minimum_runtime_revision], references: [revision], onDelete: NoAction, onUpdate: NoAction, map: "schema_revisions_minimum_runtime_revision_applied")
+  other_schema_revisions   schema_revisions[] @relation("schema_revisionsToschema_revisions")
+
+  @@schema("app")
+}
+
+model sourcing_enrichment_authorizations {
+  id                                 String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourcing_run_id                    String                           @db.Uuid
+  role_id                            String                           @db.Uuid
+  sourcing_run_result_id             String                           @db.Uuid
+  person_id                          String                           @db.Uuid
+  generation                         Int                              @db.SmallInt
+  enrichment_policy_id               String
+  enrichment_increment_milli_credits BigInt
+  scoring_increment_milli_usd        BigInt
+  previous_completion_revision       BigInt
+  next_completion_revision           BigInt
+  authorized_by_member_id            String                           @db.Uuid
+  idempotency_key                    String                           @db.Uuid
+  correlation_id                     String                           @db.Uuid
+  outbox_event_id                    String                           @db.Uuid
+  authorized_at                      DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  members                            members                          @relation(fields: [authorized_by_member_id], references: [id], onUpdate: NoAction)
+  sourcing_enrichment_policies       sourcing_enrichment_policies     @relation(fields: [enrichment_policy_id], references: [id], onUpdate: NoAction)
+  outbox_events                      outbox_events                    @relation(fields: [outbox_event_id], references: [id], onUpdate: NoAction, map: "sourcing_enrichment_authorizations_outbox_fkey")
+  sourcing_run_results               sourcing_run_results             @relation(fields: [sourcing_run_result_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "sourcing_enrichment_authorizations_result_fkey")
+  sourcing_runs                      sourcing_runs                    @relation(fields: [sourcing_run_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "sourcing_enrichment_authorizations_run_fkey")
+  sourcing_enrichment_work_items     sourcing_enrichment_work_items[]
+
+  @@unique([authorized_by_member_id, idempotency_key], map: "sourcing_enrichment_authorizations_idempotency_key")
+  @@unique([sourcing_run_result_id, generation], map: "sourcing_enrichment_authorizations_result_generation_key")
+  @@index([sourcing_run_id, authorized_at], map: "sourcing_enrichment_authorizations_run_idx")
+  @@schema("app")
+}
+
+model sourcing_enrichment_policies {
+  id                                   String                               @id
+  version_number                       Int                                  @unique(map: "sourcing_enrichment_policies_version_key")
+  schema_version                       Int                                  @unique(map: "sourcing_enrichment_policies_one_active_idx", where: raw("((activated_at IS NOT NULL) AND (retired_at IS NULL))")) @default(1)
+  top_k                                Int
+  profile_milli_credits_per_call       BigInt
+  dev_platform_milli_credits_per_call  BigInt
+  maximum_attempts_per_profile         Int                                  @db.SmallInt
+  github_enrich_maximum_per_run        Int
+  calls_per_chunk                      Int
+  rate_limit_rpm                       Int
+  thin_description_maximum_code_points Int
+  engineering_classifier_version       String
+  ranking_version                      String
+  policy_checksum                      String
+  activated_at                         DateTime?                            @db.Timestamptz(6)
+  retired_at                           DateTime?                            @db.Timestamptz(6)
+  created_at                           DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sourcing_enrichment_authorizations   sourcing_enrichment_authorizations[]
+  sourcing_enrichment_work_items       sourcing_enrichment_work_items[]
+
+  @@schema("app")
+}
+
+model sourcing_enrichment_work_items {
+  id                                                                                                                       String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourcing_run_id                                                                                                          String                              @db.Uuid
+  sourcing_run_result_id                                                                                                   String                              @db.Uuid
+  role_id                                                                                                                  String                              @db.Uuid
+  company_id                                                                                                               String                              @db.Uuid
+  person_id                                                                                                                String                              @db.Uuid
+  candidacy_id                                                                                                             String                              @db.Uuid
+  phase                                                                                                                    String
+  source                                                                                                                   String
+  selection_rank                                                                                                           Int?
+  enrichment_policy_id                                                                                                     String
+  authorization_id                                                                                                         String?                             @db.Uuid
+  generation                                                                                                               Int                                 @default(1) @db.SmallInt
+  state                                                                                                                    String                              @default("pending")
+  attempt_id                                                                                                               String?                             @db.Uuid
+  base_profile_snapshot_id                                                                                                 String                              @db.Uuid
+  enriched_profile_snapshot_id                                                                                             String?                             @db.Uuid
+  stage_2_state                                                                                                            String                              @default("not_registered")
+  stage_2_work_item_id                                                                                                     String?                             @db.Uuid
+  error_code                                                                                                               String?
+  correlation_id                                                                                                           String                              @db.Uuid
+  created_at                                                                                                               DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                                                               DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  completed_at                                                                                                             DateTime?                           @db.Timestamptz(6)
+  sourcing_provider_attempts                                                                                               sourcing_provider_attempts?         @relation(fields: [attempt_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sourcing_enrichment_authorizations                                                                                       sourcing_enrichment_authorizations? @relation(fields: [authorization_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  person_profile_snapshots_sourcing_enrichment_work_items_base_profile_snapshot_id_person_idToperson_profile_snapshots     person_profile_snapshots            @relation("sourcing_enrichment_work_items_base_profile_snapshot_id_person_idToperson_profile_snapshots", fields: [base_profile_snapshot_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "sourcing_enrichment_work_items_base_snapshot_fkey")
+  person_profile_snapshots_sourcing_enrichment_work_items_enriched_profile_snapshot_id_person_idToperson_profile_snapshots person_profile_snapshots?           @relation("sourcing_enrichment_work_items_enriched_profile_snapshot_id_person_idToperson_profile_snapshots", fields: [enriched_profile_snapshot_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "sourcing_enrichment_work_items_enriched_snapshot_fkey")
+  sourcing_enrichment_policies                                                                                             sourcing_enrichment_policies        @relation(fields: [enrichment_policy_id], references: [id], onUpdate: NoAction)
+  sourcing_run_results                                                                                                     sourcing_run_results                @relation(fields: [sourcing_run_result_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "sourcing_enrichment_work_items_result_fkey")
+  roles                                                                                                                    roles                               @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "sourcing_enrichment_work_items_role_company_fkey")
+  sourcing_evaluation_work_items                                                                                           sourcing_evaluation_work_items?     @relation(fields: [stage_2_work_item_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([sourcing_run_result_id, phase], map: "sourcing_enrichment_work_items_result_phase_key")
+  @@index([attempt_id], map: "sourcing_enrichment_work_items_attempt_idx", where: raw("(attempt_id IS NOT NULL)"))
+  @@index([sourcing_run_id, state, phase, selection_rank], map: "sourcing_enrichment_work_items_run_state_idx")
   @@schema("app")
 }
 

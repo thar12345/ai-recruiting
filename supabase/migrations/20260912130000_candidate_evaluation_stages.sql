@@ -48,6 +48,10 @@ create unique index candidate_evaluations_result_stage_key
 -- the stage-2 evaluation once it exists, otherwise the stage-1 evaluation.
 alter table app.sourcing_run_results
   add column accepted_evaluation_id uuid,
+  -- Trivially unique because id is the key; it lets the Prisma projection read
+  -- the accepted pointer as the one-to-one relation it is.
+  add constraint sourcing_run_results_accepted_evaluation_key
+    unique(accepted_evaluation_id,id),
   add constraint sourcing_run_results_accepted_evaluation_fkey foreign key(
     accepted_evaluation_id,id
   ) references app.candidate_evaluations(id,sourcing_run_result_id)

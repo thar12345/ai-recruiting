@@ -49,6 +49,8 @@ select ok(pg_catalog.has_function_privilege('provena_worker','private.register_s
   and pg_catalog.has_function_privilege('provena_worker','private.settle_sourcing_enrichment_call(uuid,uuid,jsonb)','EXECUTE')
   and pg_catalog.has_function_privilege('provena_worker','private.skip_sourcing_enrichment_work(uuid,uuid)','EXECUTE')
   and pg_catalog.has_function_privilege('provena_worker','private.recover_sourcing_enrichment_work(integer,uuid)','EXECUTE')
+  and pg_catalog.has_function_privilege('provena_worker','private.request_sourcing_run_enrichment(uuid,uuid)','EXECUTE')
+  and not pg_catalog.has_function_privilege('provena_web','private.request_sourcing_run_enrichment(uuid,uuid)','EXECUTE')
   and not pg_catalog.has_function_privilege('provena_web','private.admit_sourcing_enrichment_call(uuid,boolean,uuid)','EXECUTE')
   and not pg_catalog.has_function_privilege('provena_web','private.register_sourcing_enrichment_work(uuid,uuid,uuid)','EXECUTE'),
   'only the worker enters the paid enrichment fence');
@@ -62,6 +64,7 @@ select ok(not exists(select 1
   where pg_catalog.has_function_privilege(caller.role_name,'private.select_sourcing_enrichment_candidates(uuid,integer)','EXECUTE')
     or pg_catalog.has_function_privilege(caller.role_name,'private.register_sourcing_stage_2_evaluation(uuid,uuid,timestamptz)','EXECUTE')
     or pg_catalog.has_function_privilege(caller.role_name,'private.request_automatic_sourcing_enrichment(uuid,uuid)','EXECUTE')
+    or pg_catalog.has_function_privilege(caller.role_name,'private.sourcing_run_candidate_signals_settled(uuid)','EXECUTE')
     or pg_catalog.has_function_privilege(caller.role_name,'private.role_marks_engineering(uuid,uuid)','EXECUTE')),
   'selection, stage-2 registration and rule mirrors remain internal');
 
@@ -146,36 +149,40 @@ values(pg_temp.a521_id(30),pg_temp.a521_id(20),'Senior Software Engineer','activ
 -- in this transaction, so every parent the Run, job and Candidacies name exists.
 insert into app.role_brains(id,role_id) values(pg_temp.a521_id(47),pg_temp.a521_id(30));
 insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,
-  content_checksum,section_coverage_json)
-values(pg_temp.a521_id(42),pg_temp.a521_id(47),1,'human_edit',1,repeat('c',64),'{}');
+  content_checksum,section_coverage_json,created_by_member_id)
+values(pg_temp.a521_id(42),pg_temp.a521_id(47),1,'human_edit',1,repeat('c',64),'{}',pg_temp.a521_id(10));
 insert into app.company_brains(id,company_id) values(pg_temp.a521_id(48),pg_temp.a521_id(20));
 insert into app.company_brain_versions(id,company_brain_id,version_number,source,schema_version,
-  content_checksum,section_coverage_json)
-values(pg_temp.a521_id(43),pg_temp.a521_id(48),1,'human_edit',1,repeat('d',64),'{}');
+  content_checksum,section_coverage_json,created_by_member_id)
+values(pg_temp.a521_id(43),pg_temp.a521_id(48),1,'human_edit',1,repeat('d',64),'{}',pg_temp.a521_id(10));
 insert into app.strategies(id,role_id,company_id)
 values(pg_temp.a521_id(45),pg_temp.a521_id(30),pg_temp.a521_id(20));
 insert into app.strategy_versions(id,strategy_id,role_id,company_id,version_number,source,
   role_brain_version_id,filters_json,filters_display_text,criteria_display_text,schema_version,
-  content_checksum)
+  content_checksum,created_by_member_id,change_reason)
 values(pg_temp.a521_id(41),pg_temp.a521_id(45),pg_temp.a521_id(30),pg_temp.a521_id(20),1,
-  'human_edit',pg_temp.a521_id(42),'{}','Synthetic filters','Synthetic criteria',1,repeat('a',64));
+  'human_edit',pg_temp.a521_id(42),'{}','Synthetic filters','Synthetic criteria',1,repeat('a',64),
+  pg_temp.a521_id(10),'A5-21 fixture');
 insert into app.strategy_approvals(id,strategy_version_id,strategy_id,role_id,company_id,
   strategy_content_checksum,approved_by_member_id,approved_at,approval_schema_version)
 values(pg_temp.a521_id(46),pg_temp.a521_id(41),pg_temp.a521_id(45),pg_temp.a521_id(30),
-  pg_temp.a521_id(20),repeat('a',64),pg_temp.a521_id(10),now(),1);
+  pg_temp.a521_id(20),repeat('a',64),pg_temp.a521_id(10),now(),2);
 insert into app.outbox_events(id,aggregate_type,aggregate_id,event_type,payload_json,
-  payload_schema_version,idempotency_key,correlation_id,status)
+  payload_schema_version,idempotency_key,correlation_id,status,published_at)
 values(pg_temp.a521_id(49),'sourcing_run',pg_temp.a521_id(40),
-  'provena/sourcing-run.execute.requested.v1','{}',1,'a521-initial-run',pg_temp.a521_id(60),'published');
+  'provena/sourcing-run.execute.requested.v1','{}',1,'a521-initial-run',pg_temp.a521_id(60),
+  'succeeded',now());
 insert into app.job_runs(id,job_type,workload_lane,subject_type,subject_id,status,attempt_number,
-  idempotency_key,input_json,correlation_id)
+  idempotency_key,input_json,correlation_id,trigger_kind,workflow_outbox_event_id,completed_at)
 values(pg_temp.a521_id(44),'execute-sourcing-run-v1','bulk','sourcing_run',pg_temp.a521_id(40),
-  'succeeded',1,'a521-run-job',pg_catalog.jsonb_build_object('sourcingRunId',pg_temp.a521_id(40)),
-  pg_temp.a521_id(60));
+  'succeeded',1,'a521-run-job',pg_catalog.jsonb_build_object('companyId',pg_temp.a521_id(20),
+    'roleId',pg_temp.a521_id(30),'sourcingRunId',pg_temp.a521_id(40)),
+  pg_temp.a521_id(60),'sourcing_run_initial',pg_temp.a521_id(49),now());
 insert into app.sourcing_runs(id,role_id,run_number,source,strategy_version_id,role_brain_version_id,
-  company_brain_version_id,requested_batch_size,status,requested_by_member_id,started_at,completed_at)
+  company_brain_version_id,requested_batch_size,status,requested_by_member_id,started_at,completed_at,
+  returned_count,net_new_count)
 values(pg_temp.a521_id(40),pg_temp.a521_id(30),1,'crust_search',pg_temp.a521_id(41),pg_temp.a521_id(42),
-  pg_temp.a521_id(43),100,'completed',pg_temp.a521_id(10),now(),now());
+  pg_temp.a521_id(43),100,'completed',pg_temp.a521_id(10),now(),now(),4,4);
 insert into app.sourcing_run_jobs(
   job_run_id,sourcing_run_id,role_id,company_id,strategy_id,
   strategy_version_id,strategy_approval_id,strategy_content_checksum,
@@ -258,7 +265,7 @@ insert into app.sourcing_evaluation_work_items(id,sourcing_run_result_id,sourcin
   accepted_evaluation_id,completed_at,registered_completion_revision,evidence_stage)
 select pg_temp.a521_id(7000+n),pg_temp.a521_id(3000+n),pg_temp.a521_id(40),pg_temp.a521_id(30),
   pg_temp.a521_id(20),pg_temp.a521_id(1000+n),pg_temp.a521_id(4000+n),pg_temp.a521_id(2000+n),
-  pg_temp.a521_id(41),pg_temp.a521_id(5000+n),1,'succeeded',1,1,'openai-gpt-5.6-terra-2026-09-09-v1',176,
+  pg_temp.a521_id(41),pg_temp.a521_id(5000+n),1,'succeeded',2,1,'openai-gpt-5.6-terra-2026-09-12-v5',176,
   pg_catalog.gen_random_uuid(),pg_temp.a521_id(6000+n),now(),1,1
 from pg_catalog.generate_series(1,4) series(n);
 insert into app.company_suppressions(id,company_id,person_id,reason,source_type,
@@ -307,7 +314,38 @@ select is((select pg_catalog.array_agg(sourcing_run_result_id order by selection
     from private.select_sourcing_enrichment_candidates(pg_temp.a521_id(40),1)),
   array[pg_temp.a521_id(3001)],'selection is capped at K');
 
-select private.request_automatic_sourcing_enrichment(pg_temp.a521_id(40),pg_temp.a521_id(60));
+reset role;
+set local role provena_worker;
+select private.request_sourcing_run_enrichment(pg_temp.a521_id(40),pg_temp.a521_id(60)) as a521_before_signals \gset
+reset role;
+set local role provena_migrator;
+select is(:'a521_before_signals'::jsonb->>'outcome','not_ready',
+  'the automatic request waits until receptivity signals settle');
+select ok(not exists(select 1 from app.outbox_events
+    where aggregate_id=pg_temp.a521_id(40) and event_type='provena/sourcing-run.enrich.requested.v1'),
+  'a completed Run without signals appends no enrichment request');
+insert into app.candidate_signal_evaluations(sourcing_run_result_id,sourcing_run_id,person_id,
+  profile_snapshot_id,signal_policy_id,policy_checksum,signals_schema_version,as_of_date_utc,
+  signals_json,receptivity_score,signal_coverage_bp,inputs_json,correlation_id)
+select pg_temp.a521_id(3000+n),pg_temp.a521_id(40),pg_temp.a521_id(1000+n),pg_temp.a521_id(2000+n),
+  'candidate-signals-2026-09-11-v1','1d4ead807284324b2383855d8f97b0934cdfd0535e9c69c9dd5f0461d2b4025b',
+  1,current_date,signals.value,40,private.candidate_signal_coverage_bp(signals.value),
+  '{"schemaVersion":1,"employerFacts":"incomplete","companyEvents":"loaded","retrievalFlags":"incomplete"}',
+  pg_temp.a521_id(60)
+from pg_catalog.generate_series(1,4) series(n)
+cross join lateral (select pg_catalog.jsonb_build_object('schemaVersion',1,
+    'flags',(select pg_catalog.jsonb_object_agg(flag_key,'not_met')
+      from pg_catalog.unnest(private.candidate_signal_flag_keys()) flag_key),
+    'measures',pg_catalog.jsonb_build_object('company_tenure_months',null,
+      'current_role_tenure_months',null)) value) signals
+where n<>2;
+reset role;
+set local role provena_worker;
+select private.request_sourcing_run_enrichment(pg_temp.a521_id(40),pg_temp.a521_id(60)) as a521_after_signals \gset
+reset role;
+set local role provena_migrator;
+select is(:'a521_after_signals'::jsonb->>'outcome','requested',
+  'the request offered after the signal steps appends the event');
 select private.request_automatic_sourcing_enrichment(pg_temp.a521_id(40),pg_temp.a521_id(60));
 select is((select pg_catalog.count(*)::integer from app.outbox_events
     where aggregate_id=pg_temp.a521_id(40) and event_type='provena/sourcing-run.enrich.requested.v1'
@@ -634,8 +672,9 @@ update app.sourcing_provider_attempts set created_at=pg_catalog.clock_timestamp(
   possible_dispatch_at=pg_catalog.clock_timestamp()-interval '10 minutes',
   lease_expires_at=pg_catalog.clock_timestamp()-interval '1 second'
   where work_kind='enrichment';
-update app.sourcing_enrichment_work_items set updated_at=pg_catalog.clock_timestamp()-interval '10 minutes'
-  where sourcing_run_id=pg_temp.a521_id(40);
+update app.sourcing_enrichment_work_items set created_at=pg_catalog.clock_timestamp()-interval '11 minutes',
+  updated_at=pg_catalog.clock_timestamp()-interval '10 minutes'
+  where sourcing_run_id=pg_temp.a521_id(40) and completed_at is null;
 update app.sourcing_endpoint_call_gates set permit_id=null,attempt_id=null,work_id=null,generation=null,
   claim_token=null,acquired_at=null,expires_at=null where endpoint='profile';
 reset role;

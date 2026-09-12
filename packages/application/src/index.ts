@@ -1857,6 +1857,7 @@ export {
   parseRegisterSourcingEnrichmentWorkResult,
   parseSettleSourcingEnrichmentCallResult,
   parseSkipSourcingEnrichmentWorkResult,
+  parseRequestSourcingRunEnrichmentResult,
   registerSourcingEnrichmentWork,
   unavailableSourcingPersonEnrich,
   type ExecuteSourcingEnrichmentCallResult,

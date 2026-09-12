@@ -1097,7 +1097,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 46 and
+            .function_count == 49 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1273,7 +1273,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 46 and
+            .function_count == 49 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1327,7 +1327,7 @@ jobs:
             --arg app_version "${APP_VERSION}" \
             --arg url "${canonical_url}" '
             .data.id == "provena-workflows" and
-            .data.functionCount == 46 and
+            .data.functionCount == 49 and
             (.data.isArchived // false) == false and
             .data.latestSync.appVersion == $app_version and
             .data.latestSync.url == $url and
@@ -1365,6 +1365,8 @@ jobs:
               "enrich-campaign-member-v1",
               "enrich-campaign-member-v1-failure",
               "enrich-publication-v1",
+              "enrich-sourcing-top-k-v1",
+              "enrich-sourcing-top-k-v1-failure",
               "evaluate-sourcing-result-v1",
               "evaluate-sourcing-result-v1-failure",
               "execute-candidate-import-v1",
@@ -1394,6 +1396,7 @@ jobs:
               "reconcile-provider-v1",
               "reconcile-sending-v1",
               "recover-a5-sourcing-v1",
+              "recover-sourcing-enrichment-v1",
               "redact-webhook-payloads-v1",
               "release-sends-v1",
               "renew-sending-days-v1",
@@ -1413,6 +1416,8 @@ jobs:
               ["enrich-campaign-member-v1", 1],
               ["enrich-campaign-member-v1-failure", 1],
               ["enrich-publication-v1", 1],
+              ["enrich-sourcing-top-k-v1", 1],
+              ["enrich-sourcing-top-k-v1-failure", 1],
               ["evaluate-sourcing-result-v1", 1],
               ["evaluate-sourcing-result-v1-failure", 1],
               ["execute-candidate-import-v1", 1],
@@ -1442,6 +1447,7 @@ jobs:
               ["reconcile-provider-v1", 2],
               ["reconcile-sending-v1", 2],
               ["recover-a5-sourcing-v1", 2],
+              ["recover-sourcing-enrichment-v1", 1],
               ["redact-webhook-payloads-v1", 1],
               ["release-sends-v1", 1],
               ["renew-sending-days-v1", 1],

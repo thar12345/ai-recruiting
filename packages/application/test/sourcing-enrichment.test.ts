@@ -112,6 +112,7 @@ function store(
       stage2: "registered" as const,
     })),
     skipSourcingEnrichmentWork: vi.fn(),
+    requestSourcingRunEnrichment: vi.fn(),
   };
 }
 

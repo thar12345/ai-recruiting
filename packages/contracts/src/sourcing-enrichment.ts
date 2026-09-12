@@ -327,6 +327,17 @@ export type SkipSourcingEnrichmentWorkResult = z.infer<
   typeof skipSourcingEnrichmentWorkResultSchema
 >;
 
+/** The Run executor offers the automatic request once receptivity signals settle. */
+export const requestSourcingRunEnrichmentResultSchema = z
+  .object({
+    ...versioned,
+    outcome: z.enum(["requested", "not_ready", "not_found"]),
+  })
+  .strict();
+export type RequestSourcingRunEnrichmentResult = z.infer<
+  typeof requestSourcingRunEnrichmentResultSchema
+>;
+
 export const recoverSourcingEnrichmentWorkResultSchema = z
   .object({
     ...versioned,

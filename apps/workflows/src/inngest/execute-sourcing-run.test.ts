@@ -195,6 +195,10 @@ function store(
       schemaVersion: 1 as const,
       skippedCount: 0,
     })),
+    requestSourcingRunEnrichment: vi.fn(async () => ({
+      outcome: "not_ready" as const,
+      schemaVersion: 1 as const,
+    })),
     ...overrides,
   };
 }
@@ -753,6 +757,7 @@ describe("sourcing Run executor", () => {
       "register-employer-fact-requests",
       "register-sourcing-signal-probes",
       "compute-candidate-signals-0",
+      "request-sourcing-run-enrichment",
     ].map((id) => stepIds.indexOf(id));
     expect(positions.every((position) => position >= 0)).toBe(true);
     expect([...positions].sort((left, right) => left - right)).toEqual(
@@ -761,6 +766,10 @@ describe("sourcing Run executor", () => {
     expect(executionStore.loadCandidateSignalInputs).toHaveBeenCalledWith(
       expect.objectContaining({ includeEmployerFacts: true }),
     );
+    expect(executionStore.requestSourcingRunEnrichment).toHaveBeenCalledWith({
+      correlationId: event.data.correlationId,
+      sourcingRunId: event.data.recordId,
+    });
     expect(result.result).toMatchObject({
       candidateSignals: { outcome: "completed" },
       employerFacts: { outcome: "inactive" },
