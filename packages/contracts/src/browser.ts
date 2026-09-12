@@ -210,6 +210,7 @@ export {
   type StrategyEmploymentScopeV3,
   type StrategyEnumSetFieldV3,
   type StrategyFilterLeafV3,
+  type StrategyCompanyCohortRouteV3,
   type StrategyFiltersV3,
   type StrategyHardConstraintV3,
   type StrategySameEmploymentGroupV3,

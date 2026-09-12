@@ -2916,6 +2916,7 @@ model sourcing_run_jobs {
   authorized_scoring_ceiling_milli_usd   BigInt
   reserved_scoring_ceiling_milli_usd     BigInt                 @default(0)
   employer_facts_maximum_milli_credits   BigInt                 @default(36000)
+  company_cohort_maximum_milli_credits   BigInt                 @default(0)
   signal_probe_maximum_milli_credits     BigInt                 @default(30000)
   company_brains                         company_brains         @relation(fields: [company_brain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sourcing_run_jobs_company_brain_fkey")
   company_brain_versions                 company_brain_versions @relation(fields: [company_brain_version_id, company_brain_id], references: [id, company_brain_id], onUpdate: NoAction, map: "sourcing_run_jobs_company_brain_version_fkey")
@@ -4408,6 +4409,7 @@ model sourcing_provider_attempts {
   sourcing_search_receipts                   sourcing_search_receipts?
   sourcing_search_replacement_authorizations sourcing_search_replacement_authorizations?
   sourcing_search_settlements                sourcing_search_settlements?
+  sourcing_run_route_cohorts                 sourcing_run_route_cohorts?
   sourcing_signal_probes                     sourcing_signal_probes[]
 
   @@unique([provider_connection_id, idempotency_key], map: "sourcing_provider_attempts_connection_idempotency_key")
@@ -5138,6 +5140,29 @@ model strategy_pool_probes {
   @@schema("app")
 }
 
+model sourcing_run_route_cohorts {
+  sourcing_run_id            String                      @db.Uuid
+  generation                 BigInt
+  route_ordinal              Int                         @db.SmallInt
+  outcome                    String
+  refusal_code               String?
+  attempt_id                 String?                     @unique(map: "sourcing_run_route_cohorts_attempt_key") @db.Uuid
+  company_count              Int
+  provider_company_ids       BigInt[]
+  companies_json             Json
+  provider_total_count       BigInt?
+  response_checksum          String?
+  person_request_json        Json?
+  person_request_hash        String?
+  correlation_id             String                      @db.Uuid
+  created_at                 DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sourcing_provider_attempts sourcing_provider_attempts? @relation(fields: [attempt_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_run_route_cohorts_attempt_fkey")
+  sourcing_run_routes        sourcing_run_routes         @relation(fields: [sourcing_run_id, route_ordinal], references: [sourcing_run_id, route_ordinal], onUpdate: NoAction, map: "sourcing_run_route_cohorts_route_fkey")
+
+  @@id([sourcing_run_id, generation, route_ordinal])
+  @@schema("app")
+}
+
 model sourcing_run_routes {
   sourcing_run_id   String        @db.Uuid
   route_ordinal     Int           @db.SmallInt
@@ -5153,6 +5178,15 @@ model sourcing_run_routes {
   probe_total_count BigInt?
   probe_observed_at DateTime?     @db.Timestamptz(6)
   created_at        DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  route_kind                 String                       @default("filtered")
+  cohort_employment          String?
+  cohort_left_within_months  Int?
+  company_query_json         Json?
+  company_request_json       Json?
+  company_request_hash       String?
+  company_limit              Int?
+  company_max_credits_milli  BigInt?
+  sourcing_run_route_cohorts sourcing_run_route_cohorts[]
   sourcing_runs     sourcing_runs @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction, map: "sourcing_run_routes_run_fkey")
 
   @@id([sourcing_run_id, route_ordinal])

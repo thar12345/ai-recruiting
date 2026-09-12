@@ -1,4 +1,7 @@
 import {
+  strategyCompanyCohortEmploymentsV3,
+  strategyCompanyCohortLimitMaximumV3,
+  strategyRouteKindsV3,
   strategyRouteMaximumCountV3,
   strategyRouteSortsV3,
   type StrategyRouteSortV3,
@@ -10,6 +13,11 @@ import {
   sourcingCrustSearchTransportRequestSchema,
   sourcingRunPolicyV1,
 } from "./sourcing.ts";
+import { strategyCompanyCohortQueryV3Schema } from "./strategy.ts";
+import {
+  crustCompanyCohortSearchRequestSchema,
+  sourcingRunRouteCohortSummarySchema,
+} from "./strategy-company-cohort.ts";
 
 /**
  * Policy V2 lets one Run execute up to four named retrieval routes. The batch,
@@ -55,6 +63,21 @@ const exclusionListSchema =
   sourcingCrustSearchTransportRequestSchema.shape.post_processing.unwrap().shape
     .exclude_profiles;
 
+/**
+ * A company cohort route freezes its compiled Company Search beside the same
+ * person template a filtered route stores; the person request that targets
+ * the resolved cohort exists only once the cohort is frozen.
+ */
+export const sourcingRunRouteCohortSchema = z
+  .object({
+    employment: z.enum(strategyCompanyCohortEmploymentsV3),
+    leftWithinMonths: z.number().int().min(1).max(24).nullable(),
+    companyQuery: strategyCompanyCohortQueryV3Schema,
+    companyRequest: crustCompanyCohortSearchRequestSchema,
+    companyRequestHash: sha256Schema,
+  })
+  .strict();
+
 export const sourcingRunRouteSchema = z
   .object({
     ordinal: z
@@ -64,7 +87,8 @@ export const sourcingRunRouteSchema = z
       .max(strategyRouteMaximumCountV3 - 1),
     childId: filterKeySchema.nullable(),
     intent: z.string().min(1).max(320).nullable(),
-    kind: z.literal("filtered"),
+    kind: z.enum(strategyRouteKindsV3),
+    cohort: sourcingRunRouteCohortSchema.nullable(),
     share: z.number().int().min(10).max(100),
     sort: z.enum(strategyRouteSortsV3),
     limit: z.number().int().min(1).max(500),
@@ -139,6 +163,25 @@ export const sourcingRunRoutesEnvelopeSchema = z
           "routes",
           index,
         ]);
+      if ((route.kind === "company_cohort") !== (route.cohort !== null))
+        issue("Only a company cohort route carries a cohort.", [
+          "routes",
+          index,
+          "cohort",
+        ]);
+      if (
+        route.cohort !== null &&
+        (route.childId === null ||
+          (route.cohort.employment === "current") !==
+            (route.cohort.leftWithinMonths === null) ||
+          route.cohort.companyRequest.limit !==
+            route.cohort.companyQuery.companyLimit)
+      )
+        issue("A cohort route must bind its query, variant and request.", [
+          "routes",
+          index,
+          "cohort",
+        ]);
     });
     if (
       envelope.routes.length > 1 &&
@@ -198,6 +241,21 @@ export const sourcingRunRouteProgressSchema = z
       .max(strategyRouteMaximumCountV3 - 1),
     childId: filterKeySchema.nullable(),
     intent: z.string().min(1).max(320).nullable(),
+    kind: z.enum(strategyRouteKindsV3),
+    cohortPlan: z
+      .object({
+        employment: z.enum(strategyCompanyCohortEmploymentsV3),
+        leftWithinMonths: z.number().int().min(1).max(24).nullable(),
+        companyLimit: z
+          .number()
+          .int()
+          .min(1)
+          .max(strategyCompanyCohortLimitMaximumV3),
+      })
+      .strict()
+      .nullable(),
+    /** The frozen cohort once resolved or refused; never provider identities. */
+    cohort: sourcingRunRouteCohortSummarySchema.nullable(),
     sort: z.enum(strategyRouteSortsV3),
     share: z.number().int().min(10).max(100),
     requestedLimit: z.number().int().min(1).max(500),
@@ -222,6 +280,12 @@ export const sourcingRunRouteProgressSchema = z
   .refine((route) => (route.childId === null) === (route.intent === null), {
     message: "Only the implicit whole-root route has no child or intent.",
   })
+  .refine(
+    (route) =>
+      (route.kind === "company_cohort") === (route.cohortPlan !== null) &&
+      (route.cohort === null || route.kind === "company_cohort"),
+    { message: "Only a company cohort route carries a cohort plan and cohort." },
+  )
   .refine(
     (route) =>
       route.returnedCount === null ||

@@ -1136,7 +1136,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260912120300",
+        currentRevision: "20260912150100",
         minimumRuntimeRevision: "20260908022000",
       },
     ]);

@@ -154,6 +154,9 @@ beforeEach(() => {
 const wholeRootRoute = Object.freeze({
   attemptCount: 0,
   childId: null,
+  cohort: null,
+  cohortPlan: null,
+  kind: "filtered" as const,
   duplicateAcrossRoutesCount: 0,
   ingestedCount: 0,
   ingestionState: null,

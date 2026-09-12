@@ -18,6 +18,7 @@ const workflowsConfigKeys = [
   "a5EmployerFactsEnabled",
   "a5CompanyEventsFeedEnabled",
   "a5SignalProbeEnabled",
+  "a5CompanyCohortRouteEnabled",
   "appEnv",
   "appOrigin",
   "appVersion",
@@ -62,6 +63,7 @@ describe("workflows environment", () => {
       a5EmployerFactsEnabled: false,
       a5CompanyEventsFeedEnabled: false,
       a5SignalProbeEnabled: false,
+      a5CompanyCohortRouteEnabled: false,
       contactEnrichmentEnabled: false,
       appEnv: "staging",
       appOrigin: "https://staging.provena.example",
@@ -294,6 +296,25 @@ describe("workflows environment", () => {
         A5_SIGNAL_PROBE_ENABLED: "true",
       }),
     ).toThrow(/A5_SIGNAL_PROBE_ENABLED/u);
+  });
+
+  it("defaults the A5 company cohort route gate off and accepts only literal one", () => {
+    expect(
+      parseWorkflowsEnv(hostedWorkflowsEnv).a5CompanyCohortRouteEnabled,
+    ).toBe(false);
+    const enabled = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A5_COMPANY_COHORT_ROUTE_ENABLED: "1",
+    });
+    expect(enabled.a5CompanyCohortRouteEnabled).toBe(true);
+    expect(enabled.a5EmployerFactsEnabled).toBe(false);
+    expect(enabled.a5SourcingSearchEnabled).toBe(false);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        A5_COMPANY_COHORT_ROUTE_ENABLED: "true",
+      }),
+    ).toThrow(/A5_COMPANY_COHORT_ROUTE_ENABLED/u);
   });
 
   it("keeps the company events feed off and accepts only an HTTPS feed address", () => {

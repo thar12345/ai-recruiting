@@ -90,6 +90,9 @@ function routeProgress(
   return Object.freeze({
     attemptCount: 1,
     childId: "core_ic",
+    cohort: null,
+    cohortPlan: null,
+    kind: "filtered" as const,
     duplicateAcrossRoutesCount: 0,
     ingestedCount: 170,
     ingestionState: "completed" as const,

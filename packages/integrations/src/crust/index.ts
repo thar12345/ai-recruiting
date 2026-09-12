@@ -14,6 +14,12 @@ export {
   type CrustEmployerFactsOptions,
 } from "./company-facts.ts";
 export {
+  createCrustCompanyCohortSearch,
+  crustCompanyCohortSearchUrl,
+  parseCrustCompanyCohortSearchResponse,
+  type CrustCompanyCohortSearchOptions,
+} from "./company-cohort-search.ts";
+export {
   createCrustCandidateImportLookup,
   parseCrustImportNameSearchRequest,
 } from "./candidate-import-lookup.ts";

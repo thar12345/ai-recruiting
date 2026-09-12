@@ -931,6 +931,26 @@
               "pending": "Waiting to ingest",
               "processing": "Ingesting",
               "completed": "Ingested"
+            },
+            "cohort": {
+              "planCurrent": "Company-first: up to {limit, number} companies, people who work there now",
+              "planRecentlyLeft": "Company-first: up to {limit, number} companies, people who left in the last {months, plural, one {# month} other {# months}}",
+              "pending": "Company cohort not resolved yet.",
+              "resolved": "{count, plural, one {# company} other {# companies}} matched: {names}",
+              "more": "and {count, number} more",
+              "empty": "No company matched the cohort, so this route searched no one.",
+              "refused": "Company cohort refused:",
+              "unknown": "Company cohort outcome unknown:",
+              "unnamedCompany": "Unnamed company",
+              "refusalCodes": {
+                "capability_disabled": "company-first routes are turned off.",
+                "capability_unavailable": "company search access could not be confirmed.",
+                "company_cohort_budget_exhausted": "the run's company search budget is spent.",
+                "company_cohort_attempt_limit": "the company search attempt limit was reached.",
+                "company_cohort_request_invalid": "the matched companies could not form a person search.",
+                "provider_call_ambiguous": "the company search may have been sent, so it is not retried.",
+                "provider": "the company search did not complete."
+              }
             }
           },
           "failure": {
@@ -1485,6 +1505,25 @@
               "recently_changed_jobs": "Recent job changers first",
               "role_started": "Most recent employment start first",
               "company_tenure": "Longest company tenure first"
+            },
+            "cohort": {
+              "label": "Company-first route",
+              "variantCurrent": "People who work now at up to {limit, number} matching companies",
+              "variantRecentlyLeft": "People who left one of up to {limit, number} matching companies in the last {months, plural, one {# month} other {# months}}",
+              "names": "Companies: {names}",
+              "domains": "Company domains: {domains}",
+              "industries": "Industries: {industries}",
+              "headcountMinimum": "At least {count, number} employees",
+              "headcountMaximum": "At most {count, number} employees",
+              "growthAtLeast": "{window} headcount growth of at least {percent, number}%",
+              "growthAtMost": "{window} headcount growth of at most {percent, number}%",
+              "windows": {
+                "3m": "3-month",
+                "6m": "6-month",
+                "12m": "12-month"
+              },
+              "acquired": "Acquired companies",
+              "fundraiseBefore": "Last fundraise more than {months, plural, one {# month} other {# months}} ago"
             }
           },
           "inputs": {

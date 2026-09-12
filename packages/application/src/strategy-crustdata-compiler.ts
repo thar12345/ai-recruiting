@@ -32,6 +32,8 @@ import {
   normalizeSuppressionLinkedInUrl,
   strategyRetrievalRoutesV3,
   strategyRouteDefaultSortV3,
+  type StrategyCompanyCohortEmploymentV3,
+  type StrategyCompanyCohortQueryV3,
   type StrategyRetrievalRouteV3,
   type StrategyRouteSortV3,
   type StrategyBooleanGroupV3,
@@ -43,6 +45,9 @@ import {
   type StrategyFiltersV3,
   type StrategyHardConstraintV3,
 } from "@provena/domain";
+
+import { subtractClampedUtcMonths } from "./strategy-calendar.ts";
+import { compileStrategyCompanyCohortSearchRequest } from "./strategy-company-cohort.ts";
 
 export const strategyCrustdataCompilerId =
   "strategy-crustdata-compiler-v1" as const;
@@ -239,32 +244,6 @@ function isUtcCalendarDate(value: unknown): value is string {
     !Number.isNaN(parsed.valueOf()) &&
     parsed.toISOString().slice(0, 10) === value
   );
-}
-
-function daysInMonthUtc(year: number, month: number): number {
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  return (
-    [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1] ?? 0
-  );
-}
-
-/** The same calendar day `months` earlier, clamped to that month's last day. */
-export function subtractClampedUtcMonths(
-  asOfDateUtc: string,
-  months: number,
-): string {
-  const year = Number(asOfDateUtc.slice(0, 4));
-  const month = Number(asOfDateUtc.slice(5, 7));
-  const day = Number(asOfDateUtc.slice(8, 10));
-  const targetMonthIndex = year * 12 + month - 1 - months;
-  const targetYear = Math.floor(targetMonthIndex / 12);
-  const zeroBasedTargetMonth = ((targetMonthIndex % 12) + 12) % 12;
-  const targetMonth = zeroBasedTargetMonth + 1;
-  const targetDay = Math.min(day, daysInMonthUtc(targetYear, targetMonth));
-  return `${String(targetYear).padStart(4, "0")}-${String(targetMonth).padStart(
-    2,
-    "0",
-  )}-${String(targetDay).padStart(2, "0")}`;
 }
 
 function explanation(
@@ -1073,6 +1052,12 @@ export async function buildStrategyCrustdataSearchRequest(
 /** One retrieval route compiled against the reviewed whole-Strategy filter. */
 export type CompiledStrategyCrustdataRoute = Readonly<{
   childId: string | null;
+  /** The provider-neutral cohort of a company_cohort route; null otherwise. */
+  cohort: Readonly<{
+    companyQuery: StrategyCompanyCohortQueryV3;
+    employment: StrategyCompanyCohortEmploymentV3;
+    leftWithinMonths: number | null;
+  }> | null;
   filterHash: string;
   intent: string | null;
   kind: StrategyRetrievalRouteV3["kind"];
@@ -1157,6 +1142,14 @@ export async function compileStrategyCrustdataRoutes(
     routes.push(
       Object.freeze({
         childId: route.childId,
+        cohort:
+          route.kind === "company_cohort"
+            ? Object.freeze({
+                companyQuery: route.companyQuery,
+                employment: route.employment,
+                leftWithinMonths: route.leftWithinMonths,
+              })
+            : null,
         filterHash: await sha256(
           canonicalFilterHashInput(
             compiled.asOfDateUtc,
@@ -1245,8 +1238,34 @@ export async function buildStrategyCrustdataRouteRequests(
         ? {}
         : { post_processing: { exclude_profiles: [...exclusions] } }),
     };
+    let cohort = null;
+    if (route.cohort !== null) {
+      const companyRequest = compileStrategyCompanyCohortSearchRequest({
+        asOfDateUtc: whole.value.asOfDateUtc,
+        query: route.cohort.companyQuery,
+      });
+      if (!companyRequest.ok) {
+        return Object.freeze({
+          error: Object.freeze({ code: "invalid_routes" as const }),
+          ok: false as const,
+        });
+      }
+      cohort = {
+        companyQuery: route.cohort.companyQuery,
+        companyRequest: companyRequest.value,
+        companyRequestHash: await sha256(
+          canonicalStrategyJson({
+            apiVersion: strategyCrustdataApiVersion,
+            request: companyRequest.value,
+          }),
+        ),
+        employment: route.cohort.employment,
+        leftWithinMonths: route.cohort.leftWithinMonths,
+      };
+    }
     envelopeRoutes.push({
       childId: route.childId,
+      cohort,
       filterHash: route.filterHash,
       intent: route.intent,
       kind: route.kind,

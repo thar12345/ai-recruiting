@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { SourcingRunRouteCohort } from "@/features/roles/sourcing-run/sourcing-run-route-cohort";
 import type { SourcingRunRoutesView } from "@/features/roles/sourcing-run/sourcing-run-state";
 
 function searchVariant(state: string) {
@@ -75,7 +76,14 @@ export function SourcingRunRoutesTable({
                   {t("routeNumber", { number: route.ordinal + 1 })}
                 </TableCell>
                 <TableCell>
-                  {route.intent === null ? t("wholeStrategy") : route.intent}
+                  <div className="flex flex-col gap-1">
+                    <span>
+                      {route.intent === null
+                        ? t("wholeStrategy")
+                        : route.intent}
+                    </span>
+                    <SourcingRunRouteCohort route={route} />
+                  </div>
                 </TableCell>
                 <TableCell>{sorts(route.sort)}</TableCell>
                 <TableCell>{t("share", { share: route.share })}</TableCell>

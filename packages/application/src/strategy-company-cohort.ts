@@ -12,7 +12,7 @@ import {
   type StrategyFiltersV3,
 } from "@provena/domain";
 
-import { subtractClampedUtcMonths } from "./strategy-crustdata-compiler.ts";
+import { subtractClampedUtcMonths } from "./strategy-calendar.ts";
 
 export type CompileCompanyCohortSearchResult =
   | Readonly<{ ok: true; value: CrustCompanyCohortSearchRequest }>
