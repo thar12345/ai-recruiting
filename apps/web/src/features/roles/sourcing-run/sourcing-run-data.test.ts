@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   loadPreparation: vi.fn(),
   loadProgress: vi.fn(),
   loadQuote: vi.fn(),
+  loadRoutes: vi.fn(),
   loadSummary: vi.fn(),
   redirect: vi.fn(),
   requireActiveMember: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock("@provena/application", async (load) => {
     ...actual,
     loadSourcingRunProgress: mocks.loadProgress,
     loadSourcingRunRetryQuote: mocks.loadQuote,
+    loadSourcingRunRoutes: mocks.loadRoutes,
     loadSourcingRunSummary: mocks.loadSummary,
   };
 });
@@ -142,6 +144,31 @@ beforeEach(() => {
   });
   mocks.loadProgress.mockResolvedValue(availableProgress());
   mocks.loadQuote.mockResolvedValue({ outcome: "not_retryable" });
+  mocks.loadRoutes.mockResolvedValue({
+    outcome: "available",
+    routes: [wholeRootRoute],
+    sourcingRunId: "00000000-0000-4000-8000-000000000009",
+  });
+});
+
+const wholeRootRoute = Object.freeze({
+  attemptCount: 0,
+  childId: null,
+  duplicateAcrossRoutesCount: 0,
+  ingestedCount: 0,
+  ingestionState: null,
+  intent: null,
+  ordinal: 0,
+  probeObservedAt: null,
+  probeTotalCount: null,
+  providerTotalCount: null,
+  quarantinedCount: 0,
+  replacementAuthorized: false,
+  requestedLimit: 300,
+  returnedCount: null,
+  searchState: "not_started" as const,
+  share: 100,
+  sort: "profile_updated" as const,
 });
 
 describe("loadSourcingRunPanelData", () => {
@@ -209,6 +236,7 @@ describe("loadSourcingRunPanelData", () => {
           status: "loaded",
         },
         policy: { defaultBatchSize: 300, searchMilliCreditsPerProfile: 30 },
+        routes: { routes: [wholeRootRoute], status: "loaded" },
         summary: {
           controls: expect.objectContaining({
             canCancel: true,
@@ -245,6 +273,45 @@ describe("loadSourcingRunPanelData", () => {
     expect(JSON.stringify(result)).not.toContain("must-not-cross");
     expect(JSON.stringify(result)).not.toContain("linkedin.example");
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the Run summary when its per-route read is unavailable", async () => {
+    mocks.loadPreparation.mockResolvedValue({ outcome: "unavailable" });
+    mocks.loadSummary.mockResolvedValue({
+      latestRun: {
+        completedAt: null,
+        createdAt: new Date("2026-09-08T18:00:00Z"),
+        failureCode: null,
+        id: "00000000-0000-4000-8000-000000000009",
+        netNewCount: 0,
+        qualifiedCount: 0,
+        requestedBatchSize: 300,
+        returnedCount: 0,
+        runNumber: 1,
+        startedAt: null,
+        status: "queued",
+      },
+      outcome: "ready",
+    });
+    mocks.loadRoutes.mockResolvedValue({ outcome: "unavailable" });
+
+    const result = await loadSourcingRunPanelData(
+      "00000000-0000-4000-8000-000000000010",
+    );
+
+    expect(result).toMatchObject({
+      panel: {
+        routes: { status: "unavailable" },
+        summary: { run: { runNumber: 1 }, status: "loaded" },
+      },
+      status: "loaded",
+    });
+    expect(mocks.loadRoutes).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        sourcingRunId: "00000000-0000-4000-8000-000000000009",
+      }),
+    );
   });
 
   it("keeps Draft activation available without Run execution or a summary", async () => {

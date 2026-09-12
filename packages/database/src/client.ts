@@ -92,6 +92,7 @@ import type {
   SourcingRunControlStore,
   SourcingRunProgressStore,
   SourcingRunReadStore,
+  SourcingRunRoutesReadStore,
   SourcingRunReconciliationStore,
   SourcingRunRetryQuoteStore,
   StrategyAgentCommandStore,
@@ -107,6 +108,7 @@ import type {
   StrategyFeedbackReviewWorkerStore,
   StrategyCompatibilityReviewStore,
   StrategyGenerationCommandStore,
+  StrategyGenerationRefinementStore,
   StrategyGenerationStore,
   StrategyLocationRuleCoverageStore,
   StrategyPoolProbeStore,
@@ -251,6 +253,7 @@ import {
 import type { CampaignBodySanitizerPort } from "@provena/application";
 import { createStrategyGenerationCommandRepository } from "./strategy-generation-command-repository.ts";
 import { createStrategyGenerationRepository } from "./strategy-generation-repository.ts";
+import { createStrategyGenerationRefinementRepository } from "./strategy-generation-refinement-repository.ts";
 import { createStrategyAgentRepository } from "./strategy-agent-repository.ts";
 import { createStrategyCompatibilityRepository } from "./strategy-compatibility-repository.ts";
 import {
@@ -263,6 +266,7 @@ import { createStrategyWorkspaceRepository } from "./strategy-workspace-reposito
 import { createStrategyExpansionRepository } from "./strategy-expansion-repository.ts";
 import { createStrategyFeedbackReviewRepository } from "./strategy-feedback-review-repository.ts";
 import { createSourcingRunRepository } from "./sourcing-run-repository.ts";
+import { createSourcingRunRoutesRepository } from "./sourcing-run-routes-repository.ts";
 import { createSourcingEvaluationRepository } from "./sourcing-evaluation-repository.ts";
 import { createSourcingBatchRepository } from "./sourcing-batch-repository.ts";
 import {
@@ -398,6 +402,7 @@ export interface Database
     SourcingRunControlStore,
     SourcingRunProgressStore,
     SourcingRunReadStore,
+    SourcingRunRoutesReadStore,
     SourcingRunReconciliationStore,
     SourcingRunRetryQuoteStore,
     StrategyAgentCommandStore,
@@ -415,6 +420,7 @@ export interface Database
     StrategyExecutionReadinessStore,
     StrategyGenerationCommandStore,
     StrategyGenerationStore,
+    StrategyGenerationRefinementStore,
     StrategyLocationRuleCoverageStore,
     StrategyPoolProbeStore,
     StrategyReviewCommandStore,
@@ -774,6 +780,8 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const strategyGenerationRefinement =
+    createStrategyGenerationRefinementRepository(executeMemberAccessQuery);
   const strategyAgent = createStrategyAgentRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -831,6 +839,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sourcingRuns = createSourcingRunRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingRunRoutes = createSourcingRunRoutesRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -1022,6 +1034,55 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return strategyGeneration.completeStrategyGeneration(...arguments_);
+    },
+    loadStrategyGenerationRefinement: async (input) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyGenerationRefinement.loadStrategyGenerationRefinement(
+        input,
+      );
+    },
+    recordStrategyGenerationCandidate: async (input) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyGenerationRefinement.recordStrategyGenerationCandidate(
+        input,
+      );
+    },
+    advanceStrategyGenerationRefinement: async (input) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyGenerationRefinement.advanceStrategyGenerationRefinement(
+        input,
+      );
+    },
+    loadStrategyGenerationCandidate: async (input) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyGenerationRefinement.loadStrategyGenerationCandidate(
+        input,
+      );
+    },
+    supersedeStrategyGenerationCandidates: async (input) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyGenerationRefinement.supersedeStrategyGenerationCandidates(
+        input,
+      );
+    },
+    admitStrategyCandidatePoolProbe: async (input) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyGenerationRefinement.admitStrategyCandidatePoolProbe(
+        input,
+      );
+    },
+    loadStrategyCandidatePoolEvidence: async (input) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyGenerationRefinement.loadStrategyCandidatePoolEvidence(
+        input,
+      );
     },
     completeStrategyAgentTurn: async (
       ...arguments_: Parameters<StrategyAgentStore["completeStrategyAgentTurn"]>
@@ -3008,6 +3069,26 @@ export function createDatabase(
       }
       return sourcingSearch.ingestSourcingSearchReceiptChunk(...arguments_);
     },
+    loadSourcingRunRoutePlan: async (
+      ...arguments_: Parameters<
+        SourcingSearchWorkflowStore["loadSourcingRunRoutePlan"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSearch.loadSourcingRunRoutePlan(...arguments_);
+    },
+    finishSourcingRunRouteRetrieval: async (
+      ...arguments_: Parameters<
+        SourcingSearchWorkflowStore["finishSourcingRunRouteRetrieval"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSearch.finishSourcingRunRouteRetrieval(...arguments_);
+    },
     commitCandidateImport: async (
       ...arguments_: Parameters<
         CandidateImportCommandStore["commitCandidateImport"]
@@ -3162,6 +3243,16 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingRuns.loadSourcingRunSummary(...arguments_);
+    },
+    loadSourcingRunRoutes: async (
+      ...arguments_: Parameters<
+        SourcingRunRoutesReadStore["loadSourcingRunRoutes"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRunRoutes.loadSourcingRunRoutes(...arguments_);
     },
     loadWorkspace: async (
       ...arguments_: Parameters<StrategyReadStore["loadWorkspace"]>

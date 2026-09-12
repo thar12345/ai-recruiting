@@ -508,10 +508,58 @@ export type StrategySameEmploymentHardConstraintV3 = Readonly<{
 export type StrategyHardConstraintV3 =
   StrategyFilterLeafV3 | StrategySameEmploymentHardConstraintV3;
 
+/**
+ * Named retrieval routes. Each route retrieves one direct child of an `any`
+ * root under every hard constraint, in its own order and share of the batch.
+ * `kind` is the extension point for later retrieval kinds.
+ */
+export const strategyRouteKindsV3 = Object.freeze(["filtered"] as const);
+export type StrategyRouteKindV3 = (typeof strategyRouteKindsV3)[number];
+
+export const strategyRouteSortsV3 = Object.freeze([
+  "provider_id",
+  "recently_changed_jobs",
+  "profile_updated",
+  "role_started",
+  "company_tenure",
+] as const);
+export type StrategyRouteSortV3 = (typeof strategyRouteSortsV3)[number];
+
+/** Content without routes retrieves its whole root as one route in this order. */
+export const strategyRouteDefaultSortV3 = "profile_updated" as const;
+export const strategyRouteMaximumCountV3 = 4 as const;
+export const strategyRouteMinimumSharePercentV3 = 10 as const;
+export const strategyRouteIntentMaximumCodePointsV3 = 80 as const;
+
+export type StrategyFilteredRouteV3 = Readonly<{
+  childId: FilterKey;
+  intent: string;
+  kind: "filtered";
+  share: number;
+  sort: StrategyRouteSortV3;
+}>;
+
+export type StrategyRouteV3 = StrategyFilteredRouteV3;
+
 export type StrategyFiltersV3 = Readonly<{
   hardConstraints: readonly StrategyHardConstraintV3[];
   root: StrategyBooleanGroupV3;
+  /** Absent means one implicit route over the whole root. */
+  routes?: readonly StrategyRouteV3[];
   schemaVersion: 3;
+}>;
+
+/**
+ * The effective retrieval plan of Filters V3. `childId` and `intent` are null
+ * only for the implicit whole-root route of content without named routes.
+ */
+export type StrategyRetrievalRouteV3 = Readonly<{
+  childId: FilterKey | null;
+  intent: string | null;
+  kind: StrategyRouteKindV3;
+  ordinal: number;
+  share: number;
+  sort: StrategyRouteSortV3;
 }>;
 
 export type StrategyCriterionEffectV1 = "hard_exclude" | "penalty" | "positive";
@@ -653,7 +701,8 @@ export type StrategyValidationErrorCode =
   | "strategy_hard_leaf_reference_invalid"
   | "strategy_positive_criterion_required"
   | "strategy_proposal_invalid"
-  | "strategy_reason_invalid";
+  | "strategy_reason_invalid"
+  | "strategy_route_invalid";
 
 export type StrategyValidationResult<T> =
   | Readonly<{ ok: true; value: T }>
@@ -1768,8 +1817,11 @@ function findStrategyFilterConflictV3(
 export function normalizeStrategyFiltersV3(
   input: unknown,
 ): StrategyValidationResult<StrategyFiltersV3> {
+  if (!isRecord(input)) return invalid("strategy_filters_invalid", "filters");
+  const { routes: rawRoutes, ...document } = input;
+  const hasRoutes = Object.hasOwn(input, "routes");
   const normalized = normalizeStrategyFiltersWithVocabulary(
-    input,
+    document,
     strategyFilterVocabularyV3,
   );
   if (!normalized.ok) return normalized;
@@ -1777,7 +1829,118 @@ export function normalizeStrategyFiltersV3(
   if (conflictPath !== null) {
     return invalid("strategy_filter_conflict", conflictPath);
   }
-  return valid(normalized.value as StrategyFiltersV3);
+  if (!hasRoutes) return valid(normalized.value as StrategyFiltersV3);
+  const routes = normalizeStrategyRoutesV3(rawRoutes, normalized.value.root);
+  if (!routes.ok) return routes;
+  return valid(
+    Object.freeze({
+      hardConstraints: normalized.value.hardConstraints,
+      root: normalized.value.root,
+      routes: routes.value,
+      schemaVersion: strategyFiltersSchemaVersionV3,
+    }),
+  );
+}
+
+/**
+ * Named routes partition an `any` root exactly: one route per direct child,
+ * shares of at least ten percent summing to one hundred. Routes are stored in
+ * root-child order so a reorder is never a material change.
+ */
+function normalizeStrategyRoutesV3(
+  input: unknown,
+  root: StrategyBooleanGroupV3,
+): StrategyValidationResult<readonly StrategyRouteV3[]> {
+  if (
+    !Array.isArray(input) ||
+    input.length < 1 ||
+    input.length > strategyRouteMaximumCountV3 ||
+    root.kind !== "any" ||
+    root.children.length !== input.length
+  ) {
+    return invalid("strategy_route_invalid", "filters.routes");
+  }
+  const childOrder = new Map(
+    root.children.map((child, index) => [child.id, index]),
+  );
+  const sorts: ReadonlySet<string> = new Set(strategyRouteSortsV3);
+  const seen = new Set<string>();
+  const routes: StrategyRouteV3[] = [];
+  let shareTotal = 0;
+  for (const [index, route] of input.entries()) {
+    const path = `filters.routes.${index}`;
+    if (
+      !isRecord(route) ||
+      !hasExactKeys(route, ["childId", "intent", "kind", "share", "sort"]) ||
+      route.kind !== "filtered" ||
+      typeof route.sort !== "string" ||
+      !sorts.has(route.sort)
+    ) {
+      return invalid("strategy_route_invalid", path);
+    }
+    const childId = normalizeKey(route.childId);
+    const intent = normalizeBoundedText(
+      route.intent,
+      strategyRouteIntentMaximumCodePointsV3,
+    );
+    const share = normalizeInteger(
+      route.share,
+      strategyRouteMinimumSharePercentV3,
+      100,
+    );
+    if (
+      childId === null ||
+      !childOrder.has(childId) ||
+      seen.has(childId) ||
+      intent === null ||
+      share === null
+    ) {
+      return invalid("strategy_route_invalid", path);
+    }
+    seen.add(childId);
+    shareTotal += share;
+    routes.push(
+      Object.freeze({
+        childId,
+        intent,
+        kind: "filtered" as const,
+        share,
+        sort: route.sort as StrategyRouteSortV3,
+      }),
+    );
+  }
+  if (shareTotal !== 100) {
+    return invalid("strategy_route_invalid", "filters.routes");
+  }
+  routes.sort(
+    (left, right) =>
+      (childOrder.get(left.childId) ?? 0) -
+      (childOrder.get(right.childId) ?? 0),
+  );
+  return valid(Object.freeze(routes));
+}
+
+/** The routes a Run executes: the named routes, or the whole root as one. */
+export function strategyRetrievalRoutesV3(
+  filters: StrategyFiltersV3,
+): readonly StrategyRetrievalRouteV3[] {
+  if (filters.routes === undefined) {
+    return Object.freeze([
+      Object.freeze({
+        childId: null,
+        intent: null,
+        kind: "filtered" as const,
+        ordinal: 0,
+        share: 100,
+        sort: strategyRouteDefaultSortV3,
+      }),
+    ]);
+  }
+  return Object.freeze(
+    filters.routes.map((route, ordinal) =>
+      Object.freeze({ ...route, ordinal }),
+    ),
+  );
 }
 
 /**
@@ -2613,6 +2776,11 @@ export function renderStrategyFiltersV3(filters: StrategyFiltersV3): string {
           ? `same ${clause.scope} employment ${renderPredicate(clause.predicate)} [hard: ${clause.hardLeafIds.join(", ")}]`
           : renderLeaf(clause)
       }`,
+    );
+  }
+  for (const route of normalized.value.routes ?? []) {
+    lines.push(
+      `Route: ${quoted(route.intent)} retrieves ${route.childId} by ${route.sort} for ${route.share}% of the batch`,
     );
   }
   return lines.join("\n");

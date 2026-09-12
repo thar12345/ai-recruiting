@@ -218,6 +218,8 @@ export interface StrategyExpansionAgent {
     metadata: Readonly<{
       maximumOutputTokens: number;
       model: string;
+      /** Canonical hash of the claimed prompt row's reviewed output schema. */
+      promptSchemaHash: string;
       promptTemplate: string;
       timeoutMilliseconds: number;
     }>,
@@ -232,6 +234,7 @@ export type StrategyExpansionClaimResult =
       metadata: Readonly<{
         maximumOutputTokens: number;
         model: string;
+        promptSchemaHash: string;
         promptTemplate: string;
       }>;
       outcome: "claimed";

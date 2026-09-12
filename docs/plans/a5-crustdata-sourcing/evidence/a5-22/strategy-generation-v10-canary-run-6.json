@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-12T05:13:17.015Z",
+  "provider": "openai",
+  "automaticRetry": false,
+  "promptId": "a4000000-0000-4000-8000-000000000011",
+  "promptVersion": 10,
+  "model": "gpt-5.6-terra",
+  "templateHashMatched": true,
+  "schemaHashMatched": true,
+  "outcome": "under_test_passed",
+  "providerCalls": 2,
+  "cases": [
+    {
+      "case": "initial_generation",
+      "providerCalls": 1,
+      "outcome": "completed",
+      "providerErrorCode": null,
+      "validationErrorCode": null,
+      "semanticAccepted": true,
+      "failingChecks": [],
+      "warningCodes": [],
+      "usage": {
+        "inputTokens": 11355,
+        "outputTokens": 5343,
+        "status": "reported"
+      },
+      "criterionCount": 9,
+      "sourceCount": 29,
+      "filters": {
+        "routeCount": 2,
+        "routeSorts": ["profile_updated", "profile_updated"],
+        "routeShares": [65, 35],
+        "routeIntentLengths": [50, 53],
+        "routesWithCurrentTitleAnchor": 2,
+        "locationBounded": true,
+        "hardConstraintCount": 8,
+        "exclusions": {
+          "executive": true,
+          "founder": true,
+          "management": true
+        },
+        "leafFieldInventory": [
+          "current_seniority",
+          "current_title",
+          "person_region"
+        ],
+        "v3LeafFieldsUsed": ["current_seniority"]
+      },
+      "hardLeafPartition": {
+        "duplicateReferenceCount": 0,
+        "expectedHardLeafCount": 8,
+        "flatHardConstraintFields": [
+          "current_title:exclude",
+          "person_region:include"
+        ],
+        "hardExcludeCriteriaWithoutReferences": 0,
+        "nonHardExcludeCriteriaWithReferences": 0,
+        "referencedHardLeafCount": 8,
+        "sameEmploymentHardClauseCount": 0,
+        "sameEmploymentHardLeafIdsMissingFromPredicate": 0,
+        "unknownReferenceCount": 0,
+        "unknownReferenceTargets": [],
+        "unreferencedHardLeafCount": 0
+      },
+      "filterDiagnosis": null,
+      "passed": true
+    },
+    {
+      "case": "pool_evidence_regeneration",
+      "providerCalls": 1,
+      "outcome": "completed",
+      "providerErrorCode": null,
+      "validationErrorCode": null,
+      "semanticAccepted": true,
+      "failingChecks": [],
+      "warningCodes": [],
+      "usage": {
+        "inputTokens": 11452,
+        "outputTokens": 5846,
+        "status": "reported"
+      },
+      "criterionCount": 9,
+      "sourceCount": 37,
+      "filters": {
+        "routeCount": 2,
+        "routeSorts": ["profile_updated", "profile_updated"],
+        "routeShares": [60, 40],
+        "routeIntentLengths": [50, 53],
+        "routesWithCurrentTitleAnchor": 2,
+        "locationBounded": true,
+        "hardConstraintCount": 11,
+        "exclusions": {
+          "executive": true,
+          "founder": true,
+          "management": true
+        },
+        "leafFieldInventory": [
+          "current_function",
+          "current_seniority",
+          "current_title",
+          "person_region",
+          "skill"
+        ],
+        "v3LeafFieldsUsed": ["current_function", "current_seniority"]
+      },
+      "hardLeafPartition": {
+        "duplicateReferenceCount": 0,
+        "expectedHardLeafCount": 11,
+        "flatHardConstraintFields": [
+          "current_title:exclude",
+          "person_region:include"
+        ],
+        "hardExcludeCriteriaWithoutReferences": 0,
+        "nonHardExcludeCriteriaWithReferences": 0,
+        "referencedHardLeafCount": 11,
+        "sameEmploymentHardClauseCount": 0,
+        "sameEmploymentHardLeafIdsMissingFromPredicate": 0,
+        "unknownReferenceCount": 0,
+        "unknownReferenceTargets": [],
+        "unreferencedHardLeafCount": 0
+      },
+      "filterDiagnosis": null,
+      "passed": true,
+      "poolEvidenceSource": "case_a_routes",
+      "poolEvidenceBands": ["too_broad", "too_narrow"],
+      "regenerationDiagnosis": {
+        "hardConstraintCountKept": true,
+        "routeIdsAndIntentsKept": true,
+        "tooBroadRouteChanged": true,
+        "tooBroadRouteLeafDelta": 1,
+        "tooNarrowRouteChanged": true,
+        "tooNarrowRouteLeafDelta": 3,
+        "withinRangeRoutesUnchanged": null
+      }
+    }
+  ]
+}

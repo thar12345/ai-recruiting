@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-12T04:34:17.540Z",
+  "caseId": "strategy_routes_sort_field_inventory",
+  "sourceSha": "33ca30a2d6be44d1c5d2c4d87533525c1b8d8d8e",
+  "requestChecksum": "f57876faeae2a7811a909f22756f92de80a9f79966919b8e9c50af7cfab4b0b4",
+  "apiVersion": "2025-11-01",
+  "outcome": "operator_review_required",
+  "reportedMilliCredits": 0,
+  "accountCreditsBefore": 326.44,
+  "accountCreditsAfter": 326.44,
+  "calls": [
+    {
+      "id": "sort_field_inventory",
+      "endpoint": "search_sorted_sample",
+      "httpStatus": 400,
+      "creditsMilli": 0,
+      "totalCount": null,
+      "returnedRows": 0,
+      "ordering": null,
+      "error": "{\"type\":\"invalid_request\",\"message\":\"Unsupported sort field(s): ['experience.employment_details.current.start_date']. Supported sort fields: ['assessment.authenticity.tier', 'basic_profile.location', 'basic_profile.location.city', 'basic_profile.location.country', 'basic_profile.location.full_locati",
+      "supportedSortFields": [
+        "assessment.authenticity.tier",
+        "basic_profile.location",
+        "basic_profile.location.city",
+        "basic_profile.location.country",
+        "basic_profile.location.full_location",
+        "basic_profile.location.state",
+        "basic_profile.name",
+        "crustdata_person_id",
+        "dev_platform_profiles.followers",
+        "dev_platform_profiles.following",
+        "dev_platform_profiles.max_stars",
+        "dev_platform_profiles.median_stars",
+        "dev_platform_profiles.metadata.created_at",
+        "dev_platform_profiles.public_repo_count",
+        "dev_platform_profiles.total_repos",
+        "dev_platform_profiles.total_stars",
+        "experience.employment_details.company_headcount_latest",
+        "experience.employment_details.company_id",
+        "experience.employment_details.start_date",
+        "experience.employment_details.years_at_company_raw",
+        "metadata.updated_at",
+        "professional_network.connections",
+        "professional_network.followers",
+        "recently_changed_jobs",
+        "updated_at",
+        "years_of_experience_raw"
+      ]
+    }
+  ]
+}

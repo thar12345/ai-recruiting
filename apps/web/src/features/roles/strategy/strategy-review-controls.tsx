@@ -54,6 +54,7 @@ import {
   strategyIntegerBoundFieldsV3,
   strategyRecencyFieldsV3,
   strategyTextFieldsV3,
+  type StrategyRouteV3,
 } from "@provena/domain";
 import {
   ArrowDownIcon,
@@ -65,7 +66,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -79,6 +80,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { StrategyRoutesSummary } from "@/features/roles/strategy/strategy-routes-summary";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -108,6 +110,7 @@ type StrategyEditableVersion = Omit<
 type StrategyEditableFilters = Readonly<{
   hardConstraints: readonly StrategyHardConstraintV3[];
   root: StrategyBooleanGroupV3;
+  routes?: readonly StrategyRouteV3[];
   schemaVersion: FiltersSchemaVersion;
 }>;
 type StrategyEditableContent = Readonly<{
@@ -3024,6 +3027,7 @@ function StrategyEditDialog({
   workspace: StrategyWorkspaceSnapshot;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.review");
+  const format = useFormatter();
   const router = useRouter();
   const feedbackRef = useRef<HTMLDivElement>(null);
   const successHandledRef = useRef(false);
@@ -3108,6 +3112,7 @@ function StrategyEditDialog({
         : { criteria, filters };
   let snapshotValid = false;
   let filterConflict = false;
+  let routeInvalid = false;
   if (version.filtersSchemaVersion === 1) {
     const parsed = strategyDirectEditV1Schema.safeParse(edit);
     const evaluated = parsed.success
@@ -3132,6 +3137,10 @@ function StrategyEditDialog({
     const compared = compareStrategyContentV3(version.content, proposedContent);
     filterConflict =
       !compared.ok && compared.error.code === "strategy_filter_conflict";
+    routeInvalid =
+      filters.routes !== undefined &&
+      !compared.ok &&
+      compared.error.code === "strategy_route_invalid";
     snapshotValid =
       strategyDirectEditV3Schema.safeParse(edit).success &&
       compared.ok &&
@@ -3237,7 +3246,37 @@ function StrategyEditDialog({
             <input name="reason" type="hidden" value="No change" />
           )}
 
-          {changed && filterConflict ? (
+          {changed && routeInvalid && filters.routes !== undefined ? (
+            <Alert variant="warning">
+              <AlertTitle>{t("editor.routes.invalidTitle")}</AlertTitle>
+              <AlertDescription className="flex flex-col items-start gap-2">
+                <span>
+                  {t("editor.routes.invalidDescription", {
+                    routes: format.list(
+                      filters.routes.map((route) => route.intent),
+                      { type: "conjunction" },
+                    ),
+                  })}
+                </span>
+                <Button
+                  onClick={() =>
+                    setFilters(
+                      Object.freeze({
+                        hardConstraints: filters.hardConstraints,
+                        root: filters.root,
+                        schemaVersion: filters.schemaVersion,
+                      }),
+                    )
+                  }
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  {t("editor.routes.remove")}
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : changed && filterConflict ? (
             <Alert variant="warning">
               <AlertTitle>{t("edit.conflictTitle")}</AlertTitle>
               <AlertDescription>
@@ -3507,6 +3546,9 @@ export function StrategyReviewControls({
             <p className="font-sans break-words whitespace-pre-wrap">
               {block.text.length === 0 ? t("blocks.unavailable") : block.text}
             </p>
+            {block.mode === "filters" ? (
+              <StrategyRoutesSummary version={version} />
+            ) : null}
             {block.mode === "filters" && canEdit ? (
               <Button
                 className="self-start"

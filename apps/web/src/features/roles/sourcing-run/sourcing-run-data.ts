@@ -5,10 +5,12 @@ import { randomUUID } from "node:crypto";
 import {
   loadSourcingRunProgress,
   loadSourcingRunRetryQuote,
+  loadSourcingRunRoutes,
   loadSourcingRunSummary,
   type LoadSourcingRunPreparationResult,
   type LoadSourcingRunProgressResult,
   type LoadSourcingRunRetryQuoteResult,
+  type LoadSourcingRunRoutesResult,
   type LoadSourcingRunSummaryResult,
   type SourcingRunProgress,
   type SourcingRunSummary,
@@ -21,6 +23,7 @@ import { redirect } from "next/navigation";
 import type {
   SourcingRunControlView,
   SourcingRunLifecycleControlView,
+  SourcingRunRoutesView,
   SourcingRunSlotState,
   SourcingRunSummaryView,
 } from "@/features/roles/sourcing-run/sourcing-run-state";
@@ -146,6 +149,16 @@ function controlView(
   });
 }
 
+function routesView(
+  result: LoadSourcingRunRoutesResult | null,
+): SourcingRunRoutesView {
+  if (result === null) return Object.freeze({ status: "none" as const });
+  if (result.outcome !== "available") {
+    return Object.freeze({ status: "unavailable" as const });
+  }
+  return Object.freeze({ routes: result.routes, status: "loaded" as const });
+}
+
 /** Load control/read projections independently; neither can hide the other. */
 export async function loadSourcingRunPanelData(
   roleId: string,
@@ -156,6 +169,7 @@ export async function loadSourcingRunPanelData(
   let preparation: LoadSourcingRunPreparationResult;
   let progress: LoadSourcingRunProgressResult | null = null;
   let quote: LoadSourcingRunRetryQuoteResult | null = null;
+  let routes: LoadSourcingRunRoutesResult | null = null;
   let summary: LoadSourcingRunSummaryResult;
   try {
     database = createDatabase(loadWebServerConfig().databaseUrl, {
@@ -173,10 +187,16 @@ export async function loadSourcingRunPanelData(
       loadSourcingRunSummary(database, command),
     ]);
     if (summary.outcome === "ready" && summary.latestRun !== null) {
-      progress = await loadSourcingRunProgress(database, {
-        ...command,
-        sourcingRunId: summary.latestRun.id,
-      });
+      [progress, routes] = await Promise.all([
+        loadSourcingRunProgress(database, {
+          ...command,
+          sourcingRunId: summary.latestRun.id,
+        }),
+        loadSourcingRunRoutes(database, {
+          ...command,
+          sourcingRunId: summary.latestRun.id,
+        }),
+      ]);
       if (
         progress.outcome === "available" &&
         progress.progress.status === "partially_completed"
@@ -204,7 +224,8 @@ export async function loadSourcingRunPanelData(
     preparation.outcome === "forbidden" ||
     summary.outcome === "forbidden" ||
     progress?.outcome === "forbidden" ||
-    quote?.outcome === "forbidden"
+    quote?.outcome === "forbidden" ||
+    routes?.outcome === "forbidden"
   ) {
     redirect("/not-authorized");
   }
@@ -222,6 +243,7 @@ export async function loadSourcingRunPanelData(
           sourcingRunPolicyV1.searchCost
             .initialReservedMilliCreditsPerRequestedProfile,
       }),
+      routes: routesView(routes),
       summary:
         summary.outcome === "ready" &&
         (summary.latestRun === null || progress?.outcome === "available")

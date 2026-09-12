@@ -131,6 +131,15 @@ describe("StrategyExecutionPanel", () => {
                 outcome: "estimated",
                 totalCount,
                 observedAt: "2026-09-11T12:00:00.000Z",
+                routes: [
+                  {
+                    routeId: null,
+                    intent: null,
+                    outcome: "estimated",
+                    totalCount,
+                    observedAt: "2026-09-11T12:00:00.000Z",
+                  },
+                ],
               },
               vi.fn(),
               false,
@@ -164,6 +173,15 @@ describe("StrategyExecutionPanel", () => {
               outcome: "estimated",
               totalCount: 4_210,
               observedAt: "2026-09-11T12:00:00.000Z",
+              routes: [
+                {
+                  routeId: null,
+                  intent: null,
+                  outcome: "estimated",
+                  totalCount: 4_210,
+                  observedAt: "2026-09-11T12:00:00.000Z",
+                },
+              ],
             },
             vi.fn(),
             false,
@@ -185,7 +203,12 @@ describe("StrategyExecutionPanel", () => {
     mocks.actionState.mockImplementation((action: unknown) =>
       action === mocks.poolProbe
         ? [
-            { outcome: "unavailable", totalCount: null, observedAt: null },
+            {
+              outcome: "unavailable",
+              totalCount: null,
+              observedAt: null,
+              routes: [],
+            },
             vi.fn(),
             false,
           ]
@@ -204,6 +227,112 @@ describe("StrategyExecutionPanel", () => {
       ),
     ).toBeVisible();
     expect(screen.queryByText(/people match/u)).toBeNull();
+  });
+
+  it("lists each named route's estimate and an overlapping upper-bound total", () => {
+    mocks.actionState.mockImplementation((action: unknown) =>
+      action === mocks.poolProbe
+        ? [
+            {
+              outcome: "estimated",
+              totalCount: 60_161,
+              observedAt: "2026-09-11T12:00:00.000Z",
+              routes: [
+                {
+                  routeId: "core_ic",
+                  intent: "Core NYC ICs",
+                  outcome: "estimated",
+                  totalCount: 60_000,
+                  observedAt: "2026-09-11T12:00:00.000Z",
+                },
+                {
+                  routeId: "active_movers",
+                  intent: "Active movers",
+                  outcome: "estimated",
+                  totalCount: 161,
+                  observedAt: "2026-09-11T12:01:00.000Z",
+                },
+              ],
+            },
+            vi.fn(),
+            false,
+          ]
+        : undefined,
+    );
+    renderWithIntl(
+      <StrategyExecutionPanel
+        idempotencyKey={ids.idempotency}
+        roleId={ids.role}
+        state={supportedState}
+      />,
+    );
+    const status = within(
+      screen
+        .getByRole("button", { name: "Estimate pool size" })
+        .closest("form")!,
+    ).getByRole("status");
+    expect(status).toHaveTextContent("Pool size by route");
+    expect(status).toHaveTextContent(
+      "Route 1: Core NYC ICs — about 60,000 people",
+    );
+    expect(status).toHaveTextContent(
+      "Very broad: more than 50,000 people match this route.",
+    );
+    expect(status).toHaveTextContent(
+      "Route 2: Active movers — about 161 people",
+    );
+    expect(status).toHaveTextContent(
+      "Up to 60,161 people across routes. Routes can overlap",
+    );
+    expect(screen.queryByText("This pool is very broad")).toBeNull();
+  });
+
+  it("keeps counted routes visible when another route could not be estimated", () => {
+    mocks.actionState.mockImplementation((action: unknown) =>
+      action === mocks.poolProbe
+        ? [
+            {
+              outcome: "waiting",
+              totalCount: null,
+              observedAt: null,
+              routes: [
+                {
+                  routeId: "core_ic",
+                  intent: "Core NYC ICs",
+                  outcome: "estimated",
+                  totalCount: 2_400,
+                  observedAt: "2026-09-11T12:00:00.000Z",
+                },
+                {
+                  routeId: "active_movers",
+                  intent: "Active movers",
+                  outcome: "waiting",
+                  totalCount: null,
+                  observedAt: null,
+                },
+              ],
+            },
+            vi.fn(),
+            false,
+          ]
+        : undefined,
+    );
+    renderWithIntl(
+      <StrategyExecutionPanel
+        idempotencyKey={ids.idempotency}
+        roleId={ids.role}
+        state={supportedState}
+      />,
+    );
+    expect(
+      screen.getByText("Route 2: Active movers — not estimated"),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "The provider rate limit is occupied. Try again shortly.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/across routes/u)).toBeNull();
   });
 
   it("shows exact indexed values without issuing a request while typing", () => {
