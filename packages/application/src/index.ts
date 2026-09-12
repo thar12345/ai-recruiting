@@ -213,6 +213,7 @@ export {
   type StrategyGenerationErrorCode,
   type StrategyGenerationEvidenceItem,
   type StrategyGenerationInvocationMetadata,
+  type StrategyGenerationPoolEvidenceV1,
   type StrategyGenerationRequestCommand,
   type StrategyGenerationRequestError,
   type StrategyGenerationStore,

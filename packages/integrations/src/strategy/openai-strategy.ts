@@ -67,6 +67,9 @@ async function promptFreeGenerationInput(
           }),
       company: input.company,
       companyBrain: input.companyBrain,
+      ...(input.poolEvidence === undefined
+        ? {}
+        : { poolEvidence: input.poolEvidence }),
       role: input.role,
       roleBrain: input.roleBrain,
       schemaVersion: input.schemaVersion,

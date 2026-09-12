@@ -569,16 +569,19 @@ export const sourcingCrustRouteSortWires = Object.freeze({
     Object.freeze({ field: "recently_changed_jobs", order: "desc" }),
     Object.freeze({ field: "crustdata_person_id", order: "asc" }),
   ]),
+  // The account sorts employment dates and tenure only across every
+  // employment: descending start date reads the latest employment start, so
+  // the most recently started roles come first.
   role_started: Object.freeze([
     Object.freeze({
-      field: "experience.employment_details.current.start_date",
-      order: "asc",
+      field: "experience.employment_details.start_date",
+      order: "desc",
     }),
     Object.freeze({ field: "crustdata_person_id", order: "asc" }),
   ]),
   company_tenure: Object.freeze([
     Object.freeze({
-      field: "experience.employment_details.current.years_at_company_raw",
+      field: "experience.employment_details.years_at_company_raw",
       order: "desc",
     }),
     Object.freeze({ field: "crustdata_person_id", order: "asc" }),
@@ -594,11 +597,8 @@ export const sourcingCrustSearchSortsSchema = z.union([
   z.tuple([providerIdentitySort]),
   leadingSort("metadata.updated_at", "desc"),
   leadingSort("recently_changed_jobs", "desc"),
-  leadingSort("experience.employment_details.current.start_date", "asc"),
-  leadingSort(
-    "experience.employment_details.current.years_at_company_raw",
-    "desc",
-  ),
+  leadingSort("experience.employment_details.start_date", "desc"),
+  leadingSort("experience.employment_details.years_at_company_raw", "desc"),
 ]);
 
 /** Fixed transport shape also supports separately bounded operator canaries. */

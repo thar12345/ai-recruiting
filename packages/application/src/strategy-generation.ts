@@ -100,8 +100,28 @@ export type StrategyGenerationEvidenceItem = Readonly<{
   text: string;
 }>;
 
+/**
+ * Measured pool sizes of the previous candidate's retrieval routes. A
+ * regeneration receives them so it can tighten or broaden routes toward the
+ * reviewed target range; counts are provider totals, never profiles.
+ */
+export type StrategyGenerationPoolEvidenceV1 = Readonly<{
+  schemaVersion: 1;
+  /** The regeneration this evidence informs: 1 or 2. */
+  iteration: number;
+  targetRange: Readonly<{ maximum: number; minimum: number }>;
+  routes: readonly Readonly<{
+    band: "too_broad" | "too_narrow" | "unavailable" | "within_range";
+    intent: string | null;
+    routeId: string | null;
+    totalCount: number | null;
+  }>[];
+}>;
+
 type ExactStrategyGenerationInputBase = Readonly<{
   asOfDate: string;
+  /** Present only on a pool-refinement regeneration. */
+  poolEvidence?: StrategyGenerationPoolEvidenceV1;
   company: Readonly<{ id: string; name: string }>;
   companyBrain: Readonly<{
     coverage: Readonly<Record<CompanyBrainSection, CompanyBrainCoverage>>;

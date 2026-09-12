@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   allocateStrategyRouteLimits,
+  canonicalStrategyJson,
   checksumStrategyContentV3,
   normalizeStrategyContentV3,
   normalizeStrategyFiltersV3,
@@ -275,6 +276,31 @@ describe("Filters V3 named routes", () => {
     );
     const filters: StrategyFiltersV3 = first.value.filters;
     expect(filters.routes).toHaveLength(2);
+  });
+});
+
+describe("Filters V3 routes database parity", () => {
+  // supabase/tests/82_strategy_filters_v3_routes.test.sql pins the same
+  // vector, so the stored checksum and rendering cannot drift.
+  it("matches the database checksum and rendering parity vector", async () => {
+    const parity = normalizeStrategyContentV3({
+      criteria,
+      filters: routedFilters(namedRoutes),
+    });
+    expect(parity.ok).toBe(true);
+    if (!parity.ok) return;
+    expect(canonicalStrategyJson(parity.value.filters)).toMatchInlineSnapshot(
+      `"{"hardConstraints":[{"field":"person_region","id":"nyc_region","kind":"set","polarity":"include","values":["New York"]}],"root":{"children":[{"field":"current_title","id":"core_ic","kind":"set","polarity":"include","values":["Software Engineer"]},{"children":[{"field":"current_title","id":"mover_title","kind":"set","polarity":"include","values":["Backend Engineer"]},{"field":"recently_changed_jobs","id":"mover_signal","kind":"boolean","value":true}],"id":"active_movers","kind":"all"}],"id":"root","kind":"any"},"routes":[{"childId":"core_ic","intent":"Core NYC ICs","kind":"filtered","share":60,"sort":"profile_updated"},{"childId":"active_movers","intent":"Active movers","kind":"filtered","share":40,"sort":"recently_changed_jobs"}],"schemaVersion":3}"`,
+    );
+    expect(
+      await checksumStrategyContentV3(parity.value, mappingContractId),
+    ).toBe("7ab9a24893edd9152c81df8480ad312912dad2757d279585fee6534d95022d38");
+    expect(renderStrategyFiltersV3(parity.value.filters).split("\n")).toEqual([
+      'Targeting: (current title is any of "Software Engineer" OR (current title is any of "Backend Engineer" AND recently changed jobs))',
+      'Hard constraint: region is any of "New York"',
+      'Route: "Core NYC ICs" retrieves core_ic by profile_updated for 60% of the batch',
+      'Route: "Active movers" retrieves active_movers by recently_changed_jobs for 40% of the batch',
+    ]);
   });
 });
 
