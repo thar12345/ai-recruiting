@@ -164,6 +164,7 @@ const workspace = Object.freeze({
     versionNumber: 1,
   },
   generationEligible: false,
+  generationRoutePools: null,
   latestApproval: null,
   regenerationReason: null,
   latestGeneration: {
@@ -570,7 +571,85 @@ describe("Strategy workspace repository", () => {
     });
   });
 
+  it("maps the current version's measured and unmeasured route pools", async () => {
+    await expect(
+      createStrategyWorkspaceRepository(
+        vi.fn().mockResolvedValue([
+          {
+            outcome: "ready",
+            workspaceJson: {
+              ...workspace,
+              generationRoutePools: {
+                routes: [
+                  {
+                    band: "too_broad",
+                    poolState: "measured",
+                    routeId: "new_york",
+                    totalCount: 56_643,
+                  },
+                  {
+                    band: null,
+                    poolState: "unmeasured",
+                    routeId: "connecticut",
+                    totalCount: null,
+                  },
+                ],
+                versionId: ids.version,
+              },
+            },
+          },
+        ]),
+      ).loadWorkspace(input),
+    ).resolves.toMatchObject({
+      workspace: {
+        generationRoutePools: {
+          routes: [
+            { band: "too_broad", poolState: "measured", totalCount: 56_643 },
+            { band: null, poolState: "unmeasured", totalCount: null },
+          ],
+          versionId: ids.version,
+        },
+      },
+    });
+  });
+
+  const measuredRoute = {
+    band: "within_range",
+    poolState: "measured",
+    routeId: "core",
+    totalCount: 900,
+  };
   it.each([
+    [
+      "route pools for another version",
+      {
+        ...workspace,
+        generationRoutePools: {
+          routes: [measuredRoute],
+          versionId: ids.job,
+        },
+      },
+    ],
+    [
+      "a band that disagrees with the count",
+      {
+        ...workspace,
+        generationRoutePools: {
+          routes: [{ ...measuredRoute, band: "too_broad" }],
+          versionId: ids.version,
+        },
+      },
+    ],
+    [
+      "an unmeasured route that carries a count",
+      {
+        ...workspace,
+        generationRoutePools: {
+          routes: [{ ...measuredRoute, band: null, poolState: "unmeasured" }],
+          versionId: ids.version,
+        },
+      },
+    ],
     ["an unknown reason", { ...workspace, regenerationReason: "prompt_old" }],
     [
       "eligibility on a current version without a reason",

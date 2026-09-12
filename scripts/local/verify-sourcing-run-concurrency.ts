@@ -2527,6 +2527,9 @@ async function verify(target: VerificationTarget): Promise<void> {
     );
     if (stale.outcome !== "stale") fail();
     stage = "search workflow and receipt ingestion";
+    // The indexed preflight now answers as soon as its last value is checked,
+    // so the shared Crust pacing it just took can still be held here.
+    await releaseSearchPacing(owner);
     await verifySearchWorkflow(
       owner,
       worker,
@@ -2743,6 +2746,7 @@ async function activateFixtureForSourcing(
         }),
       },
       newClaimToken: randomUUID,
+      now: () => performance.now(),
       wait: (milliseconds) =>
         new Promise((done) => setTimeout(done, milliseconds)),
     },

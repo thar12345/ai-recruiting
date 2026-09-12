@@ -3547,7 +3547,10 @@ export function StrategyReviewControls({
               {block.text.length === 0 ? t("blocks.unavailable") : block.text}
             </p>
             {block.mode === "filters" ? (
-              <StrategyRoutesSummary version={version} />
+              <StrategyRoutesSummary
+                routePools={workspace.generationRoutePools}
+                version={version}
+              />
             ) : null}
             {block.mode === "filters" && canEdit ? (
               <Button

@@ -26,6 +26,27 @@ export function parseCrustPoolProbeRequest(input: unknown) {
 }
 
 /**
+ * The account reports `x-ratelimit-reset` on every Search, not only when it
+ * wants a pause: a PRO-184 canary answered three back-to-back probes with 29,
+ * 28 and 27 of 30 requests left and a 60-second reset. Settlement holds the
+ * shared Search permit for any reported cooldown, so the reset is one only
+ * once the window is spent, unknown or refused.
+ */
+function enforcedCooldownMs(
+  metadata: Readonly<{
+    rateRemaining: number | null;
+    retryAfterMs: number | null;
+  }>,
+  rateLimited: boolean,
+): number | null {
+  return rateLimited ||
+    metadata.rateRemaining === null ||
+    metadata.rateRemaining === 0
+    ? metadata.retryAfterMs
+    : null;
+}
+
+/**
  * Fixed-origin pool-size probe. The returned profile row is discarded before
  * it leaves this adapter; only `total_count` and usage evidence cross.
  */
@@ -69,7 +90,11 @@ export function createCrustStrategyPoolProbe(
           requestIdPattern.test(result.metadata.privateRequestId)
             ? result.metadata.privateRequestId
             : null,
-        retryAfterMs: result.metadata.retryAfterMs,
+        retryAfterMs: enforcedCooldownMs(
+          result.metadata,
+          result.outcome !== "accepted" &&
+            result.errorCode === "provider_rate_limited",
+        ),
       });
       if (result.outcome === "accepted")
         return result.value.totalCount === null

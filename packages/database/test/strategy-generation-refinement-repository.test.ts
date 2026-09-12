@@ -303,6 +303,104 @@ describe("Strategy generation refinement repository", () => {
     ).rejects.toThrow();
   });
 
+  it("records route pool states from exact request identities", async () => {
+    const routes = [
+      { requestHash: hash, routeId: "new_york" },
+      { requestHash: "d".repeat(64), routeId: "connecticut" },
+    ];
+    const execute = executor({
+      outcome: "recorded",
+      routes: [
+        { poolState: "measured", routeId: "new_york", totalCount: 56_643 },
+        { poolState: "unmeasured", routeId: "connecticut", totalCount: null },
+      ],
+    });
+    await expect(
+      createStrategyGenerationRefinementRepository(
+        execute,
+      ).recordStrategyGenerationRoutePools({
+        candidateId: id(5),
+        claimToken: id(2),
+        jobId: id(1),
+        routes,
+      }),
+    ).resolves.toEqual({
+      outcome: "recorded",
+      routes: [
+        { poolState: "measured", routeId: "new_york", totalCount: 56_643 },
+        { poolState: "unmeasured", routeId: "connecticut", totalCount: null },
+      ],
+    });
+    const [sql, ...parameters] = execute.mock.calls[0]!;
+    expect(sql.join("?")).toContain(
+      "private.record_strategy_generation_route_pools",
+    );
+    expect(parameters).toEqual([id(1), id(2), id(5), JSON.stringify(routes)]);
+  });
+
+  it.each([
+    [
+      "a measured route without a count",
+      [
+        { poolState: "measured", routeId: "new_york", totalCount: null },
+        { poolState: "unmeasured", routeId: "connecticut", totalCount: null },
+      ],
+    ],
+    [
+      "an unmeasured route with a count",
+      [
+        { poolState: "measured", routeId: "new_york", totalCount: 1 },
+        { poolState: "unmeasured", routeId: "connecticut", totalCount: 3 },
+      ],
+    ],
+    [
+      "routes out of order",
+      [
+        { poolState: "unmeasured", routeId: "connecticut", totalCount: null },
+        { poolState: "measured", routeId: "new_york", totalCount: 1 },
+      ],
+    ],
+  ])("refuses recorded route pools with %s", async (_label, recorded) => {
+    await expect(
+      createStrategyGenerationRefinementRepository(
+        executor({ outcome: "recorded", routes: recorded }),
+      ).recordStrategyGenerationRoutePools({
+        candidateId: id(5),
+        claimToken: id(2),
+        jobId: id(1),
+        routes: [
+          { requestHash: hash, routeId: "new_york" },
+          { requestHash: "d".repeat(64), routeId: "connecticut" },
+        ],
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("passes closed route pool refusals and refuses a malformed request before SQL", async () => {
+    await expect(
+      createStrategyGenerationRefinementRepository(
+        executor({ outcome: "claim_lost" }),
+      ).recordStrategyGenerationRoutePools({
+        candidateId: id(5),
+        claimToken: id(2),
+        jobId: id(1),
+        routes: [{ requestHash: hash, routeId: null }],
+      }),
+    ).resolves.toEqual({ outcome: "claim_lost" });
+    const execute = executor({ outcome: "not_found" });
+    await expect(
+      createStrategyGenerationRefinementRepository(
+        execute,
+      ).recordStrategyGenerationRoutePools({
+        candidateId: id(5),
+        claimToken: id(2),
+        jobId: id(1),
+        routes: [{ requestHash: "not-a-hash", routeId: null }],
+      }),
+    ).rejects.toThrow();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("parses supersession counts and closed refusals", async () => {
     await expect(
       createStrategyGenerationRefinementRepository(
