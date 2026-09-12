@@ -17,6 +17,11 @@ import {
 } from "@provena/application";
 import { strategyGenerationRequestedEnvelopeSchema } from "@provena/contracts";
 
+import { crustAdmissionWaitSeconds } from "./crust-admission-wait";
+
+/** Five waits of 5, 5, 15, 30 and 65 seconds outlast a one-minute cooldown. */
+const strategyPoolProbeWaits = 5;
+
 export const strategyGenerationRequestedEvent = eventType(
   "provena/strategy.generate.requested.v1",
   { schema: strategyGenerationRequestedEnvelopeSchema, version: "1" },
@@ -250,14 +255,21 @@ export function createGenerateStrategy(
           `probe-strategy-candidate-pools-${iteration}`,
           () => probePools(candidateId),
         )) as StrategyCandidatePoolStepResult;
-        if (pools.outcome === "waiting") {
-          // The shared Search permit spaces requests; wait outside any step.
+        // Shared Crust pacing spaces requests and a provider cooldown can hold
+        // it for a minute. Wait outside any step, each wait shorter than the
+        // two-minute generation claim that every probe renews.
+        for (
+          let wait = 0;
+          pools.outcome === "waiting" && wait < strategyPoolProbeWaits;
+          wait += 1
+        ) {
+          const retry = wait === 0 ? "" : `-${wait}`;
           await step.sleep(
-            `wait-for-strategy-candidate-pool-permit-${iteration}`,
-            "3s",
+            `wait-for-strategy-candidate-pool-permit-${iteration}${retry}`,
+            `${crustAdmissionWaitSeconds(wait, null, 65)}s`,
           );
           pools = (await step.run(
-            `probe-strategy-candidate-pools-${iteration}-retry`,
+            `probe-strategy-candidate-pools-${iteration}-retry${retry}`,
             () => probePools(candidateId),
           )) as StrategyCandidatePoolStepResult;
         }

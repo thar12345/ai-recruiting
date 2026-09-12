@@ -50,7 +50,7 @@ describe("safe account discovery observations", () => {
           schemaVersion: 1,
           endpointGranted: true,
           observedAt: at,
-          expiresAt: "2026-09-07T12:15:00.000Z",
+          expiresAt: "2026-09-07T12:45:00.000Z",
           creditsRemaining: credits,
         },
       });

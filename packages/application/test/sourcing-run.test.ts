@@ -125,7 +125,7 @@ function accountObservation(): CrustAccountCapabilityObservation {
       profileEnrich: endpoint("profile_enrich"),
       search: endpoint("search"),
     },
-    expiresAt: "2026-09-08T12:10:00.000Z",
+    expiresAt: "2026-09-08T12:40:00.000Z",
     globalErrorCode: null,
     globalStatus: "connected",
     observedAt,
