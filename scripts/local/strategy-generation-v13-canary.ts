@@ -47,8 +47,6 @@ async function reviewedOutputSchema() {
  * the reviewed workflows credential selector owns the key boundary.
  */
 async function openAIApiKey(): Promise<string | undefined> {
-  const supplied = process.env.OPENAI_API_KEY?.trim();
-  if (supplied) return supplied;
   return (
     await loadA5SelectedWorkflowsCrustConfig("OPENAI_API_KEY")
   ).apiKey?.trim();
