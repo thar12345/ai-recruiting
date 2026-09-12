@@ -35,6 +35,8 @@ describe("Strategy pool-size probe contract", () => {
       cacheTtlHours: 24,
       broadPoolAbove: 50_000,
       narrowPoolBelow: 50,
+      maximumRoutes: 4,
+      routeAdmissionWaitMilliseconds: 2_100,
     });
   });
 
@@ -89,20 +91,39 @@ describe("Strategy pool-size probe contract", () => {
   });
 
   it("requires a count and time exactly when an estimate is returned", () => {
+    const observedAt = "2026-09-11T12:00:00.000Z";
+    const route = (routeId: string, totalCount: number) => ({
+      routeId,
+      intent: `Route ${routeId}`,
+      outcome: "estimated" as const,
+      totalCount,
+      observedAt,
+    });
     expect(
       strategyPoolProbeResponseSchema.safeParse({
         outcome: "estimated",
         totalCount: 12,
-        observedAt: "2026-09-11T12:00:00.000Z",
+        observedAt,
+        routes: [route("core", 8), route("movers", 4)],
       }).success,
     ).toBe(true);
-    expect(
-      strategyPoolProbeResponseSchema.safeParse({
-        outcome: "unavailable",
-        totalCount: 12,
-        observedAt: null,
-      }).success,
-    ).toBe(false);
+    for (const invalid of [
+      { outcome: "unavailable", totalCount: 12, observedAt: null, routes: [] },
+      // Every route must be counted before the Strategy has an estimate.
+      { outcome: "estimated", totalCount: 12, observedAt, routes: [] },
+      {
+        outcome: "estimated",
+        totalCount: 8,
+        observedAt,
+        routes: [
+          route("core", 8),
+          { ...route("movers", 4), outcome: "waiting", totalCount: null },
+        ],
+      },
+    ])
+      expect(strategyPoolProbeResponseSchema.safeParse(invalid).success).toBe(
+        false,
+      );
   });
 });
 

@@ -82,6 +82,10 @@ export {
   type SourcingRunRepository,
 } from "./sourcing-run-repository.ts";
 export {
+  createSourcingRunRoutesRepository,
+  type SourcingRunRoutesQueryExecutor,
+} from "./sourcing-run-routes-repository.ts";
+export {
   createSourcingEvaluationRepository,
   type SourcingEvaluationQueryExecutor,
   type SourcingEvaluationRepository,

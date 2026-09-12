@@ -11,10 +11,12 @@ import {
   type ActivateRoleForSourcingRequest,
   type ExactSourcingStrategyIdentity,
   type SourcingRunStatus,
+  type SourcingRunRoutesEnvelope,
   type StartSourcingRunRequest,
 } from "@provena/contracts";
 import {
   canonicalStrategyJson,
+  normalizeStrategyContentV3,
   type RoleLifecycleStatus,
 } from "@provena/domain";
 
@@ -23,7 +25,8 @@ import {
   type SourcingSearchAdmissionProofV2,
 } from "./crust-capabilities.ts";
 import {
-  buildStrategyCrustdataSearchRequest,
+  buildStrategyCrustdataRouteRequests,
+  compileStrategyCrustdataRoutes,
   type PreparedStrategyCrustdataSearchRequest,
 } from "./strategy-crustdata-compiler.ts";
 import {
@@ -331,6 +334,12 @@ export type PreparedSourcingRunIntent = Readonly<{
   requestedBatchSize: number;
   reservedSearchMilliCredits: number;
   roleId: string;
+  /**
+   * The retrieval plan the database re-derives from the whole request and
+   * the frozen Strategy version; building it first refuses an unexecutable
+   * plan before any write.
+   */
+  routesEnvelope: SourcingRunRoutesEnvelope;
   scoringCostPolicyId: string;
   scoringMaximumMilliCredits: number;
   scoringPolicyVersion:
@@ -631,7 +640,19 @@ export async function prepareSourcingRunRequest(
     );
   }
 
-  const preparedRequest = await buildStrategyCrustdataSearchRequest({
+  const content = normalizeStrategyContentV3(
+    input.preparation.strategy.content,
+  );
+  const compiledRoutes = content.ok
+    ? await compileStrategyCrustdataRoutes({
+        compiled: readiness.compiled,
+        filters: content.value.filters,
+      })
+    : null;
+  if (compiledRoutes === null || !compiledRoutes.ok) {
+    return preparationError("sourcing_run_request_invalid", "validation");
+  }
+  const routeRequests = await buildStrategyCrustdataRouteRequests({
     compiled: readiness.compiled,
     excludedLinkedInProfileUrls: input.preparation.excludedLinkedInProfileUrls,
     maximumExclusions: input.preparation.maximumExclusions,
@@ -640,10 +661,15 @@ export async function prepareSourcingRunRequest(
         ? sourcingProfessionalSearchProjectionV2
         : sourcingProfessionalSearchProjectionV1,
     requestedBatchSize: request.requestedBatchSize,
+    routes: compiledRoutes.value,
   });
-  if (!preparedRequest.ok) {
+  if (!routeRequests.ok) {
     return preparationError("sourcing_run_request_invalid", "validation");
   }
+  const preparedRequest = Object.freeze({
+    ok: true as const,
+    value: routeRequests.value.whole,
+  });
   const capabilityContextChecksum =
     await checksumStrategyCrustCapabilityContextV1(capabilityContext);
   const indexedValueChecks = Object.freeze(
@@ -682,6 +708,7 @@ export async function prepareSourcingRunRequest(
           .initialReservedMilliCreditsPerRequestedProfile *
         request.requestedBatchSize,
       roleId: request.roleId,
+      routesEnvelope: routeRequests.value.envelope,
       scoringCostPolicyId: policy.scoringCostPolicyId,
       scoringMaximumMilliCredits:
         policy.scoringReservationMilliUsdPerCandidate *

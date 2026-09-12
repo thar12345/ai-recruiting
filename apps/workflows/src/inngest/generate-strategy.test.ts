@@ -10,7 +10,15 @@ import type {
   StrategyGenerator,
 } from "@provena/application";
 import { strategyCrustdataMappingContractId } from "@provena/contracts";
-import { syntheticStrategyGenerationOutput, testUuid } from "@provena/testkit";
+import {
+  buildRoutedStrategyGenerationInput,
+  createStrategyGenerationRefinementStoreFake,
+  createStrategyPoolProbeProviderFake,
+  routedStrategyGenerationIds,
+  routedStrategyGenerationOutput,
+  syntheticStrategyGenerationOutput,
+  testUuid,
+} from "@provena/testkit";
 
 import {
   createGenerateStrategy,
@@ -416,6 +424,246 @@ describe("Strategy generation workflow", () => {
     expect(fn.opts).toMatchObject({
       concurrency: [{ limit: 4 }, { key: "event.data.roleId", limit: 1 }],
       retries: 5,
+    });
+  });
+
+  describe("with pool refinement", () => {
+    // Title handles choose each route's synthetic provider total.
+    const poolTotals = (serializedFilters: string) =>
+      serializedFilters.includes("broad engineer")
+        ? 80_000
+        : serializedFilters.includes("rare engineer")
+          ? 12
+          : 900;
+
+    function generatorReturning(...outputs: unknown[]): StrategyGenerator {
+      const generate = vi.fn();
+      outputs.forEach((output, index) =>
+        generate.mockResolvedValueOnce({
+          inputTokenCount: 100 + index,
+          outcome: "succeeded",
+          output,
+          outputTokenCount: 50 + index,
+          providerResponseId: `fake-strategy-response-${index}`,
+          usageMeasurementStatus: "reported",
+        }),
+      );
+      return { generate };
+    }
+
+    async function runRefinement(
+      generator: StrategyGenerator,
+      countFor: (serializedFilters: string) => number | null = poolTotals,
+    ) {
+      const fake = createStrategyGenerationRefinementStoreFake(
+        await buildRoutedStrategyGenerationInput(),
+      );
+      const provider = createStrategyPoolProbeProviderFake(countFor);
+      const fn = createGenerateStrategy(
+        new Inngest({ id: "strategy-refinement-test", isDev: true }),
+        fake.store,
+        generator,
+        {
+          claimToken: () => ids.claim,
+          now: () => new Date("2026-09-12T12:00:00Z"),
+        },
+        { provider, store: fake.store },
+      );
+      const result = await new InngestTestEngine({ function: fn }).execute({
+        events: [
+          {
+            ...event(),
+            data: {
+              ...event().data,
+              companyId: routedStrategyGenerationIds.company,
+              roleId: routedStrategyGenerationIds.role,
+            },
+          },
+        ],
+      });
+      return {
+        fake,
+        provider,
+        result,
+        steps: result.ctx.step.run.mock.calls.map(([name]) => name),
+      };
+    }
+
+    it("persists an in-range first candidate after one model call", async () => {
+      const generator = generatorReturning(
+        routedStrategyGenerationOutput(
+          "Software Engineer",
+          "Platform Engineer",
+        ),
+      );
+      const { fake, provider, result, steps } = await runRefinement(generator);
+
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({
+        outcome: "completed",
+        versionId: routedStrategyGenerationIds.version,
+      });
+      expect(generator.generate).toHaveBeenCalledOnce();
+      expect(provider.requests).toHaveLength(2);
+      expect(steps).toEqual([
+        "register-strategy-workflow-run",
+        "create-strategy-claim-token",
+        "generate-strategy-candidate-0",
+        "probe-strategy-candidate-pools-0",
+        "complete-strategy-generation",
+      ]);
+      expect(fake.completions).toHaveLength(1);
+      expect(fake.completions[0]!.aiRunId).toBe(fake.candidates[0]!.aiRunId);
+      expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
+        "accepted",
+      ]);
+      expect(JSON.stringify(result.result)).not.toContain("Engineer");
+    });
+
+    it("regenerates a too-broad candidate once with its pool evidence", async () => {
+      const generator = generatorReturning(
+        routedStrategyGenerationOutput("Software Engineer", "Broad Engineer"),
+        routedStrategyGenerationOutput(
+          "Software Engineer",
+          "Platform Engineer",
+        ),
+      );
+      const { fake, result, steps } = await runRefinement(generator);
+
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({ outcome: "completed" });
+      expect(generator.generate).toHaveBeenCalledTimes(2);
+      const firstInput = vi.mocked(generator.generate).mock.calls[0]![0];
+      const secondInput = vi.mocked(generator.generate).mock.calls[1]![0];
+      expect(firstInput.poolEvidence).toBeUndefined();
+      expect(secondInput.poolEvidence).toEqual({
+        iteration: 1,
+        routes: [
+          {
+            band: "within_range",
+            intent: "Core engineers",
+            routeId: "core_titles",
+            totalCount: 900,
+          },
+          {
+            band: "too_broad",
+            intent: "Recent movers",
+            routeId: "mover_titles",
+            totalCount: 80_000,
+          },
+        ],
+        schemaVersion: 1,
+        targetRange: { maximum: 50_000, minimum: 50 },
+      });
+      expect(steps).toEqual([
+        "register-strategy-workflow-run",
+        "create-strategy-claim-token",
+        "generate-strategy-candidate-0",
+        "probe-strategy-candidate-pools-0",
+        "generate-strategy-candidate-1",
+        "probe-strategy-candidate-pools-1",
+        "complete-strategy-generation",
+      ]);
+      expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
+        "superseded",
+        "accepted",
+      ]);
+      expect(fake.completions[0]!.aiRunId).toBe(fake.candidates[1]!.aiRunId);
+      expect([...fake.aiRuns.values()].map((run) => run.status)).toEqual([
+        "cancelled",
+        "succeeded",
+      ]);
+    });
+
+    it("persists the latest valid candidate when three stay out of range", async () => {
+      const generator = generatorReturning(
+        routedStrategyGenerationOutput("Software Engineer", "Broad Engineer"),
+        routedStrategyGenerationOutput("Rare Engineer", "Platform Engineer"),
+        routedStrategyGenerationOutput("Broad Engineer", "Platform Engineer"),
+      );
+      const { fake, provider, result, steps } = await runRefinement(generator);
+
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({ outcome: "completed" });
+      expect(generator.generate).toHaveBeenCalledTimes(3);
+      // The final candidate is persisted without spending on its routes.
+      expect(provider.requests).toHaveLength(4);
+      expect(steps).toEqual([
+        "register-strategy-workflow-run",
+        "create-strategy-claim-token",
+        "generate-strategy-candidate-0",
+        "probe-strategy-candidate-pools-0",
+        "generate-strategy-candidate-1",
+        "probe-strategy-candidate-pools-1",
+        "generate-strategy-candidate-2",
+        "complete-strategy-generation",
+      ]);
+      expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
+        "superseded",
+        "superseded",
+        "accepted",
+      ]);
+      expect(fake.completions[0]!.aiRunId).toBe(fake.candidates[2]!.aiRunId);
+    });
+
+    it("falls back to the earlier valid candidate after an invalid regeneration", async () => {
+      const generator = generatorReturning(
+        routedStrategyGenerationOutput("Software Engineer", "Broad Engineer"),
+        { schemaVersion: 1 },
+      );
+      const { fake, result, steps } = await runRefinement(generator);
+
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({ outcome: "completed" });
+      expect(generator.generate).toHaveBeenCalledTimes(2);
+      expect(steps).toEqual([
+        "register-strategy-workflow-run",
+        "create-strategy-claim-token",
+        "generate-strategy-candidate-0",
+        "probe-strategy-candidate-pools-0",
+        "generate-strategy-candidate-1",
+        "complete-strategy-generation",
+      ]);
+      expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
+        "accepted",
+        "invalid",
+      ]);
+      expect(fake.records[1]).toMatchObject({
+        contentChecksum: null,
+        output: null,
+        status: "invalid",
+      });
+      expect(fake.completions[0]!.aiRunId).toBe(fake.candidates[0]!.aiRunId);
+      expect([...fake.aiRuns.values()].map((run) => run.status)).toEqual([
+        "succeeded",
+        "failed",
+      ]);
+    });
+
+    it("persists the single candidate when the probe provider is unavailable", async () => {
+      const generator = generatorReturning(
+        routedStrategyGenerationOutput("Software Engineer", "Broad Engineer"),
+      );
+      const { fake, provider, result, steps } = await runRefinement(
+        generator,
+        () => null,
+      );
+
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({ outcome: "completed" });
+      expect(generator.generate).toHaveBeenCalledOnce();
+      // An unconfigured first route stops the remaining routes from spending.
+      expect(provider.requests).toHaveLength(1);
+      expect(steps).toEqual([
+        "register-strategy-workflow-run",
+        "create-strategy-claim-token",
+        "generate-strategy-candidate-0",
+        "probe-strategy-candidate-pools-0",
+        "complete-strategy-generation",
+      ]);
+      expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
+        "accepted",
+      ]);
     });
   });
 

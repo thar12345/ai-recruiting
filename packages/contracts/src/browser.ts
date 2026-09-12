@@ -3,7 +3,9 @@ export {};
 export {
   classifyStrategyPoolSize,
   strategyPoolProbePolicyV1,
+  type StrategyPoolProbeOutcome,
   type StrategyPoolProbeResponse,
+  type StrategyPoolProbeRouteResult,
   type StrategyPoolSizeBand,
 } from "./strategy-pool-probe.ts";
 export {
@@ -74,6 +76,10 @@ export {
   type SourcingRunStatus,
   type StartSourcingRunRequest,
 } from "./sourcing-run.ts";
+export {
+  type SourcingRunRouteProgress,
+  type SourcingRunRouteSearchState,
+} from "./sourcing-run-routes.ts";
 export {
   confirmStrategyExpansionSchema,
   rejectStrategyExpansionSchema,

@@ -1,6 +1,9 @@
 import {
+  reviewedStrategyAfterStateSchema,
   strategyExpansionOpenAIJsonSchema,
   strategyExpansionOpenAIJsonSchemaV3,
+  strategyExpansionOpenAIJsonSchemaV3Routes,
+  withoutNullStrategyRoutesAt,
 } from "./openai-strategy-schemas.ts";
 import "server-only";
 
@@ -86,12 +89,23 @@ export function createOpenAIStrategyExpansionAgentFromSender(
       input: Parameters<StrategyExpansionAgent["generate"]>[0],
       metadata: Parameters<StrategyExpansionAgent["generate"]>[1],
     ) {
-      // The proposed after-state keeps the base's Filters contract.
-      const usesV3 = input.baseContent.filters.schemaVersion === 3;
-      const outputSchema = usesV3
-        ? strategyExpansionOpenAIJsonSchemaV3
-        : strategyExpansionOpenAIJsonSchema;
-      if (!sourcingStrategyAiRequestIsBounded(input, outputSchema, metadata))
+      // The proposed after-state keeps the base's Filters contract, and the
+      // wire schema is exactly the one the claimed prompt row pinned.
+      const outputSchema = await reviewedStrategyAfterStateSchema(
+        input.baseContent.filters.schemaVersion,
+        metadata.promptSchemaHash,
+        {
+          v2: strategyExpansionOpenAIJsonSchema,
+          v3: strategyExpansionOpenAIJsonSchemaV3,
+          v3Routes: strategyExpansionOpenAIJsonSchemaV3Routes,
+        },
+      );
+      const usesRoutes =
+        outputSchema === strategyExpansionOpenAIJsonSchemaV3Routes;
+      if (
+        outputSchema === null ||
+        !sourcingStrategyAiRequestIsBounded(input, outputSchema, metadata)
+      )
         return Object.freeze({
           errorCode: "configuration_unavailable" as const,
           status: "failed" as const,
@@ -111,9 +125,11 @@ export function createOpenAIStrategyExpansionAgentFromSender(
             stream: false,
             text: {
               format: {
-                name: usesV3
-                  ? "strategy_expansion_filters_v3"
-                  : "strategy_expansion_v1",
+                name: usesRoutes
+                  ? "strategy_expansion_filters_v3_routes"
+                  : outputSchema === strategyExpansionOpenAIJsonSchemaV3
+                    ? "strategy_expansion_filters_v3"
+                    : "strategy_expansion_v1",
                 schema: outputSchema,
                 strict: true,
                 type: "json_schema",
@@ -145,7 +161,11 @@ export function createOpenAIStrategyExpansionAgentFromSender(
       } catch {
         return failed("invalid", usage);
       }
-      const parsed = strategyExpansionProviderOutputSchema.safeParse(output);
+      const parsed = strategyExpansionProviderOutputSchema.safeParse(
+        usesRoutes
+          ? withoutNullStrategyRoutesAt(output, ["afterState", "filters"])
+          : output,
+      );
       if (
         !parsed.success ||
         parsed.data.afterState.filters.schemaVersion !==

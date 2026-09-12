@@ -605,6 +605,14 @@ feedback-review v3 prompts are seeded inactive. Bounded account canaries
 checked every V3 filter shape, the recency sort and the pool-size probe against
 Crust, and three consecutive synthetic v9 generations against OpenAI; nothing
 was activated.
+Filters V3 can name one to four retrieval routes, each with an intent, a share
+of the batch and a sort. A Run freezes them, runs one fenced Search per route,
+quarantines a person another route already returned and surfaces once; the
+Sourcing page shows per-route progress. Route-aware generation v10, agent v6,
+expansion v4 and feedback-review v4 prompts are seeded inactive, and behind the
+pool-probe gate generation regenerates at most twice against per-route pool
+counts. A bounded account canary checked route probes and orders and three
+consecutive synthetic v10 generations passed; nothing was activated.
 No hosted gate or provider account was activated. Guarded local A14 canaries
 and the A15 live-workflow acceptance
 run contacted the reviewed provider account with synthetic inputs. The final

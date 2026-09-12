@@ -22,6 +22,7 @@ const ids = {
 const command = {
   sourcingRunId: ids.run,
   expectedGeneration: 1,
+  routeOrdinal: 0,
   correlationId: "synthetic-correlation",
 };
 const request: ProfessionalSearchRequest = {
@@ -51,6 +52,7 @@ const fence = {
   permitId: ids.permit,
   expectedGeneration: 1,
   claimToken: "synthetic_claim_token_1234",
+  routeOrdinal: 0,
 };
 const reserved = {
   outcome: "reserved" as const,

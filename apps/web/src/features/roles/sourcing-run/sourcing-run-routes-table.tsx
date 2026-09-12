@@ -1,0 +1,114 @@
+"use client";
+
+import { AlertCircleIcon } from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
+
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import type { SourcingRunRoutesView } from "@/features/roles/sourcing-run/sourcing-run-state";
+
+function searchVariant(state: string) {
+  if (state === "succeeded") return "success" as const;
+  if (state === "refused" || state === "unknown") return "warning" as const;
+  return "info" as const;
+}
+
+/** Persisted per-route retrieval progress of the latest Run. */
+export function SourcingRunRoutesTable({
+  runId,
+  view,
+}: Readonly<{ runId: string; view: SourcingRunRoutesView }>) {
+  const t = useTranslations("Product.Role.sourcing.live.routes");
+  const sorts = useTranslations("Product.Role.sourcing.strategy.routes.sorts");
+  const format = useFormatter();
+  if (view.status === "none") return null;
+  const headingId = `sourcing-run-${runId}-routes`;
+  const count = (value: number | null) =>
+    value === null ? t("notRecorded") : format.number(value);
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-col gap-3 rounded-lg border p-4"
+    >
+      <div className="flex flex-col gap-1">
+        <h3 className="font-medium" id={headingId}>
+          {t("title")}
+        </h3>
+        <p className="text-sm text-muted-foreground">{t("description")}</p>
+      </div>
+      {view.status === "unavailable" ? (
+        <Alert variant="warning">
+          <AlertCircleIcon aria-hidden="true" />
+          <AlertTitle>{t("title")}</AlertTitle>
+          <AlertDescription>{t("unavailable")}</AlertDescription>
+        </Alert>
+      ) : (
+        <Table aria-label={t("tableLabel")} scrollRegionLabel={t("tableLabel")}>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col">{t("columns.route")}</TableHead>
+              <TableHead scope="col">{t("columns.intent")}</TableHead>
+              <TableHead scope="col">{t("columns.order")}</TableHead>
+              <TableHead scope="col">{t("columns.share")}</TableHead>
+              <TableHead scope="col">{t("columns.limit")}</TableHead>
+              <TableHead scope="col">{t("columns.estimate")}</TableHead>
+              <TableHead scope="col">{t("columns.providerTotal")}</TableHead>
+              <TableHead scope="col">{t("columns.returned")}</TableHead>
+              <TableHead scope="col">{t("columns.ingested")}</TableHead>
+              <TableHead scope="col">{t("columns.duplicates")}</TableHead>
+              <TableHead scope="col">{t("columns.status")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {view.routes.map((route) => (
+              <TableRow key={route.ordinal}>
+                <TableCell className="font-medium">
+                  {t("routeNumber", { number: route.ordinal + 1 })}
+                </TableCell>
+                <TableCell>
+                  {route.intent === null ? t("wholeStrategy") : route.intent}
+                </TableCell>
+                <TableCell>{sorts(route.sort)}</TableCell>
+                <TableCell>{t("share", { share: route.share })}</TableCell>
+                <TableCell>{format.number(route.requestedLimit)}</TableCell>
+                <TableCell>{count(route.probeTotalCount)}</TableCell>
+                <TableCell>{count(route.providerTotalCount)}</TableCell>
+                <TableCell>{count(route.returnedCount)}</TableCell>
+                <TableCell>{format.number(route.ingestedCount)}</TableCell>
+                <TableCell>
+                  {format.number(route.duplicateAcrossRoutesCount)}
+                </TableCell>
+                <TableCell>
+                  <div className="flex flex-wrap gap-1">
+                    <Badge variant={searchVariant(route.searchState)}>
+                      {t(`searchStates.${route.searchState}`)}
+                    </Badge>
+                    {route.ingestionState === null ? null : (
+                      <Badge variant="outline">
+                        {t(`ingestionStates.${route.ingestionState}`)}
+                      </Badge>
+                    )}
+                    {route.replacementAuthorized ? (
+                      <Badge variant="outline">
+                        {t("replacementAuthorized")}
+                      </Badge>
+                    ) : null}
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </section>
+  );
+}

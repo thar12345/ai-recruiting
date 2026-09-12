@@ -58,6 +58,36 @@ export const reviewedLocalStrategyPrompts: readonly ReviewedPromptExpectation[] 
     }),
   ]);
 
+/**
+ * Route-aware prompts stay out of the default set, which activates one prompt
+ * per capability; they are selected only by explicit id until their acceptance.
+ */
+export const reviewedRouteStrategyPrompts: readonly ReviewedPromptExpectation[] =
+  Object.freeze([
+    Object.freeze({
+      capability: "strategy_generation",
+      id: "a4000000-0000-4000-8000-000000000011",
+      model: "gpt-5.6-terra",
+      provider: "openai" as const,
+      schemaHash:
+        "32e30b6380424cef4a6c0bfec82156a11bd808804c621ab774cfb8312756baa0",
+      templateHash:
+        "db8354936467624534056b9d72ebcb2233f0475709967f2f8d29a07f62b52f7c",
+      version: 10,
+    }),
+    Object.freeze({
+      capability: "strategy_agent_response",
+      id: "a4000000-0000-4000-8000-000000000012",
+      model: "gpt-5.6-terra",
+      provider: "openai" as const,
+      schemaHash:
+        "6484c42f19c8bcd1c56cd0e8db934ae63e28bc62edc8f66f575ed333436db1ce",
+      templateHash:
+        "5b06f7237b7c55d7e2bc7adfdd1bd01b01a1906e8b9ea365fa7e775356fedc2b",
+      version: 6,
+    }),
+  ]);
+
 interface PromptDatabaseRow extends QueryResultRow {
   readonly capability: string;
   readonly id: string;
@@ -445,7 +475,10 @@ export function selectReviewedLocalPrompts(arguments_: readonly string[]): {
     ids.length === 0
       ? reviewedLocalStrategyPrompts
       : ids.map((id) =>
-          reviewedLocalStrategyPrompts.find((prompt) => prompt.id === id),
+          [
+            ...reviewedLocalStrategyPrompts,
+            ...reviewedRouteStrategyPrompts,
+          ].find((prompt) => prompt.id === id),
         );
   if (
     selected.some((prompt) => prompt === undefined) ||

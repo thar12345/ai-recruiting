@@ -43,6 +43,10 @@ import {
   strategyEnumSetVocabularyV3,
   strategyIntegerBoundFieldsV3,
   strategyRecencyFieldsV3,
+  strategyRouteIntentMaximumCodePointsV3,
+  strategyRouteMaximumCountV3,
+  strategyRouteMinimumSharePercentV3,
+  strategyRouteSortsV3,
   strategyTextFieldsV3,
   type StrategyBooleanGroupV3,
   type StrategyContentV3,
@@ -69,6 +73,9 @@ export type {
   StrategyFilterLeafV3,
   StrategyFiltersV3,
   StrategyHardConstraintV3,
+  StrategyRetrievalRouteV3,
+  StrategyRouteSortV3,
+  StrategyRouteV3,
   StrategySameEmploymentGroupV3,
   StrategySameEmploymentHardConstraintV3,
   StrategyTextFieldV3,
@@ -1997,10 +2004,25 @@ export const strategyHardConstraintV3Schema: z.ZodType<StrategyHardConstraintV3>
     strategySameEmploymentHardConstraintV3Schema,
   ]);
 
+export const strategyRouteV3Schema = z
+  .object({
+    childId: filterKeySchema,
+    intent: canonicalTextSchema(strategyRouteIntentMaximumCodePointsV3),
+    kind: z.literal("filtered"),
+    share: z.number().int().min(strategyRouteMinimumSharePercentV3).max(100),
+    sort: z.enum(strategyRouteSortsV3),
+  })
+  .strict();
+
 export const strategyFiltersV3Schema: z.ZodType<StrategyFiltersV3> = z
   .object({
     hardConstraints: z.array(strategyHardConstraintV3Schema).max(20),
     root: strategyBooleanGroupV3Schema,
+    routes: z
+      .array(strategyRouteV3Schema)
+      .min(1)
+      .max(strategyRouteMaximumCountV3)
+      .exactOptional(),
     schemaVersion: z.literal(3),
   })
   .strict()

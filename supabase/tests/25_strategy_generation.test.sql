@@ -476,7 +476,7 @@ insert into app.ai_prompt_versions (
 ) values (
   '00000000-0000-4000-9000-000000002581',
   'strategy_generation',
-  10,
+  90,
   'testkit',
   'strategy-generator-fake',
   'Synthetic local-only Strategy prompt.',

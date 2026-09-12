@@ -73,6 +73,11 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
     await expect(
       page.getByRole("heading", { level: 2, name: "Strategy v2" }),
     ).toBeVisible();
+    await expect(
+      page
+        .getByRole("region", { name: strategy.blocks.filters.title })
+        .getByText(strategy.routes.single, { exact: true }),
+    ).toBeVisible();
 
     await page
       .getByRole("button", { name: "Approve Strategy v2", exact: true })
@@ -151,7 +156,10 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
     await expect(
       runPanel.getByText(sourcing.statuses.queued, { exact: true }),
     ).toBeVisible();
-    await expect(runPanel.getByText("300", { exact: true })).toBeVisible();
+    // The summary field; the routes table repeats the batch as the route limit.
+    await expect(
+      runPanel.getByText("300", { exact: true }).and(page.locator("span")),
+    ).toBeVisible();
     await expect(
       runPanel.getByText(sourcing.summary.progressTitle, { exact: true }),
     ).toBeVisible();
@@ -163,6 +171,31 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
     ).toBeVisible();
     await expect(
       runPanel.getByText(sourcing.summary.costTitle, { exact: true }),
+    ).toBeVisible();
+    const routesTable = runPanel.getByRole("table", {
+      name: sourcing.routes.tableLabel,
+    });
+    await expect(routesTable).toBeVisible();
+    const routeRows = routesTable.getByRole("row");
+    // A Strategy without named routes runs as one whole-root route.
+    await expect(routeRows).toHaveCount(2);
+    await expect(
+      routeRows.nth(1).getByText(sourcing.routes.wholeStrategy, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      routeRows.nth(1).getByRole("cell", { name: "300", exact: true }),
+    ).toBeVisible();
+    await expect(
+      routeRows
+        .nth(1)
+        .getByText(strategy.routes.sorts.profile_updated, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      routeRows
+        .nth(1)
+        .getByText(sourcing.routes.searchStates.not_started, { exact: true }),
     ).toBeVisible();
     await expect(
       runPanel.getByRole("button", { name: sourcing.request.active }),
