@@ -620,6 +620,36 @@ export function SourcingResultsPanel({
               </div>
             </div>
 
+            {state.hardExclusions?.status === "loaded" &&
+            state.hardExclusions.manualConfirmationRequired ? (
+              <Alert variant="warning">
+                <ShieldAlertIcon aria-hidden="true" />
+                <AlertTitle>{t("hardExclusions.title")}</AlertTitle>
+                <AlertDescription>
+                  <p>{t("hardExclusions.description")}</p>
+                  <ul className="list-disc pl-5">
+                    {state.hardExclusions.exclusions.map((exclusion) => (
+                      <li key={exclusion.id}>
+                        {t("hardExclusions.item", {
+                          description: exclusion.description,
+                          label: exclusion.label,
+                        })}
+                      </li>
+                    ))}
+                  </ul>
+                </AlertDescription>
+              </Alert>
+            ) : state.hardExclusions?.status === "unavailable" &&
+              run.source !== "crust_search" ? (
+              <Alert variant="warning">
+                <ShieldAlertIcon aria-hidden="true" />
+                <AlertTitle>{t("hardExclusions.unavailableTitle")}</AlertTitle>
+                <AlertDescription>
+                  {t("hardExclusions.unavailableDescription")}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
             {progress === null ? (
               <Alert variant="warning">
                 <AlertCircleIcon aria-hidden="true" />

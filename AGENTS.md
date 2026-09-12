@@ -919,6 +919,20 @@ separate bounded recovery function resumes unacknowledged handoffs, expired
 claims, persisted receipt work and reconciliation from existing intent only; it
 cannot grant another Search or model call.
 
+Strategy hard exclusions are retrieval eligibility gates, never weighted
+criteria. The scoring loader projects only positive and penalty criteria at
+their Strategy ordinals, so a hard exclusion anywhere in the block leaves an
+ordinal gap that the repository mapper, the domain rubric and the SQL manifest
+backstop all accept. A hard exclusion never reaches the model, the weighted
+denominator, evidence coverage, the pinned evidence profile or a criterion
+evaluation, and a model verdict on one is refused. Crust Search enforces hard
+exclusions in every route's Filters. Candidate imports bypass Filters, so the
+web-only `private.load_sourcing_run_hard_exclusions` (revision
+`20260912121000`) reports an import Run's pinned hard exclusions as not checked,
+and the Sourcing results panel asks the Member to confirm each imported
+candidate against them. No deterministic snapshot gate exists for imports, and
+the notice gates nothing because no A6 review mutation is live.
+
 Run reconciliation derives complete counts from durable rows and appends an
 immutable completion revision with its checksum and coverage. Historical
 completion remains distinct from the current suppression-filtered reviewable
