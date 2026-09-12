@@ -74,7 +74,7 @@ Migration `20260911170000` answers item 1 above without filing the clause as pro
 
 Scorer prompt `a5080000-0000-4000-8000-000000000004` (template `1acb6335e7f703f0a8bcb057b6765b79651aaa04265f719ad62fae8d7e242658`, v3 plus the relocation amendment, unchanged schema `182cb9ac09fa17d416cc932b1264390c72b4110d18f3c9ca97115986162952b7`) and cost policy `openai-gpt-5.6-terra-2026-09-11-v4` are seeded inactive. Activate the v4 pair instead of the v3 pair for Runs requested after this migration: under the v3 prompt the model can still return `missed` for an out-of-boundary relocation criterion, which settles as `invalid_evidence`.
 
-The `--case scorer_v4_nyc_engineer` and `--case scorer_v4_remote_engineer` scoring canaries rebuild prompt v4 from the migration and score the synthetic New York engineer (expected `matched` from location) and the same engineer at a synthetic Austin location (expected `unknown`). Preview checksums: `2c657ccb48d4868e46d87c4909863638cecd9816cface7eccbe37c68eeb4935d` and `d5ddd6fbf2a6e783dd24d831556549658ddda88831d76dfeeb868d1245d1ea9d`. The canaries require a clean committed source SHA; see the A5-18 evidence directory for their executed reports once run.
+The `--case scorer_v4_nyc_engineer` and `--case scorer_v4_remote_engineer` scoring canaries rebuild prompt v4 from the migration and score the synthetic New York engineer (expected `matched` from location) and the same engineer at a synthetic Austin location (expected `unknown`). Preview checksums: `2c657ccb48d4868e46d87c4909863638cecd9816cface7eccbe37c68eeb4935d` and `d5ddd6fbf2a6e783dd24d831556549658ddda88831d76dfeeb868d1245d1ea9d`. **Executed 2026-09-12 (user-approved OpenAI verification)** from clean commit `77b1d8422f9ff55e397bdb82371e1ef87f5db5f7`: both cases passed policy v2 with structured fields cited and prose criteria `unknown`. The New York engineer's relocation criterion was `matched` from location (score 100.0000, Tier 1, coverage 0.6364); the Austin engineer's was `unknown` rather than `missed` (score 57.1429, Tier 2, coverage 0.3636). Usage was 3,721/712 and 3,717/768 input/output tokens (16 and 17 milli-USD, within the 176 milli-USD bound). Redacted reports: [scoring-v4-nyc-engineer.json](evidence/a5-18/scoring-v4-nyc-engineer.json) and [scoring-v4-remote-engineer.json](evidence/a5-18/scoring-v4-remote-engineer.json). No prompt or policy was activated.
 
 ## A5-16 retrieval boundary follow-ups (require approval)
 
@@ -139,12 +139,27 @@ Preview request checksum:
 needs a clean committed source SHA and
 `--execute --source-sha <sha> --request-checksum <checksum> --live-verification-authorized`.
 
+**Executed 2026-09-12 (user-approved, bounded; 0.45 Crustdata credits, balance
+327.10 before the first paid call and 326.65 after the last).**
+
+- `signal_probe_in_filter` (commit `77b1d8422f9ff55e397bdb82371e1ef87f5db5f7`):
+  the five-row seed returned four identities (one quarantined row) for 150
+  milli-credits; both probes with `crustdata_person_id in [4 ids]` beside each
+  flag were accepted, matched none and billed zero. Report:
+  [signal-probe-in-filter.json](evidence/a5-18/signal-probe-in-filter.json).
+- `signal_probe_matching` (commit `4989193acf6042aa90b86a4b6a32c79b72baa414`,
+  checksum `df43e98704f9f0b9f0dfe42e2b57349c6ed7c31a3100d30566fb524c1deeccfd`)
+  seeds five identities that already satisfy `recently_changed_jobs` through a
+  fixed raw body. The recently-changed probe returned all five, each profile
+  carried only `crustdata_person_id`, and billing was exactly 150 milli-credits
+  (30 per match); the open-to-work probe matched none and billed zero. Report:
+  [signal-probe-matching.json](evidence/a5-18/signal-probe-matching.json).
+
 Before `A5_SIGNAL_PROBE_ENABLED` is set anywhere:
 
-1. Execute the canary and commit its redacted report under
-   `evidence/a5-18/`. Accept only when both probes are accepted, return only
-   `crustdata_person_id`, name no unrequested identity and bill exactly 30
-   milli-credits per returned identity.
+1. Done: both flag conditions are accepted beside an identity `in` list of up
+   to five, return identity-only profiles and bill 30 milli-credits per match
+   with zero for no match.
 2. Prove the `in` operator with a realistic chunk (up to 100 identities)
    without exceeding the ticket budget; the checked chunk size of 100 is
    unproven beyond five identities.

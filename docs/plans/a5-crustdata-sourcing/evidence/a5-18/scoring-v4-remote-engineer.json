@@ -28,65 +28,45 @@
   "criteria": [
     {
       "criterionId": "nyc_area_or_relocation_fit",
-      "evidenceKinds": [
-        "location",
-        "relocation"
-      ],
+      "evidenceKinds": ["location", "relocation"],
       "resolvableOnThisScope": true,
       "outcome": "unknown",
       "citedFieldFamilies": []
     },
     {
       "criterionId": "senior_software_engineer_title",
-      "evidenceKinds": [
-        "seniority",
-        "title"
-      ],
+      "evidenceKinds": ["seniority", "title"],
       "resolvableOnThisScope": true,
       "outcome": "matched",
-      "citedFieldFamilies": [
-        "seniority"
-      ]
+      "citedFieldFamilies": ["seniority"]
     },
     {
       "criterionId": "current_role_tenure",
-      "evidenceKinds": [
-        "tenure"
-      ],
+      "evidenceKinds": ["tenure"],
       "resolvableOnThisScope": true,
       "outcome": "matched",
-      "citedFieldFamilies": [
-        "tenure"
-      ]
+      "citedFieldFamilies": ["tenure"]
     },
     {
       "criterionId": "production_software_ownership",
-      "evidenceKinds": [
-        "prose"
-      ],
+      "evidenceKinds": ["prose"],
       "resolvableOnThisScope": false,
       "outcome": "unknown",
       "citedFieldFamilies": []
     },
     {
       "criterionId": "distributed_systems_depth",
-      "evidenceKinds": [
-        "prose"
-      ],
+      "evidenceKinds": ["prose"],
       "resolvableOnThisScope": false,
       "outcome": "unknown",
       "citedFieldFamilies": []
     },
     {
       "criterionId": "founder_or_executive_title",
-      "evidenceKinds": [
-        "title"
-      ],
+      "evidenceKinds": ["title"],
       "resolvableOnThisScope": true,
       "outcome": "missed",
-      "citedFieldFamilies": [
-        "seniority"
-      ]
+      "citedFieldFamilies": ["seniority"]
     }
   ],
   "aggregate": {

@@ -712,7 +712,15 @@ per result and policy. When employer facts were not requested, their four
 signals stay unknown. The results page reads Fit, Receptivity or Quadrant order,
 shows signal chips, a Fit × Receptivity quadrant badge, the needs-enriched-
 evidence badge and a Run summary with pool size and median coverage; nothing on
-it mutates. Signals contact no provider.
+it mutates. Signals contact no provider. The open-to-work and
+recently-changed-jobs retrieval probe (fenced `signal_probe` Searches of at
+most 100 accepted identities per flag) runs only behind workflows-only
+`A5_SIGNAL_PROBE_ENABLED=1` plus the Crust key; bounded canaries (0.45 credits)
+proved both flag filters beside an identity list of up to five with
+identity-only, per-match billing. Criterion evidence classifier v2 gives
+relocation or remote clauses their own `relocation` kind, which may be matched
+or unknown but never missed; scorer prompt v4 and cost policy v4 carry that
+rule and are seeded inactive.
 
 Contacted/In-sequence loads through Sending's protected
 `private.load_role_contact_counts` projection. Each Role's count failure remains

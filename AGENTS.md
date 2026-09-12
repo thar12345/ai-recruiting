@@ -974,6 +974,28 @@ size, median evidence and signal coverage, quadrant counts). The Sourcing page
 renders them read-only. Signals call no provider; existing evaluations are never
 rescored.
 
+Revision `20260911171000` adds the open-to-work and recently-changed-jobs
+retrieval probe: `app.sourcing_signal_probes` freezes ascending chunks of at
+most 100 accepted provider identities per flag, and each
+`resolve-sourcing-signal-probes-{n}` step admits one fenced Search
+(`crustdata_person_id in [...]` beside one flag, identities only) as work kind
+`signal_probe` on the shared search permit, reserving 30 milli-credits per
+identity under a pinned 30,000 milli-credit Run ceiling. It is selected only
+by workflows-only `A5_SIGNAL_PROBE_ENABLED=1` plus the Crust key and is
+default-off; without it the open-to-work flag stays unknown. Bounded,
+user-approved canaries on 2026-09-12 (0.45 Crustdata credits) showed both flag
+conditions accepted beside an identity list of up to five, identity-only
+responses and 30 milli-credits per match; 100-identity chunks remain unproven.
+Revision `20260911170000` makes criterion evidence classifier
+`strategy-criterion-evidence-v2` current for new Runs: a relocation or remote
+clause is its own `relocation` kind, so a positive location criterion stays
+resolvable on Search but may be matched or unknown and never missed. Scorer
+prompt `a5080000-0000-4000-8000-000000000004` and cost policy
+`openai-gpt-5.6-terra-2026-09-11-v4` carry that rule and are seeded inactive;
+synthetic OpenAI canaries on 2026-09-12 matched an in-boundary engineer and
+left an out-of-boundary one unknown. Activate the v4 pair, not v3, for Runs
+pinned by classifier v2.
+
 ### Create Role and Company Brain (A3)
 
 Create Role can atomically persist a Draft for an existing
