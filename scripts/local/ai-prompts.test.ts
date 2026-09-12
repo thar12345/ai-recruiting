@@ -9,6 +9,7 @@ import {
   manageReviewedLocalPrompts,
   planReviewedPromptLifecycle,
   reviewedLocalStrategyPrompts,
+  reviewedRouteStrategyPrompts,
   runPromptLifecycleTransaction,
   selectReviewedLocalPrompts,
   type LocalPromptLifecycleDependencies,
@@ -42,8 +43,12 @@ test("local activation pins the checked Filters V3 and route-aware prompt defini
     )
     .filter((definition) => definition[1]!.startsWith("a4000000-"));
   assert.equal(definitions.length, 4);
+  const reviewed = [
+    ...reviewedLocalStrategyPrompts,
+    ...reviewedRouteStrategyPrompts,
+  ];
   assert.deepEqual(
-    reviewedLocalStrategyPrompts.map((prompt) => [
+    reviewed.map((prompt) => [
       prompt.id,
       prompt.templateHash,
       prompt.schemaHash,
@@ -51,8 +56,27 @@ test("local activation pins the checked Filters V3 and route-aware prompt defini
     definitions.map((definition) => definition.slice(1)),
   );
   assert.deepEqual(
-    reviewedLocalStrategyPrompts.map((prompt) => prompt.version),
+    reviewed.map((prompt) => prompt.version),
     [9, 5, 10, 6],
+  );
+  // The default set (staging activation and bare preview) must stay one
+  // prompt per capability; route-aware prompts are selected by id.
+  for (const set of [
+    reviewedLocalStrategyPrompts,
+    reviewedRouteStrategyPrompts,
+  ])
+    assert.equal(
+      new Set(set.map((prompt) => prompt.capability)).size,
+      set.length,
+    );
+  assert.deepEqual(
+    selectReviewedLocalPrompts([
+      "activate",
+      "a4000000-0000-4000-8000-000000000011",
+      "a4000000-0000-4000-8000-000000000012",
+      "--confirm-reviewed-local",
+    ])?.expectations.map((prompt) => prompt.version),
+    [10, 6],
   );
 });
 const runtime: ActiveLocalSupabaseRuntime = {
@@ -144,7 +168,7 @@ test("selects only reviewed prompt IDs and requires explicit activation confirma
   const firstId = reviewedLocalStrategyPrompts[0]?.id ?? "";
   assert.equal(
     selectReviewedLocalPrompts(["--", "preview"])?.expectations.length,
-    4,
+    2,
   );
   assert.deepEqual(
     selectReviewedLocalPrompts(["preview", firstId])?.expectations.map(

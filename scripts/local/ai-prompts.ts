@@ -56,6 +56,14 @@ export const reviewedLocalStrategyPrompts: readonly ReviewedPromptExpectation[] 
         "da8b34cab806eb2d1ad58a0c0be19aaf1d8c2b8e4763b9d67fc046b6cb99e60b",
       version: 5,
     }),
+  ]);
+
+/**
+ * Route-aware prompts stay out of the default set, which activates one prompt
+ * per capability; they are selected only by explicit id until their acceptance.
+ */
+export const reviewedRouteStrategyPrompts: readonly ReviewedPromptExpectation[] =
+  Object.freeze([
     Object.freeze({
       capability: "strategy_generation",
       id: "a4000000-0000-4000-8000-000000000011",
@@ -467,7 +475,10 @@ export function selectReviewedLocalPrompts(arguments_: readonly string[]): {
     ids.length === 0
       ? reviewedLocalStrategyPrompts
       : ids.map((id) =>
-          reviewedLocalStrategyPrompts.find((prompt) => prompt.id === id),
+          [
+            ...reviewedLocalStrategyPrompts,
+            ...reviewedRouteStrategyPrompts,
+          ].find((prompt) => prompt.id === id),
         );
   if (
     selected.some((prompt) => prompt === undefined) ||
