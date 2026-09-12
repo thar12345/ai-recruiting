@@ -113,6 +113,34 @@ Each remaining item needs its own task approval under this packet's rules:
 3. **Expansion and feedback-review activation.** Activate expansion v3 and feedback review v3 only through the reviewed prompt lifecycle release mechanism, after confirming the purpose cost policy returns the V3 schema hash for each.
 4. **Hosted activation.** Release `20260911160000` and `20260911160100` in order and keep every A4/A5 gate unchanged until items 1 to 3 pass.
 
+## A5-22 named retrieval routes (require approval)
+
+A5-22 (PRO-172) adds named routes inside Filters V3, per-route Run execution, generation refinement against route pool counts and route-aware prompts. Migrations `20260912100000` to `20260912100300` ship source and local synthetic evidence only.
+
+**Live Crust verification (2026-09-12, `node --conditions=react-server --import tsx scripts/providers/a5-routes-canary.ts`).** Three bounded, journaled packets spent 0.48 reported credits (balance 326.65 before the first billed request, 326.17 after the last); every request is in the shared spend log. Evidence holds closed tokens, counts, ordering flags and provider validation prose only: [account shapes](evidence/a5-22/routes-account-shapes.json), [sort-field inventory](evidence/a5-22/routes-sort-field-inventory.json) and [sort recheck](evidence/a5-22/routes-sort-recheck.json).
+
+| Question                                 | Account evidence                                                                                                                                                  | Change made                                                                                                               |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Route pool probe                         | The closed `limit: 1` probe returned bounded totals for three route filters of one Strategy at 0.03 credits each                                                  | None                                                                                                                      |
+| `recently_changed_jobs desc` order       | Accepted; a three-row sample returned                                                                                                                             | None                                                                                                                      |
+| Current-employment start date and tenure | `experience.employment_details.current.start_date` and `.current.years_at_company_raw` refused as unsupported sort fields (free 400 listing the supported fields) | Role-started and company-tenure orders use `experience.employment_details.start_date` and `.years_at_company_raw` instead |
+| Employment start date and tenure orders  | Both accepted; descending start date orders by each profile's latest employment start across every employment, and descending tenure orders by years at company   | Recorded: the role-started order is "most recent employment start", not current role only                                 |
+
+**OpenAI generation canary (2026-09-12, synthetic, no persistence).** `node --conditions=react-server --import tsx scripts/local/strategy-generation-v10-canary.ts --execute` makes at most two `gpt-5.6-terra` calls: an initial generation and a regeneration from synthetic `poolEvidence`. It writes closed-token evidence to [`evidence/a5-22/strategy-generation-v10-canary-run-*.json`](evidence/a5-22/). Runs 1 to 5 exposed a hard-leaf partition failure and duplicate leaf ids across routes; the prompt now requires ids unique across the document and asks regeneration to keep route ids and intents without weakening a hard constraint. Runs 6, 7 and 8 of the final wording passed both cases consecutively at about 11.4k input and 4.8k to 6.3k output tokens per call. Every final-streak output used two routes and the `profile_updated` order, and run 8's regeneration changed the hard-constraint count, so sort diversity and hard-constraint preservation under regeneration remain unmeasured.
+
+| Prompt             | Id                                     | Template sha256                                                    | Schema hash                                                        |
+| ------------------ | -------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Generation v10     | `a4000000-0000-4000-8000-000000000011` | `db8354936467624534056b9d72ebcb2233f0475709967f2f8d29a07f62b52f7c` | `32e30b6380424cef4a6c0bfec82156a11bd808804c621ab774cfb8312756baa0` |
+| Agent v6           | `a4000000-0000-4000-8000-000000000012` | `5b06f7237b7c55d7e2bc7adfdd1bd01b01a1906e8b9ea365fa7e775356fedc2b` | `6484c42f19c8bcd1c56cd0e8db934ae63e28bc62edc8f66f575ed333436db1ce` |
+| Expansion v4       | `a5120000-0000-4000-8000-000000000004` | `5e6c6a1f36ee427f9cd3d33820a69a89dc6149eb29c41cceb540d800f8110994` | `60dc7364cd43d53e7a69f664ce1375a7ef289ad7efc6946f4ed49c2afed5f0f5` |
+| Feedback review v4 | `a5130000-0000-4000-8000-000000000004` | `54b87e0b25cd01afc1cd3c2c5412ce5e364020c4373fc9d404a04c100d69de20` | `fefecd96d74a3f1ed112bb36fec08320059614267a576f7a1d022700852a53d8` |
+
+Each remaining item needs its own task approval:
+
+1. **String AI routes acceptance.** Locally activate generation v10 and agent v6 through `pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000011 a4000000-0000-4000-8000-000000000012 --confirm-reviewed-local`, regenerate the String AI Strategy with the pool-probe gate on, confirm each route's estimate, request one 100-row Run and record per-route returned, ingested and cross-route duplicate counts in the plan's acceptance log.
+2. **Expansion and feedback-review activation.** Activate expansion v4 and feedback review v4 only through the reviewed prompt lifecycle release mechanism.
+3. **Hosted activation.** Release `20260912100000` to `20260912100300` in order; the web runtime requires `20260912100100` and the worker `20260912100300`. Keep every A4/A5 gate unchanged until items 1 and 2 pass.
+
 ## A5-19 employer facts and company events
 
 ### Live shape verification (2026-09-11, PRO-175)
