@@ -275,12 +275,13 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
       "strong_fit_likely_to_move",
     );
     await expect(
-      quadrantSections.first().getByRole("heading", { level: 3 }),
-    ).toHaveText(
-      surface.quadrant.sectionHeading
-        .replace("{label}", surface.quadrant.labels.strong_fit_likely_to_move)
-        .replace("{count, number}", "1"),
-    );
+      quadrantSections.first().getByRole("heading", {
+        exact: true,
+        name: surface.quadrant.sectionHeading
+          .replace("{label}", surface.quadrant.labels.strong_fit_likely_to_move)
+          .replace("{count, number}", "1"),
+      }),
+    ).toBeVisible();
     await expect(
       resultsPanel.getByText(evidence.ordinaryTierThreeName),
     ).toBeVisible();
