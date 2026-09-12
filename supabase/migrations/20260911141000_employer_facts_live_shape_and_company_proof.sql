@@ -77,6 +77,7 @@ $function$;
 create function private.employer_facts_admission_proof_is_valid(p_value jsonb)
 returns boolean language plpgsql immutable set search_path='' as $function$
 declare observed timestamptz; expires timestamptz; tier_name text; tier_value jsonb;
+  minimum_rate integer; expected_fields jsonb;
   search_fields constant jsonb:='["companies.crustdata_company_id","companies.basic_info.name",
     "companies.headcount.total","companies.headcount.growth_percent.1m","companies.headcount.growth_percent.3m",
     "companies.headcount.growth_percent.6m","companies.headcount.growth_percent.12m",
@@ -105,11 +106,14 @@ begin
   foreach tier_name in array array['search','enrich'] loop
     tier_value:=p_value->tier_name;
     continue when tier_value='null'::jsonb;
+    -- An IF condition ends at its first THEN, so tier choices are resolved first.
+    minimum_rate:=case tier_name when 'search' then 30 else 15 end;
+    expected_fields:=case tier_name when 'search' then search_fields else enrich_fields end;
     if not private.enrichment_json_keys(tier_value,array['endpointGranted','effectiveRateLimitRpm','responseFields'])
       or tier_value->'endpointGranted'<>'true'::jsonb
       or not private.enrichment_json_number(tier_value->'effectiveRateLimitRpm',9007199254740991,true)
-      or (tier_value->>'effectiveRateLimitRpm')::numeric<case tier_name when 'search' then 30 else 15 end
-      or tier_value->'responseFields'<>case tier_name when 'search' then search_fields else enrich_fields end
+      or (tier_value->>'effectiveRateLimitRpm')::numeric<minimum_rate
+      or tier_value->'responseFields'<>expected_fields
     then return false; end if;
   end loop;
   return true;
