@@ -2693,6 +2693,7 @@ async function activateFixtureForSourcing(
         }),
       },
       newClaimToken: randomUUID,
+      now: () => performance.now(),
       wait: (milliseconds) =>
         new Promise((done) => setTimeout(done, milliseconds)),
     },

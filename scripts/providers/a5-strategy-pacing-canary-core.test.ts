@@ -91,6 +91,7 @@ test("keeps each case's request checksum stable and credential-free", async () =
     "strategy_pacing_route_probes",
   );
   assert.equal(probes.requestChecksum, again.requestChecksum);
+  assert.ok("probes" in probes);
   assert.equal(probes.probes.length, 3);
   assert.equal(probes.estimatedMaximumMilliCredits, 90);
   const autocomplete = await a5StrategyPacingCanaryPlan(
