@@ -238,9 +238,13 @@ describe("Sourcing surface contracts", () => {
         rows: [{ ...row, retrievalFit: "strong" }],
       }).success,
     ).toBe(true);
-    for (const retrievalFit of ["excellent", undefined]) {
-      const invalid = { ...row, retrievalFit };
-      if (retrievalFit === undefined) delete invalid.retrievalFit;
+    const withoutRetrievalFit = Object.fromEntries(
+      Object.entries(row).filter(([key]) => key !== "retrievalFit"),
+    );
+    for (const invalid of [
+      { ...row, retrievalFit: "excellent" },
+      withoutRetrievalFit,
+    ]) {
       expect(
         sourcingRunResultsPageSchema.safeParse({ ...page, rows: [invalid] })
           .success,
