@@ -120,14 +120,6 @@ export function EditMailboxDialog({
 }>) {
   const t = useTranslations("Product.Outreach.sending");
   const [open, setOpen] = useState(defaultOpen);
-  const [state, action, pending] = useActionState(
-    async (previous: SendingMutationState, formData: FormData) => {
-      const result = await updateSendingInboxIdentityAction(previous, formData);
-      if (result.status === "success") setOpen(false);
-      return result;
-    },
-    idleSendingMutationState,
-  );
   const fieldId = useId();
   const feedbackId = useId();
   const [draft, setDraft] = useState<MailboxDraft>(() => ({
@@ -136,11 +128,28 @@ export function EditMailboxDialog({
     localPart: inbox.localPart,
     title: inbox.title,
   }));
+  const [submittedDraft, setSubmittedDraft] = useState<MailboxDraft | null>(
+    null,
+  );
+  const [state, action, pending] = useActionState(
+    async (previous: SendingMutationState, formData: FormData) => {
+      setSubmittedDraft({ ...draft });
+      const result = await updateSendingInboxIdentityAction(previous, formData);
+      if (result.status === "success") {
+        setSubmittedDraft(null);
+        setOpen(false);
+      }
+      return result;
+    },
+    idleSendingMutationState,
+  );
 
   function fieldIssue(field: InboxFieldName): string | null {
     if (
       state.status !== "error" ||
       state.code !== "invalid-inbox-fields" ||
+      submittedDraft === null ||
+      draft[field] !== submittedDraft[field] ||
       !state.inboxFields.some((entry) => entry.field === field)
     ) {
       return null;

@@ -218,6 +218,8 @@ describe("the sequence editor", () => {
     });
     expect(body).toHaveTextContent("Step 1.");
     expect(body).toHaveAttribute("contenteditable", "true");
+    expect(body).toHaveAccessibleDescription(sequence.editor.bodyDescription);
+    expect(body).not.toHaveAttribute("aria-invalid");
   });
 
   // SC8. Three is the ceiling, and the reason is shown rather than left to a
@@ -286,6 +288,37 @@ describe("the sequence editor", () => {
     ).toBe(versionId);
   });
 
+  it("preserves dirty copy and its original lock when the route refreshes", () => {
+    const rendered = renderWithIntl(
+      <SequenceEditor preview={previewContext} view={view()} />,
+    );
+    const subject = within(stepCard(1)).getByLabelText(
+      sequence.editor.subjectLabel,
+    );
+    fireEvent.change(subject, { target: { value: "My unsaved subject" } });
+
+    rendered.rerender(
+      <SequenceEditor
+        preview={previewContext}
+        view={{
+          ...view(),
+          campaignLockVersion: "5",
+          currentVersionId: "77777777-7777-4777-8777-777777777777",
+        }}
+      />,
+    );
+
+    expect(subject).toHaveValue("My unsaved subject");
+    expect(
+      document.querySelector<HTMLInputElement>(
+        'input[name="currentVersionId"]',
+      ),
+    ).toHaveValue(versionId);
+    expect(
+      document.querySelector<HTMLInputElement>('input[name="lockVersion"]'),
+    ).toHaveValue("4");
+  });
+
   // `screens.md` C, refusal one.
   it("names the step and the token when a variable does not exist", async () => {
     renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
@@ -324,6 +357,11 @@ describe("the sequence editor", () => {
         }),
       ).toHaveFocus(),
     );
+    const body = within(stepCard(2)).getByRole("textbox", {
+      name: sequence.editor.bodyLabel,
+    });
+    expect(body).toHaveAttribute("aria-invalid", "true");
+    expect(body).toHaveAccessibleDescription(message);
   });
 
   // Refusal two.

@@ -395,10 +395,12 @@ type BodyPreview = Readonly<{
 }>;
 
 export function SequenceEditor({
+  onDirtyChange,
   preview,
   runtimeAvailable = campaignReleaseRuntimeAvailable,
   view,
 }: Readonly<{
+  onDirtyChange?: (dirty: boolean) => void;
   preview: CampaignPreviewContext;
   /** Test seam until the reviewed release runtime is deployed. */
   runtimeAvailable?: boolean;
@@ -448,6 +450,14 @@ export function SequenceEditor({
     Readonly<Record<string, BodyPreview>>
   >({});
   const [dirty, setDirty] = useState(false);
+  // The route can receive a new immutable version while this Client Component
+  // stays mounted. Keep the optimistic-concurrency operands paired with the
+  // copy actually in the editor; a dirty editor must conflict rather than
+  // silently submitting old copy against a newly refreshed pointer.
+  const [loadedVersionId, setLoadedVersionId] = useState(view.currentVersionId);
+  const [loadedCampaignLockVersion, setLoadedCampaignLockVersion] = useState(
+    view.campaignLockVersion,
+  );
   const [linkStepKey, setLinkStepKey] = useState<string | null>(null);
   // One dialog for the whole editor rather than one per step: a mounted dialog
   // is a focus trap, and three of them fight the editor for the focus it moves
@@ -465,6 +475,48 @@ export function SequenceEditor({
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
     crypto.randomUUID(),
   );
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => {
+      if (dirty) onDirtyChange?.(false);
+    };
+  }, [dirty, onDirtyChange]);
+
+  // A restore, agent completion, or another clean save changes the immutable
+  // current-version pointer. Next's route refresh deliberately preserves
+  // Client Component state, so adjust a clean editor before committing this
+  // render. A dirty editor stays pinned to its original version and lock.
+  if (!dirty && view.currentVersionId !== loadedVersionId) {
+    const refreshedSteps = view.currentVersion?.steps ?? [];
+    const refreshedDefaults = defaultDayOffsets.map(
+      (_, index) => `${fieldId}-new-step-${index + 1}`,
+    );
+    setSteps(
+      refreshedSteps.length >= campaignMinimumStepCount
+        ? refreshedSteps.map((step) => newEditorStep(step.id, step.body))
+        : refreshedDefaults.map((key) => newEditorStep(key, Object.freeze([]))),
+    );
+    setDayOffsets(
+      refreshedSteps.length >= campaignMinimumStepCount
+        ? Object.fromEntries(
+            refreshedSteps.map((step) => [step.id, String(step.dayOffset)]),
+          )
+        : Object.fromEntries(
+            defaultDayOffsets.map((offset, index) => [
+              refreshedDefaults[index]!,
+              String(offset),
+            ]),
+          ),
+    );
+    setSubject(
+      refreshedSteps.find((step) => step.position === 1)?.subject ?? "",
+    );
+    setBodyMarkup({});
+    setBodyPreviews({});
+    setLoadedVersionId(view.currentVersionId);
+    setLoadedCampaignLockVersion(view.campaignLockVersion);
+  }
 
   /**
    * Read one step's document. The canonical form is posted when the browser
@@ -557,8 +609,8 @@ export function SequenceEditor({
     setResumeReview({
       fields: {
         roleId: view.roleId,
-        currentVersionId: view.currentVersionId ?? "",
-        lockVersion: view.campaignLockVersion ?? "",
+        currentVersionId: loadedVersionId ?? "",
+        lockVersion: loadedCampaignLockVersion ?? "",
         idempotencyKey,
         intent: "resume",
         steps: JSON.stringify(
@@ -883,12 +935,12 @@ export function SequenceEditor({
         <input
           name="currentVersionId"
           type="hidden"
-          value={view.currentVersionId ?? ""}
+          value={loadedVersionId ?? ""}
         />
         <input
           name="lockVersion"
           type="hidden"
-          value={view.campaignLockVersion ?? ""}
+          value={loadedCampaignLockVersion ?? ""}
         />
         <input
           name="idempotencyKey"

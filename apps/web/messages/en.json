@@ -3905,6 +3905,9 @@
           "stopped": "Stopped · the role is archived"
         },
         "toggle": "Toggle sending setup details",
+        "automaticRefreshPaused": "Automatic updates paused after five minutes.",
+        "refresh": "Refresh sending setup",
+        "refreshing": "Refreshing…",
         "noInboxTitle": "No mailboxes yet",
         "noInboxDescription": "{domain} has no mailboxes. Set up sending again to add them.",
         "actions": {
