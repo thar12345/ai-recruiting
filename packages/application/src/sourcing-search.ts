@@ -1,11 +1,40 @@
 import {
-  sourcingCrustSearchRequestSchema,
-  type SourcingCrustSearchRequest,
+  sourcingCrustRouteSearchRequestSchema,
+  sourcingProfileSchemaVersionForSearchRequest,
+  sourcingRetrievalFitSchema,
+  sourcingRunPolicyV2,
+  type SourcingCrustAnySearchRequest,
+  type SourcingRetrievalFit,
 } from "@provena/contracts";
 
-import { normalizeProfessionalSearchReceiptRows } from "./sourcing-search-normalizer.ts";
+import {
+  normalizeProfessionalSearchReceiptRows,
+  type ProfessionalSearchNormalizedProfile,
+} from "./sourcing-search-normalizer.ts";
 
-export type ProfessionalSearchRequest = SourcingCrustSearchRequest;
+/** One indexed or ranked Search; route admission decides which it may be. */
+export type ProfessionalSearchRequest = SourcingCrustAnySearchRequest;
+
+/**
+ * A ranked Search's accepted row keeps the provider's relevance tier. It is
+ * retrieval evidence about the query, never profile evidence; an indexed
+ * Search row carries no such key.
+ */
+export type SettledProfessionalSearchProfile =
+  ProfessionalSearchNormalizedProfile &
+    Readonly<{ retrievalFit?: SourcingRetrievalFit | null }>;
+
+/** The provider's reviewed relevance tier for one raw row, or null. */
+export function professionalSearchRetrievalFit(
+  row: unknown,
+): SourcingRetrievalFit | null {
+  if (typeof row !== "object" || row === null || Array.isArray(row))
+    return null;
+  const parsed = sourcingRetrievalFitSchema.safeParse(
+    (row as Record<string, unknown>).fit,
+  );
+  return parsed.success ? parsed.data : null;
+}
 
 export type ProfessionalSearchCallContext = Readonly<{
   correlationId: string;
@@ -97,6 +126,8 @@ export type SourcingSearchFence = Readonly<{
   expectedGeneration: number;
   jobRunId: string;
   permitId: string;
+  /** The Run's retrieval route; a Run without named routes has route 0. */
+  routeOrdinal: number;
   runId: string;
 }>;
 
@@ -161,7 +192,7 @@ export type SettledProfessionalSearchOutcome =
         nextCursor: string | null;
         cursorState: "more_available" | "provider_exhausted" | "unreported";
         returnedCount: number;
-        profiles: readonly import("./sourcing-search-normalizer.ts").ProfessionalSearchNormalizedProfile[];
+        profiles: readonly SettledProfessionalSearchProfile[];
         quarantines: readonly import("./sourcing-search-normalizer.ts").ProfessionalSearchQuarantine[];
       }>;
     }>
@@ -172,6 +203,7 @@ export interface SourcingSearchStore {
     input: Readonly<{
       sourcingRunId: string;
       expectedGeneration: number;
+      routeOrdinal: number;
       correlationId: string;
     }>,
   ) => Promise<ReserveSourcingSearchAttemptResult>;
@@ -193,6 +225,7 @@ export interface SourcingSearchStore {
 export type ExecuteSourcingSearchCommand = Readonly<{
   sourcingRunId: string;
   expectedGeneration: number;
+  routeOrdinal: number;
   correlationId: string;
 }>;
 
@@ -414,13 +447,16 @@ function validCommand(input: ExecuteSourcingSearchCommand): boolean {
     typeof input !== "object" ||
     input === null ||
     Object.keys(input).sort().join(",") !==
-      "correlationId,expectedGeneration,sourcingRunId"
+      "correlationId,expectedGeneration,routeOrdinal,sourcingRunId"
   )
     return false;
   return (
     canonicalUuidPattern.test(input.sourcingRunId) &&
     Number.isSafeInteger(input.expectedGeneration) &&
     input.expectedGeneration > 0 &&
+    Number.isSafeInteger(input.routeOrdinal) &&
+    input.routeOrdinal >= 0 &&
+    input.routeOrdinal < sourcingRunPolicyV2.retrieval.indexedSearchRequests &&
     correlationPattern.test(input.correlationId)
   );
 }
@@ -520,6 +556,7 @@ function validFence(
   return (
     claim.fence.runId === command.sourcingRunId &&
     claim.fence.expectedGeneration === command.expectedGeneration &&
+    claim.fence.routeOrdinal === command.routeOrdinal &&
     canonicalUuidPattern.test(claim.fence.attemptId) &&
     canonicalUuidPattern.test(claim.fence.jobRunId) &&
     canonicalUuidPattern.test(claim.fence.permitId) &&
@@ -529,7 +566,7 @@ function validFence(
     Number.isSafeInteger(claim.maxCreditsMilli) &&
     claim.maxCreditsMilli > 0 &&
     sha256Pattern.test(claim.requestHash) &&
-    sourcingCrustSearchRequestSchema.safeParse(claim.request).success
+    sourcingCrustRouteSearchRequestSchema.safeParse(claim.request).success
   );
 }
 
@@ -554,6 +591,10 @@ export async function executeSourcingSearch(
         : "unavailable",
     };
   if (!validFence(claim, command)) return { outcome: "unavailable" };
+  const profileSchemaVersion = sourcingProfileSchemaVersionForSearchRequest(
+    claim.request,
+  );
+  if (profileSchemaVersion === null) return { outcome: "unavailable" };
 
   const now = clock.now().valueOf();
   const deadline = now + 30_000;
@@ -620,7 +661,7 @@ export async function executeSourcingSearch(
     } else {
       const normalized = await normalizeProfessionalSearchReceiptRows(
         result.value.profiles,
-        { observedAt: observedAt.toISOString() },
+        { observedAt: observedAt.toISOString(), profileSchemaVersion },
       );
       settledResult = {
         outcome: "accepted",
@@ -636,7 +677,19 @@ export async function executeSourcingSearch(
           nextCursor: result.value.nextCursor,
           cursorState: result.value.cursorState,
           returnedCount: result.value.profiles.length,
-          profiles: normalized.accepted,
+          // Only a ranked Search reports a relevance tier; indexed rows keep
+          // their historical settlement shape.
+          profiles:
+            "search" in claim.request
+              ? normalized.accepted.map((profile) =>
+                  Object.freeze({
+                    ...profile,
+                    retrievalFit: professionalSearchRetrievalFit(
+                      result.value.profiles[profile.inputOrdinal],
+                    ),
+                  }),
+                )
+              : normalized.accepted,
           quarantines: normalized.quarantined,
         }),
       };

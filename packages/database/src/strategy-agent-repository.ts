@@ -34,6 +34,7 @@ import {
   canonicalStrategyAgentHistoryJson,
   canonicalStrategyContentJson,
   canonicalStrategyContentJsonV2,
+  canonicalStrategyContentJsonV3,
   canonicalStrategyGroundingJson,
   canonicalStrategyJson,
   checksumStrategyAgentBusinessDataEnvelope,
@@ -43,11 +44,14 @@ import {
   normalizeStrategyAgentMemberMessage,
   normalizeStrategyContentV1,
   normalizeStrategyContentV2,
+  normalizeStrategyContentV3,
   normalizeStrategyCriteriaV1,
   normalizeStrategyFiltersV1,
   normalizeStrategyFiltersV2,
+  normalizeStrategyFiltersV3,
   normalizeStrategyGroundingManifestV1,
   normalizeStrategyGroundingManifestV2,
+  normalizeStrategyGroundingManifestV3,
   roleBrainSections,
   strategyContentBlocks,
   type CompanyBrainCoverage,
@@ -76,6 +80,8 @@ const checksumPattern = /^[0-9a-f]{64}$/u;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
 const strategyCrustdataMappingContractIdV2 =
   "crust-person-search-2025-11-01.strategy-filters-v2" as const;
+const strategyCrustdataMappingContractIdV3 =
+  "crust-person-search-2025-11-01.strategy-filters-v3" as const;
 const safeCodePattern = /^[a-z0-9][a-z0-9_]{0,63}$/u;
 const sourceAliasPattern = /^(?:company|role)_source_\d{3}$/u;
 const disallowedTextPattern = /[\p{Cc}\p{Cs}]/u;
@@ -776,6 +782,9 @@ function criteriaValidationFilters(value: unknown): StrategyFiltersV1 {
 }
 
 function normalizeProposalFilters(value: unknown) {
+  if (isRecord(value) && value.schemaVersion === 3) {
+    return normalizeStrategyFiltersV3(value);
+  }
   return isRecord(value) && value.schemaVersion === 2
     ? normalizeStrategyFiltersV2(value)
     : normalizeStrategyFiltersV1(value);
@@ -1557,6 +1566,24 @@ async function mapSensitiveInput(
   );
   const mappingContractId = value.strategy.mappingContractId;
   const strategySnapshot = (() => {
+    if (mappingContractId === strategyCrustdataMappingContractIdV3) {
+      const content = normalizeStrategyContentV3(value.strategy.content);
+      if (!content.ok) return null;
+      const grounding = normalizeStrategyGroundingManifestV3(
+        value.strategy.grounding,
+        content.value,
+      );
+      return grounding.ok
+        ? Object.freeze({
+            canonicalContent: canonicalStrategyContentJsonV3(
+              content.value,
+              mappingContractId,
+            ),
+            content: content.value,
+            grounding: grounding.value,
+          })
+        : null;
+    }
     if (mappingContractId === strategyCrustdataMappingContractIdV2) {
       const content = normalizeStrategyContentV2(value.strategy.content);
       if (!content.ok) return null;
@@ -1641,7 +1668,8 @@ async function mapSensitiveInput(
     strategyVersionNumber === null ||
     strategyRootLockVersion === null ||
     (mappingContractId !== strategyGenerationMappingContractId &&
-      mappingContractId !== strategyCrustdataMappingContractIdV2) ||
+      mappingContractId !== strategyCrustdataMappingContractIdV2 &&
+      mappingContractId !== strategyCrustdataMappingContractIdV3) ||
     strategySnapshot === null ||
     canonicalStrategyJson(value.strategy.content) !==
       canonicalStrategyJson(strategySnapshot?.content) ||
@@ -1711,7 +1739,8 @@ async function mapSensitiveInput(
         capabilityContextChecksum === null ||
         (await checksumStrategyCrustCapabilityContextV1(capabilityContext)) !==
           capabilityContextChecksum)) ||
-    (mappingContractId === strategyCrustdataMappingContractIdV2 &&
+    ((mappingContractId === strategyCrustdataMappingContractIdV2 ||
+      mappingContractId === strategyCrustdataMappingContractIdV3) &&
       capabilityContext === null)
   ) {
     throw new Error("Invalid Strategy agent capability context.");

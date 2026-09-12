@@ -1,11 +1,14 @@
 import {
   strategyDirectEditV1Schema,
   strategyDirectEditV2Schema,
+  strategyDirectEditV3Schema,
   type StrategyCriteriaV1,
   type StrategyDirectEditV1,
   type StrategyDirectEditV2,
+  type StrategyDirectEditV3,
   type StrategyFiltersV1,
   type StrategyFiltersV2,
+  type StrategyFiltersV3,
 } from "@provena/contracts";
 import { normalizeStrategyReason } from "@provena/domain";
 
@@ -26,7 +29,7 @@ type ExactStrategyReviewBase = StrategyReviewActor &
 
 export type EditStrategyCommand = ExactStrategyReviewBase &
   Readonly<{
-    edit: StrategyDirectEditV1 | StrategyDirectEditV2;
+    edit: StrategyDirectEditV1 | StrategyDirectEditV2 | StrategyDirectEditV3;
     reason: string;
   }>;
 
@@ -35,7 +38,8 @@ export type PersistStrategyEditCommand = ExactStrategyReviewBase &
     changeKind: StrategyDirectEditV1["changeKind"];
     reason: string;
     replacementCriteria: StrategyCriteriaV1 | null;
-    replacementFilters: StrategyFiltersV1 | StrategyFiltersV2 | null;
+    replacementFilters:
+      StrategyFiltersV1 | StrategyFiltersV2 | StrategyFiltersV3 | null;
   }>;
 
 export type EditStrategyPortResult =
@@ -284,9 +288,11 @@ export async function editStrategy(
   const filtersSchemaVersion =
     "filters" in command.edit ? command.edit.filters.schemaVersion : null;
   const edit =
-    filtersSchemaVersion === 2
-      ? strategyDirectEditV2Schema.safeParse(command.edit)
-      : strategyDirectEditV1Schema.safeParse(command.edit);
+    filtersSchemaVersion === 3
+      ? strategyDirectEditV3Schema.safeParse(command.edit)
+      : filtersSchemaVersion === 2
+        ? strategyDirectEditV2Schema.safeParse(command.edit)
+        : strategyDirectEditV1Schema.safeParse(command.edit);
   if (!edit.success) return invalidEditRequest();
   const reason = normalizeStrategyReason(command.reason);
   if (reason === null) {

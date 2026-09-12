@@ -894,6 +894,49 @@
             "knownCost": "No unknown spend is recorded.",
             "completed": "{returned, number} returned · {netNew, number} net new · {qualified, number} qualified"
           },
+          "routes": {
+            "title": "Retrieval routes",
+            "description": "Each route runs its own bounded search in its own order. People found by more than one route are kept once.",
+            "unavailable": "Route progress couldn't be loaded. The run summary above is unaffected.",
+            "tableLabel": "Retrieval routes for this run",
+            "wholeStrategy": "Whole Strategy",
+            "columns": {
+              "route": "Route",
+              "intent": "Intent",
+              "order": "Order",
+              "share": "Share",
+              "limit": "Profile limit",
+              "estimate": "Pool estimate at request",
+              "providerTotal": "Provider total",
+              "returned": "Returned",
+              "ingested": "Ingested",
+              "duplicates": "Found by an earlier route",
+              "retrievalFit": "Search fit",
+              "status": "Status"
+            },
+            "routeNumber": "Route {number, number}",
+            "rankedOrder": "Ranked by relevance",
+            "rankedQuery": "To “{query}”",
+            "fitCounts": "{strong, number} strong · {possible, number} possible · {weak, number} weak · {unreported, number} without a tier",
+            "fitNotRanked": "Not ranked",
+            "share": "{share, number}%",
+            "notRecorded": "Not recorded",
+            "replacementAuthorized": "Replacement authorized",
+            "searchStates": {
+              "not_started": "Not started",
+              "reserved": "Search reserved",
+              "calling": "Searching",
+              "succeeded": "Search complete",
+              "failed_before_dispatch": "Not sent",
+              "refused": "Search refused",
+              "unknown": "Search outcome unknown"
+            },
+            "ingestionStates": {
+              "pending": "Waiting to ingest",
+              "processing": "Ingesting",
+              "completed": "Ingested"
+            }
+          },
           "failure": {
             "title": "This run needs attention",
             "codes": {
@@ -1066,6 +1109,13 @@
             "title": "Run totals unavailable",
             "description": "This page of persisted rows remains readable, but complete totals and recorded cost could not be verified. They are not shown as zero."
           },
+          "hardExclusions": {
+            "title": "Check imported candidates against hard exclusions",
+            "description": "This run imported people without the Strategy's retrieval filters, and scores never weigh hard exclusions. Confirm each candidate against these before approving them:",
+            "item": "{label}: {description}",
+            "unavailableTitle": "Hard exclusions couldn't be loaded",
+            "unavailableDescription": "This run imported people without the Strategy's retrieval filters, and scores never weigh hard exclusions. Confirm each candidate against the approved Strategy's hard exclusions before approving them."
+          },
           "reviewability": {
             "title": "Historical versus current safety",
             "summary": "{historical, number} qualified at completion · {reviewable, number} reviewable now · {suppressed, number} suppressed since completion",
@@ -1095,6 +1145,89 @@
             "pending": "Scoring pending",
             "failed": "Scoring unavailable",
             "work": "Generation {generation, number} · {status}"
+          },
+          "receptivity": {
+            "title": "Receptivity",
+            "score": "Receptivity {score, number} of 100",
+            "chipsLabel": "Receptivity signals that were met",
+            "noneMet": "No receptivity signal was met.",
+            "coverage": "{known, number} of {total, number} signals known ({percent, number, percent}). Unknown signals are never counted as met.",
+            "pending": "Receptivity signals have not been computed for this result yet.",
+            "needsEnrichedEvidence": "Needs enriched evidence",
+            "retrievalFit": {
+              "description": "How the ranked Search ranked this profile for its query. It is not evidence about the person and never decides a criterion.",
+              "strong": "Search fit: strong",
+              "possible": "Search fit: possible",
+              "weak": "Search fit: weak"
+            },
+            "points": {
+              "raises": "+{points, number}",
+              "lowers": "−{points, number}"
+            },
+            "direction": {
+              "raises": "raises receptivity",
+              "lowers": "lowers receptivity",
+              "neutral": "does not change receptivity"
+            },
+            "flags": {
+              "between_jobs": "Between jobs",
+              "recently_left": "Recently left a role",
+              "recently_started": "Recently started",
+              "pre_cliff": "Before a one-year cliff",
+              "post_cliff_window": "12–18 months in",
+              "fully_vested": "Likely fully vested",
+              "big_company_fully_vested": "Vested at a large company",
+              "title_stagnation": "Same title for 3+ years",
+              "management_drift": "Moved into management",
+              "employer_status_deleted": "Employer shut down",
+              "founder_of_shutdown_company": "Founder of a shut-down company",
+              "profile_updated_within_30d": "Profile updated in the last 30 days",
+              "open_to_work_retrieved": "Open to work",
+              "employer_acquired": "Employer acquired",
+              "employer_headcount_decline_6m": "Employer headcount down 10%+ in 6 months",
+              "stale_funding": "No funding round in 2+ years",
+              "employer_next_round_trigger": "Joined before a recent funding round",
+              "employer_layoff_event": "Employer layoff in the last year"
+            }
+          },
+          "quadrant": {
+            "labels": {
+              "strong_fit_likely_to_move": "Strong fit, likely to move",
+              "strong_fit_less_likely": "Strong fit, less likely to move",
+              "weaker_fit_likely_to_move": "Weaker fit, likely to move",
+              "weaker_fit_less_likely": "Weaker fit, less likely to move",
+              "unscored": "Not yet ranked"
+            },
+            "sectionHeading": "{label} ({count, number})"
+          },
+          "summary": {
+            "title": "Run quality summary",
+            "poolSize": "Provider pool size",
+            "poolSizeValue": "{count, number} matching profiles",
+            "poolSizeUnavailable": "Unavailable",
+            "evidenceCoverage": "Median evidence coverage",
+            "evidenceCoverageUnavailable": "No scored candidates yet",
+            "percentValue": "{percent, number, percent}",
+            "needsEnriched": "Needs enriched evidence",
+            "needsEnrichedValue": "{count, number} of {evaluated, number} scored candidates",
+            "enriched": "Rescored on enriched evidence",
+            "enrichedValue": "{count, number} of {evaluated, number} scored candidates",
+            "signals": "Receptivity computed",
+            "signalsValue": "{computed, number} of {candidates, number} candidates",
+            "signalCoverage": "Median signal coverage",
+            "signalCoverageUnavailable": "No signals computed yet",
+            "quadrants": "Fit and receptivity groups",
+            "quadrantCount": "{count, number}"
+          },
+          "sort": {
+            "label": "Sort sourcing results",
+            "prefix": "Sort by",
+            "options": {
+              "fit": "Fit",
+              "receptivity": "Receptivity",
+              "quadrant": "Quadrant"
+            },
+            "receptivityHeading": "Ordered by receptivity ({count, number})"
           },
           "pagination": {
             "label": "Sourcing result pages",
@@ -1186,6 +1319,95 @@
               "suppressed": "This Person is now suppressed for the Company. Suppression cannot be overridden.",
               "unavailable": "Contact safety could not be rechecked. Nothing was changed."
             }
+          },
+          "enrichment": {
+            "stage": {
+              "search": "Scored on Search evidence",
+              "enriched": "Scored on enriched evidence"
+            },
+            "stateLabel": "Profile enrichment",
+            "states": {
+              "not_requested": "Not enriched",
+              "pending": "Enrichment queued",
+              "calling": "Enriching now",
+              "loaded": "Enriched",
+              "not_found": "Provider found no profile",
+              "redacted": "Provider withheld this profile",
+              "identity_mismatch": "Provider returned a different person",
+              "unknown": "Enrichment outcome unknown",
+              "failed": "Enrichment failed",
+              "skipped_budget": "Skipped: enrichment budget reached",
+              "skipped_suppressed": "Skipped: this Person is suppressed",
+              "skipped_disabled": "Skipped: enrichment is turned off",
+              "cancelled": "Enrichment cancelled"
+            },
+            "sources": {
+              "automatic": "Top-ranked result",
+              "manual": "Requested by a Member"
+            },
+            "attempt": "Attempt {generation, number}",
+            "stage2": {
+              "not_registered": "Rescoring not started",
+              "unavailable": "Rescoring unavailable; the Search score stands",
+              "awaiting_prompt": "Rescoring waits for an active scorer",
+              "pending": "Rescoring queued",
+              "processing": "Rescoring now",
+              "succeeded": "Rescored on enriched evidence",
+              "failed": "Rescoring failed; the Search score stands",
+              "cancelled": "Rescoring cancelled"
+            },
+            "unavailable": {
+              "not_latest": "Only the latest Run's results can be enriched.",
+              "run_active": "Enrichment waits until this Run's current work finishes.",
+              "policy_unavailable": "No active enrichment policy is available, so nothing can be enriched.",
+              "replacement_exhausted": "This result already used its one enrichment replacement."
+            },
+            "open": "Enrich this candidate",
+            "openReplacement": "Retry enrichment",
+            "dialog": {
+              "title": "Enrich {name}?",
+              "description": "Provena rechecks suppression and eligibility, buys one Person Enrich profile for this result, then rescores it on the enriched evidence. The Search score stays until a new score is accepted.",
+              "replacementDescription": "The first attempt did not return a usable profile. This is the one replacement Provena allows for this result.",
+              "priceTitle": "Server-priced allowance",
+              "credits": "Up to {credits, number} Crustdata credits",
+              "scoring": "Up to {milliUsd, number} milli-USD scoring reservation",
+              "priceNote": "This is a ceiling, not a charge. If the price changed since this page loaded, nothing is requested.",
+              "cancel": "Cancel",
+              "confirm": "Enrich and rescore",
+              "confirming": "Checking and queueing…",
+              "close": "Close enrichment request",
+              "failureTitle": "Enrichment was not requested",
+              "correlation": "Correlation ID: {id}",
+              "errors": {
+                "alreadyEnriched": "This result is already enriched. Nothing was changed.",
+                "forbidden": "Your active Member access could not be confirmed. Nothing was changed.",
+                "inProgress": "Enrichment for this result is already in progress.",
+                "inactive": "This Role or Run can no longer accept enrichment in its current state.",
+                "invalid": "The request was invalid. Reload and try again.",
+                "notEligible": "This result is not eligible for enrichment.",
+                "notFound": "This Role, Run or result is no longer available.",
+                "notLatest": "A newer sourcing Run exists. Historical Run results are read-only.",
+                "policyUnavailable": "No active enrichment policy is available. Nothing was changed.",
+                "priceChanged": "The enrichment price changed. Reload to see the current allowance; nothing was requested.",
+                "replacementExhausted": "This result already used its one enrichment replacement.",
+                "runActive": "This Run still has active work, so enrichment cannot start yet.",
+                "suppressed": "This Person is now suppressed for the Company. Suppression cannot be overridden.",
+                "unavailable": "Enrichment could not be requested. Nothing was changed."
+              }
+            },
+            "evidence": {
+              "title": "Enriched evidence",
+              "summary": "Summary",
+              "skills": "Skills",
+              "skillsUnavailable": "No skills recorded",
+              "github": "GitHub activity",
+              "githubValue": "{repositories, number} repositories · {stars, number} stars",
+              "githubLanguages": "Languages: {languages}",
+              "githubLastPush": "Last push {date}",
+              "githubAbsent": "No GitHub evidence was found. It does not count against this candidate.",
+              "githubNotRequested": "GitHub evidence was not requested for this profile.",
+              "notRecorded": "Not recorded"
+            }
           }
         },
         "review": {
@@ -1269,6 +1491,23 @@
             "retrying": "Retrying…",
             "reload": "Reload Strategy"
           },
+          "latestPrompt": {
+            "promptSupersededTitle": "A newer Strategy prompt is active",
+            "promptSupersededDescription": "This Strategy was generated with an earlier Strategy prompt. It stays as it is unless you choose to regenerate it.",
+            "contractSupersededTitle": "This Strategy uses an older Filters format",
+            "contractSupersededDescription": "New sourcing runs need the Filters format the latest Strategy prompt generates. This Strategy stays as it is unless you choose to regenerate it.",
+            "action": "Regenerate with the latest Strategy prompt",
+            "dialog": {
+              "title": "Regenerate with the latest Strategy prompt?",
+              "description": "A new Strategy is generated from the approved Role Brain and current Company Brain using the latest Strategy prompt.",
+              "newVersion": "The result is saved as a new, unapproved Strategy version.",
+              "relock": "Once it is saved, the Strategy approval gate locks again until that version is reviewed and approved.",
+              "history": "Earlier versions, including human edits, stay in version history.",
+              "cancel": "Cancel",
+              "confirm": "Regenerate Strategy",
+              "close": "Close"
+            }
+          },
           "states": {
             "notStarted": {
               "label": "Not started",
@@ -1341,6 +1580,21 @@
               "description": "This readable rubric ranks profiles that pass the Filters."
             },
             "unavailable": "No persisted display text is available."
+          },
+          "routes": {
+            "title": "Retrieval routes",
+            "description": "A sourcing run divides its batch across these routes. Each route searches one Match any alternative under every hard exclusion.",
+            "single": "This Strategy runs as one route: the whole Filters tree, with recently updated profiles first.",
+            "routeHeading": "Route {number, number} · {intent}",
+            "detail": "Retrieves {child} · {sort} · {share, number}% of the batch",
+            "rankedDetail": "Ranks {child} by relevance to “{query}” · {share, number}% of the batch, at most 100 people",
+            "sorts": {
+              "provider_id": "Provider order",
+              "profile_updated": "Recently updated profiles first",
+              "recently_changed_jobs": "Recent job changers first",
+              "role_started": "Most recent employment start first",
+              "company_tenure": "Longest company tenure first"
+            }
           },
           "inputs": {
             "title": "Current Brain inputs",
@@ -1430,7 +1684,7 @@
             "states": {
               "supported": {
                 "label": "Supported",
-                "description": "This exact reviewed Filters V2 Strategy is executable under the current Crust mapping and account evidence."
+                "description": "This exact reviewed Filters V3 Strategy is executable under the current Crust mapping and account evidence."
               },
               "repairRequired": {
                 "label": "Repair needed",
@@ -1473,7 +1727,7 @@
               "accountUnavailable": "Crust Search capability evidence is unavailable.",
               "indexedValueMismatch": "An indexed value differs from Crust's exact suggestion.",
               "invalidStrategy": "The Strategy content is invalid for execution.",
-              "strategyRequiresCompatibilityReview": "Filters V1 requires a visible compatibility review before execution.",
+              "strategyRequiresCompatibilityReview": "Filters V1 and V2 Strategies require a visible compatibility review before execution.",
               "unsupportedContract": "The Strategy schema and mapping pair is unsupported."
             },
             "fieldReference": " ({field})",
@@ -1515,6 +1769,14 @@
               "tooNarrow": {
                 "title": "This pool is very narrow",
                 "description": "Fewer than {threshold} people match. Consider broader title alternatives, or remove a constraint the Brain does not require."
+              },
+              "routes": {
+                "title": "Pool size by route",
+                "total": "Up to {count, number} people across routes. Routes can overlap, so the combined pool may be smaller.",
+                "routeEstimated": "Route {number, number}: {intent} — about {count, number} people",
+                "routeNotEstimated": "Route {number, number}: {intent} — not estimated",
+                "tooBroad": "Very broad: more than {threshold, number} people match this route.",
+                "tooNarrow": "Very narrow: fewer than {threshold, number} people match this route."
               }
             },
             "evidence": {
@@ -1533,14 +1795,15 @@
             },
             "repair": {
               "open": "Review compatibility repair",
-              "title": "Review Filters V2 compatibility repair",
+              "title": "Review Filters V3 compatibility repair",
               "description": "Compare the complete visible change. Confirming appends an unapproved Strategy version and one Feedback Event; it does not edit history, approve the result, or start sourcing.",
               "filtersTitle": "Changed Filters",
               "criteriaTitle": "Changed Criteria",
               "before": "Current version",
               "after": "Proposed version",
               "beforeFiltersV1": "Current version · Filters V1",
-              "afterFiltersV2": "Proposed version · Filters V2",
+              "beforeFiltersV2": "Current version · Filters V2",
+              "afterFiltersV3": "Proposed version · Filters V3",
               "noSemanticWarning": "This is a schema-only upgrade; the planner found no correlation warning.",
               "warningTitle": "Meaning changes for correlated current employment",
               "warningDescription": "These Filters will require their current-role evidence to come from the same employment record. Review the change before acknowledging it.",
@@ -1609,7 +1872,7 @@
               "retryRequired": "Retry the exact failed generation before requesting new work.",
               "roleBrainNotApproved": "Approve the exact current Role Brain before generating a Strategy.",
               "stale": "The Strategy or one of its Brain inputs changed. Reload before trying again.",
-              "strategyCurrent": "The current Strategy already matches the approved Brain inputs.",
+              "strategyCurrent": "The current Strategy already comes from the latest Strategy prompt and the approved Brain inputs.",
               "strategyRootMissing": "The Strategy workspace could not be initialized. Contact support.",
               "unavailable": "Strategy generation could not be queued. Reload and try again."
             }
@@ -1633,6 +1896,8 @@
               "reasonError": "Enter one line of 1–500 characters without control characters.",
               "incompleteTitle": "Finish the mechanical fields",
               "incompleteDescription": "Resolve empty, conflicting, or unsupported fields before saving. Hard Filters and their readable Criteria must match exactly.",
+              "conflictTitle": "These conditions contradict each other",
+              "conflictDescription": "One route requires and forbids the same thing, such as a current-employment condition with No current employment, or ranges and closed lists that cannot overlap. Move one condition into a Match any group or remove it before saving.",
               "close": "Close Strategy editor",
               "cancel": "Cancel",
               "save": "Save new version",
@@ -1680,34 +1945,62 @@
                 "integer_bound": "Company headcount",
                 "tenure_months": "Role tenure",
                 "radius": "Location radius",
-                "boolean": "Primary role"
+                "boolean": "Primary role",
+                "enum_set": "Closed list",
+                "recency_months": "Recent activity"
+              },
+              "conditionTypesV3": {
+                "text": "Text",
+                "set": "List",
+                "enum_set": "Closed list",
+                "integer_bound": "Number",
+                "tenure_months": "Role tenure",
+                "recency_months": "Recent activity",
+                "radius": "Location radius",
+                "boolean": "Profile signal"
               },
               "field": "Profile field",
               "fields": {
                 "anyCompanyDomain": "Any company domain",
                 "anyCompanyIndustry": "Any company industry",
                 "anyCompanyName": "Any company name",
+                "anyFunction": "Any job function",
+                "anySeniority": "Any seniority",
                 "anyTitle": "Any title",
                 "currentCompanyDomain": "Current company domain",
                 "currentCompanyHeadcount": "Current company headcount",
                 "currentCompanyIndustry": "Current company industry",
                 "currentCompanyName": "Current company name",
+                "currentCompanyStatus": "Current company status",
+                "currentCompanyTenureYears": "Years at current company",
                 "currentCompanyType": "Current company type",
+                "currentFunction": "Current job function",
                 "currentRoleDescription": "Current role description",
                 "currentRoleIsPrimary": "Current role is primary",
                 "currentRoleTenure": "Current role tenure",
+                "currentSeniority": "Current seniority",
                 "currentTitle": "Current title",
+                "educationFieldOfStudy": "Field of study",
                 "headline": "Headline",
+                "noCurrentEmployment": "No current employment",
+                "openToWork": "Open to work",
                 "pastCompanyDomain": "Past company domain",
+                "pastCompanyHeadcount": "Past company headcount",
                 "pastCompanyIndustry": "Past company industry",
                 "pastCompanyName": "Past company name",
+                "pastFunction": "Past job function",
+                "pastRoleEndedWithin": "Past role ended",
+                "pastSeniority": "Past seniority",
                 "pastTitle": "Past title",
                 "personCity": "City",
                 "personCountry": "Country",
                 "personLocation": "Location",
                 "personRegion": "Region",
                 "profileSummary": "Profile summary",
-                "skill": "Skill"
+                "profileUpdatedWithin": "Profile updated",
+                "recentlyChangedJobs": "Recently changed jobs",
+                "skill": "Skill",
+                "yearsOfExperience": "Years of experience"
               },
               "polarity": "Rule behavior",
               "include": "Include",
@@ -1730,8 +2023,21 @@
               },
               "people": "People",
               "months": "Months",
+              "years": "Years",
+              "withinMonths": "Within the last (months)",
               "requiredValue": "Required value",
               "primaryRoleTrueOnly": "This supported condition requires the employment record to be the primary current role.",
+              "booleanHelp": {
+                "openToWork": "Requires the profile to be marked open to work.",
+                "recentlyChangedJobs": "Requires a recent job change on the profile.",
+                "noCurrentEmployment": "Requires the profile to have no current employment. It cannot share a route with a current-employment condition."
+              },
+              "fieldOfStudyHelp": "Field of study always includes every word you enter.",
+              "enumValuesHelp": "Choose 1–{maximum, number} values. A closed-list condition always includes the chosen values.",
+              "companyStatuses": {
+                "active": "Active",
+                "deleted": "Deleted"
+              },
               "relation": "Radius behavior",
               "within": "Within",
               "outside": "Outside",
@@ -1798,8 +2104,11 @@
               "correlatedLeaf": "{field}: {detail} · Key {key}",
               "structureTextDetail": "{polarity}; {match}; value: {value}",
               "structureSetLeaf": "{field}: {polarity} these exact values · Key {key}",
+              "structureEnumSetLeaf": "{field}: include any of these values · Key {key}",
               "correlatedNumberDetail": "{comparison} {value}",
               "correlatedTenureDetail": "{comparison} {months} months",
+              "correlatedYearsDetail": "{comparison} {value} years",
+              "structureRecencyDetail": "within the last {months} months",
               "correlatedBooleanDetail": "Required value: {value}",
               "structureRadiusDetail": "{relation} {radius} km of {center}",
               "structureCoordinates": "{latitude}, {longitude}",
@@ -1822,7 +2131,12 @@
               "removeHardConfirm": "Remove this hard Filter and its readable hard-exclude Criterion from the new version?",
               "removeHardLeafConfirm": "Stop treating this leaf as a hard exclusion and remove its now-empty readable hard-exclude Criterion from the new version?",
               "hardCriteria": "Readable hard-exclude Criteria",
-              "noHardCriteria": "No readable hard-exclude Criteria are required."
+              "noHardCriteria": "No readable hard-exclude Criteria are required.",
+              "routes": {
+                "invalidTitle": "Named routes no longer match these Filters",
+                "invalidDescription": "Routes {routes} each retrieve one Match any alternative of the top group. This change removed, added or regrouped those alternatives, so the routes can't be saved as they are. Remove the named routes to run the whole Strategy as one route, or use the Strategy agent to propose new routes.",
+                "remove": "Remove named routes"
+              }
             }
           },
           "agent": {

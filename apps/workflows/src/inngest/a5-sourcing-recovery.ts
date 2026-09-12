@@ -54,6 +54,7 @@ async function resumePersistedReceipt(
   target: Readonly<{
     correlationId: string;
     generation: number;
+    routeOrdinals: readonly number[];
     sourcingRunId: string;
   }>,
   index: number,
@@ -63,23 +64,27 @@ async function resumePersistedReceipt(
     expectedGeneration: target.generation,
     sourcingRunId: target.sourcingRunId,
   };
-  let receipt: Awaited<
-    ReturnType<SourcingRunExecutionStore["loadSourcingSearchReceipt"]>
-  >;
-  try {
-    receipt = (await steps.run(
-      `recover-sourcing-receipt-${index}-${target.sourcingRunId}`,
-      () => store.loadSourcingSearchReceipt(command),
-    )) as typeof receipt;
-  } catch {
-    return "unavailable";
-  }
-  if (receipt.outcome === "stale" || receipt.outcome === "not_found")
-    return "stale";
-  if (receipt.outcome === "pending" || receipt.outcome === "unavailable")
-    return "unavailable";
+  for (const routeOrdinal of target.routeOrdinals) {
+    const routeCommand = { ...command, routeOrdinal };
+    // Route 0 keeps the step names recorded before routes existed.
+    const route = routeOrdinal === 0 ? "" : `r${routeOrdinal}-`;
+    let receipt: Awaited<
+      ReturnType<SourcingRunExecutionStore["loadSourcingSearchReceipt"]>
+    >;
+    try {
+      receipt = (await steps.run(
+        `recover-sourcing-receipt-${index}-${route}${target.sourcingRunId}`,
+        () => store.loadSourcingSearchReceipt(routeCommand),
+      )) as typeof receipt;
+    } catch {
+      return "unavailable";
+    }
+    if (receipt.outcome === "stale" || receipt.outcome === "not_found")
+      return "stale";
+    if (receipt.outcome === "pending" || receipt.outcome === "unavailable")
+      return "unavailable";
+    if (receipt.outcome !== "ready") continue;
 
-  if (receipt.outcome === "ready") {
     let completed = false;
     for (let chunk = 0; chunk < 11; chunk += 1) {
       let progress: Awaited<
@@ -89,10 +94,10 @@ async function resumePersistedReceipt(
       >;
       try {
         progress = (await steps.run(
-          `recover-sourcing-ingestion-${index}-${chunk}-${target.sourcingRunId}`,
+          `recover-sourcing-ingestion-${index}-${route}${chunk}-${target.sourcingRunId}`,
           () =>
             store.ingestSourcingSearchReceiptChunk({
-              ...command,
+              ...routeCommand,
               maximumRows: 50,
             }),
         )) as typeof progress;

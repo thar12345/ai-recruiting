@@ -1,4 +1,10 @@
-import { strategyFeedbackReviewOpenAIJsonSchema } from "./openai-strategy-schemas.ts";
+import {
+  reviewedStrategyAfterStateSchema,
+  strategyFeedbackReviewOpenAIJsonSchema,
+  strategyFeedbackReviewOpenAIJsonSchemaV3,
+  strategyFeedbackReviewOpenAIJsonSchemaV3Routes,
+  withoutNullStrategyRoutesAt,
+} from "./openai-strategy-schemas.ts";
 import "server-only";
 
 import {
@@ -83,12 +89,22 @@ export function createOpenAIStrategyFeedbackReviewAgentFromSender(
       input: Parameters<StrategyFeedbackReviewAgent["generate"]>[0],
       metadata: Parameters<StrategyFeedbackReviewAgent["generate"]>[1],
     ) {
+      // The proposed after-state keeps the base's Filters contract, and the
+      // wire schema is exactly the one the claimed prompt row pinned.
+      const outputSchema = await reviewedStrategyAfterStateSchema(
+        input.baseContent.filters.schemaVersion,
+        metadata.promptSchemaHash,
+        {
+          v2: strategyFeedbackReviewOpenAIJsonSchema,
+          v3: strategyFeedbackReviewOpenAIJsonSchemaV3,
+          v3Routes: strategyFeedbackReviewOpenAIJsonSchemaV3Routes,
+        },
+      );
+      const usesRoutes =
+        outputSchema === strategyFeedbackReviewOpenAIJsonSchemaV3Routes;
       if (
-        !sourcingStrategyAiRequestIsBounded(
-          input,
-          strategyFeedbackReviewOpenAIJsonSchema,
-          metadata,
-        )
+        outputSchema === null ||
+        !sourcingStrategyAiRequestIsBounded(input, outputSchema, metadata)
       )
         return Object.freeze({
           errorCode: "configuration_unavailable" as const,
@@ -109,8 +125,12 @@ export function createOpenAIStrategyFeedbackReviewAgentFromSender(
             stream: false,
             text: {
               format: {
-                name: "strategy_feedback_review_v1",
-                schema: strategyFeedbackReviewOpenAIJsonSchema,
+                name: usesRoutes
+                  ? "strategy_feedback_review_filters_v3_routes"
+                  : outputSchema === strategyFeedbackReviewOpenAIJsonSchemaV3
+                    ? "strategy_feedback_review_filters_v3"
+                    : "strategy_feedback_review_v1",
+                schema: outputSchema,
                 strict: true,
                 type: "json_schema",
               },
@@ -141,9 +161,17 @@ export function createOpenAIStrategyFeedbackReviewAgentFromSender(
       } catch {
         return failed("invalid", usage);
       }
-      const parsed =
-        strategyFeedbackReviewProviderOutputSchema.safeParse(output);
-      if (!parsed.success) return failed("invalid", usage);
+      const parsed = strategyFeedbackReviewProviderOutputSchema.safeParse(
+        usesRoutes
+          ? withoutNullStrategyRoutesAt(output, ["afterState", "filters"])
+          : output,
+      );
+      if (
+        !parsed.success ||
+        parsed.data.afterState.filters.schemaVersion !==
+          input.baseContent.filters.schemaVersion
+      )
+        return failed("invalid", usage);
 
       return Object.freeze({
         output: parsed.data,

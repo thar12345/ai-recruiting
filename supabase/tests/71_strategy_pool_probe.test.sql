@@ -134,17 +134,17 @@ insert into app.strategy_versions(
 )
 select id, pg_temp.a516_id(50), version_number, 'human_edit', pg_temp.a516_id(41),
   pg_temp.a516_id(43), filters, 'Current title includes software engineer', 'Delivery',
-  'A5-16 fixture', pg_temp.a516_id(10), 2, 2, 1,
-  'crust-person-search-2025-11-01.strategy-filters-v2',
+  'A5-16 fixture', pg_temp.a516_id(10), 2, 3, 1,
+  'crust-person-search-2025-11-01.strategy-filters-v3',
   pg_temp.a516_id(30), pg_temp.a516_id(20), pg_temp.a516_id(40), pg_temp.a516_id(42),
   private.strategy_content_checksum(filters,
     '{"schemaVersion":1,"items":[{"id":"delivery","label":"Delivery","description":"Owns delivery.","effect":"positive","weightLabel":"high","magnitude":3,"ordinal":0,"hardConstraintFilterIds":[]}]}'::jsonb),
   repeat('d', 64), 'direct_edit', pg_temp.a516_id(10)
 from (values
   (pg_temp.a516_id(51), 1,
-    '{"schemaVersion":2,"root":{"id":"root","kind":"any","children":[{"id":"swe","kind":"text","field":"current_title","match":"all_words","polarity":"include","value":"software engineer"}]},"hardConstraints":[]}'::jsonb),
+    '{"schemaVersion":3,"root":{"id":"root","kind":"any","children":[{"id":"swe","kind":"text","field":"current_title","match":"all_words","polarity":"include","value":"software engineer"}]},"hardConstraints":[]}'::jsonb),
   (pg_temp.a516_id(52), 2,
-    '{"schemaVersion":2,"root":{"id":"root","kind":"any","children":[{"id":"swe","kind":"text","field":"current_title","match":"all_words","polarity":"include","value":"software engineer"}]},"hardConstraints":[{"id":"nyc","kind":"set","field":"person_region","polarity":"include","values":["New York"]}]}'::jsonb)
+    '{"schemaVersion":3,"root":{"id":"root","kind":"any","children":[{"id":"swe","kind":"text","field":"current_title","match":"all_words","polarity":"include","value":"software engineer"}]},"hardConstraints":[{"id":"nyc","kind":"set","field":"person_region","polarity":"include","values":["New York"]}]}'::jsonb)
 ) as fixture(id, version_number, filters);
 insert into app.strategies(id, role_id, current_version_id, latest_approved_version_id, lock_version, company_id)
 values (pg_temp.a516_id(50), pg_temp.a516_id(30), pg_temp.a516_id(52), null, 1, pg_temp.a516_id(20));
@@ -179,7 +179,7 @@ create function pg_temp.a516_admit(p_request_hash text, p_claim integer)
 returns jsonb language sql volatile as $function$
   select private.admit_strategy_pool_probe(pg_temp.a516_id(10), pg_temp.a516_id(1),
     pg_temp.a516_id(30), pg_temp.a516_id(52), null, pg_temp.a516_today(),
-    'strategy-crustdata-compiler-v2', 'crust-person-search-2025-11-01.strategy-filters-v2',
+    'strategy-crustdata-compiler-v3', 'crust-person-search-2025-11-01.strategy-filters-v3',
     repeat('f', 64), p_request_hash, pg_temp.a516_id(p_claim), pg_temp.a516_id(99))
 $function$;
 create function pg_temp.a516_open_gates() returns void language sql volatile as $function$
@@ -198,8 +198,8 @@ select pg_temp.a516_open_gates();
 select is(
   private.load_strategy_pool_probe_basis(pg_temp.a516_id(10), pg_temp.a516_id(1),
     pg_temp.a516_id(30), pg_temp.a516_id(52)) - 'filters' - 'asOfDateUtc',
-  '{"outcome":"ready","filtersSchemaVersion":2,"mappingContractId":"crust-person-search-2025-11-01.strategy-filters-v2"}'::jsonb,
-  'the worker basis returns the exact current Filters V2 version before any approval'
+  '{"outcome":"ready","filtersSchemaVersion":3,"mappingContractId":"crust-person-search-2025-11-01.strategy-filters-v3"}'::jsonb,
+  'the worker basis returns the exact current Filters V3 version before any approval'
 );
 select is(
   private.load_strategy_pool_probe_basis(pg_temp.a516_id(10), pg_temp.a516_id(1),
@@ -222,14 +222,14 @@ select is(
 select is(
   private.admit_strategy_pool_probe(pg_temp.a516_id(10), pg_temp.a516_id(1),
     pg_temp.a516_id(30), pg_temp.a516_id(52), 'route_one', pg_temp.a516_today(),
-    'strategy-crustdata-compiler-v2', 'crust-person-search-2025-11-01.strategy-filters-v2',
+    'strategy-crustdata-compiler-v3', 'crust-person-search-2025-11-01.strategy-filters-v3',
     repeat('f', 64), repeat('a', 64), pg_temp.a516_id(70), pg_temp.a516_id(99)) ->> 'outcome',
-  'unavailable', 'a per-route probe is not admitted before routes exist'
+  'stale', 'a route the version does not name is not admitted'
 );
 select is(
   private.admit_strategy_pool_probe(pg_temp.a516_id(10), pg_temp.a516_id(1),
     pg_temp.a516_id(30), pg_temp.a516_id(52), null, '2000-01-01',
-    'strategy-crustdata-compiler-v2', 'crust-person-search-2025-11-01.strategy-filters-v2',
+    'strategy-crustdata-compiler-v3', 'crust-person-search-2025-11-01.strategy-filters-v3',
     repeat('f', 64), repeat('a', 64), pg_temp.a516_id(70), pg_temp.a516_id(99)) ->> 'outcome',
   'stale', 'a compilation date other than today is stale'
 );

@@ -130,6 +130,29 @@ describe("confirmStrategyCompatibilityAction", () => {
     expect(mocks.close).toHaveBeenCalledOnce();
   });
 
+  it("accepts the exact Filters V2 base pair", async () => {
+    const value = form();
+    value.set("expectedFiltersSchemaVersion", "2");
+    value.set(
+      "expectedMappingContractId",
+      "crust-person-search-2025-11-01.strategy-filters-v2",
+    );
+    await expect(
+      confirmStrategyCompatibilityAction(
+        idleStrategyCompatibilityActionState,
+        value,
+      ),
+    ).resolves.toMatchObject({ outcome: "created", status: "success" });
+    expect(mocks.confirm).toHaveBeenCalledWith(
+      database,
+      expect.objectContaining({
+        expectedFiltersSchemaVersion: 2,
+        expectedMappingContractId:
+          "crust-person-search-2025-11-01.strategy-filters-v2",
+      }),
+    );
+  });
+
   it.each([
     ["browser after-state", (value: FormData) => value.set("afterState", "{}")],
     [
@@ -148,6 +171,20 @@ describe("confirmStrategyCompatibilityAction", () => {
       "wrong mapping",
       (value: FormData) =>
         value.set("expectedMappingContractId", "provider-private-mapping"),
+    ],
+    [
+      "mismatched Filters contract pair",
+      (value: FormData) => value.set("expectedFiltersSchemaVersion", "2"),
+    ],
+    [
+      "already current Filters V3 base",
+      (value: FormData) => {
+        value.set("expectedFiltersSchemaVersion", "3");
+        value.set(
+          "expectedMappingContractId",
+          "crust-person-search-2025-11-01.strategy-filters-v3",
+        );
+      },
     ],
     [
       "overlong reason",

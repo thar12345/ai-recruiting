@@ -80,11 +80,14 @@ export interface EnrichmentDiscoveryProbePort {
    * Lock the canonical global Crust connection. Revocation and positive billing refuse
    * both parent and cron probes. Replaying a token never admits another dispatch.
    * A new lease lasts 30s, with a shared 15min minimum cooldown (provider reset may
-   * extend it). Expired unsettled leases clear proof and become unknown; no token
-   * history is required. Retain only the latest accepted token/request time. Refuse
-   * requests older than 30s, more than 5s ahead of DB time, or at/below that time
-   * watermark; a repeated token is always non-admitting. Time is sampled after
-   * the row lock. A cached proof retains its original interval.
+   * extend it). A proof lives 45min: one younger than the cooldown is current, and an
+   * older one answers only until the cooldown allows a refresh, staying consumable
+   * while that refresh is leased. Expired
+   * unsettled leases clear proof and become unknown; no token history is required.
+   * Retain only the latest accepted token/request time. Refuse requests older than
+   * 30s, more than 5s ahead of DB time, or at/below that time watermark; a repeated
+   * token is always non-admitting. Time is sampled after the row lock. A cached
+   * proof retains its original interval.
    */
   reserveEnrichmentDiscoveryProbe(
     command: ReserveEnrichmentDiscoveryProbe,

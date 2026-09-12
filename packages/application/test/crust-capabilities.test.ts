@@ -6,13 +6,16 @@ import {
   crustKnownResponseFields,
   crustSearchCapabilityFields,
   loadCrustCapabilitySummary,
+  parseCrustCapabilityDiscoveryObservation,
   parseCrustCapabilitySummary,
+  parseEmployerFactsAdmissionProof,
   parseSettleCrustCapabilityProbe,
   parseSourcingSearchAdmissionProofV2,
   projectCrustCapabilityDiscoveryObservation,
   projectSourcingSearchAdmissionProofV2,
   type CrustAccountCapabilityInventory,
   type CrustCapability,
+  type CrustCompanyAccountAccess,
   type CrustEndpointCapability,
 } from "../src/crust-capabilities.ts";
 
@@ -81,6 +84,27 @@ function success(value: CrustAccountCapabilityInventory) {
 }
 
 describe("shared Crust capability projection", () => {
+  it("keeps a Search admission proof current past one late scheduled refresh", () => {
+    const proof = projectSourcingSearchAdmissionProofV2(
+      inventory(),
+      350,
+      observedAt,
+    );
+    const cadenceMs = 15 * 60_000;
+    // A tick that fires a moment before discovery spacing allows is refused,
+    // so the refresh lands on the tick after it, which may itself start late.
+    const lateRefreshAt = Date.parse(observedAt) + 2 * cadenceMs + 5 * 60_000;
+    expect(proof).not.toBeNull();
+    expect(Date.parse(proof!.expiresAt)).toBeGreaterThan(lateRefreshAt);
+    expect(proof!.expiresAt).toBe("2026-09-07T12:45:00.000Z");
+    expect(
+      parseSourcingSearchAdmissionProofV2({
+        ...proof,
+        expiresAt: "2026-09-07T12:45:00.001Z",
+      }),
+    ).toBeNull();
+  });
+
   it("projects mapping-neutral V2 Search admission while preserving V1", () => {
     const value = inventory();
     const current = projectSourcingSearchAdmissionProofV2(
@@ -92,7 +116,7 @@ describe("shared Crust capability projection", () => {
       schemaVersion: 2,
       apiVersion: "2025-11-01",
       observedAt,
-      expiresAt: "2026-09-07T12:15:00.000Z",
+      expiresAt: "2026-09-07T12:45:00.000Z",
       endpointGranted: true,
       selectedResponseFields: [
         "crustdata_person_id",
@@ -294,6 +318,143 @@ describe("shared Crust capability projection", () => {
           ...denied,
           contactObservation: granted?.contactObservation,
         },
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("employer-facts company endpoint proof", () => {
+  const granted: CrustCompanyAccountAccess = {
+    search: {
+      access: "granted",
+      effectiveRateLimitRpm: 30,
+      requiredFieldsEnabled: true,
+    },
+    enrich: {
+      access: "granted",
+      effectiveRateLimitRpm: 15,
+      requiredFieldsEnabled: true,
+    },
+  };
+  function withCompany(access: CrustCompanyAccountAccess) {
+    const base = success(inventory());
+    return { ...base, value: { ...base.value, companyAccess: access } };
+  }
+
+  it("projects both company tiers into a settlement the probe can record", () => {
+    const observation = projectCrustCapabilityDiscoveryObservation(
+      withCompany(granted),
+      observedAt,
+    );
+    expect(observation?.employerFactsAdmissionProof).toEqual({
+      schemaVersion: 1,
+      apiVersion: "2025-11-01",
+      observedAt,
+      expiresAt: "2026-09-07T12:45:00.000Z",
+      creditsRemaining: 350,
+      tokenLimitRpm: null,
+      search: {
+        endpointGranted: true,
+        effectiveRateLimitRpm: 30,
+        responseFields: expect.arrayContaining([
+          "companies.headcount.growth_percent.12m",
+        ]),
+      },
+      enrich: {
+        endpointGranted: true,
+        effectiveRateLimitRpm: 15,
+        responseFields: expect.arrayContaining(["funding.milestones.is_fund"]),
+      },
+    });
+    expect(
+      parseSettleCrustCapabilityProbe({
+        connectionId: "a5190000-0000-4000-8000-000000000001",
+        probeToken: "a5190000-0000-4000-8000-000000000002",
+        correlationId: "a5190000-0000-4000-8000-000000000003",
+        observation,
+      })?.observation.employerFactsAdmissionProof,
+    ).toEqual(observation?.employerFactsAdmissionProof);
+  });
+
+  it("never lets the person Search grant stand in for a company grant", () => {
+    const legacy = projectCrustCapabilityDiscoveryObservation(
+      success(inventory()),
+      observedAt,
+    );
+    expect(legacy?.searchAdmissionProof).not.toBeNull();
+    expect(legacy).not.toHaveProperty("employerFactsAdmissionProof");
+  });
+
+  it.each([
+    ["a denied endpoint", { access: "denied" as const }],
+    ["an unknown endpoint", { access: "unknown" as const }],
+    ["a slower rate than the call spacing", { effectiveRateLimitRpm: 14 }],
+    ["an unreported rate", { effectiveRateLimitRpm: null }],
+    ["a missing response field", { requiredFieldsEnabled: false }],
+  ])("withholds the Enrich tier for %s", (_label, patch) => {
+    const observation = projectCrustCapabilityDiscoveryObservation(
+      withCompany({ ...granted, enrich: { ...granted.enrich, ...patch } }),
+      observedAt,
+    );
+    expect(observation?.employerFactsAdmissionProof?.enrich).toBeNull();
+    expect(observation?.employerFactsAdmissionProof?.search).not.toBeNull();
+  });
+
+  it("omits the proof when no tier is proven or the account is not connected", () => {
+    const denied = { access: "denied" as const };
+    expect(
+      projectCrustCapabilityDiscoveryObservation(
+        withCompany({
+          search: { ...granted.search, ...denied },
+          enrich: { ...granted.enrich, ...denied },
+        }),
+        observedAt,
+      ),
+    ).not.toHaveProperty("employerFactsAdmissionProof");
+    const exhausted = withCompany(granted);
+    const observation = projectCrustCapabilityDiscoveryObservation(
+      { ...exhausted, value: { ...exhausted.value, creditsRemaining: 0 } },
+      observedAt,
+    );
+    expect(observation?.accountObservation.globalStatus).toBe("degraded");
+    expect(observation).not.toHaveProperty("employerFactsAdmissionProof");
+  });
+
+  it("rejects a proof that disagrees with its account observation or registry", () => {
+    const observation = projectCrustCapabilityDiscoveryObservation(
+      withCompany(granted),
+      observedAt,
+    );
+    const proof = observation?.employerFactsAdmissionProof;
+    expect(proof).toBeDefined();
+    for (const changed of [
+      { ...proof, creditsRemaining: 349 },
+      { ...proof, observedAt: "2026-09-07T12:00:01.000Z" },
+      { ...proof, search: null, enrich: null },
+      {
+        ...proof,
+        search: {
+          ...proof?.search,
+          responseFields: ["companies.crustdata_company_id"],
+        },
+      },
+    ])
+      expect(
+        parseCrustCapabilityDiscoveryObservation({
+          ...observation,
+          employerFactsAdmissionProof: changed,
+        }),
+      ).toBeNull();
+    expect(
+      parseEmployerFactsAdmissionProof({
+        ...proof,
+        enrich: { ...proof?.enrich, effectiveRateLimitRpm: 10 },
+      }),
+    ).toBeNull();
+    expect(
+      parseCrustCapabilityDiscoveryObservation({
+        ...observation,
+        extra: true,
       }),
     ).toBeNull();
   });

@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildSourcingEvaluationInput,
+  buildSourcingEvaluationInputV2,
+  deriveSourcingTenureMonthSpans,
   evaluateSourcingAssessment,
   sourcingEvaluationInputMaximumUtf8Bytes,
   sourcingEvaluationInputTokenReservation,
   sourcingEvaluationOutputTokenMaximum,
   tierForSourcingScore,
+  tierForSourcingScoreV2,
   type SourcingEvaluationInput,
+  type SourcingEvaluationInputV2,
   type SourcingEvaluationModelOutput,
   type SourcingProfessionalSnapshotForEvaluation,
   type StrategyCriteriaV1,
@@ -584,6 +588,657 @@ describe("A5 sourcing scoring policy", () => {
     expect(evaluateSourcingAssessment(input, output)).toMatchObject({
       ok: true,
       value: { score: "20.0000", tier: 3 },
+    });
+  });
+});
+
+describe("A5 sourcing scoring policy v2", () => {
+  const asOf = { asOfDateUtc: "2026-09-11" } as const;
+
+  function rubricV2(
+    magnitudes: Readonly<{ early: 1 | 2 | 3; outbound: 1 | 2 | 3 }>,
+  ): StrategyCriteriaV1 {
+    const label = (magnitude: 1 | 2 | 3) =>
+      magnitude === 1 ? "low" : magnitude === 2 ? "medium" : "high";
+    const [outbound, early, penalty] = criteria().items;
+    return {
+      items: [
+        {
+          ...outbound!,
+          magnitude: magnitudes.outbound,
+          weightLabel: label(magnitudes.outbound),
+        },
+        {
+          ...early!,
+          magnitude: magnitudes.early,
+          weightLabel: label(magnitudes.early),
+        },
+        penalty!,
+      ],
+      schemaVersion: 1,
+    };
+  }
+
+  function inputV2(
+    resolvable: Readonly<{ early: boolean; outbound: boolean }>,
+    rubric = rubricV2({ early: 2, outbound: 3 }),
+  ): SourcingEvaluationInputV2 {
+    const result = buildSourcingEvaluationInputV2(
+      snapshot({
+        currentEmployment: [
+          employment("current", 0, "Owned a full-cycle territory") as never,
+        ],
+      }),
+      rubric,
+      [
+        {
+          criterionId: "outbound_motion",
+          evidenceKinds: resolvable.outbound ? ["title"] : ["prose"],
+          resolvableOnThisScope: resolvable.outbound,
+        },
+        {
+          criterionId: "early_stage",
+          evidenceKinds: resolvable.early ? ["company_size"] : ["prose"],
+          resolvableOnThisScope: resolvable.early,
+        },
+        {
+          criterionId: "current_ae",
+          evidenceKinds: ["title"],
+          resolvableOnThisScope: true,
+        },
+      ],
+      overhead,
+      asOf,
+    );
+    if (!result.ok) throw new Error(result.error.code);
+    return result.value.input;
+  }
+
+  function matchedOutboundUnknownEarly(
+    input: SourcingEvaluationInputV2,
+    magnitudes: Readonly<{ early: 1 | 2 | 3; outbound: 1 | 2 | 3 }>,
+  ): SourcingEvaluationModelOutput {
+    const outbound = evidence(input, "basic_profile.headline");
+    const unavailableField = evidence(
+      input,
+      "basic_profile.certifications",
+      false,
+    );
+    return {
+      assessments: [
+        {
+          criterionId: "outbound_motion",
+          effect: "positive",
+          evidence: [outbound],
+          explanation: "The headline supplies direct outbound evidence.",
+          fulfillment: 1,
+          magnitude: magnitudes.outbound,
+          outcome: "matched",
+          severity: 0,
+        },
+        {
+          criterionId: "early_stage",
+          effect: "positive",
+          evidence: [unavailableField],
+          explanation: "Search evidence cannot establish this criterion.",
+          fulfillment: 0,
+          magnitude: magnitudes.early,
+          outcome: "unknown",
+          severity: 0,
+        },
+        {
+          criterionId: "current_ae",
+          effect: "penalty",
+          evidence: [],
+          explanation: "The penalty does not apply to this profile.",
+          fulfillment: 0,
+          magnitude: 3,
+          outcome: "not_applicable",
+          severity: 0,
+        },
+      ],
+      reason: {
+        criterionIds: ["outbound_motion"],
+        evidence: [outbound],
+        text: "Outbound motion is supported by Built outbound pipelines with limited evidence.",
+      },
+      schemaVersion: 1,
+    };
+  }
+
+  it.each([
+    ["80.0000", "0.5000", 1],
+    ["80.0000", "0.4999", 2],
+    ["79.9999", "1.0000", 2],
+    ["50.0000", "0.3500", 2],
+    ["50.0000", "0.3499", 3],
+    ["100.0000", "0.0000", 3],
+  ] as const)(
+    "caps score %s at coverage %s to Tier %i",
+    (score, coverage, tier) => {
+      expect(tierForSourcingScoreV2(score, coverage)).toBe(tier);
+    },
+  );
+
+  it("unresolvable_excluded_from_denominator", () => {
+    const input = inputV2({ early: false, outbound: true });
+    expect(
+      input.criteria.map((criterion) => criterion.resolvableOnThisScope),
+    ).toEqual([true, false, true]);
+    expect(
+      evaluateSourcingAssessment(
+        input,
+        matchedOutboundUnknownEarly(input, { early: 2, outbound: 3 }),
+      ),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        evidenceCoverage: "0.6000",
+        limitedEvidence: true,
+        manualReviewRequired: false,
+        needsEnrichedEvidence: false,
+        score: "100.0000",
+        scoringPolicyVersion: 2,
+        tier: 1,
+        unresolvableWeight: 2,
+      },
+    });
+  });
+
+  it("coverage_floor_caps_tier", () => {
+    const toTier3 = rubricV2({ early: 3, outbound: 1 });
+    const tier3Input = inputV2({ early: false, outbound: true }, toTier3);
+    expect(
+      evaluateSourcingAssessment(
+        tier3Input,
+        matchedOutboundUnknownEarly(tier3Input, { early: 3, outbound: 1 }),
+      ),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        evidenceCoverage: "0.2500",
+        needsEnrichedEvidence: true,
+        score: "100.0000",
+        tier: 3,
+        unresolvableWeight: 3,
+      },
+    });
+
+    const toTier2 = rubricV2({ early: 3, outbound: 2 });
+    const tier2Input = inputV2({ early: false, outbound: true }, toTier2);
+    expect(
+      evaluateSourcingAssessment(
+        tier2Input,
+        matchedOutboundUnknownEarly(tier2Input, { early: 3, outbound: 2 }),
+      ),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        evidenceCoverage: "0.4000",
+        needsEnrichedEvidence: true,
+        score: "100.0000",
+        tier: 2,
+      },
+    });
+  });
+
+  it("routes an all-unresolvable rubric to manual review instead of refusing it", () => {
+    const input = inputV2({ early: false, outbound: false });
+    const outbound = evidence(input, "basic_profile.certifications", false);
+    const early = evidence(input, "basic_profile.honors", false);
+    const base = matchedOutboundUnknownEarly(input, { early: 2, outbound: 3 });
+    const output: SourcingEvaluationModelOutput = {
+      ...base,
+      assessments: base.assessments.map((assessment) =>
+        assessment.criterionId === "outbound_motion"
+          ? {
+              ...assessment,
+              evidence: [outbound],
+              explanation: "Search evidence cannot establish this criterion.",
+              fulfillment: 0,
+              outcome: "unknown" as const,
+            }
+          : assessment.criterionId === "early_stage"
+            ? { ...assessment, evidence: [early] }
+            : assessment,
+      ),
+      reason: {
+        criterionIds: ["outbound_motion"],
+        evidence: [outbound],
+        text: "Outbound motion has insufficient evidence and requires manual review.",
+      },
+    };
+    expect(evaluateSourcingAssessment(input, output)).toMatchObject({
+      ok: true,
+      value: {
+        evidenceCoverage: "0.0000",
+        manualReviewRequired: true,
+        needsEnrichedEvidence: true,
+        score: "0.0000",
+        tier: 3,
+        unresolvableWeight: 5,
+      },
+    });
+  });
+
+  it("refuses a finding on a criterion the evidence scope cannot resolve", () => {
+    const input = inputV2({ early: false, outbound: true });
+    const base = matchedOutboundUnknownEarly(input, { early: 2, outbound: 3 });
+    const summary = evidence(input, "basic_profile.profile_summary");
+    const output: SourcingEvaluationModelOutput = {
+      ...base,
+      assessments: base.assessments.map((assessment) =>
+        assessment.criterionId === "early_stage"
+          ? {
+              ...assessment,
+              evidence: [summary],
+              explanation: "The summary supplies direct stage evidence.",
+              fulfillment: 1,
+              outcome: "matched" as const,
+            }
+          : assessment,
+      ),
+    };
+    expect(evaluateSourcingAssessment(input, output)).toMatchObject({
+      error: { code: "sourcing_scoring_unresolvable_criterion_resolved" },
+      ok: false,
+    });
+  });
+
+  it("never lets Search location refute a relocation or remote criterion", () => {
+    const scopes = (outbound: readonly ("location" | "relocation")[]) => [
+      {
+        criterionId: "outbound_motion",
+        evidenceKinds: outbound,
+        resolvableOnThisScope: true,
+      },
+      {
+        criterionId: "early_stage",
+        evidenceKinds: ["prose"] as const,
+        resolvableOnThisScope: false,
+      },
+      {
+        criterionId: "current_ae",
+        evidenceKinds: ["title"] as const,
+        resolvableOnThisScope: true,
+      },
+    ];
+    const build = (outbound: readonly ("location" | "relocation")[]) => {
+      const result = buildSourcingEvaluationInputV2(
+        snapshot({
+          currentEmployment: [
+            employment("current", 0, "Owned a full-cycle territory") as never,
+          ],
+        }),
+        rubricV2({ early: 2, outbound: 3 }),
+        scopes(outbound),
+        overhead,
+        asOf,
+      );
+      if (!result.ok) throw new Error(result.error.code);
+      return result.value.input;
+    };
+    const missedOutbound = (input: SourcingEvaluationInputV2) => {
+      const base = matchedOutboundUnknownEarly(input, {
+        early: 2,
+        outbound: 3,
+      });
+      return {
+        ...base,
+        assessments: base.assessments.map((assessment) =>
+          assessment.criterionId === "outbound_motion"
+            ? {
+                ...assessment,
+                explanation: "The headline places the profile elsewhere.",
+                fulfillment: 0,
+                outcome: "missed" as const,
+              }
+            : assessment,
+        ),
+      };
+    };
+
+    const relocation = build(["location", "relocation"]);
+    expect(
+      evaluateSourcingAssessment(
+        relocation,
+        matchedOutboundUnknownEarly(relocation, { early: 2, outbound: 3 }),
+      ),
+    ).toMatchObject({ ok: true, value: { tier: 1 } });
+    expect(
+      evaluateSourcingAssessment(relocation, missedOutbound(relocation)),
+    ).toMatchObject({
+      error: { code: "sourcing_scoring_unresolvable_criterion_resolved" },
+      ok: false,
+    });
+    // A plain location criterion keeps the v1 rule: a complete miss stands.
+    const location = build(["location"]);
+    expect(
+      evaluateSourcingAssessment(location, missedOutbound(location)),
+    ).not.toMatchObject({
+      error: { code: "sourcing_scoring_unresolvable_criterion_resolved" },
+    });
+  });
+
+  it("pins exact criterion scopes and derived tenure beside location evidence", () => {
+    const input = inputV2({ early: false, outbound: true });
+    expect(input.schemaVersion).toBe(2);
+    expect(input.criteria[1]).toMatchObject({
+      evidenceKinds: ["prose"],
+      id: "early_stage",
+      resolvableOnThisScope: false,
+    });
+    const fieldIds = input.professionalEvidence.map((field) => field.fieldId);
+    expect(fieldIds.slice(9, 11)).toEqual([
+      "basic_profile.derived_current_tenure_months",
+      "basic_profile.derived_company_tenure_months",
+    ]);
+    expect(
+      evidence(input, "basic_profile.derived_current_tenure_months").valueJson,
+    ).toBe('{"maximumMonths":32,"minimumMonths":31}');
+
+    const missingScope = buildSourcingEvaluationInputV2(
+      snapshot(),
+      criteria(),
+      [],
+      overhead,
+      asOf,
+    );
+    expect(missingScope).toMatchObject({
+      error: { code: "sourcing_scoring_rubric_invalid" },
+      ok: false,
+    });
+    const badDate = buildSourcingEvaluationInputV2(
+      snapshot(),
+      criteria(),
+      input.criteria.map((criterion) => ({
+        criterionId: criterion.id,
+        evidenceKinds: criterion.evidenceKinds,
+        resolvableOnThisScope: criterion.resolvableOnThisScope,
+      })),
+      overhead,
+      { asOfDateUtc: "2026-02-30" },
+    );
+    expect(badDate).toMatchObject({
+      error: { code: "sourcing_scoring_input_invalid" },
+      ok: false,
+    });
+
+    // A ranked route's tier rides beside the evidence as retrieval context,
+    // never as a professional field or a criterion verdict.
+    const scopes = input.criteria.map((criterion) => ({
+      criterionId: criterion.id,
+      evidenceKinds: criterion.evidenceKinds,
+      resolvableOnThisScope: criterion.resolvableOnThisScope,
+    }));
+    const baseline = buildSourcingEvaluationInputV2(
+      snapshot(),
+      criteria(),
+      scopes,
+      overhead,
+      asOf,
+    );
+    if (!baseline.ok) throw new Error(baseline.error.code);
+    expect(baseline.value.input).not.toHaveProperty("retrieval");
+    for (const fit of ["strong", "possible", "weak", null] as const) {
+      const ranked = buildSourcingEvaluationInputV2(
+        snapshot(),
+        criteria(),
+        scopes,
+        overhead,
+        { ...asOf, retrieval: { fit } },
+      );
+      if (!ranked.ok) throw new Error(ranked.error.code);
+      expect(ranked.value.input.retrieval).toEqual({ fit });
+      expect(ranked.value.input.professionalEvidence).toEqual(
+        baseline.value.input.professionalEvidence,
+      );
+      expect(ranked.value.input.criteria).toEqual(
+        baseline.value.input.criteria,
+      );
+    }
+    expect(
+      buildSourcingEvaluationInputV2(snapshot(), criteria(), scopes, overhead, {
+        ...asOf,
+        retrieval: { fit: "excellent" } as never,
+      }),
+    ).toMatchObject({
+      error: { code: "sourcing_scoring_input_invalid" },
+      ok: false,
+    });
+  });
+
+  it("includes snapshot v2 search facts and keeps v1 snapshots scorable", () => {
+    const prefix = "employment.current.0";
+    const v2Job = {
+      ...employment("current", 0, "Owned a full-cycle territory"),
+      companyHeadcountRange: present(
+        `${prefix}.company_headcount_range`,
+        "51-200",
+      ),
+      companyStatus: present(`${prefix}.company_status`, "active"),
+      employmentType: unavailable(`${prefix}.employment_type`),
+      functionCategory: present(`${prefix}.function_category`, "Engineering"),
+      isDefault: present(`${prefix}.is_default`, true),
+      location: unavailable(`${prefix}.location`),
+      seniorityLevel: present(`${prefix}.seniority_level`, "Senior"),
+      yearsAtCompanyRaw: present(`${prefix}.years_at_company_raw`, 2),
+    };
+    const result = buildSourcingEvaluationInputV2(
+      snapshot({
+        currentEmployment: [v2Job as never],
+        normalizedTitle: present("basic_profile.normalized_title", "Engineer"),
+        profileRanking: unavailable("basic_profile.profile_ranking"),
+        profileUpdatedAt: present("basic_profile.profile_updated_at", {
+          precision: "day",
+          value: "2026-08-01",
+        }),
+        schemaVersion: 2,
+      }),
+      criteria(),
+      criteria().items.map((criterion) => ({
+        criterionId: criterion.id,
+        evidenceKinds: ["title"],
+        resolvableOnThisScope: true,
+      })),
+      overhead,
+      asOf,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const ids = result.value.input.professionalEvidence.map(
+      (field) => field.fieldId,
+    );
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        "basic_profile.normalized_title",
+        "basic_profile.profile_updated_at",
+        "employment.current.0.seniority_level",
+        "employment.current.0.years_at_company_raw",
+        "employment.current.0.company_status",
+      ]),
+    );
+    expect(
+      buildSourcingEvaluationInput(
+        snapshot({ schemaVersion: 2 }),
+        criteria(),
+        overhead,
+      ),
+    ).toMatchObject({ error: { code: "sourcing_scoring_input_invalid" } });
+  });
+
+  it("derives current-role and merged company tenure from partial dates", () => {
+    const job = (
+      scope: "current" | "past",
+      ordinal: number,
+      company: string,
+      start: string,
+      end: string | null,
+    ) => ({
+      ...employment(scope, ordinal, "Worked"),
+      companyName: present(
+        `employment.${scope}.${ordinal}.company_name`,
+        company,
+      ),
+      endDate: present(
+        `employment.${scope}.${ordinal}.end_date`,
+        end === null ? null : { precision: "month", value: end },
+      ),
+      startDate: present(`employment.${scope}.${ordinal}.start_date`, {
+        precision: "month",
+        value: start,
+      }),
+    });
+    const contiguous = deriveSourcingTenureMonthSpans(
+      {
+        currentEmployment: [
+          job("current", 0, "Acme", "2024-06", null) as never,
+        ],
+        pastEmployment: [
+          job("past", 0, "Acme", "2022-01", "2024-04") as never,
+          job("past", 1, "Other", "2019-01", "2021-12") as never,
+          job("past", 2, "Acme", "2015-01", "2016-01") as never,
+        ],
+      },
+      "2026-09-11",
+    );
+    expect(contiguous).toEqual({
+      company: { maximumMonths: 56, minimumMonths: 55 },
+      currentRole: { maximumMonths: 27, minimumMonths: 26 },
+    });
+    const gapped = deriveSourcingTenureMonthSpans(
+      {
+        currentEmployment: [
+          job("current", 0, "Acme", "2024-06", null) as never,
+        ],
+        pastEmployment: [job("past", 0, "Acme", "2022-01", "2023-12") as never],
+      },
+      "2026-09-11",
+    );
+    expect(gapped?.company).toEqual(gapped?.currentRole);
+    expect(
+      deriveSourcingTenureMonthSpans(
+        { currentEmployment: [], pastEmployment: [] },
+        "2026-09-11",
+      ),
+    ).toEqual({ company: null, currentRole: null });
+  });
+});
+
+describe("A5 scoring with Strategy hard exclusions", () => {
+  const managementOnly = Object.freeze({
+    description: "Only manages people rather than building.",
+    effect: "hard_exclude" as const,
+    hardConstraintFilterIds: Object.freeze(["exclude_management_only"]),
+    id: "management_only_exclusion",
+    label: "Management only",
+    magnitude: null,
+    ordinal: 0,
+    weightLabel: null,
+  });
+
+  /** The whole Strategy block, with its hard exclusion first. */
+  function withLeadingHardExclusion(): StrategyCriteriaV1 {
+    return {
+      items: [
+        managementOnly,
+        ...criteria().items.map((item) => ({
+          ...item,
+          ordinal: item.ordinal + 1,
+        })),
+      ],
+      schemaVersion: 1,
+    };
+  }
+
+  /** What the scoring loader projects: weighted items at Strategy ordinals. */
+  function weightedProjection(): StrategyCriteriaV1 {
+    return {
+      items: withLeadingHardExclusion().items.filter(
+        (item) => item.effect !== "hard_exclude",
+      ),
+      schemaVersion: 1,
+    };
+  }
+
+  const profile = () =>
+    snapshot({
+      currentEmployment: [
+        employment("current", 0, "Owned a full-cycle territory") as never,
+      ],
+    });
+
+  it("scores the weighted criteria at their Strategy ordinals and never the exclusion", () => {
+    const whole = buildSourcingEvaluationInput(
+      profile(),
+      withLeadingHardExclusion(),
+      overhead,
+    );
+    const projected = buildSourcingEvaluationInput(
+      profile(),
+      weightedProjection(),
+      overhead,
+    );
+    if (!whole.ok || !projected.ok) throw new Error("rubric refused");
+    expect(
+      whole.value.input.criteria.map(({ id, ordinal }) => [id, ordinal]),
+    ).toEqual([
+      ["outbound_motion", 1],
+      ["early_stage", 2],
+      ["current_ae", 3],
+    ]);
+    expect(projected.value.canonicalJson).toBe(whole.value.canonicalJson);
+    expect(whole.value.canonicalJson).not.toContain(managementOnly.id);
+
+    const baseline = inputFor();
+    expect(
+      evaluateSourcingAssessment(
+        whole.value.input,
+        strongOutput(whole.value.input),
+      ),
+    ).toEqual(evaluateSourcingAssessment(baseline, strongOutput(baseline)));
+  });
+
+  it("builds the policy v2 envelope from the weighted projection", () => {
+    const result = buildSourcingEvaluationInputV2(
+      profile(),
+      weightedProjection(),
+      ["outbound_motion", "early_stage", "current_ae"].map((criterionId) => ({
+        criterionId,
+        evidenceKinds: ["title"] as const,
+        resolvableOnThisScope: true,
+      })),
+      overhead,
+      { asOfDateUtc: "2026-09-11" },
+    );
+    if (!result.ok) throw new Error(result.error.code);
+    expect(
+      result.value.input.criteria.map(({ id, ordinal }) => [id, ordinal]),
+    ).toEqual([
+      ["outbound_motion", 1],
+      ["early_stage", 2],
+      ["current_ae", 3],
+    ]);
+  });
+
+  it.each([
+    ["a repeated ordinal", [1, 1, 3]],
+    ["a decreasing ordinal", [2, 1, 3]],
+    ["an ordinal beyond the Strategy bound", [1, 2, 20]],
+  ])("refuses a rubric with %s", (_name, ordinals) => {
+    const items = weightedProjection().items.map((item, index) => ({
+      ...item,
+      ordinal: ordinals[index]!,
+    }));
+    expect(
+      buildSourcingEvaluationInput(
+        profile(),
+        { items, schemaVersion: 1 },
+        overhead,
+      ),
+    ).toMatchObject({
+      error: { code: "sourcing_scoring_rubric_invalid" },
+      ok: false,
     });
   });
 });

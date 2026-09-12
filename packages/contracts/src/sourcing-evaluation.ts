@@ -1,10 +1,16 @@
 import {
   canonicalStrategyJson,
+  isStrategyCriterionEvidenceKinds,
   sourcingEvaluationInputMaximumUtf8Bytes,
+  sourcingEvaluationInputSchemaVersionV2,
   sourcingEvaluationSchemaVersion,
+  strategyCriterionEvidenceKinds,
+  tierForSourcingScore,
+  tierForSourcingScoreV2,
   type AcceptedSourcingCriterionAssessment,
   type SourcingEvaluationEvidenceField,
-  type SourcingEvaluationInput,
+  type SourcingEvaluationInputV1,
+  type SourcingEvaluationInputV2,
   type SourcingEvaluationModelOutput,
 } from "@provena/domain";
 import { z } from "zod";
@@ -99,7 +105,59 @@ export const sourcingEvaluationRubricCriterionSchema = z
   })
   .strict();
 
-export const sourcingEvaluationInputSchema: z.ZodType<SourcingEvaluationInput> =
+const evaluationTruncationSchema = z
+  .object({
+    completeEnvelopeMaximumUtf8Bytes: z.literal(
+      sourcingEvaluationInputMaximumUtf8Bytes,
+    ),
+    inputUtf8ByteMaximum: z.number().int().min(1).max(63_999),
+    omittedCurrentEmploymentOrdinals: z
+      .array(z.number().int().min(0).max(999))
+      .max(50),
+    omittedEducationOrdinals: z.array(z.number().int().min(0).max(99)).max(50),
+    omittedPastEmploymentOrdinals: z
+      .array(z.number().int().min(0).max(999))
+      .max(100),
+    reservedManifestUtf8Bytes: z.number().int().min(0).max(63_998),
+    reservedPromptUtf8Bytes: z.number().int().min(1).max(63_999),
+  })
+  .strict();
+
+export const sourcingEvaluationRubricCriterionV2Schema = z
+  .object({
+    ...sourcingEvaluationRubricCriterionSchema.shape,
+    evidenceKinds: z
+      .array(z.enum(strategyCriterionEvidenceKinds))
+      .refine(
+        isStrategyCriterionEvidenceKinds,
+        "Evidence kinds must be a sorted, unique, non-empty set.",
+      ),
+    resolvableOnThisScope: z.boolean(),
+  })
+  .strict();
+
+export const sourcingEvaluationInputV2Schema: z.ZodType<SourcingEvaluationInputV2> =
+  z
+    .object({
+      criteria: z
+        .array(sourcingEvaluationRubricCriterionV2Schema)
+        .min(1)
+        .max(20),
+      professionalEvidence: z
+        .array(sourcingEvaluationEvidenceFieldSchema)
+        .max(300),
+      /** Ranked-route retrieval context; never professional evidence. */
+      retrieval: z
+        .object({ fit: z.enum(["strong", "possible", "weak"]).nullable() })
+        .strict()
+        .exactOptional(),
+      schemaVersion: z.literal(sourcingEvaluationInputSchemaVersionV2),
+      truncation: evaluationTruncationSchema,
+    })
+    .strict()
+    .superRefine(refineEvaluationInput);
+
+export const sourcingEvaluationInputSchema: z.ZodType<SourcingEvaluationInputV1> =
   z
     .object({
       criteria: z.array(sourcingEvaluationRubricCriterionSchema).min(1).max(20),
@@ -107,72 +165,65 @@ export const sourcingEvaluationInputSchema: z.ZodType<SourcingEvaluationInput> =
         .array(sourcingEvaluationEvidenceFieldSchema)
         .max(300),
       schemaVersion: z.literal(sourcingEvaluationSchemaVersion),
-      truncation: z
-        .object({
-          completeEnvelopeMaximumUtf8Bytes: z.literal(
-            sourcingEvaluationInputMaximumUtf8Bytes,
-          ),
-          inputUtf8ByteMaximum: z.number().int().min(1).max(63_999),
-          omittedCurrentEmploymentOrdinals: z
-            .array(z.number().int().min(0).max(999))
-            .max(50),
-          omittedEducationOrdinals: z
-            .array(z.number().int().min(0).max(99))
-            .max(50),
-          omittedPastEmploymentOrdinals: z
-            .array(z.number().int().min(0).max(999))
-            .max(100),
-          reservedManifestUtf8Bytes: z.number().int().min(0).max(63_998),
-          reservedPromptUtf8Bytes: z.number().int().min(1).max(63_999),
-        })
-        .strict(),
+      truncation: evaluationTruncationSchema,
     })
     .strict()
-    .superRefine((input, context) => {
-      const criterionIds = input.criteria.map((criterion) => criterion.id);
-      if (new Set(criterionIds).size !== criterionIds.length)
-        context.addIssue({
-          code: "custom",
-          message: "Rubric criterion IDs must be unique.",
-          path: ["criteria"],
-        });
-      if (!input.criteria.some((criterion) => criterion.effect === "positive"))
-        context.addIssue({
-          code: "custom",
-          message: "The scoring rubric requires a positive criterion.",
-          path: ["criteria"],
-        });
-      const evidenceIds = input.professionalEvidence.map(
-        (field) => field.fieldId,
-      );
-      if (new Set(evidenceIds).size !== evidenceIds.length)
-        context.addIssue({
-          code: "custom",
-          message: "Professional evidence field IDs must be unique.",
-          path: ["professionalEvidence"],
-        });
-      if (
-        input.truncation.inputUtf8ByteMaximum +
-          input.truncation.reservedManifestUtf8Bytes +
-          input.truncation.reservedPromptUtf8Bytes !==
-        sourcingEvaluationInputMaximumUtf8Bytes
-      )
-        context.addIssue({
-          code: "custom",
-          message:
-            "Input and exact envelope overhead must consume the pinned ceiling.",
-          path: ["truncation", "inputUtf8ByteMaximum"],
-        });
-      if (
-        new TextEncoder().encode(canonicalStrategyJson(input)).length >
-        input.truncation.inputUtf8ByteMaximum
-      )
-        context.addIssue({
-          code: "custom",
-          message: "The canonical evaluation input exceeds its UTF-8 ceiling.",
-          path: [],
-        });
-    });
+    .superRefine(refineEvaluationInput);
+
+function refineEvaluationInput(
+  input: Readonly<{
+    criteria: readonly Readonly<{ effect: string; id: string }>[];
+    professionalEvidence: readonly Readonly<{ fieldId: string }>[];
+    truncation: z.output<typeof evaluationTruncationSchema>;
+  }>,
+  context: z.RefinementCtx,
+): void {
+  {
+    const criterionIds = input.criteria.map((criterion) => criterion.id);
+    if (new Set(criterionIds).size !== criterionIds.length)
+      context.addIssue({
+        code: "custom",
+        message: "Rubric criterion IDs must be unique.",
+        path: ["criteria"],
+      });
+    if (!input.criteria.some((criterion) => criterion.effect === "positive"))
+      context.addIssue({
+        code: "custom",
+        message: "The scoring rubric requires a positive criterion.",
+        path: ["criteria"],
+      });
+    const evidenceIds = input.professionalEvidence.map(
+      (field) => field.fieldId,
+    );
+    if (new Set(evidenceIds).size !== evidenceIds.length)
+      context.addIssue({
+        code: "custom",
+        message: "Professional evidence field IDs must be unique.",
+        path: ["professionalEvidence"],
+      });
+    if (
+      input.truncation.inputUtf8ByteMaximum +
+        input.truncation.reservedManifestUtf8Bytes +
+        input.truncation.reservedPromptUtf8Bytes !==
+      sourcingEvaluationInputMaximumUtf8Bytes
+    )
+      context.addIssue({
+        code: "custom",
+        message:
+          "Input and exact envelope overhead must consume the pinned ceiling.",
+        path: ["truncation", "inputUtf8ByteMaximum"],
+      });
+    if (
+      new TextEncoder().encode(canonicalStrategyJson(input)).length >
+      input.truncation.inputUtf8ByteMaximum
+    )
+      context.addIssue({
+        code: "custom",
+        message: "The canonical evaluation input exceeds its UTF-8 ceiling.",
+        path: [],
+      });
+  }
+}
 
 export const sourcingEvaluationEvidenceReferenceSchema = z
   .object({
@@ -436,6 +487,101 @@ export const sourcingAcceptedEvaluationSchema = z
         code: "custom",
         message: "Tier must match the immutable score thresholds.",
         path: ["tier"],
+      });
+  });
+
+/**
+ * Policy v2 result. Unresolvable positives are unknown, so coverage keeps the
+ * V1 known-over-all-positive formula while the tier is capped by coverage.
+ */
+export const sourcingAcceptedEvaluationV2Schema = z
+  .object({
+    assessments: z
+      .array(sourcingAcceptedCriterionAssessmentSchema)
+      .min(1)
+      .max(20),
+    evidenceCoverage: z.string().regex(/^(?:0|1)\.\d{4}$/u),
+    limitedEvidence: z.boolean(),
+    manualReviewRequired: z.boolean(),
+    needsEnrichedEvidence: z.boolean(),
+    reason: oneSentenceSchema,
+    score: sourcingEvaluationScoreSchema,
+    scoringPolicyVersion: z.literal(2),
+    thresholdsVersion: z.literal(1),
+    tier: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    unresolvableWeight: z.number().int().min(0).max(60),
+  })
+  .strict()
+  .superRefine((evaluation, context) => {
+    const positives = evaluation.assessments.filter(
+      (assessment) => assessment.effect === "positive",
+    );
+    if (positives.length === 0) {
+      context.addIssue({
+        code: "custom",
+        message: "An accepted evaluation requires a positive criterion.",
+        path: ["assessments"],
+      });
+      return;
+    }
+    const unknownPositives = positives.filter(
+      (assessment) => assessment.outcome === "unknown",
+    );
+    const totalWeight = positives.reduce(
+      (sum, assessment) => sum + assessment.magnitude,
+      0,
+    );
+    const unknownWeight = unknownPositives.reduce(
+      (sum, assessment) => sum + assessment.magnitude,
+      0,
+    );
+    if (
+      evaluation.limitedEvidence !== unknownPositives.length > 0 ||
+      evaluation.manualReviewRequired !==
+        (unknownPositives.length === positives.length)
+    )
+      context.addIssue({
+        code: "custom",
+        message:
+          "Limited-evidence and manual-review state must match unknowns.",
+        path: ["limitedEvidence"],
+      });
+    if (evaluation.unresolvableWeight > unknownWeight)
+      context.addIssue({
+        code: "custom",
+        message: "Unresolvable criteria must remain unknown.",
+        path: ["unresolvableWeight"],
+      });
+    if (
+      evaluation.evidenceCoverage !==
+      fixedRatio(BigInt(totalWeight - unknownWeight), BigInt(totalWeight))
+    )
+      context.addIssue({
+        code: "custom",
+        message: "Evidence coverage must match the immutable weighted policy.",
+        path: ["evidenceCoverage"],
+      });
+    const scoreTier = tierForSourcingScore(evaluation.score);
+    const tier = tierForSourcingScoreV2(
+      evaluation.score,
+      evaluation.evidenceCoverage,
+    );
+    if (tier === null || scoreTier === null || evaluation.tier !== tier) {
+      context.addIssue({
+        code: "custom",
+        message: "Tier must match the score thresholds and coverage floors.",
+        path: ["tier"],
+      });
+      return;
+    }
+    if (
+      evaluation.needsEnrichedEvidence !==
+      (tier > scoreTier || evaluation.unresolvableWeight === totalWeight)
+    )
+      context.addIssue({
+        code: "custom",
+        message: "Enriched-evidence need must match the coverage cap.",
+        path: ["needsEnrichedEvidence"],
       });
   });
 

@@ -33,7 +33,7 @@ export {
   acceptStrategyFeedbackReview,
   generateStrategyFeedbackReview,
   loadStrategyFeedbackReview,
-  parseStrategyFeedbackReviewContentV2,
+  parseStrategyFeedbackReviewContent,
   parseStrategyFeedbackReviewWorkspace,
   rejectStrategyFeedbackReview,
   requestStrategyFeedbackReview,
@@ -52,7 +52,7 @@ export {
   confirmStrategyExpansion,
   generateStrategyExpansion,
   loadStrategyExpansion,
-  parseStrategyExpansionContentV2,
+  parseStrategyExpansionContent,
   parseStrategyExpansionWorkspace,
   rejectStrategyExpansion,
   requestStrategyExpansion,
@@ -213,6 +213,7 @@ export {
   type StrategyGenerationErrorCode,
   type StrategyGenerationEvidenceItem,
   type StrategyGenerationInvocationMetadata,
+  type StrategyGenerationPoolEvidenceV1,
   type StrategyGenerationRequestCommand,
   type StrategyGenerationRequestError,
   type StrategyGenerationStore,
@@ -220,7 +221,32 @@ export {
   type StrategyGenerator,
   type StrategyGeneratorOutcome,
   type StrategyRecoveryStore,
+  type ValidatedStrategyGenerationOutput,
 } from "./strategy-generation.ts";
+export {
+  completeStrategyGenerationCandidate,
+  generateStrategyCandidate,
+  loadStrategyGenerationPoolEvidence,
+  probeStrategyCandidatePools,
+  strategyGenerationRefinementMaximumIterations,
+  type AdmitStrategyCandidatePoolProbeCommand,
+  type AdvanceStrategyGenerationRefinementResult,
+  type LoadStrategyCandidatePoolEvidenceResult,
+  type LoadStrategyGenerationCandidateResult,
+  type RecordStrategyGenerationCandidateCommand,
+  type RecordStrategyGenerationCandidateResult,
+  type StrategyCandidatePoolRoute,
+  type StrategyCandidatePoolStepResult,
+  type StrategyGenerationCandidate,
+  type StrategyGenerationCandidateCommand,
+  type StrategyGenerationCandidateStatus,
+  type StrategyGenerationCandidateStepResult,
+  type StrategyGenerationRefinementErrorCode,
+  type StrategyGenerationRefinementState,
+  type StrategyGenerationRefinementStore,
+  type SupersedeStrategyGenerationCandidatesResult,
+} from "./strategy-generation-refinement.ts";
+export { strategyRankedRoutesWithUngroundedQueries } from "./strategy-ranked-route-grounding.ts";
 export {
   loadStrategyWorkspace,
   type AuthorizedRoleInput,
@@ -320,6 +346,13 @@ export {
   type SourcingRunSummary,
 } from "./sourcing-run.ts";
 export {
+  loadSourcingRunRoutes,
+  parseSourcingRunRoutesRead,
+  type LoadSourcingRunRoutesCommand,
+  type LoadSourcingRunRoutesResult,
+  type SourcingRunRoutesReadStore,
+} from "./sourcing-run-routes.ts";
+export {
   authorizeSourcingSearchReplacement,
   executeSourcingSearch,
   normalizeProfessionalSearchProfile,
@@ -361,7 +394,9 @@ export {
   type CandidateScoringRequest,
   type CandidateScoringSettlement,
   type ClaimSourcingEvaluationResult,
+  type ExactSourcingCriterionEvidence,
   type ExactSourcingEvaluationWorkInput,
+  type PinnedSourcingCriterionEvidence,
   type ExecuteSourcingEvaluationCommand,
   type ExecuteSourcingEvaluationResult,
   type LoadSourcingEvaluationAttemptStateResult,
@@ -440,6 +475,7 @@ export {
   sourcingProfessionalProfileSnapshotSchema,
   sourcingRunHistorySchema,
   sourcingRunResultsPageSchema,
+  sourcingStoredProfessionalProfileSnapshotSchema,
   surfaceSourcingRunResults,
   type ConfirmedRecentContactOverride,
   type ConfirmRecentContactOverrideCommand,
@@ -458,6 +494,7 @@ export {
   type SourcingRunHistory,
   type SourcingRunHistoryItem,
   type SourcingProfessionalProfileSnapshot,
+  type SourcingStoredProfessionalProfileSnapshot,
   type SourcingRunResultCriterionEvaluation,
   type SourcingRunResultEducation,
   type SourcingRunResultEmployment,
@@ -480,10 +517,15 @@ export {
   type SurfaceSourcingRunResultsResult,
 } from "./sourcing-surface.ts";
 export {
+  buildStrategyCrustdataRouteRequests,
   buildStrategyCrustdataSearchRequest,
   compileStrategyCrustdataFilters,
+  compileStrategyCrustdataRoutes,
   strategyCrustdataCompilerId,
   strategyCrustdataCompilerIdV2,
+  type BuildStrategyCrustdataRouteRequestsResult,
+  type CompiledStrategyCrustdataRoute,
+  type CompileStrategyCrustdataRoutesResult,
   type BuildStrategyCrustdataSearchRequestCommand,
   type BuildStrategyCrustdataSearchRequestErrorCode,
   type BuildStrategyCrustdataSearchRequestResult,
@@ -1291,6 +1333,15 @@ export {
   type SourcingSearchAdmissionProofV2,
   type SettleCrustCapabilityProbe,
 } from "./crust-capabilities.ts";
+export {
+  parseCrustCompanyAccountAccess,
+  parseEmployerFactsAdmissionProof,
+  projectEmployerFactsAdmissionProof,
+  type CrustCompanyAccountAccess,
+  type CrustCompanyEndpointAccess,
+  type EmployerFactsAdmissionProofV1,
+  type EmployerFactsAdmissionTierProofV1,
+} from "./crust-capabilities.ts";
 
 export {
   enrichmentHaltCodes,
@@ -1483,6 +1534,7 @@ export {
 } from "./enrichment-member.ts";
 
 export {
+  crustAccountProofLifetimeMs,
   enrichmentDiscoveryLeaseMs,
   enrichmentDiscoveryCooldownMs,
   enrichmentConnectionErrorCodes,
@@ -1730,20 +1782,33 @@ export {
 } from "./strategy-indexed-preflight.ts";
 export {
   buildStrategyPoolProbeRequest,
+  combineStrategyPoolProbeRoutes,
   estimateStrategyPoolSize,
   parseStrategyPoolProbeAdmission,
   parseStrategyPoolProbeBasis,
   parseStrategyPoolProbeSettlement,
+  probeStrategyCrustdataRoutes,
   unavailableStrategyPoolProbe,
   type AdmitStrategyPoolProbeCommand,
+  type SettleStrategyPoolProbeCommand,
   type StrategyPoolProbePort,
   type StrategyPoolProbeStore,
+  type StrategyRoutePoolProbeAdmission,
 } from "./strategy-pool-probe.ts";
 export {
   parseStrategyLocationRuleCoverage,
   type StrategyLocationRuleCoverage,
   type StrategyLocationRuleCoverageStore,
 } from "./strategy-retrieval-boundary.ts";
+export {
+  loadSourcingRunHardExclusions,
+  parseSourcingRunHardExclusionCheck,
+  type LoadSourcingRunHardExclusionsCommand,
+  type LoadSourcingRunHardExclusionsResult,
+  type SourcingRunHardExclusionCheck,
+  type SourcingRunHardExclusions,
+  type SourcingRunHardExclusionStore,
+} from "./sourcing-hard-exclusions.ts";
 
 export { parseCandidateImportSelectedProfile } from "./candidate-import.ts";
 export {
@@ -1768,6 +1833,75 @@ export {
   type RegisterEmployerFactsCommandResult,
   type SourcingRunEmployerFactsReadStore,
 } from "./employer-facts.ts";
+export {
+  computeCandidateSignalsChunk,
+  parseLoadCandidateSignalInputsResult,
+  parseSettleCandidateSignalEvaluationsResult,
+  type CandidateSignalsStore,
+  type ComputeCandidateSignalsChunkCommand,
+  type ComputeCandidateSignalsChunkResult,
+  type LoadCandidateSignalInputsCommand,
+} from "./sourcing-candidate-signals.ts";
+export {
+  executeSourcingSignalProbeCall,
+  parseAdmitSourcingSignalProbeCallResult,
+  parseRegisterSourcingSignalProbesResult,
+  parseSettleSourcingSignalProbeCallResult,
+  registerSourcingSignalProbes,
+  unavailableSourcingSignalProbe,
+  type ExecuteSourcingSignalProbeCallResult,
+  type RegisterSourcingSignalProbesCommandResult,
+  type SourcingSignalProbeCallContext,
+  type SourcingSignalProbeCommand,
+  type SourcingSignalProbeErrorCode,
+  type SourcingSignalProbeMetadata,
+  type SourcingSignalProbeOutcome,
+  type SourcingSignalProbePort,
+  type SourcingSignalProbeReceipt,
+  type SourcingSignalProbeSettlement,
+  type SourcingSignalProbeStore,
+} from "./sourcing-signal-probe.ts";
+export {
+  executeSourcingEnrichmentCall,
+  parseAdmitSourcingEnrichmentCallResult,
+  parseRecoverSourcingEnrichmentWorkResult,
+  parseRegisterSourcingEnrichmentWorkResult,
+  parseSettleSourcingEnrichmentCallResult,
+  parseSkipSourcingEnrichmentWorkResult,
+  parseRequestSourcingRunEnrichmentResult,
+  registerSourcingEnrichmentWork,
+  unavailableSourcingPersonEnrich,
+  type ExecuteSourcingEnrichmentCallResult,
+  type RegisterSourcingEnrichmentWorkCommandResult,
+  type SourcingEnrichmentCallCommand,
+  type SourcingEnrichmentRegistrationCommand,
+  type SourcingEnrichmentSettlement,
+  type SourcingEnrichmentStore,
+  type SourcingPersonEnrichCallContext,
+  type SourcingPersonEnrichErrorCode,
+  type SourcingPersonEnrichMetadata,
+  type SourcingPersonEnrichOutcome,
+  type SourcingPersonEnrichPort,
+  type SourcingPersonEnrichReceipt,
+  type SourcingPersonEnrichRequest,
+} from "./sourcing-enrichment.ts";
+export {
+  parseRequestCandidateEnrichmentResult,
+  requestCandidateEnrichment,
+  type RequestCandidateEnrichmentCommand,
+  type RequestCandidateEnrichmentCommandResult,
+  type RequestCandidateEnrichmentErrorCode,
+  type RequestCandidateEnrichmentPortResult,
+  type RequestedCandidateEnrichment,
+  type SourcingEnrichmentRequestStore,
+} from "./sourcing-enrichment-request.ts";
+export {
+  normalizeSourcingDevPlatformEvidence,
+  normalizeSourcingEnrichedProfile,
+  type NormalizeSourcingDevPlatformEvidenceResult,
+  type NormalizeSourcingEnrichedProfileResult,
+  type SourcingDevPlatformEvidence,
+} from "./sourcing-enrichment-normalizer.ts";
 export {
   importCompanyEventsCsv,
   ingestCompanyEventsFeed,

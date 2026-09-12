@@ -1,4 +1,5 @@
 import {
+  employerFactsAccountRequirementsV1,
   sourcingCapabilityGatedSearchProjectionV1,
   sourcingProfessionalSearchProjectionV1,
   strategyCrustdataMappingContractId,
@@ -12,7 +13,7 @@ import type {
   ContactEnrichmentDiscoveryOutcome,
   ContactEnrichmentDiscoveryReceipt,
 } from "./contact-enrichment-discovery.ts";
-import { enrichmentDiscoveryCooldownMs } from "./enrichment-connection.ts";
+import { crustAccountProofLifetimeMs } from "./enrichment-connection.ts";
 import {
   parseEnrichmentDiscoveryBillingEvidence,
   projectEnrichmentDiscoveryObservation,
@@ -125,6 +126,40 @@ export type CrustAccountCapabilityInventory = Readonly<{
   }>;
 }>;
 
+export type CrustCompanyEndpointAccess = Readonly<{
+  access: "granted" | "denied" | "unknown";
+  effectiveRateLimitRpm: number | null;
+  requiredFieldsEnabled: boolean;
+}>;
+
+/** Company endpoint grants, read from the same free inventory as person grants. */
+export type CrustCompanyAccountAccess = Readonly<{
+  search: CrustCompanyEndpointAccess;
+  enrich: CrustCompanyEndpointAccess;
+}>;
+
+export type EmployerFactsAdmissionTierProofV1 = Readonly<{
+  endpointGranted: true;
+  effectiveRateLimitRpm: number;
+  responseFields: readonly string[];
+}>;
+
+/**
+ * Employer-facts admission evidence, independent of person Search. A tier is
+ * null unless its endpoint is granted at the fixed call spacing with every
+ * response field the adapter reads enabled.
+ */
+export type EmployerFactsAdmissionProofV1 = Readonly<{
+  schemaVersion: 1;
+  apiVersion: typeof crustCapabilityApiVersion;
+  observedAt: string;
+  expiresAt: string;
+  creditsRemaining: number | null;
+  tokenLimitRpm: number | null;
+  search: EmployerFactsAdmissionTierProofV1 | null;
+  enrich: EmployerFactsAdmissionTierProofV1 | null;
+}>;
+
 export type CrustAccountCapabilityObservation = Readonly<{
   schemaVersion: 1;
   apiVersion: typeof crustCapabilityApiVersion;
@@ -153,6 +188,8 @@ export type CrustCapabilityDiscoveryOutcome =
       value: Readonly<{
         inventory: CrustAccountCapabilityInventory;
         creditsRemaining: number | null;
+        /** Absent from observations made before company grants were read. */
+        companyAccess?: CrustCompanyAccountAccess;
       }>;
       receipts: readonly CrustCapabilityDiscoveryReceipt[];
     }>
@@ -269,6 +306,8 @@ export type CrustCapabilityDiscoveryObservation = Readonly<{
   searchAdmissionProof: SourcingSearchAdmissionProofV1 | null;
   profileAdmissionProof: SourcingProfileAdmissionProofV1 | null;
   contactObservation: EnrichmentDiscoveryObservation;
+  /** Present only when a company tier is granted; absence fails closed. */
+  employerFactsAdmissionProof?: EmployerFactsAdmissionProofV1;
 }>;
 
 export type SettleCrustCapabilityProbe = Readonly<{
@@ -538,7 +577,7 @@ function proofInterval(
     enrichmentTimestamp(expiresAt) &&
     Date.parse(expiresAt) > Date.parse(observedAt) &&
     Date.parse(expiresAt) - Date.parse(observedAt) <=
-      enrichmentDiscoveryCooldownMs
+      crustAccountProofLifetimeMs
   );
 }
 
@@ -709,9 +748,7 @@ function fieldAvailable(
 
 function expiresAt(observedAt: string): string | null {
   if (!enrichmentTimestamp(observedAt)) return null;
-  const result = new Date(
-    Date.parse(observedAt) + enrichmentDiscoveryCooldownMs,
-  );
+  const result = new Date(Date.parse(observedAt) + crustAccountProofLifetimeMs);
   return Number.isFinite(result.valueOf()) ? result.toISOString() : null;
 }
 
@@ -812,10 +849,148 @@ export function projectSourcingProfileAdmissionProof(
   });
 }
 
+function parseCompanyEndpointAccess(
+  input: unknown,
+): CrustCompanyEndpointAccess | null {
+  return enrichmentRecord(input, [
+    "access",
+    "effectiveRateLimitRpm",
+    "requiredFieldsEnabled",
+  ]) &&
+    enrichmentEnum(input.access, ["granted", "denied", "unknown"]) &&
+    capabilityRate(input.effectiveRateLimitRpm) &&
+    typeof input.requiredFieldsEnabled === "boolean"
+    ? Object.freeze({
+        access: input.access,
+        effectiveRateLimitRpm: input.effectiveRateLimitRpm,
+        requiredFieldsEnabled: input.requiredFieldsEnabled,
+      })
+    : null;
+}
+
+export function parseCrustCompanyAccountAccess(
+  input: unknown,
+): CrustCompanyAccountAccess | null {
+  if (!enrichmentRecord(input, ["search", "enrich"])) return null;
+  const search = parseCompanyEndpointAccess(input.search);
+  const enrich = parseCompanyEndpointAccess(input.enrich);
+  return search === null || enrich === null
+    ? null
+    : Object.freeze({ search, enrich });
+}
+
+type EmployerFactsProofTier = keyof typeof employerFactsAccountRequirementsV1;
+
+/** `undefined` is malformed; `null` is an ungranted tier. */
+function parseEmployerFactsTierProof(
+  input: unknown,
+  tier: EmployerFactsProofTier,
+): EmployerFactsAdmissionTierProofV1 | null | undefined {
+  if (input === null) return null;
+  const requirement = employerFactsAccountRequirementsV1[tier];
+  return enrichmentRecord(input, [
+    "endpointGranted",
+    "effectiveRateLimitRpm",
+    "responseFields",
+  ]) &&
+    input.endpointGranted === true &&
+    typeof input.effectiveRateLimitRpm === "number" &&
+    Number.isSafeInteger(input.effectiveRateLimitRpm) &&
+    input.effectiveRateLimitRpm >= requirement.minimumRateLimitRpm &&
+    Array.isArray(input.responseFields) &&
+    input.responseFields.length === requirement.responseFields.length &&
+    input.responseFields.every(
+      (field, index) => field === requirement.responseFields[index],
+    )
+    ? Object.freeze({
+        endpointGranted: true,
+        effectiveRateLimitRpm: input.effectiveRateLimitRpm,
+        responseFields: requirement.responseFields,
+      })
+    : undefined;
+}
+
+export function parseEmployerFactsAdmissionProof(
+  input: unknown,
+): EmployerFactsAdmissionProofV1 | null {
+  if (
+    !enrichmentRecord(input, [
+      "schemaVersion",
+      "apiVersion",
+      "observedAt",
+      "expiresAt",
+      "creditsRemaining",
+      "tokenLimitRpm",
+      "search",
+      "enrich",
+    ]) ||
+    input.schemaVersion !== 1 ||
+    input.apiVersion !== crustCapabilityApiVersion ||
+    !proofInterval(input.observedAt, input.expiresAt) ||
+    !credits(input.creditsRemaining) ||
+    !capabilityRate(input.tokenLimitRpm)
+  )
+    return null;
+  const search = parseEmployerFactsTierProof(input.search, "search");
+  const enrich = parseEmployerFactsTierProof(input.enrich, "enrich");
+  if (
+    search === undefined ||
+    enrich === undefined ||
+    (search === null && enrich === null)
+  )
+    return null;
+  return Object.freeze({
+    schemaVersion: 1,
+    apiVersion: crustCapabilityApiVersion,
+    observedAt: input.observedAt,
+    expiresAt: input.expiresAt as string,
+    creditsRemaining: input.creditsRemaining,
+    tokenLimitRpm: input.tokenLimitRpm,
+    search,
+    enrich,
+  });
+}
+
+/** A company tier is proven only by a connected observation of its exact grant. */
+export function projectEmployerFactsAdmissionProof(
+  access: CrustCompanyAccountAccess,
+  account: CrustAccountCapabilityObservation,
+): EmployerFactsAdmissionProofV1 | null {
+  if (account.globalStatus !== "connected") return null;
+  const tier = (name: EmployerFactsProofTier) => {
+    const endpoint = access[name];
+    const requirement = employerFactsAccountRequirementsV1[name];
+    return endpoint.access === "granted" &&
+      endpoint.requiredFieldsEnabled &&
+      endpoint.effectiveRateLimitRpm !== null &&
+      endpoint.effectiveRateLimitRpm >= requirement.minimumRateLimitRpm
+      ? {
+          endpointGranted: true,
+          effectiveRateLimitRpm: endpoint.effectiveRateLimitRpm,
+          responseFields: requirement.responseFields,
+        }
+      : null;
+  };
+  const search = tier("search");
+  const enrich = tier("enrich");
+  if (search === null && enrich === null) return null;
+  return parseEmployerFactsAdmissionProof({
+    schemaVersion: 1,
+    apiVersion: crustCapabilityApiVersion,
+    observedAt: account.observedAt,
+    expiresAt: account.expiresAt,
+    creditsRemaining: account.creditsRemaining,
+    tokenLimitRpm: account.tokenLimitRpm,
+    search,
+    enrich,
+  });
+}
+
 type ParsedCapabilityDiscovery =
   | Readonly<{
       outcome: "available";
       inventory: CrustAccountCapabilityInventory;
+      companyAccess: CrustCompanyAccountAccess | null;
       creditsRemaining: number | null;
       receipts: readonly CrustCapabilityDiscoveryReceipt[];
     }>
@@ -833,19 +1008,30 @@ function parseCapabilityDiscovery(
   if (
     enrichmentRecord(input, ["outcome", "value", "receipts"]) &&
     input.outcome === "available" &&
-    enrichmentRecord(input.value, ["inventory", "creditsRemaining"])
+    (enrichmentRecord(input.value, ["inventory", "creditsRemaining"]) ||
+      enrichmentRecord(input.value, [
+        "inventory",
+        "creditsRemaining",
+        "companyAccess",
+      ]))
   ) {
-    const inventory = parseCrustAccountCapabilityInventory(
-      input.value.inventory,
-    );
+    const value = input.value as Readonly<Record<string, unknown>>;
+    const inventory = parseCrustAccountCapabilityInventory(value.inventory);
     const receipts = parseDiscoveryReceipts(input.receipts);
+    const companyAccess =
+      value.companyAccess === undefined
+        ? null
+        : parseCrustCompanyAccountAccess(value.companyAccess);
+    const creditsRemaining = value.creditsRemaining;
     return inventory !== null &&
       receipts !== null &&
-      credits(input.value.creditsRemaining)
+      credits(creditsRemaining) &&
+      (value.companyAccess === undefined || companyAccess !== null)
       ? Object.freeze({
           outcome: "available",
           inventory,
-          creditsRemaining: input.value.creditsRemaining,
+          companyAccess,
+          creditsRemaining,
           receipts,
         })
       : null;
@@ -1120,18 +1306,42 @@ export function projectCrustAccountCapabilityObservation(
   });
 }
 
+const discoveryObservationKeys = [
+  "schemaVersion",
+  "accountObservation",
+  "searchAdmissionProof",
+  "profileAdmissionProof",
+  "contactObservation",
+] as const;
+
+/** Exact keys, with the employer-facts proof as the only optional addition. */
+function discoveryObservationRecord(
+  input: unknown,
+): input is Readonly<
+  Record<(typeof discoveryObservationKeys)[number], unknown>
+> &
+  Readonly<{ employerFactsAdmissionProof?: unknown }> {
+  return (
+    enrichmentRecord(input, discoveryObservationKeys) ||
+    enrichmentRecord(input, [
+      ...discoveryObservationKeys,
+      "employerFactsAdmissionProof",
+    ])
+  );
+}
+
 export function parseCrustCapabilityDiscoveryObservation(
   input: unknown,
 ): CrustCapabilityDiscoveryObservation | null {
+  if (!discoveryObservationRecord(input) || input.schemaVersion !== 1)
+    return null;
+  const employerFactsAdmissionProof =
+    input.employerFactsAdmissionProof === undefined
+      ? null
+      : parseEmployerFactsAdmissionProof(input.employerFactsAdmissionProof);
   if (
-    !enrichmentRecord(input, [
-      "schemaVersion",
-      "accountObservation",
-      "searchAdmissionProof",
-      "profileAdmissionProof",
-      "contactObservation",
-    ]) ||
-    input.schemaVersion !== 1
+    input.employerFactsAdmissionProof !== undefined &&
+    employerFactsAdmissionProof === null
   )
     return null;
   const accountObservation = parseCrustAccountCapabilityObservation(
@@ -1224,12 +1434,27 @@ export function parseCrustCapabilityDiscoveryObservation(
     !coherentContactProof
   )
     return null;
+  if (
+    employerFactsAdmissionProof !== null &&
+    (accountObservation.globalStatus !== "connected" ||
+      employerFactsAdmissionProof.observedAt !==
+        accountObservation.observedAt ||
+      employerFactsAdmissionProof.expiresAt !== accountObservation.expiresAt ||
+      employerFactsAdmissionProof.creditsRemaining !==
+        accountObservation.creditsRemaining ||
+      employerFactsAdmissionProof.tokenLimitRpm !==
+        accountObservation.tokenLimitRpm)
+  )
+    return null;
   return Object.freeze({
     schemaVersion: 1,
     accountObservation,
     searchAdmissionProof,
     profileAdmissionProof,
     contactObservation,
+    ...(employerFactsAdmissionProof === null
+      ? {}
+      : { employerFactsAdmissionProof }),
   });
 }
 
@@ -1247,6 +1472,14 @@ export function projectCrustCapabilityDiscoveryObservation(
     observedAt,
   );
   if (accountObservation === null || contactObservation === null) return null;
+  const discovery = parseCapabilityDiscovery(input);
+  const employerFactsAdmissionProof =
+    discovery?.outcome === "available" && discovery.companyAccess !== null
+      ? projectEmployerFactsAdmissionProof(
+          discovery.companyAccess,
+          accountObservation,
+        )
+      : null;
   const inventory: CrustAccountCapabilityInventory = Object.freeze({
     apiVersion: accountObservation.apiVersion,
     tokenLimitRpm: accountObservation.tokenLimitRpm,
@@ -1272,5 +1505,8 @@ export function projectCrustCapabilityDiscoveryObservation(
           )
         : null,
     contactObservation,
+    ...(employerFactsAdmissionProof === null
+      ? {}
+      : { employerFactsAdmissionProof }),
   });
 }

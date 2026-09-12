@@ -13,7 +13,7 @@ import type {
 } from "@provena/application";
 import {
   candidateImportExecuteRequestedEnvelopeSchema,
-  strategyContentV2Schema,
+  strategyContentV3Schema,
   strategyExpansionGenerateRequestedEnvelopeSchema,
   strategyFeedbackReviewGenerateRequestedEnvelopeSchema,
   sourcingResultEvaluateRequestedSchema,
@@ -95,12 +95,19 @@ export function createSourcingTestHarness(
             basic_profile: {
               name: `Synthetic Sourcing Person ${ordinal}`,
               headline: `${sourcingPrivateSentinel} ${ordinal < qualifiedCount ? "qualified" : "missed"} ${ordinal}: ${ordinal < qualifiedCount ? "built outbound pipeline systems in small companies" : "worked exclusively on unrelated enterprise operations without outbound or small-company experience"}.`,
+              normalized_title: {
+                department: "Sales",
+                matched_title: "Sales Development Representative",
+              },
               location: {
                 raw: "Toronto, Canada",
                 city: "Toronto",
                 country: "Canada",
               },
             },
+            // Additive V2 facts; a V1 projection normalizes without them.
+            metadata: { updated_at: "2026-08-30T00:00:00Z" },
+            profile_ranking: 1_000 + ordinal,
             social_handles: {
               professional_network_identifier: {
                 profile_url: `https://www.linkedin.com/in/a5-${options.identityPrefix}-${ordinal}`,
@@ -114,6 +121,12 @@ export function createSourcingTestHarness(
                     title: "SDR",
                     start_date: "2024-01-01",
                     is_primary: true,
+                    is_default: true,
+                    seniority_level: "Entry",
+                    function_category: "Sales",
+                    company_status: "active",
+                    company_headcount_range: "11-50",
+                    years_at_company_raw: 2,
                   },
                 ],
                 past: [],
@@ -157,6 +170,30 @@ export function createSourcingTestHarness(
       const evidence = [
         { fieldId: headline.fieldId, valueJson: headline.valueJson },
       ];
+      // Policy v2 criteria the Search scope cannot resolve must stay unknown
+      // and cite the withheld summary; policy v1 inputs carry no such flag.
+      const unresolvable = new Set(
+        input.schemaVersion === 2
+          ? input.criteria
+              .filter((criterion) => !criterion.resolvableOnThisScope)
+              .map((criterion) => criterion.id)
+          : [],
+      );
+      const withheldSummary = [
+        { fieldId: "basic_profile.summary", valueJson: null },
+      ];
+      const resolvablePositives = input.criteria.filter(
+        (criterion) =>
+          criterion.effect === "positive" && !unresolvable.has(criterion.id),
+      );
+      const firstPositive = input.criteria.find(
+        (criterion) => criterion.effect === "positive",
+      );
+      const limited = input.criteria.some(
+        (criterion) =>
+          criterion.effect === "positive" && unresolvable.has(criterion.id),
+      );
+      const headlineSentence = headlineText.replace(/\.$/u, "");
       const response = {
         dispatched: true as const,
         outcome: "succeeded" as const,
@@ -166,29 +203,52 @@ export function createSourcingTestHarness(
         usageMeasurementStatus: "measured" as const,
         output: {
           schemaVersion: 1 as const,
-          assessments: input.criteria.map((criterion) => ({
-            criterionId: criterion.id,
-            effect: criterion.effect,
-            magnitude: criterion.magnitude,
-            evidence: criterion.effect === "penalty" ? [] : evidence,
-            explanation:
-              "Synthetic assessment grounded in the exact supplied headline.",
-            fulfillment: criterion.effect === "positive" && qualified ? 1 : 0,
-            outcome:
-              criterion.effect === "penalty"
-                ? ("not_applicable" as const)
-                : qualified
-                  ? ("matched" as const)
-                  : ("missed" as const),
-            severity: 0,
-          })),
-          reason: {
-            criterionIds: input.criteria
-              .filter((criterion) => criterion.effect === "positive")
-              .map((criterion) => criterion.id),
-            evidence,
-            text: `${input.criteria.find((criterion) => criterion.effect === "positive")?.label}: ${headlineText}${headlineText.endsWith(".") ? "" : "."}`,
-          },
+          assessments: input.criteria.map((criterion) =>
+            unresolvable.has(criterion.id)
+              ? {
+                  criterionId: criterion.id,
+                  effect: criterion.effect,
+                  magnitude: criterion.magnitude,
+                  evidence: withheldSummary,
+                  explanation:
+                    "Search evidence cannot establish this criterion.",
+                  fulfillment: 0,
+                  outcome: "unknown" as const,
+                  severity: 0,
+                }
+              : {
+                  criterionId: criterion.id,
+                  effect: criterion.effect,
+                  magnitude: criterion.magnitude,
+                  evidence: criterion.effect === "penalty" ? [] : evidence,
+                  explanation:
+                    "Synthetic assessment grounded in the exact supplied headline.",
+                  fulfillment:
+                    criterion.effect === "positive" && qualified ? 1 : 0,
+                  outcome:
+                    criterion.effect === "penalty"
+                      ? ("not_applicable" as const)
+                      : qualified
+                        ? ("matched" as const)
+                        : ("missed" as const),
+                  severity: 0,
+                },
+          ),
+          reason:
+            resolvablePositives.length === 0
+              ? {
+                  criterionIds:
+                    firstPositive === undefined ? [] : [firstPositive.id],
+                  evidence: withheldSummary,
+                  text: `${firstPositive?.label} has insufficient evidence and requires manual review.`,
+                }
+              : {
+                  criterionIds: resolvablePositives.map(
+                    (criterion) => criterion.id,
+                  ),
+                  evidence,
+                  text: `${resolvablePositives[0]?.label}: ${headlineSentence}${limited ? " with limited evidence" : ""}.`,
+                },
         },
       };
       assert(
@@ -267,7 +327,8 @@ export function createSourcingTestHarness(
       proposalCalls += 1;
       assert.equal(input.aggregates.qualifiedCount, 19);
       // Broaden the generated size preference while retaining every hard rule.
-      const afterState = strategyContentV2Schema.parse(
+      // New expansion requests are admitted only from a Filters V3 base.
+      const afterState = strategyContentV3Schema.parse(
         JSON.parse(JSON.stringify(input.baseContent), (_key, value: unknown) =>
           typeof value === "object" &&
           value !== null &&

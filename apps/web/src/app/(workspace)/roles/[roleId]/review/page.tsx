@@ -20,6 +20,7 @@ export default async function RoleReviewPage(
     explicit: true,
     page: parseSourcingResultsPage(searchParams.reviewPage),
     runId: run.runId,
+    sort: "fit",
   });
 
   if (state.status === "not_found" || state.status === "selection_not_found") {

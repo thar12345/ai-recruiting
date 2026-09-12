@@ -7,11 +7,14 @@ import {
   createOpenAIStrategyAgentFromSender,
   strategyAgentOpenAIJsonSchema,
   strategyAgentOpenAIJsonSchemaV2,
+  strategyAgentOpenAIJsonSchemaV3,
+  strategyAgentOpenAIJsonSchemaV3Routes,
   strategyAgentOpenAIMaxOutputTokens,
 } from "../../src/strategy/openai-strategy-agent.js";
 import {
   exactAgentInput,
   exactAgentInputV2,
+  exactAgentInputV3,
   openAIResponse,
   structuralReadiness,
 } from "./openai-support.js";
@@ -224,6 +227,111 @@ describe("OpenAI Strategy agent", () => {
       errorCode: "strategy_output_invalid",
       outcome: "failed",
     });
+    expect(sender.create).not.toHaveBeenCalled();
+  });
+
+  it("selects the reviewed Filters V3 schema only for the V3 mapping", async () => {
+    const sender = {
+      create: vi
+        .fn()
+        .mockResolvedValue(
+          openAIResponse({ result: structuralReadiness.agentOutcomes[0] }),
+        ),
+    };
+    const input = await exactAgentInputV3(strategyAgentOpenAIJsonSchemaV3);
+    await expect(
+      createOpenAIStrategyAgentFromSender(sender).respond(input),
+    ).resolves.toMatchObject({
+      outcome: "succeeded",
+      output: structuralReadiness.agentOutcomes[0],
+    });
+    expect(sender.create).toHaveBeenCalledOnce();
+    expect(sender.create.mock.calls[0]![0].text?.format).toMatchObject({
+      name: "strategy_agent_response_filters_v3",
+      schema: strategyAgentOpenAIJsonSchemaV3,
+    });
+    expect(JSON.parse(sender.create.mock.calls[0]![0].input)).toMatchObject({
+      capabilityContext: input.capabilityContext,
+      capabilityContextChecksum: input.capabilityContextChecksum,
+    });
+  });
+
+  it("sends the route-aware schema for its exact prompt schema and drops a null proposal route list", async () => {
+    const filters = {
+      ...structuralReadiness.generation.content.filters,
+      schemaVersion: 3,
+    };
+    const proposed = structuralReadiness.agentOutcomes[3]!;
+    const outcome = {
+      ...proposed,
+      proposal: {
+        ...proposed.proposal!,
+        changedBlocks: ["filters"],
+        criteria: null,
+        filters: { ...filters, routes: null },
+      },
+    };
+    const sender = {
+      create: vi.fn().mockResolvedValue(openAIResponse({ result: outcome })),
+    };
+    const input = await exactAgentInputV3(
+      strategyAgentOpenAIJsonSchemaV3Routes,
+    );
+    const result =
+      await createOpenAIStrategyAgentFromSender(sender).respond(input);
+    expect(result.outcome).toBe("succeeded");
+    expect(
+      (result as { output: { proposal: { filters: unknown } } }).output.proposal
+        .filters,
+    ).toStrictEqual(filters);
+    expect(sender.create).toHaveBeenCalledOnce();
+    expect(sender.create.mock.calls[0]![0].text?.format).toMatchObject({
+      name: "strategy_agent_response_filters_v3_routes",
+      schema: strategyAgentOpenAIJsonSchemaV3Routes,
+    });
+  });
+
+  it.each([
+    ["V3 schema with the V2 mapping", strategyAgentOpenAIJsonSchemaV3, 2],
+    [
+      "route-aware V3 schema with the V2 mapping",
+      strategyAgentOpenAIJsonSchemaV3Routes,
+      2,
+    ],
+    ["V2 schema with the V3 mapping", strategyAgentOpenAIJsonSchemaV2, 3],
+    ["V1 schema with the V3 mapping", strategyAgentOpenAIJsonSchema, 3],
+  ] as const)(
+    "makes no request for a %s",
+    async (_name, schema, mappingVersion) => {
+      const sender = { create: vi.fn() };
+      const input =
+        mappingVersion === 2
+          ? await exactAgentInputV2(schema)
+          : await exactAgentInputV3(schema);
+      await expect(
+        createOpenAIStrategyAgentFromSender(sender).respond(input),
+      ).resolves.toMatchObject({
+        errorCode: "strategy_output_invalid",
+        outcome: "failed",
+      });
+      expect(sender.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it("makes no V3 request without an exact pinned capability context", async () => {
+    const sender = { create: vi.fn() };
+    const input = await exactAgentInputV3(strategyAgentOpenAIJsonSchemaV3);
+    for (const changed of [
+      { ...input, capabilityContext: undefined },
+      { ...input, capabilityContextChecksum: "0".repeat(64) },
+    ]) {
+      await expect(
+        createOpenAIStrategyAgentFromSender(sender).respond(changed as never),
+      ).resolves.toMatchObject({
+        errorCode: "strategy_output_invalid",
+        outcome: "failed",
+      });
+    }
     expect(sender.create).not.toHaveBeenCalled();
   });
 

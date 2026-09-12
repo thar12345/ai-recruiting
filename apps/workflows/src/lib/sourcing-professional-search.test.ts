@@ -12,9 +12,13 @@ import { createSourcingProfessionalSearchProvider } from "./sourcing-professiona
 
 describe("sourcing professional Search production selection", () => {
   it.each([
-    { a5SourcingSearchEnabled: false },
-    { a5SourcingSearchEnabled: false, crustDataApiKey: "synthetic-key" },
-    { a5SourcingSearchEnabled: true },
+    { a5RankedRouteEnabled: false, a5SourcingSearchEnabled: false },
+    {
+      a5RankedRouteEnabled: true,
+      a5SourcingSearchEnabled: false,
+      crustDataApiKey: "synthetic-key",
+    },
+    { a5RankedRouteEnabled: true, a5SourcingSearchEnabled: true },
   ])("fails closed without both gate and key", (config) => {
     create.mockClear();
     expect(
@@ -22,19 +26,28 @@ describe("sourcing professional Search production selection", () => {
     ).toBe(unavailableProfessionalSearch);
     expect(create).not.toHaveBeenCalled();
   });
-  it("selects the reviewed fixed-origin adapter only with both inputs", () => {
-    create.mockClear();
-    const fetchApi = vi.fn<typeof fetch>();
-    expect(
-      createSourcingProfessionalSearchProvider(
-        { a5SourcingSearchEnabled: true, crustDataApiKey: "synthetic-key" },
-        { fetchApi },
-      ),
-    ).not.toBe(unavailableProfessionalSearch);
-    expect(create).toHaveBeenCalledExactlyOnceWith({
-      apiKey: "synthetic-key",
-      fetchApi,
-    });
-    expect(fetchApi).not.toHaveBeenCalled();
-  });
+
+  it.each([false, true])(
+    "selects the reviewed fixed-origin adapter with the ranked gate %s",
+    (a5RankedRouteEnabled) => {
+      create.mockClear();
+      const fetchApi = vi.fn<typeof fetch>();
+      expect(
+        createSourcingProfessionalSearchProvider(
+          {
+            a5RankedRouteEnabled,
+            a5SourcingSearchEnabled: true,
+            crustDataApiKey: "synthetic-key",
+          },
+          { fetchApi },
+        ),
+      ).not.toBe(unavailableProfessionalSearch);
+      expect(create).toHaveBeenCalledExactlyOnceWith({
+        apiKey: "synthetic-key",
+        fetchApi,
+        rankedRoutesEnabled: a5RankedRouteEnabled,
+      });
+      expect(fetchApi).not.toHaveBeenCalled();
+    },
+  );
 });

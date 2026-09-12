@@ -9,8 +9,10 @@ import {
 import { settleLatestStrategyJob } from "./strategy-harness-client";
 import {
   completeSyntheticSourcingRun,
+  readSourcingEnrichmentFixtureEvidence,
   readSourcingRunFixtureEvidence,
   readStrategyFeedbackReviewFixtureEvidence,
+  seedSourcingEnrichmentEvidence,
   seedSourcingResultEvidence,
   withSourcingRunCapabilityFixture,
 } from "./sourcing-run-fixture";
@@ -70,6 +72,11 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
       .click();
     await expect(
       page.getByRole("heading", { level: 2, name: "Strategy v2" }),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("region", { name: strategy.blocks.filters.title })
+        .getByText(strategy.routes.single, { exact: true }),
     ).toBeVisible();
 
     await page
@@ -149,7 +156,10 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
     await expect(
       runPanel.getByText(sourcing.statuses.queued, { exact: true }),
     ).toBeVisible();
-    await expect(runPanel.getByText("300", { exact: true })).toBeVisible();
+    // The summary field; the routes table repeats the batch as the route limit.
+    await expect(
+      runPanel.getByText("300", { exact: true }).and(page.locator("span")),
+    ).toBeVisible();
     await expect(
       runPanel.getByText(sourcing.summary.progressTitle, { exact: true }),
     ).toBeVisible();
@@ -161,6 +171,31 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
     ).toBeVisible();
     await expect(
       runPanel.getByText(sourcing.summary.costTitle, { exact: true }),
+    ).toBeVisible();
+    const routesTable = runPanel.getByRole("table", {
+      name: sourcing.routes.tableLabel,
+    });
+    await expect(routesTable).toBeVisible();
+    const routeRows = routesTable.getByRole("row");
+    // A Strategy without named routes runs as one whole-root route.
+    await expect(routeRows).toHaveCount(2);
+    await expect(
+      routeRows.nth(1).getByText(sourcing.routes.wholeStrategy, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      routeRows.nth(1).getByRole("cell", { name: "300", exact: true }),
+    ).toBeVisible();
+    await expect(
+      routeRows
+        .nth(1)
+        .getByText(strategy.routes.sorts.profile_updated, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      routeRows
+        .nth(1)
+        .getByText(sourcing.routes.searchStates.not_started, { exact: true }),
     ).toBeVisible();
     await expect(
       runPanel.getByRole("button", { name: sourcing.request.active }),
@@ -230,6 +265,82 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
       .click();
     await expect(tierThree).toBeVisible();
 
+    const tierOneCard = resultsPanel
+      .locator("article")
+      .filter({ hasText: evidence.tierOneName });
+    await expect(
+      tierOneCard.getByText(surface.receptivity.flags.between_jobs, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      tierOneCard.getByText(surface.quadrant.labels.strong_fit_likely_to_move, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      resultsPanel
+        .locator('[data-slot="sourcing-results-summary"]')
+        .getByRole("heading", { name: surface.summary.title }),
+    ).toBeVisible();
+    const sortNav = resultsPanel.getByRole("navigation", {
+      name: surface.sort.label,
+    });
+    await expect(
+      sortNav.getByRole("link", {
+        name: surface.sort.options.fit,
+        exact: true,
+      }),
+    ).toHaveAttribute("aria-current", "page");
+    await sortNav
+      .getByRole("link", { name: surface.sort.options.quadrant, exact: true })
+      .click();
+    await expect(page).toHaveURL(/[?&]resultsSort=quadrant(?:&|$)/u);
+    await expect(
+      sortNav.getByRole("link", {
+        name: surface.sort.options.quadrant,
+        exact: true,
+      }),
+    ).toHaveAttribute("aria-current", "page");
+    const quadrantSections = resultsPanel.locator(
+      '[data-slot="sourcing-results-quadrant-section"]',
+    );
+    await expect(quadrantSections.first()).toHaveAttribute(
+      "data-quadrant",
+      "strong_fit_likely_to_move",
+    );
+    await expect(
+      quadrantSections.first().getByRole("heading", {
+        exact: true,
+        name: surface.quadrant.sectionHeading
+          .replace("{label}", surface.quadrant.labels.strong_fit_likely_to_move)
+          .replace("{count, number}", "1"),
+      }),
+    ).toBeVisible();
+    await expect(
+      resultsPanel.getByText(evidence.ordinaryTierThreeName),
+    ).toBeVisible();
+    await expect(
+      resultsPanel
+        .locator("article")
+        .filter({ hasText: evidence.limitedName })
+        .getByText(surface.receptivity.needsEnrichedEvidence, { exact: true }),
+    ).toBeVisible();
+    await resultsPanel.screenshot({
+      path: test.info().outputPath("receptivity-quadrant-desktop.png"),
+    });
+    const resultsViewport = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(
+      tierOneCard.getByText(surface.receptivity.flags.between_jobs, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await resultsPanel.screenshot({
+      path: test.info().outputPath("receptivity-quadrant-mobile.png"),
+    });
+    if (resultsViewport) await page.setViewportSize(resultsViewport);
+
     await resultsPanel
       .getByRole("link", { name: surface.review, exact: true })
       .click();
@@ -265,6 +376,92 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
       "href",
       `/roles/${fixture.roleId}/sourcing?runId=${created.runId}&resultsPage=1`,
     );
+
+    const enrichment = await seedSourcingEnrichmentEvidence(
+      fixture.roleId,
+      created.runId,
+    );
+    await page.goto(`/roles/${fixture.roleId}/sourcing?runId=${created.runId}`);
+    const enrichedCard = resultsPanel
+      .locator("article")
+      .filter({ hasText: enrichment.enrichedName });
+    await expect(
+      enrichedCard.getByText(surface.enrichment.stage.enriched, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      enrichedCard.getByRole("heading", {
+        name: surface.enrichment.evidence.title,
+      }),
+    ).toBeVisible();
+    await expect(
+      enrichedCard.getByText(enrichment.enrichedSummary, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      enrichedCard.getByText(
+        surface.enrichment.evidence.githubLanguages.replace(
+          "{languages}",
+          "TypeScript and Go",
+        ),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      enrichedCard.getByRole("button", { name: surface.enrichment.open }),
+    ).toHaveCount(0);
+
+    const enrichableCard = resultsPanel
+      .locator("article")
+      .filter({ hasText: enrichment.enrichableName });
+    await expect(
+      enrichableCard.getByText(surface.enrichment.stage.search, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await enrichableCard
+      .getByRole("button", { name: surface.enrichment.open })
+      .click();
+    const enrichmentDialog = page.getByRole("dialog", {
+      name: surface.enrichment.dialog.title.replace(
+        "{name}",
+        enrichment.enrichableName,
+      ),
+    });
+    await expect(
+      enrichmentDialog.getByText(surface.enrichment.dialog.priceTitle, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await resultsPanel.page().screenshot({
+      path: test.info().outputPath("enrichment-dialog-desktop.png"),
+    });
+    await enrichmentDialog
+      .getByRole("button", { name: surface.enrichment.dialog.confirm })
+      .click();
+    await expect(enrichmentDialog).not.toBeVisible();
+    await expect
+      .poll(async () => readSourcingEnrichmentFixtureEvidence(created.runId))
+      .toMatchObject({ manualItemCount: 1 });
+    await expect(
+      enrichableCard.getByText(surface.enrichment.states.pending, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      enrichableCard.getByRole("button", { name: surface.enrichment.open }),
+    ).toHaveCount(0);
+    const enrichmentViewport = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(
+      enrichedCard.getByRole("heading", {
+        name: surface.enrichment.evidence.title,
+      }),
+    ).toBeVisible();
+    await resultsPanel.screenshot({
+      path: test.info().outputPath("enrichment-results-mobile.png"),
+    });
+    if (enrichmentViewport) await page.setViewportSize(enrichmentViewport);
   });
 });
 

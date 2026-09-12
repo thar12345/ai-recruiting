@@ -1,4 +1,8 @@
-import type { StrategyFiltersV1, StrategyFiltersV2 } from "./strategy.ts";
+import type {
+  StrategyFiltersV1,
+  StrategyFiltersV2,
+  StrategyFiltersV3,
+} from "./strategy.ts";
 
 /**
  * Visible Strategy retrieval warnings. They never reject a generated or edited
@@ -54,7 +58,7 @@ function routeHasLocationBoundary(node: unknown): boolean {
 
 /** True when every retrieval route obeys a person-location boundary. */
 export function strategyFiltersBoundLocation(
-  filters: StrategyFiltersV1 | StrategyFiltersV2,
+  filters: StrategyFiltersV1 | StrategyFiltersV2 | StrategyFiltersV3,
 ): boolean {
   return (
     filters.hardConstraints.some(
@@ -66,7 +70,7 @@ export function strategyFiltersBoundLocation(
 
 export function strategyRetrievalWarnings(
   input: Readonly<{
-    filters: StrategyFiltersV1 | StrategyFiltersV2;
+    filters: StrategyFiltersV1 | StrategyFiltersV2 | StrategyFiltersV3;
     locationRuleCovered: boolean;
   }>,
 ): readonly StrategyRetrievalWarningCode[] {

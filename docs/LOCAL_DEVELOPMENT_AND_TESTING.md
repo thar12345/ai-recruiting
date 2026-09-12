@@ -466,11 +466,11 @@ Auth, and business-integration commands only when those capabilities exist.
 | `pnpm lint:migration-authority`                                 | reject Prisma migration artifacts and executable Prisma write/introspection paths              |
 | `pnpm lint:pg-catalog-names`                                    | reject a `pg_catalog.<name>` no checked, executed SQL has already proven                       |
 | `pnpm test`                                                     | all fast unit/component tests                                                                  |
-| `pnpm test:integration`                                         | production-mode worker readiness, Inngest registry, and PII-free canary                        |
+| `pnpm test:integration`                                         | build web and workflows, then worker readiness, Inngest registry and canary; needs fresh setup |
 | `pnpm backup:recovery:smoke`                                    | create a classified local archive and prove isolated recovery and cleanup                      |
 | `pnpm test:e2e`                                                 | production and development Playwright suites                                                   |
 | `pnpm check`                                                    | Prisma generation, formatting, lint, dependency rules, types, tests, builds                    |
-| `pnpm check:foundation`                                         | `check` plus clean DB replay/tests/drift, runtime roles, and workflow canary                   |
+| `pnpm check:foundation`                                         | `check`, then the Database workflow's exact local sequence                                     |
 
 Implemented commands are non-interactive in CI. Local database commands are
 bound to the repository's fixed loopback target and accept no caller-supplied
@@ -642,10 +642,21 @@ work around a failed local migration by editing the local database or revision
 rows manually; update migration/seed SQL and reset.
 
 The neutral workflow runtime registers exactly one triggerless infrastructure
-canary. `pnpm test:integration` builds and starts the production workflow app
+canary. `pnpm test:integration` builds the production workflow and web apps
+before the smoke starts, so the A5 browser journey's Playwright server only
+starts the existing web build. It then starts the production workflow app
 and local Inngest server, verifies liveness and authenticated worker database
 readiness, verifies the registered app/function identity, invokes the canary,
-and waits for its exact non-sensitive output. `pnpm db:drift` starts Supabase if
+and waits for its exact non-sensitive output. It first refuses any database with
+an active Member, because its fixtures activate synthetic prompts that a real
+request could pin; run `pnpm local:setup` immediately before it. Prompt rows a
+test inserts take versions from the reserved range in
+`scripts/local/synthetic-prompt-versions.ts`, since a retired prompt row cannot
+be deleted and a next-reviewed number would collide with a later seed
+migration. When a check refuses, the command prints one content-free line,
+`Workflow runtime check failed: check=<name> reason=<reason>`, adding the child
+stage and the redacted error class and SQLSTATE when a child lane reports them.
+`pnpm db:drift` starts Supabase if
 needed, holds the shared
 lifecycle lock while checking the applied migration state, protected schema
 diff, and Prisma projection, then bookends the proof with fresh migration and
@@ -771,15 +782,15 @@ the full-stack feature that owns them.
 
 ## Troubleshooting
 
-| Symptom                                     | Safe action                                                                                                                                     |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Supabase containers fail                    | `pnpm supabase:status`, inspect Docker capacity/ports, then `pnpm supabase:stop` and `pnpm supabase:start`; do not delete unrelated Docker data |
-| Migration reset fails                       | fix the first failing checked-in migration against a clean local stack; never skip it                                                           |
-| Prisma drift                                | inspect temporary introspection diff, update migration or reviewed Prisma projection, regenerate                                                |
-| Workflow runtime fails                      | confirm ports 3001, 8288, 8289, 50052, and 50053 are free, run `pnpm local:health`, then rerun `pnpm test:integration`                          |
-| Playwright Auth setup fails                 | verify ports 3100/3101 and the loopback Supabase topology, run `pnpm local:setup`, then rerun; the fixture cleans only its exact synthetic rows |
-| Unrelated suites fail at once               | run `pnpm local:health`; a bare `pnpm db:reset` leaves the runtime logins unprovisioned, and `pnpm local:setup` restores them                   |
-| `supabase:start` reports `failure: network` | Docker refused this worktree's network; see the Docker address pool section below                                                               |
+| Symptom                                     | Safe action                                                                                                                                         |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Supabase containers fail                    | `pnpm supabase:status`, inspect Docker capacity/ports, then `pnpm supabase:stop` and `pnpm supabase:start`; do not delete unrelated Docker data     |
+| Migration reset fails                       | fix the first failing checked-in migration against a clean local stack; never skip it                                                               |
+| Prisma drift                                | inspect temporary introspection diff, update migration or reviewed Prisma projection, regenerate                                                    |
+| Workflow runtime fails                      | read the `check=` line; for `fresh-local-state` run `pnpm local:setup`, otherwise free ports 3001/8288/8289/50052/50053 and run `pnpm local:health` |
+| Playwright Auth setup fails                 | verify ports 3100/3101 and the loopback Supabase topology, run `pnpm local:setup`, then rerun; the fixture cleans only its exact synthetic rows     |
+| Unrelated suites fail at once               | run `pnpm local:health`; a bare `pnpm db:reset` leaves the runtime logins unprovisioned, and `pnpm local:setup` restores them                       |
+| `supabase:start` reports `failure: network` | Docker refused this worktree's network; see the Docker address pool section below                                                                   |
 
 The last row covers a failure whose shape hides its cause. `pnpm db:reset`
 replays migrations and seeds but never provisions the web and worker logins,
@@ -844,14 +855,19 @@ is exercised with:
 corepack enable
 pnpm install --frozen-lockfile
 pnpm check:foundation
-pnpm backup:recovery:smoke
+pnpm local:setup
 pnpm test:e2e
 pnpm supabase:stop
 ```
 
-`pnpm check:foundation` combines bootstrap/health, Auth binding/revocation,
-worker outbox dispatch and operator-task access, database replay/tests/drift,
-repository checks and both builds, and the neutral workflow canary. The
+`pnpm check:foundation` runs repository checks and both builds first, then the
+Database workflow's exact sequence: bootstrap/health, Auth binding/revocation,
+worker outbox dispatch and operator-task access, database replay/tests/drift and
+concurrency lanes, a re-provisioned recovery drill, and a re-provisioned
+workflow integration run. `scripts/infrastructure/database-workflow.test.ts`
+fails when the local script and `.github/workflows/database.yml` diverge. The
+lanes leave state for one another, which is why the order matters; the final
+`pnpm local:setup` gives the browser suite the same clean start. The
 clean-clone flow must leave `git status --short` empty, make no external network call except
 dependency/container acquisition, send no email/Slack/LinkedIn action, and prove
 only generic local services and infrastructure checks. Product workflows are

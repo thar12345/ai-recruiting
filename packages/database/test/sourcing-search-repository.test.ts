@@ -74,16 +74,18 @@ describe("Sourcing Search repository", () => {
       createSourcingSearchRepository(execute).reserveSourcingSearchAttempt({
         correlationId: ids.correlation,
         expectedGeneration: 1,
+        routeOrdinal: 2,
         sourcingRunId: ids.run,
       }),
     ).resolves.toMatchObject({
       attemptNumber: 1,
-      fence: { attemptId: ids.attempt, runId: ids.run },
+      fence: { attemptId: ids.attempt, routeOrdinal: 2, runId: ids.run },
       outcome: "reserved",
     });
     expect(execute.mock.calls[0]?.[0].join("?")).toContain(
       "private.reserve_sourcing_search_attempt",
     );
+    expect(execute.mock.calls[0]?.[3]).toBe(2);
   });
 
   it("serializes normalized settlement and maps only bounded counts", async () => {
@@ -102,6 +104,7 @@ describe("Sourcing Search repository", () => {
           expectedGeneration: 1,
           jobRunId: ids.job,
           permitId: ids.permit,
+          routeOrdinal: 1,
           runId: ids.run,
         },
         result: {
@@ -121,8 +124,9 @@ describe("Sourcing Search repository", () => {
       outcome: "receipt_stored",
       quarantinedCount: 1,
     });
-    expect(execute.mock.calls[0]?.[8]).toContain('"creditsUsedMilli":1750');
-    expect(execute.mock.calls[0]?.[8]).toContain(
+    expect(execute.mock.calls[0]?.[5]).toBe(1);
+    expect(execute.mock.calls[0]?.[9]).toContain('"creditsUsedMilli":1750');
+    expect(execute.mock.calls[0]?.[9]).toContain(
       '"privateRequestId":"private-malformed-request"',
     );
   });
@@ -167,6 +171,7 @@ describe("Sourcing Search repository", () => {
       createSourcingSearchRepository(good).loadSourcingSearchReceipt({
         correlationId: ids.correlation,
         expectedGeneration: 1,
+        routeOrdinal: 0,
         sourcingRunId: ids.run,
       }),
     ).resolves.toEqual({
@@ -188,6 +193,7 @@ describe("Sourcing Search repository", () => {
       createSourcingSearchRepository(bad).loadSourcingSearchReceipt({
         correlationId: ids.correlation,
         expectedGeneration: 1,
+        routeOrdinal: 0,
         sourcingRunId: ids.run,
       }),
     ).rejects.toThrow("Invalid Sourcing Search progress result");
@@ -207,11 +213,66 @@ describe("Sourcing Search repository", () => {
       correlationId: ids.correlation,
       expectedGeneration: 1,
       maximumRows: 50,
+      routeOrdinal: 3,
       sourcingRunId: ids.run,
     });
-    expect(execute.mock.calls[0]?.[3]).toBe(50);
+    expect(execute.mock.calls[0]?.[3]).toBe(3);
+    expect(execute.mock.calls[0]?.[4]).toBe(50);
     expect(execute.mock.calls[0]?.[0].join("?")).toContain(
       "private.ingest_sourcing_search_receipt_chunk",
     );
+  });
+
+  it("reads a bounded route plan and refuses an impossible route count", async () => {
+    const command = {
+      correlationId: ids.correlation,
+      expectedGeneration: 1,
+      sourcingRunId: ids.run,
+    };
+    await expect(
+      createSourcingSearchRepository(
+        executor({ outcome: "ready", routeCount: 3 }),
+      ).loadSourcingRunRoutePlan(command),
+    ).resolves.toEqual({ outcome: "ready", routeCount: 3 });
+    await expect(
+      createSourcingSearchRepository(
+        executor({ outcome: "ready", routeCount: 5 }),
+      ).loadSourcingRunRoutePlan(command),
+    ).rejects.toThrow("Invalid Sourcing Run route plan");
+    await expect(
+      createSourcingSearchRepository(
+        executor({ outcome: "stale" }),
+      ).loadSourcingRunRoutePlan(command),
+    ).resolves.toEqual({ outcome: "stale" });
+  });
+
+  it("finishes route retrieval with closed outcomes only", async () => {
+    const command = {
+      correlationId: ids.correlation,
+      expectedGeneration: 1,
+      sourcingRunId: ids.run,
+    };
+    const execute = executor({
+      completedRouteCount: 2,
+      failedRouteCount: 1,
+      outcome: "evaluating",
+    });
+    await expect(
+      createSourcingSearchRepository(execute).finishSourcingRunRouteRetrieval(
+        command,
+      ),
+    ).resolves.toEqual({
+      completedRouteCount: 2,
+      failedRouteCount: 1,
+      outcome: "evaluating",
+    });
+    expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+      "private.finish_sourcing_run_route_retrieval",
+    );
+    await expect(
+      createSourcingSearchRepository(
+        executor({ outcome: "surprise" }),
+      ).finishSourcingRunRouteRetrieval(command),
+    ).rejects.toThrow("Invalid Sourcing Search database outcome");
   });
 });

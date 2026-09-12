@@ -1,8 +1,8 @@
 import {
-  sourcingCrustSearchTransportRequestSchema,
+  sourcingCrustAnySearchTransportRequestSchema,
   sourcingCrustSearchResponseEnvelopeSchema,
-  sourcingProfessionalSearchProjectionV1,
-  type SourcingCrustSearchRequest,
+  sourcingProfileSchemaVersionForSearchRequest,
+  type SourcingCrustAnySearchRequest,
 } from "@provena/contracts";
 import type {
   ProfessionalSearchErrorCode,
@@ -36,18 +36,22 @@ function structurallyBounded(value: unknown): boolean {
   return true;
 }
 
-/** Rejects cloned objects carrying even one unreviewed request control. */
+/**
+ * Rejects cloned objects carrying even one unreviewed request control. A
+ * ranked request is refused before any dispatch unless its gate selected it.
+ */
 export function parseCrustProfessionalSearchRequest(
   input: unknown,
-): ProfessionalSearchContractResult<SourcingCrustSearchRequest> {
-  const parsed = sourcingCrustSearchTransportRequestSchema.safeParse(input);
+  options: Readonly<{ rankedRoutesEnabled: boolean }> = {
+    rankedRoutesEnabled: false,
+  },
+): ProfessionalSearchContractResult<SourcingCrustAnySearchRequest> {
+  const parsed = sourcingCrustAnySearchTransportRequestSchema.safeParse(input);
   if (!parsed.success)
     return { ok: false, errorCode: "provider_invalid_request" };
-  if (
-    parsed.data.fields.some(
-      (field, index) => field !== sourcingProfessionalSearchProjectionV1[index],
-    )
-  )
+  if ("search" in parsed.data && !options.rankedRoutesEnabled)
+    return { ok: false, errorCode: "provider_not_configured" };
+  if (sourcingProfileSchemaVersionForSearchRequest(parsed.data) === null)
     return { ok: false, errorCode: "provider_invalid_request" };
   return { ok: true, value: parsed.data };
 }

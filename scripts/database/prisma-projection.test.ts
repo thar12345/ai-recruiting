@@ -114,8 +114,7 @@ model candidate_state_events {
 }
 
 model candidate_evaluations {
-  candidacies                      candidacies?
-  sourcing_evaluation_work_items sourcing_evaluation_work_items?
+  candidacies candidacies?
 
   @@schema("app")
 }
@@ -139,11 +138,8 @@ model contact_safety_checks {
 }
 
 model sourcing_run_results {
-  id                                                                                                                                                String @id
-  sourcing_evaluation_work_items                                                                                                                     sourcing_evaluation_work_items?
-  review_actions                                                                                                                                     review_actions?
-  candidate_evaluations_candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results                                              candidate_evaluations?
-  candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results candidate_evaluations?
+  id             String @id
+  review_actions review_actions?
 
   @@schema("app")
 }
@@ -291,7 +287,7 @@ test("normalizes every reviewed many-side relation including historical sourcing
   assert.doesNotMatch(sanitized, /sourcing_runs\s+sourcing_runs\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    26,
+    22,
   );
 });
 

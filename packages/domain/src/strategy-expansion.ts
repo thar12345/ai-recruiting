@@ -1,10 +1,43 @@
 import {
   canonicalStrategyJson,
   compareStrategyContentV2,
+  compareStrategyContentV3,
   normalizeStrategyContentV2,
+  normalizeStrategyContentV3,
   type StrategyContentBlock,
   type StrategyContentV2,
+  type StrategyContentV3,
 } from "./strategy.ts";
+
+function filtersSchemaVersionOf(content: unknown): unknown {
+  if (typeof content !== "object" || content === null) return undefined;
+  const filters = (content as { filters?: unknown }).filters;
+  return typeof filters === "object" && filters !== null
+    ? (filters as { schemaVersion?: unknown }).schemaVersion
+    : undefined;
+}
+
+/** A proposal keeps its base's Filters contract (V2 or V3). */
+function compareProposedContent(baseContent: unknown, afterContent: unknown) {
+  if (filtersSchemaVersionOf(baseContent) === 3) {
+    const base = normalizeStrategyContentV3(baseContent);
+    const after = normalizeStrategyContentV3(afterContent);
+    if (!base.ok) return "base_invalid" as const;
+    if (!after.ok) return null;
+    const comparison = compareStrategyContentV3(base.value, after.value);
+    return comparison.ok
+      ? { after: after.value, base: base.value, comparison: comparison.value }
+      : null;
+  }
+  const base = normalizeStrategyContentV2(baseContent);
+  const after = normalizeStrategyContentV2(afterContent);
+  if (!base.ok) return "base_invalid" as const;
+  if (!after.ok) return null;
+  const comparison = compareStrategyContentV2(base.value, after.value);
+  return comparison.ok
+    ? { after: after.value, base: base.value, comparison: comparison.value }
+    : null;
+}
 
 export const strategyExpansionQualifiedThreshold = 20 as const;
 export const strategyExpansionMinimumEvidenceCoverage = 0.5 as const;
@@ -128,7 +161,7 @@ export type StrategyExpansionWarningCode =
   (typeof strategyExpansionWarningCodes)[number];
 
 export type StrategyExpansionProviderOutput = Readonly<{
-  afterState: StrategyContentV2;
+  afterState: StrategyContentV2 | StrategyContentV3;
   changedBlocks: readonly StrategyContentBlock[];
   reason: string;
   schemaVersion: 1;
@@ -222,10 +255,13 @@ export function validateStrategyExpansionProposal(
   groundingInput: StrategyExpansionGroundingInput,
   outputInput: unknown,
 ): StrategyExpansionProposalValidation {
-  const base = normalizeStrategyContentV2(groundingInput.baseContent);
   const raw = record(outputInput);
+  const baseSupported =
+    filtersSchemaVersionOf(groundingInput.baseContent) === 3
+      ? normalizeStrategyContentV3(groundingInput.baseContent).ok
+      : normalizeStrategyContentV2(groundingInput.baseContent).ok;
   if (
-    !base.ok ||
+    !baseSupported ||
     raw === null ||
     !exactKeys(raw, [
       "afterState",
@@ -243,14 +279,16 @@ export function validateStrategyExpansionProposal(
   ) {
     return Object.freeze({ kind: "invalid", reason: "output_invalid" });
   }
-  const after = normalizeStrategyContentV2(raw.afterState);
-  if (!after.ok) {
+  const compared = compareProposedContent(
+    groundingInput.baseContent,
+    raw.afterState,
+  );
+  if (compared === null || compared === "base_invalid") {
     return Object.freeze({ kind: "invalid", reason: "after_state_invalid" });
   }
-  const comparison = compareStrategyContentV2(base.value, after.value);
-  if (!comparison.ok) {
-    return Object.freeze({ kind: "invalid", reason: "after_state_invalid" });
-  }
+  const base = { value: compared.base };
+  const after = { value: compared.after };
+  const comparison = { value: compared.comparison };
   const changedBlocks = raw.changedBlocks;
   if (
     changedBlocks.length !== new Set(changedBlocks).size ||

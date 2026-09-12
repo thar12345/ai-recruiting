@@ -46,6 +46,8 @@ test("hostile provider values are blank through child and grandchild processes",
     A5_SOURCING_SEARCH_ENABLED: "1",
     A5_STRATEGY_EXPANSION_AI_ENABLED: "1",
     A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: "1",
+    A5_PERSON_ENRICH_ENABLED: "1",
+    A5_GITHUB_ENRICH_ENABLED: "1",
     INSTANTLY_API_KEY: "synthetic-instantly-secret",
     INSTANTLY_WEBHOOK_SECRET: "synthetic-instantly-webhook-secret",
     CRUSTDATA_API_KEY: "synthetic-crust-secret",
@@ -58,7 +60,7 @@ test("hostile provider values are blank through child and grandchild processes",
     childValues(isolated),
     providerNames.map(() => ""),
   );
-  assert.equal(providerNames.length, 18);
+  assert.equal(providerNames.length, 22);
   assert.equal(isolated.REQUIRED_LOCAL_VALUE, "preserved");
   assert.equal(inherited.OPENAI_API_KEY, "synthetic-openai-secret");
   assert.equal(inherited.CRUSTDATA_API_KEY, "synthetic-crust-secret");
@@ -121,6 +123,10 @@ test("blank child overrides take precedence over Next local environment files", 
       null,
       null,
       null,
+      null,
+      null,
+      null,
+      null,
       "synthetic-file-instantly",
       "synthetic-file-instantly-webhook",
       "synthetic-file-crust",
@@ -153,6 +159,12 @@ test("routine root commands use isolation without changing release builds", asyn
   assert.match(
     packageJson.scripts["test:integration"] ?? "",
     /build:workflows:test/u,
+  );
+  // The sourcing browser journey starts a prebuilt web app, so the web build
+  // must finish before the smoke rather than inside Playwright's startup budget.
+  assert.match(
+    packageJson.scripts["test:integration"] ?? "",
+    /pnpm build:test && tsx scripts\/local\/verify-workflow-runtime\.ts$/u,
   );
   for (const command of [
     "test:e2e",

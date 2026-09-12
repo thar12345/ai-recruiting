@@ -104,6 +104,7 @@ it("claims only A5 sourcing events and leaves every earlier lane pending", async
       batchSize: 50,
       eventTypes: [
         "provena/candidate-import.execute.requested.v1",
+        "provena/sourcing-run.enrich.requested.v1",
         "provena/sourcing-run.execute.requested.v1",
         "provena/strategy-expansion.generate.requested.v1",
         "provena/strategy-feedback-review.generate.requested.v1",

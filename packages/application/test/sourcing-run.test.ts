@@ -1,3 +1,7 @@
+import {
+  sourcingProfessionalSearchProjectionV1,
+  sourcingProfessionalSearchProjectionV2,
+} from "@provena/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -73,7 +77,7 @@ const content = {
       id: "root",
       kind: "all",
     },
-    schemaVersion: 2,
+    schemaVersion: 3,
   },
 } as const;
 
@@ -83,10 +87,10 @@ const identity = {
   companyId: id("3"),
   contentChecksum: "a".repeat(64),
   criteriaSchemaVersion: 1,
-  filtersSchemaVersion: 2,
+  filtersSchemaVersion: 3,
   groundingChecksum: "b".repeat(64),
   mappingContractId:
-    "crust-person-search-2025-11-01.strategy-filters-v2" as const,
+    "crust-person-search-2025-11-01.strategy-filters-v3" as const,
   roleBrainVersionId: id("4"),
   strategyId: id("5"),
   strategyRootLockVersion: 7,
@@ -121,7 +125,7 @@ function accountObservation(): CrustAccountCapabilityObservation {
       profileEnrich: endpoint("profile_enrich"),
       search: endpoint("search"),
     },
-    expiresAt: "2026-09-08T12:10:00.000Z",
+    expiresAt: "2026-09-08T12:40:00.000Z",
     globalErrorCode: null,
     globalStatus: "connected",
     observedAt,
@@ -158,7 +162,9 @@ function preparation(
     excludedLinkedInProfileUrls: [],
     executionPolicy: {
       outcome: "available",
+      profileSchemaVersion: 1,
       scoringCostPolicyId: "openai-scoring-cost-v1",
+      scoringPolicyVersion: 1,
       scoringReservationMilliUsdPerCandidate: 140,
     },
     feedbackReadiness: { outcome: "first_crust_run" },
@@ -273,7 +279,9 @@ describe("canonical sourcing Run preparation", () => {
         preparation: preparation({
           executionPolicy: {
             outcome: "available",
+            profileSchemaVersion: 1,
             scoringCostPolicyId: "reviewed-scoring-policy",
+            scoringPolicyVersion: 1,
             scoringReservationMilliUsdPerCandidate: 176,
           },
         }),
@@ -296,7 +304,9 @@ describe("canonical sourcing Run preparation", () => {
         preparation: preparation({
           executionPolicy: {
             outcome: "available",
+            profileSchemaVersion: 1,
             scoringCostPolicyId: "reviewed-scoring-policy",
+            scoringPolicyVersion: 1,
             scoringReservationMilliUsdPerCandidate: reservation,
           },
         }),
@@ -338,7 +348,7 @@ describe("canonical sourcing Run preparation", () => {
         maximumExclusions: 5_000,
         preparedRequest: {
           asOfDateUtc,
-          compilerId: "strategy-crustdata-compiler-v2",
+          compilerId: "strategy-crustdata-compiler-v3",
           exclusionHash: expect.stringMatching(/^[0-9a-f]{64}$/u),
           projectionHash: expect.stringMatching(/^[0-9a-f]{64}$/u),
           request: { limit: 300 },
@@ -431,6 +441,55 @@ describe("canonical sourcing Run preparation", () => {
     ).resolves.toMatchObject({
       intent: { strategyFeedbackReviewId: reviewId },
       ok: true,
+    });
+  });
+});
+
+describe("scoring-policy-selected Search projection", () => {
+  it("requests the V2 projection and scoring policy v2 when the active policy reads snapshot v2", async () => {
+    const result = await prepareSourcingRunRequest({
+      command: startCommand(),
+      preparation: preparation({
+        executionPolicy: {
+          outcome: "available",
+          profileSchemaVersion: 2,
+          scoringCostPolicyId: "openai-gpt-5.6-terra-2026-09-11-v3",
+          scoringPolicyVersion: 2,
+          scoringReservationMilliUsdPerCandidate: 176,
+        },
+      }),
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.intent.scoringPolicyVersion).toBe(2);
+    expect(result.intent.preparedRequest.request.fields).toEqual([
+      ...sourcingProfessionalSearchProjectionV2,
+    ]);
+  });
+
+  it("keeps V1 requests for a V1 policy and refuses an unreadable pairing", async () => {
+    const v1 = await prepareSourcingRunRequest({
+      command: startCommand(),
+      preparation: preparation(),
+    });
+    expect(v1.ok && v1.intent.preparedRequest.request.fields).toEqual([
+      ...sourcingProfessionalSearchProjectionV1,
+    ]);
+    const unreadable = await prepareSourcingRunRequest({
+      command: startCommand(),
+      preparation: preparation({
+        executionPolicy: {
+          outcome: "available",
+          profileSchemaVersion: 2,
+          scoringCostPolicyId: "reviewed-scoring-policy",
+          scoringPolicyVersion: 1,
+          scoringReservationMilliUsdPerCandidate: 176,
+        },
+      }),
+    });
+    expect(unreadable).toMatchObject({
+      error: { code: "sourcing_run_execution_unavailable" },
+      ok: false,
     });
   });
 });

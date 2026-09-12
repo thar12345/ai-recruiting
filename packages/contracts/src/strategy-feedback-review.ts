@@ -1,7 +1,10 @@
 import { strategyFeedbackReviewWarningCodes } from "@provena/domain";
 import { z } from "zod";
 
-import { strategyContentV2Schema } from "./strategy.ts";
+import {
+  strategyContentV2Schema,
+  strategyContentV3Schema,
+} from "./strategy.ts";
 
 const uuid = z.uuid();
 const checksum = z.string().regex(/^[0-9a-f]{64}$/u);
@@ -14,6 +17,11 @@ const canonicalReason = z
       value === value.normalize("NFC").trim().replace(/\s+/gu, " ") &&
       !/[\p{Cc}\p{Cs}]/u.test(value),
   );
+// A review's after-state carries the same Filters contract as its base.
+const reviewedContentSchema = z.union([
+  strategyContentV2Schema,
+  strategyContentV3Schema,
+]);
 
 export const strategyFeedbackReviewWarningSchema = z
   .object({
@@ -25,7 +33,7 @@ export const strategyFeedbackReviewWarningSchema = z
 
 export const strategyFeedbackReviewProviderOutputSchema = z
   .object({
-    afterState: strategyContentV2Schema,
+    afterState: reviewedContentSchema,
     changedBlocks: z
       .array(z.enum(["filters", "criteria"]))
       .max(2)

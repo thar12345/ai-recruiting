@@ -9,6 +9,8 @@ import {
   type EmployerFactRequestCounts,
 } from "@provena/contracts";
 
+import { crustAdmissionWaitSeconds } from "./crust-admission-wait";
+
 /** IDs, counts and closed codes only cross these durable step boundaries. */
 export interface EmployerFactsWorkflowSteps {
   run(id: string, operation: () => Promise<unknown>): Promise<unknown>;
@@ -89,6 +91,7 @@ export async function resolvePersistedEmployerFacts(
     });
 
   let waits = 0;
+  let consecutiveWaits = 0;
   let callCount = 0;
   for (let call = 0; call < maximumCalls; call += 1) {
     const result = await steps.run(
@@ -103,16 +106,17 @@ export async function resolvePersistedEmployerFacts(
     const outcome = outcomeOf(result);
     if (outcome === "settled" || outcome === "already_settled") {
       callCount += 1;
+      consecutiveWaits = 0;
       continue;
     }
     if (outcome === "wait") {
       waits += 1;
       if (waits > maximumWaits) break;
-      const retryAfterMs = (result as { retryAfterMs?: unknown }).retryAfterMs;
-      const seconds =
-        Number.isSafeInteger(retryAfterMs) && (retryAfterMs as number) > 0
-          ? Math.min(125, Math.ceil((retryAfterMs as number) / 1000))
-          : 5;
+      const seconds = crustAdmissionWaitSeconds(
+        consecutiveWaits,
+        (result as { retryAfterMs?: unknown }).retryAfterMs,
+      );
+      consecutiveWaits += 1;
       await steps.sleep(`wait-employer-facts-${call}`, `${seconds}s`);
       continue;
     }

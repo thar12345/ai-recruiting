@@ -1,0 +1,516 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-11T23:20:04.557Z",
+  "caseId": "strategy_filters_account_shapes",
+  "sourceSha": "8219bdbe7a1828644229eb9eb5457b6896652f92",
+  "requestChecksum": "209ebeea3fd673d532229927cee0c1ff5bd02ea6d57e6306b00d73f69b05c82f",
+  "apiVersion": "2025-11-01",
+  "outcome": "operator_review_required",
+  "reportedMilliCredits": 480,
+  "accountCreditsBefore": 331.94,
+  "accountCreditsAfter": 331.46,
+  "vocabulary": {
+    "seniority": {
+      "observed": [
+        "CXO",
+        "Director",
+        "Entry Level",
+        "Entry Level Manager",
+        "Experienced Manager",
+        "In Training",
+        "Owner / Partner",
+        "Senior",
+        "Strategic",
+        "Vice President"
+      ],
+      "outsideReviewed": [],
+      "reviewedNotObserved": ["Manager"]
+    },
+    "function": {
+      "observed": [
+        "Arts and Design",
+        "Consulting",
+        "Customer Success and Support",
+        "Engineering",
+        "Finance",
+        "Human Resources",
+        "Legal",
+        "Marketing",
+        "Operations",
+        "Product Management",
+        "Research",
+        "Sales"
+      ],
+      "outsideReviewed": [],
+      "reviewedNotObserved": [
+        "Accounting",
+        "Administrative",
+        "Business Development",
+        "Community and Social Services",
+        "Education",
+        "Entrepreneurship",
+        "Healthcare Services",
+        "Information Technology",
+        "Media and Communication",
+        "Military and Protective Services",
+        "Program and Project Management",
+        "Purchasing",
+        "Quality Assurance",
+        "Real Estate",
+        "Support"
+      ]
+    },
+    "company_status": {
+      "observed": ["active", "deleted"],
+      "outsideReviewed": [],
+      "reviewedNotObserved": []
+    },
+    "open_to_cards": {
+      "observed": ["CAREER_INTEREST"],
+      "outsideReviewed": [],
+      "reviewedNotObserved": []
+    }
+  },
+  "calls": [
+    {
+      "id": "seniority_c",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 1,
+      "error": null
+    },
+    {
+      "id": "seniority_d",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 1,
+      "error": null
+    },
+    {
+      "id": "seniority_e",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 3,
+      "error": null
+    },
+    {
+      "id": "seniority_i",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 1,
+      "error": null
+    },
+    {
+      "id": "seniority_m",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 2,
+      "error": null
+    },
+    {
+      "id": "seniority_o",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 1,
+      "error": null
+    },
+    {
+      "id": "seniority_s",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 2,
+      "error": null
+    },
+    {
+      "id": "seniority_v",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 1,
+      "error": null
+    },
+    {
+      "id": "function_a",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 2,
+      "error": null
+    },
+    {
+      "id": "function_b",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 0,
+      "error": null
+    },
+    {
+      "id": "function_c",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 2,
+      "error": null
+    },
+    {
+      "id": "function_e",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 1,
+      "error": null
+    },
+    {
+      "id": "function_f",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 1,
+      "error": null
+    },
+    {
+      "id": "function_h",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 1,
+      "error": null
+    },
+    {
+      "id": "function_i",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 0,
+      "error": null
+    },
+    {
+      "id": "function_l",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 1,
+      "error": null
+    },
+    {
+      "id": "function_m",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 2,
+      "error": null
+    },
+    {
+      "id": "function_o",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 1,
+      "error": null
+    },
+    {
+      "id": "function_p",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 1,
+      "error": null
+    },
+    {
+      "id": "function_q",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 0,
+      "error": null
+    },
+    {
+      "id": "function_r",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 2,
+      "error": null
+    },
+    {
+      "id": "function_s",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 2,
+      "error": null
+    },
+    {
+      "id": "company_status_a",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 1,
+      "error": null
+    },
+    {
+      "id": "company_status_d",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 1,
+      "error": null
+    },
+    {
+      "id": "open_to_cards_c",
+      "endpoint": "autocomplete",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "suggestionCount": 1,
+      "error": null
+    },
+    {
+      "id": "explain_current_seniority",
+      "endpoint": "search_explain",
+      "httpStatus": 200,
+      "creditsMilli": 30,
+      "topLevelKeys": [
+        "next_cursor",
+        "profiles",
+        "remarks",
+        "total_count",
+        "total_count_relation"
+      ],
+      "totalCount": 21511134,
+      "returnedRows": 1,
+      "error": null
+    },
+    {
+      "id": "explain_past_function",
+      "endpoint": "search_explain",
+      "httpStatus": 200,
+      "creditsMilli": 30,
+      "topLevelKeys": [
+        "next_cursor",
+        "profiles",
+        "remarks",
+        "total_count",
+        "total_count_relation"
+      ],
+      "totalCount": 27299064,
+      "returnedRows": 1,
+      "error": null
+    },
+    {
+      "id": "explain_any_seniority",
+      "endpoint": "search_explain",
+      "httpStatus": 200,
+      "creditsMilli": 30,
+      "topLevelKeys": [
+        "next_cursor",
+        "profiles",
+        "remarks",
+        "total_count",
+        "total_count_relation"
+      ],
+      "totalCount": 76638743,
+      "returnedRows": 1,
+      "error": null
+    },
+    {
+      "id": "explain_current_company_status",
+      "endpoint": "search_explain",
+      "httpStatus": 200,
+      "creditsMilli": 30,
+      "topLevelKeys": [
+        "next_cursor",
+        "profiles",
+        "remarks",
+        "total_count",
+        "total_count_relation"
+      ],
+      "totalCount": 243957297,
+      "returnedRows": 1,
+      "error": null
+    },
+    {
+      "id": "explain_past_company_headcount",
+      "endpoint": "search_explain",
+      "httpStatus": 200,
+      "creditsMilli": 30,
+      "topLevelKeys": [
+        "next_cursor",
+        "profiles",
+        "remarks",
+        "total_count",
+        "total_count_relation"
+      ],
+      "totalCount": 151274744,
+      "returnedRows": 1,
+      "error": null
+    },
+    {
+      "id": "explain_years_of_experience",
+      "endpoint": "search_explain",
+      "httpStatus": 200,
+      "creditsMilli": 30,
+      "topLevelKeys": [
+        "next_cursor",
+        "profiles",
+        "remarks",
+        "total_count",
+        "total_count_relation"
+      ],
+      "totalCount": 210489770,
+      "returnedRows": 1,
+      "error": null
+    },
+    {
+      "id": "explain_current_company_tenure_years",
+      "endpoint": "search_explain",
+      "httpStatus": 200,
+      "creditsMilli": 30,
+      "topLevelKeys": [
+        "next_cursor",
+        "profiles",
+        "remarks",
+        "total_count",
+        "total_count_relation"
+      ],
+      "totalCount": 181408186,
+      "returnedRows": 1,
+      "error": null
+    },
+    {
+      "id": "explain_past_role_ended_within",
+      "endpoint": "search_explain",
+      "httpStatus": 400,
+      "creditsMilli": 0,
+      "topLevelKeys": ["error"],
+      "totalCount": null,
+      "returnedRows": 0,
+      "error": "{\"type\":\"invalid_request\",\"message\":\"Unsupported filter field: 'experience.employment_details.past.end_date'. Supported fields: ['all_employers.company_hq_location_address_components', 'assessment.authenticity.tier', 'assessment.authenticity.verdict', 'basic_profile.first_name', 'basic_profile.headl"
+    },
+    {
+      "id": "explain_profile_updated_within",
+      "endpoint": "search_explain",
+      "httpStatus": 200,
+      "creditsMilli": 30,
+      "topLevelKeys": [
+        "next_cursor",
+        "profiles",
+        "remarks",
+        "total_count",
+        "total_count_relation"
+      ],
+      "totalCount": 415018806,
+      "returnedRows": 1,
+      "error": null
+    },
+    {
+      "id": "explain_recently_changed_jobs",
+      "endpoint": "search_explain",
+      "httpStatus": 200,
+      "creditsMilli": 30,
+      "topLevelKeys": [
+        "next_cursor",
+        "profiles",
+        "remarks",
+        "total_count",
+        "total_count_relation"
+      ],
+      "totalCount": 2558180,
+      "returnedRows": 1,
+      "error": null
+    },
+    {
+      "id": "explain_open_to_work",
+      "endpoint": "search_explain",
+      "httpStatus": 200,
+      "creditsMilli": 30,
+      "topLevelKeys": [
+        "next_cursor",
+        "profiles",
+        "remarks",
+        "total_count",
+        "total_count_relation"
+      ],
+      "totalCount": 5800377,
+      "returnedRows": 1,
+      "error": null
+    },
+    {
+      "id": "explain_no_current_employment",
+      "endpoint": "search_explain",
+      "httpStatus": 200,
+      "creditsMilli": 30,
+      "topLevelKeys": [
+        "next_cursor",
+        "profiles",
+        "remarks",
+        "total_count",
+        "total_count_relation"
+      ],
+      "totalCount": 207616777,
+      "returnedRows": 1,
+      "error": null
+    },
+    {
+      "id": "explain_education_field_of_study",
+      "endpoint": "search_explain",
+      "httpStatus": 200,
+      "creditsMilli": 30,
+      "topLevelKeys": [
+        "next_cursor",
+        "profiles",
+        "remarks",
+        "total_count",
+        "total_count_relation"
+      ],
+      "totalCount": 9170002,
+      "returnedRows": 1,
+      "error": null
+    },
+    {
+      "id": "probe_nyc_senior_ic",
+      "endpoint": "search_pool_probe_adapter",
+      "providerDispatched": true,
+      "providerOutcome": "accepted",
+      "providerErrorCode": null,
+      "totalCount": 16928,
+      "creditsMilli": 30,
+      "usageOutcome": "known"
+    },
+    {
+      "id": "probe_all_v3_fields",
+      "endpoint": "search_pool_probe_adapter",
+      "providerDispatched": true,
+      "providerOutcome": "failed",
+      "providerErrorCode": "provider_invalid_request",
+      "totalCount": null,
+      "creditsMilli": 0,
+      "usageOutcome": "known"
+    },
+    {
+      "id": "sort_sample_nyc_senior_ic",
+      "endpoint": "search_sorted_sample",
+      "httpStatus": 200,
+      "creditsMilli": 90,
+      "topLevelKeys": [
+        "next_cursor",
+        "profiles",
+        "remarks",
+        "total_count",
+        "total_count_relation"
+      ],
+      "totalCount": 16928,
+      "returnedRows": 3,
+      "updatedAtFormats": ["iso_datetime"],
+      "updatedAtNonIncreasing": true,
+      "error": null
+    }
+  ]
+}

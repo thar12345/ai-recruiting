@@ -5,6 +5,106 @@ import {
   type StrategyExpansionQueryExecutor,
 } from "../src/strategy-expansion-repository.js";
 
+const filtersV3BaseContent = {
+  criteria: {
+    items: [
+      {
+        description: "Has led developer platform work.",
+        effect: "positive",
+        hardConstraintFilterIds: [],
+        id: "platform",
+        label: "Platform leadership",
+        magnitude: 3,
+        ordinal: 0,
+        weightLabel: "high",
+      },
+    ],
+    schemaVersion: 1,
+  },
+  filters: {
+    hardConstraints: [],
+    root: {
+      children: [
+        {
+          comparison: "gte",
+          field: "years_of_experience",
+          id: "experience_floor",
+          kind: "integer_bound",
+          value: 8,
+        },
+        {
+          field: "current_title",
+          id: "title",
+          kind: "text",
+          match: "phrase",
+          polarity: "include",
+          value: "Engineering leader",
+        },
+      ],
+      id: "root",
+      kind: "all",
+    },
+    schemaVersion: 3,
+  },
+};
+
+describe("Strategy expansion claim", () => {
+  it("hands a Filters V3 base to the agent instead of failing the claim", async () => {
+    const execute = vi.fn<StrategyExpansionQueryExecutor>().mockResolvedValue([
+      {
+        result: {
+          claimToken: "00000000-0000-4000-8000-000000000201",
+          generation: 1,
+          input: {
+            aggregates: {
+              eligibleCount: 3,
+              excludedDuplicateCount: 0,
+              excludedIdentityConflictCount: 0,
+              excludedRecentContactCount: 0,
+              excludedSuppressedCount: 0,
+              medianEvidenceCoverage: 0.75,
+              qualifiedCount: 2,
+              returnedCount: 3,
+              tier1Count: 1,
+              tier2Count: 1,
+              tier3Count: 1,
+            },
+            baseContent: filtersV3BaseContent,
+            companyBrain: {},
+            completionRevisionId: "00000000-0000-4000-8000-000000000202",
+            countsChecksum: "a".repeat(64),
+            proposalId: "00000000-0000-4000-8000-000000000203",
+            roleBrain: {},
+            roleId: "00000000-0000-4000-8000-000000000204",
+            strategyVersionId: "00000000-0000-4000-8000-000000000206",
+          },
+          metadata: {
+            maximumOutputTokens: 4000,
+            model: "synthetic-model",
+            promptSchemaHash: "c".repeat(64),
+            promptTemplate: "Synthetic template.",
+          },
+          outcome: "claimed",
+          schemaVersion: 1,
+        },
+      },
+    ]);
+    const claim = await createStrategyExpansionRepository(
+      execute,
+    ).claimStrategyExpansion({
+      claimToken: "00000000-0000-4000-8000-000000000201",
+      correlationId: "00000000-0000-4000-8000-000000000207",
+      leaseSeconds: 120,
+      outboxEventId: "00000000-0000-4000-8000-000000000208",
+      proposalId: "00000000-0000-4000-8000-000000000203",
+      workflowRunId: "synthetic-run",
+    });
+    expect(claim.outcome).toBe("claimed");
+    if (claim.outcome !== "claimed") return;
+    expect(claim.input.baseContent.filters.schemaVersion).toBe(3);
+  });
+});
+
 describe("Strategy expansion usage settlement", () => {
   it.each([
     { usage: null, expected: [null, null, null] },

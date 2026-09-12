@@ -8,11 +8,12 @@ import { bearerTokenMatches } from "../../../../lib/bearer-token";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 45;
+// Four routes, each possibly waiting once for the shared Search permit.
+export const maxDuration = 60;
 const headers = { "Cache-Control": "no-store" };
 const unavailable = () =>
   Response.json(
-    { outcome: "unavailable", totalCount: null, observedAt: null },
+    { outcome: "unavailable", totalCount: null, observedAt: null, routes: [] },
     { status: 503, headers },
   );
 
@@ -72,6 +73,8 @@ export async function POST(request: Request) {
         fetchApi: fetch,
       }),
       newClaimToken: randomUUID,
+      sleep: (milliseconds) =>
+        new Promise((resolve) => setTimeout(resolve, milliseconds)),
     });
     return Response.json(result, { headers });
   } catch {
