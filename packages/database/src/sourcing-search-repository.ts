@@ -51,7 +51,12 @@ export type LoadSourcingRunRoutePlanInput = Readonly<{
 }>;
 
 export type LoadSourcingRunRoutePlanResult =
-  | Readonly<{ outcome: "ready"; routeCount: number }>
+  | Readonly<{
+      outcome: "ready";
+      routeCount: number;
+      /** Routes that resolve a company cohort before their person Search. */
+      cohortRouteOrdinals: readonly number[];
+    }>
   | Readonly<{ outcome: "not_found" | "stale" }>;
 
 export type FinishSourcingRunRouteRetrievalResult =
@@ -431,9 +436,28 @@ export function createSourcingSearchRepository(
       ] as const);
       if (outcome !== "ready") return Object.freeze({ outcome });
       const routeCount = integer(value.routeCount);
-      if (routeCount === null || routeCount < 1 || routeCount > 4)
+      const cohortRouteOrdinals = value.cohortRouteOrdinals;
+      if (
+        routeCount === null ||
+        routeCount < 1 ||
+        routeCount > 4 ||
+        !Array.isArray(cohortRouteOrdinals) ||
+        cohortRouteOrdinals.some(
+          (ordinal, index) =>
+            integer(ordinal) === null ||
+            (ordinal as number) >= routeCount ||
+            (index > 0 &&
+              (cohortRouteOrdinals[index - 1] as number) >= ordinal),
+        )
+      )
         throw new Error("Invalid Sourcing Run route plan.");
-      return Object.freeze({ outcome, routeCount });
+      return Object.freeze({
+        cohortRouteOrdinals: Object.freeze([
+          ...cohortRouteOrdinals,
+        ] as number[]),
+        outcome,
+        routeCount,
+      });
     },
 
     async finishSourcingRunRouteRetrieval(input) {

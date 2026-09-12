@@ -19,6 +19,7 @@ const workflowsConfigKeys = [
   "a5CompanyEventsFeedEnabled",
   "a5RankedRouteEnabled",
   "a5SignalProbeEnabled",
+  "a5CompanyCohortRouteEnabled",
   "a5PersonEnrichEnabled",
   "a5GithubEnrichEnabled",
   "appEnv",
@@ -66,6 +67,7 @@ describe("workflows environment", () => {
       a5CompanyEventsFeedEnabled: false,
       a5RankedRouteEnabled: false,
       a5SignalProbeEnabled: false,
+      a5CompanyCohortRouteEnabled: false,
       a5PersonEnrichEnabled: false,
       a5GithubEnrichEnabled: false,
       contactEnrichmentEnabled: false,
@@ -344,6 +346,26 @@ describe("workflows environment", () => {
         A5_RANKED_ROUTE_ENABLED: "true",
       }),
     ).toThrow(/A5_RANKED_ROUTE_ENABLED/u);
+  });
+
+  it("defaults the A5 company cohort route gate off and accepts only literal one", () => {
+    expect(
+      parseWorkflowsEnv(hostedWorkflowsEnv).a5CompanyCohortRouteEnabled,
+    ).toBe(false);
+    const enabled = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A5_COMPANY_COHORT_ROUTE_ENABLED: "1",
+    });
+    expect(enabled.a5CompanyCohortRouteEnabled).toBe(true);
+    expect(enabled.a5EmployerFactsEnabled).toBe(false);
+    expect(enabled.a5RankedRouteEnabled).toBe(false);
+    expect(enabled.a5SourcingSearchEnabled).toBe(false);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        A5_COMPANY_COHORT_ROUTE_ENABLED: "true",
+      }),
+    ).toThrow(/A5_COMPANY_COHORT_ROUTE_ENABLED/u);
   });
 
   it("keeps the company events feed off and accepts only an HTTPS feed address", () => {

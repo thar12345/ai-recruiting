@@ -140,6 +140,7 @@ values
   ('sourcing_run_results'),
   ('sourcing_run_retry_authorizations'),
   ('sourcing_run_retry_items'),
+  ('sourcing_run_route_cohorts'),
   ('sourcing_run_routes'),
   ('sourcing_run_terminal_actions'),
   ('sourcing_runs'),

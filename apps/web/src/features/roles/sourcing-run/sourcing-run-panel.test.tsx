@@ -90,11 +90,13 @@ function routeProgress(
   return Object.freeze({
     attemptCount: 1,
     childId: "core_ic",
+    cohort: null,
+    cohortPlan: null,
+    kind: "filtered" as const,
     duplicateAcrossRoutesCount: 0,
     ingestedCount: 170,
     ingestionState: "completed" as const,
     intent: "Core NYC ICs",
-    kind: "filtered" as const,
     query: null,
     retrievalFitCounts: null,
     ordinal,
@@ -465,6 +467,78 @@ describe("SourcingRunPanel", () => {
     expect(rows[2]).toHaveTextContent(
       "70 strong · 20 possible · 9 weak · 1 without a tier",
     );
+  });
+
+  it("renders a company-first route's plan and frozen cohort without provider identities", () => {
+    renderPanel(
+      Object.freeze({
+        ...stateWithRun("partially_completed"),
+        routes: Object.freeze({
+          routes: Object.freeze([
+            routeProgress(0),
+            routeProgress(1, {
+              childId: "competitor_alumni",
+              cohort: {
+                companies: [
+                  { companyName: "Synthetic Rival", headcountTotal: 400 },
+                  { companyName: null, headcountTotal: null },
+                ],
+                companyCount: 2,
+                outcome: "resolved",
+                providerTotalCount: 7,
+                refusalCode: null,
+              },
+              cohortPlan: {
+                companyLimit: 25,
+                employment: "recently_left",
+                leftWithinMonths: 12,
+              },
+              intent: "Recently left a competitor",
+              kind: "company_cohort",
+              share: 40,
+            }),
+            routeProgress(2, {
+              childId: "distressed",
+              cohort: {
+                companies: [],
+                companyCount: 0,
+                outcome: "refused",
+                providerTotalCount: null,
+                refusalCode: "capability_disabled",
+              },
+              cohortPlan: {
+                companyLimit: 10,
+                employment: "current",
+                leftWithinMonths: null,
+              },
+              intent: "Distressed employers",
+              kind: "company_cohort",
+              searchState: "refused",
+              share: 10,
+            }),
+          ]),
+          status: "loaded" as const,
+        }),
+      }),
+    );
+
+    const rows = within(
+      screen.getByRole("table", { name: "Retrieval routes for this run" }),
+    ).getAllByRole("row");
+    expect(rows[2]).toHaveTextContent(
+      "Company-first: up to 25 companies, people who left in the last 12 months",
+    );
+    expect(rows[2]).toHaveTextContent(
+      "2 companies matched: Synthetic Rival and Unnamed company",
+    );
+    expect(rows[3]).toHaveTextContent(
+      "Company-first: up to 10 companies, people who work there now",
+    );
+    expect(rows[3]).toHaveTextContent(
+      "Company cohort refused: company-first routes are turned off.",
+    );
+    expect(rows[3]).toHaveTextContent("Search refused");
+    expect(rows[1]).not.toHaveTextContent("Company-first");
   });
 
   it("labels a historical Run's single route and keeps the summary when routes are unavailable", () => {

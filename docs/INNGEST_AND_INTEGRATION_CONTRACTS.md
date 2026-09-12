@@ -214,6 +214,8 @@ identity fails the response as malformed. Waits use
 closed codes cross step boundaries. The `in` operator with more than five
 identities and the per-match billing are not yet proven against the account.
 
+A company-first route resolves its company cohort inside the same `execute-sourcing-run-v1` route loop, before that route's person Search, in its own `resolve-company-cohort-r{n}` step (and `-{cycle}` retries after `wait-for-company-cohort-r{n}-{cycle}` sleeps). `private.admit_company_cohort_call` commits a `company_cohort` attempt on the `company` endpoint permit before HTTP, `resolveCompanyCohort` makes at most one `createCrustCompanyCohortSearch` call with the frozen request whose hash it rechecks, and `private.settle_company_cohort_call` freezes the cohort row and the exact person request. An expired `calling` attempt settles as `unknown` and is never re-sent. The adapter is selected only when `A5_COMPANY_COHORT_ROUTE_ENABLED=1` and `CRUSTDATA_API_KEY` are both present; otherwise `refuse-company-cohort-r{n}` records `capability_disabled` without a provider call, and a missing company proof records `capability_unavailable`. Only identifiers, counts and closed outcomes cross these step boundaries.
+
 ### A5-21 Stage-2 Person Enrich
 
 `enrich-sourcing-top-k-v1` consumes `provena/sourcing-run.enrich.requested.v1`,
