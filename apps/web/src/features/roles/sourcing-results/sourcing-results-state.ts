@@ -23,6 +23,25 @@ export type SourcingOverrideBindingView = Readonly<{
   recentMessageId: string;
 }>;
 
+/**
+ * Stage-2 enrichment as persisted, plus the exact server-priced request the
+ * dialog may submit. `request` is null whenever enrichment cannot be asked for.
+ */
+export type SourcingEnrichmentView = Readonly<{
+  devPlatformState: SourcingRunResultEnrichment["devPlatformState"];
+  enrichedProfile: SourcingRunResultEnrichedProfile | null;
+  generation: 1 | 2 | null;
+  request: Readonly<{
+    generation: 1 | 2;
+    priceMilliCredits: number;
+    scoringReservationMilliUsd: number;
+  }> | null;
+  requestReason: SourcingRunResultEnrichment["request"]["reason"];
+  source: SourcingRunResultEnrichment["source"];
+  stage2Status: SourcingRunResultEnrichment["stage2Status"];
+  state: SourcingRunResultEnrichment["state"];
+}>;
+
 export type SourcingIdentityConflictView = Readonly<{
   displayName: string | null;
   id: string;
@@ -37,6 +56,7 @@ export type SourcingSurfaceResultView = Readonly<{
   currentSuppressed: boolean;
   currentTitle: string | null;
   displayName: string;
+  enrichment: SourcingEnrichmentView | null;
   evaluation: SourcingRunResultEvaluation;
   exclusionReason: SourcingResultExclusionReason | null;
   headline: string | null;
@@ -214,11 +234,47 @@ export type SourcingOverrideActionState =
 export const idleSourcingOverrideActionState = Object.freeze({
   status: "idle" as const,
 });
+
+export type SourcingEnrichmentActionErrorCode =
+  | "already_enriched"
+  | "forbidden"
+  | "in_progress"
+  | "inactive"
+  | "invalid"
+  | "not_eligible"
+  | "not_found"
+  | "not_latest"
+  | "policy_unavailable"
+  | "price_changed"
+  | "replacement_exhausted"
+  | "run_active"
+  | "suppressed"
+  | "unavailable";
+
+export type SourcingEnrichmentActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{
+      code: SourcingEnrichmentActionErrorCode;
+      correlationId: string;
+      status: "error";
+    }>
+  | Readonly<{
+      generation: 1 | 2;
+      outcome: "replayed" | "requested";
+      resultId: string;
+      status: "success";
+    }>;
+
+export const idleSourcingEnrichmentActionState = Object.freeze({
+  status: "idle" as const,
+});
 import type {
   CandidateResultSignals,
   candidateQuadrants,
   candidateResultsSorts,
   SourcingRunHistory,
+  SourcingRunResultEnrichedProfile,
+  SourcingRunResultEnrichment,
   SourcingRunResultEvaluation,
   SourcingRunResultProfile,
   SourcingRunResultsSummary,

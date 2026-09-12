@@ -114,6 +114,7 @@ describe("SourcingResultsSummaryCard", () => {
       <SourcingResultsSummaryCard
         summary={{
           candidateCount: 3,
+          enrichedCount: 0,
           evaluatedCount: 0,
           medianEvidenceCoverage: null,
           medianSignalCoverageBp: null,
@@ -141,6 +142,7 @@ describe("SourcingResultsSummaryCard", () => {
       <SourcingResultsSummaryCard
         summary={{
           candidateCount: 3,
+          enrichedCount: 0,
           evaluatedCount: 2,
           medianEvidenceCoverage: "0.3500",
           medianSignalCoverageBp: 6111,

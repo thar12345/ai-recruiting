@@ -51,26 +51,6 @@ const inferredManyRelationCorrections = Object.freeze([
     "other_contact_safety_checks",
     "contact_safety_checks",
   ],
-  [
-    "sourcing_run_results",
-    "sourcing_evaluation_work_items",
-    "sourcing_evaluation_work_items",
-  ],
-  [
-    "candidate_evaluations",
-    "sourcing_evaluation_work_items",
-    "sourcing_evaluation_work_items",
-  ],
-  [
-    "sourcing_run_results",
-    "candidate_evaluations_candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results",
-    "candidate_evaluations",
-  ],
-  [
-    "sourcing_run_results",
-    "candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results",
-    "candidate_evaluations",
-  ],
   ["sourcing_run_results", "review_actions", "review_actions"],
   [
     "role_brain_versions",

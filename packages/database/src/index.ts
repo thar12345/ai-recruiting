@@ -109,6 +109,10 @@ export {
   type SourcingSearchWorkflowStore,
 } from "./sourcing-search-repository.ts";
 export {
+  createSourcingEnrichmentRequestRepository,
+  type SourcingEnrichmentRequestQueryExecutor,
+} from "./sourcing-enrichment-request-repository.ts";
+export {
   createSourcingSurfaceRepository,
   type SourcingSurfaceQueryExecutor,
   type SourcingSurfaceRepository,

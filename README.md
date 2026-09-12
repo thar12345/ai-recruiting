@@ -767,6 +767,21 @@ relocation or remote clauses their own `relocation` kind, which may be matched
 or unknown but never missed; scorer prompt v4 and cost policy v4 carry that
 rule and are seeded inactive.
 
+A5-21 adds two-stage fit scoring. Candidate evaluations and scoring work carry
+an evidence stage, and each result points at its accepted evaluation (stage 2
+once enriched), which counts, completion revisions, history and the results
+page read; historical evaluations stay valid. Once a Crust Run has completed and
+its receptivity signals have settled, `enrich-sourcing-top-k-v1` enriches at most the active policy's top 60 results
+(quadrant, then score times receptivity, with suppression rechecked) through
+fenced Person Enrich calls on the `profile` endpoint, stores profile-enrich
+snapshots, requests an identity-free GitHub follow-up only for thin engineering
+profiles (at most 30) and rescores them with the existing scorer. A Member can
+request one result's enrichment with one replacement from the Sourcing results
+page. `A5_PERSON_ENRICH_ENABLED` and `A5_GITHUB_ENRICH_ENABLED` are
+workflows-only, exact-`1` and default-off; scorer prompt v5 and cost policy v5
+are seeded inactive. Bounded canaries on 2026-09-12 (5.12 credits) verified the
+Person Enrich shape and prices.
+
 Contacted/In-sequence loads through Sending's protected
 `private.load_role_contact_counts` projection. Each Role's count failure remains
 explicitly unavailable without failing the independently loaded dashboard. Company

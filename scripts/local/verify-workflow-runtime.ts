@@ -57,7 +57,7 @@ const strategyCleanupTimeoutMilliseconds = 75_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 46;
+export const workflowRuntimeFunctionCount = 49;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -94,6 +94,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["enrich-campaign-member-v1", 1],
     ["enrich-campaign-member-v1-failure", 1],
     ["enrich-publication-v1", 1],
+    ["enrich-sourcing-top-k-v1", 1],
+    ["enrich-sourcing-top-k-v1-failure", 1],
     ["evaluate-sourcing-result-v1", 1],
     ["evaluate-sourcing-result-v1-failure", 1],
     ["execute-candidate-import-v1", 1],
@@ -123,6 +125,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["reconcile-provider-v1", 2],
     ["reconcile-sending-v1", 2],
     ["recover-a5-sourcing-v1", 2],
+    ["recover-sourcing-enrichment-v1", 1],
     ["redact-webhook-payloads-v1", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],

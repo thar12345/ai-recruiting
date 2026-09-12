@@ -9,8 +9,10 @@ import {
 import { settleLatestStrategyJob } from "./strategy-harness-client";
 import {
   completeSyntheticSourcingRun,
+  readSourcingEnrichmentFixtureEvidence,
   readSourcingRunFixtureEvidence,
   readStrategyFeedbackReviewFixtureEvidence,
+  seedSourcingEnrichmentEvidence,
   seedSourcingResultEvidence,
   withSourcingRunCapabilityFixture,
 } from "./sourcing-run-fixture";
@@ -374,6 +376,92 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
       "href",
       `/roles/${fixture.roleId}/sourcing?runId=${created.runId}&resultsPage=1`,
     );
+
+    const enrichment = await seedSourcingEnrichmentEvidence(
+      fixture.roleId,
+      created.runId,
+    );
+    await page.goto(`/roles/${fixture.roleId}/sourcing?runId=${created.runId}`);
+    const enrichedCard = resultsPanel
+      .locator("article")
+      .filter({ hasText: enrichment.enrichedName });
+    await expect(
+      enrichedCard.getByText(surface.enrichment.stage.enriched, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      enrichedCard.getByRole("heading", {
+        name: surface.enrichment.evidence.title,
+      }),
+    ).toBeVisible();
+    await expect(
+      enrichedCard.getByText(enrichment.enrichedSummary, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      enrichedCard.getByText(
+        surface.enrichment.evidence.githubLanguages.replace(
+          "{languages}",
+          "TypeScript and Go",
+        ),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      enrichedCard.getByRole("button", { name: surface.enrichment.open }),
+    ).toHaveCount(0);
+
+    const enrichableCard = resultsPanel
+      .locator("article")
+      .filter({ hasText: enrichment.enrichableName });
+    await expect(
+      enrichableCard.getByText(surface.enrichment.stage.search, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await enrichableCard
+      .getByRole("button", { name: surface.enrichment.open })
+      .click();
+    const enrichmentDialog = page.getByRole("dialog", {
+      name: surface.enrichment.dialog.title.replace(
+        "{name}",
+        enrichment.enrichableName,
+      ),
+    });
+    await expect(
+      enrichmentDialog.getByText(surface.enrichment.dialog.priceTitle, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await resultsPanel.page().screenshot({
+      path: test.info().outputPath("enrichment-dialog-desktop.png"),
+    });
+    await enrichmentDialog
+      .getByRole("button", { name: surface.enrichment.dialog.confirm })
+      .click();
+    await expect(enrichmentDialog).not.toBeVisible();
+    await expect
+      .poll(async () => readSourcingEnrichmentFixtureEvidence(created.runId))
+      .toMatchObject({ manualItemCount: 1 });
+    await expect(
+      enrichableCard.getByText(surface.enrichment.states.pending, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      enrichableCard.getByRole("button", { name: surface.enrichment.open }),
+    ).toHaveCount(0);
+    const enrichmentViewport = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(
+      enrichedCard.getByRole("heading", {
+        name: surface.enrichment.evidence.title,
+      }),
+    ).toBeVisible();
+    await resultsPanel.screenshot({
+      path: test.info().outputPath("enrichment-results-mobile.png"),
+    });
+    if (enrichmentViewport) await page.setViewportSize(enrichmentViewport);
   });
 });
 
