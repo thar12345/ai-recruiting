@@ -7,7 +7,6 @@ import {
   type StrategyPoolProbePort,
 } from "@provena/application";
 import {
-  sourcingCrustRouteSortWires,
   strategyCrustdataGoldenVectorsV3,
   strategyCrustdataMappingContractIdV3,
 } from "@provena/contracts";
@@ -19,7 +18,13 @@ const searchUrl = "https://api.crustdata.com/person/search";
 const cumulativeMilliCreditCeiling = 2_000;
 const reserveCredits = 200;
 
-export type A5RoutesCanaryCase = "strategy_routes_account_shapes";
+export type A5RoutesCanaryCase =
+  "strategy_routes_account_shapes" | "strategy_routes_sort_field_inventory";
+
+export const a5RoutesCanaryCases: readonly A5RoutesCanaryCase[] = [
+  "strategy_routes_account_shapes",
+  "strategy_routes_sort_field_inventory",
+];
 
 /**
  * The reviewed NYC senior individual-contributor vector with a third
@@ -84,17 +89,28 @@ function routedNycSeniorIcFilters() {
   };
 }
 
-/** Each route sort wire, plus the reverse start-date order a fallback would use. */
+const identitySort = { field: "crustdata_person_id", order: "asc" } as const;
+
+/**
+ * The candidate route orders as first reviewed, pinned literally so this
+ * packet's checksum stays reproducible after the account refused two of them.
+ */
 const sortCases = [
   {
     id: "sort_recently_changed_jobs_desc",
-    sorts: sourcingCrustRouteSortWires.recently_changed_jobs,
+    sorts: [{ field: "recently_changed_jobs", order: "desc" }, identitySort],
     limit: 3,
     observe: null,
   },
   {
     id: "sort_role_started_asc",
-    sorts: sourcingCrustRouteSortWires.role_started,
+    sorts: [
+      {
+        field: "experience.employment_details.current.start_date",
+        order: "asc",
+      },
+      identitySort,
+    ],
     limit: 3,
     observe: { key: "start_date", order: "asc" },
   },
@@ -112,20 +128,93 @@ const sortCases = [
   },
   {
     id: "sort_company_tenure_desc",
-    sorts: sourcingCrustRouteSortWires.company_tenure,
+    sorts: [
+      {
+        field: "experience.employment_details.current.years_at_company_raw",
+        order: "desc",
+      },
+      identitySort,
+    ],
     limit: 3,
     observe: { key: "years_at_company_raw", order: "desc" },
   },
   {
     id: "sort_profile_updated_desc",
-    sorts: sourcingCrustRouteSortWires.profile_updated,
+    sorts: [{ field: "metadata.updated_at", order: "desc" }, identitySort],
     limit: 1,
     observe: null,
   },
 ] as const;
 
+async function compiledCanaryRoutes() {
+  const filters = routedNycSeniorIcFilters();
+  const compiled = await compileStrategyCrustdataFilters({
+    asOfDateUtc,
+    filters: filters as Parameters<
+      typeof compileStrategyCrustdataFilters
+    >[0]["filters"],
+    mappingContractId: strategyCrustdataMappingContractIdV3,
+  });
+  if (!compiled.ok)
+    throw new Error("The reviewed canary Strategy did not compile.");
+  const routes = await compileStrategyCrustdataRoutes({
+    compiled: compiled.value,
+    filters: filters as Parameters<
+      typeof compileStrategyCrustdataRoutes
+    >[0]["filters"],
+  });
+  if (!routes.ok)
+    throw new Error("The reviewed canary routes did not compile.");
+  return routes.value;
+}
+
+/**
+ * The account refused both employment-date sort paths. One more refused sort
+ * returns the provider's complete supported sort-field list at no charge.
+ */
+async function sortFieldInventoryPlan() {
+  const routes = await compiledCanaryRoutes();
+  const packet = {
+    apiVersion: "2025-11-01",
+    asOfDateUtc,
+    probes: [] as readonly never[],
+    samples: [
+      {
+        id: "sort_field_inventory",
+        observe: null,
+        body: {
+          fields: ["crustdata_person_id"],
+          filters: routes[0]!.wireFilter,
+          limit: 1,
+          sorts: [
+            {
+              field: "experience.employment_details.current.start_date",
+              order: "asc",
+            },
+          ],
+        },
+      },
+    ],
+  };
+  return Object.freeze({
+    ...packet,
+    caseId: "strategy_routes_sort_field_inventory" as const,
+    cumulativeMilliCreditCeiling,
+    estimatedMaximumMilliCredits: 30,
+    maximumReturnedProfiles: 1,
+    requestChecksum: createHash("sha256")
+      .update(canonicalStrategyJson(packet))
+      .digest("hex"),
+    reserveCredits,
+  });
+}
+
 /** Fixed, reviewable request packet. Nothing here pages, retries or replaces. */
-export async function a5RoutesCanaryPlan() {
+export async function a5RoutesCanaryPlan(
+  caseId: A5RoutesCanaryCase = "strategy_routes_account_shapes",
+) {
+  if (caseId === "strategy_routes_sort_field_inventory")
+    return sortFieldInventoryPlan();
   const filters = routedNycSeniorIcFilters();
   const compiled = await compileStrategyCrustdataFilters({
     asOfDateUtc,
@@ -233,6 +322,27 @@ function providerMessage(json: unknown): string | null {
   return null;
 }
 
+/** Every field name in a provider "Supported sort fields" validation list. */
+function supportedSortFields(json: unknown): readonly string[] {
+  const message = isRecord(json)
+    ? isRecord(json.error)
+      ? json.error.message
+      : json.message
+    : null;
+  if (typeof message !== "string") return [];
+  const start = message.indexOf("Supported sort fields:");
+  if (start < 0) return [];
+  return [
+    ...new Set(
+      [...message.slice(start).matchAll(/'([A-Za-z0-9_.]{1,120})'/gu)].map(
+        (match) => match[1] ?? "",
+      ),
+    ),
+  ]
+    .filter((field) => field.length > 0)
+    .sort();
+}
+
 function totalCount(json: unknown): number | null {
   if (!isRecord(json)) return null;
   const value = json.total_count ?? json.totalCount;
@@ -335,7 +445,7 @@ export async function executeA5RoutesCanary(
   }>,
   dependencies: A5RoutesCanaryDependencies,
 ) {
-  const plan = await a5RoutesCanaryPlan();
+  const plan = await a5RoutesCanaryPlan(command.caseId);
   const base = {
     schemaVersion: 1,
     observedAt: new Date(dependencies.now()).toISOString(),
@@ -414,6 +524,8 @@ export async function executeA5RoutesCanary(
           ? null
           : ordering(returned, sample.observe),
       error: result.status >= 400 ? providerMessage(result.json) : null,
+      supportedSortFields:
+        result.status >= 400 ? supportedSortFields(result.json) : [],
     });
     if (result.status === 401 || result.status === 403)
       stopped = "unauthorized";

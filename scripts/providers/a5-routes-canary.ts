@@ -6,6 +6,7 @@ import { createA5CanaryJournal } from "./a5-canary-journal.ts";
 import { verifyA5CanarySource } from "./a5-canary-source.ts";
 import { loadA5SelectedWorkflowsCrustConfig } from "./a5-crustdata-probe.ts";
 import {
+  a5RoutesCanaryCases,
   a5RoutesCanaryPlan,
   executeA5RoutesCanary,
 } from "./a5-routes-canary-core.ts";
@@ -30,12 +31,14 @@ function milliCredits(headers: Headers): number | null {
 
 export async function runA5RoutesCanaryCommand(args: readonly string[]) {
   if (args.length === 0 || (args.length === 1 && args[0] === "--preview")) {
-    const plan = await a5RoutesCanaryPlan();
+    const plans = [];
+    for (const caseId of a5RoutesCanaryCases)
+      plans.push(await a5RoutesCanaryPlan(caseId));
     process.stdout.write(
       `${JSON.stringify(
         {
           phase: "preview",
-          plan,
+          plans,
           requirements: [
             "exact_source_sha",
             "exact_request_checksum",
@@ -52,15 +55,19 @@ export async function runA5RoutesCanaryCommand(args: readonly string[]) {
     );
     return 0;
   }
-  const plan = await a5RoutesCanaryPlan();
+  const caseId = a5RoutesCanaryCases.find((candidate) => candidate === args[2]);
+  const plan = caseId === undefined ? null : await a5RoutesCanaryPlan(caseId);
   if (
-    args.length !== 6 ||
+    caseId === undefined ||
+    plan === null ||
+    args.length !== 8 ||
     args[0] !== "--execute" ||
-    args[1] !== "--source-sha" ||
-    !/^[0-9a-f]{40}$/u.test(args[2] ?? "") ||
-    args[3] !== "--request-checksum" ||
-    args[4] !== plan.requestChecksum ||
-    args[5] !== "--isolated-account-confirmed"
+    args[1] !== "--case" ||
+    args[3] !== "--source-sha" ||
+    !/^[0-9a-f]{40}$/u.test(args[4] ?? "") ||
+    args[5] !== "--request-checksum" ||
+    args[6] !== plan.requestChecksum ||
+    args[7] !== "--isolated-account-confirmed"
   ) {
     process.stdout.write('{"code":"invalid_canary_arguments_no_requests"}\n');
     return 2;
@@ -69,7 +76,7 @@ export async function runA5RoutesCanaryCommand(args: readonly string[]) {
   const { sourceSha, journalDirectory } = verifyA5CanarySource({
     root,
     kind: "routes",
-    expectedSourceSha: args[2] ?? "",
+    expectedSourceSha: args[4] ?? "",
   });
   const journal = createA5CanaryJournal(journalDirectory, process.getuid?.());
   try {
@@ -83,9 +90,9 @@ export async function runA5RoutesCanaryCommand(args: readonly string[]) {
     };
     const report = await executeA5RoutesCanary(
       {
-        caseId: plan.caseId,
-        authorizedRequestChecksum: args[4],
-        expectedSourceSha: args[2] ?? "",
+        caseId,
+        authorizedRequestChecksum: args[6],
+        expectedSourceSha: args[4] ?? "",
         sourceSha,
       },
       {
