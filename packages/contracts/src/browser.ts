@@ -58,6 +58,10 @@ export {
   type StartSourcingRunRequest,
 } from "./sourcing-run.ts";
 export {
+  type SourcingRunRouteProgress,
+  type SourcingRunRouteSearchState,
+} from "./sourcing-run-routes.ts";
+export {
   confirmStrategyExpansionSchema,
   rejectStrategyExpansionSchema,
   requestStrategyExpansionSchema,

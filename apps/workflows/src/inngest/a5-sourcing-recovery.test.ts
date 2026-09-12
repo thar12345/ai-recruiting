@@ -50,7 +50,9 @@ function store(): A5SourcingRecoveryStore {
     })),
     recoverSourcingWork: vi.fn(async () => ({
       deliveryReservations: targets,
-      receiptRuns: [{ correlationId, generation: 1, sourcingRunId: runId }],
+      receiptRuns: [
+        { correlationId, generation: 1, routeOrdinals: [], sourcingRunId: runId },
+      ],
       runsExamined: 1,
       workItemsExamined: 2,
     })),

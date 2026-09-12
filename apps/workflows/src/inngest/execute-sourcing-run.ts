@@ -70,6 +70,26 @@ type IngestSourcingSearchReceiptChunkResult =
       outcome: "not_found" | "stale" | "unavailable";
     }>;
 
+type LoadSourcingRunRoutePlanResult =
+  | Readonly<{ outcome: "ready"; routeCount: number }>
+  | Readonly<{ outcome: "not_found" | "stale" }>;
+
+type FinishSourcingRunRouteRetrievalResult =
+  | Readonly<{
+      outcome: "evaluating";
+      completedRouteCount: number | null;
+      failedRouteCount: number | null;
+    }>
+  | Readonly<{
+      outcome: "incomplete" | "no_receipt" | "not_found" | "stale";
+    }>;
+
+type RunCommand = Readonly<{
+  sourcingRunId: string;
+  expectedGeneration: number;
+  correlationId: string;
+}>;
+
 export interface SourcingRunExecutionStore
   extends
     SourcingSearchStore,
@@ -86,21 +106,18 @@ export interface SourcingRunExecutionStore
       correlationId: string;
     }>,
   ) => Promise<RegisterSourcingRunWorkflowResult>;
+  readonly loadSourcingRunRoutePlan: (
+    input: RunCommand,
+  ) => Promise<LoadSourcingRunRoutePlanResult>;
   readonly loadSourcingSearchReceipt: (
-    input: Readonly<{
-      sourcingRunId: string;
-      expectedGeneration: number;
-      correlationId: string;
-    }>,
+    input: RunCommand & Readonly<{ routeOrdinal: number }>,
   ) => Promise<LoadSourcingSearchReceiptResult>;
   readonly ingestSourcingSearchReceiptChunk: (
-    input: Readonly<{
-      sourcingRunId: string;
-      expectedGeneration: number;
-      maximumRows: 50;
-      correlationId: string;
-    }>,
+    input: RunCommand & Readonly<{ routeOrdinal: number; maximumRows: 50 }>,
   ) => Promise<IngestSourcingSearchReceiptChunkResult>;
+  readonly finishSourcingRunRouteRetrieval: (
+    input: RunCommand,
+  ) => Promise<FinishSourcingRunRouteRetrievalResult>;
 }
 
 export interface ExecuteSourcingRunDependencies {
@@ -110,6 +127,23 @@ export interface ExecuteSourcingRunDependencies {
 const productionDependencies: ExecuteSourcingRunDependencies = Object.freeze({
   now: () => new Date(),
 });
+
+type ReceiptProgress = Extract<
+  LoadSourcingSearchReceiptResult | IngestSourcingSearchReceiptChunkResult,
+  { outcome: "ready" | "advanced" | "completed" }
+>;
+
+type RouteRetrieval =
+  | Readonly<{ kind: "ingested"; progress: ReceiptProgress }>
+  | Readonly<{
+      kind: "failed";
+      admissionCycle: number;
+      outcome: "refused" | "unknown" | "replacement_authorization_required";
+    }>
+  | Readonly<{
+      kind: "stopped";
+      result: Readonly<{ outcome: string; runId: string }>;
+    }>;
 
 /** Keep failure payload parsing closed and identifiers-only. */
 export function unavailableSourcingExecutionFailure(
@@ -136,12 +170,19 @@ function registerCommand(
   });
 }
 
+/**
+ * Route 0 keeps the step names of a Run without named routes, so a Run
+ * requested before routes existed replays against its recorded steps.
+ */
+function routeStepSuffix(routeOrdinal: number, admissionCycle: number) {
+  return routeOrdinal === 0
+    ? `${admissionCycle}`
+    : `r${routeOrdinal}-${admissionCycle}`;
+}
+
 function publicSurfaceProgress(
   runId: string,
-  search: Extract<
-    LoadSourcingSearchReceiptResult | IngestSourcingSearchReceiptChunkResult,
-    { outcome: "ready" | "advanced" | "completed" }
-  >,
+  search: ReceiptProgress,
   surface: SourcingSurfaceProgress,
 ) {
   return Object.freeze({
@@ -226,9 +267,11 @@ export async function fanOutPersistedSourcingEvaluations(
 }
 
 /**
- * Register one exact Run, execute at most one fenced Search call, then consume
- * only the durable receipt in bounded chunks. No request, profile, cursor or
- * provider request identifier crosses an Inngest step boundary.
+ * Register one exact Run, execute at most one fenced Search call per
+ * retrieval route and admission, then consume only each route's durable
+ * receipt in bounded chunks. Results surface once, after the last route. No
+ * request, profile, cursor or provider request identifier crosses an Inngest
+ * step boundary.
  */
 export function createExecuteSourcingRun(
   inngest: Inngest,
@@ -285,16 +328,25 @@ export function createExecuteSourcingRun(
         expectedGeneration: registered.generation,
         sourcingRunId: data.recordId,
       });
+      const reconcile = (stepId: string) =>
+        step.run(stepId, async () => {
+          const state = await reconcileSourcingRun(store, {
+            correlationId: data.correlationId,
+            sourcingRunId: data.recordId,
+          });
+          if (state.outcome === "unavailable")
+            throw new Error("sourcing_run_reconciliation_unavailable");
+          return state;
+        });
+
       const surfaceCompletedSearch = async (
-        search: Extract<
-          | LoadSourcingSearchReceiptResult
-          | IngestSourcingSearchReceiptChunkResult,
-          { outcome: "ready" | "advanced" | "completed" }
-        >,
+        search: ReceiptProgress,
+        routes: Readonly<{ failedRouteCount: number; routeCount: number }>,
       ) => {
-        // The receipt and its references are bounded at 500, so ten 50-row
-        // chunks suffice. The extra pass accepts an idempotent completion
-        // replay after a lost step acknowledgement.
+        // Each route receipt and its references are bounded at 500 and one
+        // person is referenced once per Run, so ten 50-row chunks suffice.
+        // The extra pass accepts an idempotent completion replay after a
+        // lost step acknowledgement.
         for (let chunk = 0; chunk < 11; chunk += 1) {
           const surfaced = await step.run(
             `surface-sourcing-run-results-${chunk}`,
@@ -326,17 +378,8 @@ export function createExecuteSourcingRun(
                 outcome: delivery.outcome,
                 runId: data.recordId,
               });
-            const reconciled = await step.run(
+            const reconciled = await reconcile(
               "reconcile-sourcing-run-after-fanout",
-              async () => {
-                const state = await reconcileSourcingRun(store, {
-                  correlationId: data.correlationId,
-                  sourcingRunId: data.recordId,
-                });
-                if (state.outcome === "unavailable")
-                  throw new Error("sourcing_run_reconciliation_unavailable");
-                return state;
-              },
             );
             // Company facts never delay scoring: they run after fan-out and
             // reconciliation, and only when the gated provider was selected.
@@ -363,6 +406,12 @@ export function createExecuteSourcingRun(
                 terminal: delivery.counts.terminal,
                 unavailable: delivery.counts.unavailable,
               }),
+              ...(routes.routeCount === 1
+                ? {}
+                : {
+                    failedRouteCount: routes.failedRouteCount,
+                    routeCount: routes.routeCount,
+                  }),
               runState:
                 reconciled.outcome === "reconciled"
                   ? reconciled.status
@@ -377,126 +426,192 @@ export function createExecuteSourcingRun(
         }
         throw new Error("sourcing_surface_chunk_bound_exceeded");
       };
-      for (let admissionCycle = 0; admissionCycle < 3; admissionCycle += 1) {
-        const search = await step.run(
-          `execute-fenced-sourcing-search-${admissionCycle}`,
-          async () => {
-            try {
-              const result = await executeSourcingSearch(
-                { provider, store },
-                command,
-                dependencies,
-              );
-              if (result.outcome === "unavailable")
-                throw new Error("sourcing_search_unavailable");
-              return result;
-            } catch {
-              // A retry re-enters durable admission. A calling/unknown attempt
-              // can never be dispatched by that admission again.
-              throw new Error("sourcing_search_execution_failed");
-            }
-          },
-        );
 
-        const receipt = await step.run(
-          `load-sourcing-search-receipt-${admissionCycle}`,
-          async () => {
-            try {
-              const result = await store.loadSourcingSearchReceipt(command);
-              if (result.outcome === "unavailable")
-                throw new Error("sourcing_receipt_unavailable");
-              return result;
-            } catch {
-              throw new Error("sourcing_receipt_load_failed");
-            }
-          },
-        );
-        if (receipt.outcome === "completed")
-          return surfaceCompletedSearch(receipt);
-        if (receipt.outcome === "ready") {
-          // A 500-row receipt needs at most ten iterations. The extra iteration
-          // accepts an idempotent completion replay after a lost acknowledgement.
-          for (let chunk = 0; chunk < 11; chunk += 1) {
-            const progress = await step.run(
-              `ingest-sourcing-search-receipt-${admissionCycle}-${chunk}`,
-              async () => {
-                try {
-                  const result = await store.ingestSourcingSearchReceiptChunk({
-                    ...command,
-                    maximumRows: 50,
-                  });
-                  if (result.outcome === "unavailable")
-                    throw new Error("sourcing_receipt_ingestion_unavailable");
-                  return result;
-                } catch {
-                  throw new Error("sourcing_receipt_ingestion_failed");
-                }
-              },
-            );
-            if (progress.outcome === "completed")
-              return surfaceCompletedSearch(progress);
-            if (progress.outcome !== "advanced")
-              return Object.freeze({
-                outcome: progress.outcome,
-                runId: data.recordId,
-              });
-          }
-          throw new Error("sourcing_receipt_chunk_bound_exceeded");
-        }
-        if (receipt.outcome === "stale")
-          return Object.freeze({
-            outcome: "stale" as const,
-            runId: data.recordId,
-          });
-        if (
-          search.outcome === "refused" ||
-          search.outcome === "unknown" ||
-          search.outcome === "replacement_authorization_required"
-        ) {
-          const reconciled = await step.run(
-            `reconcile-sourcing-run-after-search-${admissionCycle}`,
+      const retrieveRoute = async (
+        routeOrdinal: number,
+      ): Promise<RouteRetrieval> => {
+        const routeCommand = Object.freeze({ ...command, routeOrdinal });
+        for (let admissionCycle = 0; admissionCycle < 3; admissionCycle += 1) {
+          const suffix = routeStepSuffix(routeOrdinal, admissionCycle);
+          const search = await step.run(
+            `execute-fenced-sourcing-search-${suffix}`,
             async () => {
-              const state = await reconcileSourcingRun(store, {
-                correlationId: data.correlationId,
-                sourcingRunId: data.recordId,
-              });
-              if (state.outcome === "unavailable")
-                throw new Error("sourcing_run_reconciliation_unavailable");
-              return state;
+              try {
+                const result = await executeSourcingSearch(
+                  { provider, store },
+                  routeCommand,
+                  dependencies,
+                );
+                if (result.outcome === "unavailable")
+                  throw new Error("sourcing_search_unavailable");
+                return result;
+              } catch {
+                // A retry re-enters durable admission. A calling/unknown
+                // attempt can never be dispatched by that admission again.
+                throw new Error("sourcing_search_execution_failed");
+              }
             },
           );
-          return Object.freeze({
-            outcome: search.outcome,
-            runId: data.recordId,
-            runState:
-              reconciled.outcome === "reconciled"
-                ? reconciled.status
-                : reconciled.outcome,
-          });
-        }
-        if (
-          search.outcome !== "already_reserved" &&
-          search.outcome !== "reconciliation_required"
-        )
-          return Object.freeze({
-            outcome: search.outcome,
-            runId: data.recordId,
-          });
-        if (admissionCycle === 2)
-          return Object.freeze({
-            outcome: "reconciliation_required" as const,
-            runId: data.recordId,
-          });
 
-        // A reserve lease is two minutes. Waiting slightly beyond it lets a
-        // pre-dispatch crash safely reserve its final attempt, while a possible
-        // dispatch becomes unknown and requires explicit replacement approval.
-        await step.sleep(
-          `wait-for-sourcing-search-reconciliation-${admissionCycle}`,
-          "125s",
-        );
+          const receipt = await step.run(
+            `load-sourcing-search-receipt-${suffix}`,
+            async () => {
+              try {
+                const result =
+                  await store.loadSourcingSearchReceipt(routeCommand);
+                if (result.outcome === "unavailable")
+                  throw new Error("sourcing_receipt_unavailable");
+                return result;
+              } catch {
+                throw new Error("sourcing_receipt_load_failed");
+              }
+            },
+          );
+          if (receipt.outcome === "completed")
+            return Object.freeze({ kind: "ingested", progress: receipt });
+          if (receipt.outcome === "ready") {
+            // A 500-row receipt needs at most ten iterations. The extra
+            // iteration accepts an idempotent completion replay after a lost
+            // acknowledgement.
+            for (let chunk = 0; chunk < 11; chunk += 1) {
+              const progress = await step.run(
+                `ingest-sourcing-search-receipt-${suffix}-${chunk}`,
+                async () => {
+                  try {
+                    const result = await store.ingestSourcingSearchReceiptChunk(
+                      { ...routeCommand, maximumRows: 50 },
+                    );
+                    if (result.outcome === "unavailable")
+                      throw new Error("sourcing_receipt_ingestion_unavailable");
+                    return result;
+                  } catch {
+                    throw new Error("sourcing_receipt_ingestion_failed");
+                  }
+                },
+              );
+              if (progress.outcome === "completed")
+                return Object.freeze({ kind: "ingested", progress });
+              if (progress.outcome !== "advanced")
+                return Object.freeze({
+                  kind: "stopped",
+                  result: { outcome: progress.outcome, runId: data.recordId },
+                });
+            }
+            throw new Error("sourcing_receipt_chunk_bound_exceeded");
+          }
+          if (receipt.outcome === "stale")
+            return Object.freeze({
+              kind: "stopped",
+              result: { outcome: "stale", runId: data.recordId },
+            });
+          if (
+            search.outcome === "refused" ||
+            search.outcome === "unknown" ||
+            search.outcome === "replacement_authorization_required"
+          )
+            return Object.freeze({
+              admissionCycle,
+              kind: "failed",
+              outcome: search.outcome,
+            });
+          if (
+            search.outcome !== "already_reserved" &&
+            search.outcome !== "reconciliation_required"
+          )
+            return Object.freeze({
+              kind: "stopped",
+              result: { outcome: search.outcome, runId: data.recordId },
+            });
+          if (admissionCycle === 2)
+            return Object.freeze({
+              kind: "stopped",
+              result: {
+                outcome: "reconciliation_required",
+                runId: data.recordId,
+              },
+            });
+
+          // A reserve lease is two minutes. Waiting slightly beyond it lets a
+          // pre-dispatch crash safely reserve its final attempt, while a
+          // possible dispatch becomes unknown and requires explicit
+          // replacement approval.
+          await step.sleep(
+            `wait-for-sourcing-search-reconciliation-${suffix}`,
+            "125s",
+          );
+        }
+        throw new Error("sourcing_search_admission_cycle_invariant");
+      };
+
+      const plan = await step.run("load-sourcing-run-route-plan", async () => {
+        try {
+          return await store.loadSourcingRunRoutePlan(command);
+        } catch {
+          throw new Error("sourcing_route_plan_unavailable");
+        }
+      });
+      if (plan.outcome !== "ready")
+        return Object.freeze({ outcome: plan.outcome, runId: data.recordId });
+
+      const totals = { ingestedCount: 0, quarantinedCount: 0, returnedCount: 0 };
+      const failures: Extract<RouteRetrieval, { kind: "failed" }>[] = [];
+      for (let routeOrdinal = 0; routeOrdinal < plan.routeCount; routeOrdinal += 1) {
+        const retrieval = await retrieveRoute(routeOrdinal);
+        if (retrieval.kind === "stopped") return Object.freeze(retrieval.result);
+        if (retrieval.kind === "failed") {
+          failures.push(retrieval);
+          continue;
+        }
+        totals.ingestedCount += retrieval.progress.ingestedCount;
+        totals.quarantinedCount += retrieval.progress.quarantinedCount;
+        totals.returnedCount += retrieval.progress.returnedCount;
       }
-      throw new Error("sourcing_search_admission_cycle_invariant");
+
+      const firstFailure = failures[0];
+      if (firstFailure !== undefined && failures.length === plan.routeCount) {
+        const reconciled = await reconcile(
+          plan.routeCount === 1
+            ? `reconcile-sourcing-run-after-search-${firstFailure.admissionCycle}`
+            : "reconcile-sourcing-run-after-routes",
+        );
+        return Object.freeze({
+          outcome: firstFailure.outcome,
+          runId: data.recordId,
+          runState:
+            reconciled.outcome === "reconciled"
+              ? reconciled.status
+              : reconciled.outcome,
+        });
+      }
+      if (plan.routeCount > 1) {
+        const finished = await step.run(
+          "finish-sourcing-run-route-retrieval",
+          async () => {
+            try {
+              return await store.finishSourcingRunRouteRetrieval(command);
+            } catch {
+              throw new Error("sourcing_route_retrieval_finish_failed");
+            }
+          },
+        );
+        // Every route was settled above; an incomplete answer is a
+        // concurrent writer, so retry the durable admission from the top.
+        if (finished.outcome === "incomplete")
+          throw new Error("sourcing_route_retrieval_incomplete");
+        if (finished.outcome !== "evaluating")
+          return Object.freeze({
+            outcome: finished.outcome,
+            runId: data.recordId,
+          });
+      }
+      return surfaceCompletedSearch(
+        Object.freeze({
+          ...totals,
+          nextOrdinal: totals.returnedCount,
+          outcome: "completed" as const,
+        }),
+        { failedRouteCount: failures.length, routeCount: plan.routeCount },
+      );
     },
   );
 }

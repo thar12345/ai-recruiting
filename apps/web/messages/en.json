@@ -895,6 +895,44 @@
             "knownCost": "No unknown spend is recorded.",
             "completed": "{returned, number} returned · {netNew, number} net new · {qualified, number} qualified"
           },
+          "routes": {
+            "title": "Retrieval routes",
+            "description": "Each route runs its own bounded search in its own order. People found by more than one route are kept once.",
+            "unavailable": "Route progress couldn't be loaded. The run summary above is unaffected.",
+            "tableLabel": "Retrieval routes for this run",
+            "wholeStrategy": "Whole Strategy",
+            "columns": {
+              "route": "Route",
+              "intent": "Intent",
+              "order": "Order",
+              "share": "Share",
+              "limit": "Profile limit",
+              "estimate": "Pool estimate at request",
+              "providerTotal": "Provider total",
+              "returned": "Returned",
+              "ingested": "Ingested",
+              "duplicates": "Found by an earlier route",
+              "status": "Status"
+            },
+            "routeNumber": "Route {number, number}",
+            "share": "{share, number}%",
+            "notRecorded": "Not recorded",
+            "replacementAuthorized": "Replacement authorized",
+            "searchStates": {
+              "not_started": "Not started",
+              "reserved": "Search reserved",
+              "calling": "Searching",
+              "succeeded": "Search complete",
+              "failed_before_dispatch": "Not sent",
+              "refused": "Search refused",
+              "unknown": "Search outcome unknown"
+            },
+            "ingestionStates": {
+              "pending": "Waiting to ingest",
+              "processing": "Ingesting",
+              "completed": "Ingested"
+            }
+          },
           "failure": {
             "title": "This run needs attention",
             "codes": {
@@ -1343,6 +1381,20 @@
             },
             "unavailable": "No persisted display text is available."
           },
+          "routes": {
+            "title": "Retrieval routes",
+            "description": "A sourcing run divides its batch across these routes. Each route searches one Match any alternative under every hard exclusion.",
+            "single": "This Strategy runs as one route: the whole Filters tree, with recently updated profiles first.",
+            "routeHeading": "Route {number, number} · {intent}",
+            "detail": "Retrieves {child} · {sort} · {share, number}% of the batch",
+            "sorts": {
+              "provider_id": "Provider order",
+              "profile_updated": "Recently updated profiles first",
+              "recently_changed_jobs": "Recent job changers first",
+              "role_started": "Most recent employment start first",
+              "company_tenure": "Longest company tenure first"
+            }
+          },
           "inputs": {
             "title": "Current Brain inputs",
             "roleBrainVersion": "Role Brain version",
@@ -1516,6 +1568,14 @@
               "tooNarrow": {
                 "title": "This pool is very narrow",
                 "description": "Fewer than {threshold} people match. Consider broader title alternatives, or remove a constraint the Brain does not require."
+              },
+              "routes": {
+                "title": "Pool size by route",
+                "total": "Up to {count, number} people across routes. Routes can overlap, so the combined pool may be smaller.",
+                "routeEstimated": "Route {number, number}: {intent} — about {count, number} people",
+                "routeNotEstimated": "Route {number, number}: {intent} — not estimated",
+                "tooBroad": "Very broad: more than {threshold, number} people match this route.",
+                "tooNarrow": "Very narrow: fewer than {threshold, number} people match this route."
               }
             },
             "evidence": {
@@ -1870,7 +1930,12 @@
               "removeHardConfirm": "Remove this hard Filter and its readable hard-exclude Criterion from the new version?",
               "removeHardLeafConfirm": "Stop treating this leaf as a hard exclusion and remove its now-empty readable hard-exclude Criterion from the new version?",
               "hardCriteria": "Readable hard-exclude Criteria",
-              "noHardCriteria": "No readable hard-exclude Criteria are required."
+              "noHardCriteria": "No readable hard-exclude Criteria are required.",
+              "routes": {
+                "invalidTitle": "Named routes no longer match these Filters",
+                "invalidDescription": "Routes {routes} each retrieve one Match any alternative of the top group. This change removed, added or regrouped those alternatives, so the routes can't be saved as they are. Remove the named routes to run the whole Strategy as one route, or use the Strategy agent to propose new routes.",
+                "remove": "Remove named routes"
+              }
             }
           },
           "agent": {

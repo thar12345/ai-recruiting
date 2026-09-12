@@ -165,3 +165,100 @@ export type SourcingCrustRouteSearchRequest = z.output<
 export function sourcingCrustRouteSortWire(sort: StrategyRouteSortV3) {
   return sourcingCrustRouteSortWires[sort];
 }
+
+export const sourcingRunRouteSearchStates = Object.freeze([
+  "not_started",
+  "reserved",
+  "calling",
+  "succeeded",
+  "failed_before_dispatch",
+  "refused",
+  "unknown",
+] as const);
+
+export const sourcingRunRouteIngestionStates = Object.freeze([
+  "pending",
+  "processing",
+  "completed",
+] as const);
+
+const routeCountSchema = z.number().int().min(0).max(500);
+
+/**
+ * One route's persisted retrieval progress. The probe total is the pool
+ * estimate pinned when the Run was requested; the provider total is what that
+ * route's own Search reported.
+ */
+export const sourcingRunRouteProgressSchema = z
+  .object({
+    ordinal: z
+      .number()
+      .int()
+      .min(0)
+      .max(strategyRouteMaximumCountV3 - 1),
+    childId: filterKeySchema.nullable(),
+    intent: z.string().min(1).max(320).nullable(),
+    sort: z.enum(strategyRouteSortsV3),
+    share: z.number().int().min(10).max(100),
+    requestedLimit: z.number().int().min(1).max(500),
+    probeTotalCount: z.number().int().min(0).nullable(),
+    probeObservedAt: z.iso.datetime({ offset: true }).nullable(),
+    searchState: z.enum(sourcingRunRouteSearchStates),
+    attemptCount: z.number().int().min(0).max(2),
+    replacementAuthorized: z.boolean(),
+    providerTotalCount: z.number().int().min(0).nullable(),
+    returnedCount: routeCountSchema.nullable(),
+    ingestionState: z.enum(sourcingRunRouteIngestionStates).nullable(),
+    ingestedCount: routeCountSchema,
+    quarantinedCount: routeCountSchema,
+    duplicateAcrossRoutesCount: routeCountSchema,
+  })
+  .strict()
+  .refine(
+    (route) =>
+      (route.probeTotalCount === null) === (route.probeObservedAt === null),
+    { message: "A pinned pool estimate carries its observation time." },
+  )
+  .refine((route) => (route.childId === null) === (route.intent === null), {
+    message: "Only the implicit whole-root route has no child or intent.",
+  })
+  .refine(
+    (route) =>
+      route.returnedCount === null ||
+      route.ingestedCount + route.quarantinedCount <= route.returnedCount,
+    { message: "Ingested and quarantined rows cannot exceed returned rows." },
+  );
+
+/** The protected per-route read of one exact Run. */
+export const sourcingRunRoutesReadSchema = z.discriminatedUnion("outcome", [
+  z
+    .object({
+      schemaVersion: z.literal(1),
+      outcome: z.literal("available"),
+      sourcingRunId: z.uuid(),
+      routes: z
+        .array(sourcingRunRouteProgressSchema)
+        .min(1)
+        .max(strategyRouteMaximumCountV3)
+        .refine(
+          (routes) => routes.every((route, index) => route.ordinal === index),
+          { message: "Route ordinals must be contiguous from zero." },
+        ),
+    })
+    .strict(),
+  z
+    .object({
+      schemaVersion: z.literal(1),
+      outcome: z.enum(["forbidden", "not_found"]),
+    })
+    .strict(),
+]);
+
+export type SourcingRunRouteProgress = z.output<
+  typeof sourcingRunRouteProgressSchema
+>;
+export type SourcingRunRoutesRead = z.output<
+  typeof sourcingRunRoutesReadSchema
+>;
+export type SourcingRunRouteSearchState =
+  (typeof sourcingRunRouteSearchStates)[number];

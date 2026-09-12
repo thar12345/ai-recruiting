@@ -296,6 +296,9 @@ describe("runtime database client", () => {
     await expect(
       worker.loadSourcingRunSummary({} as never),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      worker.loadSourcingRunRoutes({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     expect(prismaClient.queryRaw).not.toHaveBeenCalled();
     await worker.close();
   });

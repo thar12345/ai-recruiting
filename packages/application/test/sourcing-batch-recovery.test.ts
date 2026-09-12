@@ -74,6 +74,7 @@ describe("sourcing evaluation delivery and recovery contracts", () => {
           {
             correlationId: ids.correlation,
             generation: 1,
+            routeOrdinals: [0, 2],
             sourcingRunId: ids.run,
           },
         ],
@@ -81,6 +82,23 @@ describe("sourcing evaluation delivery and recovery contracts", () => {
         workItemsExamined: 1,
       }),
     ).not.toBeNull();
+    for (const routeOrdinals of [[2, 0], [0, 0], [4], [0, 1, 2, 3, 3]]) {
+      expect(
+        parseRecoverSourcingWorkResult({
+          deliveryReservations: [],
+          receiptRuns: [
+            {
+              correlationId: ids.correlation,
+              generation: 1,
+              routeOrdinals,
+              sourcingRunId: ids.run,
+            },
+          ],
+          runsExamined: 1,
+          workItemsExamined: 0,
+        }),
+      ).toBeNull();
+    }
     expect(
       parseRecoverSourcingWorkResult({
         deliveryReservations: [],

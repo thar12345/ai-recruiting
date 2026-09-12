@@ -221,7 +221,31 @@ export {
   type StrategyGenerator,
   type StrategyGeneratorOutcome,
   type StrategyRecoveryStore,
+  type ValidatedStrategyGenerationOutput,
 } from "./strategy-generation.ts";
+export {
+  completeStrategyGenerationCandidate,
+  generateStrategyCandidate,
+  loadStrategyGenerationPoolEvidence,
+  probeStrategyCandidatePools,
+  strategyGenerationRefinementMaximumIterations,
+  type AdmitStrategyCandidatePoolProbeCommand,
+  type AdvanceStrategyGenerationRefinementResult,
+  type LoadStrategyCandidatePoolEvidenceResult,
+  type LoadStrategyGenerationCandidateResult,
+  type RecordStrategyGenerationCandidateCommand,
+  type RecordStrategyGenerationCandidateResult,
+  type StrategyCandidatePoolRoute,
+  type StrategyCandidatePoolStepResult,
+  type StrategyGenerationCandidate,
+  type StrategyGenerationCandidateCommand,
+  type StrategyGenerationCandidateStatus,
+  type StrategyGenerationCandidateStepResult,
+  type StrategyGenerationRefinementErrorCode,
+  type StrategyGenerationRefinementState,
+  type StrategyGenerationRefinementStore,
+  type SupersedeStrategyGenerationCandidatesResult,
+} from "./strategy-generation-refinement.ts";
 export {
   loadStrategyWorkspace,
   type AuthorizedRoleInput,
@@ -320,6 +344,13 @@ export {
   type SourcingRunReadStore,
   type SourcingRunSummary,
 } from "./sourcing-run.ts";
+export {
+  loadSourcingRunRoutes,
+  parseSourcingRunRoutesRead,
+  type LoadSourcingRunRoutesCommand,
+  type LoadSourcingRunRoutesResult,
+  type SourcingRunRoutesReadStore,
+} from "./sourcing-run-routes.ts";
 export {
   authorizeSourcingSearchReplacement,
   executeSourcingSearch,
