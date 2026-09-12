@@ -1463,8 +1463,24 @@ begin
   then
     return pg_catalog.jsonb_build_object('schemaVersion',1,'outcome','stale');
   end if;
+  -- The last route's ingestion may already have finished retrieval; a replay
+  -- reports the same route counts as the transition did.
   if run_record.status = 'evaluating' then
-    return pg_catalog.jsonb_build_object('schemaVersion',1,'outcome','evaluating');
+    select greatest(pg_catalog.count(*), 1)::integer into route_count
+    from app.sourcing_run_routes route_row
+    where route_row.sourcing_run_id = p_sourcing_run_id;
+    select pg_catalog.count(distinct receipt_row.route_ordinal)::integer
+    into completed_count
+    from app.sourcing_search_receipts receipt_row
+    where receipt_row.sourcing_run_id = p_sourcing_run_id
+      and receipt_row.generation = p_expected_generation
+      and receipt_row.selected_for_ingestion
+      and receipt_row.ingestion_state = 'completed';
+    return pg_catalog.jsonb_build_object(
+      'schemaVersion',1,'outcome','evaluating',
+      'completedRouteCount',completed_count,
+      'failedRouteCount',route_count - completed_count
+    );
   end if;
   if run_record.status not in ('running', 'partially_completed') then
     return pg_catalog.jsonb_build_object('schemaVersion',1,'outcome','stale');
