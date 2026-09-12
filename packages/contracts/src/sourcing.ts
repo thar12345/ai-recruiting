@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { sourcingDevPlatformEvidenceValueSchema } from "./sourcing-enrichment.ts";
 import { strategyCrustdataWireFilterSchemaV3 } from "./strategy-crustdata.ts";
 
 export const sourcingContractVersion = 1 as const;
@@ -494,7 +495,10 @@ export const sourcingProfessionalProfileSnapshotSchema = z
   .strict()
   .superRefine(refineSnapshotInvariants);
 
-/** Snapshot schema version 2, produced by a V2 Search projection. */
+/**
+ * Snapshot schema version 2, produced by a V2 Search projection or by Person
+ * Enrich (A5-21). Only a profile-enrich snapshot may carry GitHub evidence.
+ */
 export const sourcingProfessionalProfileSnapshotV2Schema = z
   .object({
     ...snapshotShapeV1,
@@ -506,9 +510,25 @@ export const sourcingProfessionalProfileSnapshotV2Schema = z
       z.number().min(-1_000_000_000).max(1_000_000_000).nullable(),
     ),
     normalizedTitle: nullableTextEvidence(500),
+    devPlatform: evidenceValueSchema(
+      sourcingDevPlatformEvidenceValueSchema.nullable(),
+    ).optional(),
   })
   .strict()
-  .superRefine(refineSnapshotInvariants);
+  .superRefine(refineSnapshotInvariants)
+  .superRefine((profile, context) => {
+    if (
+      profile.devPlatform !== undefined &&
+      (profile.evidenceScope !== "profile_enrich" ||
+        profile.devPlatform.sourceFieldId !== "basic_profile.dev_platform")
+    )
+      context.addIssue({
+        code: "custom",
+        message:
+          "Only a profile-enrich snapshot carries basic_profile.dev_platform evidence.",
+        path: ["devPlatform"],
+      });
+  });
 
 /** Readers of stored snapshots accept every retained schema version. */
 export const sourcingStoredProfessionalProfileSnapshotSchema = z.union([

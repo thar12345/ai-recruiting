@@ -474,6 +474,18 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_enrichment_authorizations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_enrichment_policies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_enrichment_work_items",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sourcing_evaluation_attempts",
       "disposition": "exported"
     },

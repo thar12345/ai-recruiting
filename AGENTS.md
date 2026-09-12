@@ -1046,6 +1046,73 @@ synthetic OpenAI canaries on 2026-09-12 matched an in-boundary engineer and
 left an out-of-boundary one unknown. Activate the v4 pair, not v3, for Runs
 pinned by classifier v2.
 
+### Two-stage fit scoring with Person Enrich (A5-21)
+
+Revisions `20260912130000` through `20260912132000` add evidence stages to
+immutable Candidate evaluations. `app.sourcing_evaluation_work_items` and
+`app.candidate_evaluations` carry `evidence_stage` (1 Search or import scope, 2
+profile-enrich scope) with one row per result and stage; the composite keys that
+pinned the result snapshot are split so a stage-2 row reads a profile-enrich
+snapshot of the same Person, and an insert guard requires a succeeded stage-1
+work item first. `app.sourcing_run_results.accepted_evaluation_id` names the
+stage-2 evaluation once one exists, otherwise the stage-1 evaluation; Run counts,
+completion revisions (with `enriched_count`), progress, history, the Candidacy
+projection and the results page read it. Historical single-stage evaluations
+stay valid and nothing is rescored in place. Stage-2 scoring reserves against its
+own pinned `stage_2_scoring_maximum_milli_usd` (zero for earlier Runs, 10,560
+milli-USD for new ones), and a stage-2 scoring failure leaves the accepted
+stage-1 result without making the Run partial.
+
+When a Crust Run first completes, reconciliation appends one IDs-only
+`provena/sourcing-run.enrich.requested.v1` event on the A5 lane.
+`enrich-sourcing-top-k-v1` registers the top K of the active immutable
+`app.sourcing_enrichment_policies` row (`sourcing-enrichment-2026-09-12-v1`: 60
+profiles at 1,000 milli-credits, GitHub follow-ups for at most 30 at 2,000, at
+most two attempts per profile) through
+`private.select_sourcing_enrichment_candidates`, which rechecks suppression and
+orders by Fit x Receptivity quadrant, then `score_bp x (5000 + receptivity_bp/2)`.
+Registration reopens the completed Run under a new completion revision and
+invalidates pending expansion and feedback proposals. Each
+`enrich-sourcing-profile-{chunk}-{call}` step admits one Person Enrich call as
+work kind `enrichment` on the `profile` endpoint permit and shared token gate,
+under fresh profile-enrich account proof and the Run's 120,000 milli-credit
+ceiling, commits `calling` before HTTP and settles the exact attempt. An expired
+possible dispatch becomes terminal `unknown`; `not_found`, `redacted` and
+identity mismatches are terminal; no transport retry re-dispatches.
+`packages/integrations/src/crust/person-enrich.ts` sends one LinkedIn URL with a
+closed professional projection and never requests contact data, and the
+normalizer stores professional snapshot schema 2 with evidence scope
+`profile_enrich`. A thin enriched profile (no summary and no role description
+longer than a sentence) of a Role the `role-engineering-classifier-v1` marks as
+engineering gets one `dev_platform_profiles` follow-up whose bounded,
+identity-free GitHub evidence is stored as `basic_profile.dev_platform`; both
+rules have SQL mirrors. Otherwise, or when the follow-up ends without evidence,
+stage 2 scores the profile snapshot and missing GitHub stays unknown. Stage-2
+work reuses `evaluate-sourcing-result-v1`, and `recover-sourcing-enrichment-v1`
+re-delivers Runs with pending enrichment without dispatching. The worker selects
+Crust only with workflows-only `A5_PERSON_ENRICH_ENABLED=1` plus the Crust key,
+and requests GitHub only when `A5_GITHUB_ENRICH_ENABLED=1` as well; both are
+default-off, and with Person Enrich off pending work ends `skipped_disabled`
+without a provider call. Scorer prompt `a5080000-0000-4000-8000-000000000005` and
+cost policy `openai-gpt-5.6-terra-2026-09-12-v5` add the enriched-evidence and
+GitHub rules to v4 and are seeded inactive; activate the v5 pair for Runs pinned
+by classifier v2.
+
+An active Member can request Enrich this candidate for one eligible,
+unsuppressed, stage-1-scored result of the latest completed Crust Run when no
+other Run is active, through `private.request_candidate_enrichment`. It rechecks
+suppression under lock, refuses a price that differs from the server price,
+allows one replacement after an unsuccessful or skipped request, and writes an
+immutable authorization, the work item, the Run continuation and the IDs-only
+event atomically. The Sourcing results page shows each result's evidence stage,
+enrichment state and enriched summary, skills and GitHub summary, and the Run
+summary's enriched count. Bounded, user-approved live canaries on 2026-09-12
+(5.12 Crustdata credits) confirmed `/person/enrich` at 15 rpm, 1 credit per
+profile call and 2 per GitHub call, the match envelope and valid profile-enrich
+snapshots; `not_found`, `redacted` and multiple matches were not observed.
+Synthetic OpenAI canaries passed prompt v5 on enriched, thin-with-GitHub and
+thin-without-GitHub profiles. No gate or prompt was activated.
+
 ### Create Role and Company Brain (A3)
 
 Create Role can atomically persist a Draft for an existing

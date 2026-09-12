@@ -44,6 +44,9 @@ import { createIngestCompanyEvents } from "../../../inngest/ingest-company-event
 import { createCompanyEventsFeedProvider } from "../../../lib/company-events-feed";
 import { createEmployerFactsProvider } from "../../../lib/employer-facts";
 import { createSourcingSignalProbeProvider } from "../../../lib/sourcing-signal-probe";
+import { createSourcingPersonEnrichProvider } from "../../../lib/sourcing-person-enrich";
+import { createEnrichSourcingTopK } from "../../../inngest/enrich-sourcing-top-k";
+import { createRecoverSourcingEnrichment } from "../../../inngest/sourcing-enrichment-recovery";
 import { createEvaluateSourcingResult } from "../../../inngest/evaluate-sourcing-result";
 import { createGenerateStrategyExpansion } from "../../../inngest/generate-strategy-expansion";
 import { createGenerateStrategyFeedbackReview } from "../../../inngest/generate-strategy-feedback-review";
@@ -186,6 +189,9 @@ function createHandlers(config: WorkflowsConfig) {
   const sourcingSignalProbes = createSourcingSignalProbeProvider(config, {
     fetchApi: fetch,
   });
+  const sourcingPersonEnrich = createSourcingPersonEnrichProvider(config, {
+    fetchApi: fetch,
+  });
   const companyEventsFeed = createCompanyEventsFeedProvider(config, {
     fetchApi: fetch,
   });
@@ -223,6 +229,17 @@ function createHandlers(config: WorkflowsConfig) {
             ? null
             : { provider: sourcingSignalProbes, store: database },
         ),
+        createEnrichSourcingTopK(
+          client,
+          database,
+          sourcingPersonEnrich === null
+            ? null
+            : {
+                includeDevPlatform: config.a5GithubEnrichEnabled,
+                provider: sourcingPersonEnrich,
+              },
+        ),
+        createRecoverSourcingEnrichment(client, database),
         createIngestCompanyEvents(client, database, companyEventsFeed),
         createExecuteCandidateImport(client, database, candidateImportLookup),
         createEvaluateSourcingResult(client, database, sourcingAi.scorer),

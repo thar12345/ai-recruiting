@@ -9,6 +9,7 @@ import type {
   SourcingResultsPanelState,
   SourcingResultsProgressView,
   SourcingResultsSort,
+  SourcingEnrichmentView,
   SourcingSurfaceResultView,
 } from "@/features/roles/sourcing-results/sourcing-results-state";
 
@@ -43,6 +44,47 @@ export function parseExplicitRunId(
   return Object.freeze({ explicit: true, runId: value });
 }
 
+/**
+ * The persisted enrichment state plus the exact server quote. A request is
+ * offered only on the latest Run's eligible, currently unsuppressed result.
+ */
+function projectEnrichment(
+  page: SourcingRunResultsPage,
+  result: SourcingRunResultsCandidate,
+): SourcingEnrichmentView | null {
+  const enrichment = result.enrichment;
+  if (enrichment === null) return null;
+  const quote = enrichment.request;
+  const offered =
+    quote.available &&
+    page.run.isLatest &&
+    result.eligibility === "eligible" &&
+    result.currentSuppression === null &&
+    quote.generation !== null &&
+    quote.priceMilliCredits !== null &&
+    quote.scoringReservationMilliUsd !== null;
+  return Object.freeze({
+    devPlatformState: enrichment.devPlatformState,
+    enrichedProfile: enrichment.enrichedProfile,
+    generation: enrichment.generation,
+    request:
+      offered &&
+      quote.generation !== null &&
+      quote.priceMilliCredits !== null &&
+      quote.scoringReservationMilliUsd !== null
+        ? Object.freeze({
+            generation: quote.generation,
+            priceMilliCredits: quote.priceMilliCredits,
+            scoringReservationMilliUsd: quote.scoringReservationMilliUsd,
+          })
+        : null,
+    requestReason: quote.reason,
+    source: enrichment.source,
+    stage2Status: enrichment.stage2Status,
+    state: enrichment.state,
+  });
+}
+
 function projectResult(
   page: SourcingRunResultsPage,
   result: SourcingRunResultsCandidate,
@@ -65,6 +107,7 @@ function projectResult(
     currentSuppressed: result.currentSuppression !== null,
     currentTitle: result.display.currentTitle,
     displayName: result.display.fullName,
+    enrichment: projectEnrichment(page, result),
     evaluation: result.evaluation,
     exclusionReason: result.exclusionReason,
     headline: result.display.headline,

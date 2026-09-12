@@ -1,5 +1,5 @@
 /** Import-inert operator command. Execution requires the exact reviewed packet. */
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -10,10 +10,12 @@ import {
   a5ScoringCanaryPlan,
   a5ScoringV3CanaryPlan,
   a5ScoringV4CanaryPlan,
+  a5ScoringV5CanaryPlan,
   executeA5ScoringCanary,
   executeA5ScoringV3Canary,
   type A5ScoringV3CanaryCase,
   type A5ScoringV4CanaryCase,
+  type A5ScoringV5CanaryCase,
 } from "./a5-scoring-canary-core.ts";
 
 const v3Cases: readonly A5ScoringV3CanaryCase[] = [
@@ -24,6 +26,27 @@ const v4Cases: readonly A5ScoringV4CanaryCase[] = [
   "scorer_v4_nyc_engineer",
   "scorer_v4_remote_engineer",
 ];
+const v5Cases: readonly A5ScoringV5CanaryCase[] = [
+  "scorer_v5_enriched_engineer",
+  "scorer_v5_thin_github",
+  "scorer_v5_thin_no_github",
+];
+
+/** The one migration that seeds scorer prompt v5 from v4. */
+async function promptV5Migration(): Promise<string> {
+  const directory = new URL("../../supabase/migrations/", import.meta.url);
+  const matches: string[] = [];
+  for (const name of (await readdir(directory)).sort()) {
+    if (!name.endsWith(".sql")) continue;
+    const text = await readFile(new URL(name, directory), "utf8");
+    if (text.includes("||$v5_amendment$") && text.includes("candidate_scoring"))
+      matches.push(text);
+  }
+  const [migration] = matches;
+  if (matches.length !== 1 || migration === undefined)
+    throw new Error("Reviewed scoring prompt unavailable.");
+  return migration;
+}
 
 /**
  * `--case scorer_v3_*` exercises inactive scorer prompt v3 and
@@ -34,7 +57,7 @@ const v4Cases: readonly A5ScoringV4CanaryCase[] = [
  * dispatch.
  */
 async function runA5ScoringV3CanaryCommand(
-  caseId: A5ScoringV3CanaryCase | A5ScoringV4CanaryCase,
+  caseId: A5ScoringV3CanaryCase | A5ScoringV4CanaryCase | A5ScoringV5CanaryCase,
   args: readonly string[],
 ) {
   const read = (path: string) =>
@@ -50,15 +73,27 @@ async function runA5ScoringV3CanaryCommand(
   );
   const v3Case = v3Cases.find((item) => item === caseId);
   const v4Case = v4Cases.find((item) => item === caseId);
+  const v5Case = v5Cases.find((item) => item === caseId);
+  const promptV4Migration = await read(
+    "20260911170000_candidate_evidence_classifier_v2.sql",
+  );
   const plan =
     v3Case !== undefined
       ? a5ScoringV3CanaryPlan(v3Case, promptV2Migration, promptV3Migration)
-      : a5ScoringV4CanaryPlan(
-          v4Case ?? "scorer_v4_nyc_engineer",
-          promptV2Migration,
-          promptV3Migration,
-          await read("20260911170000_candidate_evidence_classifier_v2.sql"),
-        );
+      : v5Case !== undefined
+        ? a5ScoringV5CanaryPlan(
+            v5Case,
+            promptV2Migration,
+            promptV3Migration,
+            promptV4Migration,
+            await promptV5Migration(),
+          )
+        : a5ScoringV4CanaryPlan(
+            v4Case ?? "scorer_v4_nyc_engineer",
+            promptV2Migration,
+            promptV3Migration,
+            promptV4Migration,
+          );
   if (args.length === 0 || (args.length === 1 && args[0] === "--preview")) {
     process.stdout.write(
       `${JSON.stringify(
@@ -133,7 +168,9 @@ async function runA5ScoringV3CanaryCommand(
 
 export async function runA5ScoringCanaryCommand(args: readonly string[]) {
   if (args[0] === "--case") {
-    const caseId = [...v3Cases, ...v4Cases].find((item) => item === args[1]);
+    const caseId = [...v3Cases, ...v4Cases, ...v5Cases].find(
+      (item) => item === args[1],
+    );
     if (caseId === undefined) {
       process.stdout.write('{"code":"invalid_canary_arguments_no_requests"}\n');
       return 2;

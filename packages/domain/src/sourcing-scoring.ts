@@ -231,6 +231,8 @@ export type SourcingSnapshotEvidenceValue = Readonly<{
 
 export type SourcingProfessionalSnapshotForEvaluation = Readonly<{
   certifications: SourcingSnapshotEvidenceValue;
+  /** Profile-enrich snapshots only; absent everywhere else. */
+  devPlatform?: SourcingSnapshotEvidenceValue | undefined;
   currentEmployment: readonly Readonly<
     Record<string, unknown> & { ordinal: number; scope: "current" }
   >[];
@@ -682,7 +684,10 @@ function projectProfessionalEvidence(
       version2 ? topLevelEvidenceKeysV2 : topLevelEvidenceKeys,
       fields,
     ) ||
-    !collectRecordEvidence(snapshot.location, locationEvidenceKeys, fields)
+    !collectRecordEvidence(snapshot.location, locationEvidenceKeys, fields) ||
+    (version2 &&
+      snapshot.devPlatform !== undefined &&
+      !collectRecordEvidence(snapshotRecord, ["devPlatform"], fields))
   )
     return null;
   fields.push(...derivedFields);

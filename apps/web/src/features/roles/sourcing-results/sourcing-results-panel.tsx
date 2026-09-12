@@ -40,6 +40,12 @@ import {
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { SourcingEnrichmentDialog } from "@/features/roles/sourcing-results/sourcing-enrichment-dialog";
+import {
+  SourcingEnrichedEvidence,
+  SourcingEnrichmentStatus,
+  SourcingEvidenceStageBadge,
+} from "@/features/roles/sourcing-results/sourcing-enrichment-evidence";
 import { SourcingQuadrantBadge } from "@/features/roles/sourcing-results/sourcing-quadrant-badge";
 import { SourcingReceptivityChips } from "@/features/roles/sourcing-results/sourcing-receptivity-chips";
 import { confirmRecentContactOverrideAction } from "@/features/roles/sourcing-results/sourcing-results-actions";
@@ -164,6 +170,7 @@ function EvaluationSummary({
         <Badge variant={evaluation.tier === 1 ? "success" : "secondary"}>
           {t("evaluation.tier", { tier: evaluation.tier })}
         </Badge>
+        <SourcingEvidenceStageBadge evaluation={evaluation} />
         <span className="font-medium">
           {t("evaluation.score", { score: evaluation.score })}
         </span>
@@ -402,6 +409,24 @@ function ResultCard({
       document.getElementById("sourcing-live-results-title")?.focus(),
     );
   };
+  const enrichmentLauncherRef = useRef<HTMLButtonElement>(null);
+  const [enrichmentOpen, setEnrichmentOpen] = useState(false);
+  const closeEnrichment = () => {
+    setEnrichmentOpen(false);
+    requestAnimationFrame(() => enrichmentLauncherRef.current?.focus());
+  };
+  const completeEnrichment = () => {
+    setEnrichmentOpen(false);
+    requestAnimationFrame(() =>
+      document.getElementById("sourcing-live-results-title")?.focus(),
+    );
+  };
+  const enrichmentRequest = result.enrichment?.request ?? null;
+  const canEnrich =
+    !result.currentSuppressed &&
+    result.immutableEligibility === "eligible" &&
+    enrichmentRequest !== null &&
+    idempotencyKey !== undefined;
   const canOverride =
     !result.currentSuppressed &&
     result.exclusionReason === "recent_contact_other_role" &&
@@ -441,6 +466,27 @@ function ResultCard({
         <ResultEvidence result={result} />
         <EvaluationSummary result={result} />
         <ResultReceptivity result={result} />
+        <SourcingEnrichmentStatus enrichment={result.enrichment} />
+        <SourcingEnrichedEvidence
+          enrichment={result.enrichment}
+          headingLevel={4}
+          idPrefix={`result-${result.resultId}`}
+        />
+
+        {canEnrich ? (
+          <div className="flex justify-end">
+            <Button
+              onClick={() => setEnrichmentOpen(true)}
+              ref={enrichmentLauncherRef}
+              type="button"
+              variant="outline"
+            >
+              {enrichmentRequest.generation === 2
+                ? t("enrichment.openReplacement")
+                : t("enrichment.open")}
+            </Button>
+          </div>
+        ) : null}
 
         {canOverride ? (
           <div className="flex justify-end">
@@ -461,6 +507,14 @@ function ResultCard({
           </p>
         ) : null}
       </article>
+      {enrichmentOpen && canEnrich ? (
+        <SourcingEnrichmentDialog
+          idempotencyKey={idempotencyKey}
+          onCancel={closeEnrichment}
+          onSuccess={completeEnrichment}
+          result={result}
+        />
+      ) : null}
       {overrideOpen && canOverride ? (
         <RecentContactOverrideDialog
           idempotencyKey={idempotencyKey}

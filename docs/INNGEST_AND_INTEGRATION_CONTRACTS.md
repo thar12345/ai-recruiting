@@ -214,6 +214,30 @@ identity fails the response as malformed. Waits use
 closed codes cross step boundaries. The `in` operator with more than five
 identities and the per-match billing are not yet proven against the account.
 
+### A5-21 Stage-2 Person Enrich
+
+`enrich-sourcing-top-k-v1` consumes `provena/sourcing-run.enrich.requested.v1`,
+which the A5 dispatcher publishes from the outbox row reconciliation appends when
+a Crust Run first completes, or from the row `private.request_candidate_enrichment`
+appends for one Member request (its `causationId` is the authorization).
+Concurrency is two total and one per Role, with five retries.
+`register-sourcing-enrichment-work` freezes the policy-pinned top K for an
+automatic request. Each `enrich-sourcing-profile-{chunk}-{call}` step, in chunks
+of fifteen separated by `pace-sourcing-enrichment-chunk-{n}` sleeps, admits
+exactly one Person Enrich call as work kind `enrichment` on the `profile`
+endpoint permit and Crust token gate, commits `calling` before HTTP, calls the
+adapter at most once and settles the exact attempt; admission waits use
+`wait-sourcing-enrichment-{chunk}-{call}` sleeps between steps. An expired
+possible dispatch becomes terminal `unknown` and is never re-sent. The LinkedIn
+URL and the enriched profile stay inside the sensitive step, and only counts and
+closed codes cross it. After the calls the worker hands pending stage-2 scoring
+work to `evaluate-sourcing-result-v1` through the existing delivery page and
+reconciles the Run. Without `A5_PERSON_ENRICH_ENABLED=1` and `CRUSTDATA_API_KEY`
+it only marks pending work `skipped_disabled`. `recover-sourcing-enrichment-v1`
+runs every five minutes, expires stale calls under the admission lock order and
+re-sends at most 25 Runs' own IDs-only requests under a ten-minute bucketed event
+identity; it never admits or dispatches a call.
+
 ### A5-18 receptivity signals
 
 `execute-sourcing-run-v1` computes receptivity signals in its own

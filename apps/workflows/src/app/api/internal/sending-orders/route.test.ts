@@ -36,6 +36,8 @@ const baseConfig = Object.freeze({
   a5EmployerFactsEnabled: false,
   a5CompanyEventsFeedEnabled: false,
   a5SignalProbeEnabled: false,
+  a5PersonEnrichEnabled: false,
+  a5GithubEnrichEnabled: false,
   contactEnrichmentEnabled: false,
   instantlyProviderExecutionEnabled: true,
   appEnv: "local",

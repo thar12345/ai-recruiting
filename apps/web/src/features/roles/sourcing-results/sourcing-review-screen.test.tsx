@@ -30,6 +30,7 @@ function state(): SourcingResultsPanelState {
         currentSuppressed: false,
         currentTitle: "Senior SDR",
         displayName: "Alex Rivera",
+        enrichment: null,
         evaluation: {
           allPositiveEvidenceUnknown: false,
           candidateEvaluationId: id("3"),
@@ -56,6 +57,7 @@ function state(): SourcingResultsPanelState {
             },
           ],
           evidenceCoverage: "1",
+          evidenceStage: 1,
           hasLimitedEvidence: false,
           manualReviewRequired: false,
           needsEnrichedEvidence: null,

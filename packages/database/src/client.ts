@@ -11,7 +11,9 @@ import type {
   CandidateSignalsStore,
   EmployerFactsStore,
   SourcingRunEmployerFactsReadStore,
+  SourcingEnrichmentStore,
   SourcingSignalProbeStore,
+  SourcingEnrichmentRequestStore,
   ContactInvalidationStore,
   CrustCapabilityDiscoveryProbePort,
   CrustCapabilityReadPort,
@@ -148,6 +150,7 @@ import {
 } from "./employer-facts-repository.ts";
 import { createCandidateSignalsRepository } from "./candidate-signals-repository.ts";
 import { createSourcingSignalProbeRepository } from "./sourcing-signal-probe-repository.ts";
+import { createSourcingEnrichmentRepository } from "./sourcing-enrichment-repository.ts";
 import { createCrustCapabilityRepository } from "./crust-capability-repository.ts";
 import { createEnrichmentRecoveryRepository } from "./enrichment-recovery-repository.ts";
 import { createContactInvalidationRepository } from "./contact-invalidation-repository.ts";
@@ -270,6 +273,7 @@ import {
   type SourcingSearchWorkflowStore,
 } from "./sourcing-search-repository.ts";
 import { createSourcingSurfaceRepository } from "./sourcing-surface-repository.ts";
+import { createSourcingEnrichmentRequestRepository } from "./sourcing-enrichment-request-repository.ts";
 import {
   createCandidateImportRepository,
   type CandidateImportWorkerRepository,
@@ -426,6 +430,8 @@ export interface Database
     CompanyEventsCommandStore,
     CompanyEventsReadStore,
     CompanyEventsIngestStore,
+    SourcingEnrichmentRequestStore,
+    SourcingEnrichmentStore,
     SourcingSignalProbeStore {
   readonly checkSchemaCompatibility: () => Promise<SchemaCompatibility>;
   readonly close: () => Promise<void>;
@@ -799,6 +805,9 @@ export function createDatabase(
   const sourcingSignalProbes = createSourcingSignalProbeRepository(
     executeMemberAccessQuery,
   );
+  const sourcingEnrichment = createSourcingEnrichmentRepository(
+    executeMemberAccessQuery,
+  );
   const employerFactsSummary = createSourcingRunEmployerFactsReadRepository(
     executeMemberAccessQuery,
   );
@@ -842,6 +851,10 @@ export function createDatabase(
     executeMemberAccessQuery,
   );
   const sourcingSurface = createSourcingSurfaceRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingEnrichmentRequest = createSourcingEnrichmentRequestRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2856,6 +2869,51 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return sourcingSignalProbes.settleSourcingSignalProbeCall(...arguments_);
     },
+    registerSourcingEnrichmentWork: async (
+      ...arguments_: Parameters<
+        SourcingEnrichmentStore["registerSourcingEnrichmentWork"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sourcingEnrichment.registerSourcingEnrichmentWork(...arguments_);
+    },
+    skipSourcingEnrichmentWork: async (
+      ...arguments_: Parameters<
+        SourcingEnrichmentStore["skipSourcingEnrichmentWork"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sourcingEnrichment.skipSourcingEnrichmentWork(...arguments_);
+    },
+    admitSourcingEnrichmentCall: async (
+      ...arguments_: Parameters<
+        SourcingEnrichmentStore["admitSourcingEnrichmentCall"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sourcingEnrichment.admitSourcingEnrichmentCall(...arguments_);
+    },
+    settleSourcingEnrichmentCall: async (
+      ...arguments_: Parameters<
+        SourcingEnrichmentStore["settleSourcingEnrichmentCall"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sourcingEnrichment.settleSourcingEnrichmentCall(...arguments_);
+    },
+    recoverSourcingEnrichmentWork: async (
+      ...arguments_: Parameters<
+        SourcingEnrichmentStore["recoverSourcingEnrichmentWork"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sourcingEnrichment.recoverSourcingEnrichmentWork(...arguments_);
+    },
     loadCandidateSignalInputs: async (
       ...arguments_: Parameters<
         CandidateSignalsStore["loadCandidateSignalInputs"]
@@ -3126,6 +3184,18 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingSurface.confirmRecentContactOverride(...arguments_);
+    },
+    requestCandidateEnrichment: async (
+      ...arguments_: Parameters<
+        SourcingEnrichmentRequestStore["requestCandidateEnrichment"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingEnrichmentRequest.requestCandidateEnrichment(
+        ...arguments_,
+      );
     },
     activateRoleForSourcing: async (
       ...arguments_: Parameters<

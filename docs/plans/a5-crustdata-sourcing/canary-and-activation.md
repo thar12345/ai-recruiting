@@ -274,6 +274,61 @@ thresholds or inputs needs a reviewed successor policy row.
 2. Enable employer facts and the signal probe only after their own canaries
    above pass; a Run executed with either gate off never gains those signals.
 
+## A5-21 Person Enrich and GitHub follow-ups
+
+### Live shape verification (2026-09-12, PRO-171)
+
+Bounded, user-approved canaries through `scripts/providers/a5-person-enrich-canary.ts`
+used the workflows-selected key and spent 5.12 Crustdata credits (balance 326.14 to
+321.02), each call logged in the shared spend log. Redacted shape evidence is in
+`evidence/a5-21/person-enrich-account.json`, `person-enrich-profile.json` and
+`person-enrich-dev-platform.json`.
+
+- `/person/enrich` is enabled at 15 rpm with a 1-credit base; `dev_platform_profiles`
+  adds 1 credit, so a GitHub follow-up costs 2 and the policy's 2,000 milli-credit
+  reservation holds. Contact and social-post fields are premium and are never
+  requested.
+- The profile projection (`crustdata_person_id`, `basic_profile`, the profile URL,
+  `experience`, `education`, `skills`, `honors`, `profile_ranking`, `metadata`)
+  returned one `matched` entry with one confidence-1 match per call. Summary, role
+  descriptions and skills came back; honors were empty; `profile_ranking` and
+  `metadata` were not returned; `certifications` is disabled on this account and
+  is stored as `not_entitled`. No contact key appeared, and all three responses
+  normalized to valid profile-enrich snapshots whose identity matched the request.
+- Dotted `dev_platform_profiles` sub-fields are honoured. The inventory also lists
+  identifying GitHub sub-fields (email, name, bio, URLs, handles, organisation
+  logins, repository names); none are requested, and repository descriptions are
+  redacted before storage. The provider always adds `basic_profile` and
+  `social_handles`, which the normalizers never copy.
+
+Synthetic OpenAI canaries passed scorer prompt v5 (template sha256
+`004f0e089f0d8ff89e1f0aed2d0f9c90f2c3dc595cff99b0adbb5b648b675685`) under policy v2
+on an enriched engineer (prose criteria matched from summary, description and
+skills), a thin profile with GitHub evidence (a hands-on criterion matched from
+`basic_profile.dev_platform`) and a thin profile without it (unknown, nothing missed).
+Evidence: `evidence/a5-21/scorer-v5-*.json`.
+
+### Remaining before `A5_PERSON_ENRICH_ENABLED` or `A5_GITHUB_ENRICH_ENABLED` is set anywhere
+
+1. Operator review of the v5 canary outcomes, including the thin-with-GitHub case
+   that also matched a distributed-systems criterion from repository topics; then
+   activate scorer prompt v5 with cost policy v5 (not v4) for Runs pinned by
+   classifier v2.
+2. Observe `not_found`, `redacted`, several matches and confidence below 1 on the
+   account. The adapter treats several or uncertain matches as terminal
+   `provider_identity_ambiguous`.
+3. Establish whether a GitHub call bills when no GitHub profile exists; the
+   reservation assumes 2,000 milli-credits either way.
+4. Confirm the shared capability probe records `sourcingProfileAdmissionV1` for the
+   target account; Person Enrich admission requires it.
+5. Run one gated local two-stage acceptance (orchestrator-owned) and check top-60
+   enrichment, Stage-2 median coverage of at least 0.7, prose criteria resolving and a
+   total Run cost of at most 100 credits.
+
+Rollback: unset both gates. Pending enrichment then ends `skipped_disabled` without a
+provider call and the Run completes; stored snapshots, evaluations and the accepted
+pointer remain.
+
 ## Activation order and rollback
 
 The environment owner performs these steps only after the missing evidence is accepted. No command here was run against hosted state.

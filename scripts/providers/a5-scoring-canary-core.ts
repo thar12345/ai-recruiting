@@ -17,6 +17,10 @@ import {
   type SourcingProfessionalSnapshotForEvaluation,
   type StrategyCriteriaV1,
 } from "@provena/domain";
+import type {
+  SourcingDevPlatformEvidenceValue,
+  SourcingProfessionalProfileSnapshotV2,
+} from "@provena/contracts";
 import {
   sourcingEngineerProfileV2Fixture,
   sourcingProfessionalProfileV2Fixtures,
@@ -253,8 +257,12 @@ export async function executeA5ScoringCanary(
 export type A5ScoringV3CanaryCase = "scorer_v3_engineer" | "scorer_v3_thin";
 export type A5ScoringV4CanaryCase =
   "scorer_v4_nyc_engineer" | "scorer_v4_remote_engineer";
+export type A5ScoringV5CanaryCase =
+  | "scorer_v5_enriched_engineer"
+  | "scorer_v5_thin_github"
+  | "scorer_v5_thin_no_github";
 type A5ScoringPolicyV2CanaryCase =
-  A5ScoringV3CanaryCase | A5ScoringV4CanaryCase;
+  A5ScoringV3CanaryCase | A5ScoringV4CanaryCase | A5ScoringV5CanaryCase;
 
 const promptV2TemplateChecksum =
   "a2a665159924499e5de53b65d9ed5458b30533f41991bb1253e90bfd167142d4";
@@ -262,6 +270,8 @@ const promptV3TemplateChecksum =
   "8cb2a4591f4de92785471e6008d28a121ee38440c3111903d6e463fb7f2d465e";
 const promptV4TemplateChecksum =
   "1acb6335e7f703f0a8bcb057b6765b79651aaa04265f719ad62fae8d7e242658";
+const promptV5TemplateChecksum =
+  "004f0e089f0d8ff89e1f0aed2d0f9c90f2c3dc595cff99b0adbb5b648b675685";
 const promptOutputSchemaHash =
   "182cb9ac09fa17d416cc932b1264390c72b4110d18f3c9ca97115986162952b7";
 
@@ -341,6 +351,36 @@ export function a5ScoringPromptV4Template(
 }
 
 /**
+ * Rebuild inactive prompt v5 exactly as the A5-21 migration derives it from
+ * prompt v4 (`||$v5_amendment$...$v5_amendment$;`), and refuse unless every
+ * pinned hash matches.
+ */
+export function a5ScoringPromptV5Template(
+  promptV2Migration: string,
+  promptV3Migration: string,
+  promptV4Migration: string,
+  promptV5Migration: string,
+): string {
+  const previous = a5ScoringPromptV4Template(
+    promptV2Migration,
+    promptV3Migration,
+    promptV4Migration,
+  );
+  const amendments = [
+    ...promptV5Migration.matchAll(
+      /\|\|\$v5_amendment\$(.*?)\$v5_amendment\$;/gsu,
+    ),
+  ];
+  const amendment = amendments[0]?.[1];
+  if (amendments.length !== 1 || amendment === undefined)
+    throw new Error("Reviewed scoring prompt unavailable.");
+  const template = previous + amendment;
+  if (checksum(template) !== promptV5TemplateChecksum)
+    throw new Error("Reviewed scoring prompt unavailable.");
+  return template;
+}
+
+/**
  * Six synthetic String AI-style criteria: location, seniority and tenure are
  * resolvable on Search, the two prose criteria are not, and the founder penalty
  * is judged from titles.
@@ -412,8 +452,33 @@ const v3Criteria: StrategyCriteriaV1 = {
   ],
 };
 
+/**
+ * The v3 criteria plus a hands-on engineering criterion that GitHub evidence
+ * may support. On an enriched scope every criterion is resolvable.
+ */
+const v5Criteria: StrategyCriteriaV1 = {
+  schemaVersion: 1,
+  items: [
+    ...v3Criteria.items,
+    {
+      id: "hands_on_go_distributed_systems",
+      label: "Hands-on Go distributed systems",
+      description:
+        "Writes Go code hands-on for distributed systems or replicated storage.",
+      effect: "positive",
+      magnitude: 2,
+      weightLabel: "medium",
+      ordinal: 6,
+      hardConstraintFilterIds: [],
+    },
+  ],
+};
+
 /** Structured-field families the v3 amendment directs the scorer to cite. */
 const v3FieldFamilies = Object.freeze({
+  prose:
+    /^(?:basic_profile\.(?:summary|profile_summary|skills|honors|certifications)|employment\.(?:current|past)\.\d+\.description)$/u,
+  devPlatform: /^basic_profile\.dev_platform$/u,
   location: /^basic_profile\.location_(?:raw|city|region|country)$/u,
   seniority:
     /^(?:basic_profile\.normalized_title|employment\.(?:current|past)\.\d+\.(?:title|seniority_level|function_category))$/u,
@@ -423,10 +488,12 @@ const v3FieldFamilies = Object.freeze({
 
 /** Narrow each employment list to its own scope at runtime instead of casting. */
 function evaluationSnapshot(
-  snapshot: typeof sourcingEngineerProfileV2Fixture,
+  snapshot: SourcingProfessionalProfileSnapshotV2,
 ): SourcingProfessionalSnapshotForEvaluation {
+  const { devPlatform, ...rest } = snapshot;
   return {
-    ...snapshot,
+    ...rest,
+    ...(devPlatform === undefined ? {} : { devPlatform }),
     currentEmployment: snapshot.currentEmployment.filter(
       (job): job is typeof job & { scope: "current" } =>
         job.scope === "current",
@@ -456,6 +523,144 @@ function remoteEngineerSnapshot(): typeof sourcingEngineerProfileV2Fixture {
       country: at(fixture.location.country, "United States"),
     },
   };
+}
+
+const syntheticGithub: SourcingDevPlatformEvidenceValue = {
+  lastPushedOn: "2026-08-20",
+  maximumRepositoryStars: 180,
+  platform: "github",
+  primaryLanguages: ["Go", "Rust"],
+  repositoryCount: 14,
+  topRepositories: [
+    {
+      description: "A Raft-based replicated log for distributed storage.",
+      language: "Go",
+      stars: 180,
+      topics: ["distributed-systems", "raft", "consensus"],
+    },
+    {
+      description: "Load generator for gRPC services.",
+      language: "Go",
+      stars: 35,
+      topics: ["grpc", "benchmark"],
+    },
+  ],
+  totalStars: 230,
+};
+
+/**
+ * The synthetic engineer as a profile-enrich snapshot. `github` undefined
+ * leaves GitHub unrequested; null records a requested but absent profile.
+ */
+export function a5ScoringEnrichedEngineerSnapshot(
+  options: Readonly<{
+    currentDescription: string | null;
+    github: SourcingDevPlatformEvidenceValue | null | undefined;
+    pastDescription: string | null;
+    skills: readonly string[] | null;
+    summary: string | null;
+  }>,
+): SourcingProfessionalProfileSnapshotV2 {
+  const fixture = sourcingEngineerProfileV2Fixture;
+  const absent = (sourceFieldId: string) => ({
+    availability: "absent" as const,
+    sourceFieldId,
+    truncation: null,
+    value: null,
+  });
+  const text = (sourceFieldId: string, value: string | null) =>
+    value === null
+      ? absent(sourceFieldId)
+      : {
+          availability: "present" as const,
+          sourceFieldId,
+          truncation: null,
+          value,
+        };
+  return {
+    ...fixture,
+    evidenceScope: "profile_enrich",
+    profileSummary: text(fixture.profileSummary.sourceFieldId, options.summary),
+    skills:
+      options.skills === null
+        ? absent(fixture.skills.sourceFieldId)
+        : {
+            availability: "present",
+            sourceFieldId: fixture.skills.sourceFieldId,
+            truncation: null,
+            value: [...options.skills],
+          },
+    honors: absent(fixture.honors.sourceFieldId),
+    currentEmployment: fixture.currentEmployment.map((job) => ({
+      ...job,
+      description: text(
+        job.description.sourceFieldId,
+        options.currentDescription,
+      ),
+    })),
+    pastEmployment: fixture.pastEmployment.map((job) => ({
+      ...job,
+      description: text(job.description.sourceFieldId, options.pastDescription),
+    })),
+    ...(options.github === undefined
+      ? {}
+      : {
+          devPlatform:
+            options.github === null
+              ? absent("basic_profile.dev_platform")
+              : {
+                  availability: "present" as const,
+                  sourceFieldId: "basic_profile.dev_platform",
+                  truncation: null,
+                  value: options.github,
+                },
+        }),
+  };
+}
+
+function v5Snapshot(caseId: A5ScoringV5CanaryCase) {
+  if (caseId === "scorer_v5_enriched_engineer")
+    return a5ScoringEnrichedEngineerSnapshot({
+      currentDescription:
+        "Owned the payments ledger service end to end, from design through on-call, running a multi-region distributed event pipeline.",
+      github: undefined,
+      pastDescription:
+        "Built and operated a sharded shipment-tracking store across three data centers.",
+      skills: ["Go", "Kafka", "Distributed Systems"],
+      summary:
+        "Senior engineer who builds distributed payment systems and owns production services end to end.",
+    });
+  return a5ScoringEnrichedEngineerSnapshot({
+    currentDescription: null,
+    github: caseId === "scorer_v5_thin_github" ? syntheticGithub : null,
+    pastDescription: null,
+    skills: null,
+    summary: null,
+  });
+}
+
+export function a5ScoringV5CanaryPlan(
+  caseId: A5ScoringV5CanaryCase,
+  promptV2Migration: string,
+  promptV3Migration: string,
+  promptV4Migration: string,
+  promptV5Migration: string,
+) {
+  return scoringPolicyV2CanaryPlan({
+    caseId,
+    classifierVersion: strategyCriterionEvidenceClassifierVersionV2,
+    costPolicyId: "openai-gpt-5.6-terra-2026-09-12-v5",
+    criteria: v5Criteria,
+    evidenceScope: "profile_enrich",
+    promptId: "a5080000-0000-4000-8000-000000000005",
+    snapshot: v5Snapshot(caseId),
+    template: a5ScoringPromptV5Template(
+      promptV2Migration,
+      promptV3Migration,
+      promptV4Migration,
+      promptV5Migration,
+    ),
+  });
 }
 
 export function a5ScoringV3CanaryPlan(
@@ -506,11 +711,14 @@ function scoringPolicyV2CanaryPlan(
     caseId: A5ScoringPolicyV2CanaryCase;
     classifierVersion: StrategyCriterionEvidenceClassifierVersion;
     costPolicyId: string;
+    criteria?: StrategyCriteriaV1;
+    evidenceScope?: "search" | "profile_enrich";
     promptId: string;
-    snapshot: typeof sourcingEngineerProfileV2Fixture;
+    snapshot: SourcingProfessionalProfileSnapshotV2;
     template: string;
   }>,
 ) {
+  const rubric = options.criteria ?? v3Criteria;
   const { caseId, template } = options;
   const schemaHash = checksum(
     canonicalStrategyJson(sourcingEvaluationModelOutputJsonSchema),
@@ -525,7 +733,7 @@ function scoringPolicyV2CanaryPlan(
     schemaHash,
     template,
   };
-  const criterionEvidence = v3Criteria.items.map((item) => {
+  const criterionEvidence = rubric.items.map((item) => {
     const profile = classifyStrategyCriterionEvidence(
       item,
       options.classifierVersion,
@@ -533,12 +741,15 @@ function scoringPolicyV2CanaryPlan(
     return {
       criterionId: item.id,
       evidenceKinds: profile.evidenceKinds,
-      resolvableOnThisScope: profile.resolvableOnSearch,
+      resolvableOnThisScope:
+        options.evidenceScope === "profile_enrich"
+          ? true
+          : profile.resolvableOnSearch,
     };
   });
   const built = buildSourcingEvaluationInputV2(
     evaluationSnapshot(options.snapshot),
-    v3Criteria,
+    rubric,
     criterionEvidence,
     {
       promptUtf8ByteCount: Buffer.byteLength(template),
@@ -680,24 +891,54 @@ export async function executeA5ScoringV3Canary(
     const unresolvableUnknown = criteria
       .filter((item) => !item.resolvableOnThisScope)
       .every((item) => item.outcome === "unknown");
+    const outcomeOf = (criterionId: string) =>
+      criteria.find((item) => item.criterionId === criterionId)?.outcome ??
+      null;
+    const proseCriteria = [
+      "production_software_ownership",
+      "distributed_systems_depth",
+    ];
+    // Stage-2 rules: enriched prose resolves; GitHub supports only the
+    // hands-on criterion; missing GitHub stays unknown and nothing is missed.
+    const enrichedEvidenceRule =
+      plan.caseId === "scorer_v5_enriched_engineer"
+        ? proseCriteria.every(
+            (id) =>
+              outcomeOf(id) !== null &&
+              outcomeOf(id) !== "unknown" &&
+              cites(id, "prose"),
+          )
+        : plan.caseId === "scorer_v5_thin_github"
+          ? outcomeOf("hands_on_go_distributed_systems") === "matched" &&
+            cites("hands_on_go_distributed_systems", "devPlatform") &&
+            outcomeOf("production_software_ownership") !== "missed"
+          : plan.caseId === "scorer_v5_thin_no_github"
+            ? outcomeOf("hands_on_go_distributed_systems") === "unknown" &&
+              [...proseCriteria, "hands_on_go_distributed_systems"].every(
+                (id) => outcomeOf(id) !== "missed",
+              )
+            : null;
     const relocationCriterionOutcome =
       criteria.find((item) => item.criterionId === "nyc_area_or_relocation_fit")
         ?.outcome ?? null;
     const structuredFieldsUsed =
-      plan.caseId === "scorer_v3_engineer"
-        ? cites("nyc_area_or_relocation_fit", "location") &&
-          cites("senior_software_engineer_title", "seniority") &&
-          cites("current_role_tenure", "tenure")
-        : plan.caseId === "scorer_v4_nyc_engineer"
-          ? relocationCriterionOutcome === "matched" &&
-            cites("nyc_area_or_relocation_fit", "location") &&
+      enrichedEvidenceRule !== null
+        ? enrichedEvidenceRule &&
+          cites("senior_software_engineer_title", "seniority")
+        : plan.caseId === "scorer_v3_engineer"
+          ? cites("nyc_area_or_relocation_fit", "location") &&
             cites("senior_software_engineer_title", "seniority") &&
             cites("current_role_tenure", "tenure")
-          : plan.caseId === "scorer_v4_remote_engineer"
-            ? relocationCriterionOutcome === "unknown" &&
+          : plan.caseId === "scorer_v4_nyc_engineer"
+            ? relocationCriterionOutcome === "matched" &&
+              cites("nyc_area_or_relocation_fit", "location") &&
               cites("senior_software_engineer_title", "seniority") &&
               cites("current_role_tenure", "tenure")
-            : cites("nyc_area_or_relocation_fit", "location");
+            : plan.caseId === "scorer_v4_remote_engineer"
+              ? relocationCriterionOutcome === "unknown" &&
+                cites("senior_software_engineer_title", "seniority") &&
+                cites("current_role_tenure", "tenure")
+              : cites("nyc_area_or_relocation_fit", "location");
     return {
       ...base,
       calls: result.dispatched ? 1 : 0,
@@ -714,6 +955,7 @@ export async function executeA5ScoringV3Canary(
         evaluation?.ok === false ? evaluation.error.code : null,
       unresolvableUnknown,
       relocationCriterionOutcome,
+      enrichedEvidenceRule,
       structuredFieldsUsed,
       usageWithinBound,
       criteria,
@@ -747,3 +989,4 @@ export async function executeA5ScoringV3Canary(
 }
 
 export const executeA5ScoringV4Canary = executeA5ScoringV3Canary;
+export const executeA5ScoringV5Canary = executeA5ScoringV3Canary;
