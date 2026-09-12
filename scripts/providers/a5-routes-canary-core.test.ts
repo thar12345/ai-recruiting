@@ -169,10 +169,28 @@ test("a completed run reports only closed shape evidence", async () => {
     assert.equal(serialized.includes(sentinel), false);
   const tenure = report.calls.find(
     (call) => call.id === "sort_company_tenure_desc",
-  ) as { ordering: { latestValueFollowsOrder: boolean | null } };
-  assert.equal(tenure.ordering.latestValueFollowsOrder, true);
+  ) as {
+    ordering: { current: { latestValueFollowsOrder: boolean | null } };
+  };
+  assert.equal(tenure.ordering.current.latestValueFollowsOrder, true);
   const started = report.calls.find(
     (call) => call.id === "sort_role_started_asc",
-  ) as { ordering: { earliestValueFollowsOrder: boolean | null } };
-  assert.equal(started.ordering.earliestValueFollowsOrder, true);
+  ) as {
+    ordering: { current: { earliestValueFollowsOrder: boolean | null } };
+  };
+  assert.equal(started.ordering.current.earliestValueFollowsOrder, true);
+});
+
+test("the sort recheck packet samples only the inventoried employment orders", async () => {
+  const plan = await a5RoutesCanaryPlan("strategy_routes_sort_recheck");
+  assert.deepEqual(
+    plan.samples.map((sample) => sample.body.sorts[0].field),
+    [
+      "experience.employment_details.start_date",
+      "experience.employment_details.start_date",
+      "experience.employment_details.years_at_company_raw",
+    ],
+  );
+  assert.ok(plan.samples.every((sample) => sample.body.limit === 3));
+  assert.equal(plan.probes.length, 0);
 });

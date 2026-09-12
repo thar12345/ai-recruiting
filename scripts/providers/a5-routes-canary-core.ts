@@ -19,11 +19,14 @@ const cumulativeMilliCreditCeiling = 2_000;
 const reserveCredits = 200;
 
 export type A5RoutesCanaryCase =
-  "strategy_routes_account_shapes" | "strategy_routes_sort_field_inventory";
+  | "strategy_routes_account_shapes"
+  | "strategy_routes_sort_field_inventory"
+  | "strategy_routes_sort_recheck";
 
 export const a5RoutesCanaryCases: readonly A5RoutesCanaryCase[] = [
   "strategy_routes_account_shapes",
   "strategy_routes_sort_field_inventory",
+  "strategy_routes_sort_recheck",
 ];
 
 /**
@@ -209,12 +212,90 @@ async function sortFieldInventoryPlan() {
   });
 }
 
+/**
+ * The inventory lists employment start date and company tenure only across
+ * every employment. Three small samples show which order those paths give
+ * before a route order is pinned to them.
+ */
+async function sortRecheckPlan() {
+  const routes = await compiledCanaryRoutes();
+  const fields = [
+    "crustdata_person_id",
+    "experience.employment_details.current",
+    "experience.employment_details.past",
+  ];
+  const packet = {
+    apiVersion: "2025-11-01",
+    asOfDateUtc,
+    probes: [] as readonly never[],
+    samples: [
+      {
+        id: "sort_employment_start_date_asc",
+        observe: { key: "start_date", order: "asc" },
+        body: {
+          fields,
+          filters: routes[0]!.wireFilter,
+          limit: 3,
+          sorts: [
+            { field: "experience.employment_details.start_date", order: "asc" },
+            identitySort,
+          ],
+        },
+      },
+      {
+        id: "sort_employment_start_date_desc",
+        observe: { key: "start_date", order: "desc" },
+        body: {
+          fields,
+          filters: routes[0]!.wireFilter,
+          limit: 3,
+          sorts: [
+            {
+              field: "experience.employment_details.start_date",
+              order: "desc",
+            },
+            identitySort,
+          ],
+        },
+      },
+      {
+        id: "sort_employment_years_at_company_desc",
+        observe: { key: "years_at_company_raw", order: "desc" },
+        body: {
+          fields,
+          filters: routes[0]!.wireFilter,
+          limit: 3,
+          sorts: [
+            {
+              field: "experience.employment_details.years_at_company_raw",
+              order: "desc",
+            },
+            identitySort,
+          ],
+        },
+      },
+    ],
+  } as const;
+  return Object.freeze({
+    ...packet,
+    caseId: "strategy_routes_sort_recheck" as const,
+    cumulativeMilliCreditCeiling,
+    estimatedMaximumMilliCredits: 270,
+    maximumReturnedProfiles: 9,
+    requestChecksum: createHash("sha256")
+      .update(canonicalStrategyJson(packet))
+      .digest("hex"),
+    reserveCredits,
+  });
+}
+
 /** Fixed, reviewable request packet. Nothing here pages, retries or replaces. */
 export async function a5RoutesCanaryPlan(
   caseId: A5RoutesCanaryCase = "strategy_routes_account_shapes",
 ) {
   if (caseId === "strategy_routes_sort_field_inventory")
     return sortFieldInventoryPlan();
+  if (caseId === "strategy_routes_sort_recheck") return sortRecheckPlan();
   const filters = routedNycSeniorIcFilters();
   const compiled = await compileStrategyCrustdataFilters({
     asOfDateUtc,
@@ -359,15 +440,23 @@ function rows(json: unknown): readonly unknown[] {
   return [];
 }
 
-function currentEmployments(row: unknown): readonly Record<string, unknown>[] {
+function employments(
+  row: unknown,
+  scope: "current" | "all",
+): readonly Record<string, unknown>[] {
   if (!isRecord(row)) return [];
   const experience = isRecord(row.experience) ? row.experience : null;
   const details =
     experience !== null && isRecord(experience.employment_details)
       ? experience.employment_details
       : null;
-  const current = details?.current;
-  return Array.isArray(current) ? current.filter(isRecord) : [];
+  const groups =
+    scope === "current"
+      ? [details?.current]
+      : [details?.current, details?.past];
+  return groups.flatMap((group) =>
+    Array.isArray(group) ? group.filter(isRecord) : [],
+  );
 }
 
 function valueFormat(value: unknown): string {
@@ -397,6 +486,18 @@ function ordering(
   returned: readonly unknown[],
   observe: Readonly<{ key: string; order: "asc" | "desc" }>,
 ) {
+  return {
+    current: orderingForScope(returned, observe, "current"),
+    allEmployments: orderingForScope(returned, observe, "all"),
+  };
+}
+
+function orderingForScope(
+  returned: readonly unknown[],
+  observe: Readonly<{ key: string; order: "asc" | "desc" }>,
+  scope: "current" | "all",
+) {
+  const currentEmployments = (row: unknown) => employments(row, scope);
   const series = (pick: "min" | "max") =>
     returned.map((row) => {
       const values = currentEmployments(row)
