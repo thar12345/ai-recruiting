@@ -100,42 +100,6 @@ describe("Crust Strategy pool-size probe", () => {
     });
   });
 
-  it("reports the rate-window reset as a cooldown only once the window is spent", async () => {
-    // The live account answers every Search with the window reset, here
-    // with 29 of 30 requests left; that is not a request to pause.
-    const open = adapter(
-      { profiles: [], total_count: 24_629 },
-      {
-        "x-credits-used": "0.030",
-        "x-ratelimit-limit": "30",
-        "x-ratelimit-remaining": "29",
-        "x-ratelimit-reset": "60",
-      },
-    );
-    expect(await open.probe.probe(request)).toMatchObject({
-      providerOutcome: "accepted",
-      retryAfterMs: null,
-    });
-    const spent = adapter(
-      { profiles: [], total_count: 24_629 },
-      {
-        "x-credits-used": "0.030",
-        "x-ratelimit-remaining": "0",
-        "x-ratelimit-reset": "60",
-      },
-    );
-    expect(
-      (await spent.probe.probe(request)).retryAfterMs,
-    ).toBeGreaterThanOrEqual(60_000);
-    const unreported = adapter(
-      { profiles: [], total_count: 24_629 },
-      { "x-credits-used": "0.030", "x-ratelimit-reset": "60" },
-    );
-    expect(
-      (await unreported.probe.probe(request)).retryAfterMs,
-    ).toBeGreaterThanOrEqual(60_000);
-  });
-
   it("retains throttling and unknown dispatch without a retry", async () => {
     const throttled = adapter(
       null,

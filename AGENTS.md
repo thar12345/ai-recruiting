@@ -683,8 +683,8 @@ routes are counted by `private.admit_strategy_candidate_pool_probe` in
 triggers at most two regenerations with that pool evidence, even while another
 route is still unmeasured. Every candidate is counted, the last one too. Probe
 settlement holds the shared Search permit for a reported cooldown, which the
-probe adapter reports only for a spent, unreported or refused rate window (a
-bounded PRO-184 canary showed the account sends a 60-second
+probe adapter reports only for a spent, unreported or refused rate window
+(bounded PRO-184 and PRO-187 canaries showed the account sends a 60-second
 `x-ratelimit-reset` on every answer while requests remain), and the workflow
 uses that cooldown as its next wait; its wait budget grows with the route count (five backed-off waits and 130 seconds per route,
 the backoff restarting whenever a retry counts another route). The first
@@ -929,7 +929,15 @@ permission. Crust pacing is shared with preflights, probes and discovery, so a
 outside the sensitive step and re-enters the same admission up to eight
 backed-off times (about eight minutes) before stopping with the closed code;
 employer facts, signal probes and Strategy pool refinement back off their waits
-the same way. Execution compares a Run's pinned capability context with the
+the same way. Every sourcing Crust adapter (professional Search on indexed,
+ranked and company-cohort routes, import lookup, the pool and signal probes,
+Person Enrich and its GitHub follow-up, employer-facts and cohort Company
+Search, Company Enrich, autocomplete and capability discovery) reads rate
+headers through one shared parser that reports `x-ratelimit-reset` as a
+cooldown only when `x-ratelimit-remaining` is 0, missing or malformed, or the
+answer is a 429, so settlement no longer holds the shared token and endpoint
+gates for a minute after every call; the Outreach-lane contact enrichment
+adapter still reports every reset. Execution compares a Run's pinned capability context with the
 current one apart from the observation times and remaining credits a scheduled
 refresh replaces, and requires that current observation and Search proof to be
 valid, so a refresh during a wait or between routes no longer stops a Run.
