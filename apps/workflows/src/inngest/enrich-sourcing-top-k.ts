@@ -16,6 +16,7 @@ import {
   type SourcingEnrichmentCounts,
 } from "@provena/contracts";
 
+import { crustAdmissionWaitSeconds } from "./crust-admission-wait";
 import { fanOutPersistedSourcingEvaluations } from "./execute-sourcing-run";
 
 export const sourcingRunEnrichRequestedEvent = eventType(
@@ -49,7 +50,9 @@ const productionDependencies: EnrichSourcingTopKDependencies = Object.freeze({
 // the extra chunks absorb skips and replays after a lost step acknowledgement.
 const maximumChunks = 8;
 const callsPerChunk = sourcingEnrichmentPolicyV1.callsPerChunk;
-const maximumWaits = 60;
+// A rate wait or busy endpoint permit reserves nothing, so the same admission is
+// re-entered after the shared Crust backoff, as Search pacing does.
+const pacingWaitsPerCall = 8;
 
 type CallTally = {
   settled: number;
@@ -183,9 +186,8 @@ export function createEnrichSourcingTopK(
         chunk += 1
       ) {
         for (let call = 0; call < callsPerChunk; call += 1) {
-          const result = await step.run(
-            `enrich-sourcing-profile-${chunk}-${call}`,
-            async () => {
+          const admitAndCall = (stepId: string) =>
+            step.run(stepId, async () => {
               const outcome = await executeSourcingEnrichmentCall(
                 { provider: runtime.provider, store },
                 {
@@ -198,8 +200,27 @@ export function createEnrichSourcingTopK(
               if (outcome.outcome === "unavailable")
                 throw new Error("sourcing_enrichment_call_unavailable");
               return outcome;
-            },
+            });
+          let result: unknown = await admitAndCall(
+            `enrich-sourcing-profile-${chunk}-${call}`,
           );
+          for (
+            let wait = 0;
+            wait < pacingWaitsPerCall && outcomeOf(result) === "wait";
+            wait += 1
+          ) {
+            tally.waits += 1;
+            await step.sleep(
+              `wait-sourcing-enrichment-${chunk}-${call}-${wait}`,
+              `${crustAdmissionWaitSeconds(
+                wait,
+                (result as { retryAfterMs?: unknown }).retryAfterMs,
+              )}s`,
+            );
+            result = await admitAndCall(
+              `enrich-sourcing-profile-${chunk}-${call}-paced-${wait}`,
+            );
+          }
           const outcome = outcomeOf(result);
           if (outcome === "settled" || outcome === "already_settled") {
             tally.settled += 1;
@@ -210,22 +231,9 @@ export function createEnrichSourcingTopK(
             continue;
           }
           if (outcome === "wait") {
-            tally.waits += 1;
-            if (tally.waits > maximumWaits) {
-              finished = "deferred";
-              break;
-            }
-            const retryAfterMs = (result as { retryAfterMs?: unknown })
-              .retryAfterMs;
-            const seconds =
-              Number.isSafeInteger(retryAfterMs) && (retryAfterMs as number) > 0
-                ? Math.min(125, Math.ceil((retryAfterMs as number) / 1000))
-                : 5;
-            await step.sleep(
-              `wait-sourcing-enrichment-${chunk}-${call}`,
-              `${seconds}s`,
-            );
-            continue;
+            // The pacing budget ran out; recovery re-delivers the Run later.
+            finished = "deferred";
+            break;
           }
           if (
             outcome === "complete" ||

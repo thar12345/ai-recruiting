@@ -182,7 +182,9 @@ describe("Stage-2 enrichment worker", () => {
         includeDevPlatform: true,
         provider: port,
       }),
-      steps: [{ handler: () => undefined, id: "wait-sourcing-enrichment-0-1" }],
+      steps: [
+        { handler: () => undefined, id: "wait-sourcing-enrichment-0-1-0" },
+      ],
     }).execute({ events: [event] });
     expect(result.error).toBeUndefined();
     expect(result.result).toEqual({

@@ -232,8 +232,12 @@ automatic request. Each `enrich-sourcing-profile-{chunk}-{call}` step, in chunks
 of fifteen separated by `pace-sourcing-enrichment-chunk-{n}` sleeps, admits
 exactly one Person Enrich call as work kind `enrichment` on the `profile`
 endpoint permit and Crust token gate, commits `calling` before HTTP, calls the
-adapter at most once and settles the exact attempt; admission waits use
-`wait-sourcing-enrichment-{chunk}-{call}` sleeps between steps. An expired
+adapter at most once and settles the exact attempt. A rate wait or busy endpoint
+permit reserves nothing: the worker sleeps outside the step in
+`wait-sourcing-enrichment-{chunk}-{call}-{n}` with the shared Crust admission
+backoff and re-enters the same admission, at most eight times per call, as
+Search pacing does; an exhausted budget defers the Run to recovery rather than
+ending it. An expired
 possible dispatch becomes terminal `unknown` and is never re-sent. The LinkedIn
 URL and the enriched profile stay inside the sensitive step, and only counts and
 closed codes cross it. After the calls the worker hands pending stage-2 scoring
