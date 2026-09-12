@@ -19,7 +19,7 @@ const commonSources = [
 export function verifyA5CanarySource(
   input: Readonly<{
     root: string;
-    kind: "search" | "scoring" | "import" | "filters-v3";
+    kind: "search" | "scoring" | "import" | "company" | "filters-v3";
     expectedSourceSha: string;
   }>,
 ): Readonly<{ sourceSha: string; journalDirectory: string }> {
@@ -29,6 +29,7 @@ export function verifyA5CanarySource(
       (input.kind !== "search" &&
         input.kind !== "scoring" &&
         input.kind !== "import" &&
+        input.kind !== "company" &&
         input.kind !== "filters-v3")
     )
       throw new Error(failureMessage);
@@ -70,6 +71,12 @@ export function verifyA5CanarySource(
             "supabase/migrations/20260909010000_activate_candidate_scoring.sql",
             "supabase/migrations/20260910201641_ground_candidate_scoring_evidence.sql",
             "supabase/migrations/20260911151000_candidate_scoring_policy_v2.sql",
+          ]
+        : []),
+      ...(input.kind === "company"
+        ? [
+            "packages/integrations/src/crust/company-facts.ts",
+            "packages/application/src/employer-facts.ts",
           ]
         : []),
     ]);
