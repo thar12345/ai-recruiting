@@ -161,6 +161,8 @@ const wholeRootRoute = Object.freeze({
   ingestedCount: 0,
   ingestionState: null,
   intent: null,
+  query: null,
+  retrievalFitCounts: null,
   ordinal: 0,
   probeObservedAt: null,
   probeTotalCount: null,

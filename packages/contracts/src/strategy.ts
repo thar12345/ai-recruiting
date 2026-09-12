@@ -56,6 +56,7 @@ import {
   strategyRouteMaximumCountV3,
   strategyRouteMinimumSharePercentV3,
   strategyRouteSortsV3,
+  strategyRankedRouteQueryMaximumCodePointsV3,
   strategyTextFieldsV3,
   type StrategyBooleanGroupV3,
   type StrategyContentV3,
@@ -2087,8 +2088,20 @@ const strategyCompanyCohortRouteV3Schema = z
   })
   .strict();
 
+/** The domain normalizer owns the query word, character and grounding rules. */
+const strategyRankedRouteV3Schema = z
+  .object({
+    childId: filterKeySchema,
+    intent: canonicalTextSchema(strategyRouteIntentMaximumCodePointsV3),
+    kind: z.literal("ranked"),
+    query: canonicalTextSchema(strategyRankedRouteQueryMaximumCodePointsV3),
+    share: z.number().int().min(strategyRouteMinimumSharePercentV3).max(100),
+  })
+  .strict();
+
 export const strategyRouteV3Schema = z.discriminatedUnion("kind", [
   strategyFilteredRouteV3Schema,
+  strategyRankedRouteV3Schema,
   strategyCompanyCohortRouteV3Schema,
 ]);
 

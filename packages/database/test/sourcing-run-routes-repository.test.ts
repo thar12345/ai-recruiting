@@ -16,7 +16,9 @@ const route = Object.freeze({
   ordinal: 0,
   childId: null,
   intent: null,
+  kind: "filtered",
   sort: "profile_updated",
+  query: null,
   share: 100,
   requestedLimit: 300,
   probeTotalCount: null,
@@ -30,7 +32,7 @@ const route = Object.freeze({
   ingestedCount: 0,
   quarantinedCount: 0,
   duplicateAcrossRoutesCount: 0,
-  kind: "filtered",
+  retrievalFitCounts: null,
   cohortPlan: null,
   cohort: null,
 });

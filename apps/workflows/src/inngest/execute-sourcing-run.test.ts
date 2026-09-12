@@ -786,6 +786,90 @@ describe("sourcing Run executor", () => {
     expect(executionStore.surfaceSourcingRunResults).toHaveBeenCalledOnce();
   });
 
+  it("dispatches a ranked route's exact-pool query and settles each row's Search fit", async () => {
+    const query = "Staff Software Engineer distributed systems";
+    const rankedRequest: ProfessionalSearchRequest = {
+      fields: [...sourcingProfessionalSearchProjectionV1, "fit"],
+      filters: request.filters,
+      limit: 100,
+      mode: "exact",
+      search: { mode: "hybrid", query },
+    };
+    const reserve = store().reserveSourcingSearchAttempt;
+    const executionStore = store({
+      loadSourcingRunRoutePlan: vi.fn(async () => ({
+        cohortRouteOrdinals: [],
+        outcome: "ready" as const,
+        routeCount: 2,
+      })),
+      reserveSourcingSearchAttempt: vi.fn(async (command) => {
+        const reservation = await reserve(command);
+        return command.routeOrdinal === 1 && reservation.outcome === "reserved"
+          ? { ...reservation, request: rankedRequest }
+          : reservation;
+      }),
+      finishSourcingRunRouteRetrieval: vi.fn(async () => ({
+        completedRouteCount: 2,
+        failedRouteCount: 0,
+        outcome: "evaluating" as const,
+      })),
+    });
+    const base = provider();
+    const tiers = ["strong", "possible", "weak"] as const;
+    const professionalSearch = {
+      provider: "crust" as const,
+      search: vi.fn(async (searchRequest: ProfessionalSearchRequest) => {
+        const outcome = await base.search();
+        return "search" in searchRequest
+          ? {
+              ...outcome,
+              value: {
+                ...outcome.value,
+                profiles: outcome.value.profiles
+                  .slice(0, tiers.length)
+                  .map((profile, index) => ({ ...profile, fit: tiers[index] })),
+                totalCount: 14_070,
+              },
+            }
+          : outcome;
+      }),
+    } satisfies ProfessionalSearchPort;
+
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, professionalSearch),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    const dispatched = professionalSearch.search.mock.calls.map(
+      ([searchRequest]) => searchRequest,
+    );
+    expect(
+      dispatched.map((searchRequest) => "search" in searchRequest),
+    ).toEqual([false, true]);
+    expect(dispatched[1]).toMatchObject({
+      limit: 100,
+      mode: "exact",
+      search: { mode: "hybrid", query },
+    });
+    expect(dispatched[1]).not.toHaveProperty("sorts");
+
+    const settledProfiles = (routeOrdinal: number) => {
+      const command = vi
+        .mocked(executionStore.settleSourcingSearchAttempt)
+        .mock.calls.map(([settlement]) => settlement)
+        .find((settlement) => settlement.fence.routeOrdinal === routeOrdinal);
+      if (command?.result.outcome !== "accepted")
+        throw new Error("Expected an accepted settlement");
+      return command.result.value.profiles;
+    };
+    expect(settledProfiles(1).map((profile) => profile.retrievalFit)).toEqual([
+      ...tiers,
+    ]);
+    expect(settledProfiles(0)[0]).not.toHaveProperty("retrievalFit");
+    // The tier crosses only into durable settlement, never a step result.
+    expect(JSON.stringify(result.result)).not.toMatch(/strong|possible|weak/u);
+  });
+
   it("reconciles once when every named route is refused", async () => {
     const executionStore = store({
       loadSourcingRunRoutePlan: vi.fn(async () => ({

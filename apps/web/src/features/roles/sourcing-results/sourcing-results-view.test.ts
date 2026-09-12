@@ -70,6 +70,7 @@ function candidate(
     profileSnapshotId: ids.snapshot,
     providerRank: 1,
     quadrant: "unscored",
+    retrievalFit: null,
     recentContact: {
       channel: "email",
       checkedAt: "2026-09-08T16:00:00.000Z",

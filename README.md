@@ -613,6 +613,15 @@ expansion v4 and feedback-review v4 prompts are seeded inactive, and behind the
 pool-probe gate generation regenerates at most twice against per-route pool
 counts. A bounded account canary checked route probes and orders and three
 consecutive synthetic v10 generations passed; nothing was activated.
+A route may instead be ranked: a grounded plain query ranks one alternative's
+exact filter pool through Crust hybrid Search, capped at the provider's
+100-result relevance window, and each result keeps the provider's fit tier as
+retrieval context for the Run panel, results and scorer, never as a criterion
+verdict. The Search adapter refuses a ranked request unless the default-off
+`A5_RANKED_ROUTE_ENABLED=1` is set, and ranked-route generation v11 and agent
+v7 prompts are seeded inactive. A bounded account canary checked the request
+shape and three consecutive synthetic v11 generations passed; nothing was
+activated.
 No hosted gate or provider account was activated. Guarded local A14 canaries
 and the A15 live-workflow acceptance
 run contacted the reviewed provider account with synthetic inputs. The final
@@ -743,7 +752,10 @@ freezes `app.sourcing_run_route_cohorts`, and only then lets that route's
 person Search target the cohort's company identities. An empty or refused
 cohort fails the route instead of searching without it. The route stays
 refused without a provider call unless `A5_COMPANY_COHORT_ROUTE_ENABLED=1` and
-the Crust key select the adapter, and no prompt emits the route kind yet. The
+the Crust key select the adapter. Inactive generation prompt v12 and agent
+prompt v8, chained from v11 and v7 as their own activation set, propose at most
+one such route and only from companies a Company Brain item names; a synthetic
+OpenAI canary passed v12 three consecutive times. The
 Run panel shows each cohort's outcome and company names without provider
 identifiers. A bounded account canary verified the Company Search and person
 company-id filter shapes on 2026-09-12.

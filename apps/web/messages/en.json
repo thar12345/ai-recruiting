@@ -912,9 +912,14 @@
               "returned": "Returned",
               "ingested": "Ingested",
               "duplicates": "Found by an earlier route",
+              "retrievalFit": "Search fit",
               "status": "Status"
             },
             "routeNumber": "Route {number, number}",
+            "rankedOrder": "Ranked by relevance",
+            "rankedQuery": "To “{query}”",
+            "fitCounts": "{strong, number} strong · {possible, number} possible · {weak, number} weak · {unreported, number} without a tier",
+            "fitNotRanked": "Not ranked",
             "share": "{share, number}%",
             "notRecorded": "Not recorded",
             "replacementAuthorized": "Replacement authorized",
@@ -1170,6 +1175,12 @@
             "coverage": "{known, number} of {total, number} signals known ({percent, number, percent}). Unknown signals are never counted as met.",
             "pending": "Receptivity signals have not been computed for this result yet.",
             "needsEnrichedEvidence": "Needs enriched evidence",
+            "retrievalFit": {
+              "description": "How the ranked Search ranked this profile for its query. It is not evidence about the person and never decides a criterion.",
+              "strong": "Search fit: strong",
+              "possible": "Search fit: possible",
+              "weak": "Search fit: weak"
+            },
             "points": {
               "raises": "+{points, number}",
               "lowers": "−{points, number}"
@@ -1506,6 +1517,7 @@
             "single": "This Strategy runs as one route: the whole Filters tree, with recently updated profiles first.",
             "routeHeading": "Route {number, number} · {intent}",
             "detail": "Retrieves {child} · {sort} · {share, number}% of the batch",
+            "rankedDetail": "Ranks {child} by relevance to “{query}” · {share, number}% of the batch, at most 100 people",
             "sorts": {
               "provider_id": "Provider order",
               "profile_updated": "Recently updated profiles first",

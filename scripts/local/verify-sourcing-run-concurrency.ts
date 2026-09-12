@@ -2963,7 +2963,7 @@ async function verifyRoutedRun(target: VerificationTarget): Promise<void> {
     const expectedFrozen = plannedRoutes.map((route, index) => ({
       ordinal: route.ordinal,
       childId: route.childId,
-      sort: route.sort,
+      sort: route.kind === "filtered" ? route.sort : null,
       share: route.share,
       limit: route.limit,
       requestHash: route.requestHash,
@@ -3367,7 +3367,7 @@ async function verifyCompanyCohortRun(
     stage = "frozen cohort route";
     const frozen = await migratorTransaction(owner, () =>
       owner.query<Record<string, unknown>>(
-        `select route_row.route_kind as kind,
+        `select route_row.kind,
            route_row.company_limit as "companyLimit",
            route_row.company_request_hash as "companyRequestHash",
            route_row.company_max_credits_milli::integer as "companyMaxCredits",

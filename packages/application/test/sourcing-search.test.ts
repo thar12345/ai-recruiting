@@ -117,6 +117,67 @@ function fixture() {
   };
 }
 
+describe("ranked Search retrieval fit", () => {
+  const rankedRequest: ProfessionalSearchRequest = {
+    fields: [...sourcingProfessionalSearchProjectionV1, "fit"],
+    filters: request.filters,
+    limit: 100,
+    mode: "exact",
+    search: { mode: "hybrid", query: "Backend engineer distributed systems" },
+  };
+
+  function settledProfiles(
+    searchRequest: ProfessionalSearchRequest,
+    profiles: readonly unknown[],
+  ) {
+    const f = fixture();
+    f.reserve.mockResolvedValue({ ...reserved, request: searchRequest });
+    const acceptedOutcome = accepted as Extract<
+      ProfessionalSearchOutcome,
+      { outcome: "accepted" }
+    >;
+    f.search.mockResolvedValue({
+      ...acceptedOutcome,
+      value: {
+        ...acceptedOutcome.value,
+        profiles: [...profiles],
+        totalCount: 14_070,
+      },
+    });
+    return f.run().then(() => {
+      const settled = f.settle.mock.calls[0]?.[0].result;
+      if (settled?.outcome !== "accepted")
+        throw new Error("Expected an accepted settlement");
+      return settled.value.profiles;
+    });
+  }
+
+  it("keeps the provider's reviewed tier beside each ranked row", async () => {
+    const profiles = await settledProfiles(rankedRequest, [
+      { crustdata_person_id: 42, fit: "strong" },
+      { crustdata_person_id: 43, fit: "unreviewed-tier" },
+      { crustdata_person_id: 44 },
+    ]);
+    expect(profiles.map((profile) => profile.retrievalFit)).toEqual([
+      "strong",
+      null,
+      null,
+    ]);
+    // The tier is retrieval evidence beside the snapshot, never inside it.
+    expect(
+      JSON.stringify(profiles.map((profile) => profile.record)),
+    ).not.toMatch(/strong|fit/u);
+  });
+
+  it("adds no retrieval key to an indexed Search row", async () => {
+    const profiles = await settledProfiles(request, [
+      { crustdata_person_id: 42, fit: "strong" },
+    ]);
+    expect(profiles).toHaveLength(1);
+    expect(profiles[0]).not.toHaveProperty("retrievalFit");
+  });
+});
+
 describe("executeSourcingSearch", () => {
   it("fences one call and sends the private receipt only to atomic settlement", async () => {
     const f = fixture();

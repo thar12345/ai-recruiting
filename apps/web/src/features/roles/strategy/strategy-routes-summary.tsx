@@ -35,6 +35,7 @@ export function StrategyRoutesSummary({
             {routes.map((route, index) => (
               <li
                 className="flex flex-col gap-0.5 rounded-md border px-3 py-2"
+                data-route-kind={route.kind}
                 key={route.childId}
               >
                 <span className="font-medium">
@@ -44,11 +45,17 @@ export function StrategyRoutesSummary({
                   })}
                 </span>
                 <span className="type-caption text-muted-foreground">
-                  {t("detail", {
-                    child: route.childId,
-                    share: route.share,
-                    sort: t(`sorts.${route.sort}`),
-                  })}
+                  {route.kind === "ranked"
+                    ? t("rankedDetail", {
+                        child: route.childId,
+                        query: route.query,
+                        share: route.share,
+                      })
+                    : t("detail", {
+                        child: route.childId,
+                        share: route.share,
+                        sort: t(`sorts.${route.sort}`),
+                      })}
                 </span>
                 {route.kind === "company_cohort" ? (
                   <StrategyCompanyCohortDetail route={route} />

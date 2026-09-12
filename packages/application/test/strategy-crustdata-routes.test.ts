@@ -42,6 +42,29 @@ const routedFilters = Object.freeze({
   ],
 }) as Parameters<typeof compileStrategyCrustdataFilters>[0]["filters"];
 
+const rankedQuery = "Staff Software Engineer backend distributed systems";
+
+/** The same alternatives with the staff alternative ranked by relevance. */
+const rankedFilters = Object.freeze({
+  ...vector.input.filters,
+  routes: [
+    {
+      childId: "senior_engineer",
+      intent: "Core NYC ICs",
+      kind: "filtered",
+      share: 70,
+      sort: "profile_updated",
+    },
+    {
+      childId: "staff_title",
+      intent: "Staff backend engineers",
+      kind: "ranked",
+      query: rankedQuery,
+      share: 30,
+    },
+  ],
+}) as Parameters<typeof compileStrategyCrustdataFilters>[0]["filters"];
+
 const exclusions = [
   "https://www.linkedin.com/in/synthetic-excluded-a",
   "https://www.linkedin.com/in/synthetic-excluded-b",
@@ -138,7 +161,11 @@ describe("Strategy Crustdata retrieval routes", () => {
         op: "and",
       },
     ]);
-    expect(routes.value.map((route) => route.sorts)).toEqual([
+    expect(
+      routes.value.map((route) =>
+        route.kind === "filtered" ? route.sorts : null,
+      ),
+    ).toEqual([
       sourcingCrustRouteSortWires.profile_updated,
       sourcingCrustRouteSortWires.company_tenure,
     ]);
@@ -170,7 +197,7 @@ describe("Strategy Crustdata retrieval routes", () => {
         route.ordinal,
         route.childId,
         route.request.limit,
-        route.request.sorts,
+        "sorts" in route.request ? route.request.sorts : null,
       ]),
     ).toEqual([
       [0, "senior_engineer", 70, sourcingCrustRouteSortWires.profile_updated],
@@ -235,5 +262,114 @@ describe("Strategy Crustdata retrieval routes", () => {
         routes: tooMany,
       }),
     ).resolves.toMatchObject({ ok: false });
+  });
+});
+
+describe("Strategy Crustdata ranked routes", () => {
+  it("compiles a ranked route over the same exact pool with its query and no order", async () => {
+    const whole = await compiled(rankedFilters);
+    const ranked = await compileStrategyCrustdataRoutes({
+      compiled: whole,
+      filters: rankedFilters,
+    });
+    const filtered = await compileStrategyCrustdataRoutes({
+      compiled: await compiled(routedFilters),
+      filters: routedFilters,
+    });
+    expect(ranked.ok && filtered.ok).toBe(true);
+    if (!ranked.ok || !filtered.ok) return;
+    const route = ranked.value[1]!;
+    expect(route).toMatchObject({
+      childId: "staff_title",
+      kind: "ranked",
+      ordinal: 1,
+      query: rankedQuery,
+      share: 30,
+    });
+    expect(route).not.toHaveProperty("sort");
+    expect(route).not.toHaveProperty("sorts");
+    // The ranked route searches exactly the pool its filtered twin reads.
+    expect(route.wireFilter).toEqual(filtered.value[1]!.wireFilter);
+    expect(route.filterHash).toBe(filtered.value[1]!.filterHash);
+  });
+
+  it("freezes an exact-pool hybrid request capped at the relevance window", async () => {
+    const whole = await compiled(rankedFilters);
+    const routes = await compileStrategyCrustdataRoutes({
+      compiled: whole,
+      filters: rankedFilters,
+    });
+    if (!routes.ok) throw new Error("Expected routes");
+    const plan = await buildStrategyCrustdataRouteRequests({
+      compiled: whole,
+      excludedLinkedInProfileUrls: exclusions,
+      maximumExclusions: 5_000,
+      projection: sourcingProfessionalSearchProjectionV2,
+      requestedBatchSize: 500,
+      routes: routes.value,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    const envelope = sourcingRunRoutesEnvelopeSchema.parse(plan.value.envelope);
+    // Unbounded shares would give the ranked route 150 rows.
+    expect(envelope.routes.map((route) => route.limit)).toEqual([400, 100]);
+    const ranked = envelope.routes[1]!;
+    expect(ranked).toMatchObject({ kind: "ranked", query: rankedQuery });
+    expect(ranked).not.toHaveProperty("sort");
+    expect(ranked.request).toEqual({
+      fields: [...sourcingProfessionalSearchProjectionV2, "fit"],
+      filters: routes.value[1]!.wireFilter,
+      limit: 100,
+      mode: "exact",
+      search: { mode: "hybrid", query: rankedQuery },
+    });
+    // The dispatched request carries the Run's exclusions, so the hash
+    // covers them; the database's derivation pins the same values.
+    expect([ranked.filterHash, ranked.requestHash]).toMatchInlineSnapshot(`
+      [
+        "1ded40672e2a874d2e2ae11c65d8074505aa87761e8438e0b03ffbc4d5aeef3a",
+        "b16cb4c16a63b5442007ca13758905c921a64eebf8588911b386f3ea373d8609",
+      ]
+    `);
+  });
+
+  it("refuses a batch the ranked routes cannot hold within the window", async () => {
+    const bothRanked = Object.freeze({
+      ...vector!.input.filters,
+      routes: [
+        {
+          childId: "senior_engineer",
+          intent: "Core NYC ICs",
+          kind: "ranked",
+          query: "Senior Software Engineer New York",
+          share: 50,
+        },
+        {
+          childId: "staff_title",
+          intent: "Staff backend engineers",
+          kind: "ranked",
+          query: rankedQuery,
+          share: 50,
+        },
+      ],
+    }) as Parameters<typeof compileStrategyCrustdataFilters>[0]["filters"];
+    const whole = await compiled(bothRanked);
+    const routes = await compileStrategyCrustdataRoutes({
+      compiled: whole,
+      filters: bothRanked,
+    });
+    if (!routes.ok) throw new Error("Expected routes");
+    await expect(
+      buildStrategyCrustdataRouteRequests({
+        compiled: whole,
+        excludedLinkedInProfileUrls: [],
+        maximumExclusions: 0,
+        requestedBatchSize: 300,
+        routes: routes.value,
+      }),
+    ).resolves.toEqual({
+      error: { code: "ranked_route_limit_exceeded" },
+      ok: false,
+    });
   });
 });

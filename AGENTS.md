@@ -744,7 +744,7 @@ changed items to the originating Member message. Candidate scoring, Run
 progress/lifecycle, imports, Strategy expansion and recent-feedback review are
 the live A5 exceptions below. No sample control mutates or navigates.
 
-A5-24 adds the `company_cohort` route kind to that route vocabulary, described with the A5 Run below; no generation or agent prompt emits it yet, and generation output or an agent proposal that names a company or domain absent from the exact Company Brain items is refused as `strategy_company_cohort_ungrounded`.
+A5-24 adds the `company_cohort` route kind to that route vocabulary, described with the A5 Run below. Inactive generation prompt v12 (`a4000000-0000-4000-8000-000000000015`) and agent prompt v8 (`…016`) are chained from v11 and v7 with company-first provider schemas as their own reviewed activation set: v12 keeps every v11 rule and adds exactly one recently-left company cohort route when a Company Brain item names competitors or companies the Role recruits from, and v8 carries the rule into proposals and pushes back on a company only a Member message names. Generation output or an agent proposal that names a company or domain absent from the exact Company Brain items is refused as `strategy_company_cohort_ungrounded`, regeneration pool evidence carries each route's kind including `company_cohort`, and expansion and feedback-review v4 cannot express a company cohort route.
 
 ### Sourcing Run request, bounded Search and safe surfacing (A5)
 
@@ -819,6 +819,39 @@ showed that `experience.employment_details.start_date` and
 `experience.employment_details.years_at_company_raw` sort across every
 employment, which the role-started and company-tenure orders use.
 
+A5-23 adds ranked routes. A Filters V3 route may be `kind: "ranked"` with a
+`query` in place of its sort: 2 to 24 canonical ASCII words of at most 200
+characters, every term grounded in the Role title, Company name, Brain items or
+the Strategy's filter literals (a proposal may also use Member messages and the
+approved base queries), with at most one ranked route; generation refuses an
+ungrounded query as `strategy_route_query_ungrounded`. A Run freezes a ranked
+route as `{filters, search: {query, mode: "hybrid"}, mode: "exact", limit}` with
+the professional projection plus `fit` and no sorts, which
+`private.sourcing_run_route_request_is_valid` and the closed transport schema
+both enforce. Its limit is capped at the provider's 100-result relevance window
+and the remainder goes to the filtered routes; a batch the window cannot hold is
+refused. The Search adapter refuses a ranked request before dispatch as
+`provider_not_configured` unless workflows-only `A5_RANKED_ROUTE_ENABLED=1`
+(exact `1`, default off) selected it, so the gate is enforced at admission, not
+at request time. Settlement keeps the provider's closed `fit` tier as immutable
+`retrieval_fit` on receipt rows and profile references;
+`private.load_sourcing_run_routes` returns each route's kind, query and fit
+counts, the results page returns the tier, and the scorer's schema-2 input
+carries it as `retrieval.fit` beside, never inside, criterion evidence, without
+a scorer prompt change. Regeneration pool evidence now carries the measured
+candidate's exact hard constraints and each route's kind. Inactive generation
+prompt v11 (`a4000000-0000-4000-8000-000000000013`) and agent prompt v7
+(`…014`) are chained from v10 and v6 with ranked-route provider schemas and a
+separate reviewed activation set; v11 also asks for intent-appropriate route
+orders, complete founder, executive and management exclusion families, a
+relocation route when the Brain permits relocation, Search-resolvable criteria
+with linked hard exclusions and unchanged hard constraints under pool feedback.
+Expansion and feedback-review v4 cannot express a ranked route. A bounded
+A5-23 account canary (0.21 credits) showed hybrid Search in exact mode keeps the
+filter pool's total, returns `fit` only when requested, accepts exclusions,
+refuses sorts and bills 30 milli-credits per row, and three consecutive
+synthetic v11 generations passed; nothing was activated.
+
 A5-24 adds company-first retrieval routes. A Filters V3 route of kind
 `company_cohort` names one `any`-root child and a provider-neutral company
 query: company names, lower-case domains or LinkedIn industries (at least one
@@ -857,7 +890,9 @@ company identifiers. A route pool estimate still counts a cohort route's person
 template, an upper bound before the cohort narrows it. A bounded A5-24 account
 canary (0.39 credits) verified the company filter columns, the anchor-or-bounds
 shape, the headcount order, per-company billing and both person company-id
-paths. No prompt row or gate was activated.
+paths. A synthetic OpenAI canary passed generation prompt v12's initial and
+pool-evidence regeneration cases three consecutive times after an earlier draft
+proposed no cohort route. No prompt row or gate was activated.
 
 The dedicated A5 dispatcher owns the sourcing event lane and the registered
 `execute-sourcing-run-v1` worker implements one bounded professional Search

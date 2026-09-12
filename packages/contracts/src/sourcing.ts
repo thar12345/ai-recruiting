@@ -621,6 +621,87 @@ export const sourcingCrustSearchRequestSchema =
     limit: z.number().int().min(100).max(500),
   });
 
+/**
+ * Ranked Search returns the provider's relevance tier only when `fit` is
+ * listed after the projection, and only within its top results; a ranked
+ * request never asks for more rows than that window (A5-23 account canary).
+ */
+export const sourcingRankedSearchFitField = "fit" as const;
+export const sourcingRankedSearchRowMaximum = 100 as const;
+
+export const sourcingRetrievalFits = Object.freeze([
+  "strong",
+  "possible",
+  "weak",
+] as const);
+export const sourcingRetrievalFitSchema = z.enum(sourcingRetrievalFits);
+export type SourcingRetrievalFit = z.output<typeof sourcingRetrievalFitSchema>;
+
+const rankedProjectionSchema = z
+  .array(
+    z.enum([
+      ...sourcingProfessionalSearchProjectionV2,
+      sourcingRankedSearchFitField,
+    ]),
+  )
+  .superRefine((fields, context) => {
+    if (
+      fields.at(-1) !== sourcingRankedSearchFitField ||
+      sourcingProfileSchemaVersionForProjection(fields.slice(0, -1)) === null
+    )
+      context.addIssue({
+        code: "custom",
+        message:
+          "A ranked Search requests an exact version-1 or version-2 projection followed by fit.",
+        path: [],
+      });
+  });
+
+/**
+ * A ranked Search: the filters define the exact pool (`mode: exact`) and the
+ * provider ranks it by hybrid relevance to one plain query. The provider
+ * refuses sorts beside a query, so a ranked request carries none.
+ */
+export const sourcingCrustRankedSearchTransportRequestSchema = z
+  .object({
+    filters: strategyCrustdataWireFilterSchemaV3,
+    fields: rankedProjectionSchema,
+    limit: z.number().int().min(1).max(sourcingRankedSearchRowMaximum),
+    mode: z.literal("exact"),
+    search: z
+      .object({ mode: z.literal("hybrid"), query: canonicalText(200) })
+      .strict(),
+    post_processing: z
+      .object({ exclude_profiles: z.array(linkedInProfileUrl).max(5_000) })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+/** Either reviewed Search request shape: indexed with a sort, or ranked. */
+export const sourcingCrustAnySearchTransportRequestSchema = z.union([
+  sourcingCrustSearchTransportRequestSchema,
+  sourcingCrustRankedSearchTransportRequestSchema,
+]);
+
+export type SourcingCrustRankedSearchRequest = z.output<
+  typeof sourcingCrustRankedSearchTransportRequestSchema
+>;
+export type SourcingCrustAnySearchRequest = z.output<
+  typeof sourcingCrustAnySearchTransportRequestSchema
+>;
+
+/** The snapshot schema a Search request produces; `fit` is not a profile field. */
+export function sourcingProfileSchemaVersionForSearchRequest(
+  request: Readonly<{ fields: readonly string[]; search?: unknown }>,
+): 1 | 2 | null {
+  if (request.search === undefined)
+    return sourcingProfileSchemaVersionForProjection(request.fields);
+  return request.fields.at(-1) === sourcingRankedSearchFitField
+    ? sourcingProfileSchemaVersionForProjection(request.fields.slice(0, -1))
+    : null;
+}
+
 export const sourcingCrustSearchResponseEnvelopeSchema = z
   .object({
     profiles: z.array(z.unknown()).max(500),

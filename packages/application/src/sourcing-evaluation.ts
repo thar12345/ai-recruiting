@@ -12,6 +12,7 @@ import {
   type SourcingCriterionEvidenceScope,
   type SourcingEvaluationInput as DomainSourcingEvaluationInput,
   type SourcingEvaluationModelOutput,
+  type SourcingEvaluationRetrievalContext,
   type SourcingProfessionalSnapshotForEvaluation,
   type SourcingScoringResult,
   type StrategyCriteriaV1,
@@ -148,6 +149,11 @@ export type ExactSourcingEvaluationWorkInput = Readonly<{
   profileSnapshot: SourcingProfessionalSnapshotForEvaluation;
   profileSnapshotId: string;
   prompt: CandidateScoringPrompt;
+  /**
+   * A ranked route's relevance tier for this result, or null for a result no
+   * ranked route retrieved. Retrieval context only, never evidence.
+   */
+  retrieval: SourcingEvaluationRetrievalContext | null;
   strategyVersionId: string;
   workItemId: string;
 }>;
@@ -443,7 +449,8 @@ function exactLoadedInput(
     ((input.policy.scoringPolicyVersion === 1 &&
       input.policy.inputSchemaVersion === 1 &&
       input.policy.profileSchemaVersion === 1 &&
-      input.criterionEvidence === null) ||
+      input.criterionEvidence === null &&
+      input.retrieval === null) ||
       (input.policy.scoringPolicyVersion === 2 &&
         input.policy.inputSchemaVersion === 2 &&
         (input.policy.profileSchemaVersion === 1 ||
@@ -665,7 +672,12 @@ export async function executeSourcingEvaluation(
       loaded.input.criteria,
       scopes,
       overhead,
-      { asOfDateUtc: loaded.input.asOfDateUtc },
+      {
+        asOfDateUtc: loaded.input.asOfDateUtc,
+        ...(loaded.input.retrieval === null
+          ? {}
+          : { retrieval: loaded.input.retrieval }),
+      },
     );
   } else {
     built = buildSourcingEvaluationInput(

@@ -66,12 +66,13 @@ export function SourcingRunRoutesTable({
               <TableHead scope="col">{t("columns.returned")}</TableHead>
               <TableHead scope="col">{t("columns.ingested")}</TableHead>
               <TableHead scope="col">{t("columns.duplicates")}</TableHead>
+              <TableHead scope="col">{t("columns.retrievalFit")}</TableHead>
               <TableHead scope="col">{t("columns.status")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {view.routes.map((route) => (
-              <TableRow key={route.ordinal}>
+              <TableRow data-route-kind={route.kind} key={route.ordinal}>
                 <TableCell className="font-medium">
                   {t("routeNumber", { number: route.ordinal + 1 })}
                 </TableCell>
@@ -85,7 +86,20 @@ export function SourcingRunRoutesTable({
                     <SourcingRunRouteCohort route={route} />
                   </div>
                 </TableCell>
-                <TableCell>{sorts(route.sort)}</TableCell>
+                <TableCell>
+                  {route.kind === "ranked" || route.sort === null ? (
+                    <div className="flex flex-col gap-0.5">
+                      <span>{t("rankedOrder")}</span>
+                      {route.query === null ? null : (
+                        <span className="type-caption text-muted-foreground">
+                          {t("rankedQuery", { query: route.query })}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    sorts(route.sort)
+                  )}
+                </TableCell>
                 <TableCell>{t("share", { share: route.share })}</TableCell>
                 <TableCell>{format.number(route.requestedLimit)}</TableCell>
                 <TableCell>{count(route.probeTotalCount)}</TableCell>
@@ -94,6 +108,18 @@ export function SourcingRunRoutesTable({
                 <TableCell>{format.number(route.ingestedCount)}</TableCell>
                 <TableCell>
                   {format.number(route.duplicateAcrossRoutesCount)}
+                </TableCell>
+                <TableCell>
+                  {route.kind !== "ranked"
+                    ? t("fitNotRanked")
+                    : route.retrievalFitCounts === null
+                      ? t("notRecorded")
+                      : t("fitCounts", {
+                          possible: route.retrievalFitCounts.possible,
+                          strong: route.retrievalFitCounts.strong,
+                          unreported: route.retrievalFitCounts.unreported,
+                          weak: route.retrievalFitCounts.weak,
+                        })}
                 </TableCell>
                 <TableCell>
                   <div className="flex flex-wrap gap-1">

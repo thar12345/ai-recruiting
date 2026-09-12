@@ -227,20 +227,20 @@ exception when others then
 end
 $function$;
 
+-- A5-23's validator branches on the route kind; a company cohort route is one
+-- more branch, and the shared child, intent and share checks still follow.
 select private.a5_24_patch_function(
   'private.strategy_filter_routes_v3_are_valid(jsonb)',
-  $old$    if not private.strategy_json_has_exact_keys(
-        route, array['childId','intent','kind','share','sort']::text[]
-      )
-      or route ->> 'kind' is distinct from 'filtered'$old$,
-  $new$    if not coalesce(
-        (route ->> 'kind' = 'filtered'
-          and private.strategy_json_has_exact_keys(
-            route, array['childId','intent','kind','share','sort']::text[]
-          ))
-        or private.strategy_company_cohort_route_v3_is_valid(route),
-        false
-      )$new$
+  $old$    else
+      return false;
+    end if;$old$,
+  $new$    elsif route ->> 'kind' = 'company_cohort' then
+      if not private.strategy_company_cohort_route_v3_is_valid(route) then
+        return false;
+      end if;
+    else
+      return false;
+    end if;$new$
 );
 
 -- Byte-identical to renderCompanyCohortRouteV3; empty for a filtered route.

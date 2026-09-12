@@ -1,0 +1,170 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-12T13:37:10.315Z",
+  "provider": "openai",
+  "automaticRetry": false,
+  "promptId": "a4000000-0000-4000-8000-000000000013",
+  "promptVersion": 11,
+  "model": "gpt-5.6-terra",
+  "templateHashMatched": true,
+  "schemaHashMatched": true,
+  "outcome": "under_test_failed",
+  "providerCalls": 2,
+  "cases": [
+    {
+      "case": "initial_generation",
+      "providerCalls": 1,
+      "outcome": "completed",
+      "providerErrorCode": null,
+      "validationErrorCode": null,
+      "semanticAccepted": true,
+      "failingChecks": [],
+      "warningCodes": [],
+      "usage": {
+        "inputTokens": 12445,
+        "outputTokens": 6149,
+        "status": "reported"
+      },
+      "criterionCount": 10,
+      "sourceCount": 37,
+      "filters": {
+        "routeCount": 3,
+        "routeSorts": ["?", "recently_changed_jobs", "profile_updated"],
+        "routeShares": [40, 30, 30],
+        "routeIntentLengths": [50, 53, 53],
+        "rankedRouteCount": 1,
+        "filteredRouteCount": 2,
+        "filteredSorts": ["recently_changed_jobs", "profile_updated"],
+        "rankedQueryWordCounts": [9],
+        "exclusionFamiliesComplete": {
+          "executive": true,
+          "founder": true,
+          "management": true
+        },
+        "relocationRoute": true,
+        "routesWithCurrentTitleAnchor": 3,
+        "locationBounded": true,
+        "hardConstraintCount": 9,
+        "leafFieldInventory": [
+          "current_function",
+          "current_title",
+          "person_country",
+          "person_region",
+          "recently_changed_jobs",
+          "years_of_experience"
+        ],
+        "v3LeafFieldsUsed": [
+          "current_function",
+          "recently_changed_jobs",
+          "years_of_experience"
+        ]
+      },
+      "hardLeafPartition": {
+        "duplicateReferenceCount": 0,
+        "expectedHardLeafCount": 9,
+        "flatHardConstraintFields": ["current_title:exclude"],
+        "hardExcludeCriteriaWithoutReferences": 0,
+        "nonHardExcludeCriteriaWithReferences": 0,
+        "referencedHardLeafCount": 9,
+        "sameEmploymentHardClauseCount": 0,
+        "sameEmploymentHardLeafIdsMissingFromPredicate": 0,
+        "unknownReferenceCount": 0,
+        "unknownReferenceTargets": [],
+        "unreferencedHardLeafCount": 0
+      },
+      "filterDiagnosis": null,
+      "passed": true
+    },
+    {
+      "case": "pool_evidence_regeneration",
+      "providerCalls": 1,
+      "outcome": "completed",
+      "providerErrorCode": null,
+      "validationErrorCode": null,
+      "semanticAccepted": false,
+      "failingChecks": ["ranked_route_missing"],
+      "warningCodes": [],
+      "usage": {
+        "inputTokens": 12868,
+        "outputTokens": 6571,
+        "status": "reported"
+      },
+      "criterionCount": 11,
+      "sourceCount": 43,
+      "filters": {
+        "routeCount": 3,
+        "routeSorts": [
+          "profile_updated",
+          "recently_changed_jobs",
+          "provider_id"
+        ],
+        "routeShares": [45, 30, 25],
+        "routeIntentLengths": [50, 53, 53],
+        "rankedRouteCount": 0,
+        "filteredRouteCount": 3,
+        "filteredSorts": [
+          "profile_updated",
+          "recently_changed_jobs",
+          "provider_id"
+        ],
+        "rankedQueryWordCounts": [],
+        "exclusionFamiliesComplete": {
+          "executive": true,
+          "founder": true,
+          "management": true
+        },
+        "relocationRoute": true,
+        "routesWithCurrentTitleAnchor": 3,
+        "locationBounded": true,
+        "hardConstraintCount": 9,
+        "leafFieldInventory": [
+          "current_function",
+          "current_seniority",
+          "current_title",
+          "person_country",
+          "person_region",
+          "recently_changed_jobs"
+        ],
+        "v3LeafFieldsUsed": [
+          "current_function",
+          "current_seniority",
+          "recently_changed_jobs"
+        ]
+      },
+      "hardLeafPartition": {
+        "duplicateReferenceCount": 0,
+        "expectedHardLeafCount": 9,
+        "flatHardConstraintFields": ["current_title:exclude"],
+        "hardExcludeCriteriaWithoutReferences": 0,
+        "nonHardExcludeCriteriaWithReferences": 0,
+        "referencedHardLeafCount": 9,
+        "sameEmploymentHardClauseCount": 0,
+        "sameEmploymentHardLeafIdsMissingFromPredicate": 0,
+        "unknownReferenceCount": 0,
+        "unknownReferenceTargets": [],
+        "unreferencedHardLeafCount": 0
+      },
+      "filterDiagnosis": null,
+      "passed": false,
+      "poolEvidenceSource": "case_a_routes",
+      "poolEvidenceBands": ["too_broad", "within_range", "too_narrow"],
+      "hardConstraintsUnchanged": true,
+      "hardConstraintPreservation": {
+        "bytesKept": true,
+        "countKept": true,
+        "idsKept": true,
+        "orderKept": true,
+        "leavesKept": true
+      },
+      "regenerationDiagnosis": {
+        "hardConstraintCountKept": true,
+        "routeIdsAndIntentsKept": true,
+        "tooBroadRouteChanged": true,
+        "tooBroadRouteLeafDelta": 1,
+        "tooNarrowRouteChanged": true,
+        "tooNarrowRouteLeafDelta": 1,
+        "withinRangeRoutesUnchanged": false
+      }
+    }
+  ]
+}

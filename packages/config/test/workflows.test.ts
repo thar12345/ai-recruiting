@@ -17,6 +17,7 @@ const workflowsConfigKeys = [
   "a5StrategyFeedbackReviewAiEnabled",
   "a5EmployerFactsEnabled",
   "a5CompanyEventsFeedEnabled",
+  "a5RankedRouteEnabled",
   "a5SignalProbeEnabled",
   "a5CompanyCohortRouteEnabled",
   "appEnv",
@@ -62,6 +63,7 @@ describe("workflows environment", () => {
       a5StrategyFeedbackReviewAiEnabled: false,
       a5EmployerFactsEnabled: false,
       a5CompanyEventsFeedEnabled: false,
+      a5RankedRouteEnabled: false,
       a5SignalProbeEnabled: false,
       a5CompanyCohortRouteEnabled: false,
       contactEnrichmentEnabled: false,
@@ -298,6 +300,28 @@ describe("workflows environment", () => {
     ).toThrow(/A5_SIGNAL_PROBE_ENABLED/u);
   });
 
+  it("defaults the A5 ranked route gate off and accepts only literal one", () => {
+    expect(parseWorkflowsEnv(hostedWorkflowsEnv).a5RankedRouteEnabled).toBe(
+      false,
+    );
+    expect(
+      parseWorkflowsEnv({ ...hostedWorkflowsEnv, A5_RANKED_ROUTE_ENABLED: "" })
+        .a5RankedRouteEnabled,
+    ).toBe(false);
+    const enabled = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A5_RANKED_ROUTE_ENABLED: "1",
+    });
+    expect(enabled.a5RankedRouteEnabled).toBe(true);
+    expect(enabled.a5SourcingSearchEnabled).toBe(false);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        A5_RANKED_ROUTE_ENABLED: "true",
+      }),
+    ).toThrow(/A5_RANKED_ROUTE_ENABLED/u);
+  });
+
   it("defaults the A5 company cohort route gate off and accepts only literal one", () => {
     expect(
       parseWorkflowsEnv(hostedWorkflowsEnv).a5CompanyCohortRouteEnabled,
@@ -308,6 +332,7 @@ describe("workflows environment", () => {
     });
     expect(enabled.a5CompanyCohortRouteEnabled).toBe(true);
     expect(enabled.a5EmployerFactsEnabled).toBe(false);
+    expect(enabled.a5RankedRouteEnabled).toBe(false);
     expect(enabled.a5SourcingSearchEnabled).toBe(false);
     expect(() =>
       parseWorkflowsEnv({

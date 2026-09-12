@@ -286,7 +286,6 @@ end
 $function$;
 
 alter table app.sourcing_run_routes
-  add column route_kind text not null default 'filtered',
   add column cohort_employment text,
   add column cohort_left_within_months integer,
   add column company_query_json jsonb,
@@ -294,15 +293,45 @@ alter table app.sourcing_run_routes
   add column company_request_hash text,
   add column company_limit integer,
   add column company_max_credits_milli bigint,
+  drop constraint sourcing_run_routes_values_check,
+  add constraint sourcing_run_routes_values_check check (
+    share_percent between 10 and 100
+    and max_credits_milli = requested_limit::bigint * 30
+    and filter_hash ~ '^[0-9a-f]{64}$'
+    and request_hash ~ '^[0-9a-f]{64}$'
+    and private.sourcing_run_route_request_is_valid(request_json)
+    and (request_json ->> 'limit')::integer = requested_limit
+    and (
+      (
+        kind in ('filtered', 'company_cohort')
+        and query is null
+        and sort in (
+          'provider_id', 'recently_changed_jobs', 'profile_updated',
+          'role_started', 'company_tenure'
+        )
+        and requested_limit between 25 and 500
+        and request_json -> 'sorts' = private.sourcing_route_sort_wire(sort)
+      )
+      or (
+        kind = 'ranked'
+        and sort is null
+        and child_id is not null
+        and private.strategy_ranked_route_query_is_valid(query)
+        and requested_limit between 25 and 100
+        and not (request_json ? 'sorts')
+        and request_json #>> '{search,query}' = query
+      )
+    )
+  ),
   add constraint sourcing_run_routes_kind_check check ((
     (
-      route_kind = 'filtered'
+      kind <> 'company_cohort'
       and cohort_employment is null and cohort_left_within_months is null
       and company_query_json is null and company_request_json is null
       and company_request_hash is null and company_limit is null
       and company_max_credits_milli is null
     ) or (
-      route_kind = 'company_cohort'
+      kind = 'company_cohort'
       and child_id is not null
       and (
         (cohort_employment = 'current' and cohort_left_within_months is null)
@@ -566,7 +595,7 @@ begin
   select * into route_record from app.sourcing_run_routes
   where sourcing_run_id = run_record.id and route_ordinal = p_route_ordinal;
   if route_record.sourcing_run_id is null
-    or route_record.route_kind <> 'company_cohort'
+    or route_record.kind <> 'company_cohort'
   then
     return pg_catalog.jsonb_build_object('schemaVersion',1,'outcome','not_company_cohort');
   end if;
@@ -983,7 +1012,7 @@ begin
   select * into route_record from app.sourcing_run_routes
   where sourcing_run_id = run_record.id and route_ordinal = p_route_ordinal;
   if route_record.sourcing_run_id is null
-    or route_record.route_kind <> 'company_cohort'
+    or route_record.kind <> 'company_cohort'
   then
     return pg_catalog.jsonb_build_object('schemaVersion',1,'outcome','not_company_cohort');
   end if;
@@ -1017,11 +1046,8 @@ $function$;
 -- Search beside the same template request a filtered route stores.
 select private.a5_24_patch_function(
   'private.derive_sourcing_run_routes_from_filters(jsonb,jsonb,integer,date,text,text,text)',
-  array[$old$      'ordinal', route_index, 'childId', route -> 'childId',
-      'intent', route -> 'intent', 'sort', route -> 'sort',$old$],
-  array[$new$      'ordinal', route_index, 'childId', route -> 'childId',
-      'intent', route -> 'intent', 'sort', route -> 'sort',
-      'kind', coalesce(route ->> 'kind', 'filtered'),
+  array[$old$      'query', coalesce(route -> 'query', 'null'::jsonb),$old$],
+  array[$new$      'query', coalesce(route -> 'query', 'null'::jsonb),
       'cohort', case when route ->> 'kind' = 'company_cohort' then
         pg_catalog.jsonb_build_object(
           'employment', route -> 'employment',
@@ -1046,18 +1072,16 @@ select private.a5_24_patch_function(
   array[
     $old$      max_credits_milli, probe_total_count, probe_observed_at
     ) values ($old$,
-    $old$      (route ->> 'limit')::bigint * 30, estimate.total_count,
-      estimate.observed_at
+    $old$      estimate.total_count, estimate.observed_at
     );$old$
   ],
   array[
     $new$      max_credits_milli, probe_total_count, probe_observed_at,
-      route_kind, cohort_employment, cohort_left_within_months,
+      cohort_employment, cohort_left_within_months,
       company_query_json, company_request_json, company_request_hash,
       company_limit, company_max_credits_milli
     ) values ($new$,
-    $new$      (route ->> 'limit')::bigint * 30, estimate.total_count,
-      estimate.observed_at, coalesce(route ->> 'kind', 'filtered'),
+    $new$      estimate.total_count, estimate.observed_at,
       route #>> '{cohort,employment}',
       (route #>> '{cohort,leftWithinMonths}')::integer,
       route #> '{cohort,companyQuery}', route #> '{cohort,companyRequest}',
@@ -1112,7 +1136,7 @@ select private.a5_24_patch_function(
   array[
     E'  route_ceiling_milli bigint;\n  cohort_record app.sourcing_run_route_cohorts%rowtype;',
     $new$    route_request_hash:=route_record.request_hash;
-    if route_record.route_kind='company_cohort' then
+    if route_record.kind='company_cohort' then
       select cohort_row.* into cohort_record
       from app.sourcing_run_route_cohorts cohort_row
       where cohort_row.sourcing_run_id=run_record.id
@@ -1212,7 +1236,7 @@ select private.a5_24_patch_function(
       ), '[]'::jsonb)
       from app.sourcing_run_routes route_row
       where route_row.sourcing_run_id = p_sourcing_run_id
-        and route_row.route_kind = 'company_cohort'
+        and route_row.kind = 'company_cohort'
     )
   );$new$]
 );
@@ -1227,13 +1251,12 @@ select private.a5_24_patch_function(
     $old$      'probeTotalCount', null, 'probeObservedAt', null
     ));$old$,
     $old$        'searchState', coalesce(latest_attempt.state, 'not_started'),$old$,
-    $old$        'duplicateAcrossRoutesCount', duplicate_count
+    $old$        'retrievalFitCounts', fit_counts
       )$old$
   ],
   array[
     $new$      'probeObservedAt', private.enrichment_timestamp(route_row.probe_observed_at),
-      'kind', route_row.route_kind,
-      'cohortPlan', case when route_row.route_kind = 'company_cohort' then
+      'cohortPlan', case when route_row.kind = 'company_cohort' then
         pg_catalog.jsonb_build_object(
           'employment', route_row.cohort_employment,
           'leftWithinMonths', route_row.cohort_left_within_months,
@@ -1241,7 +1264,7 @@ select private.a5_24_patch_function(
         ) end
     ) order by route_row.route_ordinal), '[]'::jsonb)$new$,
     $new$      'probeTotalCount', null, 'probeObservedAt', null,
-      'kind', 'filtered', 'cohortPlan', null
+      'cohortPlan', null
     ));$new$,
     $new$        'searchState', coalesce(latest_attempt.state, (
           select case cohort_row.outcome
@@ -1252,7 +1275,7 @@ select private.a5_24_patch_function(
             and cohort_row.generation = detail_record.work_generation
             and cohort_row.route_ordinal = route_ordinal_value
         ), 'not_started'),$new$,
-    $new$        'duplicateAcrossRoutesCount', duplicate_count,
+    $new$        'retrievalFitCounts', fit_counts,
         'cohort', (
           select pg_catalog.jsonb_build_object(
             'outcome', cohort_row.outcome,
