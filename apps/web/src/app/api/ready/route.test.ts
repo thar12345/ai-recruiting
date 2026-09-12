@@ -537,6 +537,7 @@ function databaseHandle(
     admitStrategyCandidatePoolProbe: vi.fn(),
     loadStrategyCandidatePoolEvidence: vi.fn(),
     loadStrategyLocationRuleCoverage: vi.fn(),
+    loadSourcingRunHardExclusions: vi.fn(),
     registerEmployerFactRequests: vi.fn(),
     admitEmployerFactCall: vi.fn(),
     settleEmployerFactCall: vi.fn(),

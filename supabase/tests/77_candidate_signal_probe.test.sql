@@ -279,9 +279,12 @@ select is(:'a518p_third'::jsonb->>'flag','recently_changed_jobs','the next flag 
 
 set local session_replication_role=replica;
 set local role provena_migrator;
-update app.sourcing_provider_attempts set created_at=pg_catalog.transaction_timestamp()-interval '3 minutes',
-  possible_dispatch_at=pg_catalog.transaction_timestamp()-interval '3 minutes',
-  lease_expires_at=pg_catalog.clock_timestamp()-interval '1 second'
+-- One captured clock value keeps possible_dispatch_at>=created_at regardless
+-- of the order in which the SET expressions are evaluated.
+update app.sourcing_provider_attempts set created_at=captured.at-interval '3 minutes',
+  possible_dispatch_at=captured.at-interval '3 minutes',
+  lease_expires_at=captured.at-interval '1 second'
+  from (select pg_catalog.clock_timestamp() as at) captured
   where id=(:'a518p_third'::jsonb->>'attemptId')::uuid;
 -- Leave room for less than the last five-identity chunk.
 update app.sourcing_run_jobs set signal_probe_maximum_milli_credits=6200 where sourcing_run_id=pg_temp.a518p_id(40);

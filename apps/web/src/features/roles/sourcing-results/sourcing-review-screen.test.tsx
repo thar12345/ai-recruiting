@@ -18,6 +18,7 @@ const fact = (fieldId: string, value: string | null) => ({
 function state(): SourcingResultsPanelState {
   return {
     companyName: "Example Systems",
+    hardExclusions: null,
     identityConflicts: [],
     page: { number: 1, totalPages: 1, totalRows: 1 },
     progress: null,

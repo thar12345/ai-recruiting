@@ -189,6 +189,18 @@ function scoredResult(
 function state(result = recentResult()): SourcingResultsPanelState {
   return {
     companyName: "Acme",
+    hardExclusions: {
+      enforcement: "retrieval_filters",
+      exclusions: [
+        {
+          description: "Only manages people rather than building.",
+          id: "management_only_exclusion",
+          label: "Management only",
+        },
+      ],
+      manualConfirmationRequired: false,
+      status: "loaded",
+    },
     identityConflicts: [],
     page: { number: 1, totalPages: 1, totalRows: 1 },
     progress: null,
@@ -233,6 +245,74 @@ function renderPanel(result = recentResult()) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.confirm.mockResolvedValue({ status: "idle" });
+});
+
+describe("SourcingResultsPanel hard exclusions", () => {
+  const importState = (
+    hardExclusions: SourcingResultsPanelState["hardExclusions"],
+  ): SourcingResultsPanelState => {
+    const base = state(scoredResult());
+    return {
+      ...base,
+      hardExclusions,
+      run: { ...base.run!, source: "candidate_csv" },
+    };
+  };
+  const title = "Check imported candidates against hard exclusions";
+  const unavailableTitle = "Hard exclusions couldn't be loaded";
+
+  it("asks for manual confirmation of each hard exclusion an import did not check", () => {
+    renderWithIntl(
+      <SourcingResultsPanel
+        idempotencyKeys={{}}
+        state={importState({
+          enforcement: "not_checked",
+          exclusions: [
+            {
+              description: "Only manages people rather than building.",
+              id: "management_only_exclusion",
+              label: "Management only",
+            },
+          ],
+          manualConfirmationRequired: true,
+          status: "loaded",
+        })}
+      />,
+    );
+    const alert = screen.getByText(title).closest('[role="alert"]');
+    expect(alert).not.toBeNull();
+    expect(
+      within(alert as HTMLElement).getByText(
+        "Management only: Only manages people rather than building.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(unavailableTitle)).toBeNull();
+  });
+
+  it("says so when an import Run's hard exclusions could not be read", () => {
+    renderWithIntl(
+      <SourcingResultsPanel
+        idempotencyKeys={{}}
+        state={importState({ status: "unavailable" })}
+      />,
+    );
+    expect(screen.getByText(unavailableTitle)).toBeVisible();
+    expect(screen.queryByText(title)).toBeNull();
+  });
+
+  it("adds no notice when Crust Search retrieval enforced the hard exclusions", () => {
+    renderWithIntl(
+      <SourcingResultsPanel
+        idempotencyKeys={{}}
+        state={{
+          ...state(scoredResult()),
+          hardExclusions: { status: "unavailable" },
+        }}
+      />,
+    );
+    expect(screen.queryByText(title)).toBeNull();
+    expect(screen.queryByText(unavailableTitle)).toBeNull();
+  });
 });
 
 describe("SourcingResultsPanel", () => {

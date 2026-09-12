@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
+  loadHardExclusions: vi.fn(),
   loadPage: vi.fn(),
   loadProgress: vi.fn(),
   redirect: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock("@provena/application", async (load) => {
   const actual = await load<typeof import("@provena/application")>();
   return {
     ...actual,
+    loadSourcingRunHardExclusions: mocks.loadHardExclusions,
     loadSourcingRunProgress: mocks.loadProgress,
     loadSourcingRunResultsPage: mocks.loadPage,
   };
@@ -86,9 +88,64 @@ beforeEach(() => {
   mocks.close.mockResolvedValue(undefined);
   mocks.createDatabase.mockReturnValue({ close: mocks.close });
   mocks.loadProgress.mockResolvedValue({ outcome: "unavailable" });
+  mocks.loadHardExclusions.mockResolvedValue({ outcome: "unavailable" });
   mocks.requireActiveMember.mockResolvedValue({
     authUserId: ids.auth,
     id: ids.member,
+  });
+});
+
+describe("loadSourcingResultsPanelData hard exclusions", () => {
+  it("reads the selected Run's hard exclusions beside its progress", async () => {
+    mocks.loadPage.mockResolvedValue(readyPage());
+    const check = {
+      enforcement: "not_checked",
+      hardExclusions: [
+        {
+          description: "Only manages people rather than building.",
+          id: "management_only_exclusion",
+          label: "Management only",
+        },
+      ],
+      manualConfirmationRequired: true,
+    };
+    mocks.loadHardExclusions.mockResolvedValue({ check, outcome: "ready" });
+    await expect(loadSourcingResultsPanelData(ids.role)).resolves.toMatchObject(
+      {
+        panel: {
+          hardExclusions: {
+            enforcement: "not_checked",
+            exclusions: check.hardExclusions,
+            manualConfirmationRequired: true,
+            status: "loaded",
+          },
+        },
+        status: "loaded",
+      },
+    );
+    expect(mocks.loadHardExclusions).toHaveBeenCalledWith(expect.anything(), {
+      actorAuthUserId: ids.auth,
+      actorMemberId: ids.member,
+      roleId: ids.role,
+      sourcingRunId: ids.run,
+    });
+  });
+
+  it("keeps the page readable and marks the check unavailable when it fails", async () => {
+    mocks.loadPage.mockResolvedValue(readyPage());
+    await expect(loadSourcingResultsPanelData(ids.role)).resolves.toMatchObject(
+      {
+        panel: { hardExclusions: { status: "unavailable" } },
+        status: "loaded",
+      },
+    );
+  });
+
+  it("redirects a Member the check refuses", async () => {
+    mocks.loadPage.mockResolvedValue(readyPage());
+    mocks.loadHardExclusions.mockResolvedValue({ outcome: "forbidden" });
+    await loadSourcingResultsPanelData(ids.role);
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
   });
 });
 

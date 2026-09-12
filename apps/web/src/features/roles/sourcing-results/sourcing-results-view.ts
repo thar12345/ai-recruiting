@@ -7,6 +7,7 @@ import {
 
 import type {
   SourcingResultsPanelState,
+  SourcingRunHardExclusionsView,
   SourcingResultsProgressView,
   SourcingResultsSort,
   SourcingEnrichmentView,
@@ -169,6 +170,9 @@ function projectProgress(
 export function projectSourcingResultsPanel(
   page: SourcingRunResultsPage,
   progress: SourcingRunProgress | null,
+  hardExclusions: SourcingRunHardExclusionsView = Object.freeze({
+    status: "unavailable" as const,
+  }),
 ): SourcingResultsPanelState {
   const identityConflicts = Object.freeze(
     page.rows
@@ -188,6 +192,7 @@ export function projectSourcingResultsPanel(
   );
   return Object.freeze({
     companyName: page.company.name,
+    hardExclusions,
     identityConflicts,
     page: Object.freeze({
       number: page.page.number,
@@ -225,6 +230,7 @@ export function emptySourcingResultsPanel(
 ): SourcingResultsPanelState {
   return Object.freeze({
     companyName: null,
+    hardExclusions: null,
     identityConflicts: Object.freeze([]),
     page: Object.freeze({ number: 1, totalPages: 0, totalRows: 0 }),
     progress: null,
