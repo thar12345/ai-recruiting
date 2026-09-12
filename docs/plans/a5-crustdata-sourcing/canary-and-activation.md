@@ -183,7 +183,7 @@ Each remaining item needs its own task approval:
 
 ## PRO-184 route pool refinement and preflight pacing
 
-PRO-184 fixes two Phase 2 defects. Pool refinement now counts every route of a candidate, and the persisted version records each route's pool as measured or unmeasured. The indexed-value preflight now waits out a cooldown inside one Member action. Migration `20260912166000` ships the route pool table and the admission progress fields. No prompt, gate or hosted setting changed.
+PRO-184 fixes two Phase 2 defects. Pool refinement now counts every route of a candidate, and the persisted version records each route's pool as measured or unmeasured. The indexed-value preflight now waits out a cooldown inside one Member action. Migration `20260912171000` ships the route pool table and the admission progress fields. No prompt, gate or hosted setting changed.
 
 **Live Crust verification (2026-09-12, `node --conditions=react-server --import tsx scripts/providers/a5-strategy-pacing-canary.ts`).** Four bounded, journaled packets spent 0.18 reported credits: two runs of three back-to-back `limit: 1` route probes through the reviewed probe adapter. The free balance went from 314.18 before the first probe to 314.00 after the last. Seven autocomplete calls were free. Every request is in the shared spend log. Evidence holds counts, closed tokens and numeric rate headers only: [route probes](evidence/pro-184/route-probes.json), [region autocomplete](evidence/pro-184/region-autocomplete.json), [route probes recheck](evidence/pro-184/route-probes-recheck.json) and [region autocomplete recheck](evidence/pro-184/region-autocomplete-recheck.json).
 
@@ -198,7 +198,7 @@ The other Crust adapters still read `x-ratelimit-reset` as a cooldown on every r
 Each remaining item needs its own task approval:
 
 1. **String AI regeneration check.** With `A4_STRATEGY_POOL_PROBE_ENABLED=1` in the local workflows process only, regenerate the String AI Strategy. Confirm that every route is counted, that a route above 50,000 triggers regeneration, and that the Filters block shows each route's pool. Then check the three region values in one action.
-2. **Hosted activation.** Release `20260912166000`. The web and worker runtimes both require it: the workspace read returns `generationRoutePools`, and completion records route pools.
+2. **Hosted activation.** Release `20260912171000`. The web and worker runtimes both require it: the workspace read returns `generationRoutePools`, and completion records route pools.
 
 ## A5-19 employer facts and company events
 

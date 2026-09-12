@@ -908,10 +908,10 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260912162000",
   }),
   Object.freeze({
-    filename: "20260912166000_strategy_route_pools_and_preflight_progress.sql",
+    filename: "20260912171000_strategy_route_pools_and_preflight_progress.sql",
     name: "strategy_route_pools_and_preflight_progress",
     statements: Object.freeze(["select 141"]),
-    version: "20260912166000",
+    version: "20260912171000",
   }),
 ]);
 
