@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { DatabaseError } from "pg";
+
+import {
+  childExitFailureReason,
+  formatWorkflowRuntimeFailure,
+  parseWorkflowRuntimeChildFailure,
+  reportWorkflowRuntimeChildFailure,
+} from "./workflow-runtime-diagnostics.ts";
+
+function syntheticRefusal(): DatabaseError {
+  const refusal = new DatabaseError(
+    "duplicate key value synthetic-private-row",
+    0,
+    "error",
+  );
+  Object.assign(refusal, {
+    code: "23505",
+    constraint: "members_pkey",
+    detail: "Key (email)=(synthetic@example.invalid) already exists.",
+  });
+  return refusal;
+}
+
+test("a child reports its stage and only the redacted class of what it threw", () => {
+  const lines: string[] = [];
+  reportWorkflowRuntimeChildFailure("prepare", undefined, (line) =>
+    lines.push(line),
+  );
+  reportWorkflowRuntimeChildFailure("fixture", syntheticRefusal(), (line) =>
+    lines.push(line),
+  );
+  assert.deepEqual(lines, [
+    "provena_workflow_runtime_failure:prepare",
+    "provena_workflow_runtime_failure:fixture DatabaseError code:23505 constraint:members_pkey",
+  ]);
+  assert.doesNotMatch(lines.join("\n"), /synthetic/u);
+});
+
+test("the parent reads the first complete marker as the root cause", () => {
+  const lines: string[] = [];
+  const write = (line: string) => lines.push(line);
+  reportWorkflowRuntimeChildFailure("exercise", new Error("private"), write);
+  reportWorkflowRuntimeChildFailure("cleanup", syntheticRefusal(), write);
+  assert.deepEqual(
+    parseWorkflowRuntimeChildFailure(
+      `synthetic-private-output\n${lines.join("\n")}\n`,
+    ),
+    { cause: "Error", stage: "exercise" },
+  );
+});
+
+test("the parent accepts CRLF lines and a marker without a cause", () => {
+  assert.deepEqual(
+    parseWorkflowRuntimeChildFailure(
+      "provena_workflow_runtime_failure:topology\r\n",
+    ),
+    { cause: null, stage: "topology" },
+  );
+});
+
+test("anything but a whole, terminated, closed marker line is ignored", () => {
+  for (const stderr of [
+    "",
+    "synthetic-private-output\n",
+    "provena_workflow_runtime_failure:fixture Error",
+    "provena_workflow_runtime_failure:unknown Error\n",
+    "prefix provena_workflow_runtime_failure:fixture Error\n",
+    "provena_workflow_runtime_failure:fixtures Error\n",
+  ])
+    assert.deepEqual(parseWorkflowRuntimeChildFailure(stderr), {
+      cause: null,
+      stage: null,
+    });
+});
+
+test("a forged or unsafe cause is withheld whole", () => {
+  for (const cause of [
+    "Error check=forged",
+    "Error with a private value (synthetic@example.invalid)",
+    `Error ${"x".repeat(80)}`,
+  ])
+    assert.deepEqual(
+      parseWorkflowRuntimeChildFailure(
+        `provena_workflow_runtime_failure:exercise ${cause}\n`,
+      ),
+      { cause: "withheld", stage: "exercise" },
+    );
+});
+
+test("child exits map to closed reasons", () => {
+  assert.equal(childExitFailureReason([0, null]), null);
+  assert.equal(childExitFailureReason([1, null]), "exit_nonzero");
+  assert.equal(childExitFailureReason([null, "SIGTERM"]), "signal");
+  assert.equal(childExitFailureReason(null), "deadline_exceeded");
+});
+
+test("the formatted diagnostic names check, reason, stage and cause only", () => {
+  assert.equal(
+    formatWorkflowRuntimeFailure({
+      cause: null,
+      check: "sourcing-browser-journey",
+      reason: "deadline_exceeded",
+      stage: null,
+    }),
+    "Workflow runtime check failed: check=sourcing-browser-journey reason=deadline_exceeded.",
+  );
+  assert.equal(
+    formatWorkflowRuntimeFailure({
+      cause: "DatabaseError code:23505",
+      check: "role-brain-diff",
+      reason: "exit_nonzero",
+      stage: "fixture",
+    }),
+    "Workflow runtime check failed: check=role-brain-diff reason=exit_nonzero stage=fixture cause=DatabaseError code:23505.",
+  );
+  assert.equal(
+    formatWorkflowRuntimeFailure({
+      cause: "Error reason=forged",
+      check: "outbox-dispatch",
+      reason: "failed",
+      stage: null,
+    }),
+    "Workflow runtime check failed: check=outbox-dispatch reason=failed cause=withheld.",
+  );
+});
