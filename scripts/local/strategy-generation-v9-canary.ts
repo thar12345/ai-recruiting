@@ -7,6 +7,7 @@ import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { loadA5SelectedWorkflowsCrustConfig } from "../providers/a5-crustdata-probe.ts";
 import {
   executeStrategyGenerationCanary,
   strategyGenerationCanaryPlan,
@@ -76,7 +77,10 @@ export async function runStrategyGenerationCanaryCommand(
     process.stdout.write('{"code":"invalid_canary_arguments_no_requests"}\n');
     return 2;
   }
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  // The reviewed workflows credential selector owns the key boundary.
+  const apiKey = (
+    await loadA5SelectedWorkflowsCrustConfig("OPENAI_API_KEY")
+  ).apiKey?.trim();
   if (!apiKey) {
     process.stdout.write('{"code":"configuration_unavailable_no_requests"}\n');
     return 2;
