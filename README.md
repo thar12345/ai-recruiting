@@ -702,9 +702,13 @@ of M employers" from persisted request rows. Settings → Company events imports
 an attributed CSV (layoffs.fyi export, WARN notices or a Member CSV) through a
 protected, audited command and lists recent events with their attribution. The
 weekly `ingest-company-events-v1` cron stays inert unless its own feed gate and
-HTTPS feed address are set. Every gate is default-off; the Company Search
-returned-field canary is a release follow-up, and no provider or feed was
-called for this change.
+HTTPS feed address are set. Every gate is default-off. A bounded live canary
+verified the Company Search, Company Enrich and account-inventory shapes on
+2026-09-11; the adapter and stored openings windows now match them, and
+admission requires the probe-recorded company-endpoint proof
+(`employerFactsAdmissionV1`) rather than the person Search proof. The openings
+growth unit and the target account's recorded proof remain activation checks,
+and no feed has been called.
 
 Contacted/In-sequence loads through Sending's protected
 `private.load_role_contact_counts` projection. Each Role's count failure remains
