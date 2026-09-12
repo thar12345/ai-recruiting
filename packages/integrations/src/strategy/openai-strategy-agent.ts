@@ -24,6 +24,7 @@ import {
   strategyAgentOpenAIJsonSchemaV1,
   strategyAgentOpenAIJsonSchemaV2,
   strategyAgentOpenAIJsonSchemaV3,
+  strategyAgentOpenAIJsonSchemaV3CohortRoutes,
   strategyAgentOpenAIJsonSchemaV3RankedRoutes,
   strategyAgentOpenAIJsonSchemaV3Routes,
   withoutNullStrategyRoutesAt,
@@ -34,6 +35,7 @@ export {
   strategyAgentOpenAIJsonSchemaV1,
   strategyAgentOpenAIJsonSchemaV2,
   strategyAgentOpenAIJsonSchemaV3,
+  strategyAgentOpenAIJsonSchemaV3CohortRoutes,
   strategyAgentOpenAIJsonSchemaV3RankedRoutes,
   strategyAgentOpenAIJsonSchemaV3Routes,
 };
@@ -44,7 +46,8 @@ export const strategyAgentOpenAIMaxOutputTokens = 32_768 as const;
 function routeAware(outputSchema: Record<string, unknown>) {
   return (
     outputSchema === strategyAgentOpenAIJsonSchemaV3Routes ||
-    outputSchema === strategyAgentOpenAIJsonSchemaV3RankedRoutes
+    outputSchema === strategyAgentOpenAIJsonSchemaV3RankedRoutes ||
+    outputSchema === strategyAgentOpenAIJsonSchemaV3CohortRoutes
   );
 }
 
@@ -97,6 +100,7 @@ function reviewedOutputSchema(
   )
     return (
       [
+        strategyAgentOpenAIJsonSchemaV3CohortRoutes,
         strategyAgentOpenAIJsonSchemaV3RankedRoutes,
         strategyAgentOpenAIJsonSchemaV3Routes,
         strategyAgentOpenAIJsonSchemaV3,
@@ -154,15 +158,17 @@ export function createOpenAIStrategyAgentFromSender(
         outputSchema,
         timeoutMilliseconds: 30_000,
         schemaName:
-          outputSchema === strategyAgentOpenAIJsonSchemaV3RankedRoutes
-            ? "strategy_agent_response_filters_v3_ranked_routes"
-            : outputSchema === strategyAgentOpenAIJsonSchemaV3Routes
-              ? "strategy_agent_response_filters_v3_routes"
-              : outputSchema === strategyAgentOpenAIJsonSchemaV3
-                ? "strategy_agent_response_filters_v3"
-                : outputSchema === strategyAgentOpenAIJsonSchemaV2
-                  ? "strategy_agent_response_filters_v2"
-                  : `strategy_agent_response_v${input.prompt.schemaVersion}`,
+          outputSchema === strategyAgentOpenAIJsonSchemaV3CohortRoutes
+            ? "strategy_agent_response_filters_v3_cohort_routes"
+            : outputSchema === strategyAgentOpenAIJsonSchemaV3RankedRoutes
+              ? "strategy_agent_response_filters_v3_ranked_routes"
+              : outputSchema === strategyAgentOpenAIJsonSchemaV3Routes
+                ? "strategy_agent_response_filters_v3_routes"
+                : outputSchema === strategyAgentOpenAIJsonSchemaV3
+                  ? "strategy_agent_response_filters_v3"
+                  : outputSchema === strategyAgentOpenAIJsonSchemaV2
+                    ? "strategy_agent_response_filters_v2"
+                    : `strategy_agent_response_v${input.prompt.schemaVersion}`,
       });
       if (response.outcome === "failed") return response;
       if (

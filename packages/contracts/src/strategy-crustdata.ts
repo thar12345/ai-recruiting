@@ -923,7 +923,30 @@ const crustNullCheckConditionV3Schema = z
   })
   .strict();
 
+/**
+ * Only a resolved company cohort adds this condition to a route's person
+ * request; the Strategy compiler never emits a provider company identity.
+ */
+const crustCompanyIdConditionV3Schema = z
+  .object({
+    field: z.enum([
+      "experience.employment_details.current.company_id",
+      "experience.employment_details.past.company_id",
+    ]),
+    type: z.literal("in"),
+    value: z
+      .array(z.number().int().min(1).max(Number.MAX_SAFE_INTEGER))
+      .min(1)
+      .max(50)
+      .refine(
+        (ids) => ids.every((id, index) => index === 0 || ids[index - 1]! < id),
+        { message: "Company identities must be ascending and unique." },
+      ),
+  })
+  .strict();
+
 type StrategyCrustdataWireNodeV3 =
+  | z.output<typeof crustCompanyIdConditionV3Schema>
   | z.output<typeof crustTextConditionV3Schema>
   | z.output<typeof crustSetConditionSchema>
   | z.output<typeof crustNumberConditionSchema>
@@ -942,6 +965,7 @@ type StrategyCrustdataWireNodeV3 =
 
 const strategyCrustdataWireLeafV3Schema: z.ZodType<StrategyCrustdataWireNodeV3> =
   z.union([
+    crustCompanyIdConditionV3Schema,
     crustTextConditionV3Schema,
     crustSetConditionSchema,
     crustNumberConditionSchema,
@@ -1005,10 +1029,12 @@ function countWireScalarConditionsV3(
 export const strategyCrustdataWireFilterSchemaV3: z.ZodType<StrategyCrustdataWireFilterV3> =
   z
     .object({
+      // A root group and twenty hard constraints, plus one company cohort
+      // condition a resolved cohort route appends.
       conditions: z
         .array(strategyCrustdataWireNodeDepthV3Schema)
         .min(1)
-        .max(21),
+        .max(22),
       op: z.literal("and"),
     })
     .strict()

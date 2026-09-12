@@ -42,6 +42,8 @@ function route(ordinal: number, overrides: Record<string, unknown> = {}) {
     quarantinedCount: 10,
     duplicateAcrossRoutesCount: 4,
     retrievalFitCounts: null,
+    cohortPlan: null,
+    cohort: null,
     ...overrides,
   };
 }
