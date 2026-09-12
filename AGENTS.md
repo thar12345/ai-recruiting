@@ -1313,9 +1313,10 @@ factory in `apps/workflows/src/lib/contact-enrichment.ts`. The parent and existi
 reconciler share a persisted thirty-second lease, fifteen-minute minimum cadence
 and stable request identity before calling its bounded permissions/credits port.
 Account proofs live forty-five minutes, so one late scheduled refresh leaves no
-stale gap: a current proof answers only until spacing allows a refresh, stays
-consumable while that refresh is leased, and is still cleared by a settled
-failure, billing stop, revocation or an expired unsettled lease.
+stale gap: a proof younger than the spacing is current, an older one answers
+only until spacing allows a refresh and stays consumable while that refresh is
+leased, and a proof is still cleared by a settled failure, billing stop,
+revocation or an expired unsettled lease.
 The optional workflows-only `CRUSTDATA_API_KEY` selects that port; absence records
 disconnected configuration without a network request. Endpoint access and both
 personal-email and per-address status grants must be explicit. Partial evidence

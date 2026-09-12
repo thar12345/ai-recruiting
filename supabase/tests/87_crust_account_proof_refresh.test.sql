@@ -74,15 +74,28 @@ begin
 end
 $fn$;
 
--- Move the recorded discovery lease back in time, leaving every proof as it is.
-create function pg_temp.p180_age_discovery(p_by interval) returns void language sql volatile as $fn$
-  update app.provider_connections set config_json=pg_catalog.jsonb_set(config_json,'{contactEnrichmentDiscoveryV1}',
-    (config_json->'contactEnrichmentDiscoveryV1')||pg_catalog.jsonb_build_object(
-      'requestedAt',private.enrichment_timestamp((config_json#>>'{contactEnrichmentDiscoveryV1,requestedAt}')::timestamptz-p_by),
-      'startedAt',private.enrichment_timestamp((config_json#>>'{contactEnrichmentDiscoveryV1,startedAt}')::timestamptz-p_by),
-      'expiresAt',private.enrichment_timestamp((config_json#>>'{contactEnrichmentDiscoveryV1,expiresAt}')::timestamptz-p_by),
-      'nextEligibleAt',private.enrichment_timestamp((config_json#>>'{contactEnrichmentDiscoveryV1,nextEligibleAt}')::timestamptz-p_by)))
-  where provider='crust';
+-- Move the recorded discovery lease, the account observation and every stored
+-- proof back in time together, as if that probe had happened earlier.
+create function pg_temp.p180_age_discovery(p_by interval) returns void language plpgsql volatile as $fn$
+declare config jsonb; path text[];
+begin
+  select config_json into config from app.provider_connections where provider='crust';
+  foreach path slice 1 in array array[
+    ['contactEnrichmentDiscoveryV1','requestedAt'],['contactEnrichmentDiscoveryV1','startedAt'],
+    ['contactEnrichmentDiscoveryV1','expiresAt'],['contactEnrichmentDiscoveryV1','nextEligibleAt'],
+    ['crustAccountObservationV1','observedAt'],['crustAccountObservationV1','expiresAt'],
+    ['contactEnrichmentObservationV1','observedAt'],
+    ['contactEnrichmentObservationV1','admissionProof','observedAt'],
+    ['contactEnrichmentObservationV1','admissionProof','expiresAt'],
+    ['contactEnrichmentAdmissionV1','observedAt'],['contactEnrichmentAdmissionV1','expiresAt'],
+    ['sourcingSearchAdmissionV1','observedAt'],['sourcingSearchAdmissionV1','expiresAt'],
+    ['sourcingProfileAdmissionV1','observedAt'],['sourcingProfileAdmissionV1','expiresAt']] loop
+    if pg_catalog.jsonb_typeof(config#>path)='string' then
+      config:=pg_catalog.jsonb_set(config,path,pg_catalog.to_jsonb(
+        private.enrichment_timestamp((config#>>path)::timestamptz-p_by)));
+    end if;
+  end loop;
+  update app.provider_connections set config_json=config where provider='crust';
   -- A staged discovery permit must expire after its admission, so both move.
   update app.crust_token_rate_gate set next_allowed_at='-infinity',
     last_admitted_at=case when discovery_probe_token is null then last_admitted_at
@@ -90,6 +103,7 @@ create function pg_temp.p180_age_discovery(p_by interval) returns void language 
     discovery_permit_expires_at=case when discovery_permit_expires_at is null then null
       else discovery_permit_expires_at-p_by end
   where singleton;
+end
 $fn$;
 
 -- The Search proof a Run request pins beside its capability context.
@@ -187,6 +201,20 @@ select ok((select context.value#>>'{search,status}'='available'
   from p180_results context,p180_results proof where context.name='pinned-context' and proof.name='pinned-proof'),
   'a Run pinned to the current account observation is executable');
 
+-- A connection seeded with a just-observed proof and no discovery lease, as the
+-- Publish acceptance fixture does, stays current without another discovery.
+insert into p180_results select 'saved-discovery-state',config_json->'contactEnrichmentDiscoveryV1'
+  from app.provider_connections where provider='crust';
+update app.provider_connections set config_json=config_json-'contactEnrichmentDiscoveryV1' where provider='crust';
+set local role provena_worker;
+insert into p180_results values('fresh-without-lease',private.reserve_crust_capability_probe(pg_temp.p180_id(21),pg_temp.p180_id(22),pg_temp.p180_now()));
+set local role provena_migrator;
+select ok((select value->>'outcome'='current' from p180_results where name='fresh-without-lease')
+    and (select discovery_probe_token is null from app.crust_token_rate_gate where singleton),
+  'a just-observed proof without a discovery lease is current and starts no discovery');
+update app.provider_connections set config_json=pg_catalog.jsonb_set(config_json,'{contactEnrichmentDiscoveryV1}',
+  (select value from p180_results where name='saved-discovery-state')) where provider='crust';
+
 -- Request times are strictly increasing millisecond watermarks.
 select pg_catalog.pg_sleep(0.005);
 set local role provena_worker;
@@ -208,7 +236,7 @@ set local role provena_worker;
 insert into p180_results values('refresh',private.reserve_crust_capability_probe(pg_temp.p180_id(7),pg_temp.p180_id(8),pg_temp.p180_now()));
 set local role provena_migrator;
 select is((select value->>'outcome' from p180_results where name='refresh'),'admitted',
-  'a still-current proof is refreshed as soon as discovery spacing allows');
+  'a current proof older than discovery spacing is refreshed as soon as spacing allows');
 select ok(pg_temp.p180_proofs_present(),'the previous proof stays consumable while its refresh is leased');
 select pg_catalog.pg_sleep(0.005);
 set local role provena_worker;

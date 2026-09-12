@@ -6,8 +6,8 @@
 -- fifteen-minute minimum spacing, so a proof that also lived fifteen minutes
 -- lapsed whenever a tick fired a moment before spacing allowed, and stayed
 -- stale for a whole cycle. A proof now lives forty-five minutes, a reservation
--- refreshes a still-current proof as soon as spacing allows, and the previous
--- proof stays consumable while that refresh is in flight. A settled failure,
+-- refreshes a current proof older than the spacing as soon as spacing allows,
+-- and the previous proof stays consumable while that refresh is in flight. A settled failure,
 -- billing stop, revocation or an expired unsettled lease still clears it.
 begin;
 set local lock_timeout = '5s';
@@ -94,8 +94,11 @@ select private.pro_180_patch_function(
     $new$  proof:=connection.config_json->'contactEnrichmentAdmissionV1';
   proof_current:=coalesce(connection.status in ('connected','degraded') and connection.last_error_code is null
     and private.enrichment_admission_proof(proof,now_value) is not null and proof->'creditsRemaining'<>'0'::jsonb,false);
-  -- A current proof answers until spacing allows a refresh, which then runs
-  -- ahead of the proof's expiry instead of after it.
+  -- A proof younger than the discovery spacing is current. An older current
+  -- proof answers until spacing allows a refresh, which then runs ahead of the
+  -- proof's expiry instead of after it.
+  if proof_current and private.crust_discovery_timestamp(proof->'observedAt')+interval '15 minutes'>now_value then
+    return pg_catalog.jsonb_build_object('outcome','current','proof',proof); end if;
   if state is not null and private.crust_discovery_timestamp(state->'nextEligibleAt')>now_value then
     if proof_current then
       return pg_catalog.jsonb_build_object('outcome','current','proof',proof); end if;

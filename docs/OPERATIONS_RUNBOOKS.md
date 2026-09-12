@@ -1407,9 +1407,9 @@ credits can remain null; known zero credits hold work. Known zero RPM waits
 without a call, and positive observed limits can only tighten the stored global
 spacing. The forty-five-minute proof lifetime is a conservative local admission
 lease, not a provider guarantee: it spans the fifteen-minute probe cadence, the
-fifteen-minute discovery spacing and one late refresh. A current proof is
-refreshed ahead of expiry once spacing allows and stays consumable while that
-refresh is leased. If Sourcing Runs fail `account_stale` or
+fifteen-minute discovery spacing and one late refresh. A proof younger than the
+spacing is current; an older current proof is refreshed ahead of expiry once
+spacing allows and stays consumable while that refresh is leased. If Sourcing Runs fail `account_stale` or
 `capability_unavailable` on a healthy account, check that `reconcile-provider-v1`
 is running and read the Crust connection's `contactEnrichmentDiscoveryV1` phase
 and `crustAccountObservationV1.expiresAt`. Retain revoked state and unrelated connection
