@@ -174,6 +174,7 @@ function readyResultsPage() {
           kind: "candidate",
           profileSnapshot: normalizedProfile(),
           quadrant: "unscored",
+          retrievalFit: null,
           signals: null,
         },
       ],
