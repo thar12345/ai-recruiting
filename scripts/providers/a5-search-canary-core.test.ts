@@ -116,6 +116,36 @@ test("the V2 rows case keeps the compiler's fields and sort with only a broad ti
   assert.notEqual(rows.requestChecksum, shape.requestChecksum);
 });
 
+test("the V2 title case is a distinct reviewed request with the same fields and sort", async () => {
+  const rows = await a5SearchProjectionV2CanaryPlan("projection_v2_rows");
+  const title = await a5SearchProjectionV2CanaryPlan("projection_v2_title");
+  assert.equal(title.caseId, "projection_v2_title");
+  assert.deepEqual(title.request.fields, rows.request.fields);
+  assert.deepEqual(title.request.sorts, rows.request.sorts);
+  assert.equal(title.request.limit, 3);
+  assert.deepEqual(title.request.filters, {
+    op: "and",
+    conditions: [
+      {
+        op: "or",
+        conditions: [
+          {
+            field: "experience.employment_details.current.title",
+            type: "[.]",
+            value: "Senior Software Engineer",
+          },
+          {
+            field: "experience.employment_details.current.title",
+            type: "[.]",
+            value: "Staff Software Engineer",
+          },
+        ],
+      },
+    ],
+  });
+  assert.notEqual(title.requestChecksum, rows.requestChecksum);
+});
+
 test("a refused balance preflight makes no paid Search", async () => {
   const plan = await a5SearchProjectionV2CanaryPlan();
   const dependencies = projectionV2Harness({ preflightRefused: true });
@@ -186,7 +216,12 @@ test("an empty V2 response cannot prove the projection shape", async () => {
 test("raw V2 inspection records value kinds and key names without values", () => {
   const inspected = inspectA5ProjectionV2Rows([
     {
-      basic_profile: { normalized_title: "PRIVATE_TITLE_SENTINEL" },
+      basic_profile: {
+        normalized_title: {
+          department: "PRIVATE_DEPARTMENT_SENTINEL",
+          matched_title: "PRIVATE_TITLE_SENTINEL",
+        },
+      },
       experience: {
         employment_details: {
           current: [
@@ -219,6 +254,10 @@ test("raw V2 inspection records value kinds and key names without values", () =>
   assert.deepEqual(current.fields.seniority_level, { string: 1 });
   assert.deepEqual(current.fields.years_at_company_raw, { null: 1 });
   assert.deepEqual(current.fields.company_headcount_latest, { number: 1 });
+  assert.deepEqual(inspected.normalizedTitleKeys, [
+    "department",
+    "matched_title",
+  ]);
   assert.deepEqual(inspected.employmentKeys, [
     "company_headcount_latest",
     "seniority_level",

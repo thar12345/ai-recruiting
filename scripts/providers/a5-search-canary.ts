@@ -19,6 +19,7 @@ import {
 const projectionV2Cases: readonly A5SearchProjectionV2CanaryCase[] = [
   "projection_v2_shape",
   "projection_v2_rows",
+  "projection_v2_title",
 ];
 
 /**

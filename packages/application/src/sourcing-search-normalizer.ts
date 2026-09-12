@@ -702,6 +702,9 @@ export async function normalizeProfessionalSearchProfile(
       profileSchemaVersion,
     );
     const profileAliases = sourcingCrustResponseAliasManifestV2.profile;
+    // Observed Search returns normalized_title as an object whose matched_title
+    // is the comparable title (2026-09-11 live V2 canary).
+    const normalizedTitleRaw = aliasValue(row, profileAliases.normalizedTitle);
     const profileFactsV2 =
       profileSchemaVersion === 2
         ? {
@@ -716,7 +719,9 @@ export async function normalizeProfessionalSearchProfile(
               1_000_000_000,
             ),
             normalizedTitle: additiveTextEvidence(
-              aliasValue(row, profileAliases.normalizedTitle),
+              isRecord(normalizedTitleRaw)
+                ? normalizedTitleRaw.matched_title
+                : normalizedTitleRaw,
               "basic_profile.normalized_title",
               500,
             ),

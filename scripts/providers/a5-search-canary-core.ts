@@ -292,7 +292,32 @@ export async function executeA5SearchCanary(
 }
 
 export type A5SearchProjectionV2CanaryCase =
-  "projection_v2_rows" | "projection_v2_shape";
+  "projection_v2_rows" | "projection_v2_shape" | "projection_v2_title";
+
+/**
+ * A second reviewed title group. It proves the object-shaped normalized_title
+ * fix on the live account with a request that is not a replay of the rows case.
+ */
+const titleRowsFilters = Object.freeze({
+  op: "and",
+  conditions: [
+    {
+      op: "or",
+      conditions: [
+        {
+          field: "experience.employment_details.current.title",
+          type: "[.]",
+          value: "Senior Software Engineer",
+        },
+        {
+          field: "experience.employment_details.current.title",
+          type: "[.]",
+          value: "Staff Software Engineer",
+        },
+      ],
+    },
+  ],
+});
 
 /**
  * A broad, reviewable current-title filter: the reviewed semantic canary's own
@@ -346,7 +371,11 @@ export async function a5SearchProjectionV2CanaryPlan(
   if (!prepared.ok) throw new Error("Synthetic Search request unavailable.");
   const request = sourcingCrustSearchTransportRequestSchema.parse({
     ...prepared.value.request,
-    ...(caseId === "projection_v2_rows" ? { filters: broadRowsFilters } : {}),
+    ...(caseId === "projection_v2_rows"
+      ? { filters: broadRowsFilters }
+      : caseId === "projection_v2_title"
+        ? { filters: titleRowsFilters }
+        : {}),
     limit: 3,
   });
   const requestChecksum = createHash("sha256")
@@ -453,8 +482,16 @@ export function inspectA5ProjectionV2Rows(rows: readonly unknown[]) {
       ];
     }),
   );
+  const normalizedTitleKeys = new Set<string>();
+  for (const row of rows) {
+    const title = readRawPath(row, "basic_profile.normalized_title");
+    if (typeof title === "object" && title !== null && !Array.isArray(title))
+      for (const key of Object.keys(title))
+        if (/^[a-z][a-z0-9_]{0,63}$/u.test(key)) normalizedTitleKeys.add(key);
+  }
   return Object.freeze({
     rows: rows.length,
+    normalizedTitleKeys: Object.freeze([...normalizedTitleKeys].sort()),
     profile: Object.freeze(
       Object.fromEntries(
         Object.values(sourcingCrustResponseAliasManifestV2.profile).map(

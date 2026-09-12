@@ -95,7 +95,10 @@ export function createSourcingTestHarness(
             basic_profile: {
               name: `Synthetic Sourcing Person ${ordinal}`,
               headline: `${sourcingPrivateSentinel} ${ordinal < qualifiedCount ? "qualified" : "missed"} ${ordinal}: ${ordinal < qualifiedCount ? "built outbound pipeline systems in small companies" : "worked exclusively on unrelated enterprise operations without outbound or small-company experience"}.`,
-              normalized_title: "Sales Development Representative",
+              normalized_title: {
+                department: "Sales",
+                matched_title: "Sales Development Representative",
+              },
               location: {
                 raw: "Toronto, Canada",
                 city: "Toronto",

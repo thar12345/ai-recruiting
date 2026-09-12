@@ -380,7 +380,14 @@ describe("professional Search normalization", () => {
             ? ""
             : `Software engineer building systems ${ordinal}`,
         current_title: "Senior Software Engineer",
-        normalized_title: ordinal % 4 === 0 ? null : "Software Engineer",
+        normalized_title:
+          ordinal % 4 === 0
+            ? null
+            : {
+                department: "Engineering",
+                matched_title: "Software Engineer",
+                sub_department: ordinal % 6 === 0 ? "" : "Software Development",
+              },
         location: {
           raw: "New York, New York, United States",
           city: "New York",
@@ -571,6 +578,42 @@ describe("professional Search normalization", () => {
       seniorityLevel: { availability: "unsupported" },
       yearsAtCompanyRaw: { availability: "unsupported" },
     });
+  });
+
+  it("reads the live object-shaped normalized title and an omitted ranking", async () => {
+    // Shapes observed by the 2026-09-11 live V2 canary; values are synthetic.
+    const shapes = [
+      {
+        title: { department: "Engineering", matched_title: "Staff Engineer" },
+        expected: { availability: "present", value: "Staff Engineer" },
+      },
+      {
+        title: { department: "Engineering" },
+        expected: { availability: "absent", value: null },
+      },
+      {
+        title: { matched_title: 42 },
+        expected: { availability: "unsupported", value: null },
+      },
+    ] as const;
+    for (const shape of shapes) {
+      const row = observedSearchRow(5);
+      delete (row as { profile_ranking?: unknown }).profile_ranking;
+      row.basic_profile.normalized_title = shape.title as never;
+      const result = await normalizeProfessionalSearchReceiptRows([row], {
+        observedAt: "2026-09-11T12:00:00.000Z",
+        profileSchemaVersion: 2,
+      });
+      expect(result.quarantined).toEqual([]);
+      const snapshot = result.accepted[0]?.record.snapshot;
+      expect(snapshot?.schemaVersion).toBe(2);
+      if (snapshot?.schemaVersion !== 2) return;
+      expect(snapshot.normalizedTitle).toMatchObject({
+        ...shape.expected,
+        sourceFieldId: "basic_profile.normalized_title",
+      });
+      expect(snapshot.profileRanking.availability).toBe("absent");
+    }
   });
 
   it("normalizes the observed Search wire types without losing professional evidence", async () => {
