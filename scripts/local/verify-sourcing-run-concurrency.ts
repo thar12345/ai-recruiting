@@ -36,7 +36,12 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
 import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
 import { localWebDatabaseUrl, localWorkerDatabaseUrl } from "./environment.js";
-import { verifySourcingSurfaceConcurrency } from "./verify-sourcing-surface-concurrency.js";
+import { describeCaughtDiagnostic } from "./cleanup-diagnostics.js";
+import {
+  formatSourcingSurfaceFailure,
+  type SourcingSurfaceStage,
+  verifySourcingSurfaceConcurrency,
+} from "./verify-sourcing-surface-concurrency.js";
 
 const failureMessage = "Local Sourcing Run concurrency verification failed.";
 const sharedLocalDatabasePort = "54322";
@@ -3837,12 +3842,29 @@ export async function runLocalSourcingRunConcurrencyCli(
   }
   try {
     if (surfaceOnly) {
+      // The surface verifier names its own refusing stage; these name the
+      // isolated target checks around it, which otherwise failed silently.
+      let targetStage: SourcingSurfaceStage | null = "target-preflight";
       try {
         if (!(await target.verify())) fail();
+        targetStage = null;
         await verifySourcingSurfaceConcurrency(target.databaseUrl);
+        targetStage = "target-postflight";
         if (!(await target.verify())) fail();
+      } catch (caught) {
+        if (targetStage !== null)
+          console.error(
+            formatSourcingSurfaceFailure(
+              targetStage,
+              describeCaughtDiagnostic(caught),
+            ),
+          );
+        throw caught;
       } finally {
-        if (!target.dispose()) fail();
+        if (!target.dispose()) {
+          console.error(formatSourcingSurfaceFailure("target-dispose", null));
+          fail();
+        }
       }
     } else {
       try {
