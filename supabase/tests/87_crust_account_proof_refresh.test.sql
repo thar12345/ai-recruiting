@@ -77,19 +77,20 @@ $fn$;
 -- Move the recorded discovery lease, the account observation and every stored
 -- proof back in time together, as if that probe had happened earlier.
 create function pg_temp.p180_age_discovery(p_by interval) returns void language plpgsql volatile as $fn$
-declare config jsonb; path text[];
+declare config jsonb; dotted text; path text[];
 begin
   select config_json into config from app.provider_connections where provider='crust';
-  foreach path slice 1 in array array[
-    ['contactEnrichmentDiscoveryV1','requestedAt'],['contactEnrichmentDiscoveryV1','startedAt'],
-    ['contactEnrichmentDiscoveryV1','expiresAt'],['contactEnrichmentDiscoveryV1','nextEligibleAt'],
-    ['crustAccountObservationV1','observedAt'],['crustAccountObservationV1','expiresAt'],
-    ['contactEnrichmentObservationV1','observedAt'],
-    ['contactEnrichmentObservationV1','admissionProof','observedAt'],
-    ['contactEnrichmentObservationV1','admissionProof','expiresAt'],
-    ['contactEnrichmentAdmissionV1','observedAt'],['contactEnrichmentAdmissionV1','expiresAt'],
-    ['sourcingSearchAdmissionV1','observedAt'],['sourcingSearchAdmissionV1','expiresAt'],
-    ['sourcingProfileAdmissionV1','observedAt'],['sourcingProfileAdmissionV1','expiresAt']] loop
+  foreach dotted in array array[
+    'contactEnrichmentDiscoveryV1.requestedAt','contactEnrichmentDiscoveryV1.startedAt',
+    'contactEnrichmentDiscoveryV1.expiresAt','contactEnrichmentDiscoveryV1.nextEligibleAt',
+    'crustAccountObservationV1.observedAt','crustAccountObservationV1.expiresAt',
+    'contactEnrichmentObservationV1.observedAt',
+    'contactEnrichmentObservationV1.admissionProof.observedAt',
+    'contactEnrichmentObservationV1.admissionProof.expiresAt',
+    'contactEnrichmentAdmissionV1.observedAt','contactEnrichmentAdmissionV1.expiresAt',
+    'sourcingSearchAdmissionV1.observedAt','sourcingSearchAdmissionV1.expiresAt',
+    'sourcingProfileAdmissionV1.observedAt','sourcingProfileAdmissionV1.expiresAt'] loop
+    path:=pg_catalog.string_to_array(dotted,'.');
     if pg_catalog.jsonb_typeof(config#>path)='string' then
       config:=pg_catalog.jsonb_set(config,path,pg_catalog.to_jsonb(
         private.enrichment_timestamp((config#>>path)::timestamptz-p_by)));
