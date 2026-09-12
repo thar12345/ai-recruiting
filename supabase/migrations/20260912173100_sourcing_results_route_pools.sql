@@ -1,8 +1,11 @@
 -- PRO-185: the results summary reported one route's provider total as the
--- Run's pool size. It now returns every route's own pool (kind, intent and the
--- total its selected receipt reported) and a separately labelled aggregate:
--- a plain sum, present only when every route reported a total, because one
--- profile can match more than one route. Nothing here calls a provider.
+-- Run's pool size. It now returns every route's own pool (kind, intent, the
+-- total its selected receipt reported and the pool estimate pinned when the
+-- Run was requested) and a separately labelled aggregate: a plain sum of
+-- reported totals, present only when every route reported one, because one
+-- profile can match more than one route. A company cohort route's pinned
+-- estimate counts its person template before the cohort narrows it, so it is
+-- an upper bound. Nothing here calls a provider.
 begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '60s';
@@ -10,7 +13,7 @@ set role provena_migrator;
 set search_path = '';
 
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20260912163100','20260908022000',null);
+values('20260912173100','20260908022000',null);
 
 do $patch$
 declare
@@ -40,16 +43,17 @@ begin
      '    select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('||newline||
      '        ''ordinal'',route_row.ordinal,''kind'',route_row.kind,'||newline||
      '        ''intent'',route_row.intent,'||newline||
-     '        ''totalCount'',route_receipt.provider_total_count'||newline||
+     '        ''totalCount'',route_receipt.provider_total_count,'||newline||
+     '        ''estimatedTotalCount'',route_row.probe_total_count'||newline||
      '      ) order by route_row.ordinal),''[]''::jsonb)'||newline||
      '    into route_pools'||newline||
      '    from ('||newline||
      '      select plan_row.route_ordinal::integer ordinal,plan_row.kind,'||newline||
-     '        plan_row.intent'||newline||
+     '        plan_row.intent,plan_row.probe_total_count'||newline||
      '      from app.sourcing_run_routes plan_row'||newline||
      '      where plan_row.sourcing_run_id=run_record.id'||newline||
      '      union all'||newline||
-     '      select 0,''filtered'',null::text'||newline||
+     '      select 0,''filtered'',null::text,null::bigint'||newline||
      '      where not exists(select 1 from app.sourcing_run_routes plan_row'||newline||
      '        where plan_row.sourcing_run_id=run_record.id)'||newline||
      '    ) route_row'||newline||

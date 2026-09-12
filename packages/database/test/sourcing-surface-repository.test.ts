@@ -225,7 +225,13 @@ function readyResultsPage() {
         needsEnrichedEvidenceCount: 0,
         aggregatePoolSize: 1200,
         routePools: [
-          { intent: null, kind: "filtered", ordinal: 0, totalCount: 1200 },
+          {
+            estimatedTotalCount: 1250,
+            intent: null,
+            kind: "filtered",
+            ordinal: 0,
+            totalCount: 1200,
+          },
         ],
         quadrantCounts: {
           strong_fit_less_likely: 0,

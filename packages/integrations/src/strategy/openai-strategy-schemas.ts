@@ -1,6 +1,13 @@
 import {
   canonicalStrategyJson,
   strategyBooleanFieldsV3,
+  strategyCompanyCohortAcquisitionStatusesV3,
+  strategyCompanyCohortEmploymentsV3,
+  strategyCompanyCohortGrowthWindowsV3,
+  strategyCompanyCohortIndustryMaximumCountV3,
+  strategyCompanyCohortLeftWithinMonthsMaximumV3,
+  strategyCompanyCohortLimitMaximumV3,
+  strategyCompanyCohortNameMaximumCountV3,
   strategyCompanyStatusVocabularyV3,
   strategyEnumSetMaximumValuesV3,
   strategyExpansionSourceKinds,
@@ -1031,6 +1038,113 @@ export const strategyAgentOpenAIJsonSchemaV3RankedRoutes: Readonly<JsonSchema> =
   deepFreezeSchema({
     $defs: {
       ...sharedDefinitionsV3RankedRoutes,
+      agent_source: agentSource,
+      agent_sources: agentSources,
+      assistant_message: assistantMessage,
+      proposal,
+    },
+    ...agentResultSchema(),
+  });
+
+/**
+ * A company cohort's provider-neutral query. Every property is required under
+ * strict mode; the domain normalizer owns canonical order, anchors, bounds and
+ * the refusal of any provider company identifier.
+ */
+const companyCohortQueryV3 = strictObject({
+  acquisitionStatus: nullable({
+    enum: [...strategyCompanyCohortAcquisitionStatusesV3],
+    type: "string",
+  }),
+  companyDomains: {
+    items: { type: "string" },
+    maxItems: strategyCompanyCohortNameMaximumCountV3,
+    type: "array",
+  },
+  companyLimit: {
+    maximum: strategyCompanyCohortLimitMaximumV3,
+    minimum: 1,
+    type: "integer",
+  },
+  companyNames: {
+    items: { type: "string" },
+    maxItems: strategyCompanyCohortNameMaximumCountV3,
+    type: "array",
+  },
+  headcountGrowth: nullable(
+    strictObject({
+      comparison: { enum: ["gte", "lte"], type: "string" },
+      percent: { maximum: 1000, minimum: -100, type: "integer" },
+      window: {
+        enum: [...strategyCompanyCohortGrowthWindowsV3],
+        type: "string",
+      },
+    }),
+  ),
+  headcountTotal: nullable(
+    strictObject({
+      maximum: nullable({ maximum: 10_000_000, minimum: 1, type: "integer" }),
+      minimum: nullable({ maximum: 10_000_000, minimum: 1, type: "integer" }),
+    }),
+  ),
+  industries: {
+    items: { type: "string" },
+    maxItems: strategyCompanyCohortIndustryMaximumCountV3,
+    type: "array",
+  },
+  lastFundraiseBeforeMonths: nullable({
+    maximum: 240,
+    minimum: 1,
+    type: "integer",
+  }),
+});
+
+/**
+ * A company-first retrieval route: one Company Search resolves a cohort from
+ * the query, then the child's pool is searched among people currently at, or
+ * who recently left, that cohort in the route's reviewed order.
+ */
+const companyCohortRouteV3 = strictObject({
+  childId: keySchema,
+  companyQuery: reference("company_cohort_query"),
+  employment: {
+    enum: [...strategyCompanyCohortEmploymentsV3],
+    type: "string",
+  },
+  intent: { type: "string" },
+  kind: { enum: ["company_cohort"], type: "string" },
+  leftWithinMonths: nullable({
+    maximum: strategyCompanyCohortLeftWithinMonthsMaximumV3,
+    minimum: 1,
+    type: "integer",
+  }),
+  share: { maximum: 100, minimum: 10, type: "integer" },
+  sort: { enum: [...strategyRouteSortsV3], type: "string" },
+});
+
+/** Filters V3 whose named routes may be filtered, ranked or company-first. */
+const sharedDefinitionsV3CohortRoutes = {
+  ...sharedDefinitionsV3RankedRoutes,
+  company_cohort_query: companyCohortQueryV3,
+  route: union(routeV3, rankedRouteV3, companyCohortRouteV3),
+};
+
+/** Company-first Filters V3 generation schema used by the inactive V12 prompt. */
+export const strategyGenerationOpenAIJsonSchemaV3CohortRoutes: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: { ...sharedDefinitionsV3CohortRoutes, checksum: checksumDefinition },
+    ...strictObject({
+      content: reference("content"),
+      grounding: generationGrounding,
+      schemaVersion,
+    }),
+  });
+
+/** Company-first Filters V3 agent schema used by the inactive agent V8 prompt. */
+export const strategyAgentOpenAIJsonSchemaV3CohortRoutes: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: {
+      ...sharedDefinitionsV3CohortRoutes,
       agent_source: agentSource,
       agent_sources: agentSources,
       assistant_message: assistantMessage,

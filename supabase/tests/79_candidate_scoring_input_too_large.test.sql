@@ -15,7 +15,7 @@ set local role provena_migrator;
 
 select ok(exists(
   select 1 from app.schema_revisions
-  where revision='20260912163000' and minimum_runtime_revision='20260908022000'
+  where revision='20260912173000' and minimum_runtime_revision='20260908022000'
 ),'the input_too_large revision preserves the runtime floor');
 
 select ok(

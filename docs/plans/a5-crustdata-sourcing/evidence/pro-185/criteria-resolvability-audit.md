@@ -47,7 +47,7 @@ Strategy is the phrasing below, which the next Strategy prompt row must produce.
 ## Classifier gaps fixed in `strategy-criterion-evidence-v3`
 
 Probing well-formed structured phrasings showed four gaps. Under v2 each was filed as `prose`
-although a snapshot v2 field settles it. Migration `20260912163300` adds v3 as keyword
+although a snapshot v2 field settles it. Migration `20260912173300` adds v3 as keyword
 additions only (no new kind, no removed keyword), mirrored exactly in
 `private.classify_strategy_criterion_evidence_v3`. New Runs pin v3; Runs already pinned to v1
 or v2 keep their pins. Every String AI criterion above classifies identically under v2 and
@@ -83,21 +83,21 @@ Each phrasing below is verified under v3 by the domain test and the pgTAP parity
   experience with, skills, infrastructure, scale, technology, consulting.
 - Prose criteria stay separate criteria, so Person Enrich can resolve them at stage 2.
 
-| Intent                                | Label                                | Description                                                                                 | v3 kinds             |
-| ------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------- | -------------------- |
-| Location boundary                     | New York City metro location         | Currently located in the New York City metro area: New York, New Jersey or Connecticut.     | location             |
-| Location or relocation                | New York City location or relocation | Currently located in the New York City metro area, or willing to relocate to New York City. | location, relocation |
-| Current seniority level               | Senior individual contributor level  | Current seniority level is Senior, Staff or Principal individual contributor.               | seniority, title     |
-| Current title family                  | Software engineer title              | Current job title is a software, backend, platform or data engineer title.                  | title                |
-| Job function                          | Engineering job function             | Current job function is Engineering.                                                        | title                |
-| Company headcount                     | Company headcount 11 to 500          | Current employer headcount is between 11 and 500 employees.                                 | company_size         |
-| Company status                        | Operating employer                   | Current employer company status is operating, not acquired or shut down.                    | company_status       |
-| Current-role tenure                   | Time in current role                 | At least 12 months in the current role.                                                     | tenure               |
-| Company tenure                        | Company tenure                       | Company tenure at the current employer is at least 24 months.                               | tenure               |
-| Years of experience                   | Professional experience              | At least 5 years of professional experience.                                                | tenure               |
-| Industry                              | Software industry                    | Current employer industry is Software Development.                                          | industry             |
-| Frontend-only penalty (on titles)     | Frontend-only titles                 | Every job title is a frontend or UI engineer title with no backend engineer title.          | title                |
-| People-management penalty (on titles) | People management title              | Current title is Engineering Manager, Director, VP or Head of Engineering.                  | title                |
+| Intent                                | Label                                | Description                                                                                 | v3 kinds             | Resolves from (snapshot schema 2 fields)                                                                         |
+| ------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Location boundary                     | New York City metro location         | Currently located in the New York City metro area: New York, New Jersey or Connecticut.     | location             | `basic_profile.location_raw`, `location_city`, `location_region`, `location_country`                             |
+| Location or relocation                | New York City location or relocation | Currently located in the New York City metro area, or willing to relocate to New York City. | location, relocation | the location fields above; the relocation alternative is never refuted on Search, so it stays matched or unknown |
+| Current seniority level               | Senior individual contributor level  | Current seniority level is Senior, Staff or Principal individual contributor.               | seniority, title     | `employment.current.N.seniority_level`, `employment.current.N.title`, `basic_profile.normalized_title`           |
+| Current title family                  | Software engineer title              | Current job title is a software, backend, platform or data engineer title.                  | title                | `employment.current.N.title`, `basic_profile.normalized_title`                                                   |
+| Job function                          | Engineering job function             | Current job function is Engineering.                                                        | title                | `employment.current.N.function_category`                                                                         |
+| Company headcount                     | Company headcount 11 to 500          | Current employer headcount is between 11 and 500 employees.                                 | company_size         | `employment.current.N.company_headcount`, `employment.current.N.company_headcount_range`                         |
+| Company status                        | Operating employer                   | Current employer company status is operating, not acquired or shut down.                    | company_status       | `employment.current.N.company_status`                                                                            |
+| Current-role tenure                   | Time in current role                 | At least 12 months in the current role.                                                     | tenure               | `basic_profile.derived_current_tenure_months`, `employment.current.N.start_date`                                 |
+| Company tenure                        | Company tenure                       | Company tenure at the current employer is at least 24 months.                               | tenure               | `basic_profile.derived_company_tenure_months`, `employment.current.N.years_at_company_raw`                       |
+| Years of experience                   | Professional experience              | At least 5 years of professional experience.                                                | tenure               | `employment.current.N.start_date` and `employment.past.N.start_date`/`end_date` across the retained roles        |
+| Industry                              | Software industry                    | Current employer industry is Software Development.                                          | industry             | `employment.current.N.industries`                                                                                |
+| Frontend-only penalty (on titles)     | Frontend-only titles                 | Every job title is a frontend or UI engineer title with no backend engineer title.          | title                | `employment.current.N.title`, `employment.past.N.title`                                                          |
+| People-management penalty (on titles) | People management title              | Current title is Engineering Manager, Director, VP or Head of Engineering.                  | title                | `employment.current.N.title`, `employment.current.N.seniority_level`                                             |
 
 For String AI, `nyc_office_participation` becomes the location-boundary row. The IC half of
 `hands_on_ic_judgment` becomes the seniority row. The small-team half of

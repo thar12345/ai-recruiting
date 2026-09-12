@@ -1,4 +1,6 @@
 import {
+  strategyCompanyCohortEmploymentsV3,
+  strategyCompanyCohortLimitMaximumV3,
   strategyRouteKindsV3,
   strategyRouteMaximumCountV3,
   strategyRouteSortsV3,
@@ -13,6 +15,11 @@ import {
   sourcingRankedSearchRowMaximum,
   sourcingRunPolicyV1,
 } from "./sourcing.ts";
+import { strategyCompanyCohortQueryV3Schema } from "./strategy.ts";
+import {
+  crustCompanyCohortSearchRequestSchema,
+  sourcingRunRouteCohortSummarySchema,
+} from "./strategy-company-cohort.ts";
 
 /**
  * Policy V2 lets one Run execute up to four named retrieval routes. The batch,
@@ -69,6 +76,21 @@ const exclusionListSchema =
   sourcingCrustSearchTransportRequestSchema.shape.post_processing.unwrap().shape
     .exclude_profiles;
 
+/**
+ * A company cohort route freezes its compiled Company Search beside the same
+ * person template a filtered route stores; the person request that targets
+ * the resolved cohort exists only once the cohort is frozen.
+ */
+export const sourcingRunRouteCohortSchema = z
+  .object({
+    employment: z.enum(strategyCompanyCohortEmploymentsV3),
+    leftWithinMonths: z.number().int().min(1).max(24).nullable(),
+    companyQuery: strategyCompanyCohortQueryV3Schema,
+    companyRequest: crustCompanyCohortSearchRequestSchema,
+    companyRequestHash: sha256Schema,
+  })
+  .strict();
+
 const routeOrdinalSchema = z
   .number()
   .int()
@@ -81,6 +103,7 @@ const filteredRunRouteSchema = z
     childId: filterKeySchema.nullable(),
     intent: z.string().min(1).max(320).nullable(),
     kind: z.literal("filtered"),
+    cohort: z.null(),
     share: z.number().int().min(10).max(100),
     sort: z.enum(strategyRouteSortsV3),
     limit: z.number().int().min(1).max(500),
@@ -98,6 +121,7 @@ const rankedRunRouteSchema = z
     childId: filterKeySchema,
     intent: z.string().min(1).max(320),
     kind: z.literal("ranked"),
+    cohort: z.null(),
     share: z.number().int().min(10).max(100),
     query: z.string().min(1).max(200),
     limit: routeLimitSchema(sourcingRankedSearchRowMaximum),
@@ -108,15 +132,37 @@ const rankedRunRouteSchema = z
   })
   .strict();
 
+/**
+ * A company cohort route names one root child and stores its person template
+ * in its reviewed order, like a filtered route, beside its frozen cohort query.
+ */
+const companyCohortRunRouteSchema = z
+  .object({
+    ordinal: routeOrdinalSchema,
+    childId: filterKeySchema,
+    intent: z.string().min(1).max(320),
+    kind: z.literal("company_cohort"),
+    cohort: sourcingRunRouteCohortSchema,
+    share: z.number().int().min(10).max(100),
+    sort: z.enum(strategyRouteSortsV3),
+    limit: routeLimitSchema(sourcingRunPolicyV1.requestedBatchSize.maximum),
+    filterHash: sha256Schema,
+    request: filteredRouteRequestSchema,
+    /** Hash of the template dispatched with exclusions, before the cohort binds. */
+    requestHash: sha256Schema,
+  })
+  .strict();
+
 export const sourcingRunRouteSchema = z.discriminatedUnion("kind", [
   filteredRunRouteSchema,
   rankedRunRouteSchema,
+  companyCohortRunRouteSchema,
 ]);
 
 /**
  * One Run's frozen retrieval plan. Exclusions are stored once; every route's
- * limits sum to the requested batch, and each route keeps its reviewed order
- * or its reviewed ranking query.
+ * limits sum to the requested batch, and each route keeps its reviewed order,
+ * its reviewed ranking query or its reviewed company cohort.
  */
 export const sourcingRunRoutesEnvelopeSchema = z
   .object({
@@ -154,7 +200,18 @@ export const sourcingRunRoutesEnvelopeSchema = z
           "request",
           "limit",
         ]);
-      if (route.kind === "filtered") {
+      if (route.kind === "ranked") {
+        if (
+          !("search" in route.request) ||
+          route.request.search.query !== route.query
+        )
+          issue("A ranked route request must carry its reviewed query.", [
+            "routes",
+            index,
+            "request",
+            "search",
+          ]);
+      } else {
         if (
           !("sorts" in route.request) ||
           JSON.stringify(route.request.sorts) !==
@@ -171,17 +228,19 @@ export const sourcingRunRoutesEnvelopeSchema = z
             "routes",
             index,
           ]);
-      } else if (
-        !("search" in route.request) ||
-        route.request.search.query !== route.query
-      ) {
-        issue("A ranked route request must carry its reviewed query.", [
+      }
+      if (
+        route.kind === "company_cohort" &&
+        ((route.cohort.employment === "current") !==
+          (route.cohort.leftWithinMonths === null) ||
+          route.cohort.companyRequest.limit !==
+            route.cohort.companyQuery.companyLimit)
+      )
+        issue("A cohort route must bind its query, variant and request.", [
           "routes",
           index,
-          "request",
-          "search",
+          "cohort",
         ]);
-      }
       if (
         envelope.routes.length > 1 &&
         route.limit < sourcingRunPolicyV2.retrieval.routeLimitMinimum
@@ -261,6 +320,20 @@ export const sourcingRunRouteProgressSchema = z
     childId: filterKeySchema.nullable(),
     intent: z.string().min(1).max(320).nullable(),
     kind: z.enum(strategyRouteKindsV3),
+    cohortPlan: z
+      .object({
+        employment: z.enum(strategyCompanyCohortEmploymentsV3),
+        leftWithinMonths: z.number().int().min(1).max(24).nullable(),
+        companyLimit: z
+          .number()
+          .int()
+          .min(1)
+          .max(strategyCompanyCohortLimitMaximumV3),
+      })
+      .strict()
+      .nullable(),
+    /** The frozen cohort once resolved or refused; never provider identities. */
+    cohort: sourcingRunRouteCohortSummarySchema.nullable(),
     sort: z.enum(strategyRouteSortsV3).nullable(),
     query: z.string().min(1).max(200).nullable(),
     share: z.number().int().min(10).max(100),
@@ -295,6 +368,14 @@ export const sourcingRunRouteProgressSchema = z
           route.query === null &&
           route.retrievalFitCounts === null,
     { message: "A route carries the order or query of its own kind." },
+  )
+  .refine(
+    (route) =>
+      (route.kind === "company_cohort") === (route.cohortPlan !== null) &&
+      (route.cohort === null || route.kind === "company_cohort"),
+    {
+      message: "Only a company cohort route carries a cohort plan and cohort.",
+    },
   )
   .refine(
     (route) =>

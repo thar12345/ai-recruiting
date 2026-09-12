@@ -182,7 +182,7 @@ export const candidateSignalPolicyV2Content: CandidateSignalPolicyContent =
     }),
   });
 
-/** SHA-256 of `canonicalStrategyJson(candidateSignalPolicyV2Content)`, seeded by migration `20260912163200`. */
+/** SHA-256 of `canonicalStrategyJson(candidateSignalPolicyV2Content)`, seeded by migration `20260912173200`. */
 export const candidateSignalPolicyV2 = Object.freeze({
   checksum: "72732dd96eee5c27c4fe0c98f2165969bcc185c6ecc9e4bcde6a0975572a8502",
   content: candidateSignalPolicyV2Content,

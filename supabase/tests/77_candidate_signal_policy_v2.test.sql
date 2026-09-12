@@ -8,7 +8,7 @@ select no_plan();
 set local role provena_migrator;
 
 select ok(exists(select 1 from app.schema_revisions
-  where revision='20260912163200' and minimum_runtime_revision='20260908022000'),
+  where revision='20260912173200' and minimum_runtime_revision='20260908022000'),
   'signal policy v2 preserves the additive runtime floor');
 
 -- The active row equals the domain constant candidateSignalPolicyV2.

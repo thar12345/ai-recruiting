@@ -10,6 +10,7 @@ import { SourcingQuadrantBadge } from "@/features/roles/sourcing-results/sourcin
 type RoutePoolKind = SourcingRunResultsSummary["routePools"][number]["kind"];
 
 const routeKindLabelKeys = {
+  company_cohort: "routeKinds.company_cohort",
   filtered: "routeKinds.filtered",
   ranked: "routeKinds.ranked",
 } as const satisfies Record<RoutePoolKind, string>;
@@ -119,6 +120,17 @@ export function SourcingResultsSummaryCard({
                       ? t("routePoolUnavailable")
                       : t("poolSizeValue", { count: pool.totalCount })}
                   </span>
+                  {pool.estimatedTotalCount === null ? null : (
+                    <span className="w-full type-caption text-muted-foreground">
+                      {pool.kind === "company_cohort"
+                        ? t("routePoolUpperBound", {
+                            count: pool.estimatedTotalCount,
+                          })
+                        : t("routePoolEstimate", {
+                            count: pool.estimatedTotalCount,
+                          })}
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

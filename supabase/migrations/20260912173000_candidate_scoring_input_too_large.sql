@@ -11,7 +11,7 @@ set role provena_migrator;
 set search_path = '';
 
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20260912163000','20260908022000',null);
+values('20260912173000','20260908022000',null);
 
 alter table app.sourcing_evaluation_attempts
   drop constraint sourcing_evaluation_attempts_outcome_check,

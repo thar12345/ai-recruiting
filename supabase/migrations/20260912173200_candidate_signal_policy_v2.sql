@@ -12,7 +12,7 @@ set role provena_migrator;
 set search_path = '';
 
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20260912163200','20260908022000',null);
+values('20260912173200','20260908022000',null);
 
 do $candidate_signal_policy_v2$
 declare

@@ -744,6 +744,8 @@ changed items to the originating Member message. Candidate scoring, Run
 progress/lifecycle, imports, Strategy expansion and recent-feedback review are
 the live A5 exceptions below. No sample control mutates or navigates.
 
+A5-24 adds the `company_cohort` route kind to that route vocabulary, described with the A5 Run below. Inactive generation prompt v12 (`a4000000-0000-4000-8000-000000000015`) and agent prompt v8 (`…016`) are chained from v11 and v7 with company-first provider schemas as their own reviewed activation set: v12 keeps every v11 rule and adds exactly one recently-left company cohort route when a Company Brain item names competitors or companies the Role recruits from, and v8 carries the rule into proposals and pushes back on a company only a Member message names. Generation output or an agent proposal that names a company or domain absent from the exact Company Brain items is refused as `strategy_company_cohort_ungrounded`, regeneration pool evidence carries each route's kind including `company_cohort`, and expansion and feedback-review v4 cannot express a company cohort route.
+
 ### Sourcing Run request, bounded Search and safe surfacing (A5)
 
 The Role Sourcing page now has a live A5 request slice. An active Member can
@@ -849,6 +851,48 @@ A5-23 account canary (0.21 credits) showed hybrid Search in exact mode keeps the
 filter pool's total, returns `fit` only when requested, accepts exclusions,
 refuses sorts and bills 30 milli-credits per row, and three consecutive
 synthetic v11 generations passed; nothing was activated.
+
+A5-24 adds company-first retrieval routes. A Filters V3 route of kind
+`company_cohort` names one `any`-root child and a provider-neutral company
+query: company names, lower-case domains or LinkedIn industries (at least one
+anchor), bounded total headcount, a 3-, 6- or 12-month headcount-growth bound,
+`acquired` status and a minimum last-fundraise age, a company limit of at most
+fifty, and whether it retrieves people currently at the cohort or people who
+left it within one to twenty-four months. A digits-only name is refused, so no
+provider company identifier can enter Strategy content, and the TypeScript
+normalizer, database validator and renderer share a parity vector. Revision
+`20260912170100` freezes each cohort route's compiled Company Search (any
+anchor, every bound, largest companies first, the employer-facts Search
+projection) on `app.sourcing_run_routes` and pins
+`company_cohort_maximum_milli_credits` (each company limit times 30) on the Run
+job, so a Run reserves `batch × 30 + Σ companyLimit × 30` milli-credits. In
+`execute-sourcing-run-v1` a cohort route's `resolve-company-cohort-r{n}` step
+runs before that route's person Search: `private.admit_company_cohort_call`
+reuses the `company` endpoint permit, the shared token gate and the Search tier
+of `employerFactsAdmissionV1` and commits a `company_cohort` attempt (at most
+1.5 credits) before HTTP, and `private.settle_company_cohort_call` freezes an
+immutable `app.sourcing_run_route_cohorts` row with the company identities and
+company-level match evidence (never reviews, news or people) and, for a
+non-empty cohort, the exact person request: the route template plus
+`experience.employment_details.current.company_id` in the cohort, or the past
+company identity with `experience.employment_details.end_date` on or after the
+recency boundary, which is not correlated to the same employment. Only a
+resolved cohort lets `private.reserve_sourcing_search_attempt` dispatch that
+route; an empty, refused or unknown cohort settles the route as failed, so it
+finishes and reconciles as `partially_completed` beside a succeeded route and
+never searches people without its cohort. Without the workflows-only exact-`1`
+`A5_COMPANY_COHORT_ROUTE_ENABLED` gate and the Crust key the worker records a
+`capability_disabled` refusal without a provider call; a missing company proof
+records `capability_unavailable`. The Strategy panel lists each cohort query and
+variant, and the Run's route table reads the plan, outcome, company count and
+company names through `private.load_sourcing_run_routes`, never provider
+company identifiers. A route pool estimate still counts a cohort route's person
+template, an upper bound before the cohort narrows it. A bounded A5-24 account
+canary (0.39 credits) verified the company filter columns, the anchor-or-bounds
+shape, the headcount order, per-company billing and both person company-id
+paths. A synthetic OpenAI canary passed generation prompt v12's initial and
+pool-evidence regeneration cases three consecutive times after an earlier draft
+proposed no cohort route. No prompt row or gate was activated.
 
 The dedicated A5 dispatcher owns the sourcing event lane and the registered
 `execute-sourcing-run-v1` worker implements one bounded professional Search
@@ -1236,15 +1280,17 @@ omitting whole records (education first, then the oldest past roles, then the
 oldest current roles, each recorded as an omitted ordinal) before trimming
 field values to the byte budget the pinned prompt and manifest leave inside the
 64,000-byte limit; Stage 1 and Stage 2 snapshots share that bound. Revision
-`20260912163000` makes an input that still cannot fit its own closed outcome:
+`20260912173000` makes an input that still cannot fit its own closed outcome:
 the adapter refuses an envelope, instructions-plus-input or evidence-field count
 past its bound as `input_too_large` without a provider call, settlement stores
 that attempt, work and AI-run outcome, exact pending work whose bounded input
 cannot be built fails before any claim through worker-only
 `private.fail_sourcing_candidate_evaluation_input_too_large`, and the Sourcing
-results page explains the state. Revision `20260912163100` replaces the results
+results page explains the state. Revision `20260912173100` replaces the results
 summary's single `poolSize`, which was one route's receipt total, with
-`routePools` (each route's ordinal, kind, intent and selected-receipt total) and
+`routePools` (each route's ordinal, kind, intent, selected-receipt total and
+pinned pool estimate, which for an A5-24 company cohort route counts its person
+template and is shown as an upper bound) and
 `aggregatePoolSize`, a plain sum present only when every route reported a total
 and labelled as not a distinct-profile count. A synthetic near-limit scorer
 case (`scorer_v5_input_bounds`) exercises inactive prompt v5 on that shape.
@@ -1254,12 +1300,12 @@ A bounded live canary (0.18 Crustdata credits) showed that Crust
 activity: the oldest values in a broad pool clustered on one refresh week years
 after those people last changed jobs, and every Phase 2 result was refreshed in
 the same three days while none had changed jobs in 90 days. Revision
-`20260912163200` therefore retires `candidate-signals-2026-09-11-v1` and
+`20260912173200` therefore retires `candidate-signals-2026-09-11-v1` and
 activates immutable `candidate-signals-2026-09-12-v2`, identical except that
 `profile_updated_within_30d` weighs 0; existing signal evaluations keep their
 policy, the flag still counts toward coverage, and a met zero-weight flag is not
 shown as a chip. The retrieval `profile_updated` order therefore sorts by record
-freshness. Revision `20260912163300` pins criterion evidence classifier
+freshness. Revision `20260912173300` pins criterion evidence classifier
 `strategy-criterion-evidence-v3` for new Runs; earlier Runs keep their pin. v3
 keeps every v2 keyword and kind and adds structured phrasings v2 filed as prose
 (company status, years in a role and years of professional experience, and job

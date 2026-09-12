@@ -190,20 +190,23 @@ describe("SourcingResultsSummaryCard", () => {
           aggregatePoolSize: 80_164,
           routePools: [
             {
+              estimatedTotalCount: 56_717,
               intent: "New York engineers",
               kind: "ranked",
               ordinal: 0,
               totalCount: 56_643,
             },
             {
+              estimatedTotalCount: null,
               intent: "New Jersey engineers",
               kind: "filtered",
               ordinal: 1,
               totalCount: 17_935,
             },
             {
-              intent: "Connecticut relocation",
-              kind: "filtered",
+              estimatedTotalCount: 41_200,
+              intent: "Recently left competitors",
+              kind: "company_cohort",
               ordinal: 2,
               totalCount: 5_586,
             },
@@ -226,13 +229,17 @@ describe("SourcingResultsSummaryCard", () => {
     const pools = screen.getByRole("list", { name: "Pool by route" });
     const items = within(pools).getAllByRole("listitem");
     expect(items.map((item) => item.textContent)).toEqual([
-      "Route 1 · Ranked · New York engineers56,643 matching profiles",
+      "Route 1 · Ranked · New York engineers56,643 matching profilesEstimated when the Run was requested: 56,717",
       "Route 2 · Filtered · New Jersey engineers17,935 matching profiles",
-      "Route 3 · Filtered · Connecticut relocation5,586 matching profiles",
+      "Route 3 · Company cohort · Recently left competitors5,586 matching profilesPerson template before the company cohort: at most 41,200 (an upper bound)",
     ]);
     expect(
       container.querySelector('[data-route-ordinal="2"]'),
     ).toHaveTextContent("5,586 matching profiles");
+    // A cohort route's pinned estimate is never presented as its pool.
+    expect(
+      screen.queryByText("Estimated when the Run was requested: 41,200"),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByText(
         "The combined figure adds each route's own pool. One profile can match more than one route, so it is not a count of distinct profiles.",
@@ -255,7 +262,13 @@ describe("SourcingResultsSummaryCard", () => {
           needsEnrichedEvidenceCount: 0,
           aggregatePoolSize: null,
           routePools: [
-            { intent: null, kind: "filtered", ordinal: 0, totalCount: null },
+            {
+              estimatedTotalCount: null,
+              intent: null,
+              kind: "filtered",
+              ordinal: 0,
+              totalCount: null,
+            },
           ],
           quadrantCounts: {
             strong_fit_less_likely: 0,

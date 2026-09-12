@@ -33,7 +33,7 @@ function flagsMet(met: readonly string[]): CandidateSignalFlags {
 }
 
 describe("candidate signal policy v2", () => {
-  it("pins the checksum shared with migration 20260912163200", async () => {
+  it("pins the checksum shared with migration 20260912173200", async () => {
     expect(
       await sha256(canonicalStrategyJson(candidateSignalPolicyV2Content)),
     ).toBe(candidateSignalPolicyV2.checksum);

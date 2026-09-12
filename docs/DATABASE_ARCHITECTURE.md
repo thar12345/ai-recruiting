@@ -2218,7 +2218,7 @@ closed check, `policy_checksum` must equal the SHA-256 of its canonical JSON
 (the same value as `candidateSignalPolicyV1.checksum` in `packages/domain`), a
 partial unique index admits one active row, and a trigger allows only one-way
 activation and retirement. `candidate-signals-2026-09-11-v1` was seeded active;
-revision `20260912163200` retires it and activates
+revision `20260912173200` retires it and activates
 `candidate-signals-2026-09-12-v2` (checksum
 `candidateSignalPolicyV2.checksum`), which sets the
 `profile_updated_within_30d` weight to 0 because Search `metadata.updated_at`

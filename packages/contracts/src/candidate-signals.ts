@@ -141,6 +141,12 @@ export const candidateResultSignalsSchema = z
 /** One retrieval route's own provider pool, from its selected receipt. */
 export const sourcingRunRoutePoolSchema = z
   .object({
+    /**
+     * The pool estimate pinned when the Run was requested. A company cohort
+     * route's estimate counts its person template before the cohort narrows
+     * it, so it is an upper bound.
+     */
+    estimatedTotalCount: count.nullable(),
     intent: z.string().min(1).max(320).nullable(),
     kind: z.enum(strategyRouteKindsV3),
     ordinal: z.number().int().min(0),

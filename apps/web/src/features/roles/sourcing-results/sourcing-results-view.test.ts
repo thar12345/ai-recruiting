@@ -97,7 +97,13 @@ const summary: SourcingRunResultsPage["summary"] = {
   needsEnrichedEvidenceCount: 0,
   aggregatePoolSize: 4200,
   routePools: [
-    { intent: null, kind: "filtered", ordinal: 0, totalCount: 4200 },
+    {
+      estimatedTotalCount: null,
+      intent: null,
+      kind: "filtered",
+      ordinal: 0,
+      totalCount: 4200,
+    },
   ],
   quadrantCounts: {
     strong_fit_less_likely: 0,
