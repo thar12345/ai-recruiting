@@ -81,11 +81,9 @@ test("shows a company-first route's query, frozen plan and gate-off refusal", as
         exact: true,
       }),
     ).toBeVisible();
-    await filtersBlock
-      .locator('[data-slot="strategy-routes"]')
-      .screenshot({
-        path: test.info().outputPath("cohort-strategy-routes.png"),
-      });
+    await filtersBlock.locator('[data-slot="strategy-routes"]').screenshot({
+      path: test.info().outputPath("cohort-strategy-routes.png"),
+    });
 
     await page
       .getByRole("button", { name: "Approve Strategy v3", exact: true })
