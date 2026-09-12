@@ -1,7 +1,7 @@
 import {
-  sourcingProfessionalProfileSnapshotSchema,
   sourcingRunHistorySchema,
   sourcingRunResultsPageSchema,
+  sourcingStoredProfessionalProfileSnapshotSchema,
   type ConfirmRecentContactOverrideCommand,
   type ConfirmRecentContactOverridePortResult,
   type LoadSourcingRunHistoryCommand,
@@ -10,8 +10,8 @@ import {
   type LoadSourcingRunResultsPagePortResult,
   type LoadSourcingSurfaceSnapshotCommand,
   type LoadSourcingSurfaceSnapshotPortResult,
-  type SourcingProfessionalProfileSnapshot,
   type SourcingRunResultProfile,
+  type SourcingStoredProfessionalProfileSnapshot,
   type SourcingRunResultsPage,
   type SourcingSurfaceResult,
   type SourcingSurfaceSnapshot,
@@ -132,12 +132,21 @@ function profileDateFact(
 }
 
 function projectProfile(
-  snapshot: SourcingProfessionalProfileSnapshot,
+  snapshot: SourcingStoredProfessionalProfileSnapshot,
 ): SourcingRunResultProfile {
   const employment = (
-    rows:
-      | SourcingProfessionalProfileSnapshot["currentEmployment"]
-      | SourcingProfessionalProfileSnapshot["pastEmployment"],
+    rows: readonly Readonly<
+      Pick<
+        SourcingStoredProfessionalProfileSnapshot["currentEmployment"][number],
+        | "companyName"
+        | "description"
+        | "endDate"
+        | "ordinal"
+        | "scope"
+        | "startDate"
+        | "title"
+      >
+    >[],
   ) =>
     rows.map((row) =>
       Object.freeze({
@@ -227,9 +236,10 @@ function mapResultsPage(
   const rows = rawPage.rows.map((rawRow) => {
     const row = record(rawRow);
     if (row === null || row.kind !== "candidate") return rawRow;
-    const parsedProfile = sourcingProfessionalProfileSnapshotSchema.safeParse(
-      row.profileSnapshot,
-    );
+    const parsedProfile =
+      sourcingStoredProfessionalProfileSnapshotSchema.safeParse(
+        row.profileSnapshot,
+      );
     if (!parsedProfile.success) throw createError();
     const candidate = { ...row };
     delete candidate.profileSnapshot;

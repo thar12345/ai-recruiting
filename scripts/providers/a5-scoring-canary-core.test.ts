@@ -8,8 +8,200 @@ import type {
 } from "@provena/application";
 import {
   a5ScoringCanaryPlan,
+  a5ScoringV3CanaryPlan,
   executeA5ScoringCanary,
+  executeA5ScoringV3Canary,
 } from "./a5-scoring-canary-core.ts";
+
+const migrationText = (name: string) =>
+  readFileSync(
+    new URL(`../../supabase/migrations/${name}`, import.meta.url),
+    "utf8",
+  );
+const promptV2Migration = migrationText(
+  "20260910201641_ground_candidate_scoring_evidence.sql",
+);
+const promptV3Migration = migrationText(
+  "20260911151000_candidate_scoring_policy_v2.sql",
+);
+const v3Plan = a5ScoringV3CanaryPlan(
+  "scorer_v3_engineer",
+  promptV2Migration,
+  promptV3Migration,
+);
+
+test("rebuilds inactive prompt v3 exactly and pins each criterion's evidence scope", () => {
+  assert.equal(
+    v3Plan.promptTemplateChecksum,
+    "8cb2a4591f4de92785471e6008d28a121ee38440c3111903d6e463fb7f2d465e",
+  );
+  assert.equal(
+    v3Plan.request.prompt.id,
+    "a5080000-0000-4000-8000-000000000003",
+  );
+  assert.deepEqual(
+    v3Plan.input.criteria.map((item) => [item.id, item.resolvableOnThisScope]),
+    [
+      ["nyc_area_or_relocation_fit", true],
+      ["senior_software_engineer_title", true],
+      ["current_role_tenure", true],
+      ["production_software_ownership", false],
+      ["distributed_systems_depth", false],
+      ["founder_or_executive_title", true],
+    ],
+  );
+  assert.ok(
+    v3Plan.input.professionalEvidence.some(
+      (field) =>
+        field.fieldId === "basic_profile.derived_current_tenure_months",
+    ),
+  );
+  assert.ok(v3Plan.request.completeEnvelopeUtf8ByteCount <= 64000);
+  assert.doesNotMatch(
+    v3Plan.request.inputCanonicalJson,
+    /linkedin|Synthetic Profile|photo|email/iu,
+  );
+  assert.throws(
+    () =>
+      a5ScoringV3CanaryPlan(
+        "scorer_v3_thin",
+        promptV2Migration.replace("limited evidence", "sparse evidence"),
+        promptV3Migration,
+      ),
+    /prompt unavailable/u,
+  );
+});
+
+function v3Reference(fieldId: string) {
+  const field = v3Plan.input.professionalEvidence.find(
+    (item) => item.fieldId === fieldId,
+  );
+  if (field === undefined)
+    throw new Error(`Missing synthetic field ${fieldId}`);
+  return { fieldId, valueJson: field.valueJson };
+}
+
+function v3Output(prose: "matched" | "unknown") {
+  const summary = v3Reference("basic_profile.profile_summary");
+  const title = v3Reference("employment.current.0.title");
+  const assessment = (
+    criterionId: string,
+    outcome: "matched" | "missed" | "unknown",
+    evidence: readonly { fieldId: string; valueJson: string | null }[],
+    effect: "positive" | "penalty" = "positive",
+  ) => {
+    const criterion = v3Plan.input.criteria.find(
+      (item) => item.id === criterionId,
+    );
+    if (criterion === undefined) throw new Error("fixture invalid");
+    return {
+      criterionId,
+      effect,
+      magnitude: criterion.magnitude,
+      fulfillment: outcome === "matched" && effect === "positive" ? 1 : 0,
+      severity: 0,
+      outcome,
+      explanation: "Synthetic structured evidence.",
+      evidence,
+    };
+  };
+  return {
+    schemaVersion: 1 as const,
+    assessments: [
+      assessment("nyc_area_or_relocation_fit", "matched", [
+        v3Reference("basic_profile.location_city"),
+      ]),
+      assessment("senior_software_engineer_title", "matched", [title]),
+      assessment("current_role_tenure", "matched", [
+        v3Reference("employment.current.0.start_date"),
+      ]),
+      assessment("production_software_ownership", prose, [
+        prose === "matched" ? title : summary,
+      ]),
+      assessment("distributed_systems_depth", "unknown", [summary]),
+      assessment("founder_or_executive_title", "missed", [title], "penalty"),
+    ],
+    reason: {
+      criterionIds: ["distributed_systems_depth"],
+      evidence: [summary],
+      text: "Distributed systems depth has insufficient evidence and requires manual review.",
+    },
+  };
+}
+
+function v3Harness(output: ReturnType<typeof v3Output>) {
+  let claimed = false;
+  const requests: CandidateScoringRequest[] = [];
+  return {
+    claim: async () => {
+      if (claimed) return false;
+      claimed = true;
+      return true;
+    },
+    now: () => 0,
+    createScorer: async () => ({
+      configured: true,
+      provider: "openai" as const,
+      score: async (request: CandidateScoringRequest) => {
+        requests.push(request);
+        return {
+          outcome: "succeeded" as const,
+          dispatched: true as const,
+          inputTokenCount: 3000,
+          outputTokenCount: 900,
+          usageMeasurementStatus: "measured" as const,
+          providerResponseId: "PRIVATE_RESPONSE_SENTINEL",
+          output,
+        };
+      },
+    }),
+    requests,
+  };
+}
+
+const v3Command = {
+  sourceSha: "a".repeat(40),
+  expectedSourceSha: "a".repeat(40),
+  authorizedRequestChecksum: v3Plan.requestChecksum,
+};
+
+test("prompt v3 output passes policy v2 with structured fields and unknown prose", async () => {
+  const dependency = v3Harness(v3Output("unknown"));
+  const report = await executeA5ScoringV3Canary(v3Plan, v3Command, dependency);
+  assert.equal(report.outcome, "operator_quality_review_required");
+  assert.equal("policyV2Accepted" in report && report.policyV2Accepted, true);
+  assert.equal(
+    "unresolvableUnknown" in report && report.unresolvableUnknown,
+    true,
+  );
+  assert.equal(
+    "structuredFieldsUsed" in report && report.structuredFieldsUsed,
+    true,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(report),
+    /PRIVATE_|New York|Senior Software/u,
+  );
+  assert.equal(
+    (await executeA5ScoringV3Canary(v3Plan, v3Command, dependency)).outcome,
+    "attempt_already_retained",
+  );
+  assert.equal(dependency.requests.length, 1);
+});
+
+test("a resolved prose criterion fails policy v2 and blocks acceptance", async () => {
+  const report = await executeA5ScoringV3Canary(
+    v3Plan,
+    v3Command,
+    v3Harness(v3Output("matched")),
+  );
+  assert.equal(report.outcome, "acceptance_blocked");
+  assert.equal("policyV2Accepted" in report && report.policyV2Accepted, false);
+  assert.equal(
+    "unresolvableUnknown" in report && report.unresolvableUnknown,
+    false,
+  );
+});
 
 const migration = readFileSync(
   new URL(

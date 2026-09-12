@@ -1,0 +1,234 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-11T23:57:27.728Z",
+  "caseId": "projection_v2_rows",
+  "sourceSha": "54a657f81265637640846fe015864fee5fe4b670",
+  "requestChecksum": "6f12bd2bc30ccf65b2ae8b0823f1f9ccace278a6471ba9f66323a84929d32c3c",
+  "compilerId": "strategy-crustdata-compiler-v1",
+  "sorts": ["metadata.updated_at:desc", "crustdata_person_id:asc"],
+  "maximumCalls": 1,
+  "maximumReturnedProfiles": 3,
+  "estimatedMaximumMilliCredits": 90,
+  "minimumCreditsRemaining": 200,
+  "apiVersion": "2025-11-01",
+  "creditsRemainingBefore": 327.37,
+  "creditsRemainingAfter": 327.28,
+  "outcome": "operator_shape_review_required",
+  "calls": 1,
+  "returned": 3,
+  "totalCount": 3217062,
+  "continuationPresent": true,
+  "actualMilliCredits": 90,
+  "billing": "reconciled",
+  "entitledSearchFields": [
+    "basic_profile.current_title:enabled",
+    "basic_profile.first_name:disabled",
+    "basic_profile.headline:enabled",
+    "basic_profile.last_name:disabled",
+    "basic_profile.location:enabled",
+    "basic_profile.name:enabled",
+    "basic_profile.summary:disabled",
+    "certifications:disabled",
+    "contact.personal_emails.email:unknown",
+    "contact.personal_emails.status:unknown",
+    "crustdata_person_id:enabled",
+    "education.schools:enabled",
+    "experience.employment_details.current.description:disabled",
+    "experience.employment_details.current:enabled",
+    "experience.employment_details.past.description:disabled",
+    "experience.employment_details.past:enabled",
+    "honors:disabled",
+    "professional_network.profile_picture_permalink:enabled",
+    "skills:disabled",
+    "social_handles.professional_network_identifier.profile_url:enabled"
+  ],
+  "rawFields": {
+    "rows": 3,
+    "profile": {
+      "metadata.updated_at": {
+        "string": 3
+      },
+      "profile_ranking": {
+        "absent": 3
+      },
+      "basic_profile.normalized_title": {
+        "object": 3
+      }
+    },
+    "employment": {
+      "current": {
+        "entries": 4,
+        "fields": {
+          "seniority_level": {
+            "string": 4
+          },
+          "function_category": {
+            "string": 4
+          },
+          "years_at_company_raw": {
+            "number": 4
+          },
+          "company_status": {
+            "string": 4
+          },
+          "company_headcount_range": {
+            "string": 4
+          },
+          "employment_type": {
+            "string": 4
+          },
+          "is_default": {
+            "boolean": 4
+          },
+          "location": {
+            "object": 4
+          },
+          "company_headcount_latest": {
+            "number": 4
+          },
+          "company_type": {
+            "string": 4
+          },
+          "end_date": {
+            "null": 4
+          },
+          "start_date": {
+            "string": 4
+          },
+          "title": {
+            "string": 4
+          }
+        }
+      },
+      "past": {
+        "entries": 16,
+        "fields": {
+          "seniority_level": {
+            "string": 16
+          },
+          "function_category": {
+            "string": 16
+          },
+          "years_at_company_raw": {
+            "number": 16
+          },
+          "company_status": {
+            "string": 14,
+            "null": 2
+          },
+          "company_headcount_range": {
+            "string": 16
+          },
+          "employment_type": {
+            "string": 16
+          },
+          "is_default": {
+            "boolean": 16
+          },
+          "location": {
+            "object": 15,
+            "absent": 1
+          },
+          "company_headcount_latest": {
+            "number": 16
+          },
+          "company_type": {
+            "string": 16
+          },
+          "end_date": {
+            "string": 16
+          },
+          "start_date": {
+            "string": 16
+          },
+          "title": {
+            "string": 16
+          }
+        }
+      }
+    },
+    "employmentKeys": [
+      "business_email_verified",
+      "company_headcount_latest",
+      "company_headcount_range",
+      "company_headquarters_country",
+      "company_hq_location",
+      "company_hq_location_address_components",
+      "company_industries",
+      "company_professional_network_industry",
+      "company_professional_network_profile_url",
+      "company_profile_picture_permalink",
+      "company_status",
+      "company_type",
+      "company_website",
+      "crustdata_company_id",
+      "employment_type",
+      "end_date",
+      "function_category",
+      "is_default",
+      "location",
+      "name",
+      "position_id",
+      "professional_network_id",
+      "seniority_level",
+      "start_date",
+      "title",
+      "years_at_company",
+      "years_at_company_raw"
+    ]
+  },
+  "normalized": 3,
+  "snapshotV2Valid": 3,
+  "quarantined": 0,
+  "quarantine": [],
+  "normalizedAvailability": {
+    "profileUpdatedAt": {
+      "present": 3
+    },
+    "profileRanking": {
+      "absent": 3
+    },
+    "normalizedTitle": {
+      "unsupported": 3
+    },
+    "employment": {
+      "companyHeadcount": {
+        "present": 20
+      },
+      "companyHeadcountRange": {
+        "present": 18,
+        "absent": 2
+      },
+      "companyStatus": {
+        "present": 18,
+        "absent": 2
+      },
+      "companyType": {
+        "present": 18,
+        "absent": 2
+      },
+      "employmentType": {
+        "absent": 9,
+        "present": 11
+      },
+      "functionCategory": {
+        "present": 17,
+        "absent": 3
+      },
+      "isDefault": {
+        "present": 20
+      },
+      "location": {
+        "present": 19,
+        "absent": 1
+      },
+      "seniorityLevel": {
+        "present": 20
+      },
+      "yearsAtCompanyRaw": {
+        "present": 20
+      }
+    }
+  },
+  "sourcePiiReachesScorer": false
+}

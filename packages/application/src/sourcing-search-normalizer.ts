@@ -1,4 +1,5 @@
 import {
+  sourcingCrustResponseAliasManifestV2,
   sourcingProfessionalProfileSnapshotRecordSchema,
   type SourcingProfessionalProfileSnapshotRecord,
 } from "@provena/contracts";
@@ -191,7 +192,7 @@ function textEvidence(value: unknown, sourceFieldId: string, maximum: number) {
 
 function unavailableEvidence(
   sourceFieldId: string,
-  availability: "absent" | "not_requested" = "absent",
+  availability: "absent" | "not_requested" | "unsupported" = "absent",
 ) {
   return {
     availability,
@@ -315,16 +316,131 @@ function stringArray(
   );
 }
 
+function blank(value: unknown): boolean {
+  return (
+    value === null ||
+    value === undefined ||
+    (typeof value === "string" && value.trim() === "")
+  );
+}
+
+/*
+ * Snapshot V2 facts are additive evidence. An unexpected wire type records the
+ * single field as unsupported instead of quarantining an otherwise valid row:
+ * one unfamiliar optional value must never discard a whole Search response.
+ */
+function additiveTextEvidence(
+  value: unknown,
+  sourceFieldId: string,
+  maximum: number,
+) {
+  if (blank(value)) return unavailableEvidence(sourceFieldId);
+  const normalized = textValue(value, maximum);
+  return normalized === null
+    ? unavailableEvidence(sourceFieldId, "unsupported")
+    : {
+        availability: "present" as const,
+        sourceFieldId,
+        truncation: normalized.truncation,
+        value: normalized.value,
+      };
+}
+
+function additiveNumberEvidence(
+  value: unknown,
+  sourceFieldId: string,
+  minimum: number,
+  maximum: number,
+) {
+  if (value === null || value === undefined)
+    return unavailableEvidence(sourceFieldId);
+  return typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= minimum &&
+    value <= maximum
+    ? scalarEvidence(Object.is(value, -0) ? 0 : value, sourceFieldId)
+    : unavailableEvidence(sourceFieldId, "unsupported");
+}
+
+function additiveBooleanEvidence(value: unknown, sourceFieldId: string) {
+  if (value === null || value === undefined)
+    return unavailableEvidence(sourceFieldId);
+  return typeof value === "boolean"
+    ? scalarEvidence(value, sourceFieldId)
+    : unavailableEvidence(sourceFieldId, "unsupported");
+}
+
+function additiveDateEvidence(value: unknown, sourceFieldId: string) {
+  if (blank(value)) return unavailableEvidence(sourceFieldId);
+  try {
+    return scalarEvidence(partialDate(value), sourceFieldId);
+  } catch {
+    return unavailableEvidence(sourceFieldId, "unsupported");
+  }
+}
+
+function aliasValue(record: JsonRecord, alias: string): unknown {
+  return nested(record, ...alias.split("."));
+}
+
 function rows(value: unknown): readonly unknown[] {
   if (value === null || value === undefined) return [];
   if (!Array.isArray(value)) throw new TypeError("invalid collection");
   return value;
 }
 
+function employmentFactsV2(entry: JsonRecord, prefix: string) {
+  const facts = sourcingCrustResponseAliasManifestV2.employmentFacts;
+  const location = aliasValue(entry, facts.location);
+  return {
+    seniorityLevel: additiveTextEvidence(
+      aliasValue(entry, facts.seniorityLevel),
+      `${prefix}.seniority_level`,
+      200,
+    ),
+    functionCategory: additiveTextEvidence(
+      aliasValue(entry, facts.functionCategory),
+      `${prefix}.function_category`,
+      200,
+    ),
+    yearsAtCompanyRaw: additiveNumberEvidence(
+      aliasValue(entry, facts.yearsAtCompanyRaw),
+      `${prefix}.years_at_company_raw`,
+      0,
+      100,
+    ),
+    companyStatus: additiveTextEvidence(
+      aliasValue(entry, facts.companyStatus),
+      `${prefix}.company_status`,
+      100,
+    ),
+    companyHeadcountRange: additiveTextEvidence(
+      aliasValue(entry, facts.companyHeadcountRange),
+      `${prefix}.company_headcount_range`,
+      100,
+    ),
+    employmentType: additiveTextEvidence(
+      aliasValue(entry, facts.employmentType),
+      `${prefix}.employment_type`,
+      100,
+    ),
+    isDefault: additiveBooleanEvidence(
+      aliasValue(entry, facts.isDefault),
+      `${prefix}.is_default`,
+    ),
+    location: additiveTextEvidence(
+      isRecord(location) ? location.raw : location,
+      `${prefix}.location`,
+      500,
+    ),
+  };
+}
+
 function employment(
   raw: readonly unknown[],
   scope: "current" | "past",
   maximum: number,
+  profileSchemaVersion: 1 | 2,
   fallbackCurrentTitle?: unknown,
 ): readonly unknown[] {
   const fallbackTitle =
@@ -404,6 +520,7 @@ function employment(
           headcount,
           `${prefix}.company_headcount`,
         ),
+        ...(profileSchemaVersion === 2 ? employmentFactsV2(entry, prefix) : {}),
       };
     }),
   );
@@ -455,12 +572,22 @@ async function sha256(value: unknown): Promise<string> {
   ).join("");
 }
 
-/** Normalize one raw Search row without ever copying unsolicited contact data. */
+/**
+ * Normalize one raw Search row without ever copying unsolicited contact data.
+ * The snapshot schema follows the exact request projection: V1 requests keep
+ * producing byte-identical version-1 snapshots, V2 requests produce version 2.
+ */
 export async function normalizeProfessionalSearchProfile(
   row: unknown,
-  input: Readonly<{ inputOrdinal: number; observedAt: string }>,
+  input: Readonly<{
+    inputOrdinal: number;
+    observedAt: string;
+    profileSchemaVersion?: 1 | 2;
+  }>,
 ): Promise<NormalizedResult> {
+  const profileSchemaVersion = input.profileSchemaVersion ?? 1;
   if (
+    (profileSchemaVersion !== 1 && profileSchemaVersion !== 2) ||
     !Number.isSafeInteger(input.inputOrdinal) ||
     input.inputOrdinal < 0 ||
     !Number.isFinite(Date.parse(input.observedAt))
@@ -565,9 +692,41 @@ export async function normalizeProfessionalSearchProfile(
       currentRaw,
       "current",
       50,
+      profileSchemaVersion,
       basicRecord.current_title,
     );
-    const pastEmployment = employment(pastRaw, "past", 100);
+    const pastEmployment = employment(
+      pastRaw,
+      "past",
+      100,
+      profileSchemaVersion,
+    );
+    const profileAliases = sourcingCrustResponseAliasManifestV2.profile;
+    // Observed Search returns normalized_title as an object whose matched_title
+    // is the comparable title (2026-09-11 live V2 canary).
+    const normalizedTitleRaw = aliasValue(row, profileAliases.normalizedTitle);
+    const profileFactsV2 =
+      profileSchemaVersion === 2
+        ? {
+            profileUpdatedAt: additiveDateEvidence(
+              aliasValue(row, profileAliases.profileUpdatedAt),
+              "basic_profile.profile_updated_at",
+            ),
+            profileRanking: additiveNumberEvidence(
+              aliasValue(row, profileAliases.profileRanking),
+              "basic_profile.profile_ranking",
+              -1_000_000_000,
+              1_000_000_000,
+            ),
+            normalizedTitle: additiveTextEvidence(
+              isRecord(normalizedTitleRaw)
+                ? normalizedTitleRaw.matched_title
+                : normalizedTitleRaw,
+              "basic_profile.normalized_title",
+              500,
+            ),
+          }
+        : {};
     const educationRows = education(educationRaw);
     // Current Search returns this in basic_profile; retain older receipt support.
     const photoUrl = professionalUrl(
@@ -575,7 +734,7 @@ export async function normalizeProfessionalSearchProfile(
         networkRecord.profile_picture_permalink,
     );
     const snapshotCandidate = {
-      schemaVersion: 1,
+      schemaVersion: profileSchemaVersion,
       apiVersion: "2025-11-01",
       evidenceScope: "search",
       // A5-01 evidence IDs currently require a group prefix even though the
@@ -651,6 +810,7 @@ export async function normalizeProfessionalSearchProfile(
         "basic_profile.certifications",
         "not_requested",
       ),
+      ...profileFactsV2,
     };
     const parsedSnapshot =
       sourcingProfessionalProfileSnapshotRecordSchema.shape.snapshot.safeParse(
@@ -696,7 +856,11 @@ export async function normalizeProfessionalSearchProfile(
 /** Normalize an entire bounded receipt while retaining good rows independently. */
 export async function normalizeProfessionalSearchReceiptRows(
   rows: readonly unknown[],
-  input: Readonly<{ observedAt: string; startingOrdinal?: number }>,
+  input: Readonly<{
+    observedAt: string;
+    profileSchemaVersion?: 1 | 2;
+    startingOrdinal?: number;
+  }>,
 ): Promise<
   Readonly<{
     accepted: readonly ProfessionalSearchNormalizedProfile[];
@@ -709,6 +873,9 @@ export async function normalizeProfessionalSearchReceiptRows(
       normalizeProfessionalSearchProfile(row, {
         inputOrdinal: startingOrdinal + index,
         observedAt: input.observedAt,
+        ...(input.profileSchemaVersion === undefined
+          ? {}
+          : { profileSchemaVersion: input.profileSchemaVersion }),
       }),
     ),
   );

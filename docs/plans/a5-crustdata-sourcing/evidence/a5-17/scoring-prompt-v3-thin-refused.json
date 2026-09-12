@@ -1,0 +1,73 @@
+{
+  "caseId": "prompt_v3_thin",
+  "sourceSha": "cf2cbd6b7aaed96162d15680515710d6af059f1e",
+  "requestChecksum": "c3ac8f7a463af4196390a391cf295d28ab41168a27708a429558606b2b0f44f5",
+  "model": "gpt-5.6-terra",
+  "promptId": "a5080000-0000-4000-8000-000000000003",
+  "promptSchemaHash": "182cb9ac09fa17d416cc932b1264390c72b4110d18f3c9ca97115986162952b7",
+  "promptTemplateChecksum": "8cb2a4591f4de92785471e6008d28a121ee38440c3111903d6e463fb7f2d465e",
+  "costPolicyId": "openai-gpt-5.6-terra-2026-09-11-v3",
+  "scoringPolicyVersion": 2,
+  "maximumMilliUsd": 176,
+  "sourcePiiReachesScorer": false,
+  "observedAt": "2026-09-11T23:45:02.734Z",
+  "calls": 0,
+  "usageMeasurementStatus": "unknown",
+  "inputTokenCount": null,
+  "outputTokenCount": null,
+  "actualMicroUsd": null,
+  "actualMilliUsd": null,
+  "providerResponseIdPresent": false,
+  "providerOutcome": "failed",
+  "policyV2Accepted": false,
+  "validationErrorCode": null,
+  "unresolvableUnknown": false,
+  "structuredFieldsUsed": false,
+  "usageWithinBound": false,
+  "criteria": [
+    {
+      "criterionId": "nyc_area_or_relocation_fit",
+      "evidenceKinds": ["location"],
+      "resolvableOnThisScope": true,
+      "outcome": null,
+      "citedFieldFamilies": []
+    },
+    {
+      "criterionId": "senior_software_engineer_title",
+      "evidenceKinds": ["seniority", "title"],
+      "resolvableOnThisScope": true,
+      "outcome": null,
+      "citedFieldFamilies": []
+    },
+    {
+      "criterionId": "current_role_tenure",
+      "evidenceKinds": ["tenure"],
+      "resolvableOnThisScope": true,
+      "outcome": null,
+      "citedFieldFamilies": []
+    },
+    {
+      "criterionId": "production_software_ownership",
+      "evidenceKinds": ["prose"],
+      "resolvableOnThisScope": false,
+      "outcome": null,
+      "citedFieldFamilies": []
+    },
+    {
+      "criterionId": "distributed_systems_depth",
+      "evidenceKinds": ["prose"],
+      "resolvableOnThisScope": false,
+      "outcome": null,
+      "citedFieldFamilies": []
+    },
+    {
+      "criterionId": "founder_or_executive_title",
+      "evidenceKinds": ["title"],
+      "resolvableOnThisScope": true,
+      "outcome": null,
+      "citedFieldFamilies": []
+    }
+  ],
+  "aggregate": null,
+  "outcome": "acceptance_blocked"
+}

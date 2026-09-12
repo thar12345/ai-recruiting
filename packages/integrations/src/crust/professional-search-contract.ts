@@ -1,7 +1,7 @@
 import {
   sourcingCrustSearchTransportRequestSchema,
   sourcingCrustSearchResponseEnvelopeSchema,
-  sourcingProfessionalSearchProjectionV1,
+  sourcingProfileSchemaVersionForProjection,
   type SourcingCrustSearchRequest,
 } from "@provena/contracts";
 import type {
@@ -43,11 +43,7 @@ export function parseCrustProfessionalSearchRequest(
   const parsed = sourcingCrustSearchTransportRequestSchema.safeParse(input);
   if (!parsed.success)
     return { ok: false, errorCode: "provider_invalid_request" };
-  if (
-    parsed.data.fields.some(
-      (field, index) => field !== sourcingProfessionalSearchProjectionV1[index],
-    )
-  )
+  if (sourcingProfileSchemaVersionForProjection(parsed.data.fields) === null)
     return { ok: false, errorCode: "provider_invalid_request" };
   return { ok: true, value: parsed.data };
 }

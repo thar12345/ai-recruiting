@@ -65,13 +65,17 @@ function executionPolicy(value: unknown): SourcingRunExecutionPolicy | null {
     typeof policy.scoringCostPolicyId !== "string" ||
     !/^[a-z0-9][a-z0-9._:-]{0,127}$/u.test(policy.scoringCostPolicyId) ||
     safeInteger(policy.scoringReservationMilliUsdPerCandidate) === null ||
-    (policy.scoringReservationMilliUsdPerCandidate as number) <= 0
+    (policy.scoringReservationMilliUsdPerCandidate as number) <= 0 ||
+    (policy.scoringPolicyVersion !== 1 && policy.scoringPolicyVersion !== 2) ||
+    (policy.profileSchemaVersion !== 1 && policy.profileSchemaVersion !== 2)
   ) {
     return null;
   }
   return Object.freeze({
     outcome: "available",
+    profileSchemaVersion: policy.profileSchemaVersion,
     scoringCostPolicyId: policy.scoringCostPolicyId,
+    scoringPolicyVersion: policy.scoringPolicyVersion,
     scoringReservationMilliUsdPerCandidate:
       policy.scoringReservationMilliUsdPerCandidate as number,
   });

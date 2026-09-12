@@ -133,7 +133,11 @@ export function createCrustCandidateImportLookup(
         result.value.profiles,
         { observedAt: new Date(now()).toISOString() },
       );
-      const candidates = normalized.accepted.map((row) => row.record.snapshot);
+      // Import lookup requests the V1 projection, so every accepted row is a
+      // version-1 snapshot; anything else fails closed as a lookup failure.
+      const candidates = normalized.accepted.flatMap((row) =>
+        row.record.snapshot.schemaVersion === 1 ? [row.record.snapshot] : [],
+      );
       const evidence = {
         profiles: candidates,
         cursorState: result.value.cursorState,
@@ -141,7 +145,8 @@ export function createCrustCandidateImportLookup(
       };
       return {
         observation:
-          normalized.quarantined.length === 0
+          normalized.quarantined.length === 0 &&
+          candidates.length === normalized.accepted.length
             ? {
                 outcome: "found",
                 candidates,

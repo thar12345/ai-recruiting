@@ -1,6 +1,8 @@
 import {
   sourcingCrustSearchRequestSchema,
   sourcingProfessionalSearchProjectionV1,
+  sourcingProfileSchemaVersionForProjection,
+  type SourcingProfessionalSearchProjection,
   strategyCrustdataApiVersion,
   strategyCrustdataContractPairSchema,
   strategyCrustdataFilterCapabilityMatrix,
@@ -92,6 +94,8 @@ export type BuildStrategyCrustdataSearchRequestCommand = Readonly<{
   compiled: unknown;
   excludedLinkedInProfileUrls: readonly string[];
   maximumExclusions: number;
+  /** Exact response projection; the active scoring policy selects V1 or V2. */
+  projection?: SourcingProfessionalSearchProjection;
   requestedBatchSize: number;
 }>;
 
@@ -114,6 +118,7 @@ export type BuildStrategyCrustdataSearchRequestErrorCode =
   | "invalid_compiled_filter"
   | "invalid_exclusion"
   | "invalid_exclusion_limit"
+  | "invalid_projection"
   | "invalid_requested_batch_size"
   | "request_too_large";
 
@@ -716,14 +721,31 @@ export async function buildStrategyCrustdataSearchRequest(
 ): Promise<BuildStrategyCrustdataSearchRequestResult> {
   if (
     !isRecord(command) ||
-    !hasExactKeys(command, [
-      "compiled",
-      "excludedLinkedInProfileUrls",
-      "maximumExclusions",
-      "requestedBatchSize",
-    ])
+    !(
+      hasExactKeys(command, [
+        "compiled",
+        "excludedLinkedInProfileUrls",
+        "maximumExclusions",
+        "requestedBatchSize",
+      ]) ||
+      hasExactKeys(command, [
+        "compiled",
+        "excludedLinkedInProfileUrls",
+        "maximumExclusions",
+        "projection",
+        "requestedBatchSize",
+      ])
+    )
   ) {
     return buildError("invalid_compiled_filter");
+  }
+  const projection: readonly string[] =
+    command.projection ?? sourcingProfessionalSearchProjectionV1;
+  if (
+    !Array.isArray(projection) ||
+    sourcingProfileSchemaVersionForProjection(projection) === null
+  ) {
+    return buildError("invalid_projection");
   }
   const compiled = parseCompiled(command.compiled);
   if (compiled === null) return buildError("invalid_compiled_filter");
@@ -760,7 +782,7 @@ export async function buildStrategyCrustdataSearchRequest(
   exclusions.sort(compareUtf8);
 
   const requestCandidate = {
-    fields: [...sourcingProfessionalSearchProjectionV1],
+    fields: [...projection],
     filters: compiled.wireFilter,
     limit: command.requestedBatchSize,
     ...(exclusions.length === 0

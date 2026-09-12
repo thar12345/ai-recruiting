@@ -582,6 +582,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.strategy_criterion_evidence_profiles",
+      "disposition": "exported"
+    },
+    {
       "name": "app.strategy_expansion_proposals",
       "disposition": "exported"
     },
