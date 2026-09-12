@@ -106,9 +106,7 @@ export function SourcingEnrichedEvidence({
   headingLevel: 3 | 4;
   idPrefix: string;
 }>) {
-  const t = useTranslations(
-    "Product.Role.sourcing.surface.enrichment.evidence",
-  );
+  const t = useTranslations("Product.Role.sourcing.surface.enrichment");
   const format = useFormatter();
   const profile = enrichment?.enrichedProfile ?? null;
   if (profile === null) return null;
@@ -122,20 +120,20 @@ export function SourcingEnrichedEvidence({
       data-slot="sourcing-enriched-evidence"
     >
       <Heading className="font-semibold" id={headingId}>
-        {t("title")}
+        {t("evidence.title")}
       </Heading>
       <dl className="grid gap-3 sm:grid-cols-2">
         <div>
-          <dt className="type-label">{t("summary")}</dt>
+          <dt className="type-label">{t("evidence.summary")}</dt>
           <dd className="text-sm">
-            {profile.profileSummary.value ?? t("notRecorded")}
+            {profile.profileSummary.value ?? t("evidence.notRecorded")}
           </dd>
         </div>
         <div>
-          <dt className="type-label">{t("skills")}</dt>
+          <dt className="type-label">{t("evidence.skills")}</dt>
           <dd className="text-sm">
             {profile.skills.values.length === 0 ? (
-              t("skillsUnavailable")
+              t("evidence.skillsUnavailable")
             ) : (
               <ul className="flex flex-wrap gap-1">
                 {profile.skills.values.slice(0, 20).map((skill) => (
@@ -148,21 +146,21 @@ export function SourcingEnrichedEvidence({
           </dd>
         </div>
         <div className="sm:col-span-2">
-          <dt className="type-label">{t("github")}</dt>
+          <dt className="type-label">{t("evidence.github")}</dt>
           {devPlatform === null ? (
             <dd className="text-sm text-muted-foreground">
-              {t("githubNotRequested")}
+              {t("evidence.githubNotRequested")}
             </dd>
           ) : devPlatform.availability === "absent" ? (
             <dd className="text-sm text-muted-foreground">
-              {t("githubAbsent")}
+              {t("evidence.githubAbsent")}
             </dd>
           ) : (
             <>
               {devPlatform.repositoryCount === null ||
               devPlatform.totalStars === null ? null : (
                 <dd className="text-sm">
-                  {t("githubValue", {
+                  {t("evidence.githubValue", {
                     repositories: devPlatform.repositoryCount,
                     stars: devPlatform.totalStars,
                   })}
@@ -170,7 +168,7 @@ export function SourcingEnrichedEvidence({
               )}
               {devPlatform.primaryLanguages.length === 0 ? null : (
                 <dd className="text-sm">
-                  {t("githubLanguages", {
+                  {t("evidence.githubLanguages", {
                     languages: format.list(devPlatform.primaryLanguages, {
                       type: "conjunction",
                     }),
@@ -179,7 +177,7 @@ export function SourcingEnrichedEvidence({
               )}
               {devPlatform.lastPushedOn === null ? null : (
                 <dd className="type-caption text-muted-foreground">
-                  {t("githubLastPush", {
+                  {t("evidence.githubLastPush", {
                     date: format.dateTime(
                       new Date(`${devPlatform.lastPushedOn}T00:00:00.000Z`),
                       "shortDate",

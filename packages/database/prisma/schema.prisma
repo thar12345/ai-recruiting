@@ -5211,17 +5211,6 @@ model strategy_generation_candidates {
   @@schema("app")
 }
 
-model schema_revisions {
-  revision                 String             @id
-  applied_at               DateTime           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  release_sha              String?
-  minimum_runtime_revision String
-  schema_revisions         schema_revisions   @relation("schema_revisionsToschema_revisions", fields: [minimum_runtime_revision], references: [revision], onDelete: NoAction, onUpdate: NoAction, map: "schema_revisions_minimum_runtime_revision_applied")
-  other_schema_revisions   schema_revisions[] @relation("schema_revisionsToschema_revisions")
-
-  @@schema("app")
-}
-
 model sourcing_enrichment_authorizations {
   id                                 String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   sourcing_run_id                    String                           @db.Uuid
