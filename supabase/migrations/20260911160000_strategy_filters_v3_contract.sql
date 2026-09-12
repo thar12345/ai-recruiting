@@ -1065,13 +1065,14 @@ select private.strategy_filters_v3_patch_function(
     'crust-person-search-2025-11-01.strategy-filters-v3',$new$
 );
 
+-- A5-17's scoring policy version 2 stays admissible beside the V3 pair.
 alter table app.sourcing_run_jobs
   drop constraint sourcing_run_jobs_contract_check,
   add constraint sourcing_run_jobs_contract_check check (
     request_schema_version = 1
     and sourcing_contract_version = 1
     and run_policy_version = 1
-    and scoring_policy_version = 1
+    and scoring_policy_version in (1, 2)
     and thresholds_version = 1
     and search_cost_policy_version = 1
     and api_version = '2025-11-01'

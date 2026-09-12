@@ -373,7 +373,7 @@ export const sourcingRunResultEvaluationSchema = z.discriminatedUnion(
           .array(sourcingRunResultEvaluationEvidenceSchema)
           .max(20),
         score: sourcingReadDecimalSchema,
-        scoringPolicyVersion: z.literal(1),
+        scoringPolicyVersion: z.union([z.literal(1), z.literal(2)]),
         thresholdsVersion: z.literal(1),
         tier: z.union([z.literal(1), z.literal(2), z.literal(3)]),
       })

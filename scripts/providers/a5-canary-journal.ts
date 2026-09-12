@@ -18,7 +18,9 @@ export function createA5CanaryJournal(
     ) {
       if (
         handle !== undefined ||
-        !/^[a-z_]+$/u.test(input.caseId) ||
+        // Lowercase letters, digits and underscores only: a case id can never
+        // form a path, a hidden file or another case's journal name.
+        !/^[a-z][a-z0-9_]{0,63}$/u.test(input.caseId) ||
         !/^[0-9a-f]{64}$/u.test(input.requestChecksum) ||
         !/^[0-9a-f]{40}$/u.test(input.sourceSha)
       )

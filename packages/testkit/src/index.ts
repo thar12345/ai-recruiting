@@ -95,11 +95,15 @@ export {
 export {
   sourcingCrustSearchCompilerInputFixture,
   sourcingCrustSearchRequestFixture,
+  sourcingEngineerProfileV2Fixture,
   sourcingImportResolutionFixtures,
   sourcingProfessionalProfileFixtures,
   sourcingReceiptConformanceFixtures,
   sourcingScoringArithmeticFixtures,
   sourcingScoringBoundaryFixtures,
+  sourcingProfessionalProfileV2Fixtures,
+  sourcingScoringPolicyV2ArithmeticFixtures,
+  sourcingStringAiCriterionEvidenceFixture,
 } from "./sourcing-fixtures.ts";
 export {
   FakeWebhookRouter,

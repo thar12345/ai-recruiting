@@ -1,3 +1,7 @@
+import {
+  sourcingProfessionalSearchProjectionV1,
+  sourcingProfessionalSearchProjectionV2,
+} from "@provena/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -158,7 +162,9 @@ function preparation(
     excludedLinkedInProfileUrls: [],
     executionPolicy: {
       outcome: "available",
+      profileSchemaVersion: 1,
       scoringCostPolicyId: "openai-scoring-cost-v1",
+      scoringPolicyVersion: 1,
       scoringReservationMilliUsdPerCandidate: 140,
     },
     feedbackReadiness: { outcome: "first_crust_run" },
@@ -273,7 +279,9 @@ describe("canonical sourcing Run preparation", () => {
         preparation: preparation({
           executionPolicy: {
             outcome: "available",
+            profileSchemaVersion: 1,
             scoringCostPolicyId: "reviewed-scoring-policy",
+            scoringPolicyVersion: 1,
             scoringReservationMilliUsdPerCandidate: 176,
           },
         }),
@@ -296,7 +304,9 @@ describe("canonical sourcing Run preparation", () => {
         preparation: preparation({
           executionPolicy: {
             outcome: "available",
+            profileSchemaVersion: 1,
             scoringCostPolicyId: "reviewed-scoring-policy",
+            scoringPolicyVersion: 1,
             scoringReservationMilliUsdPerCandidate: reservation,
           },
         }),
@@ -431,6 +441,55 @@ describe("canonical sourcing Run preparation", () => {
     ).resolves.toMatchObject({
       intent: { strategyFeedbackReviewId: reviewId },
       ok: true,
+    });
+  });
+});
+
+describe("scoring-policy-selected Search projection", () => {
+  it("requests the V2 projection and scoring policy v2 when the active policy reads snapshot v2", async () => {
+    const result = await prepareSourcingRunRequest({
+      command: startCommand(),
+      preparation: preparation({
+        executionPolicy: {
+          outcome: "available",
+          profileSchemaVersion: 2,
+          scoringCostPolicyId: "openai-gpt-5.6-terra-2026-09-11-v3",
+          scoringPolicyVersion: 2,
+          scoringReservationMilliUsdPerCandidate: 176,
+        },
+      }),
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.intent.scoringPolicyVersion).toBe(2);
+    expect(result.intent.preparedRequest.request.fields).toEqual([
+      ...sourcingProfessionalSearchProjectionV2,
+    ]);
+  });
+
+  it("keeps V1 requests for a V1 policy and refuses an unreadable pairing", async () => {
+    const v1 = await prepareSourcingRunRequest({
+      command: startCommand(),
+      preparation: preparation(),
+    });
+    expect(v1.ok && v1.intent.preparedRequest.request.fields).toEqual([
+      ...sourcingProfessionalSearchProjectionV1,
+    ]);
+    const unreadable = await prepareSourcingRunRequest({
+      command: startCommand(),
+      preparation: preparation({
+        executionPolicy: {
+          outcome: "available",
+          profileSchemaVersion: 2,
+          scoringCostPolicyId: "reviewed-scoring-policy",
+          scoringPolicyVersion: 1,
+          scoringReservationMilliUsdPerCandidate: 176,
+        },
+      }),
+    });
+    expect(unreadable).toMatchObject({
+      error: { code: "sourcing_run_execution_unavailable" },
+      ok: false,
     });
   });
 });

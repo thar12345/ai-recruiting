@@ -153,7 +153,19 @@ describe("Sourcing Run repository", () => {
       outcome: "ready",
       policy: {
         outcome: "available",
+        profileSchemaVersion: 1,
         scoringCostPolicyId: "openai-gpt-5.6-terra-2026-09-09-v1",
+        scoringPolicyVersion: 1,
+        scoringReservationMilliUsdPerCandidate: 176,
+      },
+    },
+    {
+      outcome: "ready",
+      policy: {
+        outcome: "available",
+        profileSchemaVersion: 2,
+        scoringCostPolicyId: "openai-gpt-5.6-terra-2026-09-11-v3",
+        scoringPolicyVersion: 2,
         scoringReservationMilliUsdPerCandidate: 176,
       },
     },

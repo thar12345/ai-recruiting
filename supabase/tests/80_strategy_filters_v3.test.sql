@@ -436,5 +436,42 @@ select ok(
   'the V3 validators are internal helpers with no runtime grant'
 );
 
+-- A5-17 projection V2 composes with the V3 compiler: a V3 wire filter under the
+-- additive V2 fields and the recency-first sort is a snapshot-schema-2 request.
+select is(
+  private.sourcing_request_profile_schema_version(pg_catalog.jsonb_build_object(
+    'fields','[
+      "crustdata_person_id","basic_profile.name","basic_profile.headline",
+      "basic_profile.current_title","basic_profile.location",
+      "professional_network.profile_picture_permalink",
+      "social_handles.professional_network_identifier.profile_url",
+      "experience.employment_details.current",
+      "experience.employment_details.past","education.schools",
+      "metadata.updated_at","profile_ranking","basic_profile.normalized_title"
+    ]'::jsonb,
+    'filters','{"op":"and","conditions":[
+      {"field":"experience.employment_details.current.title","type":"in",
+        "value":["Software Engineer"]},
+      {"field":"experience.employment_details.current.seniority_level",
+        "type":"=","value":"Senior"},
+      {"field":"experience.employment_details.current.function_category",
+        "type":"=","value":"Engineering"}
+    ]}'::jsonb,
+    'limit',300,
+    'sorts','[{"field":"metadata.updated_at","order":"desc"},{"field":"crustdata_person_id","order":"asc"}]'::jsonb
+  )),
+  2,
+  'a V3 compiled request with projection V2 and the recency sort is a V2 request'
+);
+
+select ok(
+  pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%scoring_policy_version = ANY (ARRAY[1, 2])%'
+    and pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%strategy-crustdata-compiler-v3%',
+  'the Run job contract keeps scoring policy 2 beside the V3 compiler pair'
+)
+from pg_catalog.pg_constraint constraint_row
+where constraint_row.conrelid = 'app.sourcing_run_jobs'::regclass
+  and constraint_row.conname = 'sourcing_run_jobs_contract_check';
+
 select * from finish();
 rollback;

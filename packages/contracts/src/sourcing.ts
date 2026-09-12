@@ -4,7 +4,9 @@ import { strategyCrustdataWireFilterSchemaV3 } from "./strategy-crustdata.ts";
 
 export const sourcingContractVersion = 1 as const;
 export const sourcingProfileSchemaVersion = 1 as const;
+export const sourcingProfileSchemaVersionV2 = 2 as const;
 export const sourcingScoringPolicyVersion = 1 as const;
+export const sourcingScoringPolicyVersionV2 = 2 as const;
 export const sourcingThresholdsVersion = 1 as const;
 
 export const sourcingFieldAvailabilities = [
@@ -84,6 +86,31 @@ export const sourcingScoringPolicyV1 = Object.freeze({
   }),
 } as const);
 
+/**
+ * Policy v2 keeps the V1 arithmetic for criteria the evidence scope can
+ * resolve. A positive criterion the Run's pinned evidence profile marks
+ * unresolvable on this scope must stay unknown, leaves the score denominator
+ * and still counts against evidence coverage; coverage floors cap the tier.
+ */
+export const sourcingScoringPolicyV2 = Object.freeze({
+  scoreMinimum: 0,
+  scoreMaximum: 100,
+  decimalPlaces: 4,
+  positiveMagnitudeWeights: Object.freeze({ 1: 1, 2: 2, 3: 3 }),
+  penaltyMaximumPoints: Object.freeze({ 1: 10, 2: 25, 3: 50 }),
+  denominator: "sum_resolvable_positive_magnitude_weights",
+  unresolvableCriterionOutcome: "unknown",
+  evidenceCoverage:
+    "known_positive_weight_over_resolvable_plus_unresolvable_positive_weight",
+  unknownPositiveContribution: 0,
+  unknownPenaltyDeduction: 0,
+  notApplicablePositiveContribution: 0,
+  thresholds: Object.freeze({ tier1Minimum: 80, tier2Minimum: 50 }),
+  coverageFloors: Object.freeze({ tier1Minimum: 0.5, tier2Minimum: 0.35 }),
+  zeroResolvableDenominator: "manual_review_tier_3",
+  needsEnrichedEvidence: "coverage_capped_tier_or_zero_resolvable_denominator",
+} as const);
+
 export const sourcingProfileCanonicalizationV1 = Object.freeze({
   checksumAlgorithm: "sha256",
   checksumInput: "canonical_normalized_snapshot_json_without_record_metadata",
@@ -104,6 +131,36 @@ export const sourcingProfessionalSearchProjectionV1 = Object.freeze([
   "experience.employment_details.past",
   "education.schools",
 ] as const);
+
+/**
+ * V1 plus three additive Search response fields the account returns at no
+ * extra cost. Admission proof still covers the V1 base projection; a V2 field
+ * the provider omits is recorded as absent evidence, never a failed row.
+ */
+export const sourcingProfessionalSearchProjectionV2 = Object.freeze([
+  ...sourcingProfessionalSearchProjectionV1,
+  "metadata.updated_at",
+  "profile_ranking",
+  "basic_profile.normalized_title",
+] as const);
+
+export type SourcingProfessionalSearchProjection =
+  | typeof sourcingProfessionalSearchProjectionV1
+  | typeof sourcingProfessionalSearchProjectionV2;
+
+/** The snapshot schema a request's exact projection produces. */
+export function sourcingProfileSchemaVersionForProjection(
+  fields: readonly string[],
+): 1 | 2 | null {
+  const same = (projection: readonly string[]) =>
+    fields.length === projection.length &&
+    fields.every((field, index) => field === projection[index]);
+  if (same(sourcingProfessionalSearchProjectionV1))
+    return sourcingProfileSchemaVersion;
+  if (same(sourcingProfessionalSearchProjectionV2))
+    return sourcingProfileSchemaVersionV2;
+  return null;
+}
 
 export const sourcingCapabilityGatedSearchProjectionV1 = Object.freeze([
   "experience.employment_details.current.description",
@@ -131,6 +188,26 @@ export const sourcingCrustResponseAliasManifestV1 = Object.freeze({
     returnedCompanyName: "name",
     filterCompanyDomain: "company_website_domain",
     returnedCompanyWebsite: "company_website",
+  }),
+} as const);
+
+/** Additive V2 response names; dotted paths are read as nested properties. */
+export const sourcingCrustResponseAliasManifestV2 = Object.freeze({
+  ...sourcingCrustResponseAliasManifestV1,
+  profile: Object.freeze({
+    profileUpdatedAt: "metadata.updated_at",
+    profileRanking: "profile_ranking",
+    normalizedTitle: "basic_profile.normalized_title",
+  }),
+  employmentFacts: Object.freeze({
+    seniorityLevel: "seniority_level",
+    functionCategory: "function_category",
+    yearsAtCompanyRaw: "years_at_company_raw",
+    companyStatus: "company_status",
+    companyHeadcountRange: "company_headcount_range",
+    employmentType: "employment_type",
+    isDefault: "is_default",
+    location: "location",
   }),
 } as const);
 
@@ -264,24 +341,42 @@ const locationSchema = z
   })
   .strict();
 
+const employmentEvidenceShapeV1 = {
+  ordinal: z.number().int().min(0).max(999),
+  scope: z.enum(["current", "past"]),
+  positionId: nullableTextEvidence(200),
+  companyProviderId: evidenceValueSchema(z.number().int().positive()),
+  companyName: nullableTextEvidence(500),
+  companyProfessionalNetworkId: nullableTextEvidence(300),
+  companyWebsite: evidenceValueSchema(professionalWebsiteUrl.nullable()),
+  companyLogoUrl: evidenceValueSchema(httpsUrl.nullable()),
+  title: nullableTextEvidence(500),
+  description: nullableTextEvidence(10_000),
+  startDate: evidenceValueSchema(partialDateSchema.nullable()),
+  endDate: evidenceValueSchema(partialDateSchema.nullable()),
+  isPrimary: evidenceValueSchema(z.boolean()),
+  industries: evidenceValueSchema(z.array(canonicalText(200)).max(50)),
+  companyType: nullableTextEvidence(200),
+  companyHeadcount: evidenceValueSchema(z.number().int().min(0).nullable()),
+};
+
 export const sourcingEmploymentEvidenceSchema = z
+  .object(employmentEvidenceShapeV1)
+  .strict();
+
+export const sourcingEmploymentEvidenceV2Schema = z
   .object({
-    ordinal: z.number().int().min(0).max(999),
-    scope: z.enum(["current", "past"]),
-    positionId: nullableTextEvidence(200),
-    companyProviderId: evidenceValueSchema(z.number().int().positive()),
-    companyName: nullableTextEvidence(500),
-    companyProfessionalNetworkId: nullableTextEvidence(300),
-    companyWebsite: evidenceValueSchema(professionalWebsiteUrl.nullable()),
-    companyLogoUrl: evidenceValueSchema(httpsUrl.nullable()),
-    title: nullableTextEvidence(500),
-    description: nullableTextEvidence(10_000),
-    startDate: evidenceValueSchema(partialDateSchema.nullable()),
-    endDate: evidenceValueSchema(partialDateSchema.nullable()),
-    isPrimary: evidenceValueSchema(z.boolean()),
-    industries: evidenceValueSchema(z.array(canonicalText(200)).max(50)),
-    companyType: nullableTextEvidence(200),
-    companyHeadcount: evidenceValueSchema(z.number().int().min(0).nullable()),
+    ...employmentEvidenceShapeV1,
+    seniorityLevel: nullableTextEvidence(200),
+    functionCategory: nullableTextEvidence(200),
+    yearsAtCompanyRaw: evidenceValueSchema(
+      z.number().min(0).max(100).nullable(),
+    ),
+    companyStatus: nullableTextEvidence(100),
+    companyHeadcountRange: nullableTextEvidence(100),
+    employmentType: nullableTextEvidence(100),
+    isDefault: evidenceValueSchema(z.boolean()),
+    location: nullableTextEvidence(500),
   })
   .strict();
 
@@ -298,38 +393,53 @@ export const sourcingEducationEvidenceSchema = z
   })
   .strict();
 
-export const sourcingProfessionalProfileSnapshotSchema = z
-  .object({
-    schemaVersion: z.literal(sourcingProfileSchemaVersion),
-    apiVersion: z.literal("2025-11-01"),
-    evidenceScope: sourcingEvidenceScopeSchema,
-    providerPersonId: evidenceValueSchema(z.number().int().positive()),
-    professionalNetworkProfileUrl: evidenceValueSchema(
-      linkedInProfileUrl.nullable(),
-    ),
-    fullName: nullableTextEvidence(500),
-    firstName: nullableTextEvidence(200),
-    lastName: nullableTextEvidence(200),
-    headline: nullableTextEvidence(1_000),
-    profileSummary: nullableTextEvidence(10_000),
-    photoUrl: evidenceValueSchema(httpsUrl.nullable()),
-    location: locationSchema,
-    currentEmployment: z.array(sourcingEmploymentEvidenceSchema).max(50),
-    pastEmployment: z.array(sourcingEmploymentEvidenceSchema).max(100),
-    education: z.array(sourcingEducationEvidenceSchema).max(50),
-    collectionEvidence: z
-      .object({
-        currentEmployment: collectionEvidenceSchema,
-        pastEmployment: collectionEvidenceSchema,
-        education: collectionEvidenceSchema,
-      })
-      .strict(),
-    skills: evidenceValueSchema(z.array(canonicalText(300)).max(500)),
-    honors: evidenceValueSchema(z.array(canonicalText(1_000)).max(100)),
-    certifications: evidenceValueSchema(z.array(canonicalText(1_000)).max(100)),
-  })
-  .strict()
-  .superRefine((profile, context) => {
+const snapshotShapeV1 = {
+  schemaVersion: z.literal(sourcingProfileSchemaVersion),
+  apiVersion: z.literal("2025-11-01"),
+  evidenceScope: sourcingEvidenceScopeSchema,
+  providerPersonId: evidenceValueSchema(z.number().int().positive()),
+  professionalNetworkProfileUrl: evidenceValueSchema(
+    linkedInProfileUrl.nullable(),
+  ),
+  fullName: nullableTextEvidence(500),
+  firstName: nullableTextEvidence(200),
+  lastName: nullableTextEvidence(200),
+  headline: nullableTextEvidence(1_000),
+  profileSummary: nullableTextEvidence(10_000),
+  photoUrl: evidenceValueSchema(httpsUrl.nullable()),
+  location: locationSchema,
+  currentEmployment: z.array(sourcingEmploymentEvidenceSchema).max(50),
+  pastEmployment: z.array(sourcingEmploymentEvidenceSchema).max(100),
+  education: z.array(sourcingEducationEvidenceSchema).max(50),
+  collectionEvidence: z
+    .object({
+      currentEmployment: collectionEvidenceSchema,
+      pastEmployment: collectionEvidenceSchema,
+      education: collectionEvidenceSchema,
+    })
+    .strict(),
+  skills: evidenceValueSchema(z.array(canonicalText(300)).max(500)),
+  honors: evidenceValueSchema(z.array(canonicalText(1_000)).max(100)),
+  certifications: evidenceValueSchema(z.array(canonicalText(1_000)).max(100)),
+};
+
+type SnapshotInvariantSubject = Readonly<{
+  currentEmployment: readonly Readonly<{ scope: string }>[];
+  pastEmployment: readonly Readonly<{ scope: string }>[];
+  education: readonly unknown[];
+  collectionEvidence: Readonly<
+    Record<
+      "currentEmployment" | "pastEmployment" | "education",
+      Readonly<{ retainedCount: number }>
+    >
+  >;
+}>;
+
+function refineSnapshotInvariants(
+  profile: SnapshotInvariantSubject,
+  context: z.RefinementCtx,
+): void {
+  {
     const ids: string[] = [];
     const collect = (value: unknown): void => {
       if (Array.isArray(value)) {
@@ -375,29 +485,53 @@ export const sourcingProfessionalProfileSnapshotSchema = z
           path: ["collectionEvidence", field, "retainedCount"],
         });
     }
-  });
+  }
+}
+
+/** Snapshot schema version 1, still produced by imports and V1 requests. */
+export const sourcingProfessionalProfileSnapshotSchema = z
+  .object(snapshotShapeV1)
+  .strict()
+  .superRefine(refineSnapshotInvariants);
+
+/** Snapshot schema version 2, produced by a V2 Search projection. */
+export const sourcingProfessionalProfileSnapshotV2Schema = z
+  .object({
+    ...snapshotShapeV1,
+    schemaVersion: z.literal(sourcingProfileSchemaVersionV2),
+    currentEmployment: z.array(sourcingEmploymentEvidenceV2Schema).max(50),
+    pastEmployment: z.array(sourcingEmploymentEvidenceV2Schema).max(100),
+    profileUpdatedAt: evidenceValueSchema(partialDateSchema.nullable()),
+    profileRanking: evidenceValueSchema(
+      z.number().min(-1_000_000_000).max(1_000_000_000).nullable(),
+    ),
+    normalizedTitle: nullableTextEvidence(500),
+  })
+  .strict()
+  .superRefine(refineSnapshotInvariants);
+
+/** Readers of stored snapshots accept every retained schema version. */
+export const sourcingStoredProfessionalProfileSnapshotSchema = z.union([
+  sourcingProfessionalProfileSnapshotSchema,
+  sourcingProfessionalProfileSnapshotV2Schema,
+]);
 
 export const sourcingProfessionalProfileSnapshotRecordSchema = z
   .object({
     contentChecksum: z.string().regex(/^[0-9a-f]{64}$/u),
     observedAt: z.iso.datetime({ offset: true }),
-    snapshot: sourcingProfessionalProfileSnapshotSchema,
+    snapshot: sourcingStoredProfessionalProfileSnapshotSchema,
   })
   .strict();
 
 const projectionSchema = z
-  .array(z.enum(sourcingProfessionalSearchProjectionV1))
-  .length(sourcingProfessionalSearchProjectionV1.length)
+  .array(z.enum(sourcingProfessionalSearchProjectionV2))
   .superRefine((fields, context) => {
-    if (
-      fields.some(
-        (field, index) =>
-          field !== sourcingProfessionalSearchProjectionV1[index],
-      )
-    )
+    if (sourcingProfileSchemaVersionForProjection(fields) === null)
       context.addIssue({
         code: "custom",
-        message: "Search fields must use the exact version-1 projection order.",
+        message:
+          "Search fields must use an exact version-1 or version-2 projection.",
         path: [],
       });
   });
@@ -523,4 +657,13 @@ export type SourcingProfessionalProfileSnapshot = z.output<
 >;
 export type SourcingProfessionalProfileSnapshotRecord = z.output<
   typeof sourcingProfessionalProfileSnapshotRecordSchema
+>;
+export type SourcingEmploymentEvidenceV2 = z.output<
+  typeof sourcingEmploymentEvidenceV2Schema
+>;
+export type SourcingProfessionalProfileSnapshotV2 = z.output<
+  typeof sourcingProfessionalProfileSnapshotV2Schema
+>;
+export type SourcingStoredProfessionalProfileSnapshot = z.output<
+  typeof sourcingStoredProfessionalProfileSnapshotSchema
 >;

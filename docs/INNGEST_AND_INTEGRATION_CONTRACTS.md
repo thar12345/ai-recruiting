@@ -733,6 +733,15 @@ A retained 100-profile real Search response passed normalization after these
 changes; regression fixtures use synthetic identities and content with those
 observed shapes. Rejected raw profiles are not retained by the product, and an
 already-completed all-quarantined receipt cannot be repaired by event replay.
+The snapshot schema follows the exact stored request projection: a V1 request
+normalizes to unchanged version-1 snapshots, and a V2 request (A5-17) produces
+version 2 with profile update date, ranking and normalized title plus
+per-employment seniority, function, raw tenure, company status, headcount range,
+employment type, default flag and location. Those additive facts are read
+through `sourcingCrustResponseAliasManifestV2`; an unfamiliar value for one of
+them is recorded as `unsupported` and never quarantines the row. A synthetic
+100-row regression in each schema asserts that a response shaped like observed
+output is accepted whole.
 Strategy capability contexts preserve finite, nonnegative fractional credit
 balances exactly, matching account discovery and the existing SQL validator.
 Rate limits remain integers. A fractional balance after a per-profile charge

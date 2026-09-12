@@ -66,7 +66,11 @@ export function verifyA5CanarySource(
       `scripts/providers/a5-${input.kind}-canary.ts`,
       `scripts/providers/a5-${input.kind}-canary-core.ts`,
       ...(input.kind === "scoring"
-        ? ["supabase/migrations/20260909010000_activate_candidate_scoring.sql"]
+        ? [
+            "supabase/migrations/20260909010000_activate_candidate_scoring.sql",
+            "supabase/migrations/20260910201641_ground_candidate_scoring_evidence.sql",
+            "supabase/migrations/20260911151000_candidate_scoring_policy_v2.sql",
+          ]
         : []),
     ]);
     const commonDirectory = git(["rev-parse", "--git-common-dir"]);
