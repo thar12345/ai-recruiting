@@ -22,6 +22,9 @@ select ok(
   'the shared regeneration rule is reachable only through the protected command and read'
 );
 
+insert into auth.users(id) values ('00000000-0000-4000-9000-000000008501');
+set local role provena_migrator;
+
 select results_eq(
   $$select coalesce(private.strategy_regeneration_reason(
       rule_case.generation_prompt, rule_case.active_prompt,
@@ -50,9 +53,6 @@ select results_eq(
     ('prompt_superseded'), ('prompt_superseded'), ('none')$$,
   'the rule refuses same-prompt V3 and V2-targeting lineages and names newer prompts and older contracts'
 );
-
-insert into auth.users(id) values ('00000000-0000-4000-9000-000000008501');
-set local role provena_migrator;
 
 insert into app.members(id,auth_user_id,email,display_name,status) values (
   '00000000-0000-4000-9000-000000008511',
