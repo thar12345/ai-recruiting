@@ -640,6 +640,88 @@ describe("Strategy generation workflow", () => {
       ]);
     });
 
+    it("waits out shared Crust pacing before counting a candidate's routes", async () => {
+      const fake = createStrategyGenerationRefinementStoreFake(
+        await buildRoutedStrategyGenerationInput(),
+      );
+      // A waiting route lets the next route try, so the two routes consume
+      // two admissions per probe until the second is counted and cached.
+      let waitingAdmissions = 5;
+      const store = {
+        ...fake.store,
+        admitStrategyCandidatePoolProbe: async (
+          command: Parameters<
+            typeof fake.store.admitStrategyCandidatePoolProbe
+          >[0],
+        ) => {
+          if (waitingAdmissions > 0) {
+            waitingAdmissions -= 1;
+            return { outcome: "waiting" as const };
+          }
+          return fake.store.admitStrategyCandidatePoolProbe(command);
+        },
+      };
+      const provider = createStrategyPoolProbeProviderFake(poolTotals);
+      const generator = generatorReturning(
+        routedStrategyGenerationOutput(
+          "Software Engineer",
+          "Platform Engineer",
+        ),
+      );
+      const fn = createGenerateStrategy(
+        new Inngest({ id: "strategy-refinement-pacing-test", isDev: true }),
+        store,
+        generator,
+        {
+          claimToken: () => ids.claim,
+          now: () => new Date("2026-09-12T12:00:00Z"),
+        },
+        { provider, store },
+      );
+      const waits = [
+        "wait-for-strategy-candidate-pool-permit-0",
+        "wait-for-strategy-candidate-pool-permit-0-1",
+        "wait-for-strategy-candidate-pool-permit-0-2",
+      ];
+      const result = await new InngestTestEngine({
+        function: fn,
+        steps: waits.map((id) => ({ handler: () => undefined, id })),
+      }).execute({
+        events: [
+          {
+            ...event(),
+            data: {
+              ...event().data,
+              companyId: routedStrategyGenerationIds.company,
+              roleId: routedStrategyGenerationIds.role,
+            },
+          },
+        ],
+      });
+
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({ outcome: "completed" });
+      expect(provider.requests).toHaveLength(2);
+      expect(vi.mocked(result.ctx.step.sleep).mock.calls).toEqual([
+        [waits[0], "5s"],
+        [waits[1], "5s"],
+        [waits[2], "15s"],
+      ]);
+      expect(result.ctx.step.run.mock.calls.map(([name]) => name)).toEqual([
+        "register-strategy-workflow-run",
+        "create-strategy-claim-token",
+        "generate-strategy-candidate-0",
+        "probe-strategy-candidate-pools-0",
+        "probe-strategy-candidate-pools-0-retry",
+        "probe-strategy-candidate-pools-0-retry-1",
+        "probe-strategy-candidate-pools-0-retry-2",
+        "complete-strategy-generation",
+      ]);
+      expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
+        "accepted",
+      ]);
+    });
+
     it("persists the single candidate when the probe provider is unavailable", async () => {
       const generator = generatorReturning(
         routedStrategyGenerationOutput("Software Engineer", "Broad Engineer"),

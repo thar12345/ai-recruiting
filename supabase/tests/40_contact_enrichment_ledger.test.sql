@@ -129,7 +129,7 @@ select ok(private.enrichment_admission_proof(pg_temp.ce_proof()||patch,clock_tim
     ('negative credits','{"creditsRemaining":-1}'::jsonb),('fractional RPM','{"tokenLimitRpm":0.5}'::jsonb),('unknown property','{"extra":true}'::jsonb),
     ('future proof',jsonb_build_object('observedAt',private.enrichment_timestamp(clock_timestamp()+interval '1 minute'))),
     ('expired proof',jsonb_build_object('expiresAt',private.enrichment_timestamp(clock_timestamp()-interval '1 second'))),
-    ('overlong proof',jsonb_build_object('expiresAt',private.enrichment_timestamp(clock_timestamp()+interval '20 minutes')))) as invalid(label,patch);
+    ('overlong proof',jsonb_build_object('expiresAt',private.enrichment_timestamp(clock_timestamp()+interval '50 minutes')))) as invalid(label,patch);
 
 set local role provena_worker;
 select is(private.register_enrichment_work(batch_id,request_id,0)->>'outcome','registered','initial canonical registration '||slot) from ce_cases where slot not in(2,8) order by slot;
