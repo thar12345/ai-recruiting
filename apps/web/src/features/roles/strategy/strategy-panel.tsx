@@ -55,8 +55,9 @@ const stateMessageKeys = Object.freeze({
 } as const satisfies Record<StrategyWorkspaceSnapshot["state"], string>);
 
 /** States in which an upstream-current version can be regenerated in place. */
-const regenerationReviewStates: ReadonlySet<StrategyWorkspaceSnapshot["state"]> =
-  new Set(["approved", "changed_unreviewed", "generated_unreviewed"]);
+const regenerationReviewStates: ReadonlySet<
+  StrategyWorkspaceSnapshot["state"]
+> = new Set(["approved", "changed_unreviewed", "generated_unreviewed"]);
 
 const latestPromptMessageKeys = Object.freeze({
   contract_superseded: Object.freeze({

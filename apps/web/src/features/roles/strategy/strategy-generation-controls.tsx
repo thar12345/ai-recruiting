@@ -184,7 +184,12 @@ function ActionErrorAlert({
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy");
   return (
-    <Alert id={feedbackId} ref={feedbackRef} tabIndex={-1} variant="destructive">
+    <Alert
+      id={feedbackId}
+      ref={feedbackRef}
+      tabIndex={-1}
+      variant="destructive"
+    >
       <AlertTitle>{t("actionResult.errorTitle")}</AlertTitle>
       <AlertDescription>
         <span className="flex flex-col gap-1">

@@ -767,7 +767,9 @@ test.describe("persisted Strategy workspace", () => {
       strategy.latestPrompt.dialog.relock,
       strategy.latestPrompt.dialog.history,
     ]) {
-      await expect(dialog.getByText(consequence, { exact: true })).toBeVisible();
+      await expect(
+        dialog.getByText(consequence, { exact: true }),
+      ).toBeVisible();
     }
     await expectNoAccessibilityViolations({
       attachmentName: "strategy-latest-prompt-dialog-axe-results",
