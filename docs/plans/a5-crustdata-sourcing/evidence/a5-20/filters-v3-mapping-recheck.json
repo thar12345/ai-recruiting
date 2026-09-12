@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-12T00:13:32.612Z",
+  "caseId": "strategy_filters_mapping_recheck",
+  "sourceSha": "20dc18b1b8107abcbfe4c39fd905c775b516eadd",
+  "requestChecksum": "f854939fedf8b60eecd5305e61f8c955101a3f531ac04e275a9417ffa4e9418a",
+  "apiVersion": "2025-11-01",
+  "outcome": "operator_review_required",
+  "reportedMilliCredits": 90,
+  "accountCreditsBefore": 327.19,
+  "accountCreditsAfter": 327.1,
+  "vocabulary": {
+    "seniority": {
+      "observed": [],
+      "outsideReviewed": [],
+      "reviewedNotObserved": [
+        "CXO",
+        "Director",
+        "Entry Level",
+        "Entry Level Manager",
+        "Experienced Manager",
+        "In Training",
+        "Owner / Partner",
+        "Senior",
+        "Strategic",
+        "Vice President"
+      ]
+    },
+    "function": {
+      "observed": [],
+      "outsideReviewed": [],
+      "reviewedNotObserved": [
+        "Arts and Design",
+        "Consulting",
+        "Customer Success and Support",
+        "Engineering",
+        "Finance",
+        "Human Resources",
+        "Legal",
+        "Marketing",
+        "Operations",
+        "Product Management",
+        "Research",
+        "Sales"
+      ]
+    },
+    "company_status": {
+      "observed": [],
+      "outsideReviewed": [],
+      "reviewedNotObserved": ["active", "deleted"]
+    },
+    "open_to_cards": {
+      "observed": [],
+      "outsideReviewed": [],
+      "reviewedNotObserved": ["CAREER_INTEREST"]
+    }
+  },
+  "calls": [
+    {
+      "id": "explain_past_role_ended_within_any_employment",
+      "endpoint": "search_explain",
+      "httpStatus": 200,
+      "creditsMilli": 30,
+      "topLevelKeys": [
+        "next_cursor",
+        "profiles",
+        "remarks",
+        "total_count",
+        "total_count_relation"
+      ],
+      "totalCount": 7426983,
+      "returnedRows": 1,
+      "error": null,
+      "supportedFieldsMatching": []
+    },
+    {
+      "id": "explain_removed_seniority_manager",
+      "endpoint": "search_explain",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "topLevelKeys": [
+        "next_cursor",
+        "profiles",
+        "remarks",
+        "total_count",
+        "total_count_relation"
+      ],
+      "totalCount": 0,
+      "returnedRows": 0,
+      "error": null,
+      "supportedFieldsMatching": []
+    },
+    {
+      "id": "explain_removed_function_accounting",
+      "endpoint": "search_explain",
+      "httpStatus": 200,
+      "creditsMilli": 0,
+      "topLevelKeys": [
+        "next_cursor",
+        "profiles",
+        "remarks",
+        "total_count",
+        "total_count_relation"
+      ],
+      "totalCount": 0,
+      "returnedRows": 0,
+      "error": null,
+      "supportedFieldsMatching": []
+    },
+    {
+      "id": "probe_nyc_senior_ic",
+      "endpoint": "search_pool_probe_adapter",
+      "providerDispatched": true,
+      "providerOutcome": "accepted",
+      "providerErrorCode": null,
+      "totalCount": 16928,
+      "creditsMilli": 30,
+      "usageOutcome": "known"
+    },
+    {
+      "id": "probe_all_v3_fields",
+      "endpoint": "search_pool_probe_adapter",
+      "providerDispatched": true,
+      "providerOutcome": "accepted",
+      "providerErrorCode": null,
+      "totalCount": 71600,
+      "creditsMilli": 30,
+      "usageOutcome": "known"
+    }
+  ]
+}

@@ -601,8 +601,10 @@ all-words field of study, and refuses a route that requires contradictory
 leaves. New Runs, imports, pool probes and AI proposals require an approved V3
 Strategy; an approved V1 or V2 Strategy passes the existing zero-warning
 compatibility review first. Generation v9, agent v5, expansion v3 and
-feedback-review v3 prompts are seeded inactive, and no V3 request has reached
-Crust or OpenAI.
+feedback-review v3 prompts are seeded inactive. Bounded account canaries
+checked every V3 filter shape, the recency sort and the pool-size probe against
+Crust, and three consecutive synthetic v9 generations against OpenAI; nothing
+was activated.
 No hosted gate or provider account was activated. Guarded local A14 canaries
 and the A15 live-workflow acceptance
 run contacted the reviewed provider account with synthetic inputs. The final

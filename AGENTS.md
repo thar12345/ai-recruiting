@@ -721,8 +721,9 @@ the exact accepted-review contract exposed by the live review UI.
 New Run requests sort by `metadata.updated_at` descending with provider identity
 as the tiebreak, so a Run reads recently updated profiles first; the closed
 transport schema and `private.sourcing_request_v1_is_valid` also keep the
-historical identity-only order valid for frozen requests. The provider's
-acceptance of that sort is not yet proven by a canary. An active Member can
+historical identity-only order valid for frozen requests. The A5-20 account
+canary accepted that sort and returned a three-row sample in `updated_at` order.
+An active Member can
 explicitly estimate the pool size of the exact current Strategy version from the
 Strategy execution panel or the Run panel. The web server sends identifiers to
 the authenticated `POST /api/internal/strategy-pool-probe` workflows route,
@@ -744,10 +745,14 @@ Strategy compiled by `strategy-crustdata-compiler-v3`; historical V2 jobs and
 probes remain valid rows, and pending V2 expansion or review proposals are
 still confirmed under their own base pair. An approved V1 or V2 Strategy is
 repair-required until the zero-warning compatibility review appends its
-lossless V3 version. The V3 enum, recency, signal and null-check wire shapes
-have not been exercised against the provider; the offline
-`--strategy-filters-v3-canary-plan` preview and its approval-gated follow-ups
-are in `docs/plans/a5-crustdata-sourcing/canary-and-activation.md`.
+lossless V3 version. A bounded, journaled A5-20 account canary accepted every
+V3 wire shape, the recency sort and the pool-probe request, narrowed the
+vocabulary to the ten seniority and twelve function labels the account returns,
+and moved recent role ends to `experience.employment_details.end_date`. A
+synthetic OpenAI canary passed generation prompt v9 three consecutive times
+after its partition and limit rules were tightened. Redacted evidence and the
+remaining approval-gated activation steps are in
+`docs/plans/a5-crustdata-sourcing/canary-and-activation.md`.
 
 The dedicated A5 dispatcher owns the sourcing event lane and the registered
 `execute-sourcing-run-v1` worker implements one bounded professional Search
