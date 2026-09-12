@@ -969,6 +969,80 @@ export async function advanceStrategyFixtureRoleBrain(
   }
 }
 
+/**
+ * Supersede the active browser-owned generation prompt with an identical,
+ * newer row, as activating a reviewed prompt version does. Later fixtures
+ * accept the newer row because its configuration is unchanged.
+ */
+export async function activateNewerStrategyFixturePrompt(): Promise<string> {
+  const schemaHash = createHash("sha256")
+    .update(JSON.stringify(fakePromptOutputSchema))
+    .digest("hex");
+  const promptVersionId = randomUUID();
+  const owner = new Client({
+    application_name: "provena_e2e_strategy_prompt_rotation",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+  try {
+    await owner.connect();
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `select pg_catalog.pg_advisory_xact_lock(
+         pg_catalog.hashtext($1::text)
+       )`,
+      ["provena_e2e_strategy_generation_prompt"],
+    );
+    const retired = await owner.query(
+      `update app.ai_prompt_versions as prompt_row
+       set retired_at = pg_catalog.transaction_timestamp()
+       where prompt_row.capability = 'strategy_generation'
+         and prompt_row.provider = $1::text
+         and prompt_row.model_default = $2::text
+         and prompt_row.prompt_template = $3::text
+         and prompt_row.schema_hash = $4::text
+         and prompt_row.activated_at is not null
+         and prompt_row.retired_at is null`,
+      [
+        syntheticPromptProvider,
+        syntheticPromptModel,
+        syntheticPromptTemplate,
+        schemaHash,
+      ],
+    );
+    if (retired.rowCount !== 1) throw new Error(fixtureFailureMessage);
+    await owner.query(
+      `insert into app.ai_prompt_versions (
+         id, capability, version_number, provider, model_default,
+         prompt_template, output_schema_json, schema_hash, activated_at
+       )
+       select $1::uuid, 'strategy_generation',
+         (coalesce(pg_catalog.max(prompt_row.version_number), 0) + 1)::integer,
+         $2::text, $3::text, $4::text, $5::jsonb, $6::text,
+         pg_catalog.transaction_timestamp()
+       from app.ai_prompt_versions as prompt_row
+       where prompt_row.capability = 'strategy_generation'`,
+      [
+        promptVersionId,
+        syntheticPromptProvider,
+        syntheticPromptModel,
+        syntheticPromptTemplate,
+        JSON.stringify(fakePromptOutputSchema),
+        schemaHash,
+      ],
+    );
+    await owner.query("commit");
+    return promptVersionId;
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw new Error(fixtureFailureMessage, { cause: error });
+  } finally {
+    await owner.end().catch(() => undefined);
+  }
+}
+
 /** Retire only browser-owned prompts so later local lanes see no active fake. */
 export async function retireStrategyFixturePrompt(): Promise<void> {
   const schemaHash = createHash("sha256")
