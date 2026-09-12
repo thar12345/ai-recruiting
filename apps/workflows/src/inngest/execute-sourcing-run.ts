@@ -6,6 +6,7 @@ import {
   reconcileSourcingRun,
   surfaceSourcingRunResults,
   type CandidateSignalsStore,
+  type CompanyCohortStore,
   type ProfessionalSearchPort,
   type SourcingEnrichmentStore,
   type SourcingSearchStore,
@@ -29,6 +30,10 @@ import {
 } from "./resolve-employer-facts";
 import { computePersistedCandidateSignals } from "./compute-candidate-signals";
 import { crustAdmissionWaitSeconds } from "./crust-admission-wait";
+import {
+  resolveCompanyCohortRoute,
+  type CompanyCohortRuntime,
+} from "./resolve-company-cohort";
 import {
   resolvePersistedSourcingSignalProbes,
   type SourcingSignalProbeRuntime,
@@ -79,7 +84,11 @@ type IngestSourcingSearchReceiptChunkResult =
     }>;
 
 type LoadSourcingRunRoutePlanResult =
-  | Readonly<{ outcome: "ready"; routeCount: number }>
+  | Readonly<{
+      outcome: "ready";
+      routeCount: number;
+      cohortRouteOrdinals: readonly number[];
+    }>
   | Readonly<{ outcome: "not_found" | "stale" }>;
 
 type FinishSourcingRunRouteRetrievalResult =
@@ -105,6 +114,7 @@ export interface SourcingRunExecutionStore
     SourcingEvaluationDeliveryStore,
     SourcingRunReconciliationStore,
     CandidateSignalsStore,
+    CompanyCohortStore,
     Pick<SourcingEnrichmentStore, "requestSourcingRunEnrichment"> {
   readonly registerSourcingRunWorkflow: (
     input: Readonly<{
@@ -296,6 +306,7 @@ export function createExecuteSourcingRun(
   dependencies: ExecuteSourcingRunDependencies = productionDependencies,
   employerFacts: EmployerFactsRuntime | null = null,
   signalProbes: SourcingSignalProbeRuntime | null = null,
+  companyCohorts: CompanyCohortRuntime | null = null,
 ) {
   return inngest.createFunction(
     {
@@ -652,6 +663,33 @@ export function createExecuteSourcingRun(
         routeOrdinal < plan.routeCount;
         routeOrdinal += 1
       ) {
+        // A company cohort route resolves its cohort before its person Search;
+        // a cohort that did not resolve settles the route as failed.
+        if (plan.cohortRouteOrdinals.includes(routeOrdinal)) {
+          const cohort = await resolveCompanyCohortRoute(
+            companyCohorts,
+            store,
+            step,
+            { ...command, routeOrdinal },
+            dependencies,
+          );
+          if (cohort.kind === "stopped")
+            return Object.freeze({
+              outcome: cohort.outcome,
+              runId: data.recordId,
+            });
+          if (cohort.kind === "failed") {
+            failures.push(
+              Object.freeze({
+                admissionCycle: 0,
+                kind: "failed",
+                outcome:
+                  cohort.cohortOutcome === "unknown" ? "unknown" : "refused",
+              }),
+            );
+            continue;
+          }
+        }
         const retrieval = await retrieveRoute(routeOrdinal);
         if (retrieval.kind === "stopped")
           return Object.freeze(retrieval.result);
