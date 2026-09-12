@@ -155,6 +155,12 @@ test("routine root commands use isolation without changing release builds", asyn
     packageJson.scripts["test:integration"] ?? "",
     /build:workflows:test/u,
   );
+  // The sourcing browser journey starts a prebuilt web app, so the web build
+  // must finish before the smoke rather than inside Playwright's startup budget.
+  assert.match(
+    packageJson.scripts["test:integration"] ?? "",
+    /pnpm build:test && tsx scripts\/local\/verify-workflow-runtime\.ts$/u,
+  );
   for (const command of [
     "test:e2e",
     "test:e2e:production",
