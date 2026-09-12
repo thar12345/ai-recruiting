@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { strategyCrustdataWireFilterSchema } from "./strategy-crustdata.ts";
+import { strategyCrustdataWireFilterSchemaV3 } from "./strategy-crustdata.ts";
 
 export const sourcingContractVersion = 1 as const;
 export const sourcingProfileSchemaVersion = 1 as const;
@@ -564,7 +564,7 @@ export const sourcingCrustSearchSortsSchema = z.union([
 /** Fixed transport shape also supports separately bounded operator canaries. */
 export const sourcingCrustSearchTransportRequestSchema = z
   .object({
-    filters: strategyCrustdataWireFilterSchema,
+    filters: strategyCrustdataWireFilterSchemaV3,
     fields: projectionSchema,
     limit: z.number().int().min(1).max(500),
     sorts: sourcingCrustSearchSortsSchema,

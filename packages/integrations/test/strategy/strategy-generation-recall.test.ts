@@ -13,6 +13,16 @@ import {
   strategyCrustdataWireFilterSchema,
   type StrategyGenerationOutputV1,
 } from "@provena/contracts";
+import {
+  canonicalStrategyJson,
+  strategyBooleanFieldsV3,
+  strategyCompanyStatusVocabularyV3,
+  strategyEnumSetFieldsV3,
+  strategyFunctionVocabularyV3,
+  strategyIntegerBoundFieldsV3,
+  strategyRecencyFieldsV3,
+  strategySeniorityVocabularyV3,
+} from "@provena/domain";
 import type {
   RoleBrainSection,
   StrategyBooleanGroupV1,
@@ -27,6 +37,12 @@ import {
   createOpenAIStrategyGeneratorFromSender,
   strategyGenerationOpenAIJsonSchema,
 } from "../../src/strategy/openai-strategy.js";
+import {
+  strategyAgentOpenAIJsonSchemaV3,
+  strategyExpansionOpenAIJsonSchemaV3,
+  strategyFeedbackReviewOpenAIJsonSchemaV3,
+  strategyGenerationOpenAIJsonSchemaV3,
+} from "../../src/strategy/openai-strategy-schemas.js";
 import {
   exactGenerationInput,
   openAIResponse,
@@ -1074,5 +1090,230 @@ describe("Strategy generation retrieval boundary (V8)", () => {
       outcome: "completed",
       warningCodes: ["strategy_location_rule_uncovered"],
     });
+  });
+});
+
+const retrievalBoundaryFile =
+  "20260911120000_seed_strategy_retrieval_boundary_prompts.sql";
+const filtersV3PromptFile =
+  "20260911160100_seed_strategy_filters_v3_prompts.sql";
+
+function sha256(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+function compareJsonbKeys(left: string, right: string): number {
+  return (
+    Buffer.byteLength(left) - Buffer.byteLength(right) ||
+    Buffer.compare(Buffer.from(left), Buffer.from(right))
+  );
+}
+
+/** PostgreSQL's jsonb::text rendering, which the Strategy schema hash covers. */
+function postgresJsonbText(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value))
+    return `[${value.map(postgresJsonbText).join(", ")}]`;
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort(compareJsonbKeys)
+      .map((key) => `${JSON.stringify(key)}: ${postgresJsonbText(record[key])}`)
+      .join(", ")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function migrationText(file: string): string {
+  return readFileSync(
+    new URL(`../../../../supabase/migrations/${file}`, import.meta.url),
+    "utf8",
+  );
+}
+
+/** Read a single-quoted SQL prompt template seeded by an insert values row. */
+function quotedPromptTemplate(file: string, id: string): string {
+  const match = new RegExp(
+    `'${id}'(?:\\s*,\\s*(?:'[^']*'|\\d+)){4}\\s*,\\s*'((?:[^']|'')*)'`,
+    "u",
+  ).exec(migrationText(file));
+  if (match === null) throw new Error(`Missing prompt template ${id}`);
+  return match[1]!.replaceAll("''", "'");
+}
+
+describe("Strategy Filters V3 prompts", () => {
+  it("rebuilds generation V9 from the reviewed V8 bytes and names every V3 leaf", () => {
+    let v9 = retrievalBoundaryPrompt();
+    for (const index of [1, 2, 3]) {
+      const before = migrationPiece(filtersV3PromptFile, `g${index}_old`);
+      expect(v9.split(before)).toHaveLength(2);
+      v9 = v9.replace(
+        before,
+        migrationPiece(filtersV3PromptFile, `g${index}_new`),
+      );
+    }
+    const amendment = migrationPiece(filtersV3PromptFile, "v9_amendment");
+    v9 += amendment;
+    expect(sha256(v9)).toBe(
+      "cb95d465ee5474c9222d6786c784d2528a274386e0e7f13e3251d4a4e4ca412c",
+    );
+    expect(v9).not.toContain("seniority enums");
+    expect(v9).not.toContain("total-years-of-experience field");
+    expect(v9).toContain("and schemaVersion 3 for Filters.");
+    for (let index = 1; index <= 7; index += 1) {
+      expect(v9).toContain(
+        migrationPiece(retrievalBoundaryFile, `r${index}_new`),
+      );
+    }
+    expect(v9).toContain(migrationPiece(retrievalBoundaryFile, "v8_amendment"));
+    for (const name of [
+      ...strategyEnumSetFieldsV3,
+      ...strategyIntegerBoundFieldsV3,
+      ...strategyRecencyFieldsV3,
+      ...strategyBooleanFieldsV3,
+      "education_field_of_study",
+      ...strategySeniorityVocabularyV3,
+      ...strategyFunctionVocabularyV3,
+      ...strategyCompanyStatusVocabularyV3,
+    ]) {
+      expect(amendment).toContain(name);
+    }
+    expect(
+      amendment.startsWith("\n\n## Filters V3 vocabulary amendment (v9)\n"),
+    ).toBe(true);
+    expect(amendment).toMatch(
+      /\n\nBefore returning, additionally verify: Filters schemaVersion is 3;[^\n]*Return only the structured object\.$/u,
+    );
+  });
+
+  it("rebuilds agent V5, expansion V3 and feedback review V3 from exact predecessors", () => {
+    const agentV4 =
+      migrationPiece(
+        "20260905211702_seed_strategy_agent_prompt_v2.sql",
+        "agent_prompt",
+      ) +
+      migrationPiece(
+        "20260908094853_seed_strategy_filters_v2_prompts.sql",
+        "v3_amendment",
+      ) +
+      migrationPiece(retrievalBoundaryFile, "v4_amendment");
+    expect(sha256(agentV4)).toBe(
+      "c0bf56949b7b675a893b39da16efbb231df12987a946c02f5eb18039b687bd66",
+    );
+    expect(
+      sha256(agentV4 + migrationPiece(filtersV3PromptFile, "v5_amendment")),
+    ).toBe("da8b34cab806eb2d1ad58a0c0be19aaf1d8c2b8e4763b9d67fc046b6cb99e60b");
+
+    for (const [file, predecessorId, predecessorHash, tag, expected] of [
+      [
+        "20260909150000_strategy_expansion.sql",
+        "a5120000-0000-4000-8000-000000000001",
+        "0b6978ca86108acfd8b3258ba1fad99ebdc3fe51fedf56a2596f9198afc48830",
+        "expansion_v3_amendment",
+        "e091db0a2f5150d9d39788c07fda668fc30425bacc1ba9abf3abc75c12d16e38",
+      ],
+      [
+        "20260909160000_strategy_feedback_review.sql",
+        "a5130000-0000-4000-8000-000000000001",
+        "4eb6ba4afa93b7847f2df3d11456960129bf6ffdb8f4799e71ccad54e87178d7",
+        "feedback_v3_amendment",
+        "cf2b7ef9d6ca687674441ba3aaa1409400a7f600c3151b04567c06242e3aeaff",
+      ],
+    ] as const) {
+      const predecessor = quotedPromptTemplate(file, predecessorId);
+      expect(sha256(predecessor)).toBe(predecessorHash);
+      const amendment = migrationPiece(filtersV3PromptFile, tag);
+      expect(amendment).toContain(
+        "keep the base Strategy's Filters schemaVersion",
+      );
+      expect(sha256(predecessor + amendment)).toBe(expected);
+    }
+  });
+
+  it("pins the reviewed V3 schemas, row constants and cost policy in the migration", () => {
+    const pinned = [
+      [
+        "v9_schema",
+        strategyGenerationOpenAIJsonSchemaV3,
+        sha256(postgresJsonbText(strategyGenerationOpenAIJsonSchemaV3)),
+        "31fba21a84af1d3b9ad27d299908ceeba62b4a804a3c253628b96f820ece223e",
+      ],
+      [
+        "v5_schema",
+        strategyAgentOpenAIJsonSchemaV3,
+        sha256(postgresJsonbText(strategyAgentOpenAIJsonSchemaV3)),
+        "3882bac939217d9593ee169845a33976c766e0cb9090178a48aabfd3b77814ab",
+      ],
+      [
+        "expansion_schema",
+        strategyExpansionOpenAIJsonSchemaV3,
+        sha256(canonicalStrategyJson(strategyExpansionOpenAIJsonSchemaV3)),
+        "d93d97c5c2a209dc6ec14a23e3f732aa8630c5411d42df5669ab973a2958b582",
+      ],
+      [
+        "feedback_schema",
+        strategyFeedbackReviewOpenAIJsonSchemaV3,
+        sha256(canonicalStrategyJson(strategyFeedbackReviewOpenAIJsonSchemaV3)),
+        "666a96b5a5760df873232702b5afdda76d7de2e0406dc26cc4b76a8618b612e9",
+      ],
+    ] as const;
+    for (const [tag, schema, computed, expected] of pinned) {
+      expect(migrationPiece(filtersV3PromptFile, tag)).toBe(
+        canonicalStrategyJson(schema),
+      );
+      expect(computed).toBe(expected);
+    }
+
+    const migration = migrationText(filtersV3PromptFile);
+    expect(
+      Array.from(
+        migration.matchAll(
+          /prompt_id constant uuid := '([^']+)';\s*expected_prompt_hash constant text :=\s*'([a-f0-9]+)';\s*expected_schema_hash constant text :=\s*'([a-f0-9]+)';/gu,
+        ),
+        (definition) => definition.slice(1),
+      ),
+    ).toEqual([
+      [
+        "a4000000-0000-4000-8000-00000000000f",
+        "cb95d465ee5474c9222d6786c784d2528a274386e0e7f13e3251d4a4e4ca412c",
+        pinned[0][3],
+      ],
+      [
+        "a4000000-0000-4000-8000-000000000010",
+        "da8b34cab806eb2d1ad58a0c0be19aaf1d8c2b8e4763b9d67fc046b6cb99e60b",
+        pinned[1][3],
+      ],
+      [
+        "a5120000-0000-4000-8000-000000000003",
+        "e091db0a2f5150d9d39788c07fda668fc30425bacc1ba9abf3abc75c12d16e38",
+        pinned[2][3],
+      ],
+      [
+        "a5130000-0000-4000-8000-000000000003",
+        "cf2b7ef9d6ca687674441ba3aaa1409400a7f600c3151b04567c06242e3aeaff",
+        pinned[3][3],
+      ],
+    ]);
+
+    expect(
+      migrationText("20260909180000_sourcing_account_acceptance.sql"),
+    ).toContain(migrationPiece(filtersV3PromptFile, "cost_marker"));
+    const costReplacement = migrationPiece(
+      filtersV3PromptFile,
+      "cost_replacement",
+    );
+    for (const hash of [
+      "0f0ac62a7b22279619cf24c6aa0c29e50bbcb3510cb355351591ac43be2e6dec",
+      "b63fc1624ca4374b9e9b12b136b736b0ad356aa144173981679fdc8089aceedd",
+      pinned[2][3],
+      pinned[3][3],
+    ]) {
+      expect(costReplacement).toContain(hash);
+    }
+    // The prompt-to-contract mapping for V9 and V5 belongs to 20260911160000.
+    expect(migration).not.toContain("strategy_prompt_mapping_contract_id");
+    expect(migration.trimEnd()).toMatch(
+      /values \('20260911160100', '20260908022000', null\);\s*reset search_path;\s*reset role;\s*commit;$/u,
+    );
   });
 });

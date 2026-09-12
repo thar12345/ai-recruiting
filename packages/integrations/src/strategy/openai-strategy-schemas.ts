@@ -1,7 +1,12 @@
 import {
+  strategyBooleanFieldsV3,
+  strategyCompanyStatusVocabularyV3,
+  strategyEnumSetMaximumValuesV3,
   strategyExpansionSourceKinds,
   strategyExpansionWarningCodes,
   strategyFeedbackReviewWarningCodes,
+  strategyFunctionVocabularyV3,
+  strategySeniorityVocabularyV3,
 } from "@provena/domain";
 
 type JsonSchema = Record<string, unknown>;
@@ -659,6 +664,276 @@ export const strategyExpansionOpenAIJsonSchema: Readonly<JsonSchema> =
       },
     }),
   });
+const filtersSchemaVersionV3Definition = { enum: [3], type: "integer" };
+const filtersSchemaVersionV3 = reference("filters_schema_version_v3");
+
+function enumSetLeafV3(
+  fields: readonly string[],
+  vocabulary: readonly string[],
+): JsonSchema {
+  return strictObject({
+    field: { enum: fields, type: "string" },
+    id: keySchema,
+    kind: { enum: ["enum_set"], type: "string" },
+    values: {
+      items: { enum: vocabulary, type: "string" },
+      maxItems: strategyEnumSetMaximumValuesV3,
+      minItems: 1,
+      type: "array",
+    },
+  });
+}
+
+function integerBoundLeafV3(
+  fields: readonly string[],
+  minimum: number,
+  maximum: number,
+): JsonSchema {
+  return strictObject({
+    comparison: { enum: ["gt", "gte", "lt", "lte"], type: "string" },
+    field: { enum: fields, type: "string" },
+    id: keySchema,
+    kind: { enum: ["integer_bound"], type: "string" },
+    value: { maximum, minimum, type: "integer" },
+  });
+}
+
+function recencyLeafV3(fields: readonly string[]): JsonSchema {
+  return strictObject({
+    field: { enum: fields, type: "string" },
+    id: keySchema,
+    kind: { enum: ["recency_months"], type: "string" },
+    months: { maximum: 120, minimum: 1, type: "integer" },
+  });
+}
+
+// Field of study is tokenized prose: only included all-words text is admitted.
+const educationLeafV3 = strictObject({
+  field: { enum: ["education_field_of_study"], type: "string" },
+  id: keySchema,
+  kind: { enum: ["text"], type: "string" },
+  match: { enum: ["all_words"], type: "string" },
+  polarity: { enum: ["include"], type: "string" },
+  value: literalSchema,
+});
+const seniorityLeafV3 = enumSetLeafV3(
+  ["current_seniority", "past_seniority", "any_seniority"],
+  [...strategySeniorityVocabularyV3],
+);
+const functionLeafV3 = enumSetLeafV3(
+  ["current_function", "past_function", "any_function"],
+  [...strategyFunctionVocabularyV3],
+);
+const companyStatusLeafV3 = enumSetLeafV3(
+  ["current_company_status"],
+  [...strategyCompanyStatusVocabularyV3],
+);
+const headcountLeafV3 = integerBoundLeafV3(
+  ["current_company_headcount", "past_company_headcount"],
+  1,
+  10_000_000,
+);
+
+const filterLeafV3 = union(
+  textLeaf(textFields),
+  educationLeafV3,
+  setLeaf(setFields),
+  seniorityLeafV3,
+  functionLeafV3,
+  companyStatusLeafV3,
+  headcountLeafV3,
+  integerBoundLeafV3(
+    ["years_of_experience", "current_company_tenure_years"],
+    0,
+    60,
+  ),
+  tenureLeaf,
+  recencyLeafV3(["past_role_ended_within", "profile_updated_within"]),
+  radiusLeaf,
+  strictObject({
+    field: { enum: [...strategyBooleanFieldsV3], type: "string" },
+    id: keySchema,
+    kind: { enum: ["boolean"], type: "string" },
+    value: { enum: [true], type: "boolean" },
+  }),
+);
+const employmentLeafV3 = union(
+  textLeaf(employmentTextFieldsV2),
+  setLeaf(employmentSetFields),
+  seniorityLeafV3,
+  functionLeafV3,
+  companyStatusLeafV3,
+  headcountLeafV3,
+  integerBoundLeafV3(["current_company_tenure_years"], 0, 60),
+  tenureLeaf,
+  recencyLeafV3(["past_role_ended_within"]),
+  booleanLeaf,
+);
+const filtersV3 = strictObject({
+  hardConstraints: {
+    items: union(reference("filter_leaf"), reference("same_employment_hard")),
+    maxItems: 20,
+    type: "array",
+  },
+  root: reference("document_group_4"),
+  schemaVersion: filtersSchemaVersionV3,
+});
+
+/** Filters V3 changes only the leaf vocabulary and the Filters schema version. */
+const sharedDefinitionsV3 = {
+  ...sharedDefinitions,
+  employment_leaf: employmentLeafV3,
+  filter_leaf: filterLeafV3,
+  filters: filtersV3,
+  filters_schema_version_v3: filtersSchemaVersionV3Definition,
+};
+
+function agentResultSchema(): JsonSchema {
+  return strictObject({
+    result: union(
+      strictObject({
+        kind: { enum: ["grounded_explanation"], type: "string" },
+        message: reference("assistant_message"),
+        proposal: { type: "null" },
+        schemaVersion,
+        sources: reference("agent_sources"),
+      }),
+      strictObject({
+        kind: { enum: ["pushback_warning"], type: "string" },
+        message: reference("assistant_message"),
+        proposal: nullable(reference("proposal")),
+        schemaVersion,
+        sources: reference("agent_sources"),
+        warningCode: { enum: ["brain_contradiction"], type: "string" },
+      }),
+      strictObject({
+        kind: { enum: ["out_of_scope_refusal"], type: "string" },
+        message: reference("assistant_message"),
+        proposal: { type: "null" },
+        schemaVersion,
+        sources: {
+          items: reference("agent_source"),
+          maxItems: 0,
+          type: "array",
+        },
+        topic: {
+          enum: [
+            "rejection_diagnosis",
+            "feedback_corpus_analysis",
+            "pipeline_performance",
+            "candidate_or_sourcing_execution",
+            "outreach_or_messaging",
+            "unrelated",
+          ],
+          type: "string",
+        },
+      }),
+      strictObject({
+        kind: { enum: ["proposed_change"], type: "string" },
+        message: reference("assistant_message"),
+        proposal: reference("proposal"),
+        schemaVersion,
+        sources: reference("agent_sources"),
+      }),
+    ),
+  });
+}
+
+/** Filters V3 generation schema used by the inactive Strategy V9 prompt. */
+export const strategyGenerationOpenAIJsonSchemaV3: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: { ...sharedDefinitionsV3, checksum: checksumDefinition },
+    ...strictObject({
+      content: reference("content"),
+      grounding: generationGrounding,
+      schemaVersion,
+    }),
+  });
+
+/** Filters V3 agent schema used by the inactive Strategy-agent V5 prompt. */
+export const strategyAgentOpenAIJsonSchemaV3: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: {
+      ...sharedDefinitionsV3,
+      agent_source: agentSource,
+      agent_sources: agentSources,
+      assistant_message: assistantMessage,
+      proposal,
+    },
+    ...agentResultSchema(),
+  });
+
+/** Expansion proposals over a Filters V3 base use the V3 grammar. */
+export const strategyExpansionOpenAIJsonSchemaV3: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: sharedDefinitionsV3,
+    ...strictObject({
+      afterState: reference("content"),
+      changedBlocks: {
+        type: "array",
+        maxItems: 2,
+        items: { type: "string", enum: ["filters", "criteria"] },
+      },
+      reason: { type: "string" },
+      schemaVersion,
+      sourceReferences: {
+        type: "array",
+        minItems: 1,
+        maxItems: 20,
+        items: strictObject({
+          sourceKey: { type: "string" },
+          sourceKind: {
+            type: "string",
+            enum: [...strategyExpansionSourceKinds],
+          },
+        }),
+      },
+      warnings: {
+        type: "array",
+        maxItems: 10,
+        items: strictObject({
+          code: { type: "string", enum: [...strategyExpansionWarningCodes] },
+          message: { type: "string" },
+          requiresAcknowledgement: { type: "boolean" },
+        }),
+      },
+    }),
+  });
+
+/** Feedback reviews over a Filters V3 base use the V3 grammar. */
+export const strategyFeedbackReviewOpenAIJsonSchemaV3: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: sharedDefinitionsV3,
+    ...strictObject({
+      afterState: reference("content"),
+      changedBlocks: {
+        type: "array",
+        maxItems: 2,
+        items: { type: "string", enum: ["filters", "criteria"] },
+      },
+      reason: { type: "string" },
+      schemaVersion,
+      sourceFeedbackEventIds: {
+        type: "array",
+        minItems: 1,
+        maxItems: 50,
+        items: { type: "string", format: "uuid" },
+      },
+      warnings: {
+        type: "array",
+        maxItems: 10,
+        items: strictObject({
+          code: {
+            type: "string",
+            enum: [...strategyFeedbackReviewWarningCodes],
+          },
+          message: { type: "string" },
+          requiresAcknowledgement: { type: "boolean" },
+        }),
+      },
+    }),
+  });
+
 export const strategyFeedbackReviewOpenAIJsonSchema: Readonly<JsonSchema> =
   deepFreezeSchema({
     $defs: sharedDefinitionsV2,

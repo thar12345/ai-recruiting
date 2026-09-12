@@ -272,9 +272,13 @@ select is(:'a519_second_call'::jsonb->'providerCompanyIds','[117,200]'::jsonb,'t
 
 set local session_replication_role=replica;
 set local role provena_migrator;
-update app.sourcing_provider_attempts set created_at=pg_catalog.clock_timestamp()-interval '3 minutes',
-  possible_dispatch_at=pg_catalog.clock_timestamp()-interval '3 minutes',
-  lease_expires_at=pg_catalog.clock_timestamp()-interval '1 second'
+-- One clock reading keeps possible_dispatch_at >= created_at; separate
+-- clock_timestamp() calls are evaluated in column order and can invert.
+update app.sourcing_provider_attempts
+  set (created_at,possible_dispatch_at,lease_expires_at)=(
+    select instant.value-interval '3 minutes',instant.value-interval '3 minutes',
+      instant.value-interval '1 second'
+    from (select pg_catalog.clock_timestamp() as value) instant)
   where id=(:'a519_second_call'::jsonb->>'attemptId')::uuid;
 reset role;
 reset session_replication_role;

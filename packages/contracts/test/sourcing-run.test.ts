@@ -5,7 +5,7 @@ import {
   exactSourcingStrategyIdentitySchema,
   sourcingRunStatusSchema,
   startSourcingRunRequestSchema,
-  strategyCrustdataMappingContractIdV2,
+  strategyCrustdataMappingContractIdV3,
 } from "../src/index.ts";
 
 const ids = {
@@ -26,9 +26,9 @@ const exactStrategy = {
   companyId: ids.company,
   contentChecksum: "a".repeat(64),
   criteriaSchemaVersion: 1,
-  filtersSchemaVersion: 2,
+  filtersSchemaVersion: 3,
   groundingChecksum: "b".repeat(64),
-  mappingContractId: strategyCrustdataMappingContractIdV2,
+  mappingContractId: strategyCrustdataMappingContractIdV3,
   roleBrainVersionId: ids.roleBrain,
   strategyId: ids.strategy,
   strategyRootLockVersion: 4,

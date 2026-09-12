@@ -1,8 +1,9 @@
 import {
   sourcingProfessionalSearchProjectionV1,
   strategyCrustdataApiVersion,
-  strategyCrustdataFilterCapabilityMatrixV2,
+  strategyCrustdataFilterCapabilityMatrixV3,
   strategyCrustdataMappingContractIdV2,
+  strategyCrustdataMappingContractIdV3,
   strategyCrustdataPreflightPolicyVersion,
 } from "@provena/contracts";
 import { canonicalStrategyJson } from "@provena/domain";
@@ -13,7 +14,70 @@ import {
   type CrustFieldAvailability,
   type CrustKnownResponseField,
 } from "./crust-capabilities.ts";
-import { strategyCrustdataCompilerIdV2 } from "./strategy-crustdata-compiler.ts";
+import {
+  strategyCrustdataCompilerIdV2,
+  strategyCrustdataCompilerIdV3,
+} from "./strategy-crustdata-compiler.ts";
+
+/**
+ * Contexts pinned before Filters V3 name the V2 target and stay parseable for
+ * the jobs that still carry them; every new context names the V3 target.
+ */
+type StrategyCrustCapabilityTargetV1 =
+  | Readonly<{
+      apiVersion: typeof strategyCrustdataApiVersion;
+      compilerContractId: typeof strategyCrustdataCompilerIdV2;
+      filtersSchemaVersion: 2;
+      mappingContractId: typeof strategyCrustdataMappingContractIdV2;
+      preflightPolicyVersion: typeof strategyCrustdataPreflightPolicyVersion;
+    }>
+  | Readonly<{
+      apiVersion: typeof strategyCrustdataApiVersion;
+      compilerContractId: typeof strategyCrustdataCompilerIdV3;
+      filtersSchemaVersion: 3;
+      mappingContractId: typeof strategyCrustdataMappingContractIdV3;
+      preflightPolicyVersion: typeof strategyCrustdataPreflightPolicyVersion;
+    }>;
+
+const currentStrategyCrustCapabilityTarget = Object.freeze({
+  apiVersion: strategyCrustdataApiVersion,
+  compilerContractId: strategyCrustdataCompilerIdV3,
+  filtersSchemaVersion: 3 as const,
+  mappingContractId: strategyCrustdataMappingContractIdV3,
+  preflightPolicyVersion: strategyCrustdataPreflightPolicyVersion,
+});
+
+function parseCapabilityTarget(
+  value: Record<string, unknown>,
+): StrategyCrustCapabilityTargetV1 | null {
+  if (
+    value.apiVersion !== strategyCrustdataApiVersion ||
+    value.preflightPolicyVersion !== strategyCrustdataPreflightPolicyVersion
+  ) {
+    return null;
+  }
+  if (
+    value.compilerContractId === strategyCrustdataCompilerIdV3 &&
+    value.filtersSchemaVersion === 3 &&
+    value.mappingContractId === strategyCrustdataMappingContractIdV3
+  ) {
+    return currentStrategyCrustCapabilityTarget;
+  }
+  if (
+    value.compilerContractId === strategyCrustdataCompilerIdV2 &&
+    value.filtersSchemaVersion === 2 &&
+    value.mappingContractId === strategyCrustdataMappingContractIdV2
+  ) {
+    return Object.freeze({
+      apiVersion: strategyCrustdataApiVersion,
+      compilerContractId: strategyCrustdataCompilerIdV2,
+      filtersSchemaVersion: 2 as const,
+      mappingContractId: strategyCrustdataMappingContractIdV2,
+      preflightPolicyVersion: strategyCrustdataPreflightPolicyVersion,
+    });
+  }
+  return null;
+}
 
 export const strategyCrustCapabilityContextSchemaVersion = 1 as const;
 
@@ -65,13 +129,7 @@ export type StrategyCrustCapabilityContextV1 = Readonly<{
     status: "available" | "denied" | "not_configured" | "stale" | "unavailable";
     tokenLimitRpm: number | null;
   }>;
-  target: Readonly<{
-    apiVersion: typeof strategyCrustdataApiVersion;
-    compilerContractId: typeof strategyCrustdataCompilerIdV2;
-    filtersSchemaVersion: 2;
-    mappingContractId: typeof strategyCrustdataMappingContractIdV2;
-    preflightPolicyVersion: typeof strategyCrustdataPreflightPolicyVersion;
-  }>;
+  target: StrategyCrustCapabilityTargetV1;
   valueCheckSupport: readonly Readonly<{
     field: StrategyCrustdataValueCheckFieldV1;
     support: "documented" | "not_applicable" | "unverified";
@@ -172,12 +230,7 @@ export function parseStrategyCrustCapabilityContextV1(
       "mappingContractId",
       "preflightPolicyVersion",
     ]) ||
-    input.target.apiVersion !== strategyCrustdataApiVersion ||
-    input.target.compilerContractId !== strategyCrustdataCompilerIdV2 ||
-    input.target.filtersSchemaVersion !== 2 ||
-    input.target.mappingContractId !== strategyCrustdataMappingContractIdV2 ||
-    input.target.preflightPolicyVersion !==
-      strategyCrustdataPreflightPolicyVersion ||
+    parseCapabilityTarget(input.target) === null ||
     !isRecord(input.search) ||
     !hasExactKeys(input.search, [
       "creditsRemaining",
@@ -258,6 +311,8 @@ export function parseStrategyCrustCapabilityContextV1(
     });
   }
 
+  const target = parseCapabilityTarget(input.target);
+  if (target === null) return null;
   const status = input.search
     .status as StrategyCrustCapabilityContextV1["search"]["status"];
   const endpointAccess = input.search
@@ -293,20 +348,14 @@ export function parseStrategyCrustCapabilityContextV1(
       status,
       tokenLimitRpm: input.search.tokenLimitRpm,
     },
-    target: {
-      apiVersion: strategyCrustdataApiVersion,
-      compilerContractId: strategyCrustdataCompilerIdV2,
-      filtersSchemaVersion: 2,
-      mappingContractId: strategyCrustdataMappingContractIdV2,
-      preflightPolicyVersion: strategyCrustdataPreflightPolicyVersion,
-    },
+    target: target,
     valueCheckSupport,
   });
 }
 
 function valueCheckSupport(): StrategyCrustCapabilityContextV1["valueCheckSupport"] {
-  const text = strategyCrustdataFilterCapabilityMatrixV2.text;
-  const set = strategyCrustdataFilterCapabilityMatrixV2.set;
+  const text = strategyCrustdataFilterCapabilityMatrixV3.text;
+  const set = strategyCrustdataFilterCapabilityMatrixV3.set;
   const supportByField = new Map<
     string,
     "documented" | "not_applicable" | "unverified"
@@ -319,21 +368,21 @@ function valueCheckSupport(): StrategyCrustCapabilityContextV1["valueCheckSuppor
     ),
     [
       "current_company_headcount",
-      strategyCrustdataFilterCapabilityMatrixV2.currentCompanyHeadcount
+      strategyCrustdataFilterCapabilityMatrixV3.currentCompanyHeadcount
         .autocomplete,
     ],
     [
       "current_role_is_primary",
-      strategyCrustdataFilterCapabilityMatrixV2.currentRoleIsPrimary
+      strategyCrustdataFilterCapabilityMatrixV3.currentRoleIsPrimary
         .autocomplete,
     ],
     [
       "current_role_tenure",
-      strategyCrustdataFilterCapabilityMatrixV2.currentRoleTenure.autocomplete,
+      strategyCrustdataFilterCapabilityMatrixV3.currentRoleTenure.autocomplete,
     ],
     [
       "person_location",
-      strategyCrustdataFilterCapabilityMatrixV2.personLocationRadius
+      strategyCrustdataFilterCapabilityMatrixV3.personLocationRadius
         .autocomplete,
     ],
   ]);
@@ -402,13 +451,7 @@ export function projectStrategyCrustCapabilityContextV1(
       status,
       tokenLimitRpm: observation?.tokenLimitRpm ?? null,
     },
-    target: {
-      apiVersion: strategyCrustdataApiVersion,
-      compilerContractId: strategyCrustdataCompilerIdV2,
-      filtersSchemaVersion: 2,
-      mappingContractId: strategyCrustdataMappingContractIdV2,
-      preflightPolicyVersion: strategyCrustdataPreflightPolicyVersion,
-    },
+    target: currentStrategyCrustCapabilityTarget,
     valueCheckSupport: valueCheckSupport(),
   });
 }

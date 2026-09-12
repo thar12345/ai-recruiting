@@ -145,13 +145,13 @@ insert into app.strategy_versions(
 ) values(
   pg_temp.a512_id(51),pg_temp.a512_id(50),1,'human_edit',
   pg_temp.a512_id(41),pg_temp.a512_id(43),
-  '{"schemaVersion":2,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"VP Engineering"}]},"hardConstraints":[]}'::jsonb,
+  '{"schemaVersion":3,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"VP Engineering"}]},"hardConstraints":[]}'::jsonb,
   'Headline includes VP Engineering','Platform leadership',
-  'A5-12 reviewed base',pg_temp.a512_id(10),2,2,1,
-  'crust-person-search-2025-11-01.strategy-filters-v2',
+  'A5-12 reviewed base',pg_temp.a512_id(10),2,3,1,
+  'crust-person-search-2025-11-01.strategy-filters-v3',
   pg_temp.a512_id(30),pg_temp.a512_id(20),pg_temp.a512_id(40),pg_temp.a512_id(42),
   private.strategy_content_checksum(
-    '{"schemaVersion":2,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"VP Engineering"}]},"hardConstraints":[]}'::jsonb,
+    '{"schemaVersion":3,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"VP Engineering"}]},"hardConstraints":[]}'::jsonb,
     '{"schemaVersion":1,"items":[{"id":"platform","label":"Platform leadership","description":"Has led developer platform work.","effect":"positive","weightLabel":"high","magnitude":3,"ordinal":0,"hardConstraintFilterIds":[]}]}'::jsonb
   ),repeat('d',64),'direct_edit',pg_temp.a512_id(10)
 );
@@ -211,7 +211,7 @@ reset session_replication_role;
 
 set local role provena_migrator;
 update app.ai_prompt_versions set activated_at=now()
-where id='a5120000-0000-4000-8000-000000000002';
+where id='a5120000-0000-4000-8000-000000000003';
 
 insert into app.sourcing_run_completion_revisions(
   id,sourcing_run_id,role_id,completion_revision,run_generation,terminal_status,
@@ -238,7 +238,7 @@ select is((select pg_catalog.count(*) from private.strategy_indexed_literals(pg_
 reset role;
 set local session_replication_role=replica;
 set local role provena_migrator;
-update app.strategy_versions set filters_json='{"schemaVersion":2,"root":{"id":"root","kind":"all","children":[{"id":"type","kind":"set","field":"current_company_type","polarity":"include","values":["public"]}]},"hardConstraints":[]}'
+update app.strategy_versions set filters_json='{"schemaVersion":3,"root":{"id":"root","kind":"all","children":[{"id":"type","kind":"set","field":"current_company_type","polarity":"include","values":["public"]}]},"hardConstraints":[]}'
  where id=pg_temp.a512_id(51);
 reset role;
 reset session_replication_role;
@@ -600,7 +600,7 @@ set local role provena_worker;
 savepoint invalid_source;
 select private.settle_strategy_expansion(
   :'proposal_id'::uuid,1,pg_temp.a512_id(86),
-  '{"schemaVersion":1,"afterState":{"filters":{"schemaVersion":2,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"Engineering leader"}]},"hardConstraints":[]},"criteria":{"schemaVersion":1,"items":[{"id":"platform","label":"Platform leadership","description":"Has led developer platform work.","effect":"positive","weightLabel":"high","magnitude":3,"ordinal":0,"hardConstraintFilterIds":[]}] }},"changedBlocks":["filters"],"reason":"Broaden the reviewed equivalent title route.","sourceReferences":[{"sourceKind":"role_brain","sourceKey":"invented_fact"}],"warnings":[]}'::jsonb,
+  '{"schemaVersion":1,"afterState":{"filters":{"schemaVersion":3,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"Engineering leader"}]},"hardConstraints":[]},"criteria":{"schemaVersion":1,"items":[{"id":"platform","label":"Platform leadership","description":"Has led developer platform work.","effect":"positive","weightLabel":"high","magnitude":3,"ordinal":0,"hardConstraintFilterIds":[]}] }},"changedBlocks":["filters"],"reason":"Broaden the reviewed equivalent title route.","sourceReferences":[{"sourceKind":"role_brain","sourceKey":"invented_fact"}],"warnings":[]}'::jsonb,
   null,100,50,7,pg_temp.a512_id(85)
 ) as invalid_source_result \gset
 select is((:'invalid_source_result'::jsonb)->>'outcome','failed',
@@ -609,7 +609,7 @@ rollback to savepoint invalid_source;
 
 select private.settle_strategy_expansion(
   :'proposal_id'::uuid,1,pg_temp.a512_id(86),
-  '{"schemaVersion":1,"afterState":{"filters":{"schemaVersion":2,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"Engineering leader"}]},"hardConstraints":[]},"criteria":{"schemaVersion":1,"items":[{"id":"platform","label":"Platform leadership","description":"Has led developer platform work.","effect":"positive","weightLabel":"high","magnitude":3,"ordinal":0,"hardConstraintFilterIds":[]}]}},"changedBlocks":["filters"],"reason":"Broaden the reviewed equivalent title route.","sourceReferences":[{"sourceKind":"strategy","sourceKey":"title"}],"warnings":[]}'::jsonb,
+  '{"schemaVersion":1,"afterState":{"filters":{"schemaVersion":3,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"Engineering leader"}]},"hardConstraints":[]},"criteria":{"schemaVersion":1,"items":[{"id":"platform","label":"Platform leadership","description":"Has led developer platform work.","effect":"positive","weightLabel":"high","magnitude":3,"ordinal":0,"hardConstraintFilterIds":[]}]}},"changedBlocks":["filters"],"reason":"Broaden the reviewed equivalent title route.","sourceReferences":[{"sourceKind":"strategy","sourceKey":"title"}],"warnings":[]}'::jsonb,
   null,100,50,7,pg_temp.a512_id(85)
 ) as settle_result \gset
 select is((:'settle_result'::jsonb)->>'outcome','proposed',
@@ -628,7 +628,7 @@ insert into app.strategy_expansion_proposals(
   requested_by_member_id,request_idempotency_key,correlation_id
 ) values(
   pg_temp.a512_id(95),pg_temp.a512_id(30),pg_temp.a512_id(61),pg_temp.a512_id(51),null,
-  '{"schemaVersion":1,"afterState":{"filters":{"schemaVersion":2,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"VP Engineering"}]},"hardConstraints":[]},"criteria":{"schemaVersion":1,"items":[{"id":"platform","label":"Platform leadership","description":"Has led developer platform work.","effect":"positive","weightLabel":"high","magnitude":3,"ordinal":0,"hardConstraintFilterIds":[]}] }},"changedBlocks":[],"reason":"The reviewed Strategy is already the safest complete after-state.","sourceReferences":[{"sourceKind":"strategy","sourceKey":"title"}],"warnings":[]}'::jsonb,
+  '{"schemaVersion":1,"afterState":{"filters":{"schemaVersion":3,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"VP Engineering"}]},"hardConstraints":[]},"criteria":{"schemaVersion":1,"items":[{"id":"platform","label":"Platform leadership","description":"Has led developer platform work.","effect":"positive","weightLabel":"high","magnitude":3,"ordinal":0,"hardConstraintFilterIds":[]}] }},"changedBlocks":[],"reason":"The reviewed Strategy is already the safest complete after-state.","sourceReferences":[{"sourceKind":"strategy","sourceKey":"title"}],"warnings":[]}'::jsonb,
   'The reviewed Strategy is already the safest complete after-state.','no_change',
   pg_temp.a512_id(70),1,repeat('1',64),0,pg_temp.a512_id(41),pg_temp.a512_id(43),
   null,19,0.8,'no_change',repeat('8',64),'[]'::jsonb,
@@ -653,7 +653,7 @@ select private.confirm_strategy_expansion(
   pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),:'proposal_id'::uuid,
   pg_temp.a512_id(72),repeat('3',64),pg_temp.a512_id(51),0,
   :'proposal_checksum',
-  '{"filters":{"schemaVersion":2,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"VP Engineering"}]},"hardConstraints":[]},"criteria":{"schemaVersion":1,"items":[{"id":"platform","label":"Platform leadership","description":"Has led developer platform work.","effect":"positive","weightLabel":"high","magnitude":3,"ordinal":0,"hardConstraintFilterIds":[]}]}}'::jsonb,
+  '{"filters":{"schemaVersion":3,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"VP Engineering"}]},"hardConstraints":[]},"criteria":{"schemaVersion":1,"items":[{"id":"platform","label":"Platform leadership","description":"Has led developer platform work.","effect":"positive","weightLabel":"high","magnitude":3,"ordinal":0,"hardConstraintFilterIds":[]}]}}'::jsonb,
   'The reviewed base remains the right Strategy.',false,pg_temp.a512_id(187),pg_temp.a512_id(188)
 ) as confirm_no_change_result \gset
 select is((:'confirm_no_change_result'::jsonb)->>'outcome','no_change',
@@ -675,7 +675,7 @@ select private.confirm_strategy_expansion(
   pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),:'proposal_id'::uuid,
   pg_temp.a512_id(72),repeat('3',64),pg_temp.a512_id(51),0,
   :'proposal_checksum',
-  '{"filters":{"schemaVersion":2,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"Engineering leader"}]},"hardConstraints":[]},"criteria":{"schemaVersion":1,"items":[{"id":"platform","label":"Platform leadership","description":"Has led developer platform work.","effect":"positive","weightLabel":"high","magnitude":3,"ordinal":0,"hardConstraintFilterIds":[]}]}}'::jsonb,
+  '{"filters":{"schemaVersion":3,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"Engineering leader"}]},"hardConstraints":[]},"criteria":{"schemaVersion":1,"items":[{"id":"platform","label":"Platform leadership","description":"Has led developer platform work.","effect":"positive","weightLabel":"high","magnitude":3,"ordinal":0,"hardConstraintFilterIds":[]}]}}'::jsonb,
   'I reviewed this complete expansion.',false,pg_temp.a512_id(87),pg_temp.a512_id(88)
 ) as confirm_result \gset
 select is((:'confirm_result'::jsonb)->>'outcome','confirmed',
@@ -684,7 +684,7 @@ select private.confirm_strategy_expansion(
   pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),:'proposal_id'::uuid,
   pg_temp.a512_id(72),repeat('3',64),pg_temp.a512_id(51),0,
   :'proposal_checksum',
-  '{"filters":{"schemaVersion":2,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"Engineering leader"}]},"hardConstraints":[]},"criteria":{"schemaVersion":1,"items":[{"id":"platform","label":"Platform leadership","description":"Has led developer platform work.","effect":"positive","weightLabel":"high","magnitude":3,"ordinal":0,"hardConstraintFilterIds":[]}]}}'::jsonb,
+  '{"filters":{"schemaVersion":3,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"Engineering leader"}]},"hardConstraints":[]},"criteria":{"schemaVersion":1,"items":[{"id":"platform","label":"Platform leadership","description":"Has led developer platform work.","effect":"positive","weightLabel":"high","magnitude":3,"ordinal":0,"hardConstraintFilterIds":[]}]}}'::jsonb,
   'I reviewed this complete expansion.',false,pg_temp.a512_id(87),pg_temp.a512_id(88)
 ) as confirm_replay \gset
 select is((:'confirm_replay'::jsonb)->>'outcome','replayed',

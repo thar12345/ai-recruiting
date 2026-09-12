@@ -16,14 +16,18 @@ import {
 import {
   canonicalStrategyContentJson,
   canonicalStrategyContentJsonV2,
+  canonicalStrategyContentJsonV3,
   canonicalStrategyGroundingJson,
   normalizeStrategyContentV1,
   normalizeStrategyContentV2,
+  normalizeStrategyContentV3,
   normalizeStrategyGroundingManifestV1,
   normalizeStrategyGroundingManifestV2,
+  normalizeStrategyGroundingManifestV3,
   renderStrategyCriteriaV1,
   renderStrategyFiltersV1,
   renderStrategyFiltersV2,
+  renderStrategyFiltersV3,
   roleLifecycleStatuses,
   strategyWorkspaceStates,
   type RoleLifecycleStatus,
@@ -43,6 +47,8 @@ const checksumPattern = /^[0-9a-f]{64}$/u;
 const safeCodePattern = /^[a-z0-9][a-z0-9_]{0,63}$/u;
 const strategyCrustdataMappingContractIdV2 =
   "crust-person-search-2025-11-01.strategy-filters-v2" as const;
+const strategyCrustdataMappingContractIdV3 =
+  "crust-person-search-2025-11-01.strategy-filters-v3" as const;
 
 function sha256(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
@@ -317,6 +323,9 @@ function mapVersion(value: unknown): StrategyWorkspaceVersionSnapshot | null {
   const pairIsV2 =
     value.filtersSchemaVersion === 2 &&
     value.mappingContractId === strategyCrustdataMappingContractIdV2;
+  const pairIsV3 =
+    value.filtersSchemaVersion === 3 &&
+    value.mappingContractId === strategyCrustdataMappingContractIdV3;
   const parsedContent = (() => {
     if (pairIsV1) {
       const parsed = normalizeStrategyContentV1(value.content);
@@ -328,6 +337,12 @@ function mapVersion(value: unknown): StrategyWorkspaceVersionSnapshot | null {
       const parsed = normalizeStrategyContentV2(value.content);
       return parsed.ok
         ? Object.freeze({ content: parsed.value, version: 2 as const })
+        : null;
+    }
+    if (pairIsV3) {
+      const parsed = normalizeStrategyContentV3(value.content);
+      return parsed.ok
+        ? Object.freeze({ content: parsed.value, version: 3 as const })
         : null;
     }
     return null;
@@ -353,11 +368,17 @@ function mapVersion(value: unknown): StrategyWorkspaceVersionSnapshot | null {
           parsedContent.content,
           creationChannel,
         )
-      : normalizeStrategyGroundingManifestV2(
-          value.grounding,
-          parsedContent.content,
-          creationChannel,
-        );
+      : parsedContent.version === 2
+        ? normalizeStrategyGroundingManifestV2(
+            value.grounding,
+            parsedContent.content,
+            creationChannel,
+          )
+        : normalizeStrategyGroundingManifestV3(
+            value.grounding,
+            parsedContent.content,
+            creationChannel,
+          );
   const contentChecksum =
     typeof value.contentChecksum === "string" &&
     checksumPattern.test(value.contentChecksum)
@@ -374,11 +395,22 @@ function mapVersion(value: unknown): StrategyWorkspaceVersionSnapshot | null {
           parsedContent.content,
           strategyGenerationMappingContractId,
         )
-      : canonicalStrategyContentJsonV2(
-          parsedContent.content,
-          strategyCrustdataMappingContractIdV2,
-        ),
+      : parsedContent.version === 2
+        ? canonicalStrategyContentJsonV2(
+            parsedContent.content,
+            strategyCrustdataMappingContractIdV2,
+          )
+        : canonicalStrategyContentJsonV3(
+            parsedContent.content,
+            strategyCrustdataMappingContractIdV3,
+          ),
   );
+  const expectedFiltersDisplayText =
+    parsedContent.version === 1
+      ? renderStrategyFiltersV1(parsedContent.content.filters)
+      : parsedContent.version === 2
+        ? renderStrategyFiltersV2(parsedContent.content.filters)
+        : renderStrategyFiltersV3(parsedContent.content.filters);
   const expectedGroundingChecksum = grounding.ok
     ? sha256(canonicalStrategyGroundingJson(grounding.value))
     : null;
@@ -392,16 +424,14 @@ function mapVersion(value: unknown): StrategyWorkspaceVersionSnapshot | null {
     snapshotChecksum !== contentChecksum ||
     groundingChecksum === null ||
     groundingChecksum !== expectedGroundingChecksum ||
-    filtersDisplayText !==
-      (parsedContent.version === 1
-        ? renderStrategyFiltersV1(parsedContent.content.filters)
-        : renderStrategyFiltersV2(parsedContent.content.filters)) ||
+    filtersDisplayText !== expectedFiltersDisplayText ||
     criteriaDisplayText !==
       renderStrategyCriteriaV1(parsedContent.content.criteria) ||
     ((creationChannel === "compatibility_review" ||
       creationChannel === "expansion_confirmed" ||
       creationChannel === "feedback_confirmed") &&
-      !pairIsV2) ||
+      !pairIsV2 &&
+      !pairIsV3) ||
     (creationChannel === "brain_generation" &&
       (aiRun === null || reason !== null)) ||
     (creationChannel !== "brain_generation" && reason === null)
@@ -418,14 +448,17 @@ function mapVersion(value: unknown): StrategyWorkspaceVersionSnapshot | null {
     criteriaDisplayText,
     criteriaSchemaVersion: 1,
     filtersDisplayText,
-    filtersSchemaVersion: pairIsV1 ? 1 : 2,
+    filtersSchemaVersion: parsedContent.version,
     grounding: grounding.value,
     groundingChecksum,
     id,
     initiatedByMemberId,
-    mappingContractId: pairIsV1
-      ? strategyGenerationMappingContractId
-      : strategyCrustdataMappingContractIdV2,
+    mappingContractId:
+      parsedContent.version === 1
+        ? strategyGenerationMappingContractId
+        : parsedContent.version === 2
+          ? strategyCrustdataMappingContractIdV2
+          : strategyCrustdataMappingContractIdV3,
     parentVersionId,
     reason,
     roleBrainVersionId,

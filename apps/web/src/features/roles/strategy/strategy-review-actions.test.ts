@@ -126,6 +126,26 @@ function v2Filters() {
   });
 }
 
+function v3Filters() {
+  const filters = v2Filters();
+  return Object.freeze({
+    ...filters,
+    root: Object.freeze({
+      ...filters.root,
+      children: Object.freeze([
+        ...filters.root.children,
+        Object.freeze({
+          field: "open_to_work" as const,
+          id: "open_to_work_signal",
+          kind: "boolean" as const,
+          value: true as const,
+        }),
+      ]),
+    }),
+    schemaVersion: 3 as const,
+  });
+}
+
 function approvalForm(): FormData {
   const form = new FormData();
   form.set("expectedContentChecksum", contentChecksum);
@@ -283,6 +303,25 @@ describe("Strategy review Server Actions", () => {
     const edit = Object.freeze({
       changeKind: "filters" as const,
       filters: v2Filters(),
+      schemaVersion: 1 as const,
+    });
+    form.set("editSnapshot", JSON.stringify(edit));
+
+    await expect(
+      editStrategyAction(idleStrategyEditActionState, form),
+    ).resolves.toMatchObject({ status: "success" });
+
+    expect(mocks.edit).toHaveBeenCalledWith(
+      database,
+      expect.objectContaining({ edit }),
+    );
+  });
+
+  it("accepts a Filters V3 direct edit with a person-scope signal", async () => {
+    const form = editForm();
+    const edit = Object.freeze({
+      changeKind: "filters" as const,
+      filters: v3Filters(),
       schemaVersion: 1 as const,
     });
     form.set("editSnapshot", JSON.stringify(edit));

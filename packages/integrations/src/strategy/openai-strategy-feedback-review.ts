@@ -1,4 +1,7 @@
-import { strategyFeedbackReviewOpenAIJsonSchema } from "./openai-strategy-schemas.ts";
+import {
+  strategyFeedbackReviewOpenAIJsonSchema,
+  strategyFeedbackReviewOpenAIJsonSchemaV3,
+} from "./openai-strategy-schemas.ts";
 import "server-only";
 
 import {
@@ -83,13 +86,12 @@ export function createOpenAIStrategyFeedbackReviewAgentFromSender(
       input: Parameters<StrategyFeedbackReviewAgent["generate"]>[0],
       metadata: Parameters<StrategyFeedbackReviewAgent["generate"]>[1],
     ) {
-      if (
-        !sourcingStrategyAiRequestIsBounded(
-          input,
-          strategyFeedbackReviewOpenAIJsonSchema,
-          metadata,
-        )
-      )
+      // The proposed after-state keeps the base's Filters contract.
+      const usesV3 = input.baseContent.filters.schemaVersion === 3;
+      const outputSchema = usesV3
+        ? strategyFeedbackReviewOpenAIJsonSchemaV3
+        : strategyFeedbackReviewOpenAIJsonSchema;
+      if (!sourcingStrategyAiRequestIsBounded(input, outputSchema, metadata))
         return Object.freeze({
           errorCode: "configuration_unavailable" as const,
           status: "failed" as const,
@@ -109,8 +111,10 @@ export function createOpenAIStrategyFeedbackReviewAgentFromSender(
             stream: false,
             text: {
               format: {
-                name: "strategy_feedback_review_v1",
-                schema: strategyFeedbackReviewOpenAIJsonSchema,
+                name: usesV3
+                  ? "strategy_feedback_review_filters_v3"
+                  : "strategy_feedback_review_v1",
+                schema: outputSchema,
                 strict: true,
                 type: "json_schema",
               },
@@ -143,7 +147,12 @@ export function createOpenAIStrategyFeedbackReviewAgentFromSender(
       }
       const parsed =
         strategyFeedbackReviewProviderOutputSchema.safeParse(output);
-      if (!parsed.success) return failed("invalid", usage);
+      if (
+        !parsed.success ||
+        parsed.data.afterState.filters.schemaVersion !==
+          input.baseContent.filters.schemaVersion
+      )
+        return failed("invalid", usage);
 
       return Object.freeze({
         output: parsed.data,

@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-11T23:25:05.972Z",
+  "provider": "openai",
+  "automaticRetry": false,
+  "outcome": "case_failed",
+  "providerCalls": 2,
+  "cases": [
+    {
+      "caseId": "strategy-generation-v9-nyc-senior-ic",
+      "promptId": "a4000000-0000-4000-8000-00000000000f",
+      "promptVersion": 9,
+      "model": "gpt-5.6-terra",
+      "mappingContractId": "crust-person-search-2025-11-01.strategy-filters-v3",
+      "templateHashMatched": true,
+      "schemaHashMatched": true,
+      "providerCalls": 1,
+      "outcome": "failed",
+      "providerErrorCode": "strategy_output_invalid",
+      "validationErrorCode": "strategy_hard_leaf_partition_invalid",
+      "schemaAccepted": false,
+      "groundingAccepted": null,
+      "semanticAccepted": null,
+      "failingChecks": [],
+      "warningCodes": [],
+      "usage": {
+        "inputTokens": 9854,
+        "outputTokens": 5851,
+        "status": "reported"
+      },
+      "criterionCount": 0,
+      "sourceCount": 0,
+      "hardLeafPartition": {
+        "duplicateReferenceCount": 0,
+        "expectedHardLeafCount": 20,
+        "flatHardConstraintFields": [
+          "current_title:exclude",
+          "headline:exclude",
+          "person_region:include",
+          "years_of_experience:none"
+        ],
+        "hardExcludeCriteriaWithoutReferences": 0,
+        "nonHardExcludeCriteriaWithReferences": 0,
+        "referencedHardLeafCount": 20,
+        "sameEmploymentHardClauseCount": 0,
+        "sameEmploymentHardLeafIdsMissingFromPredicate": 0,
+        "unknownReferenceCount": 2,
+        "unreferencedHardLeafCount": 0
+      },
+      "filters": null,
+      "passed": false
+    },
+    {
+      "caseId": "strategy-generation-v8-nyc-senior-ic",
+      "promptId": "a4000000-0000-4000-8000-00000000000d",
+      "promptVersion": 8,
+      "model": "gpt-5.6-terra",
+      "mappingContractId": "crust-person-search-2025-11-01.strategy-filters-v2",
+      "templateHashMatched": true,
+      "schemaHashMatched": true,
+      "providerCalls": 1,
+      "outcome": "failed",
+      "providerErrorCode": "strategy_output_invalid",
+      "validationErrorCode": "strategy_hard_leaf_partition_invalid",
+      "schemaAccepted": false,
+      "groundingAccepted": null,
+      "semanticAccepted": null,
+      "failingChecks": [],
+      "warningCodes": [],
+      "usage": {
+        "inputTokens": 7937,
+        "outputTokens": 4611,
+        "status": "reported"
+      },
+      "criterionCount": 0,
+      "sourceCount": 0,
+      "hardLeafPartition": {
+        "duplicateReferenceCount": 0,
+        "expectedHardLeafCount": 17,
+        "flatHardConstraintFields": [
+          "current_title:exclude",
+          "headline:exclude",
+          "person_region:include"
+        ],
+        "hardExcludeCriteriaWithoutReferences": 0,
+        "nonHardExcludeCriteriaWithReferences": 0,
+        "referencedHardLeafCount": 16,
+        "sameEmploymentHardClauseCount": 0,
+        "sameEmploymentHardLeafIdsMissingFromPredicate": 0,
+        "unknownReferenceCount": 0,
+        "unreferencedHardLeafCount": 1
+      },
+      "filters": null,
+      "passed": false
+    }
+  ]
+}

@@ -14,6 +14,7 @@ import { loadWebServerConfig } from "@provena/config/web-server";
 import {
   strategyDirectEditV1Schema,
   strategyDirectEditV2Schema,
+  strategyDirectEditV3Schema,
 } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import { redirect } from "next/navigation";
@@ -154,7 +155,11 @@ export async function editStrategyAction(
   }
   const legacyEdit = strategyDirectEditV1Schema.safeParse(decoded);
   const currentEdit = strategyDirectEditV2Schema.safeParse(decoded);
-  const edit = legacyEdit.success ? legacyEdit : currentEdit;
+  const edit = legacyEdit.success
+    ? legacyEdit
+    : currentEdit.success
+      ? currentEdit
+      : strategyDirectEditV3Schema.safeParse(decoded);
   if (!edit.success) return editFailed("invalid", correlationId);
 
   let result: EditStrategyResult;

@@ -1,6 +1,7 @@
 import {
   strategyCrustdataMappingContractId,
   strategyCrustdataMappingContractIdV2,
+  strategyCrustdataMappingContractIdV3,
 } from "@provena/contracts";
 import { describe, expect, it, vi } from "vitest";
 
@@ -360,6 +361,60 @@ describe("Strategy generation worker", () => {
       errorCode: "strategy_filters_invalid",
       ok: false,
     });
+  });
+
+  it("normalizes V3 vocabulary only for the V3 mapping", () => {
+    const generationOutputV3 = {
+      ...generationOutput,
+      content: {
+        ...generationOutput.content,
+        filters: {
+          ...generationOutput.content.filters,
+          root: {
+            ...generationOutput.content.filters.root,
+            children: [
+              {
+                comparison: "gte",
+                field: "years_of_experience",
+                id: "experience_floor",
+                kind: "integer_bound",
+                value: 5,
+              },
+              ...generationOutput.content.filters.root.children,
+            ],
+          },
+          schemaVersion: 3,
+        },
+      },
+      grounding: {
+        ...generationOutput.grounding,
+        entries: [
+          {
+            block: "filters",
+            itemKey: "experience_floor",
+            sources: generationOutput.grounding.entries[0]!.sources,
+          },
+          ...generationOutput.grounding.entries,
+        ],
+      },
+    };
+    expect(
+      normalizeStrategyGenerationProviderOutput(
+        generationOutputV3,
+        strategyCrustdataMappingContractIdV3,
+      ),
+    ).toMatchObject({
+      ok: true,
+      value: { content: { filters: { schemaVersion: 3 } } },
+    });
+    for (const [output, mapping] of [
+      [generationOutputV3, strategyCrustdataMappingContractIdV2],
+      [generationOutputV2, strategyCrustdataMappingContractIdV3],
+    ] as const) {
+      expect(
+        normalizeStrategyGenerationProviderOutput(output, mapping).ok,
+      ).toBe(false);
+    }
   });
 
   it("classifies rejected output without retaining provider content", () => {

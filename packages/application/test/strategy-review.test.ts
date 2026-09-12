@@ -165,6 +165,72 @@ describe("Strategy review use cases", () => {
     );
   });
 
+  it("accepts a Filters V3 direct edit and refuses V3 vocabulary under V2", async () => {
+    const filtersV3 = {
+      hardConstraints: [],
+      root: {
+        children: [
+          {
+            id: "current_job",
+            kind: "same_employment",
+            predicate: {
+              children: [
+                {
+                  field: "current_title",
+                  id: "title",
+                  kind: "text",
+                  match: "phrase",
+                  polarity: "include",
+                  value: "Software Engineer",
+                },
+                {
+                  field: "current_seniority",
+                  id: "seniority",
+                  kind: "enum_set",
+                  values: ["Senior"],
+                },
+              ],
+              id: "current_job_predicate",
+              kind: "all",
+            },
+            scope: "current",
+          },
+        ],
+        id: "root",
+        kind: "all",
+      },
+      schemaVersion: 3,
+    } as const;
+    const repository = store();
+    await expect(
+      editStrategy(repository, {
+        ...exactBase(),
+        edit: { changeKind: "filters", filters: filtersV3, schemaVersion: 1 },
+        reason: "Add the grounded senior level",
+      }),
+    ).resolves.toMatchObject({ ok: true, outcome: "created" });
+    expect(repository.edit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changeKind: "filters",
+        replacementFilters: expect.objectContaining({ schemaVersion: 3 }),
+      }),
+    );
+
+    const refused = store();
+    await expect(
+      editStrategy(refused, {
+        ...exactBase(),
+        edit: {
+          changeKind: "filters",
+          filters: { ...filtersV3, schemaVersion: 2 },
+          schemaVersion: 1,
+        } as never,
+        reason: "Add the grounded senior level",
+      }),
+    ).resolves.toMatchObject({ ok: false });
+    expect(refused.edit).not.toHaveBeenCalled();
+  });
+
   it("returns a no-change replay as a successful controlled result", async () => {
     const repository = store();
     vi.mocked(repository.edit).mockResolvedValueOnce({

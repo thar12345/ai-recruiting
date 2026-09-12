@@ -1,4 +1,7 @@
-import { strategyExpansionOpenAIJsonSchema } from "./openai-strategy-schemas.ts";
+import {
+  strategyExpansionOpenAIJsonSchema,
+  strategyExpansionOpenAIJsonSchemaV3,
+} from "./openai-strategy-schemas.ts";
 import "server-only";
 
 import {
@@ -83,13 +86,12 @@ export function createOpenAIStrategyExpansionAgentFromSender(
       input: Parameters<StrategyExpansionAgent["generate"]>[0],
       metadata: Parameters<StrategyExpansionAgent["generate"]>[1],
     ) {
-      if (
-        !sourcingStrategyAiRequestIsBounded(
-          input,
-          strategyExpansionOpenAIJsonSchema,
-          metadata,
-        )
-      )
+      // The proposed after-state keeps the base's Filters contract.
+      const usesV3 = input.baseContent.filters.schemaVersion === 3;
+      const outputSchema = usesV3
+        ? strategyExpansionOpenAIJsonSchemaV3
+        : strategyExpansionOpenAIJsonSchema;
+      if (!sourcingStrategyAiRequestIsBounded(input, outputSchema, metadata))
         return Object.freeze({
           errorCode: "configuration_unavailable" as const,
           status: "failed" as const,
@@ -109,8 +111,10 @@ export function createOpenAIStrategyExpansionAgentFromSender(
             stream: false,
             text: {
               format: {
-                name: "strategy_expansion_v1",
-                schema: strategyExpansionOpenAIJsonSchema,
+                name: usesV3
+                  ? "strategy_expansion_filters_v3"
+                  : "strategy_expansion_v1",
+                schema: outputSchema,
                 strict: true,
                 type: "json_schema",
               },
@@ -142,7 +146,12 @@ export function createOpenAIStrategyExpansionAgentFromSender(
         return failed("invalid", usage);
       }
       const parsed = strategyExpansionProviderOutputSchema.safeParse(output);
-      if (!parsed.success) return failed("invalid", usage);
+      if (
+        !parsed.success ||
+        parsed.data.afterState.filters.schemaVersion !==
+          input.baseContent.filters.schemaVersion
+      )
+        return failed("invalid", usage);
 
       return Object.freeze({
         output: parsed.data,

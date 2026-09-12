@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   strategyCrustdataGoldenVectorsV2,
+  strategyCrustdataGoldenVectorsV3,
+  strategyCrustdataMappingContractIdV3,
   strategyPoolProbeWireRequestSchema,
 } from "@provena/contracts";
 
@@ -127,6 +129,22 @@ describe("Strategy pool-size probe", () => {
     const second = await buildStrategyPoolProbeRequest(compiled.value);
     expect(first.requestHash).toBe(second.requestHash);
     expect(JSON.stringify(first.request)).not.toContain("exclude_profiles");
+  });
+
+  it("builds the closed count request for every compiled Filters V3 vector", async () => {
+    expect(strategyCrustdataGoldenVectorsV3.length).toBeGreaterThan(0);
+    for (const v3Vector of strategyCrustdataGoldenVectorsV3) {
+      const compiled = await compileStrategyCrustdataFilters({
+        asOfDateUtc: v3Vector.input.asOfDate,
+        filters: v3Vector.input.filters,
+        mappingContractId: strategyCrustdataMappingContractIdV3,
+      });
+      if (!compiled.ok) throw new Error(`Expected ${v3Vector.id} to compile`);
+      const { request } = await buildStrategyPoolProbeRequest(compiled.value);
+      expect(strategyPoolProbeWireRequestSchema.parse(request).filters).toEqual(
+        compiled.value.wireFilter,
+      );
+    }
   });
 
   it("reuses a cached count without calling the provider", async () => {
