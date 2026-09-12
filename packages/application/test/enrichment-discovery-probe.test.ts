@@ -142,7 +142,7 @@ describe("bounded, exact probe lease results", () => {
       parseReserveEnrichmentDiscoveryProbeResult(
         { outcome: "current", proof },
         command,
-        new Date("2026-09-07T12:15:00.000Z"),
+        new Date("2026-09-07T12:45:00.000Z"),
       ),
     ).toBeNull();
     expect(

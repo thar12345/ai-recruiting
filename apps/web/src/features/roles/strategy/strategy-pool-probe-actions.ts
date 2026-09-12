@@ -21,6 +21,11 @@ export async function estimateStrategyPoolSizeAction(
     correlationId: randomUUID(),
   });
   if (!parsed.success)
-    return { outcome: "unavailable", totalCount: null, observedAt: null };
+    return {
+      outcome: "unavailable",
+      totalCount: null,
+      observedAt: null,
+      routes: [],
+    };
   return requestStrategyPoolProbe(parsed.data);
 }

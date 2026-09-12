@@ -2,7 +2,7 @@ import { parseReviewedIanaTimeZone } from "@provena/domain";
 import { z } from "zod";
 
 import { sourcingRunPolicyV1 } from "./sourcing.ts";
-import { strategyCrustdataMappingContractIdV2 } from "./strategy.ts";
+import { strategyCrustdataMappingContractIdV3 } from "./strategy.ts";
 
 export const sourcingRunRequestSchemaVersion = 1 as const;
 
@@ -29,9 +29,9 @@ export const exactSourcingStrategyIdentitySchema = z
     companyId: z.uuid(),
     contentChecksum: checksumSchema,
     criteriaSchemaVersion: z.literal(1),
-    filtersSchemaVersion: z.literal(2),
+    filtersSchemaVersion: z.literal(3),
     groundingChecksum: checksumSchema,
-    mappingContractId: z.literal(strategyCrustdataMappingContractIdV2),
+    mappingContractId: z.literal(strategyCrustdataMappingContractIdV3),
     roleBrainVersionId: z.uuid(),
     strategyId: z.uuid(),
     strategyRootLockVersion: lockVersionSchema,

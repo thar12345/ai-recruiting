@@ -1,19 +1,25 @@
 import {
   strategyCrustdataGeneratedConformanceInputSchema,
   strategyCrustdataGeneratedConformanceInputV2Schema,
+  strategyCrustdataGeneratedConformanceInputV3Schema,
   strategyCrustdataMappingContractId,
   strategyCrustdataMappingContractIdV2,
+  strategyCrustdataMappingContractIdV3,
   type StrategyGenerationOutputV1,
   type StrategyGenerationOutputV2,
+  type StrategyGenerationOutputV3,
 } from "@provena/contracts";
 import {
   checksumStrategyContentV1,
   checksumStrategyContentV2,
+  checksumStrategyContentV3,
   checksumStrategyGroundingV1,
   normalizeStrategyContentV1,
   normalizeStrategyContentV2,
+  normalizeStrategyContentV3,
   normalizeStrategyGroundingManifestV1,
   normalizeStrategyGroundingManifestV2,
+  normalizeStrategyGroundingManifestV3,
   strategyFiltersBoundLocation,
   type CompanyBrainCoverage,
   type CompanyBrainSection,
@@ -21,24 +27,33 @@ import {
   type RoleBrainSection,
   type StrategyBooleanGroupV1,
   type StrategyBooleanGroupV2,
+  type StrategyBooleanGroupV3,
   type StrategyEmploymentFilterLeafV1,
   type StrategyEmploymentFilterLeafV2,
+  type StrategyEmploymentFilterLeafV3,
   type StrategyEmploymentPredicateGroupV1,
   type StrategyEmploymentPredicateGroupV2,
+  type StrategyEmploymentPredicateGroupV3,
   type StrategyFilterLeafV1,
+  type StrategyFilterLeafV3,
   type StrategyFiltersV1,
   type StrategyFiltersV2,
+  type StrategyFiltersV3,
   type StrategyHardConstraintV1,
   type StrategyHardConstraintV2,
+  type StrategyHardConstraintV3,
   type StrategyRadiusFilterLeafV1,
   type StrategySameEmploymentGroupV1,
   type StrategySameEmploymentGroupV2,
+  type StrategySameEmploymentGroupV3,
   type StrategySameEmploymentHardConstraintV1,
   type StrategySameEmploymentHardConstraintV2,
+  type StrategySameEmploymentHardConstraintV3,
   type StrategyRetrievalWarningCode,
   type StrategyValidationErrorCode,
 } from "@provena/domain";
 
+import { strategyRankedRoutesWithUngroundedQueries } from "./strategy-ranked-route-grounding.ts";
 import {
   checksumStrategyCrustCapabilityContextV1,
   parseStrategyCrustCapabilityContextV1,
@@ -86,8 +101,35 @@ export type StrategyGenerationEvidenceItem = Readonly<{
   text: string;
 }>;
 
+/**
+ * Measured pool sizes of the previous candidate's retrieval routes. A
+ * regeneration receives them so it can tighten or broaden routes toward the
+ * reviewed target range; counts are provider totals, never profiles.
+ */
+export type StrategyGenerationPoolEvidenceV1 = Readonly<{
+  schemaVersion: 1;
+  /** The regeneration this evidence informs: 1 or 2. */
+  iteration: number;
+  targetRange: Readonly<{ maximum: number; minimum: number }>;
+  /**
+   * The measured candidate's exact hard constraints, so a regeneration can
+   * keep them byte for byte instead of rebuilding them from the Brains.
+   */
+  hardConstraints?: readonly StrategyHardConstraintV3[];
+  routes: readonly Readonly<{
+    band: "too_broad" | "too_narrow" | "unavailable" | "within_range";
+    intent: string | null;
+    /** The measured route's kind, so a regeneration keeps a ranked route ranked. */
+    kind?: NonNullable<StrategyFiltersV3["routes"]>[number]["kind"];
+    routeId: string | null;
+    totalCount: number | null;
+  }>[];
+}>;
+
 type ExactStrategyGenerationInputBase = Readonly<{
   asOfDate: string;
+  /** Present only on a pool-refinement regeneration. */
+  poolEvidence?: StrategyGenerationPoolEvidenceV1;
   company: Readonly<{ id: string; name: string }>;
   companyBrain: Readonly<{
     coverage: Readonly<Record<CompanyBrainSection, CompanyBrainCoverage>>;
@@ -141,6 +183,14 @@ export type ExactStrategyGenerationInput = ExactStrategyGenerationInputBase &
         strategy: Readonly<{
           id: string;
           mappingContractId: typeof strategyCrustdataMappingContractIdV2;
+        }>;
+      }>
+    | Readonly<{
+        capabilityContext: StrategyCrustCapabilityContextV1;
+        capabilityContextChecksum: string;
+        strategy: Readonly<{
+          id: string;
+          mappingContractId: typeof strategyCrustdataMappingContractIdV3;
         }>;
       }>
   );
@@ -318,7 +368,10 @@ export type CompleteStrategyGenerationCommand =
       contentChecksum: string;
       groundingChecksum: string;
       jobId: string;
-      output: StrategyGenerationOutputV1 | StrategyGenerationOutputV2;
+      output:
+        | StrategyGenerationOutputV1
+        | StrategyGenerationOutputV2
+        | StrategyGenerationOutputV3;
     }>;
 
 export type CompleteStrategyGenerationResult = Readonly<{
@@ -445,6 +498,7 @@ export type StrategyGenerationValidationErrorCode =
   | "strategy_generation_envelope_invalid"
   | "strategy_generation_scope_invalid"
   | "strategy_mapping_invalid"
+  | "strategy_route_query_ungrounded"
   | "strategy_source_manifest_invalid"
   | StrategyValidationErrorCode;
 
@@ -653,7 +707,8 @@ export function normalizeStrategyGenerationProviderOutput(
   value: unknown,
   mappingContractId:
     | typeof strategyCrustdataMappingContractId
-    | typeof strategyCrustdataMappingContractIdV2 = strategyCrustdataMappingContractId,
+    | typeof strategyCrustdataMappingContractIdV2
+    | typeof strategyCrustdataMappingContractIdV3 = strategyCrustdataMappingContractId,
 ): NormalizeStrategyGenerationProviderOutputResult {
   if (
     !isRecord(value) ||
@@ -670,6 +725,26 @@ export function normalizeStrategyGenerationProviderOutput(
     if (!content.ok)
       return Object.freeze({ errorCode: content.error.code, ok: false });
     const grounding = normalizeStrategyGroundingManifestV1(
+      value.grounding,
+      content.value,
+      "brain_generation",
+    );
+    if (!grounding.ok)
+      return Object.freeze({ errorCode: grounding.error.code, ok: false });
+    return Object.freeze({
+      ok: true,
+      value: Object.freeze({
+        content: content.value,
+        grounding: grounding.value,
+        schemaVersion: 1 as const,
+      }),
+    });
+  }
+  if (mappingContractId === strategyCrustdataMappingContractIdV3) {
+    const content = normalizeStrategyContentV3(value.content);
+    if (!content.ok)
+      return Object.freeze({ errorCode: content.error.code, ok: false });
+    const grounding = normalizeStrategyGroundingManifestV3(
       value.grounding,
       content.value,
       "brain_generation",
@@ -713,7 +788,10 @@ export type NormalizeStrategyGenerationProviderOutputResult =
     }>
   | Readonly<{
       ok: true;
-      value: StrategyGenerationOutputV1 | StrategyGenerationOutputV2;
+      value:
+        | StrategyGenerationOutputV1
+        | StrategyGenerationOutputV2
+        | StrategyGenerationOutputV3;
     }>;
 
 /** Retry policy is application-owned and cannot be changed by an adapter. */
@@ -898,7 +976,10 @@ function canonicalizeStrategyGenerationMetadata(
 
 function sourceManifestIsExact(
   input: ExactStrategyGenerationInput,
-  output: StrategyGenerationOutputV1 | StrategyGenerationOutputV2,
+  output:
+    | StrategyGenerationOutputV1
+    | StrategyGenerationOutputV2
+    | StrategyGenerationOutputV3,
 ): boolean {
   const expected = new Map<
     string,
@@ -935,7 +1016,10 @@ function sourceManifestIsExact(
 
 function generatedAntiPatternsAreCovered(
   input: ExactStrategyGenerationInput,
-  output: StrategyGenerationOutputV1 | StrategyGenerationOutputV2,
+  output:
+    | StrategyGenerationOutputV1
+    | StrategyGenerationOutputV2
+    | StrategyGenerationOutputV3,
 ): boolean {
   const required = input.roleBrain.items.filter(
     (item) => item.section === "anti_pattern",
@@ -969,7 +1053,10 @@ function generatedAntiPatternsAreCovered(
  */
 function generatedLocationRuleIsBounded(
   input: ExactStrategyGenerationInput,
-  output: StrategyGenerationOutputV1 | StrategyGenerationOutputV2,
+  output:
+    | StrategyGenerationOutputV1
+    | StrategyGenerationOutputV2
+    | StrategyGenerationOutputV3,
 ): boolean {
   const covered =
     input.roleBrain.coverage.location_rule === "covered" &&
@@ -988,7 +1075,13 @@ type StrategyFilterTreeNode =
   | StrategySameEmploymentGroupV1
   | StrategySameEmploymentGroupV2
   | StrategySameEmploymentHardConstraintV1
-  | StrategySameEmploymentHardConstraintV2;
+  | StrategySameEmploymentHardConstraintV2
+  | StrategyBooleanGroupV3
+  | StrategyEmploymentFilterLeafV3
+  | StrategyEmploymentPredicateGroupV3
+  | StrategyFilterLeafV3
+  | StrategySameEmploymentGroupV3
+  | StrategySameEmploymentHardConstraintV3;
 
 type StrategyCoordinateRadiusLeafV1 = StrategyRadiusFilterLeafV1 &
   Readonly<{
@@ -1005,7 +1098,9 @@ function isCoordinateRadiusLeaf(
   return node.kind === "radius" && node.center.kind === "coordinates";
 }
 
-function coordinateLeaves(filters: StrategyFiltersV1 | StrategyFiltersV2) {
+function coordinateLeaves(
+  filters: StrategyFiltersV1 | StrategyFiltersV2 | StrategyFiltersV3,
+) {
   const leaves: StrategyCoordinateRadiusLeafV1[] = [];
   const visit = (node: StrategyFilterTreeNode): void => {
     if (node.kind === "all" || node.kind === "any") {
@@ -1025,15 +1120,22 @@ function coordinateLeaves(filters: StrategyFiltersV1 | StrategyFiltersV2) {
   };
   visit(filters.root);
   filters.hardConstraints.forEach(
-    (constraint: StrategyHardConstraintV1 | StrategyHardConstraintV2) =>
-      visit(constraint),
+    (
+      constraint:
+        | StrategyHardConstraintV1
+        | StrategyHardConstraintV2
+        | StrategyHardConstraintV3,
+    ) => visit(constraint),
   );
   return Object.freeze(leaves);
 }
 
 function groundedCoordinateEvidence(
   input: ExactStrategyGenerationInput,
-  output: StrategyGenerationOutputV1 | StrategyGenerationOutputV2,
+  output:
+    | StrategyGenerationOutputV1
+    | StrategyGenerationOutputV2
+    | StrategyGenerationOutputV3,
 ) {
   const evidence = new Map<
     string,
@@ -1090,6 +1192,231 @@ function groundedCoordinateEvidence(
     if (!leafIsGrounded) return null;
   }
   return Object.freeze([...evidence.values()]);
+}
+
+/** Scope and capability-context integrity of one exact sensitive load. */
+export async function strategyGenerationInputFailure(
+  input: ExactStrategyGenerationInput,
+  expected: Readonly<{ companyId: string; roleId: string }>,
+): Promise<StrategyGenerationValidationErrorCode | null> {
+  if (
+    input.company.id !== expected.companyId ||
+    input.role.id !== expected.roleId
+  ) {
+    return "strategy_generation_scope_invalid";
+  }
+  if (
+    input.strategy.mappingContractId === strategyCrustdataMappingContractIdV2 ||
+    input.strategy.mappingContractId === strategyCrustdataMappingContractIdV3 ||
+    input.capabilityContext !== undefined ||
+    input.capabilityContextChecksum !== undefined
+  ) {
+    const capabilityContext = parseStrategyCrustCapabilityContextV1(
+      input.capabilityContext,
+    );
+    const capabilityContextChecksum = input.capabilityContextChecksum;
+    if (
+      capabilityContext === null ||
+      typeof capabilityContextChecksum !== "string" ||
+      !lowercaseSha256Pattern.test(capabilityContextChecksum) ||
+      (await checksumStrategyCrustCapabilityContextV1(capabilityContext)) !==
+        capabilityContextChecksum
+    ) {
+      return "strategy_mapping_invalid";
+    }
+  }
+  return null;
+}
+
+/** Call the generator once; a thrown or malformed outcome is a closed failure. */
+export async function invokeStrategyGenerator(
+  generator: StrategyGenerator,
+  input: ExactStrategyGenerationInput,
+): Promise<StrategyGeneratorOutcome> {
+  let generated: StrategyGeneratorOutcome;
+  try {
+    generated = await generator.generate(input);
+  } catch {
+    generated = Object.freeze({
+      ...unknownInvocationMetadata,
+      errorCode: "provider_unknown_failure" as const,
+      outcome: "failed" as const,
+    });
+  }
+  return normalizeGeneratorOutcome(generated);
+}
+
+export type ValidatedStrategyGenerationOutput =
+  | Readonly<{
+      contentChecksum: string;
+      groundingChecksum: string;
+      ok: true;
+      output:
+        | StrategyGenerationOutputV1
+        | StrategyGenerationOutputV2
+        | StrategyGenerationOutputV3;
+      /** Visible review warnings; they never reject the generated Strategy. */
+      warningCodes: readonly StrategyRetrievalWarningCode[];
+    }>
+  | Readonly<{
+      errorCode: "strategy_output_invalid" | "strategy_sources_invalid";
+      ok: false;
+      validationErrorCode: StrategyGenerationValidationErrorCode;
+    }>;
+
+/**
+ * The complete application validation of one successful provider output:
+ * schema, exact sources, anti-pattern coverage, grounded coordinates, mapping
+ * conformance, executable compilation and both checksums.
+ */
+export async function validateGeneratedStrategyOutput(
+  input: ExactStrategyGenerationInput,
+  providerOutput: unknown,
+): Promise<ValidatedStrategyGenerationOutput> {
+  const rejected = (
+    errorCode: "strategy_output_invalid" | "strategy_sources_invalid",
+    validationErrorCode: StrategyGenerationValidationErrorCode,
+  ): ValidatedStrategyGenerationOutput =>
+    Object.freeze({ errorCode, ok: false as const, validationErrorCode });
+  const normalizedOutput = normalizeStrategyGenerationProviderOutput(
+    canonicalizeStrategyGenerationMetadata(input, providerOutput),
+    input.strategy.mappingContractId,
+  );
+  if (!normalizedOutput.ok) {
+    return rejected("strategy_output_invalid", normalizedOutput.errorCode);
+  }
+  const output = normalizedOutput.value;
+  if (!sourceManifestIsExact(input, output)) {
+    return rejected(
+      "strategy_sources_invalid",
+      "strategy_source_manifest_invalid",
+    );
+  }
+  if (!generatedAntiPatternsAreCovered(input, output)) {
+    return rejected(
+      "strategy_sources_invalid",
+      "strategy_anti_pattern_coverage_invalid",
+    );
+  }
+  // A ranked query steers which people surface, so every term must come from
+  // the Brains or the Strategy's own literals, never from the model alone.
+  if (
+    strategyRankedRoutesWithUngroundedQueries(output.content.filters, [
+      input.role.title,
+      input.company.name,
+      ...input.roleBrain.items.map((item) => item.text),
+      ...input.companyBrain.items.map((item) => item.text),
+    ]).length > 0
+  ) {
+    return rejected(
+      "strategy_sources_invalid",
+      "strategy_route_query_ungrounded",
+    );
+  }
+  const brainCoordinateEvidence = groundedCoordinateEvidence(input, output);
+  if (brainCoordinateEvidence === null) {
+    return rejected(
+      "strategy_sources_invalid",
+      "strategy_coordinate_evidence_invalid",
+    );
+  }
+  const mappingSchema =
+    input.strategy.mappingContractId === strategyCrustdataMappingContractIdV3
+      ? strategyCrustdataGeneratedConformanceInputV3Schema
+      : input.strategy.mappingContractId ===
+          strategyCrustdataMappingContractIdV2
+        ? strategyCrustdataGeneratedConformanceInputV2Schema
+        : strategyCrustdataGeneratedConformanceInputSchema;
+  const mapping = mappingSchema.safeParse({
+    asOfDate: input.asOfDate,
+    filters: output.content.filters,
+    generationContext: {
+      brainCoordinateEvidence,
+      kind: "brain_generation",
+    },
+  });
+  if (!mapping.success) {
+    return rejected("strategy_output_invalid", "strategy_mapping_invalid");
+  }
+
+  const executable =
+    input.strategy.mappingContractId === strategyCrustdataMappingContractIdV2 ||
+    input.strategy.mappingContractId === strategyCrustdataMappingContractIdV3
+      ? await compileAndValidateStrategyAfterState({
+          asOfDateUtc: input.asOfDate,
+          content: output.content,
+          filtersSchemaVersion: output.content.filters.schemaVersion,
+          mappingContractId: input.strategy.mappingContractId,
+        })
+      : null;
+  if (executable !== null && !executable.ok) {
+    return rejected("strategy_output_invalid", "strategy_mapping_invalid");
+  }
+
+  const contentChecksum =
+    input.strategy.mappingContractId === strategyCrustdataMappingContractIdV3
+      ? await checksumStrategyContentV3(
+          output.content as StrategyGenerationOutputV3["content"],
+          input.strategy.mappingContractId,
+        )
+      : input.strategy.mappingContractId ===
+          strategyCrustdataMappingContractIdV2
+        ? await checksumStrategyContentV2(
+            output.content as StrategyGenerationOutputV2["content"],
+            input.strategy.mappingContractId,
+          )
+        : await checksumStrategyContentV1(
+            output.content as StrategyGenerationOutputV1["content"],
+            input.strategy.mappingContractId,
+          );
+  const groundingChecksum = await checksumStrategyGroundingV1(output.grounding);
+  return Object.freeze({
+    contentChecksum,
+    groundingChecksum,
+    ok: true as const,
+    output,
+    warningCodes: Object.freeze(
+      generatedLocationRuleIsBounded(input, output)
+        ? []
+        : ["strategy_location_rule_uncovered" as const],
+    ),
+  });
+}
+
+/** Map one persistence outcome to the content-free workflow result. */
+export function strategyGenerationCompletionResult(
+  jobId: string,
+  completed: CompleteStrategyGenerationResult,
+  warningCodes: readonly StrategyRetrievalWarningCode[],
+): RunStrategyGenerationResult {
+  if (completed.outcome === "created" || completed.outcome === "replayed") {
+    return safeRunResult(jobId, "completed", {
+      ...completed,
+      warningCodes,
+    });
+  }
+  if (
+    completed.outcome === "claim_lost" ||
+    completed.outcome === "stale_input"
+  ) {
+    return safeRunResult(jobId, "stale");
+  }
+  if (
+    completed.outcome === "requester_revoked" ||
+    completed.outcome === "role_or_company_inactive"
+  ) {
+    return safeRunResult(jobId, "cancelled");
+  }
+  return safeRunResult(jobId, "failed");
+}
+
+/** A content-free workflow result with every optional field defaulted. */
+export function strategyGenerationRunResult(
+  jobId: string,
+  outcome: RunStrategyGenerationResult["outcome"],
+  details: Partial<Omit<RunStrategyGenerationResult, "jobId" | "outcome">> = {},
+): RunStrategyGenerationResult {
+  return safeRunResult(jobId, outcome, details);
 }
 
 async function persistFailure(
@@ -1186,10 +1513,11 @@ export async function runStrategyGeneration(
       loaded.outcome === "not_found" ? "not_found" : "stale",
     );
   }
-  if (
-    loaded.input.company.id !== command.companyId ||
-    loaded.input.role.id !== command.roleId
-  ) {
+  const inputFailure = await strategyGenerationInputFailure(
+    loaded.input,
+    command,
+  );
+  if (inputFailure !== null) {
     return persistFailure(
       store,
       claim,
@@ -1198,172 +1526,31 @@ export async function runStrategyGeneration(
         ...unknownInvocationMetadata,
         errorCode: "strategy_sources_invalid",
       },
-      "strategy_generation_scope_invalid",
+      inputFailure,
     );
-  }
-  if (
-    loaded.input.strategy.mappingContractId ===
-      strategyCrustdataMappingContractIdV2 ||
-    loaded.input.capabilityContext !== undefined ||
-    loaded.input.capabilityContextChecksum !== undefined
-  ) {
-    const capabilityContext = parseStrategyCrustCapabilityContextV1(
-      loaded.input.capabilityContext,
-    );
-    const capabilityContextChecksum = loaded.input.capabilityContextChecksum;
-    if (
-      capabilityContext === null ||
-      typeof capabilityContextChecksum !== "string" ||
-      !lowercaseSha256Pattern.test(capabilityContextChecksum) ||
-      (await checksumStrategyCrustCapabilityContextV1(capabilityContext)) !==
-        capabilityContextChecksum
-    ) {
-      return persistFailure(
-        store,
-        claim,
-        command.claimToken,
-        {
-          ...unknownInvocationMetadata,
-          errorCode: "strategy_sources_invalid",
-        },
-        "strategy_mapping_invalid",
-      );
-    }
   }
 
-  let generated: StrategyGeneratorOutcome;
-  try {
-    generated = await generator.generate(loaded.input);
-  } catch {
-    generated = Object.freeze({
-      ...unknownInvocationMetadata,
-      errorCode: "provider_unknown_failure" as const,
-      outcome: "failed" as const,
-    });
-  }
-  generated = normalizeGeneratorOutcome(generated);
+  const generated = await invokeStrategyGenerator(generator, loaded.input);
   if (generated.outcome === "failed") {
     return persistFailure(store, claim, command.claimToken, generated);
   }
-
-  const normalizedOutput = normalizeStrategyGenerationProviderOutput(
-    canonicalizeStrategyGenerationMetadata(loaded.input, generated.output),
-    loaded.input.strategy.mappingContractId,
-  );
-  if (!normalizedOutput.ok) {
-    return persistFailure(
-      store,
-      claim,
-      command.claimToken,
-      {
-        ...generated,
-        errorCode: "strategy_output_invalid",
-      },
-      normalizedOutput.errorCode,
-    );
-  }
-  const output = normalizedOutput.value;
-  if (!sourceManifestIsExact(loaded.input, output)) {
-    return persistFailure(
-      store,
-      claim,
-      command.claimToken,
-      {
-        ...generated,
-        errorCode: "strategy_sources_invalid",
-      },
-      "strategy_source_manifest_invalid",
-    );
-  }
-  if (!generatedAntiPatternsAreCovered(loaded.input, output)) {
-    return persistFailure(
-      store,
-      claim,
-      command.claimToken,
-      {
-        ...generated,
-        errorCode: "strategy_sources_invalid",
-      },
-      "strategy_anti_pattern_coverage_invalid",
-    );
-  }
-  const brainCoordinateEvidence = groundedCoordinateEvidence(
+  const validated = await validateGeneratedStrategyOutput(
     loaded.input,
-    output,
+    generated.output,
   );
-  if (brainCoordinateEvidence === null) {
+  if (!validated.ok) {
     return persistFailure(
       store,
       claim,
       command.claimToken,
       {
         ...generated,
-        errorCode: "strategy_sources_invalid",
+        errorCode: validated.errorCode,
       },
-      "strategy_coordinate_evidence_invalid",
+      validated.validationErrorCode,
     );
   }
-  const mappingSchema =
-    loaded.input.strategy.mappingContractId ===
-    strategyCrustdataMappingContractIdV2
-      ? strategyCrustdataGeneratedConformanceInputV2Schema
-      : strategyCrustdataGeneratedConformanceInputSchema;
-  const mapping = mappingSchema.safeParse({
-    asOfDate: loaded.input.asOfDate,
-    filters: output.content.filters,
-    generationContext: {
-      brainCoordinateEvidence,
-      kind: "brain_generation",
-    },
-  });
-  if (!mapping.success) {
-    return persistFailure(
-      store,
-      claim,
-      command.claimToken,
-      {
-        ...generated,
-        errorCode: "strategy_output_invalid",
-      },
-      "strategy_mapping_invalid",
-    );
-  }
-
-  const executable =
-    loaded.input.strategy.mappingContractId ===
-    strategyCrustdataMappingContractIdV2
-      ? await compileAndValidateStrategyAfterState({
-          asOfDateUtc: loaded.input.asOfDate,
-          content: output.content,
-          filtersSchemaVersion: output.content.filters.schemaVersion,
-          mappingContractId: loaded.input.strategy.mappingContractId,
-        })
-      : null;
-  if (executable !== null && !executable.ok) {
-    return persistFailure(
-      store,
-      claim,
-      command.claimToken,
-      {
-        ...generated,
-        errorCode: "strategy_output_invalid",
-      },
-      "strategy_mapping_invalid",
-    );
-  }
-
-  const contentChecksum =
-    loaded.input.strategy.mappingContractId ===
-    strategyCrustdataMappingContractIdV2
-      ? await checksumStrategyContentV2(
-          output.content as StrategyGenerationOutputV2["content"],
-          loaded.input.strategy.mappingContractId,
-        )
-      : await checksumStrategyContentV1(
-          output.content as StrategyGenerationOutputV1["content"],
-          loaded.input.strategy.mappingContractId,
-        );
-  const groundingChecksum = await checksumStrategyGroundingV1(output.grounding);
+  const { contentChecksum, groundingChecksum, output } = validated;
   const heartbeat = await store.heartbeatStrategyGeneration({
     claimToken: command.claimToken,
     jobId: command.jobId,
@@ -1381,25 +1568,9 @@ export async function runStrategyGeneration(
     jobId: command.jobId,
     output,
   });
-  if (completed.outcome === "created" || completed.outcome === "replayed") {
-    return safeRunResult(command.jobId, "completed", {
-      ...completed,
-      warningCodes: generatedLocationRuleIsBounded(loaded.input, output)
-        ? []
-        : ["strategy_location_rule_uncovered"],
-    });
-  }
-  if (
-    completed.outcome === "claim_lost" ||
-    completed.outcome === "stale_input"
-  ) {
-    return safeRunResult(command.jobId, "stale");
-  }
-  if (
-    completed.outcome === "requester_revoked" ||
-    completed.outcome === "role_or_company_inactive"
-  ) {
-    return safeRunResult(command.jobId, "cancelled");
-  }
-  return safeRunResult(command.jobId, "failed");
+  return strategyGenerationCompletionResult(
+    command.jobId,
+    completed,
+    validated.warningCodes,
+  );
 }

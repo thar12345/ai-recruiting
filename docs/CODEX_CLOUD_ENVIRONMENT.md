@@ -262,13 +262,16 @@ work within one environment. The acceptance sequence is:
 
 ```sh
 pnpm check:foundation
-pnpm backup:recovery:smoke
+pnpm local:setup
 pnpm test:e2e
 ```
 
-`check:foundation` resets disposable data and includes repository checks, builds,
-pgTAP, drift, Auth/worker checks, and workflow integration. Backup recovery runs
-before browser fixtures. E2E starts its own web servers on `3100` and `3101`,
+`check:foundation` runs repository checks and builds, then resets disposable
+data and repeats the Database workflow's exact sequence: pgTAP, drift,
+Auth/worker and concurrency checks, backup recovery, and workflow integration,
+re-provisioning where CI does. The final `pnpm local:setup` clears the
+integration lane's browser history before the browser suite. E2E starts its own
+web servers on `3100` and `3101`,
 requires workflow/Inngest ports to be free, and refuses an active real Member
 allowlist. See [the local runbook](./LOCAL_DEVELOPMENT_AND_TESTING.md).
 

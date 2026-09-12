@@ -73,6 +73,7 @@ describe("generateStrategyFeedbackReview", () => {
         metadata: {
           maximumOutputTokens: 4_000,
           model: "gpt-5-mini",
+          promptSchemaHash: "c".repeat(64),
           promptTemplate: "Use only the exact feedback corpus.",
         },
         outcome: "claimed",

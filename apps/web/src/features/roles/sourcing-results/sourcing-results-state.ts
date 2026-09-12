@@ -23,6 +23,25 @@ export type SourcingOverrideBindingView = Readonly<{
   recentMessageId: string;
 }>;
 
+/**
+ * Stage-2 enrichment as persisted, plus the exact server-priced request the
+ * dialog may submit. `request` is null whenever enrichment cannot be asked for.
+ */
+export type SourcingEnrichmentView = Readonly<{
+  devPlatformState: SourcingRunResultEnrichment["devPlatformState"];
+  enrichedProfile: SourcingRunResultEnrichedProfile | null;
+  generation: 1 | 2 | null;
+  request: Readonly<{
+    generation: 1 | 2;
+    priceMilliCredits: number;
+    scoringReservationMilliUsd: number;
+  }> | null;
+  requestReason: SourcingRunResultEnrichment["request"]["reason"];
+  source: SourcingRunResultEnrichment["source"];
+  stage2Status: SourcingRunResultEnrichment["stage2Status"];
+  state: SourcingRunResultEnrichment["state"];
+}>;
+
 export type SourcingIdentityConflictView = Readonly<{
   displayName: string | null;
   id: string;
@@ -37,6 +56,7 @@ export type SourcingSurfaceResultView = Readonly<{
   currentSuppressed: boolean;
   currentTitle: string | null;
   displayName: string;
+  enrichment: SourcingEnrichmentView | null;
   evaluation: SourcingRunResultEvaluation;
   exclusionReason: SourcingResultExclusionReason | null;
   headline: string | null;
@@ -47,13 +67,21 @@ export type SourcingSurfaceResultView = Readonly<{
   personId: string;
   profile: SourcingRunResultProfile;
   providerRank: number | null;
+  quadrant: SourcingResultsQuadrant;
+  /** How a ranked route ranked this result; null when no ranked route did. */
+  retrievalFit: "possible" | "strong" | "weak" | null;
   recentContact: SourcingRecentContactView | null;
   resultId: string;
   roleId: string;
   runId: string;
   reviewDisposition:
     "approved" | "not_reviewable" | "pending" | "rejected" | "skipped";
+  signals: CandidateResultSignals | null;
 }>;
+
+export type SourcingResultsSort = (typeof candidateResultsSorts)[number];
+
+export type SourcingResultsQuadrant = (typeof candidateQuadrants)[number];
 
 export type SourcingResultsProgressView = Readonly<{
   completion: Readonly<{
@@ -110,8 +138,28 @@ export type SourcingResultsProgressView = Readonly<{
   }>;
 }>;
 
+/**
+ * The selected Run's Strategy hard exclusions. Retrieval Filters enforce them
+ * for Crust Search; an import skips Filters and scoring never weighs them, so
+ * a Member confirms imported candidates against them by hand.
+ */
+export type SourcingRunHardExclusionsView =
+  | Readonly<{
+      enforcement: "not_checked" | "retrieval_filters";
+      exclusions: readonly Readonly<{
+        description: string;
+        id: string;
+        label: string;
+      }>[];
+      manualConfirmationRequired: boolean;
+      status: "loaded";
+    }>
+  | Readonly<{ status: "unavailable" }>;
+
 export type SourcingResultsPanelState = Readonly<{
   companyName: string | null;
+  /** Null exactly when no Run is selected. */
+  hardExclusions: SourcingRunHardExclusionsView | null;
   identityConflicts: readonly SourcingIdentityConflictView[];
   page: Readonly<{
     number: number;
@@ -143,6 +191,8 @@ export type SourcingResultsPanelState = Readonly<{
     status: SourcingRunStatus;
     strategyVersionId: string;
   }> | null;
+  sort: SourcingResultsSort;
+  summary: SourcingRunResultsSummary | null;
 }>;
 
 export type SourcingResultsSlotState =
@@ -184,9 +234,49 @@ export type SourcingOverrideActionState =
 export const idleSourcingOverrideActionState = Object.freeze({
   status: "idle" as const,
 });
+
+export type SourcingEnrichmentActionErrorCode =
+  | "already_enriched"
+  | "forbidden"
+  | "in_progress"
+  | "inactive"
+  | "invalid"
+  | "not_eligible"
+  | "not_found"
+  | "not_latest"
+  | "policy_unavailable"
+  | "price_changed"
+  | "replacement_exhausted"
+  | "run_active"
+  | "suppressed"
+  | "unavailable";
+
+export type SourcingEnrichmentActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{
+      code: SourcingEnrichmentActionErrorCode;
+      correlationId: string;
+      status: "error";
+    }>
+  | Readonly<{
+      generation: 1 | 2;
+      outcome: "replayed" | "requested";
+      resultId: string;
+      status: "success";
+    }>;
+
+export const idleSourcingEnrichmentActionState = Object.freeze({
+  status: "idle" as const,
+});
 import type {
+  CandidateResultSignals,
+  candidateQuadrants,
+  candidateResultsSorts,
   SourcingRunHistory,
+  SourcingRunResultEnrichedProfile,
+  SourcingRunResultEnrichment,
   SourcingRunResultEvaluation,
   SourcingRunResultProfile,
+  SourcingRunResultsSummary,
   SourcingRunStatus,
 } from "@provena/contracts/browser";

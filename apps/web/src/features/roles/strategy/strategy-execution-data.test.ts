@@ -1,6 +1,9 @@
 // @vitest-environment node
 
-import { strategyCrustdataMappingContractId } from "@provena/contracts";
+import {
+  strategyCrustdataMappingContractId,
+  strategyCrustdataMappingContractIdV2,
+} from "@provena/contracts";
 import { syntheticStrategyContent } from "@provena/testkit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -51,6 +54,13 @@ const v2Content = Object.freeze({
   filters: Object.freeze({
     ...syntheticStrategyContent.filters,
     schemaVersion: 2 as const,
+  }),
+});
+const v3Content = Object.freeze({
+  ...syntheticStrategyContent,
+  filters: Object.freeze({
+    ...syntheticStrategyContent.filters,
+    schemaVersion: 3 as const,
   }),
 });
 const base = Object.freeze({
@@ -148,7 +158,7 @@ describe("loadStrategyExecutionPanelData", () => {
     );
   });
 
-  it("plans and renders a visible V1 to V2 repair from the server-loaded base", async () => {
+  it("plans and renders a visible V1 to V3 repair from the server-loaded base", async () => {
     mocks.loadReadiness.mockResolvedValueOnce({
       blockers: Object.freeze([]),
       exactVersionId: ids.version,
@@ -157,7 +167,7 @@ describe("loadStrategyExecutionPanelData", () => {
     });
     mocks.loadCompatibility.mockResolvedValueOnce({ base, outcome: "loaded" });
     mocks.plan.mockResolvedValueOnce({
-      afterState: v2Content,
+      afterState: v3Content,
       diffs: Object.freeze([
         Object.freeze({
           afterCanonicalJson: "after-private-canonical",
@@ -203,6 +213,70 @@ describe("loadStrategyExecutionPanelData", () => {
       baseMappingContractId: strategyCrustdataMappingContractId,
       baseStrategyVersionId: ids.version,
     });
+  });
+
+  it("proposes Filters V3 from a Filters V2 base without a correlation warning", async () => {
+    mocks.loadReadiness.mockResolvedValueOnce({
+      blockers: Object.freeze([]),
+      exactVersionId: ids.version,
+      expectedMissingCandidateEvidence: Object.freeze([]),
+      outcome: "repair_required",
+    });
+    mocks.loadCompatibility.mockResolvedValueOnce({
+      base: Object.freeze({
+        ...base,
+        content: v2Content,
+        filtersSchemaVersion: 2 as const,
+        mappingContractId: strategyCrustdataMappingContractIdV2,
+      }),
+      outcome: "loaded",
+    });
+    mocks.plan.mockResolvedValueOnce({
+      afterState: v3Content,
+      diffs: Object.freeze([
+        Object.freeze({
+          afterCanonicalJson: "after-private-canonical",
+          beforeCanonicalJson: "before-private-canonical",
+          block: "filters" as const,
+        }),
+      ]),
+      outcome: "proposed",
+      proposalChecksum: "c".repeat(64),
+      warnings: Object.freeze([]),
+    });
+
+    const result = await loadStrategyExecutionPanelData(ids.role);
+
+    expect(result).toMatchObject({
+      compatibility: {
+        base: {
+          expectedFiltersSchemaVersion: 2,
+          expectedMappingContractId: strategyCrustdataMappingContractIdV2,
+        },
+        outcome: "proposed",
+        proposalChecksum: "c".repeat(64),
+        warnings: [],
+      },
+      status: "ready",
+    });
+    if (
+      result.status === "ready" &&
+      result.compatibility.outcome === "proposed"
+    ) {
+      expect(result.compatibility.changes).toEqual([
+        {
+          after: expect.stringContaining("Targeting:"),
+          before: expect.stringContaining("Targeting:"),
+          block: "filters",
+        },
+      ]);
+    }
+    expect(mocks.plan).toHaveBeenCalledWith(
+      expect.objectContaining({
+        baseFiltersSchemaVersion: 2,
+        baseMappingContractId: strategyCrustdataMappingContractIdV2,
+      }),
+    );
   });
 
   it("closes before redirecting a forbidden execution read", async () => {

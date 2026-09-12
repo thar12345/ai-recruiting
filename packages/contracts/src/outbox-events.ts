@@ -4,6 +4,8 @@ import {
 } from "@provena/domain";
 import { z } from "zod";
 
+import { sourcingRunEnrichRequestedEventName } from "./sourcing-enrichment.ts";
+
 /**
  * The event registry the outbox dispatcher validates against. An `event_type`
  * stored on a row is untrusted input by the time the dispatcher reads it: it was
@@ -196,6 +198,17 @@ export type SourcingRunExecuteRequestedEnvelope = z.infer<
 >;
 
 /**
+ * Stage-2 enrichment carries the same Run identifiers. `causationId` is the
+ * manual enrichment authorization, or null for the automatic top-K request.
+ */
+export const sourcingRunEnrichRequestedEnvelopeSchema =
+  sourcingRunExecuteRequestedEnvelopeSchema;
+
+export type SourcingRunEnrichRequestedEnvelope = z.infer<
+  typeof sourcingRunEnrichRequestedEnvelopeSchema
+>;
+
+/**
  * `private.setup_role_sending` is the producer for this event. `recordId` is
  * the sending domain `app.sending_domains.id`; the consumer loads the domain's
  * mailboxes by that identifier rather than reading them from the payload. Both
@@ -378,6 +391,7 @@ export type OutboxEventName =
   | "provena/role-sending.mailbox.requested.v1"
   | "provena/role-sending.setup.requested.v1"
   | "provena/sending.reconcile.requested.v1"
+  | typeof sourcingRunEnrichRequestedEventName
   | typeof sourcingRunExecuteRequestedEventName
   | typeof strategyExpansionGenerateRequestedEventName
   | typeof strategyFeedbackReviewGenerateRequestedEventName
@@ -480,6 +494,11 @@ export const outboxEventRegistry: Readonly<
     schema: sendingReconcileRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
+  [sourcingRunEnrichRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: sourcingRunEnrichRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   [sourcingRunExecuteRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: sourcingRunExecuteRequestedEnvelopeSchema,
@@ -533,6 +552,7 @@ export const a4StrategyOutboxEventNames = Object.freeze([
 
 export const a5SourcingOutboxEventNames = Object.freeze([
   candidateImportExecuteRequestedEventName,
+  sourcingRunEnrichRequestedEventName,
   sourcingRunExecuteRequestedEventName,
   strategyExpansionGenerateRequestedEventName,
   strategyFeedbackReviewGenerateRequestedEventName,

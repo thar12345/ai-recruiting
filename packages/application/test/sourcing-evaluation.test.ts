@@ -35,6 +35,7 @@ const present = (sourceFieldId: string, value: unknown) => ({
 });
 
 const loadedInput: ExactSourcingEvaluationWorkInput = {
+  asOfDateUtc: "2026-09-11",
   correlationId: ids.correlation,
   criteria: {
     items: [
@@ -52,12 +53,16 @@ const loadedInput: ExactSourcingEvaluationWorkInput = {
     schemaVersion: 1,
   },
   criteriaSchemaVersion: 1,
+  criterionEvidence: null,
+  retrieval: null,
   expectedGeneration: 1,
   policy: {
     costPolicyId: "openai.gpt-5.6-terra.2026-07-30.v1",
     inputMaximumUtf8Bytes: 64_000,
+    inputSchemaVersion: 1,
     inputTokenReservation: 64_000,
     outputTokenMaximum: 4_000,
+    profileSchemaVersion: 1,
     scoringPolicyVersion: 1,
     thresholdsVersion: 1,
   },
@@ -190,6 +195,244 @@ function fixture() {
     );
   return { claim, load, mark, run, score, settle, state };
 }
+
+function policyV2Input(
+  evidenceScope: "import" | "search",
+  pinned: Readonly<{
+    evidenceKinds: readonly ("prose" | "title")[];
+    resolvableOnSearch: boolean;
+    resolvableOnThisScope: boolean;
+  }>,
+  classifierVersion = "strategy-criterion-evidence-v1",
+): ExactSourcingEvaluationWorkInput {
+  return {
+    ...loadedInput,
+    criterionEvidence: {
+      classifierVersion,
+      criteria: [{ criterionId: "outbound_sales", ...pinned }],
+      evidenceScope,
+    },
+    policy: {
+      ...loadedInput.policy,
+      inputSchemaVersion: 2,
+      profileSchemaVersion: 2,
+      scoringPolicyVersion: 2,
+    },
+  };
+}
+
+describe("executeSourcingEvaluation with Strategy hard exclusions", () => {
+  // Strategy ordinal 0 is a hard exclusion enforced by retrieval Filters; the
+  // loader projects only weighted criteria, which keep their Strategy ordinals.
+  const projectedAfterHardExclusion: ExactSourcingEvaluationWorkInput = {
+    ...loadedInput,
+    criteria: {
+      items: [{ ...loadedInput.criteria.items[0]!, ordinal: 1 }],
+      schemaVersion: 1,
+    },
+  };
+
+  it("scores the weighted projection and keeps each Strategy ordinal", async () => {
+    const f = fixture();
+    f.load.mockResolvedValue({
+      input: projectedAfterHardExclusion,
+      outcome: "ready",
+    });
+    await expect(f.run()).resolves.toEqual({
+      evaluationId: ids.evaluation,
+      outcome: "accepted",
+    });
+    expect(f.claim.mock.calls[0]![0].inputManifest).toMatchObject({
+      evaluationInput: { criteria: [{ id: "outbound_sales", ordinal: 1 }] },
+    });
+    expect(
+      JSON.parse(f.score.mock.calls[0]![0].inputCanonicalJson),
+    ).toMatchObject({ criteria: [{ id: "outbound_sales", ordinal: 1 }] });
+  });
+
+  it("never sends a hard exclusion to the model or its denominator under policy v2", async () => {
+    const f = fixture();
+    f.load.mockResolvedValue({
+      input: {
+        ...policyV2Input("import", {
+          evidenceKinds: ["prose"],
+          resolvableOnSearch: false,
+          resolvableOnThisScope: true,
+        }),
+        criteria: {
+          items: [
+            {
+              description: "Only manages people.",
+              effect: "hard_exclude",
+              hardConstraintFilterIds: ["exclude_management_only"],
+              id: "management_only_exclusion",
+              label: "Management only",
+              magnitude: null,
+              ordinal: 0,
+              weightLabel: null,
+            },
+            { ...loadedInput.criteria.items[0]!, ordinal: 1 },
+          ],
+          schemaVersion: 1,
+        },
+      },
+      outcome: "ready",
+    });
+    await expect(f.run()).resolves.toEqual({
+      evaluationId: ids.evaluation,
+      outcome: "accepted",
+    });
+    const sent = f.score.mock.calls[0]![0].inputCanonicalJson;
+    expect(sent).not.toContain("management_only_exclusion");
+    expect(f.settle.mock.calls[0]![0].settlement).toMatchObject({
+      evaluation: { scoringPolicyVersion: 2, tier: 1, unresolvableWeight: 0 },
+      outcome: "accepted",
+    });
+  });
+
+  it("refuses a projection whose ordinals are not strictly increasing", async () => {
+    const f = fixture();
+    const item = loadedInput.criteria.items[0]!;
+    f.load.mockResolvedValue({
+      input: {
+        ...loadedInput,
+        criteria: {
+          items: [
+            { ...item, ordinal: 2 },
+            { ...item, id: "early_stage", label: "Early stage", ordinal: 1 },
+          ],
+          schemaVersion: 1,
+        },
+      },
+      outcome: "ready",
+    });
+    await expect(f.run()).resolves.toEqual({ outcome: "invalid_input" });
+    expect(f.claim).not.toHaveBeenCalled();
+    expect(f.score).not.toHaveBeenCalled();
+  });
+});
+
+describe("executeSourcingEvaluation under scoring policy v2", () => {
+  it("builds the scoped v2 envelope and settles a v2 evaluation", async () => {
+    const f = fixture();
+    f.load.mockResolvedValue({
+      input: policyV2Input("import", {
+        evidenceKinds: ["prose"],
+        resolvableOnSearch: false,
+        resolvableOnThisScope: true,
+      }),
+      outcome: "ready",
+    });
+    await expect(f.run()).resolves.toEqual({
+      evaluationId: ids.evaluation,
+      outcome: "accepted",
+    });
+    expect(f.claim.mock.calls[0]![0].inputManifest).toMatchObject({
+      evaluationInput: {
+        criteria: [
+          {
+            evidenceKinds: ["prose"],
+            id: "outbound_sales",
+            resolvableOnThisScope: true,
+          },
+        ],
+        professionalEvidence: expect.arrayContaining([
+          expect.objectContaining({
+            availability: "absent",
+            fieldId: "basic_profile.derived_current_tenure_months",
+          }),
+        ]),
+        schemaVersion: 2,
+      },
+    });
+    expect(f.settle.mock.calls[0]![0].settlement).toMatchObject({
+      evaluation: {
+        needsEnrichedEvidence: false,
+        scoringPolicyVersion: 2,
+        tier: 1,
+        unresolvableWeight: 0,
+      },
+      outcome: "accepted",
+    });
+  });
+
+  it("settles a finding on an unresolvable Search criterion as invalid evidence", async () => {
+    const f = fixture();
+    f.settle.mockResolvedValue({ outcome: "failed" });
+    f.load.mockResolvedValue({
+      input: policyV2Input("search", {
+        evidenceKinds: ["prose"],
+        resolvableOnSearch: false,
+        resolvableOnThisScope: false,
+      }),
+      outcome: "ready",
+    });
+    await expect(f.run()).resolves.toEqual({ outcome: "failed" });
+    expect(f.settle.mock.calls[0]![0].settlement).toMatchObject({
+      errorCode: "sourcing_scoring_evidence_invalid",
+      outcome: "failed",
+    });
+  });
+
+  it("fails closed before any claim when the pinned profile drifts from the classifier", async () => {
+    const f = fixture();
+    f.load.mockResolvedValue({
+      input: policyV2Input("search", {
+        evidenceKinds: ["title"],
+        resolvableOnSearch: true,
+        resolvableOnThisScope: true,
+      }),
+      outcome: "ready",
+    });
+    await expect(f.run()).resolves.toEqual({ outcome: "invalid_input" });
+    expect(f.claim).not.toHaveBeenCalled();
+    expect(f.score).not.toHaveBeenCalled();
+  });
+
+  it("recomputes the exact pinned classifier version and refuses an unknown one", async () => {
+    const prose = {
+      evidenceKinds: ["prose"],
+      resolvableOnSearch: false,
+      resolvableOnThisScope: true,
+    } as const;
+    const pinnedV2 = fixture();
+    pinnedV2.load.mockResolvedValue({
+      input: policyV2Input("import", prose, "strategy-criterion-evidence-v2"),
+      outcome: "ready",
+    });
+    await expect(pinnedV2.run()).resolves.toEqual({
+      evaluationId: ids.evaluation,
+      outcome: "accepted",
+    });
+
+    const unknownVersion = fixture();
+    unknownVersion.load.mockResolvedValue({
+      input: policyV2Input("import", prose, "strategy-criterion-evidence-v3"),
+      outcome: "ready",
+    });
+    await expect(unknownVersion.run()).resolves.toEqual({
+      outcome: "invalid_input",
+    });
+    expect(unknownVersion.claim).not.toHaveBeenCalled();
+  });
+
+  it("refuses a v2 policy without pinned criterion evidence", async () => {
+    const f = fixture();
+    f.load.mockResolvedValue({
+      input: {
+        ...policyV2Input("search", {
+          evidenceKinds: ["prose"],
+          resolvableOnSearch: false,
+          resolvableOnThisScope: false,
+        }),
+        criterionEvidence: null,
+      },
+      outcome: "ready",
+    });
+    await expect(f.run()).resolves.toEqual({ outcome: "unavailable" });
+    expect(f.claim).not.toHaveBeenCalled();
+  });
+});
 
 describe("executeSourcingEvaluation", () => {
   it("durably fences one call and settles code-computed score and usage", async () => {

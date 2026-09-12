@@ -65,13 +65,17 @@ function executionPolicy(value: unknown): SourcingRunExecutionPolicy | null {
     typeof policy.scoringCostPolicyId !== "string" ||
     !/^[a-z0-9][a-z0-9._:-]{0,127}$/u.test(policy.scoringCostPolicyId) ||
     safeInteger(policy.scoringReservationMilliUsdPerCandidate) === null ||
-    (policy.scoringReservationMilliUsdPerCandidate as number) <= 0
+    (policy.scoringReservationMilliUsdPerCandidate as number) <= 0 ||
+    (policy.scoringPolicyVersion !== 1 && policy.scoringPolicyVersion !== 2) ||
+    (policy.profileSchemaVersion !== 1 && policy.profileSchemaVersion !== 2)
   ) {
     return null;
   }
   return Object.freeze({
     outcome: "available",
+    profileSchemaVersion: policy.profileSchemaVersion,
     scoringCostPolicyId: policy.scoringCostPolicyId,
+    scoringPolicyVersion: policy.scoringPolicyVersion,
     scoringReservationMilliUsdPerCandidate:
       policy.scoringReservationMilliUsdPerCandidate as number,
   });
@@ -199,10 +203,10 @@ function mapPreparation(
     roleLockVersion === null ||
     contentChecksum === null ||
     groundingChecksum === null ||
-    value.filtersSchemaVersion !== 2 ||
+    value.filtersSchemaVersion !== 3 ||
     value.criteriaSchemaVersion !== 1 ||
     value.mappingContractId !==
-      "crust-person-search-2025-11-01.strategy-filters-v2" ||
+      "crust-person-search-2025-11-01.strategy-filters-v3" ||
     typeof value.asOfDateUtc !== "string" ||
     !datePattern.test(value.asOfDateUtc) ||
     checks === null ||
@@ -259,10 +263,10 @@ function mapPreparation(
           companyId,
           contentChecksum,
           criteriaSchemaVersion: 1 as const,
-          filtersSchemaVersion: 2 as const,
+          filtersSchemaVersion: 3 as const,
           groundingChecksum,
           mappingContractId:
-            "crust-person-search-2025-11-01.strategy-filters-v2" as const,
+            "crust-person-search-2025-11-01.strategy-filters-v3" as const,
           roleBrainVersionId,
           strategyId,
           strategyRootLockVersion,

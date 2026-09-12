@@ -7,11 +7,14 @@ import {
   createOpenAIStrategyGeneratorFromSender,
   strategyGenerationOpenAIJsonSchema,
   strategyGenerationOpenAIJsonSchemaV2,
+  strategyGenerationOpenAIJsonSchemaV3,
+  strategyGenerationOpenAIJsonSchemaV3Routes,
   strategyGenerationOpenAIMaxOutputTokens,
 } from "../../src/strategy/openai-strategy.js";
 import {
   exactGenerationInput,
   exactGenerationInputV2,
+  exactGenerationInputV3,
   openAIResponse,
   structuralReadiness,
 } from "./openai-support.js";
@@ -273,6 +276,133 @@ describe("OpenAI Strategy generator", () => {
       errorCode: "strategy_output_invalid",
       outcome: "failed",
     });
+    expect(sender.create).not.toHaveBeenCalled();
+  });
+
+  it("selects the reviewed Filters V3 schema only for the V3 mapping", async () => {
+    const output = {
+      ...structuralReadiness.generation,
+      content: {
+        ...structuralReadiness.generation.content,
+        filters: {
+          ...structuralReadiness.generation.content.filters,
+          schemaVersion: 3,
+        },
+      },
+    };
+    const sender = {
+      create: vi.fn().mockResolvedValue(openAIResponse(output)),
+    };
+    const input = await exactGenerationInputV3(
+      strategyGenerationOpenAIJsonSchemaV3,
+    );
+    await expect(
+      createOpenAIStrategyGeneratorFromSender(sender).generate(input),
+    ).resolves.toMatchObject({ outcome: "succeeded", output });
+    expect(sender.create).toHaveBeenCalledOnce();
+    expect(sender.create.mock.calls[0]![0].text?.format).toMatchObject({
+      name: "strategy_generation_filters_v3",
+      schema: strategyGenerationOpenAIJsonSchemaV3,
+    });
+    expect(JSON.parse(sender.create.mock.calls[0]![0].input)).toMatchObject({
+      capabilityContext: input.capabilityContext,
+      capabilityContextChecksum: input.capabilityContextChecksum,
+    });
+  });
+
+  it("sends the route-aware schema for its exact prompt schema and drops a null route list", async () => {
+    const filters = {
+      ...structuralReadiness.generation.content.filters,
+      schemaVersion: 3,
+    };
+    const response = (routes: unknown) => ({
+      ...structuralReadiness.generation,
+      content: {
+        ...structuralReadiness.generation.content,
+        filters: { ...filters, routes },
+      },
+    });
+    const routes = [
+      {
+        childId: "route_key",
+        intent: "Core individual contributors",
+        kind: "filtered",
+        share: 100,
+        sort: "profile_updated",
+      },
+    ];
+    const sender = {
+      create: vi
+        .fn()
+        .mockResolvedValueOnce(openAIResponse(response(null)))
+        .mockResolvedValueOnce(openAIResponse(response(routes))),
+    };
+    const input = await exactGenerationInputV3(
+      strategyGenerationOpenAIJsonSchemaV3Routes,
+    );
+    const generator = createOpenAIStrategyGeneratorFromSender(sender);
+    const collapsed = await generator.generate(input);
+    expect(collapsed.outcome).toBe("succeeded");
+    expect(
+      (collapsed as { output: { content: { filters: unknown } } }).output
+        .content.filters,
+    ).toStrictEqual(filters);
+    await expect(generator.generate(input)).resolves.toMatchObject({
+      outcome: "succeeded",
+      output: response(routes),
+    });
+    expect(sender.create).toHaveBeenCalledTimes(2);
+    expect(sender.create.mock.calls[0]![0].text?.format).toMatchObject({
+      name: "strategy_generation_filters_v3_routes",
+      schema: strategyGenerationOpenAIJsonSchemaV3Routes,
+    });
+  });
+
+  it.each([
+    ["V3 schema with the V2 mapping", strategyGenerationOpenAIJsonSchemaV3, 2],
+    [
+      "route-aware V3 schema with the V2 mapping",
+      strategyGenerationOpenAIJsonSchemaV3Routes,
+      2,
+    ],
+    ["V2 schema with the V3 mapping", strategyGenerationOpenAIJsonSchemaV2, 3],
+    ["V1 schema with the V3 mapping", strategyGenerationOpenAIJsonSchema, 3],
+  ] as const)(
+    "makes no request for a %s",
+    async (_name, schema, mappingVersion) => {
+      const sender = { create: vi.fn() };
+      const input =
+        mappingVersion === 2
+          ? await exactGenerationInputV2(schema)
+          : await exactGenerationInputV3(schema);
+      await expect(
+        createOpenAIStrategyGeneratorFromSender(sender).generate(input),
+      ).resolves.toMatchObject({
+        errorCode: "strategy_output_invalid",
+        outcome: "failed",
+      });
+      expect(sender.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it("makes no V3 request without an exact pinned capability context", async () => {
+    const sender = { create: vi.fn() };
+    const input = await exactGenerationInputV3(
+      strategyGenerationOpenAIJsonSchemaV3,
+    );
+    for (const changed of [
+      { ...input, capabilityContext: undefined },
+      { ...input, capabilityContextChecksum: "0".repeat(64) },
+    ]) {
+      await expect(
+        createOpenAIStrategyGeneratorFromSender(sender).generate(
+          changed as never,
+        ),
+      ).resolves.toMatchObject({
+        errorCode: "strategy_output_invalid",
+        outcome: "failed",
+      });
+    }
     expect(sender.create).not.toHaveBeenCalled();
   });
 

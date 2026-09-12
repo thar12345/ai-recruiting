@@ -1,41 +1,67 @@
 import {
+  sourcingCrustRouteSortWires,
+  sourcingRankedSearchFitField,
+  sourcingRankedSearchRowMaximum,
   sourcingCrustSearchRequestSchema,
+  sourcingRunPolicyV2,
+  sourcingRunRoutesEnvelopeSchema,
+  type SourcingRunRoutesEnvelope,
   sourcingProfessionalSearchProjectionV1,
+  sourcingProfileSchemaVersionForProjection,
+  type SourcingProfessionalSearchProjection,
   strategyCrustdataApiVersion,
   strategyCrustdataContractPairSchema,
   strategyCrustdataFilterCapabilityMatrix,
   strategyCrustdataFilterCapabilityMatrixV2,
+  strategyCrustdataFilterCapabilityMatrixV3,
   strategyCrustdataMappingContractId,
   strategyCrustdataMappingContractIdV2,
+  strategyCrustdataMappingContractIdV3,
   strategyCrustdataMappingManifest,
   strategyCrustdataMappingManifestV2,
+  strategyCrustdataMappingManifestV3,
   strategyCrustdataWireFilterSchema,
+  strategyCrustdataWireFilterSchemaV3,
   type SourcingCrustSearchRequest,
-  type StrategyCrustdataWireFilter,
+  type StrategyCrustdataWireFilterV3,
 } from "@provena/contracts";
 import {
+  allocateStrategyRouteLimits,
   canonicalStrategyJson,
   normalizeStrategyFiltersV1,
   normalizeStrategyFiltersV2,
+  normalizeStrategyFiltersV3,
   normalizeSuppressionLinkedInUrl,
-  type StrategyBooleanGroupV1,
-  type StrategyEmploymentPredicateGroupV1,
+  strategyRetrievalRoutesV3,
+  strategyRouteDefaultSortV3,
+  type StrategyRetrievalRouteV3,
+  type StrategyRouteSortV3,
+  type StrategyBooleanGroupV3,
+  type StrategyEmploymentPredicateGroupV3,
   type StrategyFilterLeafV1,
+  type StrategyFilterLeafV3,
   type StrategyFiltersV1,
   type StrategyFiltersV2,
-  type StrategyHardConstraintV1,
+  type StrategyFiltersV3,
+  type StrategyHardConstraintV3,
 } from "@provena/domain";
 
 export const strategyCrustdataCompilerId =
   "strategy-crustdata-compiler-v1" as const;
 export const strategyCrustdataCompilerIdV2 =
   "strategy-crustdata-compiler-v2" as const;
+export const strategyCrustdataCompilerIdV3 =
+  "strategy-crustdata-compiler-v3" as const;
 
 type StrategyCrustdataCompilerId =
-  typeof strategyCrustdataCompilerId | typeof strategyCrustdataCompilerIdV2;
+  | typeof strategyCrustdataCompilerId
+  | typeof strategyCrustdataCompilerIdV2
+  | typeof strategyCrustdataCompilerIdV3;
 type StrategyCrustdataMappingContractId =
   | typeof strategyCrustdataMappingContractId
-  | typeof strategyCrustdataMappingContractIdV2;
+  | typeof strategyCrustdataMappingContractIdV2
+  | typeof strategyCrustdataMappingContractIdV3;
+type StrategyCrustdataContractVersion = 1 | 2 | 3;
 
 const checksumPattern = /^[0-9a-f]{64}$/u;
 const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/u;
@@ -60,14 +86,14 @@ export type StrategyCrustdataCompilerError = Readonly<{
 
 export type CompileStrategyCrustdataFiltersCommand = Readonly<{
   asOfDateUtc: string;
-  filters: StrategyFiltersV1 | StrategyFiltersV2;
+  filters: StrategyFiltersV1 | StrategyFiltersV2 | StrategyFiltersV3;
   mappingContractId: string;
 }>;
 
 export type StrategyCrustdataFilterExplanation = Readonly<{
   boundaryDateUtc: string | null;
-  sourceField: StrategyFilterLeafV1["field"];
-  sourceKind: StrategyFilterLeafV1["kind"];
+  sourceField: StrategyFilterLeafV3["field"];
+  sourceKind: StrategyFilterLeafV3["kind"];
   wireField: string;
   wireOperator: string;
 }>;
@@ -81,7 +107,8 @@ export type CompiledStrategyCrustdataFilters = Readonly<{
   >;
   filterHash: string;
   mappingContractId: StrategyCrustdataMappingContractId;
-  wireFilter: StrategyCrustdataWireFilter;
+  // V3 is the superset grammar; historical V1/V2 compilations parse under it.
+  wireFilter: StrategyCrustdataWireFilterV3;
 }>;
 
 export type CompileStrategyCrustdataFiltersResult =
@@ -92,6 +119,8 @@ export type BuildStrategyCrustdataSearchRequestCommand = Readonly<{
   compiled: unknown;
   excludedLinkedInProfileUrls: readonly string[];
   maximumExclusions: number;
+  /** Exact response projection; the active scoring policy selects V1 or V2. */
+  projection?: SourcingProfessionalSearchProjection;
   requestedBatchSize: number;
 }>;
 
@@ -114,6 +143,7 @@ export type BuildStrategyCrustdataSearchRequestErrorCode =
   | "invalid_compiled_filter"
   | "invalid_exclusion"
   | "invalid_exclusion_limit"
+  | "invalid_projection"
   | "invalid_requested_batch_size"
   | "request_too_large";
 
@@ -236,7 +266,7 @@ function subtractClampedUtcMonths(asOfDateUtc: string, months: number): string {
 }
 
 function explanation(
-  leaf: StrategyFilterLeafV1,
+  leaf: StrategyFilterLeafV3,
   wireField: string,
   wireOperator: string,
   boundaryDateUtc: string | null = null,
@@ -251,6 +281,202 @@ function explanation(
 }
 
 function compileLeaf(
+  leaf: StrategyFilterLeafV3,
+  asOfDateUtc: string,
+  path: string,
+  contractVersion: StrategyCrustdataContractVersion,
+): CompilePartResult {
+  if (contractVersion === 3) return compileLeafV3(leaf, asOfDateUtc, path);
+  // Historical vocabularies admit only V1 leaf shapes.
+  return compileHistoricalLeaf(
+    leaf as StrategyFilterLeafV1,
+    asOfDateUtc,
+    path,
+    contractVersion === 2,
+  );
+}
+
+function compiledPart(
+  leaf: StrategyFilterLeafV3,
+  node: CompiledWireNode,
+  detail: StrategyCrustdataFilterExplanation,
+): CompilePartResult {
+  return Object.freeze({
+    ok: true as const,
+    value: Object.freeze({
+      explanations: Object.freeze([Object.freeze([leaf.id, detail] as const)]),
+      node,
+    }),
+  });
+}
+
+/**
+ * Every V2 leaf keeps its exact V2 wire meaning. A closed-vocabulary leaf is
+ * one equality per value, grouped with OR when it names several values.
+ */
+function compileLeafV3(
+  leaf: StrategyFilterLeafV3,
+  asOfDateUtc: string,
+  path: string,
+): CompilePartResult {
+  const manifest = strategyCrustdataMappingManifestV3;
+  const capabilityMatrix = strategyCrustdataFilterCapabilityMatrixV3;
+  switch (leaf.kind) {
+    case "text": {
+      if (
+        capabilityMatrix.text[leaf.field].execution !==
+        "supported_by_published_registry"
+      ) {
+        return partError("strategy_requires_compatibility_review", {
+          field: leaf.field,
+          filterId: leaf.id,
+          path,
+        });
+      }
+      const wireField = manifest.text.fields[leaf.field];
+      const wireOperator =
+        leaf.polarity === "exclude"
+          ? manifest.text.operators.exclude.phrase
+          : manifest.text.operators.include[leaf.match];
+      return compiledPart(
+        leaf,
+        Object.freeze({
+          field: wireField,
+          type: wireOperator,
+          value: leaf.value,
+        }),
+        explanation(leaf, wireField, wireOperator),
+      );
+    }
+    case "set": {
+      if (
+        capabilityMatrix.set[leaf.field].execution !==
+        "supported_by_published_registry"
+      ) {
+        return partError("strategy_requires_compatibility_review", {
+          field: leaf.field,
+          filterId: leaf.id,
+          path,
+        });
+      }
+      const wireField = manifest.set.fields[leaf.field];
+      const wireOperator = manifest.set.operators[leaf.polarity];
+      return compiledPart(
+        leaf,
+        Object.freeze({
+          field: wireField,
+          type: wireOperator,
+          value: Object.freeze([...leaf.values]),
+        }),
+        explanation(leaf, wireField, wireOperator),
+      );
+    }
+    case "enum_set": {
+      const wireField = manifest.enumSet.fields[leaf.field];
+      const wireOperator = manifest.enumSet.operator;
+      const equalities = leaf.values.map((value) =>
+        Object.freeze({ field: wireField, type: wireOperator, value }),
+      );
+      const node: CompiledWireNode =
+        equalities.length === 1
+          ? equalities[0]!
+          : Object.freeze({
+              conditions: Object.freeze(equalities),
+              op: "or" as const,
+            });
+      return compiledPart(
+        leaf,
+        node,
+        explanation(leaf, wireField, wireOperator),
+      );
+    }
+    case "integer_bound": {
+      const wireField = manifest.integerBounds.fields[leaf.field];
+      const wireOperator = manifest.integerBounds.operators[leaf.comparison];
+      return compiledPart(
+        leaf,
+        Object.freeze({
+          field: wireField,
+          type: wireOperator,
+          value: leaf.value,
+        }),
+        explanation(leaf, wireField, wireOperator),
+      );
+    }
+    case "tenure_months": {
+      const { path: wireField, operators } = manifest.tenureMonths;
+      const wireOperator = operators[leaf.comparison];
+      const boundaryDateUtc = subtractClampedUtcMonths(
+        asOfDateUtc,
+        leaf.months,
+      );
+      return compiledPart(
+        leaf,
+        Object.freeze({
+          field: wireField,
+          type: wireOperator,
+          value: boundaryDateUtc,
+        }),
+        explanation(leaf, wireField, wireOperator, boundaryDateUtc),
+      );
+    }
+    case "recency_months": {
+      const wireField = manifest.recencyMonths.fields[leaf.field];
+      const wireOperator = manifest.recencyMonths.operator;
+      const boundaryDateUtc = subtractClampedUtcMonths(
+        asOfDateUtc,
+        leaf.months,
+      );
+      return compiledPart(
+        leaf,
+        Object.freeze({
+          field: wireField,
+          type: wireOperator,
+          value: boundaryDateUtc,
+        }),
+        explanation(leaf, wireField, wireOperator, boundaryDateUtc),
+      );
+    }
+    case "radius": {
+      const { path: wireField, operators, unit } = manifest.radius;
+      const wireOperator = operators[leaf.relation];
+      const value =
+        leaf.center.kind === "label"
+          ? Object.freeze({
+              distance: leaf.radiusKm,
+              location: leaf.center.value,
+              unit,
+            })
+          : Object.freeze({
+              distance: leaf.radiusKm,
+              lat_lng: Object.freeze([
+                leaf.center.latitude,
+                leaf.center.longitude,
+              ] as const),
+              unit,
+            });
+      return compiledPart(
+        leaf,
+        Object.freeze({ field: wireField, type: wireOperator, value }),
+        explanation(leaf, wireField, wireOperator),
+      );
+    }
+    case "boolean": {
+      const condition = manifest.booleans[leaf.field];
+      return compiledPart(
+        leaf,
+        Object.freeze({
+          field: condition.path,
+          type: condition.operator,
+          value: condition.value,
+        }),
+        explanation(leaf, condition.path, condition.operator),
+      );
+    }
+  }
+}
+
+function compileHistoricalLeaf(
   leaf: StrategyFilterLeafV1,
   asOfDateUtc: string,
   path: string,
@@ -377,10 +603,10 @@ function compileLeaf(
 }
 
 function compilePredicateGroup(
-  group: StrategyEmploymentPredicateGroupV1,
+  group: StrategyEmploymentPredicateGroupV3,
   asOfDateUtc: string,
   path: string,
-  supportsCurrentRoleDescription: boolean,
+  contractVersion: StrategyCrustdataContractVersion,
 ): CompilePartResult {
   const nodes: CompiledWireNode[] = [];
   const explanations: (readonly [
@@ -391,18 +617,8 @@ function compilePredicateGroup(
     const childPath = `${path}.children.${index}`;
     const compiled =
       "children" in child
-        ? compilePredicateGroup(
-            child,
-            asOfDateUtc,
-            childPath,
-            supportsCurrentRoleDescription,
-          )
-        : compileLeaf(
-            child,
-            asOfDateUtc,
-            childPath,
-            supportsCurrentRoleDescription,
-          );
+        ? compilePredicateGroup(child, asOfDateUtc, childPath, contractVersion)
+        : compileLeaf(child, asOfDateUtc, childPath, contractVersion);
     if (!compiled.ok) return compiled;
     nodes.push(compiled.value.node);
     explanations.push(...compiled.value.explanations);
@@ -420,10 +636,10 @@ function compilePredicateGroup(
 }
 
 function compileDocumentGroup(
-  group: StrategyBooleanGroupV1,
+  group: StrategyBooleanGroupV3,
   asOfDateUtc: string,
   path: string,
-  supportsCurrentRoleDescription: boolean,
+  contractVersion: StrategyCrustdataContractVersion,
 ): CompilePartResult {
   const nodes: CompiledWireNode[] = [];
   const explanations: (readonly [
@@ -434,25 +650,15 @@ function compileDocumentGroup(
     const childPath = `${path}.children.${index}`;
     const compiled =
       "children" in child
-        ? compileDocumentGroup(
-            child,
-            asOfDateUtc,
-            childPath,
-            supportsCurrentRoleDescription,
-          )
+        ? compileDocumentGroup(child, asOfDateUtc, childPath, contractVersion)
         : child.kind === "same_employment"
           ? compilePredicateGroup(
               child.predicate,
               asOfDateUtc,
               `${childPath}.predicate`,
-              supportsCurrentRoleDescription,
+              contractVersion,
             )
-          : compileLeaf(
-              child,
-              asOfDateUtc,
-              childPath,
-              supportsCurrentRoleDescription,
-            );
+          : compileLeaf(child, asOfDateUtc, childPath, contractVersion);
     if (!compiled.ok) return compiled;
     nodes.push(compiled.value.node);
     explanations.push(...compiled.value.explanations);
@@ -470,29 +676,24 @@ function compileDocumentGroup(
 }
 
 function compileHardConstraint(
-  constraint: StrategyHardConstraintV1,
+  constraint: StrategyHardConstraintV3,
   asOfDateUtc: string,
   path: string,
-  supportsCurrentRoleDescription: boolean,
+  contractVersion: StrategyCrustdataContractVersion,
 ): CompilePartResult {
   return constraint.kind === "same_employment_hard"
     ? compilePredicateGroup(
         constraint.predicate,
         asOfDateUtc,
         `${path}.predicate`,
-        supportsCurrentRoleDescription,
+        contractVersion,
       )
-    : compileLeaf(
-        constraint,
-        asOfDateUtc,
-        path,
-        supportsCurrentRoleDescription,
-      );
+    : compileLeaf(constraint, asOfDateUtc, path, contractVersion);
 }
 
 function canonicalFilterHashInput(
   asOfDateUtc: string,
-  wireFilter: StrategyCrustdataWireFilter,
+  wireFilter: StrategyCrustdataWireFilterV3,
   compilerId: StrategyCrustdataCompilerId,
   mappingContractId: StrategyCrustdataMappingContractId,
 ): string {
@@ -530,7 +731,9 @@ export async function compileStrategyCrustdataFilters(
   }
   if (
     !isRecord(command.filters) ||
-    (command.filters.schemaVersion !== 1 && command.filters.schemaVersion !== 2)
+    (command.filters.schemaVersion !== 1 &&
+      command.filters.schemaVersion !== 2 &&
+      command.filters.schemaVersion !== 3)
   ) {
     return compilerError("unsupported_filters_schema_version", {
       path: "filters.schemaVersion",
@@ -545,22 +748,28 @@ export async function compileStrategyCrustdataFilters(
       path: "mappingContractId",
     });
   }
-  const isV2 = pair.data.filtersSchemaVersion === 2;
-  const compilerId = isV2
-    ? strategyCrustdataCompilerIdV2
-    : strategyCrustdataCompilerId;
-  const normalized = isV2
-    ? normalizeStrategyFiltersV2(command.filters)
-    : normalizeStrategyFiltersV1(command.filters);
+  const contractVersion = pair.data.filtersSchemaVersion;
+  const compilerId =
+    contractVersion === 3
+      ? strategyCrustdataCompilerIdV3
+      : contractVersion === 2
+        ? strategyCrustdataCompilerIdV2
+        : strategyCrustdataCompilerId;
+  const normalized =
+    contractVersion === 3
+      ? normalizeStrategyFiltersV3(command.filters)
+      : contractVersion === 2
+        ? normalizeStrategyFiltersV2(command.filters)
+        : normalizeStrategyFiltersV1(command.filters);
   if (!normalized.ok) {
     return compilerError("invalid_filters", { path: normalized.error.path });
   }
 
   const root = compileDocumentGroup(
-    normalized.value.root as unknown as StrategyBooleanGroupV1,
+    normalized.value.root,
     command.asOfDateUtc,
     "filters.root",
-    isV2,
+    contractVersion,
   );
   if (!root.ok) return root;
   const nodes: CompiledWireNode[] = [root.value.node];
@@ -570,20 +779,21 @@ export async function compileStrategyCrustdataFilters(
     constraint,
   ] of normalized.value.hardConstraints.entries()) {
     const compiled = compileHardConstraint(
-      constraint as unknown as StrategyHardConstraintV1,
+      constraint,
       command.asOfDateUtc,
       `filters.hardConstraints.${index}`,
-      isV2,
+      contractVersion,
     );
     if (!compiled.ok) return compiled;
     nodes.push(compiled.value.node);
     explanationEntries.push(...compiled.value.explanations);
   }
 
-  const parsedWire = strategyCrustdataWireFilterSchema.safeParse({
-    conditions: nodes,
-    op: "and",
-  });
+  const wireCandidate = { conditions: nodes, op: "and" };
+  const parsedWire =
+    contractVersion === 3
+      ? strategyCrustdataWireFilterSchemaV3.safeParse(wireCandidate)
+      : strategyCrustdataWireFilterSchema.safeParse(wireCandidate);
   if (!parsedWire.success) {
     return compilerError("compiled_filter_invalid", { path: "wireFilter" });
   }
@@ -691,11 +901,18 @@ function parseCompiled(
             compilerId: strategyCrustdataCompilerIdV2,
             mappingContractId: strategyCrustdataMappingContractIdV2,
           })
-        : null;
+        : value.compilerId === strategyCrustdataCompilerIdV3 &&
+            value.mappingContractId === strategyCrustdataMappingContractIdV3
+          ? Object.freeze({
+              compilerId: strategyCrustdataCompilerIdV3,
+              mappingContractId: strategyCrustdataMappingContractIdV3,
+            })
+          : null;
   if (pair === null) return null;
-  const parsedWire = strategyCrustdataWireFilterSchema.safeParse(
-    value.wireFilter,
-  );
+  const parsedWire =
+    pair.compilerId === strategyCrustdataCompilerIdV3
+      ? strategyCrustdataWireFilterSchemaV3.safeParse(value.wireFilter)
+      : strategyCrustdataWireFilterSchema.safeParse(value.wireFilter);
   if (!parsedWire.success) return null;
   return freezeDeep({
     apiVersion: strategyCrustdataApiVersion,
@@ -716,14 +933,31 @@ export async function buildStrategyCrustdataSearchRequest(
 ): Promise<BuildStrategyCrustdataSearchRequestResult> {
   if (
     !isRecord(command) ||
-    !hasExactKeys(command, [
-      "compiled",
-      "excludedLinkedInProfileUrls",
-      "maximumExclusions",
-      "requestedBatchSize",
-    ])
+    !(
+      hasExactKeys(command, [
+        "compiled",
+        "excludedLinkedInProfileUrls",
+        "maximumExclusions",
+        "requestedBatchSize",
+      ]) ||
+      hasExactKeys(command, [
+        "compiled",
+        "excludedLinkedInProfileUrls",
+        "maximumExclusions",
+        "projection",
+        "requestedBatchSize",
+      ])
+    )
   ) {
     return buildError("invalid_compiled_filter");
+  }
+  const projection: readonly string[] =
+    command.projection ?? sourcingProfessionalSearchProjectionV1;
+  if (
+    !Array.isArray(projection) ||
+    sourcingProfileSchemaVersionForProjection(projection) === null
+  ) {
+    return buildError("invalid_projection");
   }
   const compiled = parseCompiled(command.compiled);
   if (compiled === null) return buildError("invalid_compiled_filter");
@@ -760,7 +994,7 @@ export async function buildStrategyCrustdataSearchRequest(
   exclusions.sort(compareUtf8);
 
   const requestCandidate = {
-    fields: [...sourcingProfessionalSearchProjectionV1],
+    fields: [...projection],
     filters: compiled.wireFilter,
     limit: command.requestedBatchSize,
     ...(exclusions.length === 0
@@ -830,6 +1064,266 @@ export async function buildStrategyCrustdataSearchRequest(
       request,
       requestHash,
       serializedRequestBytes,
+    }),
+  });
+}
+
+/**
+ * One retrieval route compiled against the reviewed whole-Strategy filter. A
+ * filtered route carries its reviewed order; a ranked route carries the query
+ * the provider ranks its exact pool by.
+ */
+export type CompiledStrategyCrustdataRoute = Readonly<{
+  childId: string | null;
+  filterHash: string;
+  intent: string | null;
+  ordinal: number;
+  share: number;
+  wireFilter: StrategyCrustdataWireFilterV3;
+}> &
+  (
+    | Readonly<{
+        kind: "filtered";
+        sort: StrategyRouteSortV3;
+        sorts: (typeof sourcingCrustRouteSortWires)[StrategyRouteSortV3];
+      }>
+    | Readonly<{ kind: "ranked"; query: string }>
+  );
+
+export type CompileStrategyCrustdataRoutesResult =
+  | Readonly<{ ok: true; value: readonly CompiledStrategyCrustdataRoute[] }>
+  | Readonly<{
+      error: Readonly<{ code: "invalid_compiled_filter" | "invalid_filters" }>;
+      ok: false;
+    }>;
+
+function routeCompilerError(
+  code: "invalid_compiled_filter" | "invalid_filters",
+): CompileStrategyCrustdataRoutesResult & { ok: false } {
+  return Object.freeze({ error: Object.freeze({ code }), ok: false as const });
+}
+
+/**
+ * Split one exact compilation into its retrieval routes. A named route keeps
+ * the compiled root group restricted to its own child, conjoined with every
+ * hard constraint; content without routes is one route over the whole filter.
+ */
+export async function compileStrategyCrustdataRoutes(
+  command: Readonly<{
+    compiled: CompiledStrategyCrustdataFilters;
+    filters: StrategyFiltersV1 | StrategyFiltersV2 | StrategyFiltersV3;
+  }>,
+): Promise<CompileStrategyCrustdataRoutesResult> {
+  const compiled = parseCompiled(command.compiled);
+  if (compiled === null) return routeCompilerError("invalid_compiled_filter");
+  let retrievalRoutes: readonly StrategyRetrievalRouteV3[];
+  if (compiled.compilerId === strategyCrustdataCompilerIdV3) {
+    const normalized = normalizeStrategyFiltersV3(command.filters);
+    if (!normalized.ok) return routeCompilerError("invalid_filters");
+    retrievalRoutes = strategyRetrievalRoutesV3(normalized.value);
+  } else {
+    // Historical Filters have no named routes: one route over the whole root.
+    retrievalRoutes = Object.freeze([
+      Object.freeze({
+        childId: null,
+        intent: null,
+        kind: "filtered" as const,
+        ordinal: 0,
+        share: 100,
+        sort: strategyRouteDefaultSortV3,
+      }),
+    ]);
+  }
+  const [rootNode, ...hardNodes] = compiled.wireFilter.conditions;
+  if (rootNode === undefined || !("conditions" in rootNode)) {
+    return routeCompilerError("invalid_compiled_filter");
+  }
+  const named = retrievalRoutes.some((route) => route.childId !== null);
+  if (named && rootNode.conditions.length !== retrievalRoutes.length) {
+    return routeCompilerError("invalid_compiled_filter");
+  }
+  const routes: CompiledStrategyCrustdataRoute[] = [];
+  for (const route of retrievalRoutes) {
+    const childNode = rootNode.conditions[route.ordinal];
+    const wireCandidate =
+      route.childId === null
+        ? compiled.wireFilter
+        : {
+            conditions: [
+              { conditions: [childNode], op: rootNode.op },
+              ...hardNodes,
+            ],
+            op: "and",
+          };
+    const parsedWire =
+      strategyCrustdataWireFilterSchemaV3.safeParse(wireCandidate);
+    if (childNode === undefined || !parsedWire.success) {
+      return routeCompilerError("invalid_compiled_filter");
+    }
+    const wireFilter = freezeDeep(parsedWire.data);
+    const base = {
+      childId: route.childId,
+      filterHash: await sha256(
+        canonicalFilterHashInput(
+          compiled.asOfDateUtc,
+          wireFilter,
+          compiled.compilerId,
+          compiled.mappingContractId,
+        ),
+      ),
+      intent: route.intent,
+      ordinal: route.ordinal,
+      share: route.share,
+      wireFilter,
+    };
+    routes.push(
+      Object.freeze(
+        route.kind === "ranked"
+          ? { ...base, kind: "ranked" as const, query: route.query }
+          : {
+              ...base,
+              kind: "filtered" as const,
+              sort: route.sort,
+              sorts: sourcingCrustRouteSortWires[route.sort],
+            },
+      ),
+    );
+  }
+  return Object.freeze({ ok: true as const, value: Object.freeze(routes) });
+}
+
+export type BuildStrategyCrustdataRouteRequestsResult =
+  | Readonly<{
+      ok: true;
+      value: Readonly<{
+        envelope: SourcingRunRoutesEnvelope;
+        whole: PreparedStrategyCrustdataSearchRequest;
+      }>;
+    }>
+  | Readonly<{
+      error: Readonly<{
+        code:
+          | BuildStrategyCrustdataSearchRequestErrorCode
+          | "invalid_routes"
+          | "ranked_route_limit_exceeded"
+          | "route_limit_below_minimum";
+      }>;
+      ok: false;
+    }>;
+
+/**
+ * Freeze a Run's retrieval plan. The whole-Strategy request keeps the Run's
+ * exclusions and identity; each route stores its own request without them and
+ * pins the hash of exactly what it will dispatch once they are spliced back.
+ */
+export async function buildStrategyCrustdataRouteRequests(
+  command: BuildStrategyCrustdataSearchRequestCommand &
+    Readonly<{ routes: readonly CompiledStrategyCrustdataRoute[] }>,
+): Promise<BuildStrategyCrustdataRouteRequestsResult> {
+  const { routes, ...wholeCommand } = command;
+  const whole = await buildStrategyCrustdataSearchRequest(wholeCommand);
+  if (!whole.ok) return whole;
+  if (!Array.isArray(routes) || routes.length < 1) {
+    return Object.freeze({
+      error: Object.freeze({ code: "invalid_routes" as const }),
+      ok: false as const,
+    });
+  }
+  // A ranked route never asks for more rows than the provider's relevance
+  // window; the rest of the batch follows the shares of the other routes.
+  const shares = routes.map((route) => route.share);
+  const limits = allocateStrategyRouteLimits({
+    batchSize: command.requestedBatchSize,
+    maximumLimits: routes.map((route) =>
+      route.kind === "ranked" ? sourcingRankedSearchRowMaximum : null,
+    ),
+    minimumLimit: sourcingRunPolicyV2.retrieval.routeLimitMinimum,
+    shares,
+  });
+  if (limits === null) {
+    const unbounded = allocateStrategyRouteLimits({
+      batchSize: command.requestedBatchSize,
+      minimumLimit: sourcingRunPolicyV2.retrieval.routeLimitMinimum,
+      shares,
+    });
+    return Object.freeze({
+      error: Object.freeze({
+        code:
+          unbounded === null
+            ? ("route_limit_below_minimum" as const)
+            : ("ranked_route_limit_exceeded" as const),
+      }),
+      ok: false as const,
+    });
+  }
+  const exclusions =
+    whole.value.request.post_processing?.exclude_profiles ?? [];
+  const envelopeRoutes = [];
+  for (const [index, route] of routes.entries()) {
+    const limit = limits[index] ?? 0;
+    const request =
+      route.kind === "ranked"
+        ? {
+            fields: [
+              ...whole.value.request.fields,
+              sourcingRankedSearchFitField,
+            ],
+            filters: route.wireFilter,
+            limit,
+            mode: "exact",
+            search: { mode: "hybrid", query: route.query },
+          }
+        : {
+            fields: [...whole.value.request.fields],
+            filters: route.wireFilter,
+            limit,
+            sorts: route.sorts,
+          };
+    const dispatched = {
+      ...request,
+      ...(exclusions.length === 0
+        ? {}
+        : { post_processing: { exclude_profiles: [...exclusions] } }),
+    };
+    envelopeRoutes.push({
+      childId: route.childId,
+      filterHash: route.filterHash,
+      intent: route.intent,
+      kind: route.kind,
+      limit,
+      ordinal: route.ordinal,
+      request,
+      requestHash: await sha256(
+        canonicalStrategyJson({
+          apiVersion: strategyCrustdataApiVersion,
+          compilerId: whole.value.compilerId,
+          mappingContractId: whole.value.mappingContractId,
+          request: dispatched,
+        }),
+      ),
+      share: route.share,
+      ...(route.kind === "ranked"
+        ? { query: route.query }
+        : { sort: route.sort }),
+    });
+  }
+  const envelope = sourcingRunRoutesEnvelopeSchema.safeParse({
+    excludedLinkedInProfileUrls: [...exclusions],
+    requestedBatchSize: command.requestedBatchSize,
+    routes: envelopeRoutes,
+    schemaVersion: 1,
+  });
+  if (!envelope.success) {
+    return Object.freeze({
+      error: Object.freeze({ code: "invalid_routes" as const }),
+      ok: false as const,
+    });
+  }
+  return Object.freeze({
+    ok: true as const,
+    value: Object.freeze({
+      envelope: freezeDeep(envelope.data),
+      whole: whole.value,
     }),
   });
 }

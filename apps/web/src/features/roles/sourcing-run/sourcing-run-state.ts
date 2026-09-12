@@ -1,7 +1,17 @@
 import type {
   ExactSourcingStrategyIdentity,
+  SourcingRunRouteProgress,
   SourcingRunStatus,
 } from "@provena/contracts/browser";
+
+/** Per-route progress of the latest Run loads in its own failure boundary. */
+export type SourcingRunRoutesView =
+  | Readonly<{ status: "none" }>
+  | Readonly<{ status: "unavailable" }>
+  | Readonly<{
+      routes: readonly SourcingRunRouteProgress[];
+      status: "loaded";
+    }>;
 
 export type SourcingRunControlView =
   | Readonly<{ status: "unavailable" }>
@@ -130,6 +140,7 @@ export type SourcingRunPanelState = Readonly<{
     defaultBatchSize: number;
     searchMilliCreditsPerProfile: number;
   }>;
+  routes: SourcingRunRoutesView;
   summary:
     | Readonly<{ status: "unavailable" }>
     | Readonly<{

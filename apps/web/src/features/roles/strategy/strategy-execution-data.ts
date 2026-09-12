@@ -20,6 +20,7 @@ import {
   renderStrategyCriteriaV1,
   renderStrategyFiltersV1,
   renderStrategyFiltersV2,
+  renderStrategyFiltersV3,
 } from "@provena/domain";
 import { redirect } from "next/navigation";
 
@@ -96,8 +97,11 @@ function projectChange(
 ): StrategyCompatibilityChangeView {
   if (block === "filters") {
     return Object.freeze({
-      after: renderStrategyFiltersV2(after.filters),
-      before: renderStrategyFiltersV1(base.content.filters),
+      after: renderStrategyFiltersV3(after.filters),
+      before:
+        base.filtersSchemaVersion === 1
+          ? renderStrategyFiltersV1(base.content.filters)
+          : renderStrategyFiltersV2(base.content.filters),
       block,
     });
   }

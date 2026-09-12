@@ -6,6 +6,7 @@ import {
   crustEndpointPaths,
   crustKnownResponseFields,
   crustSearchCapabilityFields,
+  currentStrategyExecutionContract,
   projectStrategyCrustCapabilityContextV1,
   type CrustAccountCapabilityObservation,
   type CrustCapability,
@@ -54,46 +55,50 @@ const legacyDescriptionContent = {
   },
 } as const;
 
-const executableContent = {
-  criteria,
-  filters: {
-    hardConstraints: [],
-    root: {
-      children: [
-        {
-          id: "current_job",
-          kind: "same_employment",
-          predicate: {
-            children: [
-              {
-                field: "current_title",
-                id: "title",
-                kind: "text",
-                match: "phrase",
-                polarity: "include",
-                value: "VP Engineering",
-              },
-              {
-                field: "current_role_description",
-                id: "description",
-                kind: "text",
-                match: "phrase",
-                polarity: "include",
-                value: "developer platform",
-              },
-            ],
-            id: "current_job_predicate",
-            kind: "all",
+function correlatedContent(schemaVersion: 2 | 3) {
+  return {
+    criteria,
+    filters: {
+      hardConstraints: [],
+      root: {
+        children: [
+          {
+            id: "current_job",
+            kind: "same_employment",
+            predicate: {
+              children: [
+                {
+                  field: "current_title",
+                  id: "title",
+                  kind: "text",
+                  match: "phrase",
+                  polarity: "include",
+                  value: "VP Engineering",
+                },
+                {
+                  field: "current_role_description",
+                  id: "description",
+                  kind: "text",
+                  match: "phrase",
+                  polarity: "include",
+                  value: "developer platform",
+                },
+              ],
+              id: "current_job_predicate",
+              kind: "all",
+            },
+            scope: "current",
           },
-          scope: "current",
-        },
-      ],
-      id: "root",
-      kind: "all",
+        ],
+        id: "root",
+        kind: "all",
+      },
+      schemaVersion,
     },
-    schemaVersion: 2,
-  },
-} as const;
+  } as const;
+}
+
+const executableContent = correlatedContent(3);
 
 function endpoint(capability: CrustCapability): CrustEndpointCapability {
   return {
@@ -139,20 +144,27 @@ function readinessInput() {
     asOfDateUtc,
     content: executableContent,
     exactVersionId: versionId,
-    filtersSchemaVersion: 2,
+    filtersSchemaVersion: 3,
     indexedValueChecks: [],
-    mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v2",
+    mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v3",
     roleActive: true,
     upstreamCurrent: true,
   } as const;
 }
 
 describe("shared Strategy execution policy", () => {
-  it("compiles V2 title and description inside the same current employment", async () => {
+  it("executes on the Filters V3 contract", () => {
+    expect(currentStrategyExecutionContract).toEqual({
+      filtersSchemaVersion: 3,
+      mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v3",
+    });
+  });
+
+  it("compiles title and description inside the same current employment on V2 and V3", async () => {
     await expect(
       compileAndValidateStrategyAfterState({
         asOfDateUtc,
-        content: executableContent,
+        content: correlatedContent(2),
         filtersSchemaVersion: 2,
         mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v2",
       }),
@@ -160,6 +172,20 @@ describe("shared Strategy execution policy", () => {
       compiled: {
         compilerId: "strategy-crustdata-compiler-v2",
         mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v2",
+      },
+      ok: true,
+    });
+    await expect(
+      compileAndValidateStrategyAfterState({
+        asOfDateUtc,
+        content: executableContent,
+        filtersSchemaVersion: 3,
+        mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v3",
+      }),
+    ).resolves.toMatchObject({
+      compiled: {
+        compilerId: "strategy-crustdata-compiler-v3",
+        mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v3",
       },
       ok: true,
     });
@@ -180,6 +206,34 @@ describe("shared Strategy execution policy", () => {
         filterId: "description",
       },
       ok: false,
+    });
+  });
+
+  it("requires a compatibility review before an approved V2 Strategy executes", async () => {
+    await expect(
+      assessStrategyExecutionReadiness({
+        ...readinessInput(),
+        content: correlatedContent(2),
+        filtersSchemaVersion: 2,
+        mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v2",
+      }),
+    ).resolves.toMatchObject({
+      blockers: [
+        {
+          code: "strategy_requires_compatibility_review",
+          path: "content.filters",
+        },
+      ],
+      outcome: "repair_required",
+    });
+    await expect(
+      assessStrategyExecutionReadiness({
+        ...readinessInput(),
+        mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v2",
+      }),
+    ).resolves.toMatchObject({
+      blockers: [{ code: "unsupported_strategy_contract_pair" }],
+      outcome: "repair_required",
     });
   });
 
@@ -244,6 +298,50 @@ describe("shared Strategy execution policy", () => {
     expect(JSON.stringify(mismatch)).not.toContain(
       '"requestedValue":"Vice President of Engineering"',
     );
+  });
+
+  it("never asks autocomplete to confirm a closed-vocabulary label", async () => {
+    const result = await assessStrategyExecutionReadiness({
+      ...readinessInput(),
+      content: {
+        ...executableContent,
+        filters: {
+          ...executableContent.filters,
+          root: {
+            id: "root",
+            kind: "all",
+            children: [
+              {
+                id: "current_job",
+                kind: "same_employment",
+                scope: "current",
+                predicate: {
+                  id: "current_job_predicate",
+                  kind: "all",
+                  children: [
+                    {
+                      field: "current_title",
+                      id: "title",
+                      kind: "text",
+                      match: "phrase",
+                      polarity: "include",
+                      value: "Software Engineer",
+                    },
+                    {
+                      field: "current_seniority",
+                      id: "level",
+                      kind: "enum_set",
+                      values: ["Senior"],
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
+    expect(result.outcome).toBe("supported");
   });
 
   it("does not turn a free-text phrase into a whole indexed label", async () => {

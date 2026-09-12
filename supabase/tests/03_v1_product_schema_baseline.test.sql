@@ -25,6 +25,8 @@ values
   ('candidate_import_lookup_receipts'),
   ('candidate_import_profile_references'),
   ('candidate_import_row_revisions'),
+  ('candidate_signal_evaluations'),
+  ('candidate_signal_policies'),
   ('candidate_state_events'),
   ('companies'),
   ('company_brain_items'),
@@ -124,6 +126,9 @@ values
   ('slack_installations'),
   ('sourcing_batch_runtime_policy'),
   ('sourcing_endpoint_call_gates'),
+  ('sourcing_enrichment_authorizations'),
+  ('sourcing_enrichment_policies'),
+  ('sourcing_enrichment_work_items'),
   ('sourcing_evaluation_attempts'),
   ('sourcing_evaluation_call_permits'),
   ('sourcing_evaluation_replacement_authorizations'),
@@ -135,6 +140,7 @@ values
   ('sourcing_run_results'),
   ('sourcing_run_retry_authorizations'),
   ('sourcing_run_retry_items'),
+  ('sourcing_run_routes'),
   ('sourcing_run_terminal_actions'),
   ('sourcing_runs'),
   ('sourcing_scoring_cost_policies'),
@@ -144,6 +150,7 @@ values
   ('sourcing_search_receipts'),
   ('sourcing_search_replacement_authorizations'),
   ('sourcing_search_settlements'),
+  ('sourcing_signal_probes'),
   ('strategies'),
   ('strategy_agent_turns'),
   ('strategy_ai_submission_buckets'),
@@ -153,9 +160,11 @@ values
   ('strategy_content_sources'),
   ('strategy_conversations'),
   ('strategy_criteria'),
+  ('strategy_criterion_evidence_profiles'),
   ('strategy_expansion_proposals'),
   ('strategy_feedback_review_inputs'),
   ('strategy_feedback_reviews'),
+  ('strategy_generation_candidates'),
   ('strategy_generation_jobs'),
   ('strategy_indexed_value_attempts'),
   ('strategy_indexed_value_checks'),
@@ -752,16 +761,10 @@ values
   (
     'candidate_evaluations',
     'candidate_evaluations_run_result_id_fkey',
-    array[
-      'sourcing_run_result_id',
-      'role_id',
-      'person_id',
-      'profile_snapshot_id',
-      'strategy_version_id'
-    ],
+    array['sourcing_run_result_id', 'role_id', 'person_id', 'strategy_version_id'],
     'app',
     'sourcing_run_results',
-    array['id', 'role_id', 'person_id', 'profile_snapshot_id', 'strategy_version_id']
+    array['id', 'role_id', 'person_id', 'strategy_version_id']
   ),
   (
     'candidate_evaluations',
@@ -1657,6 +1660,7 @@ values
   ('campaign_steps'),
   ('campaign_versions'),
   ('candidate_evaluations'),
+  ('candidate_signal_evaluations'),
   ('candidate_state_events'),
   ('company_brain_items'),
   ('company_brain_sources'),
@@ -1678,6 +1682,7 @@ values
   ('role_brain_items'),
   ('role_brain_versions'),
   ('role_target_events'),
+  ('sourcing_enrichment_authorizations'),
   ('sourcing_evaluation_replacement_authorizations'),
   ('sourcing_run_completion_revisions'),
   ('sourcing_run_retry_authorizations'),
@@ -1687,6 +1692,7 @@ values
   ('strategy_content_sources'),
   ('strategy_conversations'),
   ('strategy_criteria'),
+  ('strategy_criterion_evidence_profiles'),
   ('strategy_feedback_review_inputs'),
   ('strategy_message_sources'),
   ('strategy_messages'),
@@ -1833,7 +1839,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 42 generic immutable guards and the eleven accepted custom guards are installed'
+  'exactly 45 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;

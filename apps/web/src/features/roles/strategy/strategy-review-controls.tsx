@@ -9,35 +9,52 @@ import type {
 import {
   strategyBooleanGroupV1Schema,
   strategyBooleanGroupV2Schema,
+  strategyBooleanGroupV3Schema,
   strategyCriterionV1Schema,
   strategyDirectEditV1Schema,
   strategyDirectEditV2Schema,
+  strategyDirectEditV3Schema,
   strategyEmploymentFields,
   strategyEmploymentFieldsV2,
   strategyEmploymentPredicateGroupV1Schema,
   strategyEmploymentPredicateGroupV2Schema,
+  strategyEmploymentPredicateGroupV3Schema,
   strategyFilterLeafV1Schema,
+  strategyFilterLeafV3Schema,
   strategyFiltersV1Schema,
   strategyFiltersV2Schema,
+  strategyFiltersV3Schema,
   strategySetFields,
   strategyTextFields,
-  type StrategyBooleanGroupV2,
+  type StrategyBooleanGroupV3,
   type StrategyContentV1,
   type StrategyContentV2,
+  type StrategyContentV3,
   type StrategyCriteriaV1,
   type StrategyCriterionV1,
-  type StrategyEmploymentFilterLeafV2,
-  type StrategyEmploymentPredicateGroupV2,
+  type StrategyEmploymentFilterLeafV3,
+  type StrategyEmploymentPredicateGroupV3,
   type StrategyEmploymentScopeV1,
-  type StrategyFilterLeafV1,
-  type StrategyHardConstraintV2,
-  type StrategySameEmploymentGroupV2,
-  type StrategySameEmploymentHardConstraintV2,
+  type StrategyEnumSetFieldV3,
+  type StrategyFilterLeafV3,
+  type StrategyHardConstraintV3,
+  type StrategySameEmploymentGroupV3,
+  type StrategySameEmploymentHardConstraintV3,
 } from "@provena/contracts/browser";
 import {
   compareStrategyContentV2,
+  compareStrategyContentV3,
   evaluateStrategyDirectEditV1,
   normalizeStrategyReason,
+  strategyBooleanFieldsV3,
+  strategyEmploymentFieldsV3,
+  strategyEnumSetFieldsV3,
+  strategyEnumSetMaximumValuesV3,
+  strategyEnumSetVocabularyV3,
+  strategyIntegerBoundFieldsV3,
+  strategyRecencyFieldsV3,
+  strategyTextFieldsV3,
+  type StrategyRouteV3,
 } from "@provena/domain";
 import {
   ArrowDownIcon,
@@ -49,7 +66,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -63,6 +80,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { StrategyRoutesSummary } from "@/features/roles/strategy/strategy-routes-summary";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -77,15 +95,23 @@ import {
 } from "@/features/roles/strategy/strategy-review-actions";
 
 type EditorMode = "criteria" | "filters" | "hard_exclusion_bundle";
-type StrategyEditableVersion = StrategyWorkspaceVersionSnapshot &
+type FiltersSchemaVersion = 1 | 2 | 3;
+type VersionedStrategyContent =
+  StrategyContentV1 | StrategyContentV2 | StrategyContentV3;
+type StrategyEditableVersion = Omit<
+  StrategyWorkspaceVersionSnapshot,
+  "content" | "filtersSchemaVersion"
+> &
   (
     | Readonly<{ content: StrategyContentV1; filtersSchemaVersion: 1 }>
     | Readonly<{ content: StrategyContentV2; filtersSchemaVersion: 2 }>
+    | Readonly<{ content: StrategyContentV3; filtersSchemaVersion: 3 }>
   );
 type StrategyEditableFilters = Readonly<{
-  hardConstraints: readonly StrategyHardConstraintV2[];
-  root: StrategyBooleanGroupV2;
-  schemaVersion: 1 | 2;
+  hardConstraints: readonly StrategyHardConstraintV3[];
+  root: StrategyBooleanGroupV3;
+  routes?: readonly StrategyRouteV3[];
+  schemaVersion: FiltersSchemaVersion;
 }>;
 type StrategyEditableContent = Readonly<{
   criteria: StrategyCriteriaV1;
@@ -102,11 +128,12 @@ type StrategyApprovalSession = Readonly<{
   version: StrategyWorkspaceVersionSnapshot;
   workspace: StrategyWorkspaceSnapshot;
 }>;
-type DocumentChild = StrategyBooleanGroupV2["children"][number];
-type PredicateChild = StrategyEmploymentPredicateGroupV2["children"][number];
-type LeafKind = StrategyFilterLeafV1["kind"];
+type DocumentChild = StrategyBooleanGroupV3["children"][number];
+type PredicateChild = StrategyEmploymentPredicateGroupV3["children"][number];
+type LeafKind = StrategyFilterLeafV3["kind"];
+type LeafContext = "hard" | "root";
 
-const leafKinds = [
+const legacyLeafKinds = [
   "text",
   "set",
   "integer_bound",
@@ -114,6 +141,20 @@ const leafKinds = [
   "radius",
   "boolean",
 ] as const satisfies readonly LeafKind[];
+const leafKindsV3 = [
+  "text",
+  "set",
+  "enum_set",
+  "integer_bound",
+  "tenure_months",
+  "recency_months",
+  "radius",
+  "boolean",
+] as const satisfies readonly LeafKind[];
+const yearsBoundFields = new Set<string>([
+  "current_company_tenure_years",
+  "years_of_experience",
+]);
 const comparisonValues = ["gt", "gte", "lt", "lte"] as const;
 const employmentScopes = [
   "current",
@@ -127,28 +168,45 @@ const fieldMessageKeys = Object.freeze({
   any_company_domain: "anyCompanyDomain",
   any_company_industry: "anyCompanyIndustry",
   any_company_name: "anyCompanyName",
+  any_function: "anyFunction",
+  any_seniority: "anySeniority",
   any_title: "anyTitle",
   current_company_domain: "currentCompanyDomain",
   current_company_headcount: "currentCompanyHeadcount",
   current_company_industry: "currentCompanyIndustry",
   current_company_name: "currentCompanyName",
+  current_company_status: "currentCompanyStatus",
+  current_company_tenure_years: "currentCompanyTenureYears",
   current_company_type: "currentCompanyType",
+  current_function: "currentFunction",
   current_role_description: "currentRoleDescription",
   current_role_is_primary: "currentRoleIsPrimary",
   current_role_tenure: "currentRoleTenure",
+  current_seniority: "currentSeniority",
   current_title: "currentTitle",
+  education_field_of_study: "educationFieldOfStudy",
   headline: "headline",
+  no_current_employment: "noCurrentEmployment",
+  open_to_work: "openToWork",
   past_company_domain: "pastCompanyDomain",
+  past_company_headcount: "pastCompanyHeadcount",
   past_company_industry: "pastCompanyIndustry",
   past_company_name: "pastCompanyName",
+  past_function: "pastFunction",
+  past_role_ended_within: "pastRoleEndedWithin",
+  past_seniority: "pastSeniority",
   past_title: "pastTitle",
   person_city: "personCity",
   person_country: "personCountry",
   person_location: "personLocation",
   person_region: "personRegion",
   profile_summary: "profileSummary",
+  profile_updated_within: "profileUpdatedWithin",
+  recently_changed_jobs: "recentlyChangedJobs",
   skill: "skill",
+  years_of_experience: "yearsOfExperience",
 } as const);
+type FilterField = keyof typeof fieldMessageKeys;
 
 function nextKey(prefix: "criterion" | "filter" | "group"): string {
   return `${prefix}_${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
@@ -170,26 +228,32 @@ function normalizedReason(value: string): string | null {
   return normalizeStrategyReason(value);
 }
 
+function hasFiltersVersion<Version extends FiltersSchemaVersion>(
+  content: VersionedStrategyContent,
+  schemaVersion: Version,
+): content is Extract<
+  VersionedStrategyContent,
+  Readonly<{ filters: Readonly<{ schemaVersion: Version }> }>
+> {
+  return content.filters.schemaVersion === schemaVersion;
+}
+
 function editableVersion(
   version: StrategyWorkspaceVersionSnapshot,
 ): StrategyEditableVersion | null {
-  if (
-    version.filtersSchemaVersion === 1 &&
-    version.content?.filters.schemaVersion === 1
-  ) {
-    return version as StrategyEditableVersion;
+  const content: VersionedStrategyContent | null = version.content;
+  const filtersSchemaVersion: number | null = version.filtersSchemaVersion;
+  if (content === null) return null;
+  if (filtersSchemaVersion === 1 && hasFiltersVersion(content, 1)) {
+    return Object.freeze({ ...version, content, filtersSchemaVersion: 1 });
   }
-  if (
-    version.filtersSchemaVersion === 2 &&
-    version.content?.filters.schemaVersion === 2
-  ) {
-    return version as StrategyEditableVersion;
+  if (filtersSchemaVersion === 2 && hasFiltersVersion(content, 2)) {
+    return Object.freeze({ ...version, content, filtersSchemaVersion: 2 });
+  }
+  if (filtersSchemaVersion === 3 && hasFiltersVersion(content, 3)) {
+    return Object.freeze({ ...version, content, filtersSchemaVersion: 3 });
   }
   return null;
-}
-
-function isLeafKind(value: string): value is LeafKind {
-  return leafKinds.some((kind) => kind === value);
 }
 
 function isComparison(
@@ -198,17 +262,17 @@ function isComparison(
   return comparisonValues.some((comparison) => comparison === value);
 }
 
-function isDocumentGroup(node: DocumentChild): node is StrategyBooleanGroupV2 {
+function isDocumentGroup(node: DocumentChild): node is StrategyBooleanGroupV3 {
   return (node.kind === "all" || node.kind === "any") && "children" in node;
 }
 
 function isPredicateGroup(
   node: PredicateChild,
-): node is StrategyEmploymentPredicateGroupV2 {
+): node is StrategyEmploymentPredicateGroupV3 {
   return (node.kind === "all" || node.kind === "any") && "children" in node;
 }
 
-function predicateLeafCount(group: StrategyEmploymentPredicateGroupV2): number {
+function predicateLeafCount(group: StrategyEmploymentPredicateGroupV3): number {
   return group.children.reduce(
     (count, child) =>
       count + (isPredicateGroup(child) ? predicateLeafCount(child) : 1),
@@ -216,7 +280,7 @@ function predicateLeafCount(group: StrategyEmploymentPredicateGroupV2): number {
   );
 }
 
-function documentLeafCount(group: StrategyBooleanGroupV2): number {
+function documentLeafCount(group: StrategyBooleanGroupV3): number {
   return group.children.reduce((count, child) => {
     if (isDocumentGroup(child)) return count + documentLeafCount(child);
     if (child.kind === "same_employment") {
@@ -240,12 +304,11 @@ function filtersLeafCount(filters: StrategyEditableFilters): number {
   );
 }
 
-function textField(value: string) {
-  return strategyTextFields.find((field) => field === value) ?? null;
-}
-
-function setField(value: string) {
-  return strategySetFields.find((field) => field === value) ?? null;
+function pickField<Field extends string>(
+  fields: readonly Field[],
+  value: string,
+): Field | null {
+  return fields.find((field) => field === value) ?? null;
 }
 
 function titleField(scope: StrategyEmploymentScopeV1) {
@@ -256,10 +319,11 @@ function titleField(scope: StrategyEmploymentScopeV1) {
 
 function defaultLeaf(
   kind: LeafKind,
-  context: "hard" | "root",
+  context: LeafContext,
   scope?: StrategyEmploymentScopeV1,
   stableId?: string,
-): StrategyFilterLeafV1 {
+  personFieldDefaults = false,
+): StrategyFilterLeafV3 {
   const id = stableId ?? nextKey("filter");
   if (kind === "text") {
     return Object.freeze({
@@ -280,13 +344,46 @@ function defaultLeaf(
       values: Object.freeze([]),
     });
   }
-  if (kind === "integer_bound") {
+  if (kind === "enum_set") {
     return Object.freeze({
-      comparison: "lte",
-      field: "current_company_headcount",
+      field:
+        scope === "current"
+          ? "current_seniority"
+          : scope === "past"
+            ? "past_seniority"
+            : "any_seniority",
       id,
       kind,
-      value: 1,
+      values: Object.freeze([]),
+    });
+  }
+  if (kind === "integer_bound") {
+    return personFieldDefaults
+      ? Object.freeze({
+          comparison: "gte",
+          field: "years_of_experience",
+          id,
+          kind,
+          value: 0,
+        })
+      : Object.freeze({
+          comparison: "lte",
+          field:
+            scope === "past"
+              ? "past_company_headcount"
+              : "current_company_headcount",
+          id,
+          kind,
+          value: 1,
+        });
+  }
+  if (kind === "recency_months") {
+    return Object.freeze({
+      field:
+        scope === "past" ? "past_role_ended_within" : "profile_updated_within",
+      id,
+      kind,
+      months: 12,
     });
   }
   if (kind === "tenure_months") {
@@ -309,7 +406,7 @@ function defaultLeaf(
     });
   }
   return Object.freeze({
-    field: "current_role_is_primary",
+    field: personFieldDefaults ? "open_to_work" : "current_role_is_primary",
     id,
     kind: "boolean",
     value: true,
@@ -318,8 +415,8 @@ function defaultLeaf(
 
 function defaultEmploymentLeaf(
   scope: StrategyEmploymentScopeV1,
-): StrategyEmploymentFilterLeafV2 {
-  return defaultLeaf("text", "root", scope) as StrategyEmploymentFilterLeafV2;
+): StrategyEmploymentFilterLeafV3 {
+  return defaultLeaf("text", "root", scope) as StrategyEmploymentFilterLeafV3;
 }
 
 function moveItem<T>(values: readonly T[], index: number, offset: -1 | 1) {
@@ -357,25 +454,168 @@ function scoredEffect(effect: StrategyCriterionV1["effect"]) {
   return effect === "penalty" ? ("penalty" as const) : ("positive" as const);
 }
 
-function filterFields(
-  kind: "set" | "text",
-  filtersSchemaVersion: 1 | 2,
-  scope?: StrategyEmploymentScopeV1,
-) {
-  const fields = kind === "text" ? strategyTextFields : strategySetFields;
-  if (scope === undefined) return fields;
-  return fields.filter(
-    (field) =>
-      (filtersSchemaVersion === 2
+function scopedFields<Field extends FilterField>(
+  fields: readonly Field[],
+  filtersSchemaVersion: FiltersSchemaVersion,
+  scope: StrategyEmploymentScopeV1 | undefined,
+  personOnly: boolean,
+): readonly Field[] {
+  const employmentFields: readonly string[] =
+    filtersSchemaVersion === 3
+      ? strategyEmploymentFieldsV3
+      : filtersSchemaVersion === 2
         ? strategyEmploymentFieldsV2
-        : strategyEmploymentFields
-      ).some((employmentField) => employmentField === field) &&
-      (scope === "current"
-        ? field.startsWith("current_")
-        : scope === "past"
-          ? field.startsWith("past_")
-          : field.startsWith("any_")),
+        : strategyEmploymentFields;
+  return fields.filter((field) =>
+    scope === undefined
+      ? !personOnly || !employmentFields.includes(field)
+      : employmentFields.includes(field) && field.startsWith(`${scope}_`),
   );
+}
+
+/** Top-level V3 hard numbers, recency and signals may only use person-scope fields. */
+function leafFieldOptions(
+  kind: LeafKind,
+  context: LeafContext,
+  filtersSchemaVersion: FiltersSchemaVersion,
+  scope: StrategyEmploymentScopeV1 | undefined,
+): readonly FilterField[] {
+  const personOnly = context === "hard" && scope === undefined;
+  if (kind === "text") {
+    return scopedFields<FilterField>(
+      filtersSchemaVersion === 3 ? strategyTextFieldsV3 : strategyTextFields,
+      filtersSchemaVersion,
+      scope,
+      false,
+    );
+  }
+  if (kind === "set") {
+    return scopedFields(strategySetFields, filtersSchemaVersion, scope, false);
+  }
+  if (kind === "enum_set") {
+    return scopedFields(
+      strategyEnumSetFieldsV3,
+      filtersSchemaVersion,
+      scope,
+      false,
+    );
+  }
+  if (kind === "integer_bound") {
+    return scopedFields(
+      strategyIntegerBoundFieldsV3,
+      filtersSchemaVersion,
+      scope,
+      personOnly,
+    );
+  }
+  if (kind === "recency_months") {
+    return scopedFields(
+      strategyRecencyFieldsV3,
+      filtersSchemaVersion,
+      scope,
+      personOnly,
+    );
+  }
+  if (kind === "boolean") {
+    return scopedFields(
+      strategyBooleanFieldsV3,
+      filtersSchemaVersion,
+      scope,
+      personOnly,
+    );
+  }
+  return [];
+}
+
+function leafWithField(
+  leaf: StrategyFilterLeafV3,
+  value: string,
+): StrategyFilterLeafV3 | null {
+  if (leaf.kind === "text") {
+    const field = pickField(strategyTextFieldsV3, value);
+    if (field === null) return null;
+    return field === "education_field_of_study"
+      ? Object.freeze({
+          ...leaf,
+          field,
+          match: "all_words" as const,
+          polarity: "include" as const,
+        })
+      : Object.freeze({ ...leaf, field });
+  }
+  if (leaf.kind === "set") {
+    const field = pickField(strategySetFields, value);
+    return field === null ? null : Object.freeze({ ...leaf, field });
+  }
+  if (leaf.kind === "enum_set") {
+    const field = pickField(strategyEnumSetFieldsV3, value);
+    if (field === null) return null;
+    const vocabulary = strategyEnumSetVocabularyV3(field);
+    return Object.freeze({
+      ...leaf,
+      field,
+      values: Object.freeze(
+        leaf.values.filter((item) => vocabulary.includes(item)),
+      ),
+    });
+  }
+  if (leaf.kind === "integer_bound") {
+    const field = pickField(strategyIntegerBoundFieldsV3, value);
+    return field === null ? null : Object.freeze({ ...leaf, field });
+  }
+  if (leaf.kind === "recency_months") {
+    const field = pickField(strategyRecencyFieldsV3, value);
+    return field === null ? null : Object.freeze({ ...leaf, field });
+  }
+  if (leaf.kind === "boolean") {
+    const field = pickField(strategyBooleanFieldsV3, value);
+    return field === null ? null : Object.freeze({ ...leaf, field });
+  }
+  return null;
+}
+
+function availableLeafKinds(
+  context: LeafContext,
+  filtersSchemaVersion: FiltersSchemaVersion,
+  scope: StrategyEmploymentScopeV1 | undefined,
+): readonly LeafKind[] {
+  if (filtersSchemaVersion !== 3) {
+    return context === "hard" && scope === undefined
+      ? ["text", "set", "radius"]
+      : scope === "past" || scope === "any"
+        ? ["text", "set"]
+        : scope === "current"
+          ? ["text", "set", "integer_bound", "tenure_months", "boolean"]
+          : legacyLeafKinds;
+  }
+  if (scope === "current") {
+    return [
+      "text",
+      "set",
+      "enum_set",
+      "integer_bound",
+      "tenure_months",
+      "boolean",
+    ];
+  }
+  if (scope === "past") {
+    return ["text", "set", "enum_set", "integer_bound", "recency_months"];
+  }
+  if (scope === "any") return ["text", "set", "enum_set"];
+  return context === "hard"
+    ? ["text", "set", "integer_bound", "recency_months", "radius", "boolean"]
+    : leafKindsV3;
+}
+
+function EnumValueLabel({
+  field,
+  value,
+}: Readonly<{ field: StrategyEnumSetFieldV3; value: string }>) {
+  const t = useTranslations("Product.Role.sourcing.strategy.review.editor");
+  if (field !== "current_company_status") return value;
+  if (value === "active") return t("companyStatuses.active");
+  if (value === "deleted") return t("companyStatuses.deleted");
+  return value;
 }
 
 function LeafEditor({
@@ -385,32 +625,45 @@ function LeafEditor({
   onChange,
   scope,
 }: Readonly<{
-  context: "hard" | "root";
-  filtersSchemaVersion: 1 | 2;
-  leaf: StrategyFilterLeafV1;
-  onChange: (leaf: StrategyFilterLeafV1) => void;
+  context: LeafContext;
+  filtersSchemaVersion: FiltersSchemaVersion;
+  leaf: StrategyFilterLeafV3;
+  onChange: (leaf: StrategyFilterLeafV3) => void;
   scope?: StrategyEmploymentScopeV1;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.review.editor");
-  const availableKinds =
-    context === "hard" && scope === undefined
-      ? (["text", "set", "radius"] as const)
-      : scope === "past" || scope === "any"
-        ? (["text", "set"] as const)
-        : scope === "current"
-          ? ([
-              "text",
-              "set",
-              "integer_bound",
-              "tenure_months",
-              "boolean",
-            ] as const)
-          : leafKinds;
+  const availableKinds = availableLeafKinds(
+    context,
+    filtersSchemaVersion,
+    scope,
+  );
+  const fieldOptions = leafFieldOptions(
+    leaf.kind,
+    context,
+    filtersSchemaVersion,
+    scope,
+  );
+  const showFieldSelect =
+    leaf.kind === "text" ||
+    leaf.kind === "set" ||
+    (filtersSchemaVersion === 3 &&
+      (leaf.kind === "enum_set" ||
+        leaf.kind === "integer_bound" ||
+        leaf.kind === "recency_months" ||
+        leaf.kind === "boolean"));
+  const fieldOfStudy =
+    leaf.kind === "text" && leaf.field === "education_field_of_study";
+  const yearsBound =
+    leaf.kind === "integer_bound" && yearsBoundFields.has(leaf.field);
+  const leafSchema =
+    filtersSchemaVersion === 3
+      ? strategyFilterLeafV3Schema
+      : strategyFilterLeafV1Schema;
   const inputId = useId();
   const leafErrorId = `${inputId}-error`;
   const valuesHelpId = `${inputId}-values-help`;
-  const leafIsValid = strategyFilterLeafV1Schema.safeParse(leaf).success;
-  const valueIsValid = strategyFilterLeafV1Schema.safeParse(
+  const leafIsValid = leafSchema.safeParse(leaf).success;
+  const valueIsValid = leafSchema.safeParse(
     leaf.kind === "radius"
       ? {
           ...leaf,
@@ -418,7 +671,7 @@ function LeafEditor({
         }
       : leaf,
   ).success;
-  const centerIsValid = strategyFilterLeafV1Schema.safeParse(
+  const centerIsValid = leafSchema.safeParse(
     leaf.kind === "radius" ? { ...leaf, radiusKm: 1 } : leaf,
   ).success;
   const invalidValueProps = valueIsValid
@@ -445,50 +698,56 @@ function LeafEditor({
           className={selectClassName}
           id={`${inputId}-kind`}
           onChange={(event) => {
-            if (isLeafKind(event.target.value)) {
-              if (!confirm(t("replaceConditionConfirm"))) return;
-              onChange(
-                defaultLeaf(event.target.value, context, scope, leaf.id),
-              );
-            }
+            const kind = availableKinds.find(
+              (value) => value === event.target.value,
+            );
+            if (kind === undefined) return;
+            if (!confirm(t("replaceConditionConfirm"))) return;
+            onChange(
+              defaultLeaf(
+                kind,
+                context,
+                scope,
+                leaf.id,
+                filtersSchemaVersion === 3 && scope === undefined,
+              ),
+            );
           }}
           value={leaf.kind}
         >
           {availableKinds.map((kind) => (
             <option key={kind} value={kind}>
-              {t(`conditionTypes.${kind}`)}
+              {filtersSchemaVersion === 3
+                ? t(`conditionTypesV3.${kind}`)
+                : t(`conditionTypes.${kind}`)}
             </option>
           ))}
         </select>
       </div>
 
-      {(leaf.kind === "text" || leaf.kind === "set") && (
+      {showFieldSelect ? (
         <div className="flex flex-col gap-1">
           <Label htmlFor={`${inputId}-field`}>{t("field")}</Label>
           <select
             className={selectClassName}
             id={`${inputId}-field`}
             onChange={(event) => {
-              if (leaf.kind === "text") {
-                const field = textField(event.target.value);
-                if (field !== null) onChange(Object.freeze({ ...leaf, field }));
-              } else {
-                const field = setField(event.target.value);
-                if (field !== null) onChange(Object.freeze({ ...leaf, field }));
+              if (!fieldOptions.some((field) => field === event.target.value)) {
+                return;
               }
+              const changed = leafWithField(leaf, event.target.value);
+              if (changed !== null) onChange(changed);
             }}
             value={leaf.field}
           >
-            {filterFields(leaf.kind, filtersSchemaVersion, scope).map(
-              (field) => (
-                <option key={field} value={field}>
-                  {t(`fields.${fieldMessageKeys[field]}`)}
-                </option>
-              ),
-            )}
+            {fieldOptions.map((field) => (
+              <option key={field} value={field}>
+                {t(`fields.${fieldMessageKeys[field]}`)}
+              </option>
+            ))}
           </select>
         </div>
-      )}
+      ) : null}
 
       {(leaf.kind === "text" || leaf.kind === "set") && (
         <div className="flex flex-col gap-1">
@@ -500,6 +759,7 @@ function LeafEditor({
               const polarity = event.target.value;
               if (polarity !== "include" && polarity !== "exclude") return;
               if (context === "root" && polarity === "exclude") return;
+              if (fieldOfStudy && polarity === "exclude") return;
               if (leaf.kind === "text") {
                 onChange(
                   Object.freeze({
@@ -515,7 +775,7 @@ function LeafEditor({
             value={leaf.polarity}
           >
             <option value="include">{t("include")}</option>
-            {context === "hard" ? (
+            {context === "hard" && !fieldOfStudy ? (
               <option value="exclude">{t("exclude")}</option>
             ) : null}
           </select>
@@ -531,7 +791,10 @@ function LeafEditor({
               id={`${inputId}-match`}
               onChange={(event) => {
                 const match = event.target.value;
-                if (match === "all_words" || match === "phrase") {
+                if (
+                  match === "all_words" ||
+                  (match === "phrase" && !fieldOfStudy)
+                ) {
                   onChange(Object.freeze({ ...leaf, match }));
                 }
               }}
@@ -540,8 +803,15 @@ function LeafEditor({
               {leaf.polarity === "include" ? (
                 <option value="all_words">{t("allWords")}</option>
               ) : null}
-              <option value="phrase">{t("phrase")}</option>
+              {fieldOfStudy ? null : (
+                <option value="phrase">{t("phrase")}</option>
+              )}
             </select>
+            {fieldOfStudy ? (
+              <p className="type-caption text-muted-foreground">
+                {t("fieldOfStudyHelp")}
+              </p>
+            ) : null}
           </div>
           <div className="flex flex-col gap-1 md:col-span-2">
             <Label htmlFor={`${inputId}-value`}>{t("value")}</Label>
@@ -653,6 +923,54 @@ function LeafEditor({
         </fieldset>
       ) : null}
 
+      {leaf.kind === "enum_set" ? (
+        <fieldset
+          aria-describedby={setValueDescriptionIds}
+          className="flex flex-col gap-2 md:col-span-2"
+        >
+          <legend className="type-label">{t("values")}</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {strategyEnumSetVocabularyV3(leaf.field).map((label, index) => {
+              const optionId = `${inputId}-enum-${index}`;
+              const checked = leaf.values.includes(label);
+              return (
+                <div className="flex items-center gap-2" key={label}>
+                  <input
+                    checked={checked}
+                    className="size-4 accent-primary"
+                    disabled={
+                      !checked &&
+                      leaf.values.length >= strategyEnumSetMaximumValuesV3
+                    }
+                    id={optionId}
+                    onChange={() =>
+                      onChange(
+                        Object.freeze({
+                          ...leaf,
+                          values: Object.freeze(
+                            (checked
+                              ? leaf.values.filter((value) => value !== label)
+                              : [...leaf.values, label]
+                            ).sort(compareUtf8),
+                          ),
+                        }),
+                      )
+                    }
+                    type="checkbox"
+                  />
+                  <Label htmlFor={optionId}>
+                    <EnumValueLabel field={leaf.field} value={label} />
+                  </Label>
+                </div>
+              );
+            })}
+          </div>
+          <p className="type-caption text-muted-foreground" id={valuesHelpId}>
+            {t("enumValuesHelp", { maximum: strategyEnumSetMaximumValuesV3 })}
+          </p>
+        </fieldset>
+      ) : null}
+
       {leaf.kind === "integer_bound" || leaf.kind === "tenure_months" ? (
         <>
           <div className="flex flex-col gap-1">
@@ -682,14 +1000,24 @@ function LeafEditor({
           </div>
           <div className="flex flex-col gap-1">
             <Label htmlFor={`${inputId}-number`}>
-              {leaf.kind === "integer_bound" ? t("people") : t("months")}
+              {leaf.kind === "integer_bound"
+                ? yearsBound
+                  ? t("years")
+                  : t("people")
+                : t("months")}
             </Label>
             <Input
               {...invalidValueProps}
               id={`${inputId}-number`}
               inputMode="numeric"
-              max={leaf.kind === "integer_bound" ? 10_000_000 : 600}
-              min={leaf.kind === "integer_bound" ? 1 : 0}
+              max={
+                leaf.kind === "integer_bound"
+                  ? yearsBound
+                    ? 60
+                    : 10_000_000
+                  : 600
+              }
+              min={leaf.kind === "integer_bound" && !yearsBound ? 1 : 0}
               onChange={(event) => {
                 const number =
                   event.target.value === ""
@@ -716,6 +1044,34 @@ function LeafEditor({
             />
           </div>
         </>
+      ) : null}
+
+      {leaf.kind === "recency_months" ? (
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={`${inputId}-recency`}>{t("withinMonths")}</Label>
+          <Input
+            {...invalidValueProps}
+            id={`${inputId}-recency`}
+            inputMode="numeric"
+            max={120}
+            min={1}
+            onChange={(event) =>
+              onChange(
+                Object.freeze({
+                  ...leaf,
+                  months:
+                    event.target.value === ""
+                      ? Number.NaN
+                      : Number(event.target.value),
+                }),
+              )
+            }
+            required
+            step={1}
+            type="number"
+            value={Number.isFinite(leaf.months) ? leaf.months : ""}
+          />
+        </div>
       ) : null}
 
       {leaf.kind === "radius" ? (
@@ -898,7 +1254,13 @@ function LeafEditor({
             <option value="true">{t("yes")}</option>
           </select>
           <p className="type-caption text-muted-foreground">
-            {t("primaryRoleTrueOnly")}
+            {leaf.field === "open_to_work"
+              ? t("booleanHelp.openToWork")
+              : leaf.field === "recently_changed_jobs"
+                ? t("booleanHelp.recentlyChangedJobs")
+                : leaf.field === "no_current_employment"
+                  ? t("booleanHelp.noCurrentEmployment")
+                  : t("primaryRoleTrueOnly")}
           </p>
         </div>
       ) : null}
@@ -980,9 +1342,9 @@ function PredicateGroupEditor({
   totalLeafCount,
 }: Readonly<{
   depth: number;
-  filtersSchemaVersion: 1 | 2;
-  group: StrategyEmploymentPredicateGroupV2;
-  onChange: (group: StrategyEmploymentPredicateGroupV2) => void;
+  filtersSchemaVersion: FiltersSchemaVersion;
+  group: StrategyEmploymentPredicateGroupV3;
+  onChange: (group: StrategyEmploymentPredicateGroupV3) => void;
   predicateTotalLeafCount: number;
   scope: StrategyEmploymentScopeV1;
   totalLeafCount: number;
@@ -991,9 +1353,11 @@ function PredicateGroupEditor({
   const labelId = useId();
   const groupErrorId = `${labelId}-error`;
   const groupIsValid = (
-    filtersSchemaVersion === 2
-      ? strategyEmploymentPredicateGroupV2Schema
-      : strategyEmploymentPredicateGroupV1Schema
+    filtersSchemaVersion === 3
+      ? strategyEmploymentPredicateGroupV3Schema
+      : filtersSchemaVersion === 2
+        ? strategyEmploymentPredicateGroupV2Schema
+        : strategyEmploymentPredicateGroupV1Schema
   ).safeParse(group).success;
   const children = group.children;
   const updateChild = (index: number, child: PredicateChild) =>
@@ -1152,7 +1516,7 @@ function PredicateGroupEditor({
                 filtersSchemaVersion={filtersSchemaVersion}
                 leaf={child}
                 onChange={(changed) =>
-                  updateChild(index, changed as StrategyEmploymentFilterLeafV2)
+                  updateChild(index, changed as StrategyEmploymentFilterLeafV3)
                 }
                 scope={scope}
               />
@@ -1177,9 +1541,9 @@ function SameEmploymentEditor({
   totalLeafCount,
 }: Readonly<{
   depth: number;
-  filtersSchemaVersion: 1 | 2;
-  group: StrategySameEmploymentGroupV2;
-  onChange: (group: StrategySameEmploymentGroupV2) => void;
+  filtersSchemaVersion: FiltersSchemaVersion;
+  group: StrategySameEmploymentGroupV3;
+  onChange: (group: StrategySameEmploymentGroupV3) => void;
   totalLeafCount: number;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.review.editor");
@@ -1223,9 +1587,9 @@ function DocumentGroupEditor({
   totalLeafCount,
 }: Readonly<{
   depth: number;
-  filtersSchemaVersion: 1 | 2;
-  group: StrategyBooleanGroupV2;
-  onChange: (group: StrategyBooleanGroupV2) => void;
+  filtersSchemaVersion: FiltersSchemaVersion;
+  group: StrategyBooleanGroupV3;
+  onChange: (group: StrategyBooleanGroupV3) => void;
   totalLeafCount: number;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.review.editor");
@@ -1234,9 +1598,11 @@ function DocumentGroupEditor({
     useState<StrategyEmploymentScopeV1>("current");
   const groupErrorId = `${id}-error`;
   const groupIsValid = (
-    filtersSchemaVersion === 2
-      ? strategyBooleanGroupV2Schema
-      : strategyBooleanGroupV1Schema
+    filtersSchemaVersion === 3
+      ? strategyBooleanGroupV3Schema
+      : filtersSchemaVersion === 2
+        ? strategyBooleanGroupV2Schema
+        : strategyBooleanGroupV1Schema
   ).safeParse(group).success;
   const children = group.children;
   const updateChild = (index: number, child: DocumentChild) =>
@@ -1693,8 +2059,8 @@ function CriteriaEditor({
 }
 
 function collectSameEmployment(
-  group: StrategyBooleanGroupV2,
-): readonly StrategySameEmploymentGroupV2[] {
+  group: StrategyBooleanGroupV3,
+): readonly StrategySameEmploymentGroupV3[] {
   return group.children.flatMap((child) =>
     isDocumentGroup(child)
       ? collectSameEmployment(child)
@@ -1705,9 +2071,9 @@ function collectSameEmployment(
 }
 
 function removeSameEmployment(
-  group: StrategyBooleanGroupV2,
+  group: StrategyBooleanGroupV3,
   id: string,
-): StrategyBooleanGroupV2 {
+): StrategyBooleanGroupV3 {
   return Object.freeze({
     ...group,
     children: Object.freeze(
@@ -1722,7 +2088,7 @@ function removeSameEmployment(
 }
 
 function allAncestorLeafIds(
-  group: StrategyEmploymentPredicateGroupV2,
+  group: StrategyEmploymentPredicateGroupV3,
   allAncestors = true,
 ): readonly string[] {
   const pathIsAll = allAncestors && group.kind === "all";
@@ -1735,31 +2101,40 @@ function allAncestorLeafIds(
   );
 }
 
-function logicalHardIds(constraint: StrategyHardConstraintV2) {
+function logicalHardIds(constraint: StrategyHardConstraintV3) {
   return constraint.kind === "same_employment_hard"
     ? constraint.hardLeafIds
     : [constraint.id];
 }
 
-function FilterLeafSummary({ leaf }: Readonly<{ leaf: StrategyFilterLeafV1 }>) {
+function FilterLeafSummary({ leaf }: Readonly<{ leaf: StrategyFilterLeafV3 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.review.editor");
   const field = t(`fields.${fieldMessageKeys[leaf.field]}`);
-  if (leaf.kind === "set") {
+  if (leaf.kind === "set" || leaf.kind === "enum_set") {
     return (
       <div className="flex flex-col gap-1">
         <span>
-          {t("structureSetLeaf", {
-            field,
-            key: leaf.id,
-            polarity: leaf.polarity === "include" ? t("include") : t("exclude"),
-          })}
+          {leaf.kind === "set"
+            ? t("structureSetLeaf", {
+                field,
+                key: leaf.id,
+                polarity:
+                  leaf.polarity === "include" ? t("include") : t("exclude"),
+              })
+            : t("structureEnumSetLeaf", { field, key: leaf.id })}
         </span>
         {leaf.values.length === 0 ? (
           <span className="text-muted-foreground">{t("incompleteValue")}</span>
         ) : (
           <ul className="list-disc pl-5">
             {leaf.values.map((value, index) => (
-              <li key={`${index}:${value}`}>{value || t("incompleteValue")}</li>
+              <li key={`${index}:${value}`}>
+                {leaf.kind === "enum_set" ? (
+                  <EnumValueLabel field={leaf.field} value={value} />
+                ) : (
+                  value || t("incompleteValue")
+                )}
+              </li>
             ))}
           </ul>
         )}
@@ -1774,45 +2149,58 @@ function FilterLeafSummary({ leaf }: Readonly<{ leaf: StrategyFilterLeafV1 }>) {
           value: leaf.value || t("incompleteValue"),
         })
       : leaf.kind === "integer_bound"
-        ? t("correlatedNumberDetail", {
-            comparison: t(`comparisons.${leaf.comparison}`),
-            value: Number.isFinite(leaf.value)
-              ? String(leaf.value)
-              : t("incompleteValue"),
-          })
-        : leaf.kind === "tenure_months"
-          ? t("correlatedTenureDetail", {
+        ? yearsBoundFields.has(leaf.field)
+          ? t("correlatedYearsDetail", {
               comparison: t(`comparisons.${leaf.comparison}`),
+              value: Number.isFinite(leaf.value)
+                ? String(leaf.value)
+                : t("incompleteValue"),
+            })
+          : t("correlatedNumberDetail", {
+              comparison: t(`comparisons.${leaf.comparison}`),
+              value: Number.isFinite(leaf.value)
+                ? String(leaf.value)
+                : t("incompleteValue"),
+            })
+        : leaf.kind === "recency_months"
+          ? t("structureRecencyDetail", {
               months: Number.isFinite(leaf.months)
                 ? String(leaf.months)
                 : t("incompleteValue"),
             })
-          : leaf.kind === "radius"
-            ? t("structureRadiusDetail", {
-                center:
-                  leaf.center.kind === "label"
-                    ? leaf.center.value || t("incompleteValue")
-                    : t("structureCoordinates", {
-                        latitude: Number.isFinite(leaf.center.latitude)
-                          ? String(leaf.center.latitude)
-                          : t("incompleteValue"),
-                        longitude: Number.isFinite(leaf.center.longitude)
-                          ? String(leaf.center.longitude)
-                          : t("incompleteValue"),
-                      }),
-                radius: Number.isFinite(leaf.radiusKm)
-                  ? String(leaf.radiusKm)
+          : leaf.kind === "tenure_months"
+            ? t("correlatedTenureDetail", {
+                comparison: t(`comparisons.${leaf.comparison}`),
+                months: Number.isFinite(leaf.months)
+                  ? String(leaf.months)
                   : t("incompleteValue"),
-                relation:
-                  leaf.relation === "within" ? t("within") : t("outside"),
               })
-            : t("correlatedBooleanDetail", { value: t("yes") });
+            : leaf.kind === "radius"
+              ? t("structureRadiusDetail", {
+                  center:
+                    leaf.center.kind === "label"
+                      ? leaf.center.value || t("incompleteValue")
+                      : t("structureCoordinates", {
+                          latitude: Number.isFinite(leaf.center.latitude)
+                            ? String(leaf.center.latitude)
+                            : t("incompleteValue"),
+                          longitude: Number.isFinite(leaf.center.longitude)
+                            ? String(leaf.center.longitude)
+                            : t("incompleteValue"),
+                        }),
+                  radius: Number.isFinite(leaf.radiusKm)
+                    ? String(leaf.radiusKm)
+                    : t("incompleteValue"),
+                  relation:
+                    leaf.relation === "within" ? t("within") : t("outside"),
+                })
+              : t("correlatedBooleanDetail", { value: t("yes") });
   return <span>{t("correlatedLeaf", { detail, field, key: leaf.id })}</span>;
 }
 
 function PredicateStructure({
   group,
-}: Readonly<{ group: StrategyEmploymentPredicateGroupV2 }>) {
+}: Readonly<{ group: StrategyEmploymentPredicateGroupV3 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.review.editor");
   return (
     <div className="flex flex-col gap-1 rounded-md border p-2">
@@ -1836,7 +2224,7 @@ function PredicateStructure({
 
 function DocumentStructure({
   group,
-}: Readonly<{ group: StrategyBooleanGroupV2 }>) {
+}: Readonly<{ group: StrategyBooleanGroupV3 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.review.editor");
   return (
     <div className="flex flex-col gap-1 rounded-md border p-2">
@@ -2006,7 +2394,7 @@ function CorrelatedLeafSelection({
 }: Readonly<{
   canToggle: boolean;
   eligible: boolean;
-  leaf: StrategyEmploymentFilterLeafV2;
+  leaf: StrategyEmploymentFilterLeafV3;
   onToggle: (id: string) => void;
   selected: boolean;
 }>) {
@@ -2051,7 +2439,7 @@ function CorrelatedPredicateSelection({
 }: Readonly<{
   canToggle?: (id: string) => boolean;
   eligibleIds: ReadonlySet<string>;
-  group: StrategyEmploymentPredicateGroupV2;
+  group: StrategyEmploymentPredicateGroupV3;
   onToggle: (id: string) => void;
   selectedIds: ReadonlySet<string>;
 }>) {
@@ -2088,9 +2476,16 @@ function CorrelatedPredicateSelection({
   );
 }
 
+function filtersSchemaFor(schemaVersion: FiltersSchemaVersion) {
+  if (schemaVersion === 3) return strategyFiltersV3Schema;
+  return schemaVersion === 2
+    ? strategyFiltersV2Schema
+    : strategyFiltersV1Schema;
+}
+
 function correlatedPromotionPreservesValidFilters(
   filters: StrategyEditableFilters,
-  candidate: StrategySameEmploymentGroupV2,
+  candidate: StrategySameEmploymentGroupV3,
 ): boolean {
   const firstEligibleId = allAncestorLeafIds(candidate.predicate)[0];
   if (firstEligibleId === undefined) return false;
@@ -2108,11 +2503,7 @@ function correlatedPromotionPreservesValidFilters(
     ],
     root: removeSameEmployment(filters.root, candidate.id),
   };
-  return (
-    filters.schemaVersion === 2
-      ? strategyFiltersV2Schema
-      : strategyFiltersV1Schema
-  ).safeParse(proposed).success;
+  return filtersSchemaFor(filters.schemaVersion).safeParse(proposed).success;
 }
 
 function CorrelatedPromotionCard({
@@ -2122,11 +2513,11 @@ function CorrelatedPromotionCard({
   maximumSelection,
   onPromote,
 }: Readonly<{
-  candidate: StrategySameEmploymentGroupV2;
+  candidate: StrategySameEmploymentGroupV3;
   canPromote: boolean;
   filters: StrategyEditableFilters;
   maximumSelection: number;
-  onPromote: (constraint: StrategySameEmploymentHardConstraintV2) => void;
+  onPromote: (constraint: StrategySameEmploymentHardConstraintV3) => void;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.review.editor");
   const eligibleIds = new Set(allAncestorLeafIds(candidate.predicate));
@@ -2378,10 +2769,9 @@ function HardExclusionBundleEditor({
                   : null;
               const canDemote =
                 demotedFilters !== null &&
-                (content.filters.schemaVersion === 2
-                  ? strategyFiltersV2Schema
-                  : strategyFiltersV1Schema
-                ).safeParse(demotedFilters).success;
+                filtersSchemaFor(content.filters.schemaVersion).safeParse(
+                  demotedFilters,
+                ).success;
               const demotionErrorId = `hard-demote-${constraint.id}`;
               return (
                 <li className="rounded-md border p-3" key={constraint.id}>
@@ -2605,6 +2995,22 @@ function actionErrorKey(code: StrategyReviewActionErrorCode) {
   return keys[code];
 }
 
+function changesOnlyEditedBlocks(
+  mode: EditorMode,
+  comparison: Readonly<{
+    changedBlocks: readonly string[];
+    kind: "changed" | "no_change";
+  }>,
+): boolean {
+  return (
+    comparison.kind === "changed" &&
+    (mode === "hard_exclusion_bundle"
+      ? comparison.changedBlocks.length === 2
+      : comparison.changedBlocks.length === 1 &&
+        comparison.changedBlocks[0] === mode)
+  );
+}
+
 function StrategyEditDialog({
   idempotencyKey,
   mode,
@@ -2621,6 +3027,7 @@ function StrategyEditDialog({
   workspace: StrategyWorkspaceSnapshot;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.review");
+  const format = useFormatter();
   const router = useRouter();
   const feedbackRef = useRef<HTMLDivElement>(null);
   const successHandledRef = useRef(false);
@@ -2697,42 +3104,47 @@ function StrategyEditDialog({
         ? criteria
         : { criteria, filters };
   const changed = JSON.stringify(original) !== JSON.stringify(current);
+  const proposedContent =
+    mode === "filters"
+      ? { criteria: baseContent.criteria, filters }
+      : mode === "criteria"
+        ? { criteria, filters: baseContent.filters }
+        : { criteria, filters };
   let snapshotValid = false;
-  if (baseContent.filters.schemaVersion === 1) {
+  let filterConflict = false;
+  let routeInvalid = false;
+  if (version.filtersSchemaVersion === 1) {
     const parsed = strategyDirectEditV1Schema.safeParse(edit);
     const evaluated = parsed.success
       ? evaluateStrategyDirectEditV1(
-          baseContent as StrategyContentV1,
+          version.content,
           parsed.data,
           "Validate this browser draft",
         )
       : null;
     snapshotValid =
       evaluated?.ok === true && evaluated.value.kind === "changed";
-  } else {
-    const parsed = strategyDirectEditV2Schema.safeParse(edit);
-    if (parsed.success) {
-      const proposed =
-        parsed.data.changeKind === "filters"
-          ? { criteria: baseContent.criteria, filters: parsed.data.filters }
-          : parsed.data.changeKind === "criteria"
-            ? { criteria: parsed.data.criteria, filters: baseContent.filters }
-            : {
-                criteria: parsed.data.criteria,
-                filters: parsed.data.filters,
-              };
+  } else if (version.filtersSchemaVersion === 2) {
+    if (strategyDirectEditV2Schema.safeParse(edit).success) {
       const compared = compareStrategyContentV2(
-        baseContent as StrategyContentV2,
-        proposed,
+        version.content,
+        proposedContent,
       );
       snapshotValid =
-        compared.ok &&
-        compared.value.kind === "changed" &&
-        (mode === "hard_exclusion_bundle"
-          ? compared.value.changedBlocks.length === 2
-          : compared.value.changedBlocks.length === 1 &&
-            compared.value.changedBlocks[0] === mode);
+        compared.ok && changesOnlyEditedBlocks(mode, compared.value);
     }
+  } else {
+    const compared = compareStrategyContentV3(version.content, proposedContent);
+    filterConflict =
+      !compared.ok && compared.error.code === "strategy_filter_conflict";
+    routeInvalid =
+      filters.routes !== undefined &&
+      !compared.ok &&
+      compared.error.code === "strategy_route_invalid";
+    snapshotValid =
+      strategyDirectEditV3Schema.safeParse(edit).success &&
+      compared.ok &&
+      changesOnlyEditedBlocks(mode, compared.value);
   }
   const reasonIsValid = normalizedReason(reason) !== null;
   const reasonDescriptionIds = reasonIsValid
@@ -2834,7 +3246,44 @@ function StrategyEditDialog({
             <input name="reason" type="hidden" value="No change" />
           )}
 
-          {changed && !snapshotValid ? (
+          {changed && routeInvalid && filters.routes !== undefined ? (
+            <Alert variant="warning">
+              <AlertTitle>{t("editor.routes.invalidTitle")}</AlertTitle>
+              <AlertDescription className="flex flex-col items-start gap-2">
+                <span>
+                  {t("editor.routes.invalidDescription", {
+                    routes: format.list(
+                      filters.routes.map((route) => route.intent),
+                      { type: "conjunction" },
+                    ),
+                  })}
+                </span>
+                <Button
+                  onClick={() =>
+                    setFilters(
+                      Object.freeze({
+                        hardConstraints: filters.hardConstraints,
+                        root: filters.root,
+                        schemaVersion: filters.schemaVersion,
+                      }),
+                    )
+                  }
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  {t("editor.routes.remove")}
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : changed && filterConflict ? (
+            <Alert variant="warning">
+              <AlertTitle>{t("edit.conflictTitle")}</AlertTitle>
+              <AlertDescription>
+                {t("edit.conflictDescription")}
+              </AlertDescription>
+            </Alert>
+          ) : changed && !snapshotValid ? (
             <Alert variant="warning">
               <AlertTitle>{t("edit.incompleteTitle")}</AlertTitle>
               <AlertDescription>
@@ -3097,6 +3546,9 @@ export function StrategyReviewControls({
             <p className="font-sans break-words whitespace-pre-wrap">
               {block.text.length === 0 ? t("blocks.unavailable") : block.text}
             </p>
+            {block.mode === "filters" ? (
+              <StrategyRoutesSummary version={version} />
+            ) : null}
             {block.mode === "filters" && canEdit ? (
               <Button
                 className="self-start"

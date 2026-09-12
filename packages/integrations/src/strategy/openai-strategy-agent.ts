@@ -7,7 +7,10 @@ import {
   type ExactStrategyAgentInput,
   type StrategyAgent,
 } from "@provena/application";
-import { strategyCrustdataMappingContractIdV2 } from "@provena/contracts";
+import {
+  strategyCrustdataMappingContractIdV2,
+  strategyCrustdataMappingContractIdV3,
+} from "@provena/contracts";
 
 import {
   createOpenAIStrategyResponseSender,
@@ -20,26 +23,49 @@ import {
   strategyAgentOpenAIJsonSchema,
   strategyAgentOpenAIJsonSchemaV1,
   strategyAgentOpenAIJsonSchemaV2,
+  strategyAgentOpenAIJsonSchemaV3,
+  strategyAgentOpenAIJsonSchemaV3RankedRoutes,
+  strategyAgentOpenAIJsonSchemaV3Routes,
+  withoutNullStrategyRoutesAt,
 } from "./openai-strategy-schemas.ts";
 
 export {
   strategyAgentOpenAIJsonSchema,
   strategyAgentOpenAIJsonSchemaV1,
   strategyAgentOpenAIJsonSchemaV2,
+  strategyAgentOpenAIJsonSchemaV3,
+  strategyAgentOpenAIJsonSchemaV3RankedRoutes,
+  strategyAgentOpenAIJsonSchemaV3Routes,
 };
 
 export const strategyAgentOpenAIMaxOutputTokens = 32_768 as const;
+
+/** Route-aware schemas answer `routes: null` for one implicit route. */
+function routeAware(outputSchema: Record<string, unknown>) {
+  return (
+    outputSchema === strategyAgentOpenAIJsonSchemaV3Routes ||
+    outputSchema === strategyAgentOpenAIJsonSchemaV3RankedRoutes
+  );
+}
+
+/** The capability context belongs to every executable-Filters prompt. */
+function requiresCapabilityContext(outputSchema: Record<string, unknown>) {
+  return (
+    outputSchema === strategyAgentOpenAIJsonSchemaV2 ||
+    outputSchema === strategyAgentOpenAIJsonSchemaV3 ||
+    routeAware(outputSchema)
+  );
+}
 
 async function promptFreeAgentInput(
   input: ExactStrategyAgentInput,
   outputSchema: Record<string, unknown>,
 ): Promise<string | null> {
-  const capabilityContext =
-    outputSchema === strategyAgentOpenAIJsonSchemaV2
-      ? parseStrategyCrustCapabilityContextV1(input.capabilityContext)
-      : null;
+  const capabilityContext = requiresCapabilityContext(outputSchema)
+    ? parseStrategyCrustCapabilityContextV1(input.capabilityContext)
+    : null;
   if (
-    outputSchema === strategyAgentOpenAIJsonSchemaV2 &&
+    requiresCapabilityContext(outputSchema) &&
     (capabilityContext === null ||
       input.capabilityContextChecksum !==
         (await checksumStrategyCrustCapabilityContextV1(capabilityContext)))
@@ -70,11 +96,35 @@ function reviewedOutputSchema(
     input.prompt.template.length > 0
   )
     return (
-      [strategyAgentOpenAIJsonSchemaV2, strategyAgentOpenAIJsonSchemaV1].find(
-        (schema) => openAIJsonSchemasEqual(input.prompt.outputSchema, schema),
+      [
+        strategyAgentOpenAIJsonSchemaV3RankedRoutes,
+        strategyAgentOpenAIJsonSchemaV3Routes,
+        strategyAgentOpenAIJsonSchemaV3,
+        strategyAgentOpenAIJsonSchemaV2,
+        strategyAgentOpenAIJsonSchemaV1,
+      ].find((schema) =>
+        openAIJsonSchemasEqual(input.prompt.outputSchema, schema),
       ) ?? null
     );
   return null;
+}
+
+/** Each reviewed schema targets exactly one mapping contract. */
+function schemaMatchesMapping(
+  outputSchema: Record<string, unknown>,
+  mappingContractId: string,
+): boolean {
+  if (
+    outputSchema === strategyAgentOpenAIJsonSchemaV3 ||
+    routeAware(outputSchema)
+  )
+    return mappingContractId === strategyCrustdataMappingContractIdV3;
+  if (outputSchema === strategyAgentOpenAIJsonSchemaV2)
+    return mappingContractId === strategyCrustdataMappingContractIdV2;
+  return (
+    mappingContractId !== strategyCrustdataMappingContractIdV2 &&
+    mappingContractId !== strategyCrustdataMappingContractIdV3
+  );
 }
 
 /** Build the Strategy agent around an injected Responses sender. */
@@ -88,9 +138,7 @@ export function createOpenAIStrategyAgentFromSender(
         return strategyProviderFailure("provider_not_configured");
       }
       if (
-        (outputSchema === strategyAgentOpenAIJsonSchemaV2) !==
-        (input.strategy.mappingContractId ===
-          strategyCrustdataMappingContractIdV2)
+        !schemaMatchesMapping(outputSchema, input.strategy.mappingContractId)
       ) {
         return strategyProviderFailure("strategy_output_invalid");
       }
@@ -106,9 +154,15 @@ export function createOpenAIStrategyAgentFromSender(
         outputSchema,
         timeoutMilliseconds: 30_000,
         schemaName:
-          outputSchema === strategyAgentOpenAIJsonSchemaV2
-            ? "strategy_agent_response_filters_v2"
-            : `strategy_agent_response_v${input.prompt.schemaVersion}`,
+          outputSchema === strategyAgentOpenAIJsonSchemaV3RankedRoutes
+            ? "strategy_agent_response_filters_v3_ranked_routes"
+            : outputSchema === strategyAgentOpenAIJsonSchemaV3Routes
+              ? "strategy_agent_response_filters_v3_routes"
+              : outputSchema === strategyAgentOpenAIJsonSchemaV3
+                ? "strategy_agent_response_filters_v3"
+                : outputSchema === strategyAgentOpenAIJsonSchemaV2
+                  ? "strategy_agent_response_filters_v2"
+                  : `strategy_agent_response_v${input.prompt.schemaVersion}`,
       });
       if (response.outcome === "failed") return response;
       if (
@@ -123,7 +177,12 @@ export function createOpenAIStrategyAgentFromSender(
       return Object.freeze({
         inputTokenCount: response.inputTokenCount,
         outcome: "succeeded" as const,
-        output: response.output.result,
+        output: routeAware(outputSchema)
+          ? withoutNullStrategyRoutesAt(response.output.result, [
+              "proposal",
+              "filters",
+            ])
+          : response.output.result,
         outputTokenCount: response.outputTokenCount,
         providerResponseId: response.providerResponseId,
         usageMeasurementStatus: response.usageMeasurementStatus,

@@ -36,25 +36,85 @@ export const reviewedLocalStrategyPrompts: readonly ReviewedPromptExpectation[] 
   Object.freeze([
     Object.freeze({
       capability: "strategy_generation",
-      id: "a4000000-0000-4000-8000-00000000000d",
+      id: "a4000000-0000-4000-8000-00000000000f",
       model: "gpt-5.6-terra",
       provider: "openai" as const,
       schemaHash:
-        "6d50489d07f315ec39d1ca933dc4828ca8e454d2b89d8bfac12fc2f77dca3df2",
+        "31fba21a84af1d3b9ad27d299908ceeba62b4a804a3c253628b96f820ece223e",
       templateHash:
-        "5f4c7dd800529921a01b2558709985cbd99578305923294d9c9dfa9c56cddfab",
-      version: 8,
+        "cb95d465ee5474c9222d6786c784d2528a274386e0e7f13e3251d4a4e4ca412c",
+      version: 9,
     }),
     Object.freeze({
       capability: "strategy_agent_response",
-      id: "a4000000-0000-4000-8000-00000000000e",
+      id: "a4000000-0000-4000-8000-000000000010",
       model: "gpt-5.6-terra",
       provider: "openai" as const,
       schemaHash:
-        "08c27672ae3edb980b29990ce3c49e1010d4c037638e13e4eb46e297b0030d20",
+        "3882bac939217d9593ee169845a33976c766e0cb9090178a48aabfd3b77814ab",
       templateHash:
-        "c0bf56949b7b675a893b39da16efbb231df12987a946c02f5eb18039b687bd66",
-      version: 4,
+        "da8b34cab806eb2d1ad58a0c0be19aaf1d8c2b8e4763b9d67fc046b6cb99e60b",
+      version: 5,
+    }),
+  ]);
+
+/**
+ * Route-aware prompts stay out of the default set, which activates one prompt
+ * per capability; they are selected only by explicit id until their acceptance.
+ */
+export const reviewedRouteStrategyPrompts: readonly ReviewedPromptExpectation[] =
+  Object.freeze([
+    Object.freeze({
+      capability: "strategy_generation",
+      id: "a4000000-0000-4000-8000-000000000011",
+      model: "gpt-5.6-terra",
+      provider: "openai" as const,
+      schemaHash:
+        "32e30b6380424cef4a6c0bfec82156a11bd808804c621ab774cfb8312756baa0",
+      templateHash:
+        "db8354936467624534056b9d72ebcb2233f0475709967f2f8d29a07f62b52f7c",
+      version: 10,
+    }),
+    Object.freeze({
+      capability: "strategy_agent_response",
+      id: "a4000000-0000-4000-8000-000000000012",
+      model: "gpt-5.6-terra",
+      provider: "openai" as const,
+      schemaHash:
+        "6484c42f19c8bcd1c56cd0e8db934ae63e28bc62edc8f66f575ed333436db1ce",
+      templateHash:
+        "5b06f7237b7c55d7e2bc7adfdd1bd01b01a1906e8b9ea365fa7e775356fedc2b",
+      version: 6,
+    }),
+  ]);
+
+/**
+ * Ranked-route prompts are reviewed separately from the named-route set, so
+ * activating v10/v6 by id never lets a model propose a ranked route.
+ */
+export const reviewedRankedRouteStrategyPrompts: readonly ReviewedPromptExpectation[] =
+  Object.freeze([
+    Object.freeze({
+      capability: "strategy_generation",
+      id: "a4000000-0000-4000-8000-000000000013",
+      model: "gpt-5.6-terra",
+      provider: "openai" as const,
+      schemaHash:
+        "46d2f6dc41851cbe2bbcff773253e9c90602a7302bac75fdfc1371fcadf1bf95",
+      templateHash:
+        "ddade1d9bb3b1bc30fb402e944c20e35ada791b99fb7b3b2dcfbdffb276643d8",
+      version: 11,
+    }),
+    Object.freeze({
+      capability: "strategy_agent_response",
+      id: "a4000000-0000-4000-8000-000000000014",
+      model: "gpt-5.6-terra",
+      provider: "openai" as const,
+      schemaHash:
+        "68d29dd32ce3b00e8b5884058aa76bb37c593950e4bbcc0fcfe47edb7e6bee6f",
+      templateHash:
+        "4e73ce28a3fe032effea0049f8b2e2ba5e754f58b2520ad5aee81cc77728ef54",
+      version: 7,
     }),
   ]);
 
@@ -445,7 +505,11 @@ export function selectReviewedLocalPrompts(arguments_: readonly string[]): {
     ids.length === 0
       ? reviewedLocalStrategyPrompts
       : ids.map((id) =>
-          reviewedLocalStrategyPrompts.find((prompt) => prompt.id === id),
+          [
+            ...reviewedLocalStrategyPrompts,
+            ...reviewedRouteStrategyPrompts,
+            ...reviewedRankedRouteStrategyPrompts,
+          ].find((prompt) => prompt.id === id),
         );
   if (
     selected.some((prompt) => prompt === undefined) ||

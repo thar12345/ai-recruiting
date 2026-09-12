@@ -1,13 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  strategyCrustdataGoldenVectorsV2,
+  strategyCrustdataGoldenVectorsV3,
+  strategyCrustdataMappingContractIdV3,
+  strategyPoolProbeResponseSchema,
   strategyPoolProbeWireRequestSchema,
 } from "@provena/contracts";
 
-import { compileStrategyCrustdataFilters } from "../src/strategy-crustdata-compiler.ts";
+import {
+  compileStrategyCrustdataFilters,
+  compileStrategyCrustdataRoutes,
+} from "../src/strategy-crustdata-compiler.ts";
 import {
   buildStrategyPoolProbeRequest,
+  combineStrategyPoolProbeRoutes,
   estimateStrategyPoolSize,
   unavailableStrategyPoolProbe,
   type StrategyPoolProbePort,
@@ -23,29 +29,56 @@ const input = {
   strategyVersionId: id(4),
   correlationId: id(5),
 };
-const vector = strategyCrustdataGoldenVectorsV2[0];
-if (!vector) throw new Error("Expected a Filters V2 conformance vector");
+const vector = strategyCrustdataGoldenVectorsV3.find(
+  (candidate) => candidate.id === "nyc_senior_ic",
+);
+if (!vector) throw new Error("Expected the NYC senior IC Filters V3 vector");
 const observedAt = "2026-09-11T12:00:00.000Z";
 
-function fixture() {
+/** The same reviewed vector with its two root alternatives as named routes. */
+const routedFilters = Object.freeze({
+  ...vector.input.filters,
+  routes: [
+    {
+      childId: "senior_engineer",
+      intent: "Core NYC ICs",
+      kind: "filtered",
+      share: 70,
+      sort: "profile_updated",
+    },
+    {
+      childId: "staff_title",
+      intent: "Staff engineers",
+      kind: "filtered",
+      share: 30,
+      sort: "role_started",
+    },
+  ],
+});
+
+function fixture(filters: unknown = vector!.input.filters) {
   const loadBasis = vi
     .fn<StrategyPoolProbeStore["loadStrategyPoolProbeBasis"]>()
     .mockResolvedValue({
       outcome: "ready",
       asOfDateUtc: vector!.input.asOfDate,
-      filtersSchemaVersion: 2,
-      mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v2",
-      filters: vector!.input.filters,
+      filtersSchemaVersion: 3,
+      mappingContractId: strategyCrustdataMappingContractIdV3,
+      filters,
     });
+  let probeNumber = 10;
   const admit = vi
     .fn<StrategyPoolProbeStore["admitStrategyPoolProbe"]>()
-    .mockImplementation(async (command) => ({
-      outcome: "admitted",
-      probeId: id(7),
-      attemptId: id(8),
-      claimToken: command.claimToken,
-      requestHash: command.requestHash,
-    }));
+    .mockImplementation(async (command) => {
+      probeNumber += 2;
+      return {
+        outcome: "admitted",
+        probeId: id(probeNumber),
+        attemptId: id(probeNumber + 1),
+        claimToken: command.claimToken,
+        requestHash: command.requestHash,
+      };
+    });
   const settle = vi
     .fn<StrategyPoolProbeStore["settleStrategyPoolProbe"]>()
     .mockImplementation(async ({ observation }) => ({
@@ -65,14 +98,17 @@ function fixture() {
     providerErrorCode: null,
     retryAfterMs: null,
   });
+  const sleep = vi.fn(async () => undefined);
   return {
     admit,
     loadBasis,
     probe,
     settle,
+    sleep,
     ports: {
       newClaimToken: () => id(9),
       provider: { probe },
+      sleep,
       store: {
         admitStrategyPoolProbe: admit,
         loadStrategyPoolProbeBasis: loadBasis,
@@ -83,12 +119,22 @@ function fixture() {
 }
 
 describe("Strategy pool-size probe", () => {
-  it("sends one closed limit-1 count request for the exact compiled Strategy", async () => {
+  it("sends one closed limit-1 count request for Filters without named routes", async () => {
     const f = fixture();
-    await expect(estimateStrategyPoolSize(input, f.ports)).resolves.toEqual({
+    const result = await estimateStrategyPoolSize(input, f.ports);
+    expect(strategyPoolProbeResponseSchema.parse(result)).toEqual({
       outcome: "estimated",
       totalCount: 4_210,
       observedAt,
+      routes: [
+        {
+          routeId: null,
+          intent: null,
+          outcome: "estimated",
+          totalCount: 4_210,
+          observedAt,
+        },
+      ],
     });
     expect(f.probe).toHaveBeenCalledOnce();
     const request = f.probe.mock.calls[0]![0];
@@ -103,30 +149,114 @@ describe("Strategy pool-size probe", () => {
       ...input,
       asOfDateUtc: vector!.input.asOfDate,
       claimToken: id(9),
-      compilerId: "strategy-crustdata-compiler-v2",
-      mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v2",
+      compilerId: "strategy-crustdata-compiler-v3",
+      mappingContractId: strategyCrustdataMappingContractIdV3,
       routeId: null,
     });
     expect(admitted.requestHash).toMatch(/^[0-9a-f]{64}$/u);
     expect(f.settle).toHaveBeenCalledWith({
-      attemptId: id(8),
+      attemptId: id(13),
       claimToken: id(9),
       observation: expect.objectContaining({ totalCount: 4_210 }),
-      probeId: id(7),
+      probeId: id(12),
     });
+  });
+
+  it("counts every named route with its own fenced request and sums an upper bound", async () => {
+    const f = fixture(routedFilters);
+    f.probe
+      .mockResolvedValueOnce({
+        providerDispatched: true,
+        providerOutcome: "accepted",
+        totalCount: 2_400,
+        creditsUsedMilli: 30,
+        usageOutcome: "known",
+        providerRequestId: null,
+        providerErrorCode: null,
+        retryAfterMs: null,
+      })
+      .mockResolvedValueOnce({
+        providerDispatched: true,
+        providerOutcome: "accepted",
+        totalCount: 310,
+        creditsUsedMilli: 30,
+        usageOutcome: "known",
+        providerRequestId: null,
+        providerErrorCode: null,
+        retryAfterMs: null,
+      });
+    const result = await estimateStrategyPoolSize(input, f.ports);
+    expect(result).toMatchObject({
+      outcome: "estimated",
+      totalCount: 2_710,
+      routes: [
+        {
+          routeId: "senior_engineer",
+          intent: "Core NYC ICs",
+          totalCount: 2_400,
+        },
+        { routeId: "staff_title", intent: "Staff engineers", totalCount: 310 },
+      ],
+    });
+    expect(f.admit.mock.calls.map(([command]) => command.routeId)).toEqual([
+      "senior_engineer",
+      "staff_title",
+    ]);
+    const requests = f.probe.mock.calls.map(([request]) => request.filters);
+    expect(requests[0]!.conditions[0]).toEqual({
+      conditions: [vector!.expected.conditions[0]!.conditions[0]],
+      op: "or",
+    });
+    expect(requests[1]!.conditions[0]).toEqual({
+      conditions: [vector!.expected.conditions[0]!.conditions[1]],
+      op: "or",
+    });
+    expect(requests[0]!.conditions.slice(1)).toEqual(
+      vector!.expected.conditions.slice(1),
+    );
+    const hashes = f.admit.mock.calls.map(([command]) => command.requestHash);
+    expect(new Set(hashes).size).toBe(2);
   });
 
   it("derives a stable request identity from the compiled filter", async () => {
     const compiled = await compileStrategyCrustdataFilters({
       asOfDateUtc: vector!.input.asOfDate,
       filters: vector!.input.filters,
-      mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v2",
+      mappingContractId: strategyCrustdataMappingContractIdV3,
     });
     if (!compiled.ok) throw new Error("Expected the vector to compile");
     const first = await buildStrategyPoolProbeRequest(compiled.value);
     const second = await buildStrategyPoolProbeRequest(compiled.value);
     expect(first.requestHash).toBe(second.requestHash);
     expect(JSON.stringify(first.request)).not.toContain("exclude_profiles");
+    const routes = await compileStrategyCrustdataRoutes({
+      compiled: compiled.value,
+      filters: vector!.input.filters,
+    });
+    if (!routes.ok) throw new Error("Expected the vector to compile routes");
+    const whole = await buildStrategyPoolProbeRequest({
+      ...compiled.value,
+      wireFilter: routes.value[0]!.wireFilter,
+    });
+    // The implicit whole-root route shares the cached whole-Strategy count.
+    expect(whole.requestHash).toBe(first.requestHash);
+    expect(routes.value[0]!.filterHash).toBe(compiled.value.filterHash);
+  });
+
+  it("builds the closed count request for every compiled Filters V3 vector", async () => {
+    expect(strategyCrustdataGoldenVectorsV3.length).toBeGreaterThan(0);
+    for (const v3Vector of strategyCrustdataGoldenVectorsV3) {
+      const compiled = await compileStrategyCrustdataFilters({
+        asOfDateUtc: v3Vector.input.asOfDate,
+        filters: v3Vector.input.filters,
+        mappingContractId: strategyCrustdataMappingContractIdV3,
+      });
+      if (!compiled.ok) throw new Error(`Expected ${v3Vector.id} to compile`);
+      const { request } = await buildStrategyPoolProbeRequest(compiled.value);
+      expect(strategyPoolProbeWireRequestSchema.parse(request).filters).toEqual(
+        compiled.value.wireFilter,
+      );
+    }
   });
 
   it("reuses a cached count without calling the provider", async () => {
@@ -137,13 +267,25 @@ describe("Strategy pool-size probe", () => {
       totalCount: 60_001,
       observedAt,
     });
-    await expect(estimateStrategyPoolSize(input, f.ports)).resolves.toEqual({
+    await expect(
+      estimateStrategyPoolSize(input, f.ports),
+    ).resolves.toMatchObject({
       outcome: "estimated",
       totalCount: 60_001,
       observedAt,
     });
     expect(f.probe).not.toHaveBeenCalled();
     expect(f.settle).not.toHaveBeenCalled();
+  });
+
+  it("waits once for the shared Search permit before counting a route", async () => {
+    const f = fixture();
+    f.admit.mockResolvedValueOnce({ outcome: "waiting" });
+    const result = await estimateStrategyPoolSize(input, f.ports);
+    expect(result.outcome).toBe("estimated");
+    expect(f.sleep).toHaveBeenCalledOnce();
+    expect(f.admit).toHaveBeenCalledTimes(2);
+    expect(f.probe).toHaveBeenCalledOnce();
   });
 
   it.each(["waiting", "forbidden", "stale", "unavailable"] as const)(
@@ -155,10 +297,32 @@ describe("Strategy pool-size probe", () => {
         outcome,
         totalCount: null,
         observedAt: null,
+        routes: [
+          {
+            routeId: null,
+            intent: null,
+            outcome,
+            totalCount: null,
+            observedAt: null,
+          },
+        ],
       });
       expect(f.probe).not.toHaveBeenCalled();
     },
   );
+
+  it("stops counting later routes after a stale admission", async () => {
+    const f = fixture(routedFilters);
+    f.admit.mockResolvedValueOnce({ outcome: "stale" });
+    const result = await estimateStrategyPoolSize(input, f.ports);
+    expect(result.outcome).toBe("stale");
+    expect(result.routes.map((route) => route.outcome)).toEqual([
+      "stale",
+      "unavailable",
+    ]);
+    expect(f.admit).toHaveBeenCalledOnce();
+    expect(f.probe).not.toHaveBeenCalled();
+  });
 
   it("stops before admission when the basis is not the exact current version", async () => {
     const f = fixture();
@@ -179,7 +343,7 @@ describe("Strategy pool-size probe", () => {
     const f = fixture();
     f.probe.mockRejectedValue(new Error("PRIVATE_PROVIDER_ERROR"));
     const result = await estimateStrategyPoolSize(input, f.ports);
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       outcome: "unavailable",
       totalCount: null,
       observedAt: null,
@@ -212,11 +376,32 @@ describe("Strategy pool-size probe", () => {
   });
 
   it("never dispatches a second request after a stale settlement", async () => {
-    const f = fixture();
+    const f = fixture(routedFilters);
     f.settle.mockResolvedValue({ outcome: "stale" });
     expect((await estimateStrategyPoolSize(input, f.ports)).outcome).toBe(
       "stale",
     );
     expect(f.probe).toHaveBeenCalledOnce();
+  });
+
+  it("reports no estimate unless every route was counted", () => {
+    expect(
+      combineStrategyPoolProbeRoutes([
+        {
+          routeId: "a",
+          intent: "A",
+          outcome: "estimated",
+          totalCount: 10,
+          observedAt,
+        },
+        {
+          routeId: "b",
+          intent: "B",
+          outcome: "waiting",
+          totalCount: null,
+          observedAt: null,
+        },
+      ]),
+    ).toMatchObject({ outcome: "waiting", totalCount: null });
   });
 });

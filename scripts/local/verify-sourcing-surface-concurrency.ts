@@ -4,8 +4,43 @@ import { pathToFileURL } from "node:url";
 
 import { Client } from "pg";
 
+import {
+  cleanUpWithoutOutranking,
+  describeCaughtDiagnostic,
+  diagnosticValue,
+} from "./cleanup-diagnostics.js";
+
 const failureMessage = "Isolated A5-07 concurrency verification failed.";
 const sharedLocalDatabasePort = "54322";
+
+/**
+ * The races assert against lock-status rows, so their messages are not printed
+ * by the foundation lane. A failure names only the closed stage that refused
+ * and the redacted class of what it threw.
+ */
+export const sourcingSurfaceStages = [
+  "target-preflight",
+  "connect",
+  "identity-race",
+  "fixture",
+  "suppression-guard-race",
+  "contact-proof-race",
+  "initial-event-atomicity",
+  "override-continuation-race",
+  "cleanup",
+  "target-postflight",
+  "target-dispose",
+] as const;
+export type SourcingSurfaceStage = (typeof sourcingSurfaceStages)[number];
+
+export function formatSourcingSurfaceFailure(
+  stage: SourcingSurfaceStage,
+  cause: string | null,
+): string {
+  return cause === null
+    ? `Sourcing surface concurrency failed: stage=${stage}.`
+    : `Sourcing surface concurrency failed: stage=${stage} cause=${diagnosticValue(cause)}.`;
+}
 
 type ProbeName = "atomic" | "contact" | "override" | "suppression";
 
@@ -1172,6 +1207,8 @@ export async function verifySourcingSurfaceConcurrency(
   const ids = fixture();
   let fixtureOwned = false;
   let observerConnected = false;
+  let stage: SourcingSurfaceStage = "connect";
+  let failureInFlight = false;
   try {
     await Promise.all([
       first.connect(),
@@ -1195,9 +1232,12 @@ export async function verifySourcingSurfaceConcurrency(
       processId(second),
     ]);
 
+    stage = "identity-race";
     await verifyIdentityRace(first, second, observer, firstPid, secondPid);
+    stage = "fixture";
     await createFixture(observer, ids);
     fixtureOwned = true;
+    stage = "suppression-guard-race";
     await verifySuppressionGuardRace(
       first,
       second,
@@ -1206,6 +1246,7 @@ export async function verifySourcingSurfaceConcurrency(
       firstPid,
       secondPid,
     );
+    stage = "contact-proof-race";
     await verifyContactProofRace(
       first,
       second,
@@ -1214,6 +1255,7 @@ export async function verifySourcingSurfaceConcurrency(
       firstPid,
       secondPid,
     );
+    stage = "initial-event-atomicity";
     await verifyInitialEventAtomicity(
       first,
       second,
@@ -1222,6 +1264,7 @@ export async function verifySourcingSurfaceConcurrency(
       firstPid,
       secondPid,
     );
+    stage = "override-continuation-race";
     await verifyOverrideContinuationRace(
       first,
       second,
@@ -1233,12 +1276,23 @@ export async function verifySourcingSurfaceConcurrency(
     console.log(
       "A5-07 two-connection races passed: identity, Company suppression, contact proof, initial event atomicity, and override continuation.",
     );
+  } catch (caught) {
+    failureInFlight = true;
+    console.error(
+      formatSourcingSurfaceFailure(stage, describeCaughtDiagnostic(caught)),
+    );
+    throw caught;
   } finally {
     await Promise.allSettled([
       first.query("rollback"),
       second.query("rollback"),
     ]);
-    if (observerConnected && fixtureOwned) await removeFixture(observer, ids);
+    if (observerConnected && fixtureOwned)
+      await cleanUpWithoutOutranking(() => removeFixture(observer, ids), {
+        failureInFlight,
+        report: (described) =>
+          console.error(formatSourcingSurfaceFailure("cleanup", described)),
+      });
     await Promise.allSettled([first.end(), second.end(), observer.end()]);
   }
 }

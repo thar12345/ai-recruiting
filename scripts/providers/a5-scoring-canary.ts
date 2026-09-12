@@ -1,5 +1,5 @@
 /** Import-inert operator command. Execution requires the exact reviewed packet. */
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,10 +8,175 @@ import { verifyA5CanarySource } from "./a5-canary-source.ts";
 import { loadA5SelectedWorkflowsCrustConfig } from "./a5-crustdata-probe.ts";
 import {
   a5ScoringCanaryPlan,
+  a5ScoringV3CanaryPlan,
+  a5ScoringV4CanaryPlan,
+  a5ScoringV5CanaryPlan,
   executeA5ScoringCanary,
+  executeA5ScoringV3Canary,
+  type A5ScoringV3CanaryCase,
+  type A5ScoringV4CanaryCase,
+  type A5ScoringV5CanaryCase,
 } from "./a5-scoring-canary-core.ts";
 
+const v3Cases: readonly A5ScoringV3CanaryCase[] = [
+  "scorer_v3_engineer",
+  "scorer_v3_thin",
+];
+const v4Cases: readonly A5ScoringV4CanaryCase[] = [
+  "scorer_v4_nyc_engineer",
+  "scorer_v4_remote_engineer",
+];
+const v5Cases: readonly A5ScoringV5CanaryCase[] = [
+  "scorer_v5_enriched_engineer",
+  "scorer_v5_thin_github",
+  "scorer_v5_thin_no_github",
+];
+
+/** The one migration that seeds scorer prompt v5 from v4. */
+async function promptV5Migration(): Promise<string> {
+  const directory = new URL("../../supabase/migrations/", import.meta.url);
+  const matches: string[] = [];
+  for (const name of (await readdir(directory)).sort()) {
+    if (!name.endsWith(".sql")) continue;
+    const text = await readFile(new URL(name, directory), "utf8");
+    if (text.includes("||$v5_amendment$") && text.includes("candidate_scoring"))
+      matches.push(text);
+  }
+  const [migration] = matches;
+  if (matches.length !== 1 || migration === undefined)
+    throw new Error("Reviewed scoring prompt unavailable.");
+  return migration;
+}
+
+/**
+ * `--case scorer_v3_*` exercises inactive scorer prompt v3 and
+ * `--case scorer_v4_*` inactive prompt v4 (classifier v2 relocation rule) on
+ * synthetic profiles under the user's dated live-verification approval. It
+ * never activates a stored prompt or reads product data. The first
+ * prompt_v3_* attempts stay journaled: the adapter refused them before
+ * dispatch.
+ */
+async function runA5ScoringV3CanaryCommand(
+  caseId: A5ScoringV3CanaryCase | A5ScoringV4CanaryCase | A5ScoringV5CanaryCase,
+  args: readonly string[],
+) {
+  const read = (path: string) =>
+    readFile(
+      new URL(`../../supabase/migrations/${path}`, import.meta.url),
+      "utf8",
+    );
+  const promptV2Migration = await read(
+    "20260910201641_ground_candidate_scoring_evidence.sql",
+  );
+  const promptV3Migration = await read(
+    "20260911151000_candidate_scoring_policy_v2.sql",
+  );
+  const v3Case = v3Cases.find((item) => item === caseId);
+  const v4Case = v4Cases.find((item) => item === caseId);
+  const v5Case = v5Cases.find((item) => item === caseId);
+  const promptV4Migration = await read(
+    "20260911170000_candidate_evidence_classifier_v2.sql",
+  );
+  const plan =
+    v3Case !== undefined
+      ? a5ScoringV3CanaryPlan(v3Case, promptV2Migration, promptV3Migration)
+      : v5Case !== undefined
+        ? a5ScoringV5CanaryPlan(
+            v5Case,
+            promptV2Migration,
+            promptV3Migration,
+            promptV4Migration,
+            await promptV5Migration(),
+          )
+        : a5ScoringV4CanaryPlan(
+            v4Case ?? "scorer_v4_nyc_engineer",
+            promptV2Migration,
+            promptV3Migration,
+            promptV4Migration,
+          );
+  if (args.length === 0 || (args.length === 1 && args[0] === "--preview")) {
+    process.stdout.write(
+      `${JSON.stringify(
+        {
+          phase: "preview",
+          plan,
+          freeMetadataCalls: 0,
+          requirements: [
+            "exact_source_sha",
+            "exact_request_checksum",
+            "live_verification_authorized",
+          ],
+          journal: "<git-common-dir>/provena-a5-canaries/",
+          automaticRetry: false,
+          sourcePiiRetention: "synthetic_only_no_product_data",
+          operatorAssessment: "required",
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    return 0;
+  }
+  if (
+    args.length !== 6 ||
+    args[0] !== "--execute" ||
+    args[1] !== "--source-sha" ||
+    !/^[0-9a-f]{40}$/u.test(args[2] ?? "") ||
+    args[3] !== "--request-checksum" ||
+    args[4] !== plan.requestChecksum ||
+    args[5] !== "--live-verification-authorized"
+  ) {
+    process.stdout.write('{"code":"invalid_canary_arguments_no_requests"}\n');
+    return 2;
+  }
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const { sourceSha, journalDirectory } = verifyA5CanarySource({
+    root,
+    kind: "scoring",
+    expectedSourceSha: args[2] ?? "",
+  });
+  const journal = createA5CanaryJournal(journalDirectory, process.getuid?.());
+  try {
+    const report = await executeA5ScoringV3Canary(
+      plan,
+      {
+        authorizedRequestChecksum: args[4],
+        expectedSourceSha: args[2] ?? "",
+        sourceSha,
+      },
+      {
+        claim: journal.claim,
+        now: Date.now,
+        createScorer: async () => {
+          const { apiKey } =
+            await loadA5SelectedWorkflowsCrustConfig("OPENAI_API_KEY");
+          if (!apiKey) throw new Error("Canary configuration unavailable.");
+          const { createOpenAICandidateScorer } =
+            await import("@provena/integrations/sourcing/openai");
+          return createOpenAICandidateScorer(apiKey);
+        },
+      },
+    );
+    await journal.finish(report);
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    // A machine result never stands in for the required operator assessment.
+    return 2;
+  } finally {
+    await journal.close();
+  }
+}
+
 export async function runA5ScoringCanaryCommand(args: readonly string[]) {
+  if (args[0] === "--case") {
+    const caseId = [...v3Cases, ...v4Cases, ...v5Cases].find(
+      (item) => item === args[1],
+    );
+    if (caseId === undefined) {
+      process.stdout.write('{"code":"invalid_canary_arguments_no_requests"}\n');
+      return 2;
+    }
+    return runA5ScoringV3CanaryCommand(caseId, args.slice(2));
+  }
   const plan = a5ScoringCanaryPlan(
     await readFile(
       new URL(

@@ -7,9 +7,12 @@ import {
   type ContactEnrichmentDiscoveryErrorCode,
   type CrustAccountCapabilityInventory,
   type CrustCapability,
+  type CrustCompanyAccountAccess,
+  type CrustCompanyEndpointAccess,
   type CrustEndpointCapability,
   type CrustFieldEvidence,
 } from "@provena/application";
+import { employerFactsAccountRequirementsV1 } from "@provena/contracts";
 import { z } from "zod";
 
 import { crustSearchFieldPath } from "./search-field-aliases.ts";
@@ -198,6 +201,52 @@ export function parseCrustAccountCapabilityInventory(
       }),
     }),
   };
+}
+
+/**
+ * Company endpoint grants for employer facts, from the same inventory body. A
+ * required field counts only when it is listed enabled and no disabled path
+ * covers it; an absent row is unknown, never granted.
+ */
+export function parseCrustCompanyEndpointGrants(
+  body: unknown,
+): CrustCapabilityParseResult<CrustCompanyAccountAccess> {
+  const parsed = permissions.safeParse(body);
+  if (!parsed.success)
+    return { ok: false, errorCode: "provider_response_malformed" };
+  const grant = (
+    requirement: (typeof employerFactsAccountRequirementsV1)[keyof typeof employerFactsAccountRequirementsV1],
+  ): CrustCompanyEndpointAccess | null => {
+    const rows = parsed.data.endpoints.filter(
+      (endpoint) => endpoint.path === requirement.path,
+    );
+    if (rows.length > 1) return null;
+    const row = rows[0];
+    if (row === undefined)
+      return Object.freeze({
+        access: "unknown",
+        effectiveRateLimitRpm: null,
+        requiredFieldsEnabled: false,
+      });
+    const enabled = row.fields?.enabled ?? [];
+    const disabled = row.fields?.disabled ?? [];
+    return Object.freeze({
+      access: row.status === "enabled" ? "granted" : "denied",
+      effectiveRateLimitRpm: row.effective_rate_limit_rpm,
+      requiredFieldsEnabled: requirement.responseFields.every(
+        (field) =>
+          enabled.includes(field) &&
+          !disabled.some(
+            (path) => field === path || field.startsWith(`${path}.`),
+          ),
+      ),
+    });
+  };
+  const search = grant(employerFactsAccountRequirementsV1.search);
+  const enrich = grant(employerFactsAccountRequirementsV1.enrich);
+  return search === null || enrich === null
+    ? { ok: false, errorCode: "provider_response_malformed" }
+    : { ok: true, value: Object.freeze({ search, enrich }) };
 }
 
 /** Compatibility projection for B's exact contact admission contract. */

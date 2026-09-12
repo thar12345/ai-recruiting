@@ -127,13 +127,13 @@ insert into app.strategy_versions(
 ) values(
   pg_temp.a513_id(51),pg_temp.a513_id(50),1,'human_edit',
   pg_temp.a513_id(41),pg_temp.a513_id(43),
-  '{"schemaVersion":2,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"VP Engineering"}]},"hardConstraints":[]}'::jsonb,
+  '{"schemaVersion":3,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"VP Engineering"}]},"hardConstraints":[]}'::jsonb,
   'Headline includes VP Engineering','Platform leadership',
-  'A5-13 reviewed base',pg_temp.a513_id(10),2,2,1,
-  'crust-person-search-2025-11-01.strategy-filters-v2',
+  'A5-13 reviewed base',pg_temp.a513_id(10),2,3,1,
+  'crust-person-search-2025-11-01.strategy-filters-v3',
   pg_temp.a513_id(30),pg_temp.a513_id(20),pg_temp.a513_id(40),pg_temp.a513_id(42),
   private.strategy_content_checksum(
-    '{"schemaVersion":2,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"VP Engineering"}]},"hardConstraints":[]}'::jsonb,
+    '{"schemaVersion":3,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"VP Engineering"}]},"hardConstraints":[]}'::jsonb,
     '{"schemaVersion":1,"items":[{"id":"platform","label":"Platform leadership","description":"Has led developer platform work.","effect":"positive","weightLabel":"high","magnitude":3,"ordinal":0,"hardConstraintFilterIds":[]}]}'::jsonb
   ),repeat('d',64),'direct_edit',pg_temp.a513_id(10)
 );
@@ -424,7 +424,7 @@ insert into app.feedback_events(
   'manual_note',pg_temp.a513_id(3100)
 );
 update app.ai_prompt_versions set activated_at=now()
-where id='a5130000-0000-4000-8000-000000000002';
+where id='a5130000-0000-4000-8000-000000000003';
 
 reset role;
 set local role provena_web;
@@ -476,7 +476,7 @@ select private.settle_strategy_feedback_review(
   pg_catalog.jsonb_build_object(
     'schemaVersion',1,
     'afterState',pg_catalog.jsonb_build_object(
-      'filters','{"schemaVersion":2,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"Engineering leader"}]},"hardConstraints":[{"id":"hard_intern","kind":"text","field":"current_title","match":"phrase","polarity":"exclude","value":"Intern"}]}'::jsonb,
+      'filters','{"schemaVersion":3,"root":{"id":"root","kind":"all","children":[{"id":"title","kind":"text","field":"headline","match":"phrase","polarity":"include","value":"Engineering leader"}]},"hardConstraints":[{"id":"hard_intern","kind":"text","field":"current_title","match":"phrase","polarity":"exclude","value":"Intern"}]}'::jsonb,
       'criteria','{"schemaVersion":1,"items":[{"id":"platform","label":"Platform leadership","description":"Has led developer platform work.","effect":"positive","weightLabel":"high","magnitude":3,"ordinal":0,"hardConstraintFilterIds":[]},{"id":"exclude_intern","label":"Exclude interns","description":"Exclude internship-level titles from this search.","effect":"hard_exclude","weightLabel":null,"magnitude":null,"ordinal":1,"hardConstraintFilterIds":["hard_intern"]}]}'::jsonb
     ),
     'changedBlocks',pg_catalog.jsonb_build_array('filters','criteria'),

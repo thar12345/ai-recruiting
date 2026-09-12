@@ -1,0 +1,474 @@
+{
+  "caseId": "person_enrich_profile",
+  "requestChecksum": "b48a9c569cf809de1f7c50cfa81f2b8daff22959ff00a38e8ad462d12d1671f3",
+  "sourceChecksum": "1bc4d1968fdc4dad0b2714bb1392fa2473d9836df030893a1a6eba02e9b9401f",
+  "observedAt": "2026-09-12T09:13:52.707Z",
+  "contactFieldsRequested": false,
+  "rawResponseRetention": "memory_only_redacted_shape",
+  "calls": 8,
+  "seed": {
+    "primaryHttpStatus": 200,
+    "fallbackUsed": false,
+    "finalHttpStatus": 200,
+    "returned": 3,
+    "identitiesWithProfileUrl": 3
+  },
+  "enrichCalls": [
+    {
+      "ordinal": 0,
+      "outcome": "accepted",
+      "dispatched": true,
+      "errorCode": null,
+      "matchStatus": "matched",
+      "creditsUsedMilli": 1000,
+      "rateRemainingPresent": true,
+      "responseBytesBucket": "le16k"
+    },
+    {
+      "ordinal": 1,
+      "outcome": "accepted",
+      "dispatched": true,
+      "errorCode": null,
+      "matchStatus": "matched",
+      "creditsUsedMilli": 1000,
+      "rateRemainingPresent": true,
+      "responseBytesBucket": "le16k"
+    },
+    {
+      "ordinal": 2,
+      "outcome": "accepted",
+      "dispatched": true,
+      "errorCode": null,
+      "matchStatus": "matched",
+      "creditsUsedMilli": 1000,
+      "rateRemainingPresent": true,
+      "responseBytesBucket": "le128k"
+    }
+  ],
+  "responseShape": {
+    "[]": ["array:le3"],
+    "[][]": ["object"],
+    "[][].match_status": ["token:matched"],
+    "[][].match_type": ["token:professional_network_profile_url"],
+    "[][].matched_on": ["url"],
+    "[][].matches": ["array:le3"],
+    "[][].matches[]": ["object"],
+    "[][].matches[].confidence_score": ["integer:le1"],
+    "[][].matches[].person_data": ["object"],
+    "[][].matches[].person_data.basic_profile": ["object"],
+    "[][].matches[].person_data.basic_profile.current_title": ["text"],
+    "[][].matches[].person_data.basic_profile.first_name": ["text"],
+    "[][].matches[].person_data.basic_profile.headline": ["text"],
+    "[][].matches[].person_data.basic_profile.languages": ["array:0"],
+    "[][].matches[].person_data.basic_profile.last_name": ["text"],
+    "[][].matches[].person_data.basic_profile.location": ["object"],
+    "[][].matches[].person_data.basic_profile.location.city": ["text"],
+    "[][].matches[].person_data.basic_profile.location.continent": ["text"],
+    "[][].matches[].person_data.basic_profile.location.country": ["text"],
+    "[][].matches[].person_data.basic_profile.location.full_location": ["null"],
+    "[][].matches[].person_data.basic_profile.location.raw": ["text"],
+    "[][].matches[].person_data.basic_profile.location.state": ["text"],
+    "[][].matches[].person_data.basic_profile.name": ["text"],
+    "[][].matches[].person_data.basic_profile.normalized_title": ["object"],
+    "[][].matches[].person_data.basic_profile.normalized_title.confident": [
+      "boolean"
+    ],
+    "[][].matches[].person_data.basic_profile.normalized_title.department": [
+      "text"
+    ],
+    "[][].matches[].person_data.basic_profile.normalized_title.matched_title": [
+      "text"
+    ],
+    "[][].matches[].person_data.basic_profile.normalized_title.similarity": [
+      "decimal:le1"
+    ],
+    "[][].matches[].person_data.basic_profile.normalized_title.sub_department": [
+      "text"
+    ],
+    "[][].matches[].person_data.basic_profile.professional_network_name": [
+      "text"
+    ],
+    "[][].matches[].person_data.basic_profile.profile_picture_permalink": [
+      "url"
+    ],
+    "[][].matches[].person_data.basic_profile.summary": ["text"],
+    "[][].matches[].person_data.crustdata_person_id": ["integer:gt1e6"],
+    "[][].matches[].person_data.education": ["object"],
+    "[][].matches[].person_data.education.schools": ["array:le20", "array:le3"],
+    "[][].matches[].person_data.education.schools[]": ["object"],
+    "[][].matches[].person_data.education.schools[].activities_and_societies": [
+      "text"
+    ],
+    "[][].matches[].person_data.education.schools[].degree": ["text"],
+    "[][].matches[].person_data.education.schools[].description": ["text"],
+    "[][].matches[].person_data.education.schools[].end_year": [
+      "integer:le1e6",
+      "null"
+    ],
+    "[][].matches[].person_data.education.schools[].field_of_study": ["text"],
+    "[][].matches[].person_data.education.schools[].institute_logo_permalink": [
+      "null",
+      "url"
+    ],
+    "[][].matches[].person_data.education.schools[].institute_logo_url": [
+      "text",
+      "url"
+    ],
+    "[][].matches[].person_data.education.schools[].location": ["object"],
+    "[][].matches[].person_data.education.schools[].location.city": [
+      "null",
+      "text"
+    ],
+    "[][].matches[].person_data.education.schools[].location.continent": [
+      "null",
+      "text"
+    ],
+    "[][].matches[].person_data.education.schools[].location.country": [
+      "null",
+      "text"
+    ],
+    "[][].matches[].person_data.education.schools[].location.raw": [
+      "null",
+      "text"
+    ],
+    "[][].matches[].person_data.education.schools[].location.state": [
+      "null",
+      "text"
+    ],
+    "[][].matches[].person_data.education.schools[].professional_network_id": [
+      "text"
+    ],
+    "[][].matches[].person_data.education.schools[].school": ["text"],
+    "[][].matches[].person_data.education.schools[].start_year": [
+      "integer:le1e6",
+      "null"
+    ],
+    "[][].matches[].person_data.experience": ["object"],
+    "[][].matches[].person_data.experience.employment_details": ["object"],
+    "[][].matches[].person_data.experience.employment_details.current": [
+      "array:le20",
+      "array:le3"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[]": [
+      "object"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].company_description": [
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].company_headcount_latest": [
+      "integer:le100",
+      "integer:le1e6",
+      "null"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].company_headcount_range": [
+      "null",
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].company_industries": [
+      "array:le3",
+      "null"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].company_professional_network_industry": [
+      "null",
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].company_professional_network_profile_url": [
+      "null",
+      "url"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].company_profile_picture_permalink": [
+      "text",
+      "url"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].company_status": [
+      "null",
+      "token:active"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].company_website": [
+      "null",
+      "url"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].company_website_domain": [
+      "null",
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].crustdata_company_id": [
+      "integer:gt1e6",
+      "integer:le1e6",
+      "null"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].description": [
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].employment_type": [
+      "enum_text:full_time",
+      "enum_text:part_time",
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].end_date": [
+      "null"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].function_category": [
+      "enum_text:engineering",
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].is_default": [
+      "boolean"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].location": [
+      "object"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].name": [
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].position_id": [
+      "integer:gt1e6"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].professional_network_id": [
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].seniority_level": [
+      "enum_text:cxo",
+      "enum_text:entry_level",
+      "enum_text:entry_level_manager",
+      "enum_text:senior"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].start_date": [
+      "datetime"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].title": [
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].years_at_company": [
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.current[].years_at_company_raw": [
+      "integer:0",
+      "integer:le1",
+      "integer:le100"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past": [
+      "array:le20",
+      "array:le3"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[]": [
+      "object"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].company_description": [
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].company_headcount_latest": [
+      "integer:le1",
+      "integer:le100",
+      "integer:le1e6"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].company_headcount_range": [
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].company_industries": [
+      "array:le3"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].company_professional_network_industry": [
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].company_professional_network_profile_url": [
+      "url"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].company_profile_picture_permalink": [
+      "url"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].company_status": [
+      "token:active"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].company_website": [
+      "url"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].company_website_domain": [
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].crustdata_company_id": [
+      "integer:gt1e6"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].description": [
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].employment_type": [
+      "enum_text:apprenticeship",
+      "enum_text:full_time",
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].end_date": [
+      "datetime"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].function_category": [
+      "enum_text:engineering",
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].is_default": [
+      "boolean"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].location": [
+      "object"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].name": [
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].position_id": [
+      "integer:gt1e6"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].professional_network_id": [
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].seniority_level": [
+      "enum_text:director",
+      "enum_text:entry_level",
+      "enum_text:in_training",
+      "enum_text:senior",
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].start_date": [
+      "datetime"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].title": [
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].years_at_company": [
+      "text"
+    ],
+    "[][].matches[].person_data.experience.employment_details.past[].years_at_company_raw": [
+      "integer:0",
+      "integer:le1",
+      "integer:le100"
+    ],
+    "[][].matches[].person_data.honors": ["array:0"],
+    "[][].matches[].person_data.skills": ["object"],
+    "[][].matches[].person_data.skills.professional_network_skills": [
+      "array:0",
+      "array:gt20",
+      "array:le20"
+    ],
+    "[][].matches[].person_data.skills.professional_network_skills[]": ["text"],
+    "[][].matches[].person_data.social_handles": ["object"],
+    "[][].matches[].person_data.social_handles.dev_platform_identifier": [
+      "object"
+    ],
+    "[][].matches[].person_data.social_handles.dev_platform_identifier.profile_url": [
+      "null"
+    ],
+    "[][].matches[].person_data.social_handles.professional_network_identifier": [
+      "object"
+    ],
+    "[][].matches[].person_data.social_handles.professional_network_identifier.profile_url": [
+      "url"
+    ],
+    "[][].matches[].person_data.social_handles.twitter_identifier": ["object"],
+    "[][].matches[].person_data.social_handles.twitter_identifier.slug": [
+      "text"
+    ],
+    "$": ["array:le3"]
+  },
+  "contactKeyPathsInResponses": [],
+  "profiles": [
+    {
+      "ordinal": 0,
+      "normalizerOk": true,
+      "schemaVersion": 2,
+      "evidenceScope": "profile_enrich",
+      "providerPersonIdMatchesSeed": true,
+      "profileUrlMatchesRequest": true,
+      "availability": {
+        "summary": "present",
+        "skills": "absent",
+        "honors": "absent",
+        "certifications": "not_entitled",
+        "headline": "present",
+        "locationRaw": "present"
+      },
+      "counts": {
+        "currentEmployment": 1,
+        "pastEmployment": 4,
+        "education": 2,
+        "currentDescriptionsPresent": 0,
+        "pastDescriptionsPresent": 3,
+        "skillsCount": null
+      },
+      "thin": false,
+      "contactKeysInSnapshot": false
+    },
+    {
+      "ordinal": 1,
+      "normalizerOk": true,
+      "schemaVersion": 2,
+      "evidenceScope": "profile_enrich",
+      "providerPersonIdMatchesSeed": true,
+      "profileUrlMatchesRequest": true,
+      "availability": {
+        "summary": "present",
+        "skills": "present",
+        "honors": "absent",
+        "certifications": "not_entitled",
+        "headline": "present",
+        "locationRaw": "present"
+      },
+      "counts": {
+        "currentEmployment": 1,
+        "pastEmployment": 3,
+        "education": 2,
+        "currentDescriptionsPresent": 1,
+        "pastDescriptionsPresent": 3,
+        "skillsCount": 20
+      },
+      "thin": false,
+      "contactKeysInSnapshot": false
+    },
+    {
+      "ordinal": 2,
+      "normalizerOk": true,
+      "schemaVersion": 2,
+      "evidenceScope": "profile_enrich",
+      "providerPersonIdMatchesSeed": true,
+      "profileUrlMatchesRequest": true,
+      "availability": {
+        "summary": "present",
+        "skills": "present",
+        "honors": "absent",
+        "certifications": "not_entitled",
+        "headline": "present",
+        "locationRaw": "present"
+      },
+      "counts": {
+        "currentEmployment": 6,
+        "pastEmployment": 7,
+        "education": 4,
+        "currentDescriptionsPresent": 6,
+        "pastDescriptionsPresent": 6,
+        "skillsCount": 56
+      },
+      "thin": false,
+      "contactKeysInSnapshot": false
+    }
+  ],
+  "devPlatform": [],
+  "paidCalls": [
+    {
+      "endpoint": "/person/search",
+      "creditsUsedMilli": 90
+    },
+    {
+      "endpoint": "/person/enrich",
+      "creditsUsedMilli": 1000
+    },
+    {
+      "endpoint": "/person/enrich",
+      "creditsUsedMilli": 1000
+    },
+    {
+      "endpoint": "/person/enrich",
+      "creditsUsedMilli": 1000
+    }
+  ],
+  "outcome": "operator_quality_review_required",
+  "creditsUsedMilli": 3090,
+  "balanceWithheld": true,
+  "syntheticReplacements": "none_needed_shape_only_no_values"
+}

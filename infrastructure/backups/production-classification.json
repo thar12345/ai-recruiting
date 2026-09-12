@@ -70,6 +70,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.candidate_signal_evaluations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.candidate_signal_policies",
+      "disposition": "migration-recreated"
+    },
+    {
       "name": "app.candidate_state_events",
       "disposition": "exported"
     },
@@ -466,6 +474,18 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_enrichment_authorizations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_enrichment_policies",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.sourcing_enrichment_work_items",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sourcing_evaluation_attempts",
       "disposition": "exported"
     },
@@ -510,6 +530,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_run_routes",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sourcing_run_terminal_actions",
       "disposition": "exported"
     },
@@ -543,6 +567,10 @@
     },
     {
       "name": "app.sourcing_search_settlements",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_signal_probes",
       "disposition": "exported"
     },
     {
@@ -582,6 +610,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.strategy_criterion_evidence_profiles",
+      "disposition": "exported"
+    },
+    {
       "name": "app.strategy_expansion_proposals",
       "disposition": "exported"
     },
@@ -591,6 +623,10 @@
     },
     {
       "name": "app.strategy_feedback_reviews",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_generation_candidates",
       "disposition": "exported"
     },
     {

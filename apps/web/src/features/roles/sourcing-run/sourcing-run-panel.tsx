@@ -70,6 +70,7 @@ import {
   idleSourcingRunActionState,
   type SourcingRunActionState,
 } from "@/features/roles/sourcing-run/sourcing-run-action-state";
+import { SourcingRunRoutesTable } from "@/features/roles/sourcing-run/sourcing-run-routes-table";
 import type {
   SourcingRunPanelState,
   SourcingRunLifecycleControlView,
@@ -679,7 +680,13 @@ export function SourcingRunPanel({
             </p>
           </div>
         ) : (
-          <RunSummary run={run} />
+          <>
+            <RunSummary run={run} />
+            <SourcingRunRoutesTable
+              runId={run.runId}
+              view={initialState.routes}
+            />
+          </>
         )}
 
         {controls.status === "unavailable" ? (

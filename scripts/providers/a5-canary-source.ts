@@ -19,7 +19,14 @@ const commonSources = [
 export function verifyA5CanarySource(
   input: Readonly<{
     root: string;
-    kind: "search" | "scoring" | "import";
+    kind:
+      | "search"
+      | "scoring"
+      | "import"
+      | "signal-probe"
+      | "company"
+      | "filters-v3"
+      | "routes";
     expectedSourceSha: string;
   }>,
 ): Readonly<{ sourceSha: string; journalDirectory: string }> {
@@ -28,7 +35,11 @@ export function verifyA5CanarySource(
       !/^[0-9a-f]{40}$/u.test(input.expectedSourceSha) ||
       (input.kind !== "search" &&
         input.kind !== "scoring" &&
-        input.kind !== "import")
+        input.kind !== "import" &&
+        input.kind !== "signal-probe" &&
+        input.kind !== "company" &&
+        input.kind !== "filters-v3" &&
+        input.kind !== "routes")
     )
       throw new Error(failureMessage);
     const root = realpathSync(input.root);
@@ -65,7 +76,18 @@ export function verifyA5CanarySource(
       `scripts/providers/a5-${input.kind}-canary.ts`,
       `scripts/providers/a5-${input.kind}-canary-core.ts`,
       ...(input.kind === "scoring"
-        ? ["supabase/migrations/20260909010000_activate_candidate_scoring.sql"]
+        ? [
+            "supabase/migrations/20260909010000_activate_candidate_scoring.sql",
+            "supabase/migrations/20260910201641_ground_candidate_scoring_evidence.sql",
+            "supabase/migrations/20260911151000_candidate_scoring_policy_v2.sql",
+            "supabase/migrations/20260911170000_candidate_evidence_classifier_v2.sql",
+          ]
+        : []),
+      ...(input.kind === "company"
+        ? [
+            "packages/integrations/src/crust/company-facts.ts",
+            "packages/application/src/employer-facts.ts",
+          ]
         : []),
     ]);
     const commonDirectory = git(["rev-parse", "--git-common-dir"]);

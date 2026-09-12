@@ -1,7 +1,14 @@
 import {
+  canonicalStrategyJson,
+  strategyBooleanFieldsV3,
+  strategyCompanyStatusVocabularyV3,
+  strategyEnumSetMaximumValuesV3,
   strategyExpansionSourceKinds,
   strategyExpansionWarningCodes,
   strategyFeedbackReviewWarningCodes,
+  strategyFunctionVocabularyV3,
+  strategyRouteSortsV3,
+  strategySeniorityVocabularyV3,
 } from "@provena/domain";
 
 type JsonSchema = Record<string, unknown>;
@@ -659,6 +666,522 @@ export const strategyExpansionOpenAIJsonSchema: Readonly<JsonSchema> =
       },
     }),
   });
+const filtersSchemaVersionV3Definition = { enum: [3], type: "integer" };
+const filtersSchemaVersionV3 = reference("filters_schema_version_v3");
+
+function enumSetLeafV3(
+  fields: readonly string[],
+  vocabulary: readonly string[],
+): JsonSchema {
+  return strictObject({
+    field: { enum: fields, type: "string" },
+    id: keySchema,
+    kind: { enum: ["enum_set"], type: "string" },
+    values: {
+      items: { enum: vocabulary, type: "string" },
+      maxItems: strategyEnumSetMaximumValuesV3,
+      minItems: 1,
+      type: "array",
+    },
+  });
+}
+
+function integerBoundLeafV3(
+  fields: readonly string[],
+  minimum: number,
+  maximum: number,
+): JsonSchema {
+  return strictObject({
+    comparison: { enum: ["gt", "gte", "lt", "lte"], type: "string" },
+    field: { enum: fields, type: "string" },
+    id: keySchema,
+    kind: { enum: ["integer_bound"], type: "string" },
+    value: { maximum, minimum, type: "integer" },
+  });
+}
+
+function recencyLeafV3(fields: readonly string[]): JsonSchema {
+  return strictObject({
+    field: { enum: fields, type: "string" },
+    id: keySchema,
+    kind: { enum: ["recency_months"], type: "string" },
+    months: { maximum: 120, minimum: 1, type: "integer" },
+  });
+}
+
+// Field of study is tokenized prose: only included all-words text is admitted.
+const educationLeafV3 = strictObject({
+  field: { enum: ["education_field_of_study"], type: "string" },
+  id: keySchema,
+  kind: { enum: ["text"], type: "string" },
+  match: { enum: ["all_words"], type: "string" },
+  polarity: { enum: ["include"], type: "string" },
+  value: literalSchema,
+});
+const seniorityLeafV3 = enumSetLeafV3(
+  ["current_seniority", "past_seniority", "any_seniority"],
+  [...strategySeniorityVocabularyV3],
+);
+const functionLeafV3 = enumSetLeafV3(
+  ["current_function", "past_function", "any_function"],
+  [...strategyFunctionVocabularyV3],
+);
+const companyStatusLeafV3 = enumSetLeafV3(
+  ["current_company_status"],
+  [...strategyCompanyStatusVocabularyV3],
+);
+const headcountLeafV3 = integerBoundLeafV3(
+  ["current_company_headcount", "past_company_headcount"],
+  1,
+  10_000_000,
+);
+
+const filterLeafV3 = union(
+  textLeaf(textFields),
+  educationLeafV3,
+  setLeaf(setFields),
+  seniorityLeafV3,
+  functionLeafV3,
+  companyStatusLeafV3,
+  headcountLeafV3,
+  integerBoundLeafV3(
+    ["years_of_experience", "current_company_tenure_years"],
+    0,
+    60,
+  ),
+  tenureLeaf,
+  recencyLeafV3(["past_role_ended_within", "profile_updated_within"]),
+  radiusLeaf,
+  strictObject({
+    field: { enum: [...strategyBooleanFieldsV3], type: "string" },
+    id: keySchema,
+    kind: { enum: ["boolean"], type: "string" },
+    value: { enum: [true], type: "boolean" },
+  }),
+);
+const employmentLeafV3 = union(
+  textLeaf(employmentTextFieldsV2),
+  setLeaf(employmentSetFields),
+  seniorityLeafV3,
+  functionLeafV3,
+  companyStatusLeafV3,
+  headcountLeafV3,
+  integerBoundLeafV3(["current_company_tenure_years"], 0, 60),
+  tenureLeaf,
+  recencyLeafV3(["past_role_ended_within"]),
+  booleanLeaf,
+);
+const filtersV3 = strictObject({
+  hardConstraints: {
+    items: union(reference("filter_leaf"), reference("same_employment_hard")),
+    maxItems: 20,
+    type: "array",
+  },
+  root: reference("document_group_4"),
+  schemaVersion: filtersSchemaVersionV3,
+});
+
+/** Filters V3 changes only the leaf vocabulary and the Filters schema version. */
+const sharedDefinitionsV3 = {
+  ...sharedDefinitions,
+  employment_leaf: employmentLeafV3,
+  filter_leaf: filterLeafV3,
+  filters: filtersV3,
+  filters_schema_version_v3: filtersSchemaVersionV3Definition,
+};
+
+function agentResultSchema(): JsonSchema {
+  return strictObject({
+    result: union(
+      strictObject({
+        kind: { enum: ["grounded_explanation"], type: "string" },
+        message: reference("assistant_message"),
+        proposal: { type: "null" },
+        schemaVersion,
+        sources: reference("agent_sources"),
+      }),
+      strictObject({
+        kind: { enum: ["pushback_warning"], type: "string" },
+        message: reference("assistant_message"),
+        proposal: nullable(reference("proposal")),
+        schemaVersion,
+        sources: reference("agent_sources"),
+        warningCode: { enum: ["brain_contradiction"], type: "string" },
+      }),
+      strictObject({
+        kind: { enum: ["out_of_scope_refusal"], type: "string" },
+        message: reference("assistant_message"),
+        proposal: { type: "null" },
+        schemaVersion,
+        sources: {
+          items: reference("agent_source"),
+          maxItems: 0,
+          type: "array",
+        },
+        topic: {
+          enum: [
+            "rejection_diagnosis",
+            "feedback_corpus_analysis",
+            "pipeline_performance",
+            "candidate_or_sourcing_execution",
+            "outreach_or_messaging",
+            "unrelated",
+          ],
+          type: "string",
+        },
+      }),
+      strictObject({
+        kind: { enum: ["proposed_change"], type: "string" },
+        message: reference("assistant_message"),
+        proposal: reference("proposal"),
+        schemaVersion,
+        sources: reference("agent_sources"),
+      }),
+    ),
+  });
+}
+
+/** Filters V3 generation schema used by the inactive Strategy V9 prompt. */
+export const strategyGenerationOpenAIJsonSchemaV3: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: { ...sharedDefinitionsV3, checksum: checksumDefinition },
+    ...strictObject({
+      content: reference("content"),
+      grounding: generationGrounding,
+      schemaVersion,
+    }),
+  });
+
+/** Filters V3 agent schema used by the inactive Strategy-agent V5 prompt. */
+export const strategyAgentOpenAIJsonSchemaV3: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: {
+      ...sharedDefinitionsV3,
+      agent_source: agentSource,
+      agent_sources: agentSources,
+      assistant_message: assistantMessage,
+      proposal,
+    },
+    ...agentResultSchema(),
+  });
+
+/** Expansion proposals over a Filters V3 base use the V3 grammar. */
+export const strategyExpansionOpenAIJsonSchemaV3: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: sharedDefinitionsV3,
+    ...strictObject({
+      afterState: reference("content"),
+      changedBlocks: {
+        type: "array",
+        maxItems: 2,
+        items: { type: "string", enum: ["filters", "criteria"] },
+      },
+      reason: { type: "string" },
+      schemaVersion,
+      sourceReferences: {
+        type: "array",
+        minItems: 1,
+        maxItems: 20,
+        items: strictObject({
+          sourceKey: { type: "string" },
+          sourceKind: {
+            type: "string",
+            enum: [...strategyExpansionSourceKinds],
+          },
+        }),
+      },
+      warnings: {
+        type: "array",
+        maxItems: 10,
+        items: strictObject({
+          code: { type: "string", enum: [...strategyExpansionWarningCodes] },
+          message: { type: "string" },
+          requiresAcknowledgement: { type: "boolean" },
+        }),
+      },
+    }),
+  });
+
+/** Feedback reviews over a Filters V3 base use the V3 grammar. */
+export const strategyFeedbackReviewOpenAIJsonSchemaV3: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: sharedDefinitionsV3,
+    ...strictObject({
+      afterState: reference("content"),
+      changedBlocks: {
+        type: "array",
+        maxItems: 2,
+        items: { type: "string", enum: ["filters", "criteria"] },
+      },
+      reason: { type: "string" },
+      schemaVersion,
+      sourceFeedbackEventIds: {
+        type: "array",
+        minItems: 1,
+        maxItems: 50,
+        items: { type: "string", format: "uuid" },
+      },
+      warnings: {
+        type: "array",
+        maxItems: 10,
+        items: strictObject({
+          code: {
+            type: "string",
+            enum: [...strategyFeedbackReviewWarningCodes],
+          },
+          message: { type: "string" },
+          requiresAcknowledgement: { type: "boolean" },
+        }),
+      },
+    }),
+  });
+
+/**
+ * A named retrieval route. Every property is required under strict mode; the
+ * domain normalizer owns the partition, share-total and root-order rules.
+ */
+const routeV3 = strictObject({
+  childId: keySchema,
+  intent: { type: "string" },
+  kind: { enum: ["filtered"], type: "string" },
+  share: { maximum: 100, minimum: 10, type: "integer" },
+  sort: { enum: [...strategyRouteSortsV3], type: "string" },
+});
+
+/** Filters V3 with named routes; null keeps one implicit whole-root route. */
+const filtersV3Routes = strictObject({
+  hardConstraints: {
+    items: union(reference("filter_leaf"), reference("same_employment_hard")),
+    maxItems: 20,
+    type: "array",
+  },
+  root: reference("document_group_4"),
+  routes: nullable({
+    items: reference("route"),
+    maxItems: 4,
+    minItems: 1,
+    type: "array",
+  }),
+  schemaVersion: filtersSchemaVersionV3,
+});
+
+/** Route-aware Filters V3 changes only the Filters object and adds a route. */
+const sharedDefinitionsV3Routes = {
+  ...sharedDefinitionsV3,
+  filters: filtersV3Routes,
+  route: routeV3,
+};
+
+/** Route-aware Filters V3 generation schema used by the inactive V10 prompt. */
+export const strategyGenerationOpenAIJsonSchemaV3Routes: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: { ...sharedDefinitionsV3Routes, checksum: checksumDefinition },
+    ...strictObject({
+      content: reference("content"),
+      grounding: generationGrounding,
+      schemaVersion,
+    }),
+  });
+
+/** Route-aware Filters V3 agent schema used by the inactive agent V6 prompt. */
+export const strategyAgentOpenAIJsonSchemaV3Routes: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: {
+      ...sharedDefinitionsV3Routes,
+      agent_source: agentSource,
+      agent_sources: agentSources,
+      assistant_message: assistantMessage,
+      proposal,
+    },
+    ...agentResultSchema(),
+  });
+
+/**
+ * A ranked retrieval route: the provider ranks one root child's exact pool by
+ * relevance to a plain query grounded in the Brains, so it carries no sort.
+ * The domain normalizer owns the query word, character and grounding rules.
+ */
+const rankedRouteV3 = strictObject({
+  childId: keySchema,
+  intent: { type: "string" },
+  kind: { enum: ["ranked"], type: "string" },
+  query: { type: "string" },
+  share: { maximum: 100, minimum: 10, type: "integer" },
+});
+
+/** Filters V3 whose named routes may be filtered or ranked. */
+const sharedDefinitionsV3RankedRoutes = {
+  ...sharedDefinitionsV3Routes,
+  route: union(routeV3, rankedRouteV3),
+};
+
+/** Ranked-route Filters V3 generation schema used by the inactive V11 prompt. */
+export const strategyGenerationOpenAIJsonSchemaV3RankedRoutes: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: { ...sharedDefinitionsV3RankedRoutes, checksum: checksumDefinition },
+    ...strictObject({
+      content: reference("content"),
+      grounding: generationGrounding,
+      schemaVersion,
+    }),
+  });
+
+/** Ranked-route Filters V3 agent schema used by the inactive agent V7 prompt. */
+export const strategyAgentOpenAIJsonSchemaV3RankedRoutes: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: {
+      ...sharedDefinitionsV3RankedRoutes,
+      agent_source: agentSource,
+      agent_sources: agentSources,
+      assistant_message: assistantMessage,
+      proposal,
+    },
+    ...agentResultSchema(),
+  });
+
+/** Route-aware expansion proposals over a Filters V3 base (prompt V4). */
+export const strategyExpansionOpenAIJsonSchemaV3Routes: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: sharedDefinitionsV3Routes,
+    ...strictObject({
+      afterState: reference("content"),
+      changedBlocks: {
+        type: "array",
+        maxItems: 2,
+        items: { type: "string", enum: ["filters", "criteria"] },
+      },
+      reason: { type: "string" },
+      schemaVersion,
+      sourceReferences: {
+        type: "array",
+        minItems: 1,
+        maxItems: 20,
+        items: strictObject({
+          sourceKey: { type: "string" },
+          sourceKind: {
+            type: "string",
+            enum: [...strategyExpansionSourceKinds],
+          },
+        }),
+      },
+      warnings: {
+        type: "array",
+        maxItems: 10,
+        items: strictObject({
+          code: { type: "string", enum: [...strategyExpansionWarningCodes] },
+          message: { type: "string" },
+          requiresAcknowledgement: { type: "boolean" },
+        }),
+      },
+    }),
+  });
+
+/** Route-aware feedback reviews over a Filters V3 base (prompt V4). */
+export const strategyFeedbackReviewOpenAIJsonSchemaV3Routes: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: sharedDefinitionsV3Routes,
+    ...strictObject({
+      afterState: reference("content"),
+      changedBlocks: {
+        type: "array",
+        maxItems: 2,
+        items: { type: "string", enum: ["filters", "criteria"] },
+      },
+      reason: { type: "string" },
+      schemaVersion,
+      sourceFeedbackEventIds: {
+        type: "array",
+        minItems: 1,
+        maxItems: 50,
+        items: { type: "string", format: "uuid" },
+      },
+      warnings: {
+        type: "array",
+        maxItems: 10,
+        items: strictObject({
+          code: {
+            type: "string",
+            enum: [...strategyFeedbackReviewWarningCodes],
+          },
+          message: { type: "string" },
+          requiresAcknowledgement: { type: "boolean" },
+        }),
+      },
+    }),
+  });
+
+/**
+ * A route-aware provider object answers `routes: null` when it keeps one
+ * implicit whole-root route. The domain contract spells that as an absent
+ * key, so the null is removed at the provider boundary.
+ */
+export function withoutNullStrategyRoutes(filters: unknown): unknown {
+  if (
+    typeof filters !== "object" ||
+    filters === null ||
+    Array.isArray(filters) ||
+    !Object.hasOwn(filters, "routes") ||
+    (filters as Record<string, unknown>).routes !== null
+  )
+    return filters;
+  const rest: Record<string, unknown> = { ...filters };
+  delete rest.routes;
+  return rest;
+}
+
+async function canonicalSchemaHash(schema: unknown): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(canonicalStrategyJson(schema)),
+  );
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+/**
+ * Choose the after-state wire schema for an expansion or feedback-review
+ * call: the base Filters version fixes the grammar, and the claimed prompt
+ * row's canonical schema hash must name exactly one reviewed candidate. Any
+ * other pairing is null, so no unpinned schema reaches the provider.
+ */
+export async function reviewedStrategyAfterStateSchema<
+  Schema extends Readonly<JsonSchema>,
+>(
+  baseFiltersSchemaVersion: number,
+  promptSchemaHash: string,
+  schemas: Readonly<{ v2: Schema; v3: Schema; v3Routes: Schema }>,
+): Promise<Schema | null> {
+  const candidates =
+    baseFiltersSchemaVersion === 3
+      ? [schemas.v3, schemas.v3Routes]
+      : baseFiltersSchemaVersion === 2
+        ? [schemas.v2]
+        : [];
+  for (const candidate of candidates) {
+    if ((await canonicalSchemaHash(candidate)) === promptSchemaHash)
+      return candidate;
+  }
+  return null;
+}
+
+/**
+ * Remove a null `routes` from one nested Filters object of an untrusted
+ * provider value, leaving every other shape for its own validator to judge.
+ */
+export function withoutNullStrategyRoutesAt(
+  value: unknown,
+  path: readonly string[],
+): unknown {
+  if (path.length === 0) return withoutNullStrategyRoutes(value);
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return value;
+  const [head, ...tail] = path as [string, ...string[]];
+  const record = value as Record<string, unknown>;
+  if (!Object.hasOwn(record, head)) return value;
+  return { ...record, [head]: withoutNullStrategyRoutesAt(record[head], tail) };
+}
+
 export const strategyFeedbackReviewOpenAIJsonSchema: Readonly<JsonSchema> =
   deepFreezeSchema({
     $defs: sharedDefinitionsV2,

@@ -17,6 +17,10 @@ const workflowsConfigKeys = [
   "a5StrategyFeedbackReviewAiEnabled",
   "a5EmployerFactsEnabled",
   "a5CompanyEventsFeedEnabled",
+  "a5RankedRouteEnabled",
+  "a5SignalProbeEnabled",
+  "a5PersonEnrichEnabled",
+  "a5GithubEnrichEnabled",
   "appEnv",
   "appOrigin",
   "appVersion",
@@ -60,6 +64,10 @@ describe("workflows environment", () => {
       a5StrategyFeedbackReviewAiEnabled: false,
       a5EmployerFactsEnabled: false,
       a5CompanyEventsFeedEnabled: false,
+      a5RankedRouteEnabled: false,
+      a5SignalProbeEnabled: false,
+      a5PersonEnrichEnabled: false,
+      a5GithubEnrichEnabled: false,
       contactEnrichmentEnabled: false,
       appEnv: "staging",
       appOrigin: "https://staging.provena.example",
@@ -269,6 +277,73 @@ describe("workflows environment", () => {
         A5_EMPLOYER_FACTS_ENABLED: "true",
       }),
     ).toThrow(/A5_EMPLOYER_FACTS_ENABLED/u);
+  });
+
+  it("defaults the A5 signal probe gate off and accepts only literal one", () => {
+    expect(parseWorkflowsEnv(hostedWorkflowsEnv).a5SignalProbeEnabled).toBe(
+      false,
+    );
+    expect(
+      parseWorkflowsEnv({ ...hostedWorkflowsEnv, A5_SIGNAL_PROBE_ENABLED: "" })
+        .a5SignalProbeEnabled,
+    ).toBe(false);
+    const enabled = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A5_SIGNAL_PROBE_ENABLED: "1",
+    });
+    expect(enabled.a5SignalProbeEnabled).toBe(true);
+    expect(enabled.a5SourcingSearchEnabled).toBe(false);
+    expect(enabled.a5EmployerFactsEnabled).toBe(false);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        A5_SIGNAL_PROBE_ENABLED: "true",
+      }),
+    ).toThrow(/A5_SIGNAL_PROBE_ENABLED/u);
+  });
+
+  it("defaults the A5 Person Enrich and GitHub gates off and accepts only literal one", () => {
+    const defaults = parseWorkflowsEnv(hostedWorkflowsEnv);
+    expect(defaults.a5PersonEnrichEnabled).toBe(false);
+    expect(defaults.a5GithubEnrichEnabled).toBe(false);
+    const enabled = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A5_PERSON_ENRICH_ENABLED: "1",
+      A5_GITHUB_ENRICH_ENABLED: "1",
+    });
+    expect(enabled.a5PersonEnrichEnabled).toBe(true);
+    expect(enabled.a5GithubEnrichEnabled).toBe(true);
+    expect(enabled.a5SourcingSearchEnabled).toBe(false);
+    expect(enabled.a5SignalProbeEnabled).toBe(false);
+    for (const name of [
+      "A5_PERSON_ENRICH_ENABLED",
+      "A5_GITHUB_ENRICH_ENABLED",
+    ] as const)
+      expect(() =>
+        parseWorkflowsEnv({ ...hostedWorkflowsEnv, [name]: "true" }),
+      ).toThrow(new RegExp(name, "u"));
+  });
+
+  it("defaults the A5 ranked route gate off and accepts only literal one", () => {
+    expect(parseWorkflowsEnv(hostedWorkflowsEnv).a5RankedRouteEnabled).toBe(
+      false,
+    );
+    expect(
+      parseWorkflowsEnv({ ...hostedWorkflowsEnv, A5_RANKED_ROUTE_ENABLED: "" })
+        .a5RankedRouteEnabled,
+    ).toBe(false);
+    const enabled = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A5_RANKED_ROUTE_ENABLED: "1",
+    });
+    expect(enabled.a5RankedRouteEnabled).toBe(true);
+    expect(enabled.a5SourcingSearchEnabled).toBe(false);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        A5_RANKED_ROUTE_ENABLED: "true",
+      }),
+    ).toThrow(/A5_RANKED_ROUTE_ENABLED/u);
   });
 
   it("keeps the company events feed off and accepts only an HTTPS feed address", () => {

@@ -243,9 +243,10 @@ describe("Strategy Filters V2 prompt recall and correlation", () => {
       "basic_profile.summary",
     );
     expect(denied?.search.selectedResponseFields).not.toContain("skills");
+    // New contexts pin the current V3 execution target; V2 prompt rows stay readable.
     expect(denied?.target).toMatchObject({
-      filtersSchemaVersion: 2,
-      mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v2",
+      filtersSchemaVersion: 3,
+      mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v3",
     });
     expect(promptMigration).toContain(
       "must not delete a valid title, current-role-description, profile-summary or skill route",

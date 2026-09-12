@@ -3,8 +3,10 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import {
+  loadSourcingRunHardExclusions,
   loadSourcingRunProgress,
   loadSourcingRunResultsPage,
+  type LoadSourcingRunHardExclusionsResult,
   type LoadSourcingRunProgressResult,
   type LoadSourcingRunResultsPageResult,
 } from "@provena/application";
@@ -12,7 +14,10 @@ import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { redirect } from "next/navigation";
 
-import type { SourcingResultsSlotState } from "@/features/roles/sourcing-results/sourcing-results-state";
+import type {
+  SourcingResultsSlotState,
+  SourcingResultsSort,
+} from "@/features/roles/sourcing-results/sourcing-results-state";
 import {
   emptySourcingResultsPanel,
   projectSourcingResultsPanel,
@@ -24,9 +29,11 @@ export type SourcingResultsSelection = Readonly<{
   explicit: boolean;
   page: number;
   runId: string | null;
+  sort: SourcingResultsSort;
 }>;
 
 type ResultInputs = Readonly<{
+  hardExclusions: LoadSourcingRunHardExclusionsResult | null;
   page: LoadSourcingRunResultsPageResult;
   progress: LoadSourcingRunProgressResult | null;
 }>;
@@ -38,7 +45,8 @@ function projectLoaded(
 ): SourcingResultsSlotState {
   if (
     inputs.page.outcome === "forbidden" ||
-    inputs.progress?.outcome === "forbidden"
+    inputs.progress?.outcome === "forbidden" ||
+    inputs.hardExclusions?.outcome === "forbidden"
   ) {
     redirect("/not-authorized");
   }
@@ -56,8 +64,22 @@ function projectLoaded(
   }
   const progress =
     inputs.progress?.outcome === "available" ? inputs.progress.progress : null;
+  const hardExclusions =
+    inputs.hardExclusions?.outcome === "ready"
+      ? Object.freeze({
+          enforcement: inputs.hardExclusions.check.enforcement,
+          exclusions: inputs.hardExclusions.check.hardExclusions,
+          manualConfirmationRequired:
+            inputs.hardExclusions.check.manualConfirmationRequired,
+          status: "loaded" as const,
+        })
+      : Object.freeze({ status: "unavailable" as const });
   return Object.freeze({
-    panel: projectSourcingResultsPanel(inputs.page.page, progress),
+    panel: projectSourcingResultsPanel(
+      inputs.page.page,
+      progress,
+      hardExclusions,
+    ),
     status: "loaded" as const,
   });
 }
@@ -69,6 +91,7 @@ export async function loadSourcingResultsPanelData(
     explicit: false,
     page: 1,
     runId: null,
+    sort: "fit",
   }),
 ): Promise<SourcingResultsSlotState> {
   const actor = await requireActiveMember();
@@ -92,15 +115,22 @@ export async function loadSourcingResultsPanelData(
       page: selection.page,
       roleId,
       runId: selection.runId,
+      sort: selection.sort,
     });
-    const progress =
+    const [progress, hardExclusions] =
       page.outcome === "ready"
-        ? await loadSourcingRunProgress(database, {
-            ...actorCommand,
-            sourcingRunId: page.page.run.id,
-          })
-        : null;
-    inputs = { page, progress };
+        ? await Promise.all([
+            loadSourcingRunProgress(database, {
+              ...actorCommand,
+              sourcingRunId: page.page.run.id,
+            }),
+            loadSourcingRunHardExclusions(database, {
+              ...actorCommand,
+              sourcingRunId: page.page.run.id,
+            }),
+          ])
+        : [null, null];
+    inputs = { hardExclusions, page, progress };
   } catch {
     webLogger.error(
       { correlation_id: correlationId },

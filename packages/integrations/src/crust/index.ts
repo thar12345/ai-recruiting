@@ -5,6 +5,7 @@ export {
   crustCompanyEnrichUrl,
   crustCompanySearchFieldsV1,
   crustCompanySearchUrl,
+  fractionToBasisPoints,
   parseCrustCompanyEnrichRequest,
   parseCrustCompanyEnrichResponse,
   parseCrustCompanySearchRequest,
@@ -25,6 +26,7 @@ export {
   crustAccountResponseByteLimit,
   parseCrustAccountCapabilityInventory,
   parseCrustAccountCredits,
+  parseCrustCompanyEndpointGrants,
   projectContactEnrichmentAccountAccess,
   type CrustCapabilityParseResult,
 } from "./account-contract.ts";
@@ -55,3 +57,19 @@ export {
   createCrustStrategyPoolProbe,
   parseCrustPoolProbeRequest,
 } from "./pool-probe.ts";
+export {
+  createCrustPersonEnrich,
+  crustPersonEnrichApiVersion,
+  crustPersonEnrichFieldsV1,
+  crustPersonEnrichUrl,
+  parseCrustPersonEnrichRequest,
+  parseCrustPersonEnrichResponse,
+  type CrustPersonEnrichMatch,
+  type CrustPersonEnrichOptions,
+  type CrustPersonEnrichWireRequest,
+} from "./person-enrich.ts";
+export {
+  createCrustSignalProbe,
+  parseCrustSignalProbeRequest,
+  projectCrustSignalProbeProfiles,
+} from "./signal-probe.ts";

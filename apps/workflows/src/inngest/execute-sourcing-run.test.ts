@@ -5,11 +5,16 @@ import { Inngest } from "inngest";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  unavailableEmployerFacts,
   unavailableProfessionalSearch,
+  unavailableSourcingSignalProbe,
   type ProfessionalSearchPort,
   type ProfessionalSearchRequest,
 } from "@provena/application";
-import { sourcingProfessionalSearchProjectionV1 } from "@provena/contracts";
+import {
+  candidateSignalPolicyV1,
+  sourcingProfessionalSearchProjectionV1,
+} from "@provena/contracts";
 import { testUuid } from "@provena/testkit";
 
 import {
@@ -68,7 +73,16 @@ function store(
       generation: 1,
       outcome: "registered" as const,
     })),
-    reserveSourcingSearchAttempt: vi.fn(async () => ({
+    loadSourcingRunRoutePlan: vi.fn(async () => ({
+      outcome: "ready" as const,
+      routeCount: 1,
+    })),
+    finishSourcingRunRouteRetrieval: vi.fn(async () => ({
+      completedRouteCount: 1,
+      failedRouteCount: 0,
+      outcome: "evaluating" as const,
+    })),
+    reserveSourcingSearchAttempt: vi.fn(async ({ routeOrdinal }) => ({
       attemptNumber: 1,
       fence: {
         attemptId: testUuid(6),
@@ -76,6 +90,7 @@ function store(
         expectedGeneration: 1,
         jobRunId: testUuid(7),
         permitId: testUuid(8),
+        routeOrdinal,
         runId: event.data.recordId,
       },
       leaseExpiresAt: "2099-01-01T00:10:00.000Z",
@@ -154,6 +169,36 @@ function store(
       outcome: "reconciled" as const,
       status: "evaluating" as const,
     })),
+    loadCandidateSignalInputs: vi.fn(async () => ({
+      asOfDateUtc: "2099-01-01",
+      companyEvents: "unavailable" as const,
+      employerFacts: "not_requested" as const,
+      generation: 1,
+      items: [],
+      nextAfterResultId: null,
+      outcome: "ready" as const,
+      policy: {
+        checksum: candidateSignalPolicyV1.checksum,
+        content: candidateSignalPolicyV1.content,
+        id: candidateSignalPolicyV1.id,
+        versionNumber: candidateSignalPolicyV1.versionNumber,
+      },
+      retrievalFlags: "not_requested" as const,
+      roleTitle: "Synthetic Software Engineer",
+      schemaVersion: 1 as const,
+      sourcingRunId: event.data.recordId,
+    })),
+    settleCandidateSignalEvaluations: vi.fn(async () => ({
+      insertedCount: 0,
+      outcome: "settled" as const,
+      replayedCount: 0,
+      schemaVersion: 1 as const,
+      skippedCount: 0,
+    })),
+    requestSourcingRunEnrichment: vi.fn(async () => ({
+      outcome: "not_ready" as const,
+      schemaVersion: 1 as const,
+    })),
     ...overrides,
   };
 }
@@ -227,39 +272,39 @@ describe("sourcing Run executor", () => {
       returnedCount: 120,
       runId: event.data.recordId,
       runState: "evaluating",
+      candidateSignals: {
+        computedCount: 0,
+        insertedCount: 0,
+        outcome: "completed",
+        replayedCount: 0,
+        skippedCount: 0,
+      },
     });
     expect(professionalSearch.search).toHaveBeenCalledTimes(1);
     expect(
       executionStore.ingestSourcingSearchReceiptChunk,
     ).toHaveBeenCalledTimes(3);
+    const ingestCommand = {
+      correlationId: event.data.correlationId,
+      expectedGeneration: 1,
+      maximumRows: 50,
+      routeOrdinal: 0,
+      sourcingRunId: event.data.recordId,
+    };
     expect(
       vi.mocked(executionStore.ingestSourcingSearchReceiptChunk).mock.calls,
-    ).toEqual([
-      [
-        {
-          correlationId: event.data.correlationId,
-          expectedGeneration: 1,
-          maximumRows: 50,
-          sourcingRunId: event.data.recordId,
-        },
-      ],
-      [
-        {
-          correlationId: event.data.correlationId,
-          expectedGeneration: 1,
-          maximumRows: 50,
-          sourcingRunId: event.data.recordId,
-        },
-      ],
-      [
-        {
-          correlationId: event.data.correlationId,
-          expectedGeneration: 1,
-          maximumRows: 50,
-          sourcingRunId: event.data.recordId,
-        },
-      ],
-    ]);
+    ).toEqual([[ingestCommand], [ingestCommand], [ingestCommand]]);
+    // A Run without named routes keeps its historical step names.
+    expect(vi.mocked(result.ctx.step.run).mock.calls.map(([id]) => id)).toEqual(
+      expect.arrayContaining([
+        "execute-fenced-sourcing-search-0",
+        "load-sourcing-search-receipt-0",
+        "ingest-sourcing-search-receipt-0-0",
+      ]),
+    );
+    expect(
+      executionStore.finishSourcingRunRouteRetrieval,
+    ).not.toHaveBeenCalled();
     const serializedStepOutputs = JSON.stringify(
       Object.fromEntries(
         await Promise.all(
@@ -325,6 +370,13 @@ describe("sourcing Run executor", () => {
       returnedCount: 120,
       runId: event.data.recordId,
       runState: "evaluating",
+      candidateSignals: {
+        computedCount: 0,
+        insertedCount: 0,
+        outcome: "completed",
+        replayedCount: 0,
+        skippedCount: 0,
+      },
     });
     expect(professionalSearch.search).not.toHaveBeenCalled();
     expect(
@@ -417,6 +469,7 @@ describe("sourcing Run executor", () => {
           expectedGeneration: 1,
           jobRunId: testUuid(7),
           permitId: testUuid(10),
+          routeOrdinal: 0,
           runId: event.data.recordId,
         },
         leaseExpiresAt: "2099-01-01T00:10:00.000Z",
@@ -467,6 +520,102 @@ describe("sourcing Run executor", () => {
       "wait-for-sourcing-search-reconciliation-0",
       "125s",
     );
+  });
+
+  it("sleeps through shared Crust pacing and re-enters the same admission", async () => {
+    let settled = false;
+    const executionStore = store({
+      settleSourcingSearchAttempt: vi.fn(async () => {
+        settled = true;
+        return {
+          acceptedCount: 120,
+          outcome: "receipt_stored" as const,
+          quarantinedCount: 0,
+        };
+      }),
+      // Nothing is reserved during a wait, so no receipt exists until the
+      // admitted call settles.
+      loadSourcingSearchReceipt: vi.fn(async () =>
+        settled
+          ? {
+              ingestedCount: 0,
+              nextOrdinal: 0,
+              outcome: "ready" as const,
+              quarantinedCount: 0,
+              returnedCount: 120,
+            }
+          : { outcome: "pending" as const },
+      ),
+    });
+    vi.mocked(executionStore.reserveSourcingSearchAttempt)
+      .mockResolvedValueOnce({ outcome: "rate_wait" })
+      .mockResolvedValueOnce({ outcome: "endpoint_busy" });
+    const professionalSearch = provider();
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, professionalSearch),
+      steps: [0, 1].map((wait) => ({
+        handler: () => undefined,
+        id: `wait-for-sourcing-search-pacing-0-${wait}`,
+      })),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      ingestedCount: 119,
+      outcome: "completed",
+    });
+    expect(executionStore.reserveSourcingSearchAttempt).toHaveBeenCalledTimes(
+      3,
+    );
+    expect(professionalSearch.search).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(result.ctx.step.sleep).mock.calls).toEqual([
+      ["wait-for-sourcing-search-pacing-0-0", "5s"],
+      ["wait-for-sourcing-search-pacing-0-1", "5s"],
+    ]);
+    expect(
+      vi.mocked(result.ctx.step.run).mock.calls.map(([id]) => String(id)),
+    ).toEqual(
+      expect.arrayContaining([
+        "execute-fenced-sourcing-search-0",
+        "execute-fenced-sourcing-search-0-paced-0",
+        "execute-fenced-sourcing-search-0-paced-1",
+      ]),
+    );
+  });
+
+  it("stops with the closed rate wait after its bounded pacing waits", async () => {
+    const executionStore = store({
+      reserveSourcingSearchAttempt: vi.fn(async () => ({
+        outcome: "rate_wait" as const,
+      })),
+      loadSourcingSearchReceipt: vi.fn(async () => ({
+        outcome: "pending" as const,
+      })),
+    });
+    const professionalSearch = provider();
+    const waits = Array.from({ length: 8 }, (_, wait) => wait);
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, professionalSearch),
+      steps: waits.map((wait) => ({
+        handler: () => undefined,
+        id: `wait-for-sourcing-search-pacing-0-${wait}`,
+      })),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({
+      outcome: "rate_wait",
+      runId: event.data.recordId,
+    });
+    expect(professionalSearch.search).not.toHaveBeenCalled();
+    expect(executionStore.reserveSourcingSearchAttempt).toHaveBeenCalledTimes(
+      9,
+    );
+    expect(
+      vi
+        .mocked(result.ctx.step.sleep)
+        .mock.calls.map(([, duration]) => duration),
+    ).toEqual(["5s", "5s", "15s", "30s", "65s", "125s", "125s", "125s"]);
   });
 
   it("settles missing production configuration before dispatch and returns a closed code", async () => {
@@ -531,6 +680,281 @@ describe("sourcing Run executor", () => {
       ).not.toHaveBeenCalled();
     },
   );
+
+  it("retrieves every named route once, keeps a refused route and surfaces after the last route", async () => {
+    const receipts = new Map([
+      [0, 60],
+      [2, 40],
+    ]);
+    const executionStore = store({
+      loadSourcingRunRoutePlan: vi.fn(async () => ({
+        outcome: "ready" as const,
+        routeCount: 3,
+      })),
+      settleSourcingSearchAttempt: vi.fn(async ({ fence }) =>
+        fence.routeOrdinal === 1
+          ? { outcome: "refused" as const }
+          : {
+              acceptedCount: receipts.get(fence.routeOrdinal) ?? 0,
+              outcome: "receipt_stored" as const,
+              quarantinedCount: 0,
+            },
+      ),
+      loadSourcingSearchReceipt: vi.fn(async ({ routeOrdinal }) =>
+        routeOrdinal === 1
+          ? { outcome: "pending" as const }
+          : {
+              ingestedCount: 0,
+              nextOrdinal: 0,
+              outcome: "ready" as const,
+              quarantinedCount: 0,
+              returnedCount: receipts.get(routeOrdinal) ?? 0,
+            },
+      ),
+      ingestSourcingSearchReceiptChunk: vi.fn(async ({ routeOrdinal }) => ({
+        ingestedCount: (receipts.get(routeOrdinal) ?? 0) - 1,
+        nextOrdinal: receipts.get(routeOrdinal) ?? 0,
+        outcome: "completed" as const,
+        quarantinedCount: 1,
+        returnedCount: receipts.get(routeOrdinal) ?? 0,
+      })),
+      finishSourcingRunRouteRetrieval: vi.fn(async () => ({
+        completedRouteCount: 2,
+        failedRouteCount: 1,
+        outcome: "evaluating" as const,
+      })),
+      reconcileSourcingRun: vi.fn(async () => ({
+        completionRevision: 1,
+        countsChecksum: null,
+        outcome: "reconciled" as const,
+        status: "partially_completed" as const,
+      })),
+    });
+    const professionalSearch = provider();
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, professionalSearch),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      failedRouteCount: 1,
+      ingestedCount: 98,
+      outcome: "completed",
+      quarantinedCount: 2,
+      returnedCount: 100,
+      routeCount: 3,
+      runState: "partially_completed",
+    });
+    expect(professionalSearch.search).toHaveBeenCalledTimes(3);
+    expect(
+      vi
+        .mocked(executionStore.reserveSourcingSearchAttempt)
+        .mock.calls.map(([command]) => command.routeOrdinal),
+    ).toEqual([0, 1, 2]);
+    expect(
+      vi
+        .mocked(executionStore.ingestSourcingSearchReceiptChunk)
+        .mock.calls.map(([command]) => command.routeOrdinal),
+    ).toEqual([0, 2]);
+    expect(
+      executionStore.finishSourcingRunRouteRetrieval,
+    ).toHaveBeenCalledOnce();
+    const steps = vi
+      .mocked(result.ctx.step.run)
+      .mock.calls.map(([id]) => String(id));
+    expect(steps).toEqual(
+      expect.arrayContaining([
+        "load-sourcing-run-route-plan",
+        "execute-fenced-sourcing-search-0",
+        "execute-fenced-sourcing-search-r1-0",
+        "execute-fenced-sourcing-search-r2-0",
+        "ingest-sourcing-search-receipt-r2-0-0",
+        "finish-sourcing-run-route-retrieval",
+        "surface-sourcing-run-results-0",
+      ]),
+    );
+    expect(steps.indexOf("finish-sourcing-run-route-retrieval")).toBeLessThan(
+      steps.indexOf("surface-sourcing-run-results-0"),
+    );
+    expect(executionStore.surfaceSourcingRunResults).toHaveBeenCalledOnce();
+  });
+
+  it("dispatches a ranked route's exact-pool query and settles each row's Search fit", async () => {
+    const query = "Staff Software Engineer distributed systems";
+    const rankedRequest: ProfessionalSearchRequest = {
+      fields: [...sourcingProfessionalSearchProjectionV1, "fit"],
+      filters: request.filters,
+      limit: 100,
+      mode: "exact",
+      search: { mode: "hybrid", query },
+    };
+    const reserve = store().reserveSourcingSearchAttempt;
+    const executionStore = store({
+      loadSourcingRunRoutePlan: vi.fn(async () => ({
+        outcome: "ready" as const,
+        routeCount: 2,
+      })),
+      reserveSourcingSearchAttempt: vi.fn(async (command) => {
+        const reservation = await reserve(command);
+        return command.routeOrdinal === 1 && reservation.outcome === "reserved"
+          ? { ...reservation, request: rankedRequest }
+          : reservation;
+      }),
+      finishSourcingRunRouteRetrieval: vi.fn(async () => ({
+        completedRouteCount: 2,
+        failedRouteCount: 0,
+        outcome: "evaluating" as const,
+      })),
+    });
+    const base = provider();
+    const tiers = ["strong", "possible", "weak"] as const;
+    const professionalSearch = {
+      provider: "crust" as const,
+      search: vi.fn(async (searchRequest: ProfessionalSearchRequest) => {
+        const outcome = await base.search();
+        return "search" in searchRequest
+          ? {
+              ...outcome,
+              value: {
+                ...outcome.value,
+                profiles: outcome.value.profiles
+                  .slice(0, tiers.length)
+                  .map((profile, index) => ({ ...profile, fit: tiers[index] })),
+                totalCount: 14_070,
+              },
+            }
+          : outcome;
+      }),
+    } satisfies ProfessionalSearchPort;
+
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, professionalSearch),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    const dispatched = professionalSearch.search.mock.calls.map(
+      ([searchRequest]) => searchRequest,
+    );
+    expect(
+      dispatched.map((searchRequest) => "search" in searchRequest),
+    ).toEqual([false, true]);
+    expect(dispatched[1]).toMatchObject({
+      limit: 100,
+      mode: "exact",
+      search: { mode: "hybrid", query },
+    });
+    expect(dispatched[1]).not.toHaveProperty("sorts");
+
+    const settledProfiles = (routeOrdinal: number) => {
+      const command = vi
+        .mocked(executionStore.settleSourcingSearchAttempt)
+        .mock.calls.map(([settlement]) => settlement)
+        .find((settlement) => settlement.fence.routeOrdinal === routeOrdinal);
+      if (command?.result.outcome !== "accepted")
+        throw new Error("Expected an accepted settlement");
+      return command.result.value.profiles;
+    };
+    expect(settledProfiles(1).map((profile) => profile.retrievalFit)).toEqual([
+      ...tiers,
+    ]);
+    expect(settledProfiles(0)[0]).not.toHaveProperty("retrievalFit");
+    // The tier crosses only into durable settlement, never a step result.
+    expect(JSON.stringify(result.result)).not.toMatch(/strong|possible|weak/u);
+  });
+
+  it("reconciles once when every named route is refused", async () => {
+    const executionStore = store({
+      loadSourcingRunRoutePlan: vi.fn(async () => ({
+        outcome: "ready" as const,
+        routeCount: 2,
+      })),
+      settleSourcingSearchAttempt: vi.fn(async () => ({
+        outcome: "unknown" as const,
+      })),
+      loadSourcingSearchReceipt: vi.fn(async () => ({
+        outcome: "pending" as const,
+      })),
+      reconcileSourcingRun: vi.fn(async () => ({
+        completionRevision: 1,
+        countsChecksum: null,
+        outcome: "reconciled" as const,
+        status: "partially_completed" as const,
+      })),
+    });
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, provider()),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({
+      outcome: "unknown",
+      runId: event.data.recordId,
+      runState: "partially_completed",
+    });
+    expect(executionStore.reconcileSourcingRun).toHaveBeenCalledOnce();
+    expect(
+      executionStore.finishSourcingRunRouteRetrieval,
+    ).not.toHaveBeenCalled();
+    expect(executionStore.surfaceSourcingRunResults).not.toHaveBeenCalled();
+  });
+
+  it("computes signals only after employer facts and the retrieval probe settle", async () => {
+    const executionStore = store();
+    const employerFactsStore = {
+      admitEmployerFactCall: vi.fn(),
+      registerEmployerFactRequests: vi.fn(async () => ({
+        outcome: "inactive" as const,
+        schemaVersion: 1 as const,
+      })),
+      settleEmployerFactCall: vi.fn(),
+    };
+    const signalProbeStore = {
+      admitSourcingSignalProbeCall: vi.fn(),
+      registerSourcingSignalProbes: vi.fn(async () => ({
+        outcome: "inactive" as const,
+        schemaVersion: 1 as const,
+      })),
+      settleSourcingSignalProbeCall: vi.fn(),
+    };
+    const result = await new InngestTestEngine({
+      function: createExecuteSourcingRun(
+        new Inngest({ id: "sourcing-run-test", isDev: true }),
+        executionStore,
+        provider(),
+        { now: () => new Date("2099-01-01T00:00:00.000Z") },
+        { provider: unavailableEmployerFacts, store: employerFactsStore },
+        { provider: unavailableSourcingSignalProbe, store: signalProbeStore },
+      ),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    const stepIds = vi
+      .mocked(result.ctx.step.run)
+      .mock.calls.map(([id]) => (typeof id === "string" ? id : id.id));
+    const positions = [
+      "reconcile-sourcing-run-after-fanout",
+      "register-employer-fact-requests",
+      "register-sourcing-signal-probes",
+      "compute-candidate-signals-0",
+      "request-sourcing-run-enrichment",
+    ].map((id) => stepIds.indexOf(id));
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect([...positions].sort((left, right) => left - right)).toEqual(
+      positions,
+    );
+    expect(executionStore.loadCandidateSignalInputs).toHaveBeenCalledWith(
+      expect.objectContaining({ includeEmployerFacts: true }),
+    );
+    expect(executionStore.requestSourcingRunEnrichment).toHaveBeenCalledWith({
+      correlationId: event.data.correlationId,
+      sourcingRunId: event.data.recordId,
+    });
+    expect(result.result).toMatchObject({
+      candidateSignals: { outcome: "completed" },
+      employerFacts: { outcome: "inactive" },
+      signalProbes: { outcome: "inactive" },
+    });
+  });
 
   it("fans a 300-result batch out in six persisted pages of at most fifty", async () => {
     const targets = Array.from({ length: 300 }, (_, index) => ({

@@ -1032,6 +1032,40 @@ history. Retry missing prices failed admitted attempts; a delivery that exhauste
 recovery before admission has no paid attempt to replace. Close that Run with
 its retained results, review its completion, then request a new Run.
 
+Migrations `20260911150000` and `20260911151000` (A5-17) add Search projection
+V2 with professional snapshot schema 2, per-Run criterion evidence profiles,
+derived tenure evidence and Candidate scoring policy 2. Inactive scorer prompt
+`a5080000-0000-4000-8000-000000000003` and cost policy
+`openai-gpt-5.6-terra-2026-09-11-v3` carry them; nothing changes while an
+earlier policy is active. The active policy selects both the Search projection
+and the scoring arithmetic of each new Run, and existing Runs keep their pinned
+policy. A separately authorized activation retires the v2 policy and prompt and
+activates the v3 pair in one transaction; verify
+`private.sourcing_scoring_policy_is_ready('openai-gpt-5.6-terra-2026-09-11-v3',2,1,…)`
+first. A policy-2 evaluation without a pinned evidence profile, or whose
+worker-recomputed classification differs from the pinned row, fails closed as
+`invalid_input`; the second indicates drift between
+`packages/domain/src/strategy-criterion-evidence.ts` and
+`private.classify_strategy_criterion_evidence`. Fix drift with a new classifier
+version, never by editing pinned rows or evaluations.
+
+Migration `20260911170000` (A5-18) adds classifier
+`strategy-criterion-evidence-v2`, mirrored by
+`private.classify_strategy_criterion_evidence_v2`; new Runs pin it and earlier
+Runs keep v1. It files a relocation or remote clause as the `relocation`
+evidence kind, and a positive criterion with that kind may be matched or
+unknown but never missed, in code and in
+`private.sourcing_candidate_evaluation_v2_validation`. Inactive scorer prompt
+`a5080000-0000-4000-8000-000000000004` and cost policy
+`openai-gpt-5.6-terra-2026-09-11-v4` teach the scorer that rule. A v2-pinned
+Run scored under the v3 pair can therefore see a relocation criterion refused
+as `invalid_evidence` when the model returns `missed`; activate the v4 pair
+in place of the v3 pair (retire v3 and activate v4 in one transaction, then
+verify
+`private.sourcing_scoring_policy_is_ready('openai-gpt-5.6-terra-2026-09-11-v4',2,1,…)`)
+before scoring Runs requested after this migration. Drift on a v2 pin points
+at `private.classify_strategy_criterion_evidence_v2`.
+
 Migrations `20260910202116` and `20260910202602` let feedback review use the exact immutable terminal
 completion of a completed, failed or cancelled Run. Cancellation no longer
 strands a Role behind “awaiting completion.” The active-Member review request
@@ -1168,14 +1202,17 @@ company-event feed. `A5_EMPLOYER_FACTS_ENABLED`,
 default, so the checked runtime makes no company call and reads no feed.
 
 1. A Run with no employer-facts rows and no Sourcing summary line is the
-   expected safe state. Never set the gate to repair a Run; the Company canary in
+   expected safe state. Never set the gate to repair a Run; the remaining
+   activation checks in
    `docs/plans/a5-crustdata-sourcing/canary-and-activation.md` must pass first.
 2. Inspect only protected request states and counts, opaque Run and attempt
    IDs, closed error codes and measured-or-unknown credits. Claim tokens,
    provider request IDs and raw provider output must not enter logs, alerts or
    tickets.
-3. `pending` rows that never reached `calling` mean admission refused (stale
-   account proof, billing stop or insufficient credits) or the gate was cleared.
+3. `pending` rows that never reached `calling` mean admission refused (a missing
+   or stale `employerFactsAdmissionV1` company-endpoint proof for that tier,
+   billing stop or insufficient credits) or the gate was cleared. Check the
+   latest capability probe settlement before suspecting the Run.
    They do not retry on their own; a later Run registers its own requests and
    reuses facts observed within thirty days.
 4. An expired `calling` attempt becomes terminal `unknown` at the next admission
@@ -1195,6 +1232,31 @@ default, so the checked runtime makes no company call and reads no feed.
 9. To stop the weekly feed, clear `A5_COMPANY_EVENTS_FEED_ENABLED`. Feed failures
    (`feed_unavailable`, `feed_timeout`, `feed_response_malformed`,
    `feed_response_oversized`) write nothing, and skipped rows are counted only.
+
+### Receptivity signals safe-state triage
+
+A5-18 computes receptivity signals deterministically inside
+`execute-sourcing-run-v1` and calls no provider for them.
+
+1. An eligible result with no signals is pending, not zero receptivity. Signals
+   run only after scoring fan-out, reconciliation and any gated employer facts
+   and retrieval probe settle; a Run whose workflow stopped earlier shows
+   "signals not computed" until a later execution of the same Run generation
+   resumes the `compute-candidate-signals-{n}` steps.
+2. Inspect `app.candidate_signal_evaluations` only through counts, Run and result
+   IDs, the policy ID, closed flag outcomes, scores and coverage. The table holds
+   no person data; do not join it to profiles in tickets.
+3. Evaluations are immutable per result and policy. Never update or delete one
+   to "refresh" signals after late employer facts or an import; a new policy
+   version is the only path to different weights, thresholds or inputs.
+4. `policy_unavailable` from the input read or settlement means no active
+   policy or a checksum mismatch. Do not edit `app.candidate_signal_policies`;
+   insert a reviewed successor row and move activation in one transaction.
+5. `invalid_input` from settlement is a code defect (score or coverage disagreed
+   with the stored flags and policy); keep the refused chunk's Run for review and
+   fix the domain or SQL mirror, never loosen the check.
+6. A Person suppressed after surfacing is skipped at both read and settlement and
+   remains unscored.
 
 ### Candidate Import safe-state triage
 
@@ -1339,12 +1401,18 @@ attempt credits and money remain immutable exported evidence.
 M4 admission requires the strict
 `provider_connections.config_json.contactEnrichmentAdmissionV1` proof: explicit
 endpoint, personal-email and per-address-status grants, canonical observed and
-expiry times, and a positive lifetime of at most fifteen minutes. M5 will own its
-writer and must clear it after incomplete, failed or billed discovery. Unknown
+expiry times, and a positive lifetime of at most forty-five minutes. M5 will own
+its writer and must clear it after incomplete, failed or billed discovery. Unknown
 credits can remain null; known zero credits hold work. Known zero RPM waits
 without a call, and positive observed limits can only tighten the stored global
-spacing. The fifteen-minute proof lifetime is a conservative local admission
-lease, not a provider guarantee. Retain revoked state and unrelated connection
+spacing. The forty-five-minute proof lifetime is a conservative local admission
+lease, not a provider guarantee: it spans the fifteen-minute probe cadence, the
+fifteen-minute discovery spacing and one late refresh. A proof younger than the
+spacing is current; an older current proof is refreshed ahead of expiry once
+spacing allows and stays consumable while that refresh is leased. If Sourcing Runs fail `account_stale` or
+`capability_unavailable` on a healthy account, check that `reconcile-provider-v1`
+is running and read the Crust connection's `contactEnrichmentDiscoveryV1` phase
+and `crustAccountObservationV1.expiresAt`. Retain revoked state and unrelated connection
 configuration. Restoring a proof does not grant release or live-call authority;
 verify current account evidence and all external gates before activation.
 

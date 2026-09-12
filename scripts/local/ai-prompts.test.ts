@@ -9,6 +9,8 @@ import {
   manageReviewedLocalPrompts,
   planReviewedPromptLifecycle,
   reviewedLocalStrategyPrompts,
+  reviewedRankedRouteStrategyPrompts,
+  reviewedRouteStrategyPrompts,
   runPromptLifecycleTransaction,
   selectReviewedLocalPrompts,
   type LocalPromptLifecycleDependencies,
@@ -18,23 +20,38 @@ import {
 
 const expected = reviewedLocalStrategyPrompts[0]!;
 
-test("local activation pins the checked retrieval-boundary prompt definitions", async () => {
-  const migration = await readFile(
-    new URL(
-      "../../supabase/migrations/20260911120000_seed_strategy_retrieval_boundary_prompts.sql",
-      import.meta.url,
+test("local activation pins the checked Filters V3, route-aware and ranked-route prompt definitions", async () => {
+  const migrations = await Promise.all(
+    [
+      "20260911160100_seed_strategy_filters_v3_prompts.sql",
+      "20260912120300_seed_strategy_route_prompts.sql",
+      "20260912140200_seed_strategy_ranked_route_prompts.sql",
+    ].map((file) =>
+      readFile(
+        new URL(`../../supabase/migrations/${file}`, import.meta.url),
+        "utf8",
+      ),
     ),
-    "utf8",
   );
-  // Each new row keeps its predecessor's exact schema, pinned in the lookup.
-  const definitions = Array.from(
-    migration.matchAll(
-      /prompt_id constant uuid := '([^']+)';\s*expected_prompt_hash constant text :=\s*'([a-f0-9]+)';[\s\S]*?prompt_row\.schema_hash =\s*'([a-f0-9]+)'/gu,
-    ),
-  );
-  assert.equal(definitions.length, 2);
+  // Each Strategy row carries its own reviewed schema hash; the expansion and
+  // feedback-review rows are activated through their own lifecycle.
+  const definitions = migrations
+    .flatMap((migration) =>
+      Array.from(
+        migration.matchAll(
+          /prompt_id constant uuid := '([^']+)';\s*expected_prompt_hash constant text :=\s*'([a-f0-9]+)';\s*expected_schema_hash constant text :=\s*'([a-f0-9]+)';/gu,
+        ),
+      ),
+    )
+    .filter((definition) => definition[1]!.startsWith("a4000000-"));
+  assert.equal(definitions.length, 6);
+  const reviewed = [
+    ...reviewedLocalStrategyPrompts,
+    ...reviewedRouteStrategyPrompts,
+    ...reviewedRankedRouteStrategyPrompts,
+  ];
   assert.deepEqual(
-    reviewedLocalStrategyPrompts.map((prompt) => [
+    reviewed.map((prompt) => [
       prompt.id,
       prompt.templateHash,
       prompt.schemaHash,
@@ -42,8 +59,38 @@ test("local activation pins the checked retrieval-boundary prompt definitions", 
     definitions.map((definition) => definition.slice(1)),
   );
   assert.deepEqual(
-    reviewedLocalStrategyPrompts.map((prompt) => prompt.version),
-    [8, 4],
+    reviewed.map((prompt) => prompt.version),
+    [9, 5, 10, 6, 11, 7],
+  );
+  // The default set (staging activation and bare preview) must stay one
+  // prompt per capability; route-aware and ranked-route prompts are selected
+  // by id.
+  for (const set of [
+    reviewedLocalStrategyPrompts,
+    reviewedRouteStrategyPrompts,
+    reviewedRankedRouteStrategyPrompts,
+  ])
+    assert.equal(
+      new Set(set.map((prompt) => prompt.capability)).size,
+      set.length,
+    );
+  assert.deepEqual(
+    selectReviewedLocalPrompts([
+      "activate",
+      "a4000000-0000-4000-8000-000000000011",
+      "a4000000-0000-4000-8000-000000000012",
+      "--confirm-reviewed-local",
+    ])?.expectations.map((prompt) => prompt.version),
+    [10, 6],
+  );
+  assert.deepEqual(
+    selectReviewedLocalPrompts([
+      "activate",
+      "a4000000-0000-4000-8000-000000000013",
+      "a4000000-0000-4000-8000-000000000014",
+      "--confirm-reviewed-local",
+    ])?.expectations.map((prompt) => prompt.version),
+    [11, 7],
   );
 });
 const runtime: ActiveLocalSupabaseRuntime = {
