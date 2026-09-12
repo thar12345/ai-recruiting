@@ -484,10 +484,15 @@ export {
   type SurfaceSourcingRunResultsResult,
 } from "./sourcing-surface.ts";
 export {
+  buildStrategyCrustdataRouteRequests,
   buildStrategyCrustdataSearchRequest,
   compileStrategyCrustdataFilters,
+  compileStrategyCrustdataRoutes,
   strategyCrustdataCompilerId,
   strategyCrustdataCompilerIdV2,
+  type BuildStrategyCrustdataRouteRequestsResult,
+  type CompiledStrategyCrustdataRoute,
+  type CompileStrategyCrustdataRoutesResult,
   type BuildStrategyCrustdataSearchRequestCommand,
   type BuildStrategyCrustdataSearchRequestErrorCode,
   type BuildStrategyCrustdataSearchRequestResult,
@@ -1734,14 +1739,18 @@ export {
 } from "./strategy-indexed-preflight.ts";
 export {
   buildStrategyPoolProbeRequest,
+  combineStrategyPoolProbeRoutes,
   estimateStrategyPoolSize,
   parseStrategyPoolProbeAdmission,
   parseStrategyPoolProbeBasis,
   parseStrategyPoolProbeSettlement,
+  probeStrategyCrustdataRoutes,
   unavailableStrategyPoolProbe,
   type AdmitStrategyPoolProbeCommand,
+  type SettleStrategyPoolProbeCommand,
   type StrategyPoolProbePort,
   type StrategyPoolProbeStore,
+  type StrategyRoutePoolProbeAdmission,
 } from "./strategy-pool-probe.ts";
 export {
   parseStrategyLocationRuleCoverage,

@@ -3,7 +3,9 @@ export {};
 export {
   classifyStrategyPoolSize,
   strategyPoolProbePolicyV1,
+  type StrategyPoolProbeOutcome,
   type StrategyPoolProbeResponse,
+  type StrategyPoolProbeRouteResult,
   type StrategyPoolSizeBand,
 } from "./strategy-pool-probe.ts";
 export {
