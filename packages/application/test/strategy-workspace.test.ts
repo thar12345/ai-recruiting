@@ -30,6 +30,7 @@ const snapshot: StrategyWorkspaceSnapshot = Object.freeze({
   currentVersion: null,
   generationEligible: false,
   latestApproval: null,
+  regenerationReason: null,
   latestGeneration: null,
   role: Object.freeze({ id: ids.role, status: "draft", title: "Engineer" }),
   roleBrain: Object.freeze({

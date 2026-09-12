@@ -87,6 +87,7 @@ function workspace(
     }),
     generationEligible: false,
     latestApproval: null,
+    regenerationReason: null,
     latestGeneration: null,
     role: Object.freeze({
       id: ids.role,

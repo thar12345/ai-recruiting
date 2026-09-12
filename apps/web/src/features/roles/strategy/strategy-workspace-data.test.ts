@@ -51,6 +51,7 @@ const workspace = Object.freeze({
   currentVersion: null,
   generationEligible: true,
   latestApproval: null,
+  regenerationReason: null,
   latestGeneration: null,
   role: Object.freeze({ id: roleId, status: "draft", title: "Engineer" }),
   roleBrain: Object.freeze({

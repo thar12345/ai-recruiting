@@ -8,6 +8,7 @@ import type {
 import type {
   RoleLifecycleStatus,
   StrategyCreationChannel,
+  StrategyRegenerationReason,
 } from "@provena/domain";
 
 export type AuthorizedRoleInput = Readonly<{
@@ -116,6 +117,8 @@ export type StrategyWorkspaceSnapshot = Readonly<{
   generationEligible: boolean;
   latestApproval: StrategyWorkspaceApprovalSnapshot | null;
   latestGeneration: StrategyWorkspaceGenerationSnapshot | null;
+  /** Non-null only while the current version is upstream-current. */
+  regenerationReason: StrategyRegenerationReason | null;
   role: Readonly<{
     id: string;
     status: RoleLifecycleStatus;

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  type RefObject,
   useActionState,
   useCallback,
   useEffect,
@@ -19,7 +20,20 @@ import {
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import type { StrategyGenerationActionErrorCode } from "@/features/roles/strategy/strategy-generation-action-state";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import type {
+  StrategyGenerationActionErrorCode,
+  StrategyGenerationActionState,
+} from "@/features/roles/strategy/strategy-generation-action-state";
 import { idleStrategyGenerationActionState } from "@/features/roles/strategy/strategy-generation-action-state";
 import {
   requestStrategyGenerationAction,
@@ -43,6 +57,11 @@ export type StrategyGenerationIntent =
         kind: "generate" | "regenerate";
       }>)
   | (ExactGenerationBase &
+      Readonly<{
+        expectedStrategyVersionId: string;
+        kind: "regenerate_latest_prompt";
+      }>)
+  | (ExactGenerationBase &
       (
         | Readonly<{
             expectedStrategySnapshotChecksum: null;
@@ -61,6 +80,11 @@ export type StrategyGenerationIntent =
   | Readonly<{ jobId: string; kind: "queued" }>
   | Readonly<{ jobId: string; kind: "retrying" }>
   | Readonly<{ kind: "none" }>;
+
+type ActionableIntent = Extract<
+  StrategyGenerationIntent,
+  { kind: "generate" | "regenerate" | "regenerate_latest_prompt" | "retry" }
+>;
 
 type StrategyGenerationControlsProps = Readonly<{
   contextDescriptionId?: string | undefined;
@@ -88,12 +112,7 @@ const actionErrorMessageKeys = Object.freeze({
   unavailable: "unavailable",
 } as const satisfies Record<StrategyGenerationActionErrorCode, string>);
 
-function formFingerprint(
-  intent: Extract<
-    StrategyGenerationIntent,
-    { kind: "generate" | "regenerate" | "retry" }
-  >,
-): string {
+function formFingerprint(intent: ActionableIntent): string {
   return [
     intent.kind,
     intent.roleId,
@@ -106,6 +125,81 @@ function formFingerprint(
       ? (intent.expectedStrategySnapshotChecksum ?? "none")
       : "none",
   ].join(":");
+}
+
+function ExactRequestInputs({
+  idempotencyKey,
+  intent,
+}: Readonly<{ idempotencyKey: string; intent: ActionableIntent }>) {
+  return (
+    <>
+      <input name="roleId" type="hidden" value={intent.roleId} />
+      <input
+        name="expectedRoleBrainVersionId"
+        type="hidden"
+        value={intent.expectedRoleBrainVersionId}
+      />
+      <input
+        name="expectedCompanyBrainVersionId"
+        type="hidden"
+        value={intent.expectedCompanyBrainVersionId}
+      />
+      <input
+        name="expectedStrategyVersionId"
+        type="hidden"
+        value={intent.expectedStrategyVersionId ?? ""}
+      />
+      <input
+        name="expectedStrategyLockVersion"
+        type="hidden"
+        value={intent.expectedStrategyLockVersion}
+      />
+      <input name="idempotencyKey" type="hidden" value={idempotencyKey} />
+      {intent.kind === "retry" ? (
+        <>
+          <input
+            name="terminalJobId"
+            type="hidden"
+            value={intent.terminalJobId}
+          />
+          <input
+            name="expectedStrategySnapshotChecksum"
+            type="hidden"
+            value={intent.expectedStrategySnapshotChecksum ?? ""}
+          />
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function ActionErrorAlert({
+  feedbackId,
+  feedbackRef,
+  state,
+}: Readonly<{
+  feedbackId: string;
+  feedbackRef: RefObject<HTMLDivElement | null>;
+  state: Extract<StrategyGenerationActionState, { status: "error" }>;
+}>) {
+  const t = useTranslations("Product.Role.sourcing.strategy");
+  return (
+    <Alert id={feedbackId} ref={feedbackRef} tabIndex={-1} variant="destructive">
+      <AlertTitle>{t("actionResult.errorTitle")}</AlertTitle>
+      <AlertDescription>
+        <span className="flex flex-col gap-1">
+          <span>
+            {t(
+              `actionResult.errors.${actionErrorMessageKeys[state.code]}` as const,
+            )}
+          </span>
+          <span className="font-mono type-caption break-all">
+            {t("failureCorrelation", { id: state.correlationId })}
+          </span>
+        </span>
+      </AlertDescription>
+    </Alert>
+  );
 }
 
 function GenerationForm({
@@ -162,64 +256,14 @@ function GenerationForm({
 
   return (
     <form action={formAction} className="flex flex-col items-start gap-2">
-      <input name="roleId" type="hidden" value={intent.roleId} />
-      <input
-        name="expectedRoleBrainVersionId"
-        type="hidden"
-        value={intent.expectedRoleBrainVersionId}
-      />
-      <input
-        name="expectedCompanyBrainVersionId"
-        type="hidden"
-        value={intent.expectedCompanyBrainVersionId}
-      />
-      <input
-        name="expectedStrategyVersionId"
-        type="hidden"
-        value={intent.expectedStrategyVersionId ?? ""}
-      />
-      <input
-        name="expectedStrategyLockVersion"
-        type="hidden"
-        value={intent.expectedStrategyLockVersion}
-      />
-      <input name="idempotencyKey" type="hidden" value={idempotencyKey} />
-      {intent.kind === "retry" ? (
-        <>
-          <input
-            name="terminalJobId"
-            type="hidden"
-            value={intent.terminalJobId}
-          />
-          <input
-            name="expectedStrategySnapshotChecksum"
-            type="hidden"
-            value={intent.expectedStrategySnapshotChecksum ?? ""}
-          />
-        </>
-      ) : null}
+      <ExactRequestInputs idempotencyKey={idempotencyKey} intent={intent} />
 
       {state.status === "error" ? (
-        <Alert
-          id={feedbackId}
-          ref={feedbackRef}
-          tabIndex={-1}
-          variant="destructive"
-        >
-          <AlertTitle>{t("actionResult.errorTitle")}</AlertTitle>
-          <AlertDescription>
-            <span className="flex flex-col gap-1">
-              <span>
-                {t(
-                  `actionResult.errors.${actionErrorMessageKeys[state.code]}` as const,
-                )}
-              </span>
-              <span className="font-mono type-caption break-all">
-                {t("failureCorrelation", { id: state.correlationId })}
-              </span>
-            </span>
-          </AlertDescription>
-        </Alert>
+        <ActionErrorAlert
+          feedbackId={feedbackId}
+          feedbackRef={feedbackRef}
+          state={state}
+        />
       ) : null}
       {state.status === "success" ? (
         <p
@@ -266,6 +310,152 @@ function GenerationForm({
         ) : null}
       </div>
     </form>
+  );
+}
+
+/**
+ * Regenerating an upstream-current Strategy replaces a version a Member may
+ * already have approved or edited, so the request is sent only from an
+ * explicit confirmation that names those consequences.
+ */
+function LatestPromptRegenerationForm({
+  contextDescriptionId,
+  idempotencyKey,
+  intent,
+  onReload,
+  onReloadFocus,
+}: Readonly<{
+  contextDescriptionId?: string | undefined;
+  idempotencyKey: string;
+  intent: Extract<
+    StrategyGenerationIntent,
+    { kind: "regenerate_latest_prompt" }
+  >;
+  onReload: () => void;
+  onReloadFocus: () => void;
+}>) {
+  const t = useTranslations("Product.Role.sourcing.strategy");
+  const router = useRouter();
+  const feedbackId = useId();
+  const feedbackRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [state, formAction, pending] = useActionState(
+    requestStrategyGenerationAction,
+    idleStrategyGenerationActionState,
+  );
+
+  useEffect(() => {
+    if (state.status === "success") router.refresh();
+    if (state.status === "error") feedbackRef.current?.focus();
+  }, [router, state]);
+
+  const queued = state.status === "success";
+
+  return (
+    <div className="flex flex-col items-start gap-2">
+      {queued ? (
+        <p
+          id={feedbackId}
+          aria-live="polite"
+          className="type-caption text-muted-foreground"
+          role="status"
+        >
+          {t("actionResult.queued")}
+        </p>
+      ) : null}
+      <Dialog
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && pending) return;
+          setOpen(nextOpen);
+        }}
+        open={open && !queued}
+      >
+        <DialogTrigger
+          render={
+            <Button
+              aria-describedby={queued ? feedbackId : contextDescriptionId}
+              disabled={queued}
+              type="button"
+              variant="outline"
+            />
+          }
+        >
+          <RefreshCwIcon aria-hidden="true" data-icon="inline-start" />
+          {queued ? t("actions.queued") : t("latestPrompt.action")}
+        </DialogTrigger>
+        <DialogContent
+          closeDisabled={pending}
+          closeLabel={t("latestPrompt.dialog.close")}
+        >
+          <DialogHeader>
+            <DialogTitle>{t("latestPrompt.dialog.title")}</DialogTitle>
+            <DialogDescription>
+              {t("latestPrompt.dialog.description")}
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="flex list-disc flex-col gap-1 pl-5">
+            <li>{t("latestPrompt.dialog.newVersion")}</li>
+            <li>{t("latestPrompt.dialog.relock")}</li>
+            <li>{t("latestPrompt.dialog.history")}</li>
+          </ul>
+          <form action={formAction} className="flex flex-col gap-4">
+            <ExactRequestInputs
+              idempotencyKey={idempotencyKey}
+              intent={intent}
+            />
+            {state.status === "error" ? (
+              <ActionErrorAlert
+                feedbackId={feedbackId}
+                feedbackRef={feedbackRef}
+                state={state}
+              />
+            ) : null}
+            <DialogFooter>
+              <DialogClose
+                render={
+                  <Button disabled={pending} type="button" variant="outline" />
+                }
+              >
+                {t("latestPrompt.dialog.cancel")}
+              </DialogClose>
+              {state.status === "error" ? (
+                <Button
+                  onClick={() => {
+                    onReloadFocus();
+                    onReload();
+                  }}
+                  type="button"
+                  variant="outline"
+                >
+                  <RefreshCwIcon aria-hidden="true" data-icon="inline-start" />
+                  {t("actions.reload")}
+                </Button>
+              ) : null}
+              <Button
+                aria-describedby={
+                  state.status === "error" ? feedbackId : undefined
+                }
+                disabled={pending || state.status !== "idle"}
+                type="submit"
+              >
+                {pending ? (
+                  <LoaderCircleIcon
+                    aria-hidden="true"
+                    className="animate-spin motion-reduce:animate-none"
+                    data-icon="inline-start"
+                  />
+                ) : (
+                  <RefreshCwIcon aria-hidden="true" data-icon="inline-start" />
+                )}
+                {pending
+                  ? t("actions.generating")
+                  : t("latestPrompt.dialog.confirm")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }
 
@@ -341,6 +531,7 @@ export function StrategyGenerationControls({
   const actionableFingerprint =
     intent.kind === "generate" ||
     intent.kind === "regenerate" ||
+    intent.kind === "regenerate_latest_prompt" ||
     intent.kind === "retry"
       ? formFingerprint(intent)
       : null;
@@ -417,16 +608,31 @@ export function StrategyGenerationControls({
   }
   if (intent.kind === "none") return null;
 
+  const idempotencyKey =
+    rotatedIdempotency?.fingerprint === actionableFingerprint
+      ? rotatedIdempotency.value
+      : initialIdempotencyKey;
+  const formKey = `${actionableFingerprint}:${formRevision}`;
+
+  if (intent.kind === "regenerate_latest_prompt") {
+    return (
+      <LatestPromptRegenerationForm
+        contextDescriptionId={contextDescriptionId}
+        idempotencyKey={idempotencyKey}
+        intent={intent}
+        key={formKey}
+        onReload={reload}
+        onReloadFocus={requestReloadFocus}
+      />
+    );
+  }
+
   return (
     <GenerationForm
       contextDescriptionId={contextDescriptionId}
-      idempotencyKey={
-        rotatedIdempotency?.fingerprint === actionableFingerprint
-          ? rotatedIdempotency.value
-          : initialIdempotencyKey
-      }
+      idempotencyKey={idempotencyKey}
       intent={intent}
-      key={`${actionableFingerprint}:${formRevision}`}
+      key={formKey}
       onReload={reload}
       onReloadFocus={requestReloadFocus}
     />

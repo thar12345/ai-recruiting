@@ -79,6 +79,15 @@ const retryIntent = Object.freeze({
   terminalJobId: ids.job,
 }) satisfies StrategyGenerationIntent;
 
+const latestPromptIntent = Object.freeze({
+  expectedCompanyBrainVersionId: ids.companyBrainVersion,
+  expectedRoleBrainVersionId: ids.roleBrainVersion,
+  expectedStrategyLockVersion: 4,
+  expectedStrategyVersionId: ids.strategyVersion,
+  kind: "regenerate_latest_prompt" as const,
+  roleId: ids.role,
+}) satisfies StrategyGenerationIntent;
+
 function controls(
   overrides: Partial<ComponentProps<typeof StrategyGenerationControls>> = {},
 ) {
@@ -159,6 +168,101 @@ describe("StrategyGenerationControls", () => {
     expect(mocks.useActionState).toHaveBeenCalledWith(mocks.retryAction, {
       status: "idle",
     });
+  });
+
+  it("confirms the exact current base before requesting latest-prompt regeneration", async () => {
+    renderWithIntl(
+      controls({
+        contextDescriptionId: "strategy-latest-prompt-notice",
+        currentVersionId: ids.strategyVersion,
+        intent: latestPromptIntent,
+      }),
+    );
+    expect(mocks.useActionState).toHaveBeenCalledWith(mocks.requestAction, {
+      status: "idle",
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const launcher = screen.getByRole("button", {
+      name: "Regenerate with the latest Strategy prompt",
+    });
+    expect(launcher).toHaveAttribute(
+      "aria-describedby",
+      "strategy-latest-prompt-notice",
+    );
+
+    fireEvent.click(launcher);
+    const dialog = screen.getByRole("dialog", {
+      name: "Regenerate with the latest Strategy prompt?",
+    });
+    expect(dialog).toHaveTextContent(
+      "The result is saved as a new, unapproved Strategy version.",
+    );
+    expect(dialog).toHaveTextContent(
+      "the Strategy approval gate locks again until that version is reviewed and approved.",
+    );
+    expect(dialog).toHaveTextContent(
+      "Earlier versions, including human edits, stay in version history.",
+    );
+    const form = dialog.querySelector("form");
+    expect(form).not.toBeNull();
+    expect(hiddenValue(form!, "roleId")).toBe(ids.role);
+    expect(hiddenValue(form!, "expectedStrategyVersionId")).toBe(
+      ids.strategyVersion,
+    );
+    expect(hiddenValue(form!, "expectedStrategyLockVersion")).toBe("4");
+    expect(hiddenValue(form!, "idempotencyKey")).toBe(ids.idempotency);
+    expect(form!.elements.namedItem("terminalJobId")).toBeNull();
+    expect(dialog.querySelector('input:not([type="hidden"])')).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Regenerate Strategy" }),
+    ).toHaveAttribute("type", "submit");
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(mocks.requestFormAction).not.toHaveBeenCalled();
+  });
+
+  it("keeps a refused latest-prompt request inside its confirmation with a reload path", async () => {
+    const view = renderWithIntl(
+      <>
+        <h2 id="strategy-version-heading" tabIndex={-1}>
+          Strategy version
+        </h2>
+        {controls({ intent: latestPromptIntent })}
+      </>,
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Regenerate with the latest Strategy prompt",
+      }),
+    );
+    mocks.state = {
+      code: "strategy_current",
+      correlationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      status: "error",
+    };
+    view.rerender(
+      <>
+        <h2 id="strategy-version-heading" tabIndex={-1}>
+          Strategy version
+        </h2>
+        {controls({ intent: latestPromptIntent })}
+      </>,
+    );
+
+    const alert = screen.getByRole("alert");
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(alert).toHaveTextContent(
+      "The current Strategy already comes from the latest Strategy prompt",
+    );
+    expect(
+      screen.getByRole("button", { name: "Regenerate Strategy" }),
+    ).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reload Strategy" }));
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
   });
 
   it("focuses safe action feedback and refreshes with a new idempotency key", async () => {

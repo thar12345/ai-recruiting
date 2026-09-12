@@ -313,6 +313,39 @@ describe("Strategy generation commands", () => {
     });
   });
 
+  it("requests regeneration from the exact current version and maps a current refusal", async () => {
+    const regeneration = Object.freeze({
+      ...command,
+      expectedStrategyLockVersion: 3,
+      expectedStrategyVersionId: "00000000-0000-4000-8000-000000000799",
+    });
+    const created = commandStore();
+    await expect(
+      requestStrategyGeneration(created, regeneration),
+    ).resolves.toMatchObject({ ok: true });
+    expect(created.requestStrategyGeneration).toHaveBeenCalledWith(
+      regeneration,
+    );
+
+    const current = commandStore({
+      attemptNumber: null,
+      companyId: null,
+      correlationId: null,
+      jobId: null,
+      outcome: "strategy_current",
+      outboxEventId: null,
+      replayed: false,
+      roleId: null,
+      strategyId: null,
+    });
+    await expect(
+      requestStrategyGeneration(current, regeneration),
+    ).resolves.toEqual({
+      error: { code: "strategy_generation_strategy_current", kind: "conflict" },
+      ok: false,
+    });
+  });
+
   it("passes the exact terminal predecessor to retry", async () => {
     const port = commandStore();
     await retryStrategyGeneration(port, {

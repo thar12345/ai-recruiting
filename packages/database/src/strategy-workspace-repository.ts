@@ -29,9 +29,11 @@ import {
   renderStrategyFiltersV2,
   renderStrategyFiltersV3,
   roleLifecycleStatuses,
+  strategyRegenerationReasons,
   strategyWorkspaceStates,
   type RoleLifecycleStatus,
   type StrategyCreationChannel,
+  type StrategyRegenerationReason,
 } from "@provena/domain";
 
 export type StrategyWorkspaceQueryExecutor = (
@@ -61,6 +63,7 @@ const snapshotKeys = [
   "generationEligible",
   "latestApproval",
   "latestGeneration",
+  "regenerationReason",
   "role",
   "roleBrain",
   "state",
@@ -743,7 +746,17 @@ function mapSnapshot(
           )
         ? (value.unavailableReason as StrategyWorkspaceUnavailableReason)
         : undefined;
+  const regenerationReason =
+    value.regenerationReason === null
+      ? null
+      : typeof value.regenerationReason === "string" &&
+          strategyRegenerationReasons.includes(
+            value.regenerationReason as StrategyRegenerationReason,
+          )
+        ? (value.regenerationReason as StrategyRegenerationReason)
+        : undefined;
   if (
+    regenerationReason === undefined ||
     companyId === null ||
     companyName === null ||
     (value.company.status !== "active" &&
@@ -822,9 +835,14 @@ function mapSnapshot(
       (state === "not_started" || state === "unavailable")) ||
     (value.generationEligible &&
       (!identityIsActive || !roleBrainIsReady || !companyBrainIsReady)) ||
+    (regenerationReason !== null && !upstreamIsCurrent) ||
     (value.generationEligible &&
       state !== "not_started" &&
-      state !== "stale") ||
+      state !== "stale" &&
+      (regenerationReason === null ||
+        (state !== "approved" &&
+          state !== "generated_unreviewed" &&
+          state !== "changed_unreviewed"))) ||
     ((state === "queued" || state === "processing" || state === "retrying") &&
       !generationIsActive) ||
     (generationIsActive && !stateAllowsActiveGeneration) ||
@@ -879,6 +897,7 @@ function mapSnapshot(
     generationEligible: value.generationEligible,
     latestApproval,
     latestGeneration,
+    regenerationReason,
     role: Object.freeze({ id: roleId, status: roleStatus, title: roleTitle }),
     roleBrain,
     state,

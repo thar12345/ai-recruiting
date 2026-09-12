@@ -165,6 +165,7 @@ const workspace = Object.freeze({
   },
   generationEligible: false,
   latestApproval: null,
+  regenerationReason: null,
   latestGeneration: {
     attemptNumber: 1,
     completedAt: "2026-09-03T12:00:00.000Z",
@@ -541,6 +542,66 @@ describe("Strategy workspace repository", () => {
         () => error,
       ).loadWorkspace(input),
     ).rejects.toBe(error);
+  });
+
+  it("maps an upstream-current version whose generation prompt is superseded", async () => {
+    await expect(
+      createStrategyWorkspaceRepository(
+        vi.fn().mockResolvedValue([
+          {
+            outcome: "ready",
+            workspaceJson: {
+              ...workspace,
+              generationEligible: true,
+              latestApproval: exactApproval,
+              regenerationReason: "prompt_superseded",
+              state: "approved",
+            },
+          },
+        ]),
+      ).loadWorkspace(input),
+    ).resolves.toMatchObject({
+      outcome: "ready",
+      workspace: {
+        generationEligible: true,
+        regenerationReason: "prompt_superseded",
+        state: "approved",
+      },
+    });
+  });
+
+  it.each([
+    ["an unknown reason", { ...workspace, regenerationReason: "prompt_old" }],
+    [
+      "eligibility on a current version without a reason",
+      { ...workspace, generationEligible: true },
+    ],
+    [
+      "a reason while the Brain inputs are stale",
+      {
+        ...workspace,
+        generationEligible: true,
+        regenerationReason: "prompt_superseded",
+        roleBrain: { ...workspace.roleBrain, latestApprovedVersionId: null },
+        state: "stale",
+      },
+    ],
+    [
+      "eligibility while generation is queued",
+      {
+        ...workspace,
+        generationEligible: true,
+        latestGeneration: queuedWorkspace.latestGeneration,
+        regenerationReason: "contract_superseded",
+        state: "queued",
+      },
+    ],
+  ])("rejects %s", async (_label, workspaceJson) => {
+    await expect(
+      createStrategyWorkspaceRepository(
+        vi.fn().mockResolvedValue([{ outcome: "ready", workspaceJson }]),
+      ).loadWorkspace(input),
+    ).rejects.toThrow();
   });
 
   it("marks a current Strategy stale when the current Role Brain is no longer approved", async () => {
