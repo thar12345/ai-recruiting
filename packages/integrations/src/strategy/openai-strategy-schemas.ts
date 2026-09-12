@@ -1225,6 +1225,83 @@ export const strategyFeedbackReviewOpenAIJsonSchemaV3Routes: Readonly<JsonSchema
   });
 
 /**
+ * Expansion proposals over a Filters V3 base whose routes may be filtered,
+ * ranked or company-first (prompt V5).
+ */
+export const strategyExpansionOpenAIJsonSchemaV3CohortRoutes: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: sharedDefinitionsV3CohortRoutes,
+    ...strictObject({
+      afterState: reference("content"),
+      changedBlocks: {
+        type: "array",
+        maxItems: 2,
+        items: { type: "string", enum: ["filters", "criteria"] },
+      },
+      reason: { type: "string" },
+      schemaVersion,
+      sourceReferences: {
+        type: "array",
+        minItems: 1,
+        maxItems: 20,
+        items: strictObject({
+          sourceKey: { type: "string" },
+          sourceKind: {
+            type: "string",
+            enum: [...strategyExpansionSourceKinds],
+          },
+        }),
+      },
+      warnings: {
+        type: "array",
+        maxItems: 10,
+        items: strictObject({
+          code: { type: "string", enum: [...strategyExpansionWarningCodes] },
+          message: { type: "string" },
+          requiresAcknowledgement: { type: "boolean" },
+        }),
+      },
+    }),
+  });
+
+/**
+ * Feedback reviews over a Filters V3 base whose routes may be filtered,
+ * ranked or company-first (prompt V5).
+ */
+export const strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: sharedDefinitionsV3CohortRoutes,
+    ...strictObject({
+      afterState: reference("content"),
+      changedBlocks: {
+        type: "array",
+        maxItems: 2,
+        items: { type: "string", enum: ["filters", "criteria"] },
+      },
+      reason: { type: "string" },
+      schemaVersion,
+      sourceFeedbackEventIds: {
+        type: "array",
+        minItems: 1,
+        maxItems: 50,
+        items: { type: "string", format: "uuid" },
+      },
+      warnings: {
+        type: "array",
+        maxItems: 10,
+        items: strictObject({
+          code: {
+            type: "string",
+            enum: [...strategyFeedbackReviewWarningCodes],
+          },
+          message: { type: "string" },
+          requiresAcknowledgement: { type: "boolean" },
+        }),
+      },
+    }),
+  });
+
+/**
  * A route-aware provider object answers `routes: null` when it keeps one
  * implicit whole-root route. The domain contract spells that as an absent
  * key, so the null is removed at the provider boundary.
@@ -1264,11 +1341,16 @@ export async function reviewedStrategyAfterStateSchema<
 >(
   baseFiltersSchemaVersion: number,
   promptSchemaHash: string,
-  schemas: Readonly<{ v2: Schema; v3: Schema; v3Routes: Schema }>,
+  schemas: Readonly<{
+    v2: Schema;
+    v3: Schema;
+    v3CohortRoutes: Schema;
+    v3Routes: Schema;
+  }>,
 ): Promise<Schema | null> {
   const candidates =
     baseFiltersSchemaVersion === 3
-      ? [schemas.v3, schemas.v3Routes]
+      ? [schemas.v3, schemas.v3Routes, schemas.v3CohortRoutes]
       : baseFiltersSchemaVersion === 2
         ? [schemas.v2]
         : [];

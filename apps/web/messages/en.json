@@ -847,6 +847,7 @@
             "batchLabel": "Requested batch",
             "batchOption": "{count, number} profiles",
             "searchEstimate": "Search reservation: up to {credits, number} Crust credits.",
+            "searchEstimateWithCohorts": "Search reservation: up to {credits, number} Crust credits, including up to {cohortCredits, number} for company cohort Searches.",
             "scoringEstimate": "Maximum scoring reservation: {amount} USD. Actual and unknown spend are recorded separately.",
             "scoringUnavailable": "Scoring-credit ceiling is unavailable until the scoring executor and policy are enabled.",
             "open": "Review run request",

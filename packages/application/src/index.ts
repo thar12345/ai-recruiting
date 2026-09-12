@@ -561,6 +561,10 @@ export {
   type StrategyCompanyCohortGroundingItem,
 } from "./strategy-company-cohort.ts";
 export {
+  strategyExpansionProposalRoutesAreGrounded,
+  strategyFeedbackReviewProposalRoutesAreGrounded,
+} from "./strategy-proposal-route-grounding.ts";
+export {
   checksumStrategyCrustCapabilityContextV1,
   parseStrategyCrustCapabilityContextV1,
   projectStrategyCrustCapabilityContextV1,

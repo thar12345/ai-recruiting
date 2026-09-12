@@ -148,6 +148,37 @@ export const reviewedCompanyCohortRouteStrategyPrompts: readonly ReviewedPromptE
     }),
   ]);
 
+/**
+ * Search-resolvable criteria and stable cohort bound prompts are their own
+ * reviewed activation set, so activating v12/v8 by id never changes criteria
+ * phrasing or pool-feedback cohort behaviour.
+ */
+export const reviewedSearchResolvableStrategyPrompts: readonly ReviewedPromptExpectation[] =
+  Object.freeze([
+    Object.freeze({
+      capability: "strategy_generation",
+      id: "a4000000-0000-4000-8000-000000000017",
+      model: "gpt-5.6-terra",
+      provider: "openai" as const,
+      schemaHash:
+        "bf59b7c3359aa7c0c81161e726aed4a9071294d0f6cdc5ea0d0cafa2fa6a0dfc",
+      templateHash:
+        "6ac42eba097dcaf9bf9d64f727a421ed8172037c381e21d74b51eacf505e96e1",
+      version: 13,
+    }),
+    Object.freeze({
+      capability: "strategy_agent_response",
+      id: "a4000000-0000-4000-8000-000000000018",
+      model: "gpt-5.6-terra",
+      provider: "openai" as const,
+      schemaHash:
+        "422cbab95596a8f479458b6ff2f415ac582d0762040e8729456dec1e8678a7a9",
+      templateHash:
+        "46d13babde426039cf8d20d61127fead7ed5fff1a58ae50e73bedae4e79db127",
+      version: 9,
+    }),
+  ]);
+
 interface PromptDatabaseRow extends QueryResultRow {
   readonly capability: string;
   readonly id: string;
@@ -540,6 +571,7 @@ export function selectReviewedLocalPrompts(arguments_: readonly string[]): {
             ...reviewedRouteStrategyPrompts,
             ...reviewedRankedRouteStrategyPrompts,
             ...reviewedCompanyCohortRouteStrategyPrompts,
+            ...reviewedSearchResolvableStrategyPrompts,
           ].find((prompt) => prompt.id === id),
         );
   if (
