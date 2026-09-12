@@ -195,7 +195,7 @@ select pg_catalog.count(*) from private.register_strategy_workflow_run(:'a522_jo
 select outcome as a522_claimed, ai_run_id as a522_run1
 from private.claim_strategy_generation(:'a522_job'::uuid, :'a522_outbox'::uuid,
   'pgtap-a522', :'a522_correlation'::uuid, pg_temp.a522_id(90), 120) \gset
-select is(:'a522_claimed', 'claimed', 'the V3 job is claimed as execution attempt 1');
+select is(:'a522_claimed'::text, 'claimed', 'the V3 job is claimed as execution attempt 1');
 
 create function pg_temp.a522_output(p_second_title text)
 returns jsonb language sql immutable as $function$

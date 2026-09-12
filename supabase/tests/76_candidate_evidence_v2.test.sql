@@ -230,11 +230,11 @@ join pg_catalog.pg_namespace namespace_row
 where namespace_row.nspname='private'
   and procedure_row.proname='request_sourcing_run';
 select ok(pg_catalog.pg_get_functiondef(
-  'private.reserve_sourcing_search_attempt(uuid,bigint,uuid)'::regprocedure
+  'private.reserve_sourcing_search_attempt(uuid,bigint,integer,uuid)'::regprocedure
 ) like '%sourcing_request_profile_schema_version(run_record.provider_query_json) is null%',
   'Search reservation accepts either exact projection');
 select ok(pg_catalog.pg_get_functiondef(
-  'private.ingest_sourcing_search_receipt_chunk(uuid,bigint,integer,uuid)'::regprocedure
+  'private.ingest_sourcing_search_receipt_chunk(uuid,bigint,integer,integer,uuid)'::regprocedure
 ) like '%(snapshot_json->>''schemaVersion'')::integer%',
   'ingestion writes the snapshot schema version it stores');
 select ok(pg_catalog.pg_get_functiondef(
