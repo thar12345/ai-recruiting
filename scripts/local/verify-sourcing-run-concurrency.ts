@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   assessStrategyExecutionReadiness,
@@ -3633,26 +3634,28 @@ async function verifyCompanyCohortRun(
       const cohortCondition = reserved.request.filters.conditions.at(-1);
       if (
         reserved.requestHash !== cohortRow.rows[0]?.personRequestHash ||
-        JSON.stringify(cohortCondition) !==
-          JSON.stringify({
-            conditions: [
-              {
-                field: "experience.employment_details.past.company_id",
-                type: "in",
-                value: [920_001, 920_002],
-              },
-              {
-                field: "experience.employment_details.end_date",
-                type: "=>",
-                value:
-                  cohortCondition !== undefined &&
-                  "conditions" in cohortCondition
-                    ? (cohortCondition.conditions[1] as { value: string }).value
-                    : null,
-              },
-            ],
-            op: "and",
-          })
+        !isDeepStrictEqual(cohortCondition, {
+          conditions: [
+            {
+              field: "experience.employment_details.past.company_id",
+              type: "in",
+              value: [920_001, 920_002],
+            },
+            {
+              field: "experience.employment_details.end_date",
+              type: "=>",
+              value:
+                cohortCondition !== undefined && "conditions" in cohortCondition
+                  ? (cohortCondition.conditions[1] as { value: string }).value
+                  : null,
+            },
+          ],
+          op: "and",
+        }) ||
+        !/^\d{4}-\d{2}-\d{2}$/u.test(
+          (cohortCondition as { conditions: { value: string }[] })
+            .conditions[1]!.value,
+        )
       ) {
         console.error(
           `Cohort person request returned ${JSON.stringify(reserved.request.filters)}.`,
