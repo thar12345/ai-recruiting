@@ -215,7 +215,9 @@ function hardExclusionDatabase() {
 const headlineScorer: CandidateScorer = Object.freeze({
   configured: true,
   provider: "openai" as const,
-  async score(request): Promise<CandidateScoringOutcome> {
+  async score(
+    request: Parameters<CandidateScorer["score"]>[0],
+  ): Promise<CandidateScoringOutcome> {
     const input = JSON.parse(request.inputCanonicalJson) as {
       criteria: {
         effect: "penalty" | "positive";

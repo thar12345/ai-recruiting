@@ -29,7 +29,7 @@ function store(check: SourcingRunHardExclusionCheck) {
 function readyCheck(
   enforcement: "not_checked" | "retrieval_filters",
   hardExclusions: readonly (typeof exclusion)[],
-): SourcingRunHardExclusionCheck {
+): Extract<SourcingRunHardExclusionCheck, { outcome: "ready" }> {
   return {
     enforcement,
     hardExclusions: [...hardExclusions],
