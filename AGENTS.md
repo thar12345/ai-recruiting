@@ -820,7 +820,12 @@ denominator, coverage still counts it, Tier 1 needs coverage 0.50 and Tier 2
 all-unresolvable result. The input adds current-role and company tenure spans
 derived from dates at the Run's frozen as-of date, which the database backstop
 recomputes. Earlier evaluations keep policy 1 and one evaluation per result
-remains.
+remains. Bounded, user-approved live canaries on 2026-09-11 confirmed that the
+workflows-selected Search key accepts the V2 projection and returns the
+per-employment facts; Search returns `basic_profile.normalized_title` as an
+object, read through `matched_title`, and does not return `profile_ranking`. The
+same verification showed the OpenAI scorer refused evaluation input schema 2, and
+it now accepts exactly schema 1 or 2. No prompt, policy or gate was activated.
 
 Candidate imports are live through the same A5 lane and downstream safety,
 evaluation and result contracts. An active Member can commit at most fifty
