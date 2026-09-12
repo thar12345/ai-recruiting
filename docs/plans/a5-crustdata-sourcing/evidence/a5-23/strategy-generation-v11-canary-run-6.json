@@ -31,30 +31,13 @@
       "sourceCount": 40,
       "filters": {
         "routeCount": 3,
-        "routeSorts": [
-          "?",
-          "recently_changed_jobs",
-          "company_tenure"
-        ],
-        "routeShares": [
-          40,
-          35,
-          25
-        ],
-        "routeIntentLengths": [
-          50,
-          40,
-          49
-        ],
+        "routeSorts": ["?", "recently_changed_jobs", "company_tenure"],
+        "routeShares": [40, 35, 25],
+        "routeIntentLengths": [50, 40, 49],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
-        "filteredSorts": [
-          "recently_changed_jobs",
-          "company_tenure"
-        ],
-        "rankedQueryWordCounts": [
-          9
-        ],
+        "filteredSorts": ["recently_changed_jobs", "company_tenure"],
+        "rankedQueryWordCounts": [9],
         "exclusionFamiliesComplete": {
           "executive": true,
           "founder": true,
@@ -81,9 +64,7 @@
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,
         "expectedHardLeafCount": 9,
-        "flatHardConstraintFields": [
-          "current_title:exclude"
-        ],
+        "flatHardConstraintFields": ["current_title:exclude"],
         "hardExcludeCriteriaWithoutReferences": 0,
         "nonHardExcludeCriteriaWithReferences": 0,
         "referencedHardLeafCount": 9,
@@ -114,30 +95,13 @@
       "sourceCount": 36,
       "filters": {
         "routeCount": 3,
-        "routeSorts": [
-          "?",
-          "recently_changed_jobs",
-          "profile_updated"
-        ],
-        "routeShares": [
-          40,
-          35,
-          25
-        ],
-        "routeIntentLengths": [
-          50,
-          40,
-          49
-        ],
+        "routeSorts": ["?", "recently_changed_jobs", "profile_updated"],
+        "routeShares": [40, 35, 25],
+        "routeIntentLengths": [50, 40, 49],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
-        "filteredSorts": [
-          "recently_changed_jobs",
-          "profile_updated"
-        ],
-        "rankedQueryWordCounts": [
-          10
-        ],
+        "filteredSorts": ["recently_changed_jobs", "profile_updated"],
+        "rankedQueryWordCounts": [10],
         "exclusionFamiliesComplete": {
           "executive": true,
           "founder": true,
@@ -154,17 +118,12 @@
           "person_region",
           "recently_changed_jobs"
         ],
-        "v3LeafFieldsUsed": [
-          "current_seniority",
-          "recently_changed_jobs"
-        ]
+        "v3LeafFieldsUsed": ["current_seniority", "recently_changed_jobs"]
       },
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,
         "expectedHardLeafCount": 9,
-        "flatHardConstraintFields": [
-          "current_title:exclude"
-        ],
+        "flatHardConstraintFields": ["current_title:exclude"],
         "hardExcludeCriteriaWithoutReferences": 0,
         "nonHardExcludeCriteriaWithReferences": 0,
         "referencedHardLeafCount": 9,
@@ -177,11 +136,7 @@
       "filterDiagnosis": null,
       "passed": true,
       "poolEvidenceSource": "case_a_routes",
-      "poolEvidenceBands": [
-        "too_broad",
-        "within_range",
-        "too_narrow"
-      ],
+      "poolEvidenceBands": ["too_broad", "within_range", "too_narrow"],
       "hardConstraintsUnchanged": true,
       "hardConstraintPreservation": {
         "bytesKept": true,

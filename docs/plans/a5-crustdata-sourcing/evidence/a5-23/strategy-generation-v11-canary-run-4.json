@@ -35,18 +35,8 @@
           "company_tenure",
           "provider_id"
         ],
-        "routeShares": [
-          35,
-          25,
-          25,
-          15
-        ],
-        "routeIntentLengths": [
-          40,
-          43,
-          40,
-          38
-        ],
+        "routeShares": [35, 25, 25, 15],
+        "routeIntentLengths": [40, 43, 40, 38],
         "rankedRouteCount": 1,
         "filteredRouteCount": 3,
         "filteredSorts": [
@@ -54,9 +44,7 @@
           "company_tenure",
           "provider_id"
         ],
-        "rankedQueryWordCounts": [
-          9
-        ],
+        "rankedQueryWordCounts": [9],
         "exclusionFamiliesComplete": {
           "executive": true,
           "founder": true,
@@ -72,9 +60,7 @@
           "person_region",
           "recently_changed_jobs"
         ],
-        "v3LeafFieldsUsed": [
-          "recently_changed_jobs"
-        ]
+        "v3LeafFieldsUsed": ["recently_changed_jobs"]
       },
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,

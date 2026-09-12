@@ -10,7 +10,8 @@ function collectStrings(value: unknown, texts: string[]): void {
     texts.push(value);
     return;
   }
-  if (Array.isArray(value)) value.forEach((item) => collectStrings(item, texts));
+  if (Array.isArray(value))
+    value.forEach((item) => collectStrings(item, texts));
 }
 
 /** Literal values a Filters tree carries: titles, companies and locations. */

@@ -37,18 +37,8 @@
           "company_tenure",
           "role_started"
         ],
-        "routeShares": [
-          30,
-          25,
-          25,
-          20
-        ],
-        "routeIntentLengths": [
-          33,
-          36,
-          37,
-          38
-        ],
+        "routeShares": [30, 25, 25, 20],
+        "routeIntentLengths": [33, 36, 37, 38],
         "rankedRouteCount": 1,
         "filteredRouteCount": 3,
         "filteredSorts": [
@@ -56,9 +46,7 @@
           "company_tenure",
           "role_started"
         ],
-        "rankedQueryWordCounts": [
-          9
-        ],
+        "rankedQueryWordCounts": [9],
         "exclusionFamiliesComplete": {
           "executive": true,
           "founder": true,
@@ -85,9 +73,7 @@
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,
         "expectedHardLeafCount": 9,
-        "flatHardConstraintFields": [
-          "current_title:exclude"
-        ],
+        "flatHardConstraintFields": ["current_title:exclude"],
         "hardExcludeCriteriaWithoutReferences": 0,
         "nonHardExcludeCriteriaWithReferences": 0,
         "referencedHardLeafCount": 9,
@@ -124,18 +110,8 @@
           "company_tenure",
           "provider_id"
         ],
-        "routeShares": [
-          30,
-          25,
-          25,
-          20
-        ],
-        "routeIntentLengths": [
-          33,
-          36,
-          37,
-          38
-        ],
+        "routeShares": [30, 25, 25, 20],
+        "routeIntentLengths": [33, 36, 37, 38],
         "rankedRouteCount": 1,
         "filteredRouteCount": 3,
         "filteredSorts": [
@@ -143,9 +119,7 @@
           "company_tenure",
           "provider_id"
         ],
-        "rankedQueryWordCounts": [
-          9
-        ],
+        "rankedQueryWordCounts": [9],
         "exclusionFamiliesComplete": {
           "executive": true,
           "founder": true,
@@ -174,9 +148,7 @@
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,
         "expectedHardLeafCount": 9,
-        "flatHardConstraintFields": [
-          "current_title:exclude"
-        ],
+        "flatHardConstraintFields": ["current_title:exclude"],
         "hardExcludeCriteriaWithoutReferences": 0,
         "nonHardExcludeCriteriaWithReferences": 0,
         "referencedHardLeafCount": 9,

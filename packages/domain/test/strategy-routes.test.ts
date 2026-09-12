@@ -478,10 +478,14 @@ describe("Filters V3 ranked routes database parity", () => {
     });
     expect(parity.ok).toBe(true);
     if (!parity.ok) return;
-    expect(canonicalStrategyJson(parity.value.filters)).toMatchInlineSnapshot(`"{"hardConstraints":[{"field":"person_region","id":"nyc_region","kind":"set","polarity":"include","values":["New York"]}],"root":{"children":[{"field":"current_title","id":"core_ic","kind":"set","polarity":"include","values":["Software Engineer"]},{"children":[{"field":"current_title","id":"mover_title","kind":"set","polarity":"include","values":["Backend Engineer"]},{"field":"recently_changed_jobs","id":"mover_signal","kind":"boolean","value":true}],"id":"active_movers","kind":"all"}],"id":"root","kind":"any"},"routes":[{"childId":"core_ic","intent":"Core NYC ICs","kind":"filtered","share":60,"sort":"profile_updated"},{"childId":"active_movers","intent":"Backend movers","kind":"ranked","query":"Backend engineer distributed systems","share":40}],"schemaVersion":3}"`);
+    expect(canonicalStrategyJson(parity.value.filters)).toMatchInlineSnapshot(
+      `"{"hardConstraints":[{"field":"person_region","id":"nyc_region","kind":"set","polarity":"include","values":["New York"]}],"root":{"children":[{"field":"current_title","id":"core_ic","kind":"set","polarity":"include","values":["Software Engineer"]},{"children":[{"field":"current_title","id":"mover_title","kind":"set","polarity":"include","values":["Backend Engineer"]},{"field":"recently_changed_jobs","id":"mover_signal","kind":"boolean","value":true}],"id":"active_movers","kind":"all"}],"id":"root","kind":"any"},"routes":[{"childId":"core_ic","intent":"Core NYC ICs","kind":"filtered","share":60,"sort":"profile_updated"},{"childId":"active_movers","intent":"Backend movers","kind":"ranked","query":"Backend engineer distributed systems","share":40}],"schemaVersion":3}"`,
+    );
     expect(
       await checksumStrategyContentV3(parity.value, mappingContractId),
-    ).toMatchInlineSnapshot(`"d38f60943db1460650209b92b81cbbceec1839605bd4aee0d61bd6caeb47c38c"`);
+    ).toMatchInlineSnapshot(
+      `"d38f60943db1460650209b92b81cbbceec1839605bd4aee0d61bd6caeb47c38c"`,
+    );
     expect(renderStrategyFiltersV3(parity.value.filters).split("\n")).toEqual([
       'Targeting: (current title is any of "Software Engineer" OR (current title is any of "Backend Engineer" AND recently changed jobs))',
       'Hard constraint: region is any of "New York"',

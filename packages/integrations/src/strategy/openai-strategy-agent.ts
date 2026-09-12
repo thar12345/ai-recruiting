@@ -114,7 +114,10 @@ function schemaMatchesMapping(
   outputSchema: Record<string, unknown>,
   mappingContractId: string,
 ): boolean {
-  if (outputSchema === strategyAgentOpenAIJsonSchemaV3 || routeAware(outputSchema))
+  if (
+    outputSchema === strategyAgentOpenAIJsonSchemaV3 ||
+    routeAware(outputSchema)
+  )
     return mappingContractId === strategyCrustdataMappingContractIdV3;
   if (outputSchema === strategyAgentOpenAIJsonSchemaV2)
     return mappingContractId === strategyCrustdataMappingContractIdV2;

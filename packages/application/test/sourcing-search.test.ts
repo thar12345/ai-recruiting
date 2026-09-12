@@ -164,9 +164,9 @@ describe("ranked Search retrieval fit", () => {
       null,
     ]);
     // The tier is retrieval evidence beside the snapshot, never inside it.
-    expect(JSON.stringify(profiles.map((profile) => profile.record))).not.toMatch(
-      /strong|fit/u,
-    );
+    expect(
+      JSON.stringify(profiles.map((profile) => profile.record)),
+    ).not.toMatch(/strong|fit/u);
   });
 
   it("adds no retrieval key to an indexed Search row", async () => {

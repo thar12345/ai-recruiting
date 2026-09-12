@@ -380,7 +380,8 @@ export function diagnoseHardConstraintPreservation(
     idsKept:
       canonicalStrategyJson([...ids(before)].sort()) ===
       canonicalStrategyJson([...ids(after)].sort()),
-    orderKept: canonicalStrategyJson(ids(before)) === canonicalStrategyJson(ids(after)),
+    orderKept:
+      canonicalStrategyJson(ids(before)) === canonicalStrategyJson(ids(after)),
     leavesKept:
       canonicalStrategyJson(leaves(before)) ===
       canonicalStrategyJson(leaves(after)),

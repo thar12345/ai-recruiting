@@ -18,9 +18,7 @@
       "providerErrorCode": null,
       "validationErrorCode": null,
       "semanticAccepted": false,
-      "failingChecks": [
-        "relocation_route_missing"
-      ],
+      "failingChecks": ["relocation_route_missing"],
       "warningCodes": [],
       "usage": {
         "inputTokens": 12485,
@@ -31,26 +29,13 @@
       "sourceCount": 41,
       "filters": {
         "routeCount": 2,
-        "routeSorts": [
-          "?",
-          "recently_changed_jobs"
-        ],
-        "routeShares": [
-          40,
-          60
-        ],
-        "routeIntentLengths": [
-          51,
-          57
-        ],
+        "routeSorts": ["?", "recently_changed_jobs"],
+        "routeShares": [40, 60],
+        "routeIntentLengths": [51, 57],
         "rankedRouteCount": 1,
         "filteredRouteCount": 1,
-        "filteredSorts": [
-          "recently_changed_jobs"
-        ],
-        "rankedQueryWordCounts": [
-          9
-        ],
+        "filteredSorts": ["recently_changed_jobs"],
+        "rankedQueryWordCounts": [9],
         "exclusionFamiliesComplete": {
           "executive": true,
           "founder": true,
@@ -66,9 +51,7 @@
           "person_country",
           "recently_changed_jobs"
         ],
-        "v3LeafFieldsUsed": [
-          "recently_changed_jobs"
-        ]
+        "v3LeafFieldsUsed": ["recently_changed_jobs"]
       },
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,
@@ -96,9 +79,7 @@
       "providerErrorCode": null,
       "validationErrorCode": null,
       "semanticAccepted": false,
-      "failingChecks": [
-        "relocation_route_missing"
-      ],
+      "failingChecks": ["relocation_route_missing"],
       "warningCodes": [],
       "usage": {
         "inputTokens": 12912,
@@ -109,26 +90,13 @@
       "sourceCount": 33,
       "filters": {
         "routeCount": 2,
-        "routeSorts": [
-          "?",
-          "recently_changed_jobs"
-        ],
-        "routeShares": [
-          40,
-          60
-        ],
-        "routeIntentLengths": [
-          51,
-          57
-        ],
+        "routeSorts": ["?", "recently_changed_jobs"],
+        "routeShares": [40, 60],
+        "routeIntentLengths": [51, 57],
         "rankedRouteCount": 1,
         "filteredRouteCount": 1,
-        "filteredSorts": [
-          "recently_changed_jobs"
-        ],
-        "rankedQueryWordCounts": [
-          10
-        ],
+        "filteredSorts": ["recently_changed_jobs"],
+        "rankedQueryWordCounts": [10],
         "exclusionFamiliesComplete": {
           "executive": true,
           "founder": true,
@@ -171,10 +139,7 @@
       "filterDiagnosis": null,
       "passed": false,
       "poolEvidenceSource": "case_a_routes",
-      "poolEvidenceBands": [
-        "too_broad",
-        "too_narrow"
-      ],
+      "poolEvidenceBands": ["too_broad", "too_narrow"],
       "hardConstraintsUnchanged": true,
       "hardConstraintPreservation": {
         "bytesKept": true,

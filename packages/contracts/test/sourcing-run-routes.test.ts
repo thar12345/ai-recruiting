@@ -105,9 +105,9 @@ describe("sourcing Run routes read", () => {
   });
 
   it("keeps each route's order, query and fit evidence with its own kind", () => {
-    expect(sourcingRunRouteProgressSchema.safeParse(rankedProgress).success).toBe(
-      true,
-    );
+    expect(
+      sourcingRunRouteProgressSchema.safeParse(rankedProgress).success,
+    ).toBe(true);
     expect(
       sourcingRunRouteProgressSchema.safeParse({
         ...rankedProgress,

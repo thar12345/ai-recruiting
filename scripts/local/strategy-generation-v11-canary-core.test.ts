@@ -129,7 +129,11 @@ test("ranked analysis names every missing v11 requirement", () => {
     ...rankedFilters,
     hardConstraints: [exclusion("no_founder", "Founder")],
     routes: [
-      { ...rankedFilters.routes[1], childId: "core_ic", sort: "profile_updated" },
+      {
+        ...rankedFilters.routes[1],
+        childId: "core_ic",
+        sort: "profile_updated",
+      },
       { ...rankedFilters.routes[1], sort: "profile_updated" },
       {
         ...rankedFilters.routes[2],

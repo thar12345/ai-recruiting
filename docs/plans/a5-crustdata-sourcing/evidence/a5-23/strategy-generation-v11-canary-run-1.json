@@ -29,30 +29,13 @@
       "sourceCount": 39,
       "filters": {
         "routeCount": 3,
-        "routeSorts": [
-          "?",
-          "recently_changed_jobs",
-          "company_tenure"
-        ],
-        "routeShares": [
-          40,
-          30,
-          30
-        ],
-        "routeIntentLengths": [
-          48,
-          36,
-          36
-        ],
+        "routeSorts": ["?", "recently_changed_jobs", "company_tenure"],
+        "routeShares": [40, 30, 30],
+        "routeIntentLengths": [48, 36, 36],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
-        "filteredSorts": [
-          "recently_changed_jobs",
-          "company_tenure"
-        ],
-        "rankedQueryWordCounts": [
-          9
-        ],
+        "filteredSorts": ["recently_changed_jobs", "company_tenure"],
+        "rankedQueryWordCounts": [9],
         "exclusionFamiliesComplete": {
           "executive": true,
           "founder": true,
@@ -69,17 +52,12 @@
           "person_region",
           "recently_changed_jobs"
         ],
-        "v3LeafFieldsUsed": [
-          "current_seniority",
-          "recently_changed_jobs"
-        ]
+        "v3LeafFieldsUsed": ["current_seniority", "recently_changed_jobs"]
       },
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,
         "expectedHardLeafCount": 9,
-        "flatHardConstraintFields": [
-          "current_title:exclude"
-        ],
+        "flatHardConstraintFields": ["current_title:exclude"],
         "hardExcludeCriteriaWithoutReferences": 0,
         "nonHardExcludeCriteriaWithReferences": 0,
         "referencedHardLeafCount": 9,
@@ -99,9 +77,7 @@
       "providerErrorCode": null,
       "validationErrorCode": null,
       "semanticAccepted": false,
-      "failingChecks": [
-        "hard_constraints_changed"
-      ],
+      "failingChecks": ["hard_constraints_changed"],
       "warningCodes": [],
       "usage": {
         "inputTokens": 12548,
@@ -112,30 +88,13 @@
       "sourceCount": 40,
       "filters": {
         "routeCount": 3,
-        "routeSorts": [
-          "?",
-          "recently_changed_jobs",
-          "profile_updated"
-        ],
-        "routeShares": [
-          40,
-          35,
-          25
-        ],
-        "routeIntentLengths": [
-          48,
-          36,
-          36
-        ],
+        "routeSorts": ["?", "recently_changed_jobs", "profile_updated"],
+        "routeShares": [40, 35, 25],
+        "routeIntentLengths": [48, 36, 36],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
-        "filteredSorts": [
-          "recently_changed_jobs",
-          "profile_updated"
-        ],
-        "rankedQueryWordCounts": [
-          9
-        ],
+        "filteredSorts": ["recently_changed_jobs", "profile_updated"],
+        "rankedQueryWordCounts": [9],
         "exclusionFamiliesComplete": {
           "executive": true,
           "founder": true,
@@ -152,17 +111,12 @@
           "person_country",
           "recently_changed_jobs"
         ],
-        "v3LeafFieldsUsed": [
-          "current_seniority",
-          "recently_changed_jobs"
-        ]
+        "v3LeafFieldsUsed": ["current_seniority", "recently_changed_jobs"]
       },
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,
         "expectedHardLeafCount": 9,
-        "flatHardConstraintFields": [
-          "current_title:exclude"
-        ],
+        "flatHardConstraintFields": ["current_title:exclude"],
         "hardExcludeCriteriaWithoutReferences": 0,
         "nonHardExcludeCriteriaWithReferences": 0,
         "referencedHardLeafCount": 9,
@@ -175,11 +129,7 @@
       "filterDiagnosis": null,
       "passed": false,
       "poolEvidenceSource": "case_a_routes",
-      "poolEvidenceBands": [
-        "too_broad",
-        "within_range",
-        "too_narrow"
-      ],
+      "poolEvidenceBands": ["too_broad", "within_range", "too_narrow"],
       "hardConstraintsUnchanged": false,
       "regenerationDiagnosis": {
         "hardConstraintCountKept": true,

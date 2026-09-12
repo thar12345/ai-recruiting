@@ -29,30 +29,13 @@
       "sourceCount": 37,
       "filters": {
         "routeCount": 3,
-        "routeSorts": [
-          "?",
-          "recently_changed_jobs",
-          "profile_updated"
-        ],
-        "routeShares": [
-          40,
-          30,
-          30
-        ],
-        "routeIntentLengths": [
-          50,
-          53,
-          53
-        ],
+        "routeSorts": ["?", "recently_changed_jobs", "profile_updated"],
+        "routeShares": [40, 30, 30],
+        "routeIntentLengths": [50, 53, 53],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
-        "filteredSorts": [
-          "recently_changed_jobs",
-          "profile_updated"
-        ],
-        "rankedQueryWordCounts": [
-          9
-        ],
+        "filteredSorts": ["recently_changed_jobs", "profile_updated"],
+        "rankedQueryWordCounts": [9],
         "exclusionFamiliesComplete": {
           "executive": true,
           "founder": true,
@@ -79,9 +62,7 @@
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,
         "expectedHardLeafCount": 9,
-        "flatHardConstraintFields": [
-          "current_title:exclude"
-        ],
+        "flatHardConstraintFields": ["current_title:exclude"],
         "hardExcludeCriteriaWithoutReferences": 0,
         "nonHardExcludeCriteriaWithReferences": 0,
         "referencedHardLeafCount": 9,
@@ -101,9 +82,7 @@
       "providerErrorCode": null,
       "validationErrorCode": null,
       "semanticAccepted": false,
-      "failingChecks": [
-        "ranked_route_missing"
-      ],
+      "failingChecks": ["ranked_route_missing"],
       "warningCodes": [],
       "usage": {
         "inputTokens": 12868,
@@ -119,16 +98,8 @@
           "recently_changed_jobs",
           "provider_id"
         ],
-        "routeShares": [
-          45,
-          30,
-          25
-        ],
-        "routeIntentLengths": [
-          50,
-          53,
-          53
-        ],
+        "routeShares": [45, 30, 25],
+        "routeIntentLengths": [50, 53, 53],
         "rankedRouteCount": 0,
         "filteredRouteCount": 3,
         "filteredSorts": [
@@ -163,9 +134,7 @@
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,
         "expectedHardLeafCount": 9,
-        "flatHardConstraintFields": [
-          "current_title:exclude"
-        ],
+        "flatHardConstraintFields": ["current_title:exclude"],
         "hardExcludeCriteriaWithoutReferences": 0,
         "nonHardExcludeCriteriaWithReferences": 0,
         "referencedHardLeafCount": 9,
@@ -178,11 +147,7 @@
       "filterDiagnosis": null,
       "passed": false,
       "poolEvidenceSource": "case_a_routes",
-      "poolEvidenceBands": [
-        "too_broad",
-        "within_range",
-        "too_narrow"
-      ],
+      "poolEvidenceBands": ["too_broad", "within_range", "too_narrow"],
       "hardConstraintsUnchanged": true,
       "hardConstraintPreservation": {
         "bytesKept": true,
