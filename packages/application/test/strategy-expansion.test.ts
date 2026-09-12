@@ -110,6 +110,7 @@ function fixture() {
       metadata: {
         maximumOutputTokens: 4_000,
         model: "gpt-5.6-terra",
+        promptSchemaHash: "c".repeat(64),
         promptTemplate: "Propose a bounded complete Strategy after-state.",
       },
       outcome: "claimed",

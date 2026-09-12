@@ -7,6 +7,7 @@ import {
   crustContactCapabilityFields,
   crustKnownResponseFields,
   crustSearchCapabilityFields,
+  estimateStrategyPoolSize,
   loadSourcingRunProgress,
   loadSourcingRunRetryQuote,
   normalizeProfessionalSearchReceiptRows,
@@ -25,7 +26,9 @@ import {
 } from "../../packages/database/src/sourcing-run-repository.js";
 import { createStrategyIndexedPreflightRepository } from "../../packages/database/src/strategy-indexed-preflight-repository.js";
 import { createSourcingBatchRepository } from "../../packages/database/src/sourcing-batch-repository.js";
+import { createSourcingRunRoutesRepository } from "../../packages/database/src/sourcing-run-routes-repository.js";
 import { createSourcingSearchRepository } from "../../packages/database/src/sourcing-search-repository.js";
+import { createStrategyPoolProbeRepository } from "../../packages/database/src/strategy-pool-probe-repository.js";
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
@@ -76,6 +79,53 @@ const filters = Object.freeze({
   }),
   schemaVersion: 3,
 });
+/** The same Strategy split into two named retrieval routes. */
+const routedFilters = Object.freeze({
+  hardConstraints: Object.freeze([]),
+  root: Object.freeze({
+    children: Object.freeze([
+      filters.root.children[0],
+      Object.freeze({
+        field: "recently_changed_jobs",
+        id: "recent_mover",
+        kind: "boolean",
+        value: true,
+      }),
+    ]),
+    id: "root",
+    kind: "any",
+  }),
+  routes: Object.freeze([
+    Object.freeze({
+      childId: "current_employment",
+      intent: "Distributed systems engineers",
+      kind: "filtered",
+      share: 60,
+      sort: "profile_updated",
+    }),
+    Object.freeze({
+      childId: "recent_mover",
+      intent: "Recent job changers",
+      kind: "filtered",
+      share: 40,
+      sort: "role_started",
+    }),
+  ]),
+  schemaVersion: 3,
+});
+type FixtureFilters = typeof filters | typeof routedFilters;
+
+function filterLeafIds(node: unknown): string[] {
+  if (typeof node !== "object" || node === null) return [];
+  const value = node as Record<string, unknown>;
+  if (typeof value.field === "string" && typeof value.id === "string")
+    return [value.id];
+  return [
+    value.root,
+    value.predicate,
+    ...(Array.isArray(value.children) ? value.children : []),
+  ].flatMap(filterLeafIds);
+}
 const criteria = Object.freeze({
   items: Object.freeze([
     Object.freeze({
@@ -347,6 +397,7 @@ async function capabilityObservation() {
 async function createFixture(
   owner: Client,
   fixtureIds: FixtureIds,
+  strategyFilters: FixtureFilters = filters,
 ): Promise<Fixture> {
   const observation = await capabilityObservation();
   let fixtureStage = "base rows";
@@ -526,13 +577,18 @@ async function createFixture(
          and capability='strategy_generation'
          and activated_at is not null and retired_at is null`,
     );
-    const activatedPrompt = await owner.query<{ readonly id: string }>(
+    // The routed pass follows the first fixture, which leaves V9 active.
+    await owner.query(
       `update app.ai_prompt_versions
        set activated_at=pg_catalog.transaction_timestamp()
        where id='a4000000-0000-4000-8000-00000000000f'::uuid
          and capability='strategy_generation'
-         and version_number=9 and activated_at is null and retired_at is null
-       returning id::text`,
+         and version_number=9 and activated_at is null and retired_at is null`,
+    );
+    const activatedPrompt = await owner.query<{ readonly id: string }>(
+      `select id::text from app.ai_prompt_versions
+       where id='a4000000-0000-4000-8000-00000000000f'::uuid
+         and activated_at is not null and retired_at is null`,
     );
     if (activatedPrompt.rows.length !== 1) fail();
     const scoringPrompt = await owner.query(`update app.ai_prompt_versions
@@ -542,52 +598,49 @@ async function createFixture(
     if (scoringPrompt.rows.length !== 1) fail();
 
     fixtureStage = "compute generated checksums";
+    const sourceResult = await owner.query<{
+      readonly source_checksum: string;
+    }>("select private.strategy_sha256($1::text) as source_checksum", [
+      sourceText,
+    ]);
+    const sourceChecksum = sourceResult.rows[0]?.source_checksum;
+    if (sourceChecksum === undefined) fail();
+    const groundingSources = [
+      {
+        contentChecksum: sourceChecksum,
+        sourceKey: "role_source_001",
+        sourceKind: "role_brain_item",
+      },
+    ];
+    const grounding = {
+      entries: [
+        ...filterLeafIds(strategyFilters)
+          .sort()
+          .map((itemKey) => ({
+            block: "filters",
+            itemKey,
+            sources: groundingSources,
+          })),
+        {
+          block: "criteria",
+          itemKey: "relevant_experience",
+          sources: groundingSources,
+        },
+      ],
+      schemaVersion: 1,
+    };
     const checksumResult = await owner.query<{
       readonly content_checksum: string;
       readonly grounding_checksum: string;
-      readonly source_checksum: string;
     }>(
       `select private.strategy_content_checksum($1::jsonb,$2::jsonb)
          as content_checksum,
-       private.strategy_grounding_checksum(
-         pg_catalog.jsonb_build_object(
-           'schemaVersion',1,
-           'entries',pg_catalog.jsonb_build_array(
-             pg_catalog.jsonb_build_object(
-               'block','filters','itemKey','current_title',
-               'sources',pg_catalog.jsonb_build_array(
-                 pg_catalog.jsonb_build_object(
-                   'sourceKind','role_brain_item',
-                   'sourceKey','role_source_001',
-                   'contentChecksum',private.strategy_sha256($3::text)
-                 )
-               )
-             ),
-             pg_catalog.jsonb_build_object(
-               'block','filters','itemKey','role_description',
-               'sources',pg_catalog.jsonb_build_array(
-                 pg_catalog.jsonb_build_object(
-                   'sourceKind','role_brain_item',
-                   'sourceKey','role_source_001',
-                   'contentChecksum',private.strategy_sha256($3::text)
-                 )
-               )
-             ),
-             pg_catalog.jsonb_build_object(
-               'block','criteria','itemKey','relevant_experience',
-               'sources',pg_catalog.jsonb_build_array(
-                 pg_catalog.jsonb_build_object(
-                   'sourceKind','role_brain_item',
-                   'sourceKey','role_source_001',
-                   'contentChecksum',private.strategy_sha256($3::text)
-                 )
-               )
-             )
-           )
-         )
-       ) as grounding_checksum,
-       private.strategy_sha256($3::text) as source_checksum`,
-      [JSON.stringify(filters), JSON.stringify(criteria), sourceText],
+       private.strategy_grounding_checksum($3::jsonb) as grounding_checksum`,
+      [
+        JSON.stringify(strategyFilters),
+        JSON.stringify(criteria),
+        JSON.stringify(grounding),
+      ],
     );
     const checksums = checksumResult.rows[0];
     if (checksums === undefined) fail();
@@ -671,45 +724,8 @@ async function createFixture(
     if (claim?.outcome !== "claimed" || claim.ai_run_id === null) fail();
 
     const generatedOutput = {
-      content: { criteria, filters },
-      grounding: {
-        entries: [
-          {
-            block: "filters",
-            itemKey: "current_title",
-            sources: [
-              {
-                contentChecksum: checksums.source_checksum,
-                sourceKey: "role_source_001",
-                sourceKind: "role_brain_item",
-              },
-            ],
-          },
-          {
-            block: "filters",
-            itemKey: "role_description",
-            sources: [
-              {
-                contentChecksum: checksums.source_checksum,
-                sourceKey: "role_source_001",
-                sourceKind: "role_brain_item",
-              },
-            ],
-          },
-          {
-            block: "criteria",
-            itemKey: "relevant_experience",
-            sources: [
-              {
-                contentChecksum: checksums.source_checksum,
-                sourceKey: "role_source_001",
-                sourceKind: "role_brain_item",
-              },
-            ],
-          },
-        ],
-        schemaVersion: 1,
-      },
+      content: { criteria, filters: strategyFilters },
+      grounding,
       schemaVersion: 1,
     };
     const generatedValidation = await owner.query<{
@@ -724,7 +740,7 @@ async function createFixture(
          $3::jsonb,$1::jsonb,$2::jsonb
        ) as grounding_valid`,
       [
-        JSON.stringify(filters),
+        JSON.stringify(strategyFilters),
         JSON.stringify(criteria),
         JSON.stringify(generatedOutput.grounding),
       ],
@@ -977,6 +993,29 @@ async function removeFixture(owner: Client, fixtureIds: FixtureIds) {
       [fixtureIds.roleId],
     );
     await owner.query(
+      `delete from app.idempotency_records
+       where scope='provider_effect:crust'
+         and idempotency_key in(
+           select 'v1|strategy_pool_probe|'||attempt_row.id::text
+           from app.sourcing_provider_attempts attempt_row
+           join app.strategy_pool_probes probe_row
+             on probe_row.id=attempt_row.strategy_pool_probe_id
+           where probe_row.role_id=$1::uuid
+         )`,
+      [fixtureIds.roleId],
+    );
+    await owner.query(
+      `delete from app.sourcing_provider_attempts
+       where strategy_pool_probe_id in(
+         select id from app.strategy_pool_probes where role_id=$1::uuid
+       )`,
+      [fixtureIds.roleId],
+    );
+    await owner.query(
+      "delete from app.strategy_pool_probes where role_id=$1::uuid",
+      [fixtureIds.roleId],
+    );
+    await owner.query(
       `delete from app.sourcing_endpoint_call_gates
        where endpoint='search' and permit_id is null`,
     );
@@ -1004,6 +1043,13 @@ async function removeFixture(owner: Client, fixtureIds: FixtureIds) {
     );
     await owner.query(
       "delete from app.strategy_feedback_reviews where role_id=$1::uuid",
+      [fixtureIds.roleId],
+    );
+    await owner.query(
+      `delete from app.sourcing_run_routes
+       where sourcing_run_id in(
+         select id from app.sourcing_runs where role_id=$1::uuid
+       )`,
       [fixtureIds.roleId],
     );
     await owner.query("delete from app.sourcing_runs where role_id=$1::uuid", [
@@ -1323,6 +1369,7 @@ async function verifySearchWorkflow(
       repository.reserveSourcingSearchAttempt({
         correlationId: run.correlationId,
         expectedGeneration: 1,
+        routeOrdinal: 0,
         sourcingRunId: run.sourcingRunId,
       }),
     switchRole,
@@ -1515,6 +1562,7 @@ async function verifySearchWorkflow(
       repository.reserveSourcingSearchAttempt({
         correlationId: run.correlationId,
         expectedGeneration: 1,
+        routeOrdinal: 0,
         sourcingRunId: run.sourcingRunId,
       }),
     switchRole,
@@ -1592,6 +1640,7 @@ async function verifySearchWorkflow(
       repository.loadSourcingSearchReceipt({
         correlationId: run.correlationId,
         expectedGeneration: 1,
+        routeOrdinal: 0,
         sourcingRunId: run.sourcingRunId,
       }),
     switchRole,
@@ -1611,6 +1660,7 @@ async function verifySearchWorkflow(
         correlationId: run.correlationId,
         expectedGeneration: 1,
         maximumRows: 50,
+        routeOrdinal: 0,
         sourcingRunId: run.sourcingRunId,
       }),
     switchRole,
@@ -1633,6 +1683,7 @@ async function verifySearchWorkflow(
         correlationId: run.correlationId,
         expectedGeneration: 1,
         maximumRows: 50,
+        routeOrdinal: 0,
         sourcingRunId: run.sourcingRunId,
       }),
     switchRole,
@@ -1655,6 +1706,7 @@ async function verifySearchWorkflow(
         correlationId: run.correlationId,
         expectedGeneration: 1,
         maximumRows: 50,
+        routeOrdinal: 0,
         sourcingRunId: run.sourcingRunId,
       }),
     switchRole,
@@ -1787,6 +1839,7 @@ async function verifyAmbiguousReplacementAndLateSettlement(
       expectedGeneration: 1,
       jobRunId: run.jobRunId,
       permitId: randomUUID(),
+      routeOrdinal: 0,
       runId: run.sourcingRunId,
     }),
   });
@@ -1881,6 +1934,7 @@ async function verifyAmbiguousReplacementAndLateSettlement(
       workerRepository.reserveSourcingSearchAttempt({
         correlationId: run.correlationId,
         expectedGeneration: 1,
+        routeOrdinal: 0,
         sourcingRunId: run.sourcingRunId,
       }),
     switchRole,
@@ -1986,6 +2040,7 @@ async function verifyAmbiguousReplacementAndLateSettlement(
       workerRepository.reserveSourcingSearchAttempt({
         correlationId: run.correlationId,
         expectedGeneration: 1,
+        routeOrdinal: 0,
         sourcingRunId: run.sourcingRunId,
       }),
     switchRole,
@@ -2301,41 +2356,13 @@ async function verify(target: VerificationTarget): Promise<void> {
     const fixture = await createFixture(owner, fixtureIds);
     fixtureOwned = true;
 
-    stage = "load activation base";
-    const runtimeRepository = createSourcingRunRepository(queryExecutor(first));
-    const beforeActivation = await webTransaction(
+    stage = "activate and persist exact synthetic indexed preflight";
+    await activateFixtureForSourcing(
       first,
-      () =>
-        runtimeRepository.loadSourcingRunPreparation({
-          actorAuthUserId: fixtureIds.authUserId,
-          actorMemberId: fixtureIds.memberId,
-          roleId: fixtureIds.roleId,
-        }),
+      worker,
+      fixture,
       target.switchRuntimeRole,
     );
-    if (beforeActivation.outcome !== "loaded") {
-      console.error(
-        `Sourcing Run activation-base load returned ${beforeActivation.outcome}.`,
-      );
-      fail();
-    }
-    stage = "activate";
-    const activated = await webTransaction(
-      first,
-      () =>
-        runtimeRepository.activateRoleForSourcing({
-          actorAuthUserId: fixtureIds.authUserId,
-          actorMemberId: fixtureIds.memberId,
-          correlationId: fixtureIds.activationCorrelationId,
-          expectedRoleLockVersion: beforeActivation.preparation.roleLockVersion,
-          expectedStrategy: beforeActivation.preparation.strategy.identity,
-          idempotencyKey: fixtureIds.activationIdempotencyKey,
-          reviewedTimeZone: "America/Toronto",
-          roleId: fixtureIds.roleId,
-        }),
-      target.switchRuntimeRole,
-    );
-    if (activated.outcome !== "activated" || activated.replayed) fail();
     stage = "activation evidence";
     exactEvidence(await evidence(owner, fixtureIds), {
       active_count: 0,
@@ -2345,48 +2372,6 @@ async function verify(target: VerificationTarget): Promise<void> {
       outbox_count: 0,
       run_count: 0,
     });
-
-    stage = "persist exact synthetic indexed preflight";
-    const indexed = createStrategyIndexedPreflightRepository(
-      queryExecutor(worker),
-    );
-    const checked = await checkStrategyIndexedValues(
-      {
-        actorAuthUserId: fixtureIds.authUserId,
-        actorMemberId: fixtureIds.memberId,
-        roleId: fixtureIds.roleId,
-        strategyVersionId: fixture.ids.strategyVersionId,
-        correlationId: randomUUID(),
-      },
-      {
-        store: {
-          admitStrategyIndexedPreflight: (input) =>
-            workerTransaction(
-              worker,
-              () => indexed.admitStrategyIndexedPreflight(input),
-              target.switchRuntimeRole,
-            ),
-          settleStrategyIndexedPreflight: (input) =>
-            workerTransaction(
-              worker,
-              () => indexed.settleStrategyIndexedPreflight(input),
-              target.switchRuntimeRole,
-            ),
-        },
-        provider: {
-          check: async (input) => ({
-            outcome: "answered",
-            suggestions: [input.requestedValue],
-            creditsUsedMilli: null,
-            retryAfterMs: null,
-          }),
-        },
-        newClaimToken: randomUUID,
-        wait: (milliseconds) =>
-          new Promise((done) => setTimeout(done, milliseconds)),
-      },
-    );
-    if (checked.outcome !== "complete" || checked.checkedCount !== 1) fail();
 
     stage = "prepare start intent";
     const intent = await prepareIntent(
@@ -2628,7 +2613,603 @@ async function verify(target: VerificationTarget): Promise<void> {
       secondConnected ? second.end().catch(() => (failed = true)) : undefined,
       workerConnected ? worker.end().catch(() => (failed = true)) : undefined,
     ]);
-    if (!target.dispose()) failed = true;
+  }
+  if (failed) fail();
+}
+
+async function activateFixtureForSourcing(
+  runtime: Client,
+  worker: Client,
+  fixture: Fixture,
+  switchRole: boolean,
+): Promise<void> {
+  const fixtureIds = fixture.ids;
+  const runtimeRepository = createSourcingRunRepository(queryExecutor(runtime));
+  const beforeActivation = await webTransaction(
+    runtime,
+    () =>
+      runtimeRepository.loadSourcingRunPreparation({
+        actorAuthUserId: fixtureIds.authUserId,
+        actorMemberId: fixtureIds.memberId,
+        roleId: fixtureIds.roleId,
+      }),
+    switchRole,
+  );
+  if (beforeActivation.outcome !== "loaded") {
+    console.error(
+      `Sourcing Run activation-base load returned ${beforeActivation.outcome}.`,
+    );
+    fail();
+  }
+  const activated = await webTransaction(
+    runtime,
+    () =>
+      runtimeRepository.activateRoleForSourcing({
+        actorAuthUserId: fixtureIds.authUserId,
+        actorMemberId: fixtureIds.memberId,
+        correlationId: fixtureIds.activationCorrelationId,
+        expectedRoleLockVersion: beforeActivation.preparation.roleLockVersion,
+        expectedStrategy: beforeActivation.preparation.strategy.identity,
+        idempotencyKey: fixtureIds.activationIdempotencyKey,
+        reviewedTimeZone: "America/Toronto",
+        roleId: fixtureIds.roleId,
+      }),
+    switchRole,
+  );
+  if (activated.outcome !== "activated" || activated.replayed) fail();
+
+  const indexed = createStrategyIndexedPreflightRepository(
+    queryExecutor(worker),
+  );
+  const checked = await checkStrategyIndexedValues(
+    {
+      actorAuthUserId: fixtureIds.authUserId,
+      actorMemberId: fixtureIds.memberId,
+      roleId: fixtureIds.roleId,
+      strategyVersionId: fixtureIds.strategyVersionId,
+      correlationId: randomUUID(),
+    },
+    {
+      store: {
+        admitStrategyIndexedPreflight: (input) =>
+          workerTransaction(
+            worker,
+            () => indexed.admitStrategyIndexedPreflight(input),
+            switchRole,
+          ),
+        settleStrategyIndexedPreflight: (input) =>
+          workerTransaction(
+            worker,
+            () => indexed.settleStrategyIndexedPreflight(input),
+            switchRole,
+          ),
+      },
+      provider: {
+        check: async (input) => ({
+          outcome: "answered",
+          suggestions: [input.requestedValue],
+          creditsUsedMilli: null,
+          retryAfterMs: null,
+        }),
+      },
+      newClaimToken: randomUUID,
+      wait: (milliseconds) =>
+        new Promise((done) => setTimeout(done, milliseconds)),
+    },
+  );
+  if (checked.outcome !== "complete" || checked.checkedCount !== 1) {
+    console.error(`Indexed preflight returned ${JSON.stringify(checked)}.`);
+    fail();
+  }
+}
+
+async function releaseSearchPacing(owner: Client): Promise<void> {
+  await migratorTransaction(owner, async () => {
+    await owner.query(
+      `update app.sourcing_endpoint_call_gates
+       set next_allowed_at=pg_catalog.clock_timestamp()-interval '1 second',
+         cooldown_until=pg_catalog.clock_timestamp()-interval '1 second'
+       where endpoint='search'`,
+    );
+    await owner.query(
+      `update app.crust_token_rate_gate
+       set next_allowed_at=pg_catalog.clock_timestamp()-interval '1 second',
+         cooldown_until=pg_catalog.clock_timestamp()-interval '1 second'
+       where singleton`,
+    );
+  });
+}
+
+function routedProfile(personId: number) {
+  return {
+    crustdata_person_id: personId,
+    basic_profile: {
+      headline: `Synthetic routed engineer ${personId}`,
+      location: { city: "Toronto", country: "Canada", raw: "Toronto, Canada" },
+      name: `Synthetic Routed Candidate ${personId}`,
+    },
+    education: { schools: [] },
+    experience: {
+      employment_details: {
+        current: [
+          {
+            company_industries: ["Software"],
+            is_primary: true,
+            name: "Synthetic Systems",
+            position_id: `routed-position-${personId}`,
+            start_date: "2024-01",
+            title: "Engineer",
+          },
+        ],
+        past: [],
+      },
+    },
+    social_handles: {
+      professional_network_identifier: {
+        profile_url: `https://www.linkedin.com/in/synthetic-routed-${personId}`,
+      },
+    },
+  };
+}
+
+/**
+ * A two-route Run through the production doors: per-route pool estimates are
+ * frozen with the Run, each route is its own fenced Search and receipt, and a
+ * person the first route already referenced is quarantined on the second.
+ */
+async function verifyRoutedRun(target: VerificationTarget): Promise<void> {
+  const fixtureIds = ids();
+  const switchRole = target.switchRuntimeRole;
+  const owner = ownerClient(
+    target.databaseUrl,
+    "provena_sourcing_run_routes_observer",
+  );
+  const web = ownerClient(
+    target.runtimeDatabaseUrl,
+    "provena_sourcing_run_routes_web",
+  );
+  const worker = ownerClient(
+    target.workerDatabaseUrl,
+    "provena_sourcing_run_routes_worker",
+  );
+  const connected: Client[] = [];
+  let fixtureOwned = false;
+  let failed = false;
+  let stage = "connect";
+  try {
+    for (const client of [owner, web, worker]) {
+      await client.connect();
+      connected.push(client);
+    }
+    stage = "create routed fixture";
+    const fixture = await createFixture(owner, fixtureIds, routedFilters);
+    fixtureOwned = true;
+    stage = "activate routed Role";
+    await activateFixtureForSourcing(web, worker, fixture, switchRole);
+
+    stage = "estimate route pools";
+    await releaseSearchPacing(owner);
+    const probes = createStrategyPoolProbeRepository(queryExecutor(worker));
+    const probedRoutes: string[] = [];
+    const estimate = await estimateStrategyPoolSize(
+      {
+        actorAuthUserId: fixtureIds.authUserId,
+        actorMemberId: fixtureIds.memberId,
+        correlationId: randomUUID(),
+        roleId: fixtureIds.roleId,
+        strategyVersionId: fixture.ids.strategyVersionId,
+      },
+      {
+        newClaimToken: randomUUID,
+        provider: {
+          probe: async (request) => {
+            const recent = JSON.stringify(request.filters).includes(
+              "recently_changed_jobs",
+            );
+            probedRoutes.push(recent ? "recent_mover" : "current_employment");
+            return {
+              creditsUsedMilli: 30,
+              providerDispatched: true,
+              providerErrorCode: null,
+              providerOutcome: "accepted",
+              providerRequestId: null,
+              retryAfterMs: null,
+              totalCount: recent ? 800 : 1_200,
+              usageOutcome: "known",
+            };
+          },
+        },
+        sleep: () => releaseSearchPacing(owner),
+        store: {
+          admitStrategyPoolProbe: (input) =>
+            workerTransaction(
+              worker,
+              () => probes.admitStrategyPoolProbe(input),
+              switchRole,
+            ),
+          loadStrategyPoolProbeBasis: (input) =>
+            workerTransaction(
+              worker,
+              () => probes.loadStrategyPoolProbeBasis(input),
+              switchRole,
+            ),
+          settleStrategyPoolProbe: (input) =>
+            workerTransaction(
+              worker,
+              () => probes.settleStrategyPoolProbe(input),
+              switchRole,
+            ),
+        },
+      },
+    );
+    if (
+      estimate.outcome !== "estimated" ||
+      estimate.totalCount !== 2_000 ||
+      JSON.stringify(
+        estimate.routes.map((route) => [
+          route.routeId,
+          route.outcome,
+          route.totalCount,
+        ]),
+      ) !==
+        JSON.stringify([
+          ["current_employment", "estimated", 1_200],
+          ["recent_mover", "estimated", 800],
+        ]) ||
+      probedRoutes.join() !== "current_employment,recent_mover"
+    ) {
+      console.error(
+        `Routed pool estimate returned ${JSON.stringify(estimate)}.`,
+      );
+      fail();
+    }
+
+    stage = "start routed Run";
+    await releaseSearchPacing(owner);
+    const intent = await prepareIntent(web, fixture, switchRole);
+    const plannedRoutes = intent.routesEnvelope.routes;
+    if (
+      JSON.stringify(
+        plannedRoutes.map((route) => [
+          route.ordinal,
+          route.childId,
+          route.limit,
+        ]),
+      ) !==
+      JSON.stringify([
+        [0, "current_employment", 180],
+        [1, "recent_mover", 120],
+      ])
+    ) {
+      console.error(
+        `Routed intent planned ${JSON.stringify(intent.routesEnvelope)}.`,
+      );
+      fail();
+    }
+    const runRepository = createSourcingRunRepository(queryExecutor(web));
+    const run = await webTransaction(
+      web,
+      () => runRepository.startSourcingRun(intent),
+      switchRole,
+    );
+    if (run.outcome !== "created" || run.replayed) {
+      console.error(`Routed Run request returned ${JSON.stringify(run)}.`);
+      fail();
+    }
+
+    stage = "frozen routes";
+    const frozen = await migratorTransaction(owner, () =>
+      owner.query<Record<string, unknown>>(
+        `select route_ordinal::integer as ordinal,child_id as "childId",
+           sort,share_percent as share,requested_limit as limit,
+           request_hash as "requestHash",
+           probe_total_count::integer as "probeTotalCount",
+           request_json ? 'post_processing' as "storesExclusions"
+         from app.sourcing_run_routes where sourcing_run_id=$1::uuid
+         order by route_ordinal`,
+        [run.sourcingRunId],
+      ),
+    );
+    const expectedFrozen = plannedRoutes.map((route, index) => ({
+      ordinal: route.ordinal,
+      childId: route.childId,
+      sort: route.sort,
+      share: route.share,
+      limit: route.limit,
+      requestHash: route.requestHash,
+      probeTotalCount: index === 0 ? 1_200 : 800,
+      storesExclusions: false,
+    }));
+    if (JSON.stringify(frozen.rows) !== JSON.stringify(expectedFrozen)) {
+      console.error(`Frozen routes returned ${JSON.stringify(frozen.rows)}.`);
+      fail();
+    }
+
+    stage = "register routed workflow";
+    await migratorTransaction(owner, async () => {
+      const published = await owner.query<{ readonly id: string }>(
+        `update app.outbox_events
+         set status='succeeded',published_at=pg_catalog.transaction_timestamp(),
+           last_attempt_at=pg_catalog.transaction_timestamp()
+         where id=$1::uuid and status='pending'
+         returning id::text`,
+        [run.outboxEventId],
+      );
+      if (published.rows[0]?.id !== run.outboxEventId) fail();
+    });
+    const search = createSourcingSearchRepository(queryExecutor(worker));
+    const registration = await workerTransaction(
+      worker,
+      () =>
+        search.registerSourcingRunWorkflow({
+          correlationId: run.correlationId,
+          expectedCompanyId: fixtureIds.companyId,
+          expectedRoleId: fixtureIds.roleId,
+          outboxEventId: run.outboxEventId,
+          sourcingRunId: run.sourcingRunId,
+          workflowRunId: `sourcing-run-routes:${run.jobRunId}`,
+        }),
+      switchRole,
+    );
+    if (registration.outcome !== "registered") fail();
+    const plan = await workerTransaction(
+      worker,
+      () =>
+        search.loadSourcingRunRoutePlan({
+          correlationId: run.correlationId,
+          expectedGeneration: 1,
+          sourcingRunId: run.sourcingRunId,
+        }),
+      switchRole,
+    );
+    if (plan.outcome !== "ready" || plan.routeCount !== 2) {
+      console.error(`Route plan returned ${JSON.stringify(plan)}.`);
+      fail();
+    }
+
+    // Person 40003 is returned by both routes.
+    const observedAt = new Date().toISOString();
+    const routeProfiles = [
+      [40_001, 40_002, 40_003],
+      [40_003, 40_004, 40_005],
+    ] as const;
+    for (const [routeOrdinal, personIds] of routeProfiles.entries()) {
+      stage = `retrieve route ${routeOrdinal}`;
+      await releaseSearchPacing(owner);
+      const plannedRoute = plannedRoutes[routeOrdinal];
+      const reserved = await workerTransaction(
+        worker,
+        () =>
+          search.reserveSourcingSearchAttempt({
+            correlationId: run.correlationId,
+            expectedGeneration: 1,
+            routeOrdinal,
+            sourcingRunId: run.sourcingRunId,
+          }),
+        switchRole,
+      );
+      if (
+        reserved.outcome !== "reserved" ||
+        reserved.attemptNumber !== 1 ||
+        reserved.fence.routeOrdinal !== routeOrdinal ||
+        reserved.request.limit !== plannedRoute?.limit ||
+        reserved.requestHash !== plannedRoute.requestHash
+      ) {
+        console.error(
+          `Route ${routeOrdinal} reservation returned ${JSON.stringify(reserved)}.`,
+        );
+        fail();
+      }
+      const calling = await workerTransaction(
+        worker,
+        () =>
+          search.markSourcingSearchAttemptCalling({
+            correlationId: run.correlationId,
+            fence: reserved.fence,
+          }),
+        switchRole,
+      );
+      if (calling.outcome !== "calling") fail();
+      const normalized = await normalizeProfessionalSearchReceiptRows(
+        personIds.map(routedProfile),
+        { observedAt },
+      );
+      if (normalized.accepted.length !== 3) fail();
+      const settled = await workerTransaction(
+        worker,
+        () =>
+          search.settleSourcingSearchAttempt({
+            correlationId: run.correlationId,
+            fence: reserved.fence,
+            result: {
+              dispatched: true,
+              metadata: {
+                creditsUsedMilli: 90,
+                privateRequestId: `synthetic-route-request-${routeOrdinal}`,
+                rateRemaining: 29,
+                retryAfterMs: null,
+              },
+              outcome: "accepted",
+              value: {
+                apiVersion: "2025-11-01",
+                cursorState: "provider_exhausted",
+                nextCursor: null,
+                observedAt,
+                profiles: normalized.accepted,
+                quarantines: normalized.quarantined,
+                responseBytes: 1_024,
+                responseChecksum: (routeOrdinal === 0 ? "a" : "b").repeat(64),
+                returnedCount: 3,
+                schemaVersion: 1,
+                totalCount: routeOrdinal === 0 ? 1_200 : 800,
+              },
+            },
+          }),
+        switchRole,
+      );
+      if (settled.outcome !== "receipt_stored") {
+        console.error(
+          `Route ${routeOrdinal} settlement returned ${JSON.stringify(settled)}.`,
+        );
+        fail();
+      }
+      const ingested = await workerTransaction(
+        worker,
+        () =>
+          search.ingestSourcingSearchReceiptChunk({
+            correlationId: run.correlationId,
+            expectedGeneration: 1,
+            maximumRows: 50,
+            routeOrdinal,
+            sourcingRunId: run.sourcingRunId,
+          }),
+        switchRole,
+      );
+      if (ingested.outcome !== "completed") {
+        console.error(
+          `Route ${routeOrdinal} ingestion returned ${JSON.stringify(ingested)}.`,
+        );
+        fail();
+      }
+      const finished = await workerTransaction(
+        worker,
+        () =>
+          search.finishSourcingRunRouteRetrieval({
+            correlationId: run.correlationId,
+            expectedGeneration: 1,
+            sourcingRunId: run.sourcingRunId,
+          }),
+        switchRole,
+      );
+      if (
+        routeOrdinal === 0
+          ? finished.outcome !== "incomplete"
+          : finished.outcome !== "evaluating" ||
+            finished.completedRouteCount !== 2 ||
+            finished.failedRouteCount !== 0
+      ) {
+        console.error(
+          `Route ${routeOrdinal} retrieval finish returned ${JSON.stringify(finished)}.`,
+        );
+        fail();
+      }
+    }
+
+    stage = "routed persistence evidence";
+    const persisted = await migratorTransaction(owner, () =>
+      owner.query<Record<string, unknown>>(
+        `select
+           (select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(
+              route_ordinal,idempotency_key) order by route_ordinal)
+            from app.sourcing_provider_attempts
+            where sourcing_run_id=$1::uuid) as attempts,
+           (select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(
+              route_ordinal,returned_count) order by route_ordinal)
+            from app.sourcing_search_receipts
+            where sourcing_run_id=$1::uuid and selected_for_ingestion) as receipts,
+           (select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(
+              grouped.route_ordinal,grouped.reference_count)
+              order by grouped.route_ordinal)
+            from (
+              select route_ordinal,pg_catalog.count(*)::integer as reference_count
+              from app.sourcing_search_profile_references
+              where sourcing_run_id=$1::uuid group by route_ordinal
+            ) grouped) as "references",
+           (select pg_catalog.count(*)::integer
+            from app.sourcing_search_receipt_rows
+            where sourcing_run_id=$1::uuid and state='quarantined'
+              and quarantine_reason='duplicate_across_routes') as "crossRouteDuplicates",
+           (select status::text from app.sourcing_runs where id=$1::uuid) as status`,
+        [run.sourcingRunId],
+      ),
+    );
+    const expectedPersisted = {
+      attempts: [
+        [0, `search:${run.sourcingRunId}:1:1`],
+        [1, `search:${run.sourcingRunId}:1:r1:1`],
+      ],
+      receipts: [
+        [0, 3],
+        [1, 3],
+      ],
+      references: [
+        [0, 3],
+        [1, 2],
+      ],
+      crossRouteDuplicates: 1,
+      status: "evaluating",
+    };
+    if (
+      JSON.stringify(persisted.rows[0]) !== JSON.stringify(expectedPersisted)
+    ) {
+      console.error(
+        `Routed persistence evidence returned ${JSON.stringify(persisted.rows[0])}.`,
+      );
+      fail();
+    }
+
+    stage = "routed progress read";
+    const routeRead = createSourcingRunRoutesRepository(queryExecutor(web));
+    const progress = await webTransaction(
+      web,
+      () =>
+        routeRead.loadSourcingRunRoutes({
+          actorAuthUserId: fixtureIds.authUserId,
+          actorMemberId: fixtureIds.memberId,
+          roleId: fixtureIds.roleId,
+          sourcingRunId: run.sourcingRunId,
+        }),
+      switchRole,
+    );
+    const observed =
+      progress.outcome === "available"
+        ? progress.routes.map((route) => [
+            route.ordinal,
+            route.childId,
+            route.sort,
+            route.requestedLimit,
+            route.probeTotalCount,
+            route.searchState,
+            route.returnedCount,
+            route.ingestedCount,
+            route.duplicateAcrossRoutesCount,
+          ])
+        : null;
+    if (
+      JSON.stringify(observed) !==
+      JSON.stringify([
+        [
+          0,
+          "current_employment",
+          "profile_updated",
+          180,
+          1_200,
+          "succeeded",
+          3,
+          3,
+          0,
+        ],
+        [1, "recent_mover", "role_started", 120, 800, "succeeded", 3, 2, 1],
+      ])
+    ) {
+      console.error(
+        `Routed progress read returned ${JSON.stringify(progress)}.`,
+      );
+      fail();
+    }
+    if (!(await target.verify())) fail();
+  } catch (error) {
+    console.error(
+      `Sourcing Run routes stage failed: ${stage} (${error instanceof Error ? error.message : "unknown error"}).`,
+    );
+    failed = true;
+  } finally {
+    if (fixtureOwned) {
+      await removeFixture(owner, fixtureIds).catch(() => (failed = true));
+    }
+    await Promise.all(
+      connected.map((client) => client.end().catch(() => (failed = true))),
+    );
   }
   if (failed) fail();
 }
@@ -2672,7 +3253,14 @@ export async function runLocalSourcingRunConcurrencyCli(
           fail();
         }
       }
-    } else await verify(target);
+    } else {
+      try {
+        await verify(target);
+        await verifyRoutedRun(target);
+      } finally {
+        if (!target.dispose()) fail();
+      }
+    }
     console.log(
       surfaceOnly
         ? "Local Sourcing surface concurrency verification passed."

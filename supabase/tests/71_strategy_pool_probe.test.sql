@@ -224,7 +224,7 @@ select is(
     pg_temp.a516_id(30), pg_temp.a516_id(52), 'route_one', pg_temp.a516_today(),
     'strategy-crustdata-compiler-v3', 'crust-person-search-2025-11-01.strategy-filters-v3',
     repeat('f', 64), repeat('a', 64), pg_temp.a516_id(70), pg_temp.a516_id(99)) ->> 'outcome',
-  'unavailable', 'a per-route probe is not admitted before routes exist'
+  'stale', 'a route the version does not name is not admitted'
 );
 select is(
   private.admit_strategy_pool_probe(pg_temp.a516_id(10), pg_temp.a516_id(1),

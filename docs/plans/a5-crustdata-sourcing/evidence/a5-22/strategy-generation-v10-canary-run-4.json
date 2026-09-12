@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-12T05:06:36.745Z",
+  "provider": "openai",
+  "automaticRetry": false,
+  "promptId": "a4000000-0000-4000-8000-000000000011",
+  "promptVersion": 10,
+  "model": "gpt-5.6-terra",
+  "templateHashMatched": true,
+  "schemaHashMatched": true,
+  "outcome": "under_test_failed",
+  "providerCalls": 2,
+  "cases": [
+    {
+      "case": "initial_generation",
+      "providerCalls": 1,
+      "outcome": "failed",
+      "providerErrorCode": "strategy_output_invalid",
+      "validationErrorCode": "strategy_duplicate_key",
+      "semanticAccepted": null,
+      "failingChecks": [],
+      "warningCodes": [],
+      "usage": {
+        "inputTokens": 11272,
+        "outputTokens": 6024,
+        "status": "reported"
+      },
+      "criterionCount": 0,
+      "sourceCount": 0,
+      "filters": null,
+      "hardLeafPartition": {
+        "duplicateReferenceCount": 0,
+        "expectedHardLeafCount": 12,
+        "flatHardConstraintFields": [
+          "current_title:exclude",
+          "person_region:include"
+        ],
+        "hardExcludeCriteriaWithoutReferences": 0,
+        "nonHardExcludeCriteriaWithReferences": 0,
+        "referencedHardLeafCount": 11,
+        "sameEmploymentHardClauseCount": 0,
+        "sameEmploymentHardLeafIdsMissingFromPredicate": 0,
+        "unknownReferenceCount": 0,
+        "unknownReferenceTargets": [],
+        "unreferencedHardLeafCount": 1
+      },
+      "filterDiagnosis": {
+        "code": "strategy_duplicate_key",
+        "path": "filters.root.children.0.children.1.id",
+        "leafKind": "integer_bound",
+        "leafField": "years_of_experience",
+        "hardConstraintCount": 12,
+        "totalLeafCount": 31
+      },
+      "passed": false
+    },
+    {
+      "case": "pool_evidence_regeneration",
+      "providerCalls": 1,
+      "outcome": "completed",
+      "providerErrorCode": null,
+      "validationErrorCode": null,
+      "semanticAccepted": true,
+      "failingChecks": [],
+      "warningCodes": [],
+      "usage": {
+        "inputTokens": 11374,
+        "outputTokens": 6012,
+        "status": "reported"
+      },
+      "criterionCount": 7,
+      "sourceCount": 40,
+      "filters": {
+        "routeCount": 3,
+        "routeSorts": [
+          "profile_updated",
+          "recently_changed_jobs",
+          "profile_updated"
+        ],
+        "routeShares": [50, 30, 20],
+        "routeIntentLengths": [12, 13, 15],
+        "routesWithCurrentTitleAnchor": 3,
+        "locationBounded": true,
+        "hardConstraintCount": 15,
+        "exclusions": {
+          "executive": true,
+          "founder": true,
+          "management": true
+        },
+        "leafFieldInventory": [
+          "current_function",
+          "current_role_tenure",
+          "current_seniority",
+          "current_title",
+          "headline",
+          "person_region"
+        ],
+        "v3LeafFieldsUsed": ["current_function", "current_seniority"]
+      },
+      "hardLeafPartition": {
+        "duplicateReferenceCount": 0,
+        "expectedHardLeafCount": 15,
+        "flatHardConstraintFields": [
+          "current_title:exclude",
+          "headline:exclude",
+          "person_region:include"
+        ],
+        "hardExcludeCriteriaWithoutReferences": 0,
+        "nonHardExcludeCriteriaWithReferences": 0,
+        "referencedHardLeafCount": 15,
+        "sameEmploymentHardClauseCount": 0,
+        "sameEmploymentHardLeafIdsMissingFromPredicate": 0,
+        "unknownReferenceCount": 0,
+        "unknownReferenceTargets": [],
+        "unreferencedHardLeafCount": 0
+      },
+      "filterDiagnosis": null,
+      "passed": true,
+      "poolEvidenceSource": "synthetic_routes",
+      "poolEvidenceBands": ["too_broad", "within_range", "too_narrow"],
+      "regenerationDiagnosis": null
+    }
+  ]
+}

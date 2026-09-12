@@ -119,6 +119,7 @@ it("a private failure closes the handle and never escapes into the response", as
     outcome: "unavailable",
     totalCount: null,
     observedAt: null,
+    routes: [],
   });
   expect(mocks.close).toHaveBeenCalledTimes(1);
 });

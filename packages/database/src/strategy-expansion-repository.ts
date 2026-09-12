@@ -231,6 +231,8 @@ export function createStrategyExpansionRepository(
         metadata === null ||
         typeof metadata.model !== "string" ||
         typeof metadata.promptTemplate !== "string" ||
+        typeof metadata.promptSchemaHash !== "string" ||
+        !checksum.test(metadata.promptSchemaHash) ||
         !Number.isSafeInteger(metadata.maximumOutputTokens)
       )
         throw createError();
@@ -266,6 +268,7 @@ export function createStrategyExpansionRepository(
         metadata: Object.freeze({
           maximumOutputTokens: metadata.maximumOutputTokens as number,
           model: metadata.model,
+          promptSchemaHash: metadata.promptSchemaHash,
           promptTemplate: metadata.promptTemplate,
         }),
         outcome: "claimed" as const,

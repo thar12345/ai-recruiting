@@ -23,6 +23,8 @@ import {
   strategyGenerationOpenAIJsonSchemaV1,
   strategyGenerationOpenAIJsonSchemaV2,
   strategyGenerationOpenAIJsonSchemaV3,
+  strategyGenerationOpenAIJsonSchemaV3Routes,
+  withoutNullStrategyRoutesAt,
 } from "./openai-strategy-schemas.ts";
 
 export {
@@ -30,6 +32,7 @@ export {
   strategyGenerationOpenAIJsonSchemaV1,
   strategyGenerationOpenAIJsonSchemaV2,
   strategyGenerationOpenAIJsonSchemaV3,
+  strategyGenerationOpenAIJsonSchemaV3Routes,
 };
 
 export const strategyGenerationOpenAIMaxOutputTokens = 65_536 as const;
@@ -38,7 +41,8 @@ export const strategyGenerationOpenAIMaxOutputTokens = 65_536 as const;
 function requiresCapabilityContext(outputSchema: Record<string, unknown>) {
   return (
     outputSchema === strategyGenerationOpenAIJsonSchemaV2 ||
-    outputSchema === strategyGenerationOpenAIJsonSchemaV3
+    outputSchema === strategyGenerationOpenAIJsonSchemaV3 ||
+    outputSchema === strategyGenerationOpenAIJsonSchemaV3Routes
   );
 }
 
@@ -67,6 +71,9 @@ async function promptFreeGenerationInput(
           }),
       company: input.company,
       companyBrain: input.companyBrain,
+      ...(input.poolEvidence === undefined
+        ? {}
+        : { poolEvidence: input.poolEvidence }),
       role: input.role,
       roleBrain: input.roleBrain,
       schemaVersion: input.schemaVersion,
@@ -88,6 +95,7 @@ function reviewedOutputSchema(
   )
     return (
       [
+        strategyGenerationOpenAIJsonSchemaV3Routes,
         strategyGenerationOpenAIJsonSchemaV3,
         strategyGenerationOpenAIJsonSchemaV2,
         strategyGenerationOpenAIJsonSchemaV1,
@@ -103,7 +111,10 @@ function schemaMatchesMapping(
   outputSchema: Record<string, unknown>,
   mappingContractId: string,
 ): boolean {
-  if (outputSchema === strategyGenerationOpenAIJsonSchemaV3)
+  if (
+    outputSchema === strategyGenerationOpenAIJsonSchemaV3 ||
+    outputSchema === strategyGenerationOpenAIJsonSchemaV3Routes
+  )
     return mappingContractId === strategyCrustdataMappingContractIdV3;
   if (outputSchema === strategyGenerationOpenAIJsonSchemaV2)
     return mappingContractId === strategyCrustdataMappingContractIdV2;
@@ -135,7 +146,7 @@ export function createOpenAIStrategyGeneratorFromSender(
       if (providerInput === null) {
         return strategyProviderFailure("strategy_output_invalid");
       }
-      return invokeOpenAIStrategyResponse(sender, {
+      const response = await invokeOpenAIStrategyResponse(sender, {
         input: providerInput,
         instructions: input.prompt.template,
         maxOutputTokens: strategyGenerationOpenAIMaxOutputTokens,
@@ -144,12 +155,24 @@ export function createOpenAIStrategyGeneratorFromSender(
         // Leave thirty seconds of the two-minute claim for validation and settlement.
         timeoutMilliseconds: 90_000,
         schemaName:
-          outputSchema === strategyGenerationOpenAIJsonSchemaV3
-            ? "strategy_generation_filters_v3"
-            : outputSchema === strategyGenerationOpenAIJsonSchemaV2
-              ? "strategy_generation_filters_v2"
-              : `strategy_generation_v${input.prompt.schemaVersion}`,
+          outputSchema === strategyGenerationOpenAIJsonSchemaV3Routes
+            ? "strategy_generation_filters_v3_routes"
+            : outputSchema === strategyGenerationOpenAIJsonSchemaV3
+              ? "strategy_generation_filters_v3"
+              : outputSchema === strategyGenerationOpenAIJsonSchemaV2
+                ? "strategy_generation_filters_v2"
+                : `strategy_generation_v${input.prompt.schemaVersion}`,
       });
+      return response.outcome === "succeeded" &&
+        outputSchema === strategyGenerationOpenAIJsonSchemaV3Routes
+        ? Object.freeze({
+            ...response,
+            output: withoutNullStrategyRoutesAt(response.output, [
+              "content",
+              "filters",
+            ]),
+          })
+        : response;
     },
   });
 }

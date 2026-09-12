@@ -213,6 +213,7 @@ export {
   type StrategyGenerationErrorCode,
   type StrategyGenerationEvidenceItem,
   type StrategyGenerationInvocationMetadata,
+  type StrategyGenerationPoolEvidenceV1,
   type StrategyGenerationRequestCommand,
   type StrategyGenerationRequestError,
   type StrategyGenerationStore,
@@ -220,7 +221,31 @@ export {
   type StrategyGenerator,
   type StrategyGeneratorOutcome,
   type StrategyRecoveryStore,
+  type ValidatedStrategyGenerationOutput,
 } from "./strategy-generation.ts";
+export {
+  completeStrategyGenerationCandidate,
+  generateStrategyCandidate,
+  loadStrategyGenerationPoolEvidence,
+  probeStrategyCandidatePools,
+  strategyGenerationRefinementMaximumIterations,
+  type AdmitStrategyCandidatePoolProbeCommand,
+  type AdvanceStrategyGenerationRefinementResult,
+  type LoadStrategyCandidatePoolEvidenceResult,
+  type LoadStrategyGenerationCandidateResult,
+  type RecordStrategyGenerationCandidateCommand,
+  type RecordStrategyGenerationCandidateResult,
+  type StrategyCandidatePoolRoute,
+  type StrategyCandidatePoolStepResult,
+  type StrategyGenerationCandidate,
+  type StrategyGenerationCandidateCommand,
+  type StrategyGenerationCandidateStatus,
+  type StrategyGenerationCandidateStepResult,
+  type StrategyGenerationRefinementErrorCode,
+  type StrategyGenerationRefinementState,
+  type StrategyGenerationRefinementStore,
+  type SupersedeStrategyGenerationCandidatesResult,
+} from "./strategy-generation-refinement.ts";
 export {
   loadStrategyWorkspace,
   type AuthorizedRoleInput,
@@ -319,6 +344,13 @@ export {
   type SourcingRunReadStore,
   type SourcingRunSummary,
 } from "./sourcing-run.ts";
+export {
+  loadSourcingRunRoutes,
+  parseSourcingRunRoutesRead,
+  type LoadSourcingRunRoutesCommand,
+  type LoadSourcingRunRoutesResult,
+  type SourcingRunRoutesReadStore,
+} from "./sourcing-run-routes.ts";
 export {
   authorizeSourcingSearchReplacement,
   executeSourcingSearch,
@@ -484,10 +516,15 @@ export {
   type SurfaceSourcingRunResultsResult,
 } from "./sourcing-surface.ts";
 export {
+  buildStrategyCrustdataRouteRequests,
   buildStrategyCrustdataSearchRequest,
   compileStrategyCrustdataFilters,
+  compileStrategyCrustdataRoutes,
   strategyCrustdataCompilerId,
   strategyCrustdataCompilerIdV2,
+  type BuildStrategyCrustdataRouteRequestsResult,
+  type CompiledStrategyCrustdataRoute,
+  type CompileStrategyCrustdataRoutesResult,
   type BuildStrategyCrustdataSearchRequestCommand,
   type BuildStrategyCrustdataSearchRequestErrorCode,
   type BuildStrategyCrustdataSearchRequestResult,
@@ -1743,14 +1780,18 @@ export {
 } from "./strategy-indexed-preflight.ts";
 export {
   buildStrategyPoolProbeRequest,
+  combineStrategyPoolProbeRoutes,
   estimateStrategyPoolSize,
   parseStrategyPoolProbeAdmission,
   parseStrategyPoolProbeBasis,
   parseStrategyPoolProbeSettlement,
+  probeStrategyCrustdataRoutes,
   unavailableStrategyPoolProbe,
   type AdmitStrategyPoolProbeCommand,
+  type SettleStrategyPoolProbeCommand,
   type StrategyPoolProbePort,
   type StrategyPoolProbeStore,
+  type StrategyRoutePoolProbeAdmission,
 } from "./strategy-pool-probe.ts";
 export {
   parseStrategyLocationRuleCoverage,

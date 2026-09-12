@@ -5,7 +5,16 @@ vi.mock("server-only", () => ({}));
 import {
   strategyFeedbackReviewOpenAIJsonSchema,
   strategyFeedbackReviewOpenAIJsonSchemaV3,
+  strategyFeedbackReviewOpenAIJsonSchemaV3Routes,
 } from "../../src/strategy/openai-strategy-schemas.ts";
+
+// Canonical schema hashes pinned by feedback-review prompt rows V2, V3 and V4.
+const feedbackSchemaHashV2 =
+  "b63fc1624ca4374b9e9b12b136b736b0ad356aa144173981679fdc8089aceedd";
+const feedbackSchemaHashV3 =
+  "666a96b5a5760df873232702b5afdda76d7de2e0406dc26cc4b76a8618b612e9";
+const feedbackSchemaHashV3Routes =
+  "fefecd96d74a3f1ed112bb36fec08320059614267a576f7a1d022700852a53d8";
 
 import { createOpenAIStrategyFeedbackReviewAgentFromSender } from "../../src/strategy/openai-strategy-feedback-review.ts";
 import { openAIResponse } from "./openai-support.ts";
@@ -76,6 +85,7 @@ const output = {
 const metadata = {
   maximumOutputTokens: 4_000,
   model: "gpt-5.6-terra",
+  promptSchemaHash: feedbackSchemaHashV2,
   promptTemplate: "Return one complete bounded after-state.",
   timeoutMilliseconds: 30_000,
 };
@@ -124,13 +134,14 @@ describe("OpenAI Strategy feedback review adapter", () => {
     };
     const inputV3 = { ...input, baseContent: baseV3 };
     const outputV3 = { ...output, afterState: baseV3 };
+    const metadataV3 = { ...metadata, promptSchemaHash: feedbackSchemaHashV3 };
     const sender = {
       create: vi.fn().mockResolvedValue(openAIResponse(outputV3)),
     };
     await expect(
       createOpenAIStrategyFeedbackReviewAgentFromSender(sender).generate(
         inputV3,
-        metadata,
+        metadataV3,
       ),
     ).resolves.toMatchObject({ output: outputV3, status: "succeeded" });
     expect(sender.create.mock.calls[0]![0].text?.format).toEqual({
@@ -139,18 +150,78 @@ describe("OpenAI Strategy feedback review adapter", () => {
       strict: true,
       type: "json_schema",
     });
-    for (const [base, returned] of [
-      [inputV3, output],
-      [input, outputV3],
+    for (const [base, returned, pinned] of [
+      [inputV3, output, metadataV3],
+      [input, outputV3, metadata],
     ] as const) {
       await expect(
         createOpenAIStrategyFeedbackReviewAgentFromSender({
           create: vi.fn().mockResolvedValue(openAIResponse(returned)),
-        }).generate(base, metadata),
+        }).generate(base, pinned),
       ).resolves.toMatchObject({
         errorCode: "invalid_output",
         status: "failed",
       });
+    }
+  });
+
+  it("sends the route-aware schema only for the pinned V4 prompt and drops a null route list", async () => {
+    const baseV3 = {
+      ...baseContent,
+      filters: { ...baseContent.filters, schemaVersion: 3 as const },
+    };
+    const inputV3 = { ...input, baseContent: baseV3 };
+    const outputV3 = { ...output, afterState: baseV3 };
+    const metadataRoutes = {
+      ...metadata,
+      promptSchemaHash: feedbackSchemaHashV3Routes,
+    };
+    const withNullRoutes = {
+      ...outputV3,
+      afterState: {
+        ...baseV3,
+        filters: { ...baseV3.filters, routes: null },
+      },
+    };
+    const sender = {
+      create: vi.fn().mockResolvedValue(openAIResponse(withNullRoutes)),
+    };
+    await expect(
+      createOpenAIStrategyFeedbackReviewAgentFromSender(sender).generate(
+        inputV3,
+        metadataRoutes,
+      ),
+    ).resolves.toMatchObject({ output: outputV3, status: "succeeded" });
+    expect(sender.create.mock.calls[0]![0].text?.format).toEqual({
+      name: "strategy_feedback_review_filters_v3_routes",
+      schema: strategyFeedbackReviewOpenAIJsonSchemaV3Routes,
+      strict: true,
+      type: "json_schema",
+    });
+    await expect(
+      createOpenAIStrategyFeedbackReviewAgentFromSender({
+        create: vi.fn().mockResolvedValue(openAIResponse(withNullRoutes)),
+      }).generate(inputV3, {
+        ...metadata,
+        promptSchemaHash: feedbackSchemaHashV3,
+      }),
+    ).resolves.toMatchObject({ errorCode: "invalid_output", status: "failed" });
+    for (const [base, promptSchemaHash] of [
+      [inputV3, feedbackSchemaHashV2],
+      [input, feedbackSchemaHashV3Routes],
+      [inputV3, "e".repeat(64)],
+    ] as const) {
+      const create = vi.fn();
+      await expect(
+        createOpenAIStrategyFeedbackReviewAgentFromSender({ create }).generate(
+          base,
+          { ...metadata, promptSchemaHash },
+        ),
+      ).resolves.toMatchObject({
+        errorCode: "configuration_unavailable",
+        status: "failed",
+      });
+      expect(create).not.toHaveBeenCalled();
     }
   });
 
@@ -180,6 +251,7 @@ describe("OpenAI Strategy feedback review adapter", () => {
     const settings = {
       maximumOutputTokens: 4000,
       model: "gpt-5-mini",
+      promptSchemaHash: feedbackSchemaHashV2,
       promptTemplate: "Return one grounded bounded result.",
       timeoutMilliseconds: 30000,
     };
@@ -208,6 +280,7 @@ describe("OpenAI Strategy feedback review adapter", () => {
       adapter.generate(input, {
         maximumOutputTokens: 4001,
         model: "gpt-5-mini",
+        promptSchemaHash: feedbackSchemaHashV2,
         promptTemplate: "Bounded result",
         timeoutMilliseconds: 30000,
       }),
@@ -219,6 +292,7 @@ describe("OpenAI Strategy feedback review adapter", () => {
       adapter.generate(input, {
         maximumOutputTokens: 4000,
         model: "gpt-5-mini",
+        promptSchemaHash: feedbackSchemaHashV2,
         promptTemplate: "x".repeat(128000),
         timeoutMilliseconds: 30000,
       }),

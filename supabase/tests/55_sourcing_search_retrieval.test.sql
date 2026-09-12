@@ -98,11 +98,11 @@ select is(
     select pg_catalog.count(*)::integer
     from pg_catalog.unnest(array[
       'private.register_sourcing_run_workflow_v2(uuid,uuid,uuid,uuid,text,uuid)',
-      'private.reserve_sourcing_search_attempt(uuid,bigint,uuid)',
+      'private.reserve_sourcing_search_attempt(uuid,bigint,integer,uuid)',
       'private.mark_sourcing_search_attempt_calling(uuid,uuid,uuid,bigint,uuid,uuid,uuid)',
-      'private.settle_sourcing_search_attempt(uuid,uuid,uuid,bigint,uuid,uuid,uuid,jsonb)',
-      'private.load_sourcing_search_receipt(uuid,bigint,uuid)',
-      'private.ingest_sourcing_search_receipt_chunk(uuid,bigint,integer,uuid)'
+      'private.settle_sourcing_search_attempt(uuid,uuid,uuid,bigint,integer,uuid,uuid,uuid,jsonb)',
+      'private.load_sourcing_search_receipt(uuid,bigint,integer,uuid)',
+      'private.ingest_sourcing_search_receipt_chunk(uuid,bigint,integer,integer,uuid)'
     ]) signature(value)
     join pg_catalog.pg_proc function_row
       on function_row.oid=signature.value::pg_catalog.regprocedure
@@ -138,11 +138,11 @@ select ok(
     select 1
     from pg_catalog.unnest(array[
       'private.register_sourcing_run_workflow_v2(uuid,uuid,uuid,uuid,text,uuid)',
-      'private.reserve_sourcing_search_attempt(uuid,bigint,uuid)',
+      'private.reserve_sourcing_search_attempt(uuid,bigint,integer,uuid)',
       'private.mark_sourcing_search_attempt_calling(uuid,uuid,uuid,bigint,uuid,uuid,uuid)',
-      'private.settle_sourcing_search_attempt(uuid,uuid,uuid,bigint,uuid,uuid,uuid,jsonb)',
-      'private.load_sourcing_search_receipt(uuid,bigint,uuid)',
-      'private.ingest_sourcing_search_receipt_chunk(uuid,bigint,integer,uuid)'
+      'private.settle_sourcing_search_attempt(uuid,uuid,uuid,bigint,integer,uuid,uuid,uuid,jsonb)',
+      'private.load_sourcing_search_receipt(uuid,bigint,integer,uuid)',
+      'private.ingest_sourcing_search_receipt_chunk(uuid,bigint,integer,integer,uuid)'
     ]) signature(value)
     cross join pg_catalog.unnest(array[
       'public','anon','authenticated','service_role','authenticator',
@@ -198,7 +198,7 @@ select is(
 select ok(
   (
     select pg_catalog.pg_get_constraintdef(constraint_row.oid)
-      like '%authorized_search_credit_ceiling_milli = initial_search_credit_ceiling_milli%'
+      like '%authorized_search_credit_ceiling_milli >= initial_search_credit_ceiling_milli%'
       and pg_catalog.pg_get_constraintdef(constraint_row.oid)
         like '%initial_search_credit_ceiling_milli * 2%'
     from pg_catalog.pg_constraint constraint_row
@@ -221,7 +221,7 @@ select ok(
       and pg_catalog.pg_get_constraintdef(constraint_row.oid)
         like '%execution_attempt_count >= 0%'
       and pg_catalog.pg_get_constraintdef(constraint_row.oid)
-        like '%execution_attempt_count <= 6%'
+        like '%execution_attempt_count <= 8%'
     from pg_catalog.pg_constraint constraint_row
     where constraint_row.conrelid='app.job_runs'::regclass
       and constraint_row.conname='job_runs_sourcing_run_shape_check'
@@ -240,7 +240,7 @@ select ok(
   )
   and pg_catalog.strpos(
     pg_catalog.pg_get_functiondef(
-      'private.reserve_sourcing_search_attempt(uuid,bigint,uuid)'
+      'private.reserve_sourcing_search_attempt(uuid,bigint,integer,uuid)'
         ::pg_catalog.regprocedure
     ),
     'attempt_number_value>2'
@@ -251,14 +251,14 @@ select ok(
 select ok(
   pg_catalog.strpos(
     pg_catalog.pg_get_functiondef(
-      'private.ingest_sourcing_search_receipt_chunk(uuid,bigint,integer,uuid)'
+      'private.ingest_sourcing_search_receipt_chunk(uuid,bigint,integer,integer,uuid)'
         ::pg_catalog.regprocedure
     ),
     'p_maximum_rows not between 1 and 50'
   )>0
   and pg_catalog.strpos(
     pg_catalog.pg_get_functiondef(
-      'private.ingest_sourcing_search_receipt_chunk(uuid,bigint,integer,uuid)'
+      'private.ingest_sourcing_search_receipt_chunk(uuid,bigint,integer,integer,uuid)'
         ::pg_catalog.regprocedure
     ),
     'limit p_maximum_rows for update'
@@ -307,7 +307,7 @@ select ok(
       and pg_catalog.strpos(definition,'and claim_token=p_claim_token')>0
     from (
       select pg_catalog.lower(pg_catalog.pg_get_functiondef(
-        'private.settle_sourcing_search_attempt(uuid,uuid,uuid,bigint,uuid,uuid,uuid,jsonb)'
+        'private.settle_sourcing_search_attempt(uuid,uuid,uuid,bigint,integer,uuid,uuid,uuid,jsonb)'
           ::pg_catalog.regprocedure
       )) definition
     ) source
@@ -323,10 +323,10 @@ select ok(
     from (
       select pg_catalog.lower(
         pg_catalog.pg_get_functiondef(
-          'private.settle_sourcing_search_attempt(uuid,uuid,uuid,bigint,uuid,uuid,uuid,jsonb)'
+          'private.settle_sourcing_search_attempt(uuid,uuid,uuid,bigint,integer,uuid,uuid,uuid,jsonb)'
             ::pg_catalog.regprocedure
         )||pg_catalog.pg_get_functiondef(
-          'private.reserve_sourcing_search_attempt(uuid,bigint,uuid)'
+          'private.reserve_sourcing_search_attempt(uuid,bigint,integer,uuid)'
             ::pg_catalog.regprocedure
         )
       ) definition
@@ -347,7 +347,7 @@ select ok(
       )>0
     from (
       select pg_catalog.lower(pg_catalog.pg_get_functiondef(
-        'private.ingest_sourcing_search_receipt_chunk(uuid,bigint,integer,uuid)'
+        'private.ingest_sourcing_search_receipt_chunk(uuid,bigint,integer,integer,uuid)'
           ::pg_catalog.regprocedure
       )) definition
     ) source
@@ -397,7 +397,7 @@ select ok(
       )>0
     from (
       select pg_catalog.lower(pg_catalog.pg_get_functiondef(
-        'private.settle_sourcing_search_attempt(uuid,uuid,uuid,bigint,uuid,uuid,uuid,jsonb)'
+        'private.settle_sourcing_search_attempt(uuid,uuid,uuid,bigint,integer,uuid,uuid,uuid,jsonb)'
           ::pg_catalog.regprocedure
       )) definition
     ) source
@@ -411,10 +411,10 @@ select ok(
     from (
       select pg_catalog.lower(
         pg_catalog.pg_get_functiondef(
-          'private.load_sourcing_search_receipt(uuid,bigint,uuid)'
+          'private.load_sourcing_search_receipt(uuid,bigint,integer,uuid)'
             ::pg_catalog.regprocedure
         )||pg_catalog.pg_get_functiondef(
-          'private.ingest_sourcing_search_receipt_chunk(uuid,bigint,integer,uuid)'
+          'private.ingest_sourcing_search_receipt_chunk(uuid,bigint,integer,integer,uuid)'
             ::pg_catalog.regprocedure
         )
       ) definition

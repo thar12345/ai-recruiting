@@ -60,6 +60,7 @@ it("unauthorized and malformed requests make no internal request", async () => {
     outcome: "unavailable",
     totalCount: null,
     observedAt: null,
+    routes: [],
   });
   expect(mocks.request).not.toHaveBeenCalled();
 });

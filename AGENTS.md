@@ -662,6 +662,30 @@ prompt v9, agent prompt v5, expansion prompt v3 and feedback-review prompt v3
 target V3, each seeded from its exact predecessor; earlier prompts keep the pair
 they were reviewed under, and the purpose cost policy accepts the V2 or V3
 schema hash.
+A5-22 adds optional named retrieval routes to Filters V3 without a contract
+change: one to four routes, each naming a direct child of an `any` root with an
+intent of at most 80 characters, a share of at least 10 percent (shares sum to 100) and a sort (`provider_id`, `recently_changed_jobs`, `profile_updated`,
+`role_started` or `company_tenure`). Content without routes keeps its checksum
+and compiles as one whole-root route, and the database validator and renderer
+share parity vectors with the TypeScript normalizer. Inactive generation prompt
+v10 (`a4000000-0000-4000-8000-000000000011`), agent prompt v6 (`…012`),
+expansion prompt v4 (`a5120000-0000-4000-8000-000000000004`) and
+feedback-review prompt v4 (`a5130000-0000-4000-8000-000000000004`) are seeded
+from their exact predecessors with route-aware provider schemas; adapters pick
+the wire schema by exact equality with the prompt row, and expansion and
+feedback-review claims return the prompt schema hash so only the v4 prompts
+receive the route-aware schema. When `A4_STRATEGY_POOL_PROBE_ENABLED=1` and the
+Crust key select the probe adapter, `generate-strategy-v1` refines a Filters V3
+generation: each model call is its own execution attempt with a sourced AI run
+and an immutable `app.strategy_generation_candidates` row, a valid candidate's
+routes are counted by `private.admit_strategy_candidate_pool_probe` in
+`probe-strategy-candidate-pools-{i}`, and a route outside 50–50,000 triggers at
+most two regenerations with that pool evidence. The first in-range candidate,
+or else the latest valid one, is persisted; other candidates are superseded
+with their usage retained, a possibly dispatched regeneration is never retried,
+and with the gate off generation is unchanged. A synthetic OpenAI canary passed
+v10's initial and pool-evidence regeneration cases three consecutive times; no
+prompt or gate was activated.
 Generation prompt
 v6 asks for broad occupational alternatives, conventional title equivalents
 grounded in Brain concepts, and an explicit inventory of Role Brain search
@@ -766,6 +790,32 @@ synthetic OpenAI canary passed generation prompt v9 three consecutive times
 after its partition and limit rules were tightened. Redacted evidence and the
 remaining approval-gated activation steps are in
 `docs/plans/a5-crustdata-sourcing/canary-and-activation.md`.
+
+A5-22 executes a Run as its frozen retrieval routes.
+`private.request_sourcing_run` derives one to four immutable
+`app.sourcing_run_routes` rows from the approved Filters and the whole request:
+a named route keeps the compiled root restricted to its child with every hard
+constraint, uses its own sort and receives its share of the batch (at least 25
+rows, remainder by largest fraction), and pins the fresh pool-probe total for
+that exact route filter. Exclusions are stored once on the Run and spliced into
+each route before dispatch, and each route's request hash covers them; content
+without routes, and every Run created before routes, is its single request as
+route 0. `execute-sourcing-run-v1` loads the route plan and reserves, calls,
+settles and ingests each route with its own attempts, receipt, idempotency key
+and one member-authorized replacement (together at most double the initial
+Search ceiling). A person another route already referenced is quarantined as
+`duplicate_across_routes`, retrieval finishes only after every route settles,
+a refused route beside a succeeded one reconciles as `partially_completed`, and
+surfacing runs once after the last route. Recovery, Retry missing and
+reconciliation work per route. The pool estimate counts each route, the
+Strategy panel lists routes, and the Run panel shows each route's order, share,
+limit, estimate, Search state and returned, ingested and cross-route duplicate
+counts through `private.load_sourcing_run_routes`. A bounded A5-22 account
+canary (0.48 credits) accepted route probes and the recently-changed-jobs
+order, refused current-employment start date and tenure as sort fields, and
+showed that `experience.employment_details.start_date` and
+`experience.employment_details.years_at_company_raw` sort across every
+employment, which the role-started and company-tenure orders use.
 
 The dedicated A5 dispatcher owns the sourcing event lane and the registered
 `execute-sourcing-run-v1` worker implements one bounded professional Search
