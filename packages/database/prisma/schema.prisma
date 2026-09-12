@@ -5157,27 +5157,27 @@ model sourcing_run_route_cohorts {
   correlation_id             String                      @db.Uuid
   created_at                 DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   sourcing_provider_attempts sourcing_provider_attempts? @relation(fields: [attempt_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_run_route_cohorts_attempt_fkey")
-  sourcing_run_routes        sourcing_run_routes         @relation(fields: [sourcing_run_id, route_ordinal], references: [sourcing_run_id, route_ordinal], onUpdate: NoAction, map: "sourcing_run_route_cohorts_route_fkey")
+  sourcing_run_routes        sourcing_run_routes         @relation(fields: [sourcing_run_id, route_ordinal], references: [sourcing_run_id, route_ordinal], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_run_route_cohorts_route_fkey")
 
   @@id([sourcing_run_id, generation, route_ordinal])
   @@schema("app")
 }
 
 model sourcing_run_routes {
-  sourcing_run_id   String        @db.Uuid
-  route_ordinal     Int           @db.SmallInt
-  child_id          String?
-  intent            String?
-  sort              String
-  share_percent     Int
-  requested_limit   Int
-  filter_hash       String
-  request_json      Json
-  request_hash      String
-  max_credits_milli BigInt
-  probe_total_count BigInt?
-  probe_observed_at DateTime?     @db.Timestamptz(6)
-  created_at        DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sourcing_run_id            String                       @db.Uuid
+  route_ordinal              Int                          @db.SmallInt
+  child_id                   String?
+  intent                     String?
+  sort                       String
+  share_percent              Int
+  requested_limit            Int
+  filter_hash                String
+  request_json               Json
+  request_hash               String
+  max_credits_milli          BigInt
+  probe_total_count          BigInt?
+  probe_observed_at          DateTime?                    @db.Timestamptz(6)
+  created_at                 DateTime                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   route_kind                 String                       @default("filtered")
   cohort_employment          String?
   cohort_left_within_months  Int?
@@ -5187,7 +5187,7 @@ model sourcing_run_routes {
   company_limit              Int?
   company_max_credits_milli  BigInt?
   sourcing_run_route_cohorts sourcing_run_route_cohorts[]
-  sourcing_runs     sourcing_runs @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction, map: "sourcing_run_routes_run_fkey")
+  sourcing_runs              sourcing_runs                @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction, map: "sourcing_run_routes_run_fkey")
 
   @@id([sourcing_run_id, route_ordinal])
   @@schema("app")
