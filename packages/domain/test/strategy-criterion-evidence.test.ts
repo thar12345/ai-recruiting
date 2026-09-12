@@ -6,9 +6,11 @@ import {
   normalizeStrategyCriterionEvidenceText,
   strategyCriterionEvidenceClassifierVersion,
   strategyCriterionEvidenceClassifierVersionV1,
+  strategyCriterionEvidenceClassifierVersionV2,
   strategyCriterionEvidenceClassifierVersions,
   strategyCriterionEvidenceKeywordsV1,
   strategyCriterionEvidenceKeywordsV2,
+  strategyCriterionEvidenceKeywordsV3,
   strategyCriterionEvidenceKinds,
 } from "../src/index.js";
 
@@ -89,11 +91,12 @@ describe("criterion evidence classification", () => {
 
   it("keeps the versioned keyword tables canonical for their SQL mirrors", () => {
     expect(strategyCriterionEvidenceClassifierVersion).toBe(
-      "strategy-criterion-evidence-v2",
+      "strategy-criterion-evidence-v3",
     );
     expect([...strategyCriterionEvidenceClassifierVersions]).toEqual([
       "strategy-criterion-evidence-v1",
       "strategy-criterion-evidence-v2",
+      "strategy-criterion-evidence-v3",
     ]);
     // The v1 kinds stay alphabetical; relocation is appended so pinned v1
     // kind lists keep their canonical order.
@@ -103,15 +106,279 @@ describe("criterion evidence classification", () => {
     expect(Object.keys(strategyCriterionEvidenceKeywordsV1).sort()).toEqual(
       [...v1Kinds].sort(),
     );
+    const v3AmendedKinds = ["company_status", "tenure", "title"];
     for (const kind of strategyCriterionEvidenceKinds) {
-      const keywords = strategyCriterionEvidenceKeywordsV2[kind];
-      expect(keywords.length).toBeGreaterThan(0);
-      expect([...keywords]).toEqual([...new Set(keywords)].sort());
-      for (const keyword of keywords)
-        expect(normalizeStrategyCriterionEvidenceText(keyword)).toBe(keyword);
+      for (const keywords of [
+        strategyCriterionEvidenceKeywordsV2[kind],
+        strategyCriterionEvidenceKeywordsV3[kind],
+      ]) {
+        expect(keywords.length).toBeGreaterThan(0);
+        expect([...keywords]).toEqual([...new Set(keywords)].sort());
+        for (const keyword of keywords)
+          expect(normalizeStrategyCriterionEvidenceText(keyword)).toBe(keyword);
+      }
       if (kind !== "relocation")
-        expect(keywords).toBe(strategyCriterionEvidenceKeywordsV1[kind]);
+        expect(strategyCriterionEvidenceKeywordsV2[kind]).toBe(
+          strategyCriterionEvidenceKeywordsV1[kind],
+        );
+      // v3 only adds keywords, and only to the three amended kinds.
+      if (v3AmendedKinds.includes(kind))
+        expect(strategyCriterionEvidenceKeywordsV3[kind]).toEqual(
+          expect.arrayContaining([
+            ...strategyCriterionEvidenceKeywordsV2[kind],
+          ]),
+        );
+      else
+        expect(strategyCriterionEvidenceKeywordsV3[kind]).toBe(
+          strategyCriterionEvidenceKeywordsV2[kind],
+        );
     }
+  });
+
+  // String AI Strategy v3 criteria (PRO-182 acceptance). Their prose framing is
+  // correct under v2, so v3 must classify every one of them identically.
+  const stringAiCriteria = [
+    {
+      description:
+        "Look for evidence of independently owning production software from problem investigation through implementation, release, operations, failure handling, and iteration based on customer usage.",
+      evidenceKinds: ["prose"],
+      label: "Production ownership and delivery",
+    },
+    {
+      description:
+        "Prioritize substantial backend engineering and infrastructure depth, including building software and reliable systems rather than narrow component-only work.",
+      evidenceKinds: ["prose"],
+      label: "Backend and infrastructure engineering depth",
+    },
+    {
+      description:
+        "Assess whether the person remains a hands-on individual contributor who makes sound technical decisions, works independently, and can contribute beyond a narrowly defined area.",
+      evidenceKinds: ["prose", "title"],
+      label: "Hands-on IC judgment and breadth",
+    },
+    {
+      description:
+        "Reward senior-level scope: effective problem solving, accountability, technical judgment, and support for surrounding engineers. Evaluate demonstrated scope rather than applying an arbitrary years-of-experience cutoff or requiring a Senior title.",
+      evidenceKinds: ["prose", "seniority", "title"],
+      label: "Senior engineering scope",
+    },
+    {
+      description:
+        "Favor experience building resilient distributed or asynchronous systems, such as queues, concurrency controls, observability, retries, duplicate-work handling, partial-failure recovery, and unreliable-dependency handling.",
+      evidenceKinds: ["prose"],
+      label: "Reliable systems and operational resilience",
+    },
+    {
+      description:
+        "Reward relevant web-data experience, including web crawling, browser automation, parsing, or data extraction.",
+      evidenceKinds: ["prose"],
+      label: "Web data collection experience",
+    },
+    {
+      description:
+        "Favor transferable experience in developer tools, data infrastructure, search, integrations, workflow automation, or API products; direct scraping-company experience is not required.",
+      evidenceKinds: ["prose", "title"],
+      label: "Adjacent developer and data-platform background",
+    },
+    {
+      description:
+        "Reward applied AI work where the candidate built systems, measured quality, and handled model errors.",
+      evidenceKinds: ["prose"],
+      label: "Applied AI systems experience",
+    },
+    {
+      description:
+        "Favor startup or small-team work demonstrating broad responsibility and progress despite limited specifications, while crediting large-company candidates who owned a new product or similarly broad small-team scope.",
+      evidenceKinds: ["company_size", "prose"],
+      label: "Broad ownership in small-team settings",
+    },
+    {
+      description:
+        "Penalize frontend-focused backgrounds that do not show meaningful backend engineering experience.",
+      evidenceKinds: ["prose"],
+      label: "Frontend-only background",
+    },
+    {
+      description:
+        "Penalize research-only backgrounds lacking evidence that the candidate has shipped and maintained production systems.",
+      evidenceKinds: ["prose"],
+      label: "Research-only without production delivery",
+    },
+    {
+      description:
+        "Penalize infrastructure backgrounds limited to system administration rather than building software.",
+      evidenceKinds: ["prose"],
+      label: "System administration without software building",
+    },
+    {
+      description:
+        "Confirm ability to participate in the New York City office schedule and discuss the exact weekly cadence before advancing.",
+      evidenceKinds: ["location"],
+      label: "New York City office participation",
+    },
+  ] as const;
+
+  it.each(stringAiCriteria)(
+    "keeps String AI criterion $label identical under v2 and v3",
+    ({ evidenceKinds, ...criterion }) => {
+      const expected = {
+        evidenceKinds: [...evidenceKinds],
+        resolvableOnSearch: !evidenceKinds.includes("prose" as never),
+      };
+      expect(
+        classifyStrategyCriterionEvidence(
+          criterion,
+          strategyCriterionEvidenceClassifierVersionV2,
+        ),
+      ).toEqual(expected);
+      expect(classifyStrategyCriterionEvidence(criterion)).toEqual(expected);
+    },
+  );
+
+  // The phrasings the Strategy prompt must produce for Search-resolvable
+  // criteria. `v2` records the gaps v3 closes.
+  it.each([
+    {
+      description:
+        "Currently located in the New York City metro area: New York, New Jersey or Connecticut.",
+      label: "New York City metro location",
+      v2: ["location"],
+      v3: ["location"],
+    },
+    {
+      description:
+        "Currently located in the New York City metro area, or willing to relocate to New York City.",
+      label: "New York City location or relocation",
+      v2: ["location", "relocation"],
+      v3: ["location", "relocation"],
+    },
+    {
+      description:
+        "Current seniority level is Senior, Staff or Principal individual contributor.",
+      label: "Senior individual contributor level",
+      v2: ["seniority", "title"],
+      v3: ["seniority", "title"],
+    },
+    {
+      description:
+        "Current job title is a software, backend, platform or data engineer title.",
+      label: "Software engineer title",
+      v2: ["title"],
+      v3: ["title"],
+    },
+    {
+      description: "Current job function is Engineering.",
+      label: "Engineering job function",
+      v2: ["prose"],
+      v3: ["title"],
+    },
+    {
+      description: "Works in an engineering function.",
+      label: "Engineering function",
+      v2: ["prose"],
+      v3: ["title"],
+    },
+    {
+      description:
+        "Current employer headcount is between 11 and 500 employees.",
+      label: "Company headcount 11 to 500",
+      v2: ["company_size"],
+      v3: ["company_size"],
+    },
+    {
+      description: "Current employer company status is active.",
+      label: "Company status",
+      v2: ["prose"],
+      v3: ["company_status"],
+    },
+    {
+      description:
+        "Current employer company status is operating, not acquired or shut down.",
+      label: "Operating employer",
+      v2: ["company_status"],
+      v3: ["company_status"],
+    },
+    {
+      description: "At least 12 months in the current role.",
+      label: "Time in current role",
+      v2: ["prose"],
+      v3: ["tenure"],
+    },
+    {
+      description: "Current-role tenure is at least 12 months.",
+      label: "Current role tenure",
+      v2: ["tenure"],
+      v3: ["tenure"],
+    },
+    {
+      description:
+        "Company tenure at the current employer is at least 24 months.",
+      label: "Company tenure",
+      v2: ["tenure"],
+      v3: ["tenure"],
+    },
+    {
+      description: "At least 5 years of professional experience.",
+      label: "Professional experience",
+      v2: ["prose"],
+      v3: ["tenure"],
+    },
+    {
+      description: "Current employer industry is Software Development.",
+      label: "Software industry",
+      v2: ["industry"],
+      v3: ["industry"],
+    },
+    {
+      description:
+        "Every job title is a frontend or UI engineer title with no backend engineer title.",
+      label: "Frontend-only titles",
+      v2: ["title"],
+      v3: ["title"],
+    },
+    {
+      description:
+        "Current title is Engineering Manager, Director, VP or Head of Engineering.",
+      label: "People management title",
+      v2: ["title"],
+      v3: ["title"],
+    },
+  ])(
+    "resolves the recommended phrasing $label on Search under v3",
+    ({ v2, v3, ...criterion }) => {
+      expect(
+        classifyStrategyCriterionEvidence(
+          criterion,
+          strategyCriterionEvidenceClassifierVersionV2,
+        ).evidenceKinds,
+      ).toEqual(v2);
+      expect(classifyStrategyCriterionEvidence(criterion)).toEqual({
+        evidenceKinds: v3,
+        resolvableOnSearch: true,
+      });
+    },
+  );
+
+  it("still files a structured phrasing with a prose keyword as prose under v3", () => {
+    // Industry and seniority labels that contain a prose keyword stay
+    // unresolvable: v3 only adds keywords and never removes prose triggers.
+    expect(
+      classifyStrategyCriterionEvidence({
+        label: "Internet industry",
+        description:
+          "Current employer industry is Technology, Information and Internet.",
+      }),
+    ).toEqual({
+      evidenceKinds: ["industry", "prose"],
+      resolvableOnSearch: false,
+    });
+    // A negated years-of-experience clause adds no tenure kind.
+    expect(
+      classifyStrategyCriterionEvidence({
+        label: "Scope",
+        description: "Avoid an arbitrary years-of-experience cutoff.",
+      }).evidenceKinds,
+    ).toEqual(["prose"]);
   });
 
   it("files a relocation or remote clause as a relocation kind under v2 only", () => {

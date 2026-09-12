@@ -585,6 +585,7 @@ export {
   candidateSignalOutcomeSchema,
   candidateSignalPolicyContentSchema,
   candidateSignalPolicyV1,
+  candidateSignalPolicyV2,
   candidateSignalProfileSchema,
   candidateSignalsJsonSchema,
   candidateSignalsSchemaVersion,

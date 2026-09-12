@@ -22,6 +22,8 @@ export const sourcingScoringPolicyVersion = 1 as const;
 export const sourcingScoringPolicyVersionV2 = 2 as const;
 export const sourcingThresholdsVersion = 1 as const;
 export const sourcingEvaluationInputMaximumUtf8Bytes = 64_000 as const;
+/** The reviewed input contract's cap on professional evidence fields. */
+export const sourcingEvaluationProfessionalEvidenceMaximum = 300 as const;
 export const sourcingEvaluationInputTokenReservation = 64_000 as const;
 export const sourcingEvaluationOutputTokenMaximum = 4_000 as const;
 
@@ -722,18 +724,34 @@ function projectProfessionalEvidence(
   const orderedEducation = [...snapshot.education].sort(
     (left, right) => left.ordinal - right.ordinal,
   );
-  const retainedCurrent = orderedCurrent.slice(0, currentEmploymentMaximum);
-  const retainedPast = orderedPast.slice(0, pastEmploymentMaximum);
-  const retainedEducation = orderedEducation.slice(0, educationMaximum);
+  const employmentKeys = version2
+    ? employmentEvidenceKeysV2
+    : employmentEvidenceKeys;
+  let currentCount = Math.min(orderedCurrent.length, currentEmploymentMaximum);
+  let pastCount = Math.min(orderedPast.length, pastEmploymentMaximum);
+  let educationCount = Math.min(orderedEducation.length, educationMaximum);
+  const projectedFieldCount = () =>
+    fields.length +
+    (currentCount + pastCount) * employmentKeys.length +
+    educationCount * educationEvidenceKeys.length;
+  // The reviewed input contract caps the number of evidence fields. Whole
+  // records leave in the order field values do under the byte bound:
+  // education, then the oldest past role, then the oldest current role. Their
+  // ordinals stay explicit as omissions, so the model never sees a partial
+  // record and can never cite a field the input does not carry.
+  while (
+    projectedFieldCount() > sourcingEvaluationProfessionalEvidenceMaximum
+  ) {
+    if (educationCount > 0) educationCount -= 1;
+    else if (pastCount > 0) pastCount -= 1;
+    else if (currentCount > 0) currentCount -= 1;
+    else return null;
+  }
+  const retainedCurrent = orderedCurrent.slice(0, currentCount);
+  const retainedPast = orderedPast.slice(0, pastCount);
+  const retainedEducation = orderedEducation.slice(0, educationCount);
   for (const record of [...retainedCurrent, ...retainedPast]) {
-    if (
-      !collectRecordEvidence(
-        record,
-        version2 ? employmentEvidenceKeysV2 : employmentEvidenceKeys,
-        fields,
-      )
-    )
-      return null;
+    if (!collectRecordEvidence(record, employmentKeys, fields)) return null;
   }
   for (const record of retainedEducation) {
     if (!collectRecordEvidence(record, educationEvidenceKeys, fields))
@@ -744,15 +762,13 @@ function projectProfessionalEvidence(
   return Object.freeze({
     fields: Object.freeze(fields),
     omittedCurrentEmploymentOrdinals: Object.freeze(
-      orderedCurrent
-        .slice(currentEmploymentMaximum)
-        .map((record) => record.ordinal),
+      orderedCurrent.slice(currentCount).map((record) => record.ordinal),
     ),
     omittedEducationOrdinals: Object.freeze(
-      orderedEducation.slice(educationMaximum).map((record) => record.ordinal),
+      orderedEducation.slice(educationCount).map((record) => record.ordinal),
     ),
     omittedPastEmploymentOrdinals: Object.freeze(
-      orderedPast.slice(pastEmploymentMaximum).map((record) => record.ordinal),
+      orderedPast.slice(pastCount).map((record) => record.ordinal),
     ),
   });
 }
@@ -776,21 +792,26 @@ function validSnapshotShape(
   );
 }
 
-function envelopeBounds(
-  overhead: SourcingEvaluationEnvelopeOverhead,
-): Readonly<{
-  completeEnvelopeOverhead: number;
-  inputUtf8ByteMaximum: number;
-}> | null {
+/** Null for malformed overhead; `too_large` when prompt and manifest leave no room. */
+function envelopeBounds(overhead: SourcingEvaluationEnvelopeOverhead):
+  | Readonly<{
+      completeEnvelopeOverhead: number;
+      inputUtf8ByteMaximum: number;
+    }>
+  | "too_large"
+  | null {
   if (
     !Number.isSafeInteger(overhead.promptUtf8ByteCount) ||
     overhead.promptUtf8ByteCount < 1 ||
     !Number.isSafeInteger(overhead.manifestUtf8ByteCount) ||
-    overhead.manifestUtf8ByteCount < 0 ||
-    overhead.promptUtf8ByteCount + overhead.manifestUtf8ByteCount >=
-      sourcingEvaluationInputMaximumUtf8Bytes
+    overhead.manifestUtf8ByteCount < 0
   )
     return null;
+  if (
+    overhead.promptUtf8ByteCount + overhead.manifestUtf8ByteCount >=
+    sourcingEvaluationInputMaximumUtf8Bytes
+  )
+    return "too_large";
   const completeEnvelopeOverhead =
     overhead.promptUtf8ByteCount + overhead.manifestUtf8ByteCount;
   return Object.freeze({
@@ -831,6 +852,8 @@ export function buildSourcingEvaluationInput(
   if (rubric === null) return invalid("sourcing_scoring_rubric_invalid");
   const bounds = envelopeBounds(overhead);
   if (bounds === null) return invalid("sourcing_scoring_input_invalid");
+  if (bounds === "too_large")
+    return invalid("sourcing_scoring_input_too_large");
   if (!validSnapshotShape(snapshot, [1]))
     return invalid("sourcing_scoring_input_invalid");
   const projected = projectProfessionalEvidence(snapshot, []);
@@ -900,6 +923,8 @@ export function buildSourcingEvaluationInputV2(
     return invalid("sourcing_scoring_rubric_invalid");
   const bounds = envelopeBounds(overhead);
   if (bounds === null) return invalid("sourcing_scoring_input_invalid");
+  if (bounds === "too_large")
+    return invalid("sourcing_scoring_input_too_large");
   if (!validSnapshotShape(snapshot, [1, 2]))
     return invalid("sourcing_scoring_input_invalid");
   const tenure = deriveSourcingTenureMonthSpans(snapshot, context.asOfDateUtc);

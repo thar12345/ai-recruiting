@@ -2787,6 +2787,18 @@ export function createDatabase(
       }
       return sourcingEvaluation.loadSourcingEvaluationInput(...arguments_);
     },
+    failSourcingEvaluationInputTooLarge: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationStore["failSourcingEvaluationInputTooLarge"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingEvaluation.failSourcingEvaluationInputTooLarge(
+        ...arguments_,
+      );
+    },
     claimSourcingEvaluation: async (
       ...arguments_: Parameters<
         SourcingEvaluationStore["claimSourcingEvaluation"]

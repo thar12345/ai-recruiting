@@ -365,6 +365,59 @@ thresholds or inputs needs a reviewed successor policy row.
 2. Enable employer facts and the signal probe only after their own canaries
    above pass; a Run executed with either gate off never gains those signals.
 
+## PRO-185 profile-updated recency
+
+A bounded canary on 2026-09-12 cost 0.18 credits: two three-row Searches
+ordered by `metadata.updated_at` ascending and descending. Its redacted
+evidence is in
+[`evidence/pro-185/profile-updated-canary.md`](evidence/pro-185/profile-updated-canary.md).
+It shows that Search `metadata.updated_at` is the provider's refresh time for
+its cached record, not the person's own profile activity. The oldest values in
+a broad software-engineer pool are a three-day batch about nineteen months old.
+The newest share the observation day. Neither sits near an employment change.
+
+- **Signals.** Migration `20260912173200` retires
+  `candidate-signals-2026-09-11-v1` and activates
+  `candidate-signals-2026-09-12-v2`
+  (`72732dd96eee5c27c4fe0c98f2165969bcc185c6ecc9e4bcde6a0975572a8502`). The
+  only change is a `profile_updated_within_30d` weight of 0. The flag is still
+  computed and counts toward coverage, but no longer moves receptivity and is
+  not shown as a met chip. Evaluations pinned to v1 keep their scores.
+- **Retrieval (docs note only; no retrieval code changed).** The A5-16
+  `metadata.updated_at desc` Run order and the A5-22 `profile_updated` route
+  sort read most recently refreshed records first. That is a provider
+  freshness order, not a candidate-activity order, and it should not be
+  described as surfacing recently active people. The A5-20 recency leaf on
+  `metadata.updated_at` likewise bounds record freshness.
+  `basic_profile.last_updated` is documented as filterable only and was not
+  verified as an activity field.
+
+## PRO-185 scoring input bounds and classifier v3
+
+- **Near-limit scorer canary (OpenAI, synthetic input).** Case
+  `scorer_v5_input_bounds` (commit `a34a455f7000445c980ad8f304ebb3616bb7298e`,
+  checksum `d9d22318e707bfcbf63b9850a341845adad651235e8b7178db95309d12578327`)
+  sends inactive prompt v5 an enriched synthetic engineer with 7 current and 17
+  past roles and long descriptions. The domain bound omitted 8 past roles and
+  truncated 178 values, leaving 287 evidence fields and a 63,124-byte complete
+  envelope. One call succeeded under scoring policy 2 with no validation error
+  (Tier 1, score 96.9231, coverage 1.0000), 13,350 input and 1,661 output tokens,
+  47 milli-USD against the 176 milli-USD bound. Report:
+  [`evidence/pro-185/scorer-v5-input-bounds.json`](evidence/pro-185/scorer-v5-input-bounds.json).
+  An earlier attempt under case id `scorer_v5_near_limit` stays journaled as
+  `configuration_unavailable_keep_journal` with zero calls: the scorer module
+  was loaded without the `react-server` condition and failed before dispatch.
+- **Classifier v3.** New Runs pin `strategy-criterion-evidence-v3`; earlier
+  Runs keep their pin. v3 only adds keywords, so scorer prompt v5 and cost
+  policy v5 apply to Runs pinned by classifier v2 or v3. The audit and the
+  phrasings a Strategy prompt must produce are in
+  [`evidence/pro-185/criteria-resolvability-audit.md`](evidence/pro-185/criteria-resolvability-audit.md).
+- **Remaining.** A gated String AI acceptance Run (orchestrator-owned) should
+  confirm no scoring item fails as `input_too_large` or
+  `configuration_unavailable`, that the results summary lists three route pools,
+  and that no result carries the retired `profile_updated_within_30d` chip. A
+  Strategy prompt row that emits the recommended phrasings is a follow-up.
+
 ## A5-21 Person Enrich and GitHub follow-ups
 
 ### Live shape verification (2026-09-12, PRO-171)
