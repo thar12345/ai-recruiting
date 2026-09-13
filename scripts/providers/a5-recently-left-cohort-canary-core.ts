@@ -7,14 +7,15 @@ import {
 import { canonicalStrategyJson } from "@provena/domain";
 
 /**
- * PRO-210 recently-left company cohort verification. One Company Search
- * resolves a fixed synthetic cohort of small web-data companies; bounded
- * `limit: 1` Person Search counts then compare the person condition a Run
- * sends today with forms that bind the employment end date and the title to
- * the cohort employment itself. Output is an aggregate allowlist: HTTP
- * status, reported milli-credits, totals and redacted validation prose. No
- * company or person identifier, name, domain, request identifier or
- * credential crosses.
+ * PRO-210 and PRO-213 recently-left company cohort verification. One Company
+ * Search resolves a fixed synthetic cohort of small web-data companies;
+ * bounded `limit: 1` Person Search counts then compare the requests a route
+ * policy V2 Run sends (the cohort-only count and the past-role narrowed
+ * request) with the Run 9 current-title request and with forms that bind the
+ * employment end date and the title to the cohort employment itself. Output
+ * is an aggregate allowlist: HTTP status, reported milli-credits, totals and
+ * redacted validation prose. No company or person identifier, name, domain,
+ * request identifier or credential crosses.
  */
 const apiVersion = "2025-11-01" as const;
 const asOfDateUtc = "2026-09-13" as const;
@@ -22,10 +23,11 @@ const leftWithinMonths = 12;
 /** Twelve calendar months before the as-of date. */
 const endedOnOrAfter = "2025-09-13" as const;
 export const a5RecentlyLeftCohortCanaryCaseId =
-  "recently_left_cohort_forms" as const;
-export const a5RecentlyLeftCohortCanaryReserveCredits = 200;
+  "recently_left_cohort_live_shape" as const;
+/** Acceptance reserve the epic brief set on 2026-09-13 (was 200). */
+export const a5RecentlyLeftCohortCanaryReserveCredits = 95;
 /** Stop before any further request once reported spend reaches this ceiling. */
-const cumulativeMilliCreditCeiling = 1_000;
+const cumulativeMilliCreditCeiling = 500;
 const searchUrl = "https://api.crustdata.com/person/search" as const;
 
 /** Public small web-data and AI-data companies; never candidates. */
@@ -100,23 +102,33 @@ export function recentlyLeftCohortCountCases(ids: readonly number[] | string) {
     type: "(.)",
     value: coreTitle.phrase,
   };
+  /** `private.company_cohort_person_condition` for a recently-left cohort. */
   const productionCohort = group("and", [pastCompany, anyEndDate]);
   const sameEmployment = group("and", [anyCompany, anyEndDate]);
   const sameEmploymentTitle = group("and", [anyCompany, anyEndDate, anyTitle]);
-  const template = (location: WireNode, withCurrentTitle: boolean) =>
+  /**
+   * A cohort route template: the route child (a location boundary and, unless
+   * null, a title phrase on the given tense) under the `any` root. Route policy
+   * V2's `private.company_cohort_past_role_filter` moves the current-title
+   * include to `past.title` and leaves the exclusions on `current.title`.
+   */
+  const template = (
+    location: WireNode,
+    titleTense: "current" | "past" | null,
+  ) =>
     group("or", [
       group(
         "and",
-        withCurrentTitle
-          ? [
+        titleTense === null
+          ? [location]
+          : [
               location,
               {
-                field: "experience.employment_details.current.title",
+                field: `experience.employment_details.${titleTense}.title`,
                 type: "(.)",
                 value: coreTitle.phrase,
               },
-            ]
-          : [location],
+            ],
       ),
     ]);
   return Object.freeze([
@@ -127,22 +139,8 @@ export function recentlyLeftCohortCountCases(ids: readonly number[] | string) {
     },
     {
       id: "production_cohort_condition",
-      purpose: "the recently-left condition a Run appends today, alone",
+      purpose: "route policy V2 cohort-only count: the cohort condition alone",
       conditions: [productionCohort],
-    },
-    {
-      id: "past_end_date_field",
-      purpose: "whether the past-scoped end date is a filter field",
-      conditions: [
-        group("and", [
-          pastCompany,
-          {
-            field: "experience.employment_details.past.end_date",
-            type: "=>",
-            value: endedOnOrAfter,
-          },
-        ]),
-      ],
     },
     {
       id: "same_employment_condition",
@@ -160,34 +158,46 @@ export function recentlyLeftCohortCountCases(ids: readonly number[] | string) {
       conditions: [sameEmploymentTitle],
     },
     {
-      id: "production_template_us",
-      purpose: "Run 9 shape: current-title template with the production cohort",
+      id: "run9_template_us",
+      purpose: "route policy V1 narrowed request: current-title template",
       conditions: [
-        template(countryBoundary, true),
+        template(countryBoundary, "current"),
         ...currentTitleExclusions,
         productionCohort,
       ],
     },
     {
-      id: "past_role_template_us",
-      purpose:
-        "location-only template, exclusions, same-employment title cohort",
+      id: "compiled_v2_template_us",
+      purpose: "route policy V2 narrowed request: past-title template",
       conditions: [
-        template(countryBoundary, false),
+        template(countryBoundary, "past"),
+        ...currentTitleExclusions,
+        productionCohort,
+      ],
+    },
+    {
+      id: "compiled_v2_template_nyc",
+      purpose: "the V2 narrowed request inside the String AI location boundary",
+      conditions: [
+        template(regionBoundary, "past"),
+        ...currentTitleExclusions,
+        productionCohort,
+      ],
+    },
+    {
+      id: "bound_title_template_us",
+      purpose: "location-only template with the same-employment title cohort",
+      conditions: [
+        template(countryBoundary, null),
         ...currentTitleExclusions,
         sameEmploymentTitle,
       ],
     },
     {
-      id: "past_role_template_us_without_exclusions",
-      purpose: "whether current-title exclusions drop people between jobs",
-      conditions: [template(countryBoundary, false), sameEmploymentTitle],
-    },
-    {
-      id: "past_role_template_nyc",
-      purpose: "the String AI location boundary with the past-role cohort",
+      id: "bound_title_template_nyc",
+      purpose: "the bound form inside the String AI location boundary",
       conditions: [
-        template(regionBoundary, false),
+        template(regionBoundary, null),
         ...currentTitleExclusions,
         sameEmploymentTitle,
       ],
