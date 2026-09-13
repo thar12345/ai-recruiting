@@ -57,6 +57,12 @@ const validSendingReleaseOperatorBoundary = Object.freeze({
   authority_read_operator_execute: false,
   authority_read_worker_execute: true,
   direct_ledger_privilege_count: 0,
+  effect_admission_acl_grants: [
+    "private.admit_sending_release_effect(uuid, uuid, bigint, text, uuid)=provena_worker:false",
+  ],
+  effect_admission_forbidden_execute_count: 0,
+  effect_admission_operator_execute: false,
+  effect_admission_worker_execute: true,
   explicit_set_membership_count: 1,
   incoming_membership_count: 1,
   operator_owned_function_count: 0,
@@ -228,6 +234,27 @@ test("requires the authority read function to remain worker-only", async () => {
     { authority_read_forbidden_execute_count: 1 },
     { authority_read_operator_execute: true },
     { authority_read_worker_execute: false },
+  ]) {
+    await assert.rejects(() =>
+      verifySendingReleaseOperatorBoundary(
+        sendingReleaseOperatorClient(overrides),
+      ),
+    );
+  }
+});
+
+test("requires effect admission to remain worker-only", async () => {
+  for (const overrides of [
+    { effect_admission_acl_grants: [] },
+    {
+      effect_admission_acl_grants: [
+        ...validSendingReleaseOperatorBoundary.effect_admission_acl_grants,
+        "private.admit_sending_release_effect(uuid, uuid, bigint, text, uuid)=PUBLIC:false",
+      ],
+    },
+    { effect_admission_forbidden_execute_count: 1 },
+    { effect_admission_operator_execute: true },
+    { effect_admission_worker_execute: false },
   ]) {
     await assert.rejects(() =>
       verifySendingReleaseOperatorBoundary(
@@ -1184,6 +1211,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     name: "sending_release_capability_authority",
     statements: Object.freeze(["select 154"]),
     version: "20260913160000",
+  }),
+  Object.freeze({
+    filename: "20260913161000_sending_release_effect_admission.sql",
+    name: "sending_release_effect_admission",
+    statements: Object.freeze(["select 155"]),
+    version: "20260913161000",
   }),
 ]);
 

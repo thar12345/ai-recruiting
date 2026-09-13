@@ -7,6 +7,7 @@ import type {
   OpenReleaseBatch,
   ReleaseCampaign,
   SendingReleaseMembersResult,
+  SendingReleaseEffectAdmissionResult,
   ReleaseOpening,
   ReleaseScanCursor,
   ReleaseSafetyCheck,
@@ -38,6 +39,14 @@ export type SendingReleaseQueryExecutor = (
   ...values: readonly unknown[]
 ) => Promise<unknown>;
 
+type SendingReleaseEffectAdmissionStoreInput = Readonly<{
+  controlRequestId: string;
+  expectedClaimToken: string;
+  expectedClaimGeneration: number;
+  providerCredentialSha256: string;
+  correlationId: string;
+}>;
+
 export type SendingReleaseRepositoryErrorCode =
   "invalid_input" | "invalid_result" | "query_failed";
 
@@ -59,6 +68,9 @@ const defaultErrorFactory: ErrorFactory = (code) =>
 /** The store's members under names unambiguous on the runtime `Database`
  * handle, where several ports meet. `sendingReleaseStoreFor` maps them back. */
 export interface SendingReleaseDatabaseStore {
+  readonly admitSendingReleaseEffect: (
+    input: SendingReleaseEffectAdmissionStoreInput,
+  ) => Promise<SendingReleaseEffectAdmissionResult>;
   readonly listReleaseCampaigns: SendingReleaseStore["listReleaseCampaigns"];
   readonly listOpenReleaseBatches: SendingReleaseStore["listOpenReleaseBatches"];
   readonly loadReleaseBatch: SendingReleaseStore["loadReleaseBatch"];
@@ -81,6 +93,7 @@ const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const dayPattern = /^\d{4}-\d{2}-\d{2}$/u;
 const hashPattern = /^[a-f0-9]{64}$/u;
+const credentialHashPattern = /^sha256:[a-f0-9]{64}$/u;
 
 const releaseOutcomes: ReadonlySet<string> = new Set([
   "released",
@@ -309,6 +322,83 @@ export function createSendingReleaseRepository(
   createError: ErrorFactory = defaultErrorFactory,
 ): SendingReleaseDatabaseStore {
   return Object.freeze({
+    async admitSendingReleaseEffect(
+      input: SendingReleaseEffectAdmissionStoreInput,
+    ) {
+      if (
+        !isUuid(input.controlRequestId) ||
+        !isUuid(input.expectedClaimToken) ||
+        !Number.isSafeInteger(input.expectedClaimGeneration) ||
+        input.expectedClaimGeneration < 1 ||
+        !credentialHashPattern.test(input.providerCredentialSha256) ||
+        !isUuid(input.correlationId)
+      )
+        throw createError("invalid_input");
+      const result = await runQuery(
+        createError,
+        () => execute`
+          select private.admit_sending_release_effect(
+            ${input.controlRequestId}::uuid,
+            ${input.expectedClaimToken}::uuid,
+            ${input.expectedClaimGeneration}::bigint,
+            ${input.providerCredentialSha256}::text,
+            ${input.correlationId}::uuid
+          ) as result
+        `,
+      );
+      const row = optionalRow(createError, result);
+      if (row === null || !isRecord(row.result))
+        throw createError("invalid_result");
+      const value = row.result;
+      if (
+        (value.outcome === "admitted" || value.outcome === "replayed") &&
+        isUuid(value.admissionId)
+      )
+        return Object.freeze({
+          outcome: value.outcome,
+          admissionId: value.admissionId,
+        });
+      const denied = new Map<string, SendingReleaseEffectAdmissionResult>([
+        [
+          "authorization_missing",
+          { outcome: "denied", reason: "authorization_missing" },
+        ],
+        [
+          "authorization_expired",
+          { outcome: "denied", reason: "authorization_expired" },
+        ],
+        [
+          "authorization_revoked",
+          { outcome: "denied", reason: "authorization_revoked" },
+        ],
+        [
+          "capability_evidence_expired",
+          { outcome: "denied", reason: "capability_evidence_expired" },
+        ],
+        [
+          "provider_connection_unavailable",
+          { outcome: "denied", reason: "provider_connection_unavailable" },
+        ],
+        [
+          "provider_binding_mismatch",
+          { outcome: "denied", reason: "provider_binding_mismatch" },
+        ],
+        [
+          "operation_not_admitted",
+          { outcome: "denied", reason: "control_unavailable" },
+        ],
+        [
+          "scope_mismatch",
+          { outcome: "denied", reason: "control_unavailable" },
+        ],
+        ["stale_control", { outcome: "denied", reason: "stale_control" }],
+        ["conflict", { outcome: "denied", reason: "conflict" }],
+      ]);
+      return (
+        denied.get(String(value.outcome)) ??
+        Object.freeze({ outcome: "unavailable" })
+      );
+    },
     async listReleaseCampaigns(
       limit: number,
       after: ReleaseScanCursor | null = null,
@@ -1025,6 +1115,9 @@ export function sendingReleaseStoreFor(
   store: SendingReleaseDatabaseStore,
 ): SendingReleaseStore {
   const port: SendingReleaseStore = {
+    // Workflow composition replaces this with the credential-bound admission
+    // port. A bare repository store has no provider credential and fails closed.
+    admit: async () => Object.freeze({ outcome: "unavailable" as const }),
     listReleaseCampaigns: (limit, after) =>
       store.listReleaseCampaigns(limit, after),
     listOpenReleaseBatches: (limit, after) =>

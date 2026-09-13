@@ -2098,6 +2098,12 @@ export function createDatabase(
       }
       return memberAdministration.listActiveMembers(...arguments_);
     },
+    admit: async () => Object.freeze({ outcome: "unavailable" as const }),
+    admitSendingReleaseEffect: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.admitSendingReleaseEffect(...arguments_);
+    },
     listReleaseCampaigns: async (...arguments_) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();

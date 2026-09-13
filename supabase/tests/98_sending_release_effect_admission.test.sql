@@ -221,7 +221,7 @@ reset role;
 set local session_replication_role = origin;
 set local role provena_worker;
 select is(private.admit_sending_release_effect(pg_temp.s20b(55),pg_temp.s20b(26),6,
-    'sha256:'||repeat('b',64),pg_temp.s20b(72))->>'outcome','authority_unavailable',
+    'sha256:'||repeat('b',64),pg_temp.s20b(72))->>'outcome','authorization_revoked',
   'a revocation committed before admission closes the effect boundary');
 set local role provena_migrator;
 select is((select pg_catalog.count(*)::integer from app.sending_release_effect_admissions),3,

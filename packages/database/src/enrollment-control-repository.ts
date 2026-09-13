@@ -107,6 +107,7 @@ export function createEnrollmentControlRepository(
   execute: EnrollmentControlQueryExecutor,
 ): EnrollmentControlStore {
   return Object.freeze({
+    admit: async () => Object.freeze({ outcome: "unavailable" as const }),
     async claimEnrollmentControl(input) {
       return claim(
         await one(

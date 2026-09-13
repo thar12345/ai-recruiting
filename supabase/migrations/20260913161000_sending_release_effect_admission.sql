@@ -312,7 +312,7 @@ begin
   limit 1
   for update;
   if authorization_row.id is null then
-    return '{"schemaVersion":1,"outcome":"authority_unavailable"}'::jsonb;
+    return '{"schemaVersion":1,"outcome":"authorization_missing"}'::jsonb;
   end if;
 
   -- The statement may have waited behind revocation. Refresh database-owned
@@ -329,13 +329,25 @@ begin
   select connection.* into connection_row
   from app.provider_connections connection
   where connection.id = provider_row.provider_connection_id;
-  if authorization_row.valid_from > now_value or authorization_row.valid_until <= now_value
-    or evidence_row.id is null or evidence_row.observed_at > now_value
-    or evidence_row.valid_until <= now_value
-    or evidence_row.provider_connection_id <> provider_row.provider_connection_id
+  if authorization_row.valid_from > now_value
+    or authorization_row.valid_until <= now_value then
+    return '{"schemaVersion":1,"outcome":"authorization_expired"}'::jsonb;
+  end if;
+  if exists (select 1 from app.sending_release_authorization_revocations revocation
+      where revocation.authorization_id = authorization_row.id
+        and revocation.revoked_at <= now_value) then
+    return '{"schemaVersion":1,"outcome":"authorization_revoked"}'::jsonb;
+  end if;
+  if evidence_row.id is null or evidence_row.observed_at > now_value
+    or evidence_row.valid_until <= now_value then
+    return '{"schemaVersion":1,"outcome":"capability_evidence_expired"}'::jsonb;
+  end if;
+  if evidence_row.provider_connection_id <> provider_row.provider_connection_id
     or evidence_row.provider_workspace_key <> authorization_row.provider_workspace_key
-    or evidence_row.provider_credential_sha256 <> p_provider_credential_sha256
-    or connection_row.id is null or connection_row.provider <> 'instantly'
+    or evidence_row.provider_credential_sha256 <> p_provider_credential_sha256 then
+    return '{"schemaVersion":1,"outcome":"provider_binding_mismatch"}'::jsonb;
+  end if;
+  if connection_row.id is null or connection_row.provider <> 'instantly'
     or connection_row.scope_type <> 'global' or connection_row.scope_key <> 'global'
     or connection_row.company_id is not null or connection_row.status <> 'connected'
     or connection_row.last_error_code is not null
@@ -343,11 +355,8 @@ begin
       and now_value + interval '1 minute'
     or connection_row.revoked_at is not null
     or nullif(pg_catalog.btrim(connection_row.config_json ->> 'workspace_id'),'')
-      <> authorization_row.provider_workspace_key
-    or exists (select 1 from app.sending_release_authorization_revocations revocation
-      where revocation.authorization_id = authorization_row.id
-        and revocation.revoked_at <= now_value) then
-    return '{"schemaVersion":1,"outcome":"authority_unavailable"}'::jsonb;
+      <> authorization_row.provider_workspace_key then
+    return '{"schemaVersion":1,"outcome":"provider_connection_unavailable"}'::jsonb;
   end if;
 
   insert into app.sending_release_effect_admissions(

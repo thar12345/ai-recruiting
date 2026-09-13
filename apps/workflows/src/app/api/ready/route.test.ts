@@ -432,6 +432,9 @@ function databaseHandle(
     invalidateContactMethodForBounce: vi
       .fn()
       .mockResolvedValue({ outcome: "unavailable" }),
+    admitSendingReleaseEffect: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
     listReleaseCampaigns: vi.fn(),
     listOpenReleaseBatches: vi.fn(),
     loadReleaseBatch: vi.fn(),

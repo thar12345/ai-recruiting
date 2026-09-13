@@ -123,6 +123,7 @@ values
   ('sending_release_authorization_revocations'),
   ('sending_release_authorizations'),
   ('sending_release_capability_evidence'),
+  ('sending_release_effect_admissions'),
   ('sequence_enrollments'),
   ('sequence_step_executions'),
   ('slack_channels'),

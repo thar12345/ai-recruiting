@@ -514,7 +514,7 @@ export async function verifySendingReleaseEffectAdmissionConcurrency(
     const blockedAdmission = beginAdmission(admissionB, fixture, "B");
     await requireBlocked(observer, blockedAdmissionPid, revokerPid);
     await revocationA.query("commit");
-    if ((await blockedAdmission) !== "authority_unavailable") throw new Error();
+    if ((await blockedAdmission) !== "authorization_revoked") throw new Error();
     await admissionB.query("commit");
 
     stage = "verify";

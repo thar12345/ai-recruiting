@@ -13,6 +13,11 @@ const enrollmentA = "55555555-5555-4555-8555-555555555555";
 const enrollmentB = "66666666-6666-4666-8666-666666666666";
 const membershipA = "77777777-7777-4777-8777-777777777777";
 const membershipB = "88888888-8888-4888-8888-888888888888";
+const controlRequestId = "99999999-9999-4999-8999-999999999999";
+const claimToken = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const correlationId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const admissionId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const credentialSha256 = `sha256:${"d".repeat(64)}`;
 
 function payloadRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -41,6 +46,72 @@ function repository(result: unknown) {
 }
 
 describe("sending release repository", () => {
+  it("strictly maps an admitted effect and binds every SQL argument", async () => {
+    const { execute, store } = repository([
+      { result: { outcome: "admitted", admissionId } },
+    ]);
+
+    await expect(
+      store.admitSendingReleaseEffect({
+        controlRequestId,
+        expectedClaimToken: claimToken,
+        expectedClaimGeneration: 3,
+        providerCredentialSha256: credentialSha256,
+        correlationId,
+      }),
+    ).resolves.toEqual({ outcome: "admitted", admissionId });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([
+      controlRequestId,
+      claimToken,
+      3,
+      credentialSha256,
+      correlationId,
+    ]);
+  });
+
+  it.each([
+    ["authorization_missing", "authorization_missing"],
+    ["authorization_expired", "authorization_expired"],
+    ["authorization_revoked", "authorization_revoked"],
+    ["capability_evidence_expired", "capability_evidence_expired"],
+    ["provider_connection_unavailable", "provider_connection_unavailable"],
+    ["provider_binding_mismatch", "provider_binding_mismatch"],
+    ["operation_not_admitted", "control_unavailable"],
+    ["scope_mismatch", "control_unavailable"],
+    ["stale_control", "stale_control"],
+    ["conflict", "conflict"],
+  ] as const)(
+    "maps database denial %s without inventing success",
+    async (outcome, reason) => {
+      const { store } = repository([{ result: { outcome } }]);
+
+      await expect(
+        store.admitSendingReleaseEffect({
+          controlRequestId,
+          expectedClaimToken: claimToken,
+          expectedClaimGeneration: 3,
+          providerCredentialSha256: credentialSha256,
+          correlationId,
+        }),
+      ).resolves.toEqual({ outcome: "denied", reason });
+    },
+  );
+
+  it("fails closed on an unknown admission result", async () => {
+    const { store } = repository([{ result: { outcome: "surprise" } }]);
+
+    await expect(
+      store.admitSendingReleaseEffect({
+        controlRequestId,
+        expectedClaimToken: claimToken,
+        expectedClaimGeneration: 3,
+        providerCredentialSha256: credentialSha256,
+        correlationId,
+      }),
+    ).resolves.toEqual({ outcome: "unavailable" });
+  });
+
   it("folds the repeated payload header into one batch with its members", async () => {
     const { store } = repository([
       payloadRow(),

@@ -128,6 +128,10 @@ interface SendingReleaseOperatorBoundaryRow {
   readonly authority_read_operator_execute: boolean;
   readonly authority_read_worker_execute: boolean;
   readonly direct_ledger_privilege_count: number;
+  readonly effect_admission_acl_grants: string[];
+  readonly effect_admission_forbidden_execute_count: number;
+  readonly effect_admission_operator_execute: boolean;
+  readonly effect_admission_worker_execute: boolean;
   readonly explicit_set_membership_count: number;
   readonly incoming_membership_count: number;
   readonly operator_owned_function_count: number;
@@ -690,6 +694,8 @@ const sendingReleaseOperatorFunctions = Object.freeze([
 
 const sendingReleaseAuthorityReadFunction =
   "private.current_sending_release_authority(uuid, text)";
+const sendingReleaseEffectAdmissionFunction =
+  "private.admit_sending_release_effect(uuid, uuid, bigint, text, uuid)";
 
 export async function verifySendingReleaseOperatorBoundary(
   client: Client,
@@ -789,7 +795,8 @@ export async function verifySendingReleaseOperatorBoundary(
           and relation.relname = any(array[
             'sending_release_capability_evidence',
             'sending_release_authorizations',
-            'sending_release_authorization_revocations'
+            'sending_release_authorization_revocations',
+            'sending_release_effect_admissions'
           ]::text[])
           and privilege.grantee = operator.oid
       ) as direct_ledger_privilege_count,
@@ -802,7 +809,8 @@ export async function verifySendingReleaseOperatorBoundary(
           and relation.relname = any(array[
             'sending_release_capability_evidence',
             'sending_release_authorizations',
-            'sending_release_authorization_revocations'
+            'sending_release_authorization_revocations',
+            'sending_release_effect_admissions'
           ]::text[])
           and relation.relowner = operator.oid
       ) as operator_owned_ledger_count,
@@ -931,6 +939,49 @@ export async function verifySendingReleaseOperatorBoundary(
             'EXECUTE'
           )
       ) as authority_read_forbidden_execute_count,
+      coalesce((
+        select pg_catalog.array_agg(
+          namespace.nspname || '.' || function.proname || '(' ||
+            pg_catalog.oidvectortypes(function.proargtypes) || ')=' ||
+            case when privilege.grantee = 0 then 'PUBLIC' else grantee.rolname end ||
+            ':' || privilege.is_grantable::text
+          order by privilege.grantee, privilege.is_grantable
+        )
+        from pg_catalog.pg_proc as function
+        inner join pg_catalog.pg_namespace as namespace
+          on namespace.oid = function.pronamespace
+        cross join lateral pg_catalog.aclexplode(
+          coalesce(function.proacl, pg_catalog.acldefault('f', function.proowner))
+        ) as privilege
+        left join pg_catalog.pg_roles as grantee on grantee.oid = privilege.grantee
+        where function.oid =
+          'private.admit_sending_release_effect(uuid,uuid,bigint,text,uuid)'::pg_catalog.regprocedure::pg_catalog.oid
+          and privilege.privilege_type = 'EXECUTE'
+      ), array[]::text[]) as effect_admission_acl_grants,
+      pg_catalog.has_function_privilege(
+        operator.oid,
+        'private.admit_sending_release_effect(uuid,uuid,bigint,text,uuid)'::pg_catalog.regprocedure::pg_catalog.oid,
+        'EXECUTE'
+      ) as effect_admission_operator_execute,
+      pg_catalog.has_function_privilege(
+        worker.oid,
+        'private.admit_sending_release_effect(uuid,uuid,bigint,text,uuid)'::pg_catalog.regprocedure::pg_catalog.oid,
+        'EXECUTE'
+      ) as effect_admission_worker_execute,
+      (
+        select pg_catalog.count(*)::integer
+        from pg_catalog.pg_roles as forbidden_role
+        where forbidden_role.rolname = any(array[
+          'anon', 'authenticated', 'authenticator', 'provena_backup',
+          'provena_migrator', 'provena_release_operator', 'provena_web',
+          'service_role', 'supabase_auth_admin'
+        ]::text[])
+          and pg_catalog.has_function_privilege(
+            forbidden_role.oid,
+            'private.admit_sending_release_effect(uuid,uuid,bigint,text,uuid)'::pg_catalog.regprocedure::pg_catalog.oid,
+            'EXECUTE'
+          )
+      ) as effect_admission_forbidden_execute_count,
       (
         select pg_catalog.count(*)::integer
         from pg_catalog.pg_proc as function
@@ -983,7 +1034,13 @@ export async function verifySendingReleaseOperatorBoundary(
       `${sendingReleaseAuthorityReadFunction}=provena_worker:false` ||
     row.authority_read_forbidden_execute_count !== 0 ||
     row.authority_read_operator_execute ||
-    !row.authority_read_worker_execute
+    !row.authority_read_worker_execute ||
+    row.effect_admission_acl_grants.length !== 1 ||
+    row.effect_admission_acl_grants[0] !==
+      `${sendingReleaseEffectAdmissionFunction}=provena_worker:false` ||
+    row.effect_admission_forbidden_execute_count !== 0 ||
+    row.effect_admission_operator_execute ||
+    !row.effect_admission_worker_execute
   ) {
     fail();
   }
