@@ -549,6 +549,14 @@ in-attempt provider retry and classifier v4 take effect with revisions `20260913
   cause capture, so whether the retry would have covered them cannot be known. If later
   failures read `provider_connection_lost`, they stay unretried by design; consider a fresh
   connection per request rather than widening the retry.
+- **Synthetic scorer canary (2026-09-13).** Case `scorer_v5_enriched_silent_summary` sends
+  scorer prompt v5 an enriched profile whose present summary is silent on both prose criteria,
+  with no role descriptions. One call succeeded (4,016 input and 822 output tokens, 18
+  milli-USD, within the 176 milli-USD bound). The corrected evaluator accepted it with no
+  validation code; both prose criteria stayed unknown citing prose fields, and coverage was
+  0.5385. The first attempt of `scorer_v5_enriched_outside_boundary` stopped before any request
+  because the command ran without `--conditions=react-server`, and the journal keeps that entry
+  by design. The existing v5 cases were already retained from A5-21 and made no call.
 - **Coverage.** Stage-2 median coverage stays below 0.7 for the String AI rubric because its
   prose criteria are rarely stated on enriched profiles. Closing that belongs to the Strategy
   (fewer or merged prose criteria, PRO-203) or to more evidence (`A5_GITHUB_ENRICH_ENABLED`),

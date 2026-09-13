@@ -12,6 +12,7 @@ returns uuid language sql immutable as $function$
 $function$;
 
 insert into auth.users(id) values(pg_temp.p204_id(1));
+grant provena_worker to postgres with inherit false,set true;
 set local role provena_migrator;
 
 select ok(exists(

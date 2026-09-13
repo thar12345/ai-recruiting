@@ -71,6 +71,14 @@ reused socket; both fit the timing.
 - **Sentence rule.** A terminal may be followed by closing quotation marks or brackets. The
   domain evaluator, the contract schema and the database validation apply the same rule.
 
+## Synthetic canary
+
+A synthetic scorer canary on 2026-09-13 sent scorer prompt v5 an enriched profile whose present
+summary is silent on both prose criteria (`scorer_v5_enriched_silent_summary`). One call
+succeeded with 4,016 input and 822 output tokens (18 milli-USD). The corrected evaluator
+accepted the output with no validation code; both prose criteria stayed unknown and coverage was
+0.5385. No Crustdata request was made.
+
 ## What the fixes would have changed
 
 Applying the fixed rules to the stored outputs accepts 6 of the 9 model-output refusals (5
