@@ -231,12 +231,14 @@ export {
 } from "./strategy-generation.ts";
 export {
   completeStrategyGenerationCandidate,
+  failStrategyGenerationAfterRefusals,
   generateStrategyCandidate,
   loadStrategyGenerationPoolEvidence,
   probeStrategyCandidatePools,
   strategyGenerationRefinementMaximumIterations,
   type AdmitStrategyCandidatePoolProbeCommand,
   type AdvanceStrategyGenerationRefinementResult,
+  type FailStrategyGenerationAfterRefusalsResult,
   type LoadStrategyCandidatePoolEvidenceResult,
   type LoadStrategyGenerationCandidateResult,
   type RecordStrategyGenerationCandidateCommand,
@@ -264,6 +266,7 @@ export {
   type StrategyWorkspaceApprovalSnapshot,
   type StrategyWorkspaceBrainSnapshot,
   type StrategyWorkspaceCompanyBrainSnapshot,
+  type StrategyWorkspaceGenerationRefusal,
   type StrategyWorkspaceGenerationRoutePoolsSnapshot,
   type StrategyWorkspaceGenerationSnapshot,
   type StrategyWorkspacePortResult,
@@ -562,6 +565,15 @@ export {
   type CompanyCohortStore,
   type ResolveCompanyCohortResult,
 } from "./company-cohort-search.ts";
+export {
+  allocateSourcingRunRoutes,
+  parseAdmitCompanyCohortPersonProbeResult,
+  parseAllocateSourcingRunRoutesResult,
+  probeCompanyCohortPersonPool,
+  type CompanyCohortPersonPoolStore,
+  type ProbeCompanyCohortPersonPoolResult,
+  type SourcingRunRouteAllocationCommand,
+} from "./company-cohort-person-pool.ts";
 export {
   buildStrategyCompanyCohortPersonCondition,
   compileStrategyCompanyCohortSearchRequest,

@@ -239,7 +239,7 @@ identity fails the response as malformed. Waits use
 closed codes cross step boundaries. The `in` operator with more than five
 identities and the per-match billing are not yet proven against the account.
 
-A company-first route resolves its company cohort inside the same `execute-sourcing-run-v1` route loop, before that route's person Search, in its own `resolve-company-cohort-r{n}` step (and `-{cycle}` retries after `wait-for-company-cohort-r{n}-{cycle}` sleeps). `private.admit_company_cohort_call` commits a `company_cohort` attempt on the `company` endpoint permit before HTTP, `resolveCompanyCohort` makes at most one `createCrustCompanyCohortSearch` call with the frozen request whose hash it rechecks, and `private.settle_company_cohort_call` freezes the cohort row and the exact person request. An expired `calling` attempt settles as `unknown` and is never re-sent. The adapter is selected only when `A5_COMPANY_COHORT_ROUTE_ENABLED=1` and `CRUSTDATA_API_KEY` are both present; otherwise `refuse-company-cohort-r{n}` records `capability_disabled` without a provider call, and a missing company proof records `capability_unavailable`. Only identifiers, counts and closed outcomes cross these step boundaries.
+A company-first route resolves its company cohort in `execute-sourcing-run-v1` before the first person Search of any route (PRO-203), in its own `resolve-company-cohort-r{n}` step (and `-{cycle}` retries after `wait-for-company-cohort-r{n}-{cycle}` sleeps). A resolved cohort's narrowed person request is then counted in `probe-company-cohort-person-pool-r{n}` (and `-{wait}` retries after `wait-for-company-cohort-person-pool-r{n}-{wait}` sleeps): `private.admit_company_cohort_person_probe` commits a 30 milli-credit `strategy_probe` attempt on the Search permit within the Run's pinned probe ceiling, the pool-probe adapter sends one `limit: 1` count and `private.settle_strategy_pool_probe` settles it. Once every cohort route has resolved or been refused, `allocate-sourcing-run-routes` freezes the Run generation's route limits through `private.allocate_sourcing_run_routes`; the route loop then skips a released route and reserves every other route at its allocated limit. `private.admit_company_cohort_call` commits a `company_cohort` attempt on the `company` endpoint permit before HTTP, `resolveCompanyCohort` makes at most one `createCrustCompanyCohortSearch` call with the frozen request whose hash it rechecks, and `private.settle_company_cohort_call` freezes the cohort row and the exact person request. An expired `calling` attempt settles as `unknown` and is never re-sent. The adapter is selected only when `A5_COMPANY_COHORT_ROUTE_ENABLED=1` and `CRUSTDATA_API_KEY` are both present; otherwise `refuse-company-cohort-r{n}` records `capability_disabled` without a provider call, and a missing company proof records `capability_unavailable`. Only identifiers, counts and closed outcomes cross these step boundaries.
 
 ### A5-21 Stage-2 Person Enrich
 
@@ -706,7 +706,12 @@ the same batch, lease, publication, retry, and dead-letter discipline as the
 generic lane. `generate-strategy-v1` registers the exact delivery before its
 single sensitive step reloads the pinned Brains, Strategy base, and prompt from
 PostgreSQL. Claim tokens, heartbeats, exact pointer/lock comparisons, and the
-original failed run ID fence completion and terminal handling.
+original failed run ID fence completion and terminal handling. With pool
+refinement, each `generate-strategy-candidate-{i}` step is one model call: a
+validation-refused candidate is recorded with its closed sub-code and retried
+by the next iteration within the three-call budget (PRO-203), and
+`fail-strategy-generation-after-refusals` fails the job from durable candidate
+rows only when no candidate of the cycle was valid.
 `respond-to-strategy-message-v1` uses the same registration/fencing sequence at
 interactive concurrency four and per-Role concurrency one. Staging's Inngest
 plan permits at most five concurrent steps, and rejects app registration when

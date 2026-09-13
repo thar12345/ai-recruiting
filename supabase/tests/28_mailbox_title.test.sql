@@ -93,11 +93,12 @@ select is(
     from pg_catalog.pg_proc as function_row
     where function_row.oid = pg_catalog.to_regprocedure(
       'private.update_sending_inbox_identity(uuid,uuid,uuid,text,text,text,'
-      || 'uuid)'
+      || 'text,text,text,uuid)'
     )
   ),
-  'p_actor_member_id,p_actor_auth_user_id,p_sending_inbox_id,p_first_name,'
-  || 'p_last_name,p_title,p_correlation_id',
+  'p_actor_member_id,p_actor_auth_user_id,p_sending_inbox_id,'
+  || 'p_expected_first_name,p_expected_last_name,p_expected_title,'
+  || 'p_first_name,p_last_name,p_title,p_correlation_id',
   'correcting an identity takes the title in place of the signature'
 );
 
@@ -155,7 +156,7 @@ select is(
         'private.add_role_sending_mailbox(uuid,uuid,uuid,extensions.citext,'
         || 'text,text,text,text,uuid)',
         'private.update_sending_inbox_identity(uuid,uuid,uuid,text,text,text,'
-        || 'uuid)',
+        || 'text,text,text,uuid)',
         'private.load_sending_inboxes(uuid,uuid,uuid)'
       ]
     ) as signatures(signature)
@@ -199,7 +200,7 @@ select ok(
         'private.add_role_sending_mailbox(uuid,uuid,uuid,extensions.citext,'
         || 'text,text,text,text,uuid)',
         'private.update_sending_inbox_identity(uuid,uuid,uuid,text,text,text,'
-        || 'uuid)',
+        || 'text,text,text,uuid)',
         'private.load_sending_inboxes(uuid,uuid,uuid)',
         'private.list_sending_inboxes_for_provider_sync(integer)',
         'private.load_role_sending_intent(uuid)',
@@ -597,6 +598,7 @@ select is(
       '00000000-0000-4000-8000-000000002811',
       '00000000-0000-4000-8000-000000002801',
       '00000000-0000-4000-8000-000000002853',
+      'Cy', 'Fixture', 'Head of Talent',
       'Cy', 'Fixture', '   ',
       '00000000-0000-4000-8000-000000002891'
     ) as refused
@@ -660,6 +662,7 @@ select is(
       '00000000-0000-4000-8000-000000002811',
       '00000000-0000-4000-8000-000000002801',
       '00000000-0000-4000-8000-000000002854',
+      'Di', 'Fixture', 'Head of Talent',
       'Di', 'Fixture', 'Head of Recruiting',
       '00000000-0000-4000-8000-000000002891'
     ) as refused

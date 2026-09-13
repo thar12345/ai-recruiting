@@ -45,7 +45,10 @@ import { createIngestCompanyEvents } from "../../../inngest/ingest-company-event
 import { createCompanyEventsFeedProvider } from "../../../lib/company-events-feed";
 import { createEmployerFactsProvider } from "../../../lib/employer-facts";
 import { createSourcingSignalProbeProvider } from "../../../lib/sourcing-signal-probe";
-import { createCompanyCohortSearchProvider } from "../../../lib/company-cohort";
+import {
+  createCompanyCohortPersonPoolProbeProvider,
+  createCompanyCohortSearchProvider,
+} from "../../../lib/company-cohort";
 import { createSourcingPersonEnrichProvider } from "../../../lib/sourcing-person-enrich";
 import { createEnrichSourcingTopK } from "../../../inngest/enrich-sourcing-top-k";
 import { createRecoverSourcingEnrichment } from "../../../inngest/sourcing-enrichment-recovery";
@@ -263,7 +266,14 @@ function createHandlers(config: WorkflowsConfig) {
             : { provider: sourcingSignalProbes, store: database },
           companyCohortSearch === null
             ? null
-            : { provider: companyCohortSearch, store: database },
+            : {
+                personPoolProbe: createCompanyCohortPersonPoolProbeProvider(
+                  config,
+                  { fetchApi: fetch },
+                ),
+                provider: companyCohortSearch,
+                store: database,
+              },
         ),
         createEnrichSourcingTopK(
           client,

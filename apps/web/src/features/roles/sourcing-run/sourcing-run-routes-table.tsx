@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { SourcingRunRouteAllocation } from "@/features/roles/sourcing-run/sourcing-run-route-allocation";
 import { SourcingRunRouteCohort } from "@/features/roles/sourcing-run/sourcing-run-route-cohort";
 import type { SourcingRunRoutesView } from "@/features/roles/sourcing-run/sourcing-run-state";
 
@@ -84,6 +85,7 @@ export function SourcingRunRoutesTable({
                         : route.intent}
                     </span>
                     <SourcingRunRouteCohort route={route} />
+                    <SourcingRunRouteAllocation route={route} />
                   </div>
                 </TableCell>
                 <TableCell>
@@ -101,7 +103,16 @@ export function SourcingRunRoutesTable({
                   )}
                 </TableCell>
                 <TableCell>{t("share", { share: route.share })}</TableCell>
-                <TableCell>{format.number(route.requestedLimit)}</TableCell>
+                <TableCell>
+                  {route.allocation === null ||
+                  route.allocation.effectiveLimit ===
+                    route.allocation.plannedLimit
+                    ? format.number(route.requestedLimit)
+                    : t("allocation.limitChanged", {
+                        effective: route.allocation.effectiveLimit,
+                        planned: route.allocation.plannedLimit,
+                      })}
+                </TableCell>
                 <TableCell>{count(route.probeTotalCount)}</TableCell>
                 <TableCell>{count(route.providerTotalCount)}</TableCell>
                 <TableCell>{count(route.returnedCount)}</TableCell>
