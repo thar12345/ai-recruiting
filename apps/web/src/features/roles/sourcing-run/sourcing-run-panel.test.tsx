@@ -802,6 +802,118 @@ describe("SourcingRunPanel", () => {
     expect(form!.querySelector('[name*="work" i]')).toBeNull();
   });
 
+  it.each([
+    {
+      action: mocks.activate,
+      confirmName: "Activate Role",
+      dialogName: "Activate Role for sourcing",
+      initialState: state({ executionAvailable: false, roleActive: false }),
+      kind: "activation",
+      openName: "Review activation",
+      reason: false,
+      result: {
+        kind: "activation",
+        outcome: "activated",
+        roleLockVersion: 4,
+        status: "success",
+      },
+    },
+    {
+      action: mocks.request,
+      confirmName: "Request run",
+      dialogName: "Request this sourcing run?",
+      initialState: state(),
+      kind: "run request",
+      openName: "Review run request",
+      reason: false,
+      result: {
+        kind: "run",
+        outcome: "created",
+        runId: "00000000-0000-4000-8000-000000000010",
+        runNumber: 1,
+        status: "success",
+      },
+    },
+    {
+      action: mocks.retryMissing,
+      confirmName: "Authorize retry",
+      dialogName: "Retry missing work?",
+      initialState: stateWithRun("partially_completed"),
+      kind: "missing-work retry",
+      openName: "Retry missing",
+      reason: true,
+      result: {
+        kind: "retry_missing",
+        outcome: "retried",
+        runId: "00000000-0000-4000-8000-000000000010",
+        status: "success",
+      },
+    },
+    {
+      action: mocks.closeRun,
+      confirmName: "Close with failures",
+      dialogName: "Close this run with failures?",
+      initialState: stateWithRun("partially_completed"),
+      kind: "close with failures",
+      openName: "Close with failures",
+      reason: true,
+      result: {
+        kind: "close_with_failures",
+        outcome: "closed",
+        runId: "00000000-0000-4000-8000-000000000010",
+        status: "success",
+      },
+    },
+    {
+      action: mocks.cancelRun,
+      confirmName: "Cancel run",
+      dialogName: "Cancel this run?",
+      initialState: stateWithRun("partially_completed"),
+      kind: "cancellation",
+      openName: "Cancel run",
+      reason: true,
+      result: {
+        kind: "cancel",
+        outcome: "cancelled",
+        runId: "00000000-0000-4000-8000-000000000010",
+        status: "success",
+      },
+    },
+  ])(
+    "commits a successful $kind from its revalidating response without a second route refresh",
+    async ({
+      action,
+      confirmName,
+      dialogName,
+      initialState,
+      openName,
+      reason,
+      result,
+    }) => {
+      action.mockResolvedValue(result);
+      renderPanel(initialState);
+
+      fireEvent.click(screen.getByRole("button", { name: openName }));
+      const dialog = screen.getByRole("dialog", { name: dialogName });
+      if (reason) {
+        fireEvent.change(within(dialog).getByLabelText("Reason"), {
+          target: { value: "Synthetic lifecycle reason" },
+        });
+      }
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: confirmName }),
+      );
+
+      await waitFor(() => expect(action).toHaveBeenCalledOnce());
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("dialog", { name: dialogName }),
+        ).not.toBeInTheDocument(),
+      );
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    },
+  );
+
   it("pauses polling behind dialogs and preserves Retry idempotency after ambiguity", async () => {
     vi.useFakeTimers();
     mocks.retryMissing.mockResolvedValue({

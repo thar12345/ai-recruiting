@@ -40,6 +40,10 @@ import {
   retryStrategyGenerationAction,
 } from "@/features/roles/strategy/strategy-generation-actions";
 
+// Both generation actions revalidate this route, so their Server Action
+// response already commits the queued state. Next runs router work one action
+// at a time, so a further router.refresh() on success would render the page
+// again and delay the Member's next mutation; only polling and reload refresh.
 const pollingIntervalMs = 2_000;
 const maximumVisiblePolls = 60;
 
@@ -224,7 +228,6 @@ function GenerationForm({
   onReloadFocus: () => void;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy");
-  const router = useRouter();
   const feedbackId = useId();
   const feedbackRef = useRef<HTMLDivElement>(null);
   const action =
@@ -237,9 +240,8 @@ function GenerationForm({
   );
 
   useEffect(() => {
-    if (state.status === "success") router.refresh();
     if (state.status === "error") feedbackRef.current?.focus();
-  }, [router, state]);
+  }, [state]);
 
   const buttonLabel = pending
     ? intent.kind === "retry"
@@ -340,7 +342,6 @@ function LatestPromptRegenerationForm({
   onReloadFocus: () => void;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy");
-  const router = useRouter();
   const feedbackId = useId();
   const feedbackRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -350,9 +351,8 @@ function LatestPromptRegenerationForm({
   );
 
   useEffect(() => {
-    if (state.status === "success") router.refresh();
     if (state.status === "error") feedbackRef.current?.focus();
-  }, [router, state]);
+  }, [state]);
 
   const queued = state.status === "success";
 
