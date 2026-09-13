@@ -395,7 +395,11 @@ function DomainStateBadge({ state }: Readonly<{ state: OutreachSetupState }>) {
     case "provisioning":
       return (
         <Badge variant="info">
-          <LoaderCircleIcon data-icon="inline-start" aria-hidden="true" />
+          <LoaderCircleIcon
+            data-icon="inline-start"
+            aria-hidden="true"
+            className="animate-spin motion-reduce:animate-none"
+          />
           {t("domain.states.provisioning")}
         </Badge>
       );
