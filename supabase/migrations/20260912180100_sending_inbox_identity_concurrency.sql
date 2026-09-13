@@ -9,7 +9,7 @@ set role provena_migrator;
 set search_path = '';
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20260912180000', '20260908022000', null);
+values ('20260912180100', '20260908022000', null);
 
 drop function private.update_sending_inbox_identity(
   uuid, uuid, uuid, text, text, text, uuid
