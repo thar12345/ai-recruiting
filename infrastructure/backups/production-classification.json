@@ -530,6 +530,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_run_route_allocations",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sourcing_run_route_cohorts",
       "disposition": "exported"
     },
@@ -634,11 +638,19 @@
       "disposition": "exported"
     },
     {
+      "name": "app.strategy_generation_attempt_refusals",
+      "disposition": "exported"
+    },
+    {
       "name": "app.strategy_generation_candidates",
       "disposition": "exported"
     },
     {
       "name": "app.strategy_generation_jobs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_generation_refinement_advances",
       "disposition": "exported"
     },
     {

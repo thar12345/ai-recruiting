@@ -48,12 +48,14 @@ const measuredAndUnmeasured: StrategyWorkspaceGenerationRoutePoolsSnapshot =
       Object.freeze({
         band: "within_range" as const,
         poolState: "measured" as const,
+        refinement: null,
         routeId: "core_titles",
         totalCount: 17_950,
       }),
       Object.freeze({
         band: null,
         poolState: "unmeasured" as const,
+        refinement: null,
         routeId: "mover_titles",
         totalCount: null,
       }),
@@ -98,6 +100,7 @@ describe("StrategyRoutesSummary pool states", () => {
             {
               band: "too_broad",
               poolState: "measured",
+              refinement: null,
               routeId: "mover_titles",
               totalCount: 56_643,
             },
@@ -111,6 +114,39 @@ describe("StrategyRoutesSummary pool states", () => {
       "about 56,643 people, above the 50,000 target",
     );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("names the refused regeneration that kept a route out of range", () => {
+    renderWithIntl(
+      <StrategyRoutesSummary
+        routePools={{
+          routes: [
+            measuredAndUnmeasured.routes[0]!,
+            {
+              band: "too_broad",
+              poolState: "measured",
+              refinement: {
+                errorCode: "strategy_sources_invalid",
+                outcome: "regeneration_refused",
+                validationErrorCode: "strategy_anti_pattern_coverage_invalid",
+              },
+              routeId: "mover_titles",
+              totalCount: 56_537,
+            },
+          ],
+          versionId,
+        }}
+        version={version()}
+      />,
+    );
+    const mover = routeItems()[1]!;
+    expect(mover).toHaveTextContent(
+      "about 56,537 people, above the 50,000 target",
+    );
+    expect(mover).toHaveTextContent(
+      "Generation tried to bring this pool into the target range, but that regeneration was refused because a Role Brain anti-pattern wasn’t covered by a penalty or exclusion criterion, so this route was kept as measured.",
+    );
+    expect(routeItems()[0]).not.toHaveTextContent("regeneration was refused");
   });
 
   it("shows no pool state for another version or when none was recorded", () => {
@@ -175,6 +211,7 @@ describe("StrategyRoutesSummary pool states", () => {
             {
               band: "too_broad",
               poolState: "measured",
+              refinement: null,
               routeId: "mover_titles",
               totalCount: 80_000,
             },

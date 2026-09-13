@@ -152,6 +152,7 @@ beforeEach(() => {
 });
 
 const wholeRootRoute = Object.freeze({
+  allocation: null,
   attemptCount: 0,
   childId: null,
   cohort: null,

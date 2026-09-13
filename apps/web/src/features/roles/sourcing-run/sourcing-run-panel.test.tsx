@@ -89,6 +89,7 @@ function routeProgress(
   overrides: Partial<SourcingRunRouteProgress> = {},
 ): SourcingRunRouteProgress {
   return Object.freeze({
+    allocation: null,
     attemptCount: 1,
     childId: "core_ic",
     cohort: null,
@@ -287,7 +288,7 @@ describe("SourcingRunPanel", () => {
     renderPanel(state({ cohortCompanySearchMilliCredits: 150 }));
 
     const reservation =
-      "Search reservation: up to 9.15 Crust credits, including up to 0.15 for company cohort Searches.";
+      "Search reservation: up to 9.15 Crust credits, including up to 0.15 for company cohort Searches and their person-pool counts.";
     expect(screen.getByText(reservation)).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Review run request" }));
@@ -483,6 +484,77 @@ describe("SourcingRunPanel", () => {
     expect(rows[2]).toHaveTextContent(
       "70 strong · 20 possible · 9 weak · 1 without a tier",
     );
+  });
+
+  it("shows a cohort route's released share and the route that received it", () => {
+    renderPanel(
+      Object.freeze({
+        ...stateWithRun("partially_completed"),
+        routes: Object.freeze({
+          routes: Object.freeze([
+            routeProgress(0, {
+              allocation: {
+                effectiveLimit: 90,
+                personPoolTotal: null,
+                plannedLimit: 60,
+                reason: "received_share",
+                routeOrdinal: 0,
+              },
+              requestedLimit: 60,
+            }),
+            routeProgress(1, {
+              allocation: {
+                effectiveLimit: 0,
+                personPoolTotal: 0,
+                plannedLimit: 30,
+                reason: "released_empty_pool",
+                routeOrdinal: 1,
+              },
+              attemptCount: 0,
+              childId: "competitor_alumni",
+              cohort: {
+                companies: [
+                  { companyName: "Synthetic Rival", headcountTotal: 400 },
+                ],
+                companyCount: 1,
+                outcome: "resolved",
+                providerTotalCount: 1,
+                refusalCode: null,
+              },
+              cohortPlan: {
+                companyLimit: 6,
+                employment: "recently_left",
+                leftWithinMonths: 12,
+              },
+              ingestedCount: 0,
+              ingestionState: null,
+              intent: "Recently left a competitor",
+              kind: "company_cohort",
+              providerTotalCount: null,
+              quarantinedCount: 0,
+              requestedLimit: 30,
+              returnedCount: null,
+              searchState: "released",
+              share: 30,
+            }),
+          ]),
+          status: "loaded" as const,
+        }),
+      }),
+    );
+
+    const rows = within(
+      screen.getByRole("table", { name: "Retrieval routes for this run" }),
+    ).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent("90 (planned 60)");
+    expect(rows[1]).toHaveTextContent(
+      "Received 30 profiles from a company-first route that could not fill its share.",
+    );
+    expect(rows[2]).toHaveTextContent("0 (planned 30)");
+    expect(rows[2]).toHaveTextContent(
+      "The matched companies had 0 people for this search, so this route's 30 profiles went to the other routes.",
+    );
+    expect(rows[2]).toHaveTextContent("Share moved to other routes");
   });
 
   it("renders a company-first route's plan and frozen cohort without provider identities", () => {

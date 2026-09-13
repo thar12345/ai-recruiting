@@ -271,10 +271,10 @@ select is(
 );
 select is(
   private.record_strategy_generation_candidate(:'a522_job'::uuid, pg_temp.a522_id(90),
-    :'a522_run1'::uuid, 0, 'invalid', null, null, null, 0, 0, 'unknown', null,
-    'strategy_output_invalid', 'strategy_generation_envelope_invalid') ->> 'outcome',
+    :'a522_run1'::uuid, 0, 'failed', null, null, null, 0, 0, 'unknown', null,
+    'provider_unavailable', null) ->> 'outcome',
   'invalid_input',
-  'a first candidate that is not valid fails the job instead of being recorded'
+  'a first candidate the provider failed fails the job instead of being recorded'
 );
 select is(
   pg_temp.a522_record(:'a522_run1'::uuid, 0,

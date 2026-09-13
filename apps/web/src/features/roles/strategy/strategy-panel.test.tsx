@@ -117,6 +117,7 @@ function generation(
     leaseExpiresAt: null,
     outboxEventId: "00000000-0000-4000-8000-000000000803",
     promptVersionId: "00000000-0000-4000-8000-000000000805",
+    refusals: [],
     retryEligible: false,
     startedAt: new Date("2026-09-03T12:00:01.000Z"),
     status: "succeeded",
@@ -401,6 +402,56 @@ describe("StrategyPanel", () => {
     expect(
       screen.queryByRole("button", { name: "Regenerate" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("names each refused generation attempt with its closed cause", () => {
+    renderWithIntl(
+      <StrategyPanel
+        initialIdempotencyKey={ids.idempotency}
+        workspace={workspace({
+          generationEligible: true,
+          latestGeneration: generation({
+            completedAt: new Date("2026-09-03T12:00:05.000Z"),
+            errorCode: "strategy_output_invalid",
+            executionAttemptCount: 3,
+            refusals: [
+              {
+                errorCode: "strategy_sources_invalid",
+                executionAttemptNumber: 1,
+                iteration: 0,
+                validationErrorCode: "strategy_anti_pattern_coverage_invalid",
+              },
+              {
+                errorCode: "strategy_output_invalid",
+                executionAttemptNumber: 2,
+                iteration: 1,
+                validationErrorCode: "strategy_filter_conflict",
+              },
+              {
+                errorCode: "provider_refused",
+                executionAttemptNumber: 3,
+                iteration: 2,
+                validationErrorCode: null,
+              },
+            ],
+            retryEligible: true,
+            status: "failed",
+          }),
+          state: "stale",
+        })}
+      />,
+    );
+
+    const refusals = screen.getByText("Refused attempts").closest("div")!;
+    expect(refusals).toHaveTextContent(
+      "Attempt 1: a Role Brain anti-pattern wasn’t covered by a penalty or exclusion criterion",
+    );
+    expect(refusals).toHaveTextContent(
+      "Attempt 2: the output failed validation (strategy_filter_conflict)",
+    );
+    expect(refusals).toHaveTextContent(
+      "Attempt 3: the model call didn’t complete (provider_refused)",
+    );
   });
 
   it("offers regeneration for stale persisted content without retryable work", () => {
