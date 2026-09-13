@@ -5,7 +5,7 @@
 -- once to the runner and N times to a call-counting shim, and this suite's
 -- declared plan must not depend on which rule the reader applies.
 begin;
-select plan(194);
+select plan(198);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.m10(n integer) returns uuid language sql immutable as $fn$
@@ -2006,12 +2006,57 @@ select outcome from private.enqueue_provider_campaign_control(
   (select request_hash from app.send_release_batches
     where id = (select batch_id from m10_long_gap_release)), 1);
 
+update app.provider_connections
+set config_json = '{"workspace_id":"m10-synthetic-workspace"}',
+  last_health_check_at = pg_catalog.clock_timestamp(), last_error_code = null
+where id = pg_temp.m10(51);
+set local role provena_release_operator;
+create temporary table m10_release_evidence as
+select private.record_sending_release_capability_evidence(
+  pg_temp.m10(51), 'm10-synthetic-workspace', 'sha256:' || pg_catalog.repeat('b',64),
+  array['all_step_and_carry_over_counting','counter_reset_time_zone',
+    'reopen_unfinished_positions','same_day_counter_preservation',
+    'seven_zero_day_restart','stale_control_fencing','unattended_window_expiry'],
+  pg_catalog.clock_timestamp(), pg_catalog.clock_timestamp() + interval '7 days',
+  'sha256:' || pg_catalog.repeat('a',64), pg_temp.m10(11), pg_temp.m10(4490)
+) as result;
+create temporary table m10_release_authorization as
+select private.authorize_sending_release(
+  (select (result->>'evidenceId')::uuid from m10_release_evidence),
+  pg_temp.m10(11), 'Synthetic sequence-release authorization.',
+  pg_catalog.clock_timestamp() - interval '1 second',
+  pg_catalog.clock_timestamp() + interval '1 day',
+  pg_temp.m10(4491), pg_temp.m10(4492)
+) as result;
+grant select on m10_release_evidence, m10_release_authorization to provena_migrator;
+set local role provena_migrator;
+select is((select result->>'outcome' from m10_release_evidence), 'recorded',
+  'the ordinary release fixture records exact capability evidence');
+select is((select result->>'outcome' from m10_release_authorization), 'authorized',
+  'the ordinary release fixture records current release authority');
+
 create temporary table m10_not_dispatched_claim as
 select * from private.claim_provider_campaign_control(
   pg_temp.m10(4500), pg_temp.m10(4501), pg_temp.m10(4502), 300);
+grant select on m10_not_dispatched_claim to provena_worker;
 select is((select dispatch_started_at from app.provider_campaign_control_requests
     where id = pg_temp.m10(4500)), null,
   'the typed before-request path retains an exact claimed effect without a dispatch marker');
+
+select is(private.settle_release_not_dispatched(
+    pg_temp.m10(4500), pg_temp.m10(4501),
+    (select owner_generation from m10_not_dispatched_claim), pg_temp.m10(4502),
+    (select effect_generation from m10_not_dispatched_claim),
+    (select batch_id from m10_long_gap_release)),
+  'stale', 'terminal non-dispatch refuses a claim that never crossed effect admission');
+set local role provena_worker;
+select is(private.admit_sending_release_effect(
+    pg_temp.m10(4500), pg_temp.m10(4501),
+    (select owner_generation from m10_not_dispatched_claim), pg_temp.m10(4502),
+    (select effect_generation from m10_not_dispatched_claim),
+    'sha256:' || pg_catalog.repeat('b',64), pg_temp.m10(4493))->>'outcome',
+  'admitted', 'a prepared ordinary Leads Add crosses exact SND-20B admission');
+set local role provena_migrator;
 
 create temporary table m10_suppression_race_result(
   outcome text, suppression_id uuid) on commit drop;

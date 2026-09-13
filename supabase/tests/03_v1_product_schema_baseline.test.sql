@@ -114,6 +114,8 @@ values
   ('send_execution_reservations'),
   ('send_release_batch_members'),
   ('send_release_batches'),
+  ('send_release_not_dispatched_settlements'),
+  ('sending_address_current_owners'),
   ('sending_address_ownership'),
   ('sending_domains'),
   ('sending_inboxes'),

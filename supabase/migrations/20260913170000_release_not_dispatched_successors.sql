@@ -1054,8 +1054,27 @@ begin
     or control_row.dispatch_started_at is not null
     or control_row.claim_token is distinct from p_owner_token
     or control_row.claim_generation <> p_owner_generation
-    or batch_row.state not in ('prepared', 'running', 'ambiguous', 'partially_settled')
+    or batch_row.state <> 'prepared'
   then return 'stale'; end if;
+
+  -- A typed pre-request non-dispatch can only settle an effect that crossed
+  -- SND-20B admission. Current claim fences are checked above and again by the
+  -- canonical settlement helper; this immutable row proves the exact effect
+  -- was authorized before the adapter decided no request was dispatched.
+  if not exists (
+    select 1
+    from app.sending_release_effect_admissions as admission
+    where admission.control_request_id = control_row.id
+      and admission.provider_campaign_id = batch_row.provider_campaign_id
+      and admission.subject_kind = 'send_release_batch'
+      and admission.subject_id = batch_row.id
+      and admission.effect_kind = 'leads_add'
+      and admission.effect_scope = 'provider_effect:instantly'
+      and admission.effect_key =
+        'v1|instantly_leads_add|' || batch_row.id::text
+  ) then
+    return 'stale';
+  end if;
 
   perform 1 from app.people
     where id in (
