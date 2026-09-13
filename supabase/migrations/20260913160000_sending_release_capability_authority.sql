@@ -35,7 +35,21 @@ begin
   alter role provena_release_operator connection limit -1 password null;
 end
 $migration$;
-grant provena_release_operator to postgres with inherit false, set true;
+do $migration$
+begin
+  if not exists (
+    select 1 from pg_catalog.pg_auth_members membership
+    where membership.roleid = 'provena_release_operator'::pg_catalog.regrole
+      and membership.member = 'postgres'::pg_catalog.regrole
+      and membership.grantor = 'postgres'::pg_catalog.regrole
+      and not membership.admin_option
+      and not membership.inherit_option
+      and membership.set_option
+  ) then
+    execute 'grant provena_release_operator to postgres with inherit false, set true';
+  end if;
+end
+$migration$;
 do $migration$
 begin
   if (select pg_catalog.count(*) from pg_catalog.pg_auth_members membership
