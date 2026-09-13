@@ -15,6 +15,10 @@ import {
   sourcingRankedSearchRowMaximum,
   sourcingRunPolicyV1,
 } from "./sourcing.ts";
+import {
+  sourcingRunRouteLimitFloor,
+  sourcingRunRoutePolicy,
+} from "./sourcing-run-route-policy.ts";
 import { strategyCompanyCohortQueryV3Schema } from "./strategy.ts";
 import {
   crustCompanyCohortSearchRequestSchema,
@@ -25,14 +29,15 @@ import {
 /**
  * Policy V2 lets one Run execute up to four named retrieval routes. The batch,
  * exclusion and cost rules are V1's; each route's Search is its own fenced
- * attempt whose limit is the route's share of the batch, never below 25.
+ * attempt whose limit is the route's share of the batch, never below the
+ * active route policy's minimum.
  */
 export const sourcingRunPolicyV2 = Object.freeze({
   ...sourcingRunPolicyV1,
   retrieval: Object.freeze({
     ...sourcingRunPolicyV1.retrieval,
     indexedSearchRequests: strategyRouteMaximumCountV3,
-    routeLimitMinimum: 25,
+    routeLimitMinimum: sourcingRunRoutePolicy.minimumRouteLimit,
     duplicateAcrossRoutesReason: "duplicate_across_routes",
   }),
 } as const);
@@ -41,11 +46,7 @@ const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
 const filterKeySchema = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u);
 
 const routeLimitSchema = (maximum: number) =>
-  z
-    .number()
-    .int()
-    .min(sourcingRunPolicyV2.retrieval.routeLimitMinimum)
-    .max(maximum);
+  z.number().int().min(sourcingRunRouteLimitFloor).max(maximum);
 
 const filteredRouteRequestSchema = sourcingCrustSearchTransportRequestSchema
   .omit({ post_processing: true })

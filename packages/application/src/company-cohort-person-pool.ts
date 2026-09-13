@@ -1,8 +1,10 @@
 import {
   admitCompanyCohortPersonProbeResultSchema,
   allocateSourcingRunRoutesResultSchema,
+  companyCohortPersonProbeScopes,
   strategyPoolProbeObservationSchema,
   type AdmitCompanyCohortPersonProbeResult,
+  type CompanyCohortPersonProbeScope,
   type AllocateSourcingRunRoutesResult,
   type StrategyPoolProbeObservation,
   type StrategyPoolProbeSettlement,
@@ -28,7 +30,8 @@ export type SourcingRunRouteAllocationCommand = Readonly<{
  */
 export interface CompanyCohortPersonPoolStore {
   readonly admitCompanyCohortPersonProbe: (
-    input: CompanyCohortCommand & Readonly<{ claimToken: string }>,
+    input: CompanyCohortCommand &
+      Readonly<{ claimToken: string; scope: CompanyCohortPersonProbeScope }>,
   ) => Promise<AdmitCompanyCohortPersonProbeResult>;
   readonly settleStrategyPoolProbe: (
     input: SettleStrategyPoolProbeCommand,
@@ -69,6 +72,7 @@ export type ProbeCompanyCohortPersonPoolResult =
         | "inactive"
         | "not_company_cohort"
         | "not_resolved"
+        | "not_required"
         | "unavailable";
     }>;
 
@@ -135,13 +139,19 @@ export async function probeCompanyCohortPersonPool(
     store: CompanyCohortPersonPoolStore;
   }>,
   command: CompanyCohortCommand,
+  scope: CompanyCohortPersonProbeScope = "narrowed",
 ): Promise<ProbeCompanyCohortPersonPoolResult> {
-  if (!validRouteCommand(command)) return { outcome: "unavailable" };
+  if (
+    !validRouteCommand(command) ||
+    !companyCohortPersonProbeScopes.includes(scope)
+  )
+    return { outcome: "unavailable" };
   const claimToken = ports.newClaimToken();
   if (!canonicalUuidPattern.test(claimToken)) return { outcome: "unavailable" };
   const admission = await ports.store.admitCompanyCohortPersonProbe({
     ...command,
     claimToken,
+    scope,
   });
   switch (admission.outcome) {
     case "admitted":

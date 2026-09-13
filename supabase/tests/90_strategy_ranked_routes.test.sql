@@ -241,8 +241,9 @@ select ok(
   exists (
     select 1 from pg_catalog.pg_constraint constraint_row
     where constraint_row.conname = 'sourcing_run_routes_values_check'
+      -- PRO-210 route policy V2 lowers the route row floor to 10.
       and pg_catalog.pg_get_constraintdef(constraint_row.oid) like
-        '%ranked%requested_limit >= 25%requested_limit <= 100%'
+        '%ranked%requested_limit >= 10%requested_limit <= 100%'
   )
   and exists (
     select 1 from pg_catalog.pg_constraint constraint_row

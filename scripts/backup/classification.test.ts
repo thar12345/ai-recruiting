@@ -76,6 +76,10 @@ test("loads the checked production classification", () => {
     },
     {
       disposition: "migration-recreated",
+      name: "app.sourcing_run_route_policies",
+    },
+    {
+      disposition: "migration-recreated",
       name: "app.sourcing_scoring_cost_policies",
     },
     {

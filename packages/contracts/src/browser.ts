@@ -82,6 +82,7 @@ export {
   type SourcingRunRouteProgress,
   type SourcingRunRouteSearchState,
 } from "./sourcing-run-routes.ts";
+export { sourcingRunRoutePolicy } from "./sourcing-run-route-policy.ts";
 export {
   confirmStrategyExpansionSchema,
   rejectStrategyExpansionSchema,
