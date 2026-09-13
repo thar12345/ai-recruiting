@@ -1298,6 +1298,63 @@ describe("sourcing Run executor", () => {
     });
   });
 
+  it("leaves signals and the enrichment request to recovery while employer facts are pending", async () => {
+    const executionStore = store({
+      loadCandidateSignalInputs: vi.fn(async () => ({
+        outcome: "employer_facts_pending" as const,
+        schemaVersion: 1 as const,
+      })),
+    });
+    // Admission refuses without closing the requests, so they stay pending.
+    const employerFactsStore = {
+      admitEmployerFactCall: vi.fn(async () => ({
+        outcome: "capability_unavailable" as const,
+        schemaVersion: 1 as const,
+      })),
+      registerEmployerFactRequests: vi.fn(async () => ({
+        counts: {
+          cachedCount: 0,
+          employerCount: 3,
+          enrichLoadedCount: 0,
+          enrichRequestedCount: 0,
+          factsLoadedCount: 0,
+          failedCount: 0,
+          notFoundCount: 0,
+          pendingCount: 3,
+          skippedBudgetCount: 0,
+        },
+        outcome: "registered" as const,
+        schemaVersion: 1 as const,
+      })),
+      settleEmployerFactCall: vi.fn(),
+    };
+    const result = await new InngestTestEngine({
+      function: createExecuteSourcingRun(
+        new Inngest({ id: "sourcing-run-test", isDev: true }),
+        executionStore,
+        provider(),
+        { now: () => new Date("2099-01-01T00:00:00.000Z") },
+        { provider: unavailableEmployerFacts, store: employerFactsStore },
+      ),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    const stepIds = vi
+      .mocked(result.ctx.step.run)
+      .mock.calls.map(([id]) => (typeof id === "string" ? id : id.id));
+    expect(stepIds).toContain("compute-candidate-signals-0");
+    expect(stepIds).not.toContain("request-sourcing-run-enrichment");
+    expect(employerFactsStore.admitEmployerFactCall).toHaveBeenCalledTimes(1);
+    expect(
+      executionStore.settleCandidateSignalEvaluations,
+    ).not.toHaveBeenCalled();
+    expect(executionStore.requestSourcingRunEnrichment).not.toHaveBeenCalled();
+    expect(result.result).toMatchObject({
+      candidateSignals: { outcome: "employer_facts_pending" },
+      employerFacts: { outcome: "capability_unavailable" },
+    });
+  });
+
   it("fans a 300-result batch out in six persisted pages of at most fifty", async () => {
     const targets = Array.from({ length: 300 }, (_, index) => ({
       correlationId: event.data.correlationId,
