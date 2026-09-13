@@ -39,7 +39,7 @@ export function createCompanyCohortRepository(
           await execute`select private.admit_company_cohort_person_probe(
             ${input.sourcingRunId}::uuid,${input.expectedGeneration}::bigint,
             ${input.routeOrdinal}::integer,${input.claimToken}::uuid,
-            ${input.correlationId}::uuid) as result`,
+            ${input.correlationId}::uuid,${input.scope}::text) as result`,
         ),
       );
     },

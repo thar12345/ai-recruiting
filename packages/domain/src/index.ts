@@ -259,7 +259,10 @@ export {
   type StrategyTextFieldV3,
   type StrategyTextFilterLeafV3,
 } from "./strategy.ts";
-export { allocateStrategyRouteLimits } from "./strategy-routes.ts";
+export {
+  allocateStrategyRouteLimits,
+  strategyRouteSharesAreHonoured,
+} from "./strategy-routes.ts";
 export {
   strategyFiltersBoundLocation,
   strategyRetrievalWarningCodes,

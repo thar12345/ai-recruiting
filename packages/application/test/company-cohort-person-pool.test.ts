@@ -132,6 +132,7 @@ describe("company cohort person pool probe", () => {
     expect(ports.admitCompanyCohortPersonProbe).toHaveBeenCalledWith({
       ...command,
       claimToken,
+      scope: "narrowed",
     });
     expect(probe.probe).toHaveBeenCalledOnce();
     expect(probe.probe).toHaveBeenCalledWith(admission.request);
@@ -142,6 +143,57 @@ describe("company cohort person pool probe", () => {
         probeId: admission.probeId,
       }),
     );
+  });
+
+  it("asks admission for the cohort-only count by scope and answers not required without a call", async () => {
+    const admission = await admitted();
+    const ports = store({
+      admitCompanyCohortPersonProbe: vi
+        .fn()
+        .mockResolvedValueOnce(admission)
+        .mockResolvedValueOnce({
+          outcome: "not_required" as const,
+          schemaVersion: 1 as const,
+        }),
+    });
+    const probe = provider(57);
+
+    await expect(
+      probeCompanyCohortPersonPool(
+        { newClaimToken: () => claimToken, provider: probe, store: ports },
+        command,
+        "cohort_only",
+      ),
+    ).resolves.toEqual({ outcome: "measured", totalCount: 0 });
+    expect(ports.admitCompanyCohortPersonProbe).toHaveBeenLastCalledWith({
+      ...command,
+      claimToken,
+      scope: "cohort_only",
+    });
+    await expect(
+      probeCompanyCohortPersonPool(
+        { newClaimToken: () => claimToken, provider: probe, store: ports },
+        command,
+        "cohort_only",
+      ),
+    ).resolves.toEqual({ outcome: "not_required" });
+    expect(probe.probe).toHaveBeenCalledOnce();
+  });
+
+  it("refuses an unknown scope before admission", async () => {
+    const ports = store();
+    await expect(
+      probeCompanyCohortPersonPool(
+        {
+          newClaimToken: () => claimToken,
+          provider: provider(1),
+          store: ports,
+        },
+        command,
+        "whole_run" as never,
+      ),
+    ).resolves.toEqual({ outcome: "unavailable" });
+    expect(ports.admitCompanyCohortPersonProbe).not.toHaveBeenCalled();
   });
 
   it("never sends a request whose identity differs from the admitted hash", async () => {
@@ -274,21 +326,30 @@ describe("Sourcing Run route allocation", () => {
       outcome: "allocated" as const,
       routes: [
         {
+          cohortPoolTotal: null,
           effectiveLimit: 70,
+          emptyPoolCause: null,
+          minimumLimit: 10,
           personPoolTotal: null,
           plannedLimit: 40,
           reason: "received_share" as const,
           routeOrdinal: 0,
         },
         {
+          cohortPoolTotal: null,
           effectiveLimit: 30,
+          emptyPoolCause: null,
+          minimumLimit: 10,
           personPoolTotal: null,
           plannedLimit: 30,
           reason: "unchanged" as const,
           routeOrdinal: 1,
         },
         {
+          cohortPoolTotal: 57,
           effectiveLimit: 0,
+          emptyPoolCause: "template_excludes_cohort" as const,
+          minimumLimit: 10,
           personPoolTotal: 0,
           plannedLimit: 30,
           reason: "released_empty_pool" as const,
