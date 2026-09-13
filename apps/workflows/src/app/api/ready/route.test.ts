@@ -55,6 +55,7 @@ function databaseHandle(
 ) {
   return {
     bindsPreparedRequestHash: true,
+    admit: vi.fn().mockResolvedValue({ outcome: "unavailable" }),
     activateRoleForSourcing: vi.fn(),
     applyRoleBrainDiff: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",

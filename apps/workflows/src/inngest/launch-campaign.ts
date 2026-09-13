@@ -4,10 +4,15 @@ import {
   runSendingLaunch,
   type CampaignBodySanitizerPort,
   type SendingCampaignPort,
+  type SendingReleaseEffectAdmissionPort,
 } from "@provena/application";
 import { providerCampaignLaunchRequestedEnvelopeSchema } from "@provena/contracts";
 import type { SendingLaunchDatabaseStore } from "@provena/database";
 import { parseSendingControlIntent } from "@provena/domain";
+import {
+  bindSendingReleaseEffectAdmission,
+  unavailableSendingReleaseEffectAdmission,
+} from "../lib/sending-release-admission";
 
 export const providerCampaignLaunchRequestedEvent = eventType(
   "provena/provider-campaign.launch.requested.v1",
@@ -35,6 +40,7 @@ export function createLaunchCampaign(
   provider: LaunchProvider | null,
   sanitizer: CampaignBodySanitizerPort,
   now: () => Date = () => new Date(),
+  releaseAdmission: SendingReleaseEffectAdmissionPort = unavailableSendingReleaseEffectAdmission,
 ) {
   return inngest.createFunction(
     {
@@ -87,18 +93,22 @@ export function createLaunchCampaign(
       const intent = parseSendingControlIntent(input.intent);
       if (intent === null)
         throw new RetryAfterError("sending_launch_intent_retry", "60s");
+      const controls = bindSendingReleaseEffectAdmission(
+        {
+          claim: database.claimSendingLaunchControl,
+          recheck: database.recheckSendingLaunchControl,
+          settle: database.settleSendingLaunchControl,
+          readSettlement: database.readSendingLaunchSettlement,
+        },
+        releaseAdmission,
+      );
       const ports = {
         launch: {
           bindsPreparedRequestHash: database.bindsPreparedRequestHash,
           load: database.loadSendingLaunch,
           recordSerialization: database.recordSendingLaunchSerialization,
         },
-        controls: {
-          claim: database.claimSendingLaunchControl,
-          recheck: database.recheckSendingLaunchControl,
-          settle: database.settleSendingLaunchControl,
-          readSettlement: database.readSendingLaunchSettlement,
-        },
+        controls,
       };
       const run = (priorUnknownSettlement: unknown) =>
         runSendingLaunch(

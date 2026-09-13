@@ -5,13 +5,18 @@ import {
   processEnrollmentControl,
   type EnrollmentControlStore,
   type EnrollmentControlProvider,
+  type SendingReleaseEffectAdmissionPort,
 } from "@provena/application";
 import { enrollmentControlRequestedEnvelopeSchema } from "@provena/contracts";
+import {
+  bindSendingReleaseEffectAdmission,
+  unavailableSendingReleaseEffectAdmission,
+} from "../lib/sending-release-admission";
 
 const stopEvent = "provena/enrollment.stop.requested.v1";
 const resumeEvent = "provena/enrollment.resume.requested.v1";
 
-export type StopEnrollmentDatabase = EnrollmentControlStore;
+export type StopEnrollmentDatabase = Omit<EnrollmentControlStore, "admit">;
 
 export function createStopEnrollment(
   inngest: Inngest,
@@ -21,7 +26,12 @@ export function createStopEnrollment(
     now: () => new Date(),
     uuid: randomUUID,
   },
+  releaseAdmission: SendingReleaseEffectAdmissionPort = unavailableSendingReleaseEffectAdmission,
 ) {
+  const applicationStore = bindSendingReleaseEffectAdmission(
+    database,
+    releaseAdmission,
+  );
   return inngest.createFunction(
     {
       concurrency: [{ limit: 4 }, { key: "event.data.recordId", limit: 1 }],
@@ -38,20 +48,18 @@ export function createStopEnrollment(
         throw new NonRetriableError("enrollment_control_event_invalid");
       const envelope = parsed.data;
       const summary = await step.run("apply-control", async () => {
-        const result = await processEnrollmentControl(
-          {
-            clock: { now: dependencies.now },
-            provider,
-            store: database,
-          },
-          {
-            claimToken: dependencies.uuid(),
-            effectToken: dependencies.uuid(),
-            now: dependencies.now(),
-            transitionId: envelope.recordId,
-            workerId: `stop-enrollment-v1:${envelope.outboxEventId}`,
-          },
-        );
+        const applicationPorts = {
+          clock: { now: dependencies.now },
+          provider,
+          store: applicationStore,
+        };
+        const result = await processEnrollmentControl(applicationPorts, {
+          claimToken: dependencies.uuid(),
+          effectToken: dependencies.uuid(),
+          now: dependencies.now(),
+          transitionId: envelope.recordId,
+          workerId: `stop-enrollment-v1:${envelope.outboxEventId}`,
+        });
         if (
           result.outcome === "retry" ||
           result.outcome === "in_flight" ||

@@ -3,6 +3,7 @@ import { Inngest } from "inngest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as application from "@provena/application";
+import type { SendingReleaseEffectAdmissionPort } from "@provena/application";
 import type { SendingLaunchDatabaseStore } from "@provena/database";
 
 import {
@@ -72,6 +73,9 @@ const provider = {
   listCampaigns: vi.fn(),
 };
 const sanitizer = { sanitize: vi.fn() };
+const releaseAdmission: SendingReleaseEffectAdmissionPort = {
+  admit: vi.fn(async () => ({ outcome: "unavailable" as const })),
+};
 const events = [
   {
     name: "provena/provider-campaign.launch.requested.v1",
@@ -125,6 +129,8 @@ describe("launch-campaign-v1", () => {
       db,
       provider,
       sanitizer as never,
+      undefined,
+      releaseAdmission,
     );
     const result = await execute(fn);
     expect(result.error).toBeUndefined();
@@ -138,6 +144,9 @@ describe("launch-campaign-v1", () => {
       expect.objectContaining({ correlationId: id(5) }),
       expect.anything(),
     );
+    const launchPorts = vi.mocked(application.runSendingLaunch).mock
+      .calls[0]?.[0];
+    expect(launchPorts?.controls.admit).toBe(releaseAdmission.admit);
     expect(provider).not.toHaveProperty("addLeads");
     expect(provider).not.toHaveProperty("activateCampaign");
   });

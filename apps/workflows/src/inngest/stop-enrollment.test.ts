@@ -127,6 +127,12 @@ describe("stop-enrollment-v1", () => {
       }),
     } as unknown as SendingCampaignPort;
     const instant = new Date("2026-09-08T14:00:01.000Z");
+    const deniedRelease = {
+      admit: vi.fn(async () => ({
+        outcome: "denied" as const,
+        reason: "authorization_revoked" as const,
+      })),
+    };
     const fn = createStopEnrollment(
       new Inngest({ id: "stop-enrollment-test", isDev: true }),
       target,
@@ -138,6 +144,7 @@ describe("stop-enrollment-v1", () => {
           .mockReturnValueOnce(claimToken)
           .mockReturnValue(effectToken),
       },
+      deniedRelease,
     );
     const result = await new InngestTestEngine({ function: fn }).execute({
       events: [
@@ -162,8 +169,110 @@ describe("stop-enrollment-v1", () => {
       reasonCode: "stopped",
     });
     expect(provider.stopLead).toHaveBeenCalledTimes(1);
+    expect(deniedRelease.admit).not.toHaveBeenCalled();
     expect(target.settleEnrollmentControl).toHaveBeenCalledWith(
       expect.objectContaining({ claimToken, transitionId }),
+    );
+  });
+
+  it("binds release authority before an individual Resume mutation", async () => {
+    const transitionId = id("30");
+    const claimToken = id("31");
+    const target = database();
+    vi.mocked(target.claimEnrollmentControl).mockResolvedValue({
+      cause: "manual_resume",
+      claimMode: "perform",
+      controlGeneration: 2,
+      controlRequestId: id("32"),
+      correlationId: id("33"),
+      effectClaimToken: id("34"),
+      effectGeneration: 3,
+      kind: "resume",
+      leadEmail: "person@example.test",
+      outcome: "claimed",
+      ownerGeneration: 4,
+      providerCampaignExternalId: "provider-campaign-1",
+      providerCampaignId: id("35"),
+      providerConnectionId: id("36"),
+      transitionId,
+    });
+    vi.mocked(target.markEnrollmentControlDispatched).mockResolvedValue(
+      "dispatched",
+    );
+    vi.mocked(target.settleEnrollmentControl).mockResolvedValue({
+      outcome: "resumed",
+      unconfirmedAttempts: 0,
+    });
+    const provider = {
+      listLeads: vi.fn().mockResolvedValue({
+        outcome: "accepted",
+        value: {
+          items: [
+            {
+              campaignId: "provider-campaign-1",
+              email: "person@example.test",
+              enrollmentId: transitionId,
+              id: "provider-lead-1",
+              interestStatus: 0,
+              lastStep: null,
+              rawStatus: 1,
+              replyCount: 0,
+              status: "active",
+            },
+          ],
+          nextCursor: null,
+          pagination: "exhausted",
+        },
+      }),
+      provider: "instantly",
+      resumeLead: vi.fn().mockResolvedValue({
+        outcome: "accepted",
+        value: { acknowledged: true },
+      }),
+    } as unknown as SendingCampaignPort;
+    const releaseAdmission = {
+      admit: vi.fn(async () => ({
+        outcome: "admitted" as const,
+        admissionId: id("37"),
+      })),
+    };
+    const fn = createStopEnrollment(
+      new Inngest({ id: "resume-enrollment-test", isDev: true }),
+      target,
+      provider,
+      {
+        now: () => new Date("2026-09-08T14:00:01.000Z"),
+        uuid: () => claimToken,
+      },
+      releaseAdmission,
+    );
+
+    const result = await new InngestTestEngine({ function: fn }).execute({
+      events: [
+        {
+          data: {
+            candidacyId: null,
+            causationId: null,
+            companyId: id("38"),
+            correlationId: id("33"),
+            outboxEventId: id("39"),
+            recordId: transitionId,
+            roleId: id("40"),
+            schemaVersion: 1,
+          },
+          name: "provena/enrollment.resume.requested.v1",
+        },
+      ],
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(provider.resumeLead).toHaveBeenCalledOnce();
+    expect(releaseAdmission.admit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: "lead_resume",
+        controlRequestId: id("32"),
+        ownerToken: claimToken,
+      }),
     );
   });
 
