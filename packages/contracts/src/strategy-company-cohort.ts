@@ -8,6 +8,8 @@ import {
 import { z } from "zod";
 
 import { employerFactSearchObservationSchema } from "./employer-facts.ts";
+import { strategyCrustdataMappingContractIdV3 } from "./strategy.ts";
+import { strategyPoolProbeWireRequestSchema } from "./strategy-pool-probe.ts";
 
 /**
  * Reviewed bounds of one company-first route. One Company Search per route
@@ -394,6 +396,169 @@ export const refuseCompanyCohortRouteResultSchema = z
   .strict();
 export type RefuseCompanyCohortRouteResult = z.output<
   typeof refuseCompanyCohortRouteResultSchema
+>;
+
+/**
+ * A resolved cohort narrows its route's person template to the matched
+ * companies, and nothing measured that narrowed request before PRO-203. One
+ * fenced `limit: 1` Search counts it before the route's paid person Search; a
+ * route whose narrowed pool is below the route minimum gives up its whole
+ * share, and one below its limit keeps only the rows its pool can fill.
+ */
+export const companyCohortPersonPoolPolicyV1 = Object.freeze({
+  schemaVersion: 1,
+  probeMilliCredits: 30,
+  minimumRouteRows: 25,
+  rankedRouteRowMaximum: 100,
+  filteredRouteRowMaximum: 500,
+} as const);
+
+/** The probe ceiling a Run pins: one `limit: 1` count per cohort route. */
+export function companyCohortPersonProbeRunMilliCredits(
+  cohortRouteCount: number,
+): number {
+  return cohortRouteCount * companyCohortPersonPoolPolicyV1.probeMilliCredits;
+}
+
+/** Worker admission of one resolved cohort route's person-pool count. */
+export const admitCompanyCohortPersonProbeResultSchema = z.discriminatedUnion(
+  "outcome",
+  [
+    z
+      .object({
+        schemaVersion: z.literal(1),
+        outcome: z.literal("admitted"),
+        probeId: uuid,
+        attemptId: uuid,
+        claimToken: uuid,
+        routeOrdinal: ordinal,
+        compilerId: z.literal("strategy-crustdata-compiler-v3"),
+        mappingContractId: z.literal(strategyCrustdataMappingContractIdV3),
+        request: strategyPoolProbeWireRequestSchema,
+        requestHash: sha256,
+      })
+      .strict(),
+    z
+      .object({
+        schemaVersion: z.literal(1),
+        outcome: z.literal("measured"),
+        totalCount: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+      })
+      .strict(),
+    z
+      .object({
+        schemaVersion: z.literal(1),
+        outcome: z.literal("unmeasured"),
+        reasonCode: z.string().regex(/^[a-z][a-z0-9_]{0,79}$/u),
+      })
+      .strict(),
+    z
+      .object({
+        schemaVersion: z.literal(1),
+        outcome: z.literal("wait"),
+        retryAfterMs: z.number().int().min(1).max(125_000),
+      })
+      .strict(),
+    z
+      .object({
+        schemaVersion: z.literal(1),
+        outcome: z.enum([
+          "not_found",
+          "stale",
+          "inactive",
+          "not_company_cohort",
+          "not_resolved",
+        ]),
+      })
+      .strict(),
+  ],
+);
+export type AdmitCompanyCohortPersonProbeResult = z.output<
+  typeof admitCompanyCohortPersonProbeResultSchema
+>;
+
+/**
+ * Why a route's dispatched limit differs from, or equals, its planned share.
+ * A released route never searches people; its rows go to the other routes in
+ * proportion to their shares, within each route's row maximum.
+ */
+export const sourcingRunRouteAllocationReasons = Object.freeze([
+  "unchanged",
+  "received_share",
+  "released_empty_cohort",
+  "released_empty_pool",
+  "trimmed_to_pool",
+] as const);
+export type SourcingRunRouteAllocationReason =
+  (typeof sourcingRunRouteAllocationReasons)[number];
+
+export const sourcingRunRouteAllocationSchema = z
+  .object({
+    routeOrdinal: ordinal,
+    plannedLimit: z.number().int().min(1).max(500),
+    effectiveLimit: z.number().int().min(0).max(500),
+    reason: z.enum(sourcingRunRouteAllocationReasons),
+    personPoolTotal: z
+      .number()
+      .int()
+      .min(0)
+      .max(Number.MAX_SAFE_INTEGER)
+      .nullable(),
+  })
+  .strict()
+  .refine(
+    (route) =>
+      route.reason === "unchanged"
+        ? route.effectiveLimit === route.plannedLimit
+        : route.reason === "received_share"
+          ? route.effectiveLimit > route.plannedLimit
+          : route.reason === "trimmed_to_pool"
+            ? route.effectiveLimit < route.plannedLimit &&
+              route.effectiveLimit === route.personPoolTotal
+            : route.effectiveLimit === 0,
+    { message: "A route allocation must agree with its reason." },
+  );
+export type SourcingRunRouteAllocation = z.output<
+  typeof sourcingRunRouteAllocationSchema
+>;
+
+/** The frozen, deterministic per-generation route allocation of one Run. */
+export const allocateSourcingRunRoutesResultSchema = z.discriminatedUnion(
+  "outcome",
+  [
+    z
+      .object({
+        schemaVersion: z.literal(1),
+        outcome: z.literal("allocated"),
+        unabsorbedCount: z.number().int().min(0).max(500),
+        routes: z
+          .array(sourcingRunRouteAllocationSchema)
+          .min(1)
+          .max(strategyRouteMaximumCountV3)
+          .refine(
+            (routes) =>
+              routes.every((route, index) => route.routeOrdinal === index),
+            { message: "Route ordinals must be contiguous from zero." },
+          ),
+      })
+      .strict(),
+    z
+      .object({
+        schemaVersion: z.literal(1),
+        outcome: z.literal("wait"),
+        retryAfterMs: z.number().int().min(1).max(125_000),
+      })
+      .strict(),
+    z
+      .object({
+        schemaVersion: z.literal(1),
+        outcome: z.enum(["not_found", "stale", "incomplete"]),
+      })
+      .strict(),
+  ],
+);
+export type AllocateSourcingRunRoutesResult = z.output<
+  typeof allocateSourcingRunRoutesResultSchema
 >;
 
 /**

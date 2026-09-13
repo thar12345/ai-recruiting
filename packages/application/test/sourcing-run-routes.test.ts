@@ -44,6 +44,7 @@ function route(ordinal: number, overrides: Record<string, unknown> = {}) {
     retrievalFitCounts: null,
     cohortPlan: null,
     cohort: null,
+    allocation: null,
     ...overrides,
   };
 }

@@ -849,7 +849,7 @@
             "batchLabel": "Requested batch",
             "batchOption": "{count, number} profiles",
             "searchEstimate": "Search reservation: up to {credits, number} Crust credits.",
-            "searchEstimateWithCohorts": "Search reservation: up to {credits, number} Crust credits, including up to {cohortCredits, number} for company cohort Searches.",
+            "searchEstimateWithCohorts": "Search reservation: up to {credits, number} Crust credits, including up to {cohortCredits, number} for company cohort Searches and their person-pool counts.",
             "scoringEstimate": "Maximum scoring reservation: {amount} USD. Actual and unknown spend are recorded separately.",
             "scoringUnavailable": "Scoring-credit ceiling is unavailable until the scoring executor and policy are enabled.",
             "open": "Review run request",
@@ -933,7 +933,15 @@
               "succeeded": "Search complete",
               "failed_before_dispatch": "Not sent",
               "refused": "Search refused",
-              "unknown": "Search outcome unknown"
+              "unknown": "Search outcome unknown",
+              "released": "Share moved to other routes"
+            },
+            "allocation": {
+              "limitChanged": "{effective, number} (planned {planned, number})",
+              "releasedEmptyCohort": "No company matched, so this route's {planned, number} profiles went to the other routes.",
+              "releasedEmptyPool": "The matched companies had {count, plural, one {# person} other {# people}} for this search, so this route's {planned, number} profiles went to the other routes.",
+              "trimmedToPool": "The matched companies had {count, plural, one {# person} other {# people}} for this search, so this route keeps {effective, number} profiles and gave {released, number} to the other routes.",
+              "receivedShare": "Received {received, number} profiles from a company-first route that could not fill its share."
             },
             "ingestionStates": {
               "pending": "Waiting to ingest",
@@ -1648,6 +1656,7 @@
               "too_narrow": "Pool at generation: about {count, number} people, below the 50 target.",
               "cohortUpperBound": "Pool at generation: at most {count, number} people, the person template before the company cohort (an upper bound).",
               "unmeasured": "Pool not measured: generation saved this version before this route could be counted.",
+              "regenerationRefused": "Generation tried to bring this pool into the target range, but that regeneration was refused because {reason}, so this route was kept as measured.",
               "unmeasuredTitle": "{count, plural, one {# route pool wasn’t measured} other {# route pools weren’t measured}}",
               "unmeasuredDescription": "Generation ran out of time to count every route before saving this version, so it wasn’t checked against the 50 to 50,000 target. Estimate the pool size before requesting a run."
             },
@@ -1920,6 +1929,8 @@
             "executionAttempts": "Execution attempts",
             "executionAttemptsValue": "{count, number}",
             "errorCode": "Error code",
+            "refusals": "Refused attempts",
+            "refusalAttempt": "Attempt {attempt, number}: {reason}",
             "retryUnavailable": "This exact generation is not eligible for retry.",
             "statuses": {
               "cancelled": "Cancelled",
@@ -1929,6 +1940,20 @@
               "processing": "Processing",
               "succeeded": "Succeeded"
             }
+          },
+          "generationRefusals": {
+            "codes": {
+              "strategy_anti_pattern_coverage_invalid": "a Role Brain anti-pattern wasn’t covered by a penalty or exclusion criterion",
+              "strategy_source_manifest_invalid": "it cited a Brain source that doesn’t exist or doesn’t match",
+              "strategy_route_query_ungrounded": "a ranked route query used a term no Brain or filter carries",
+              "strategy_company_cohort_ungrounded": "a company-first route named a company the Company Brain doesn’t state",
+              "strategy_coordinate_evidence_invalid": "a radius filter used coordinates no Brain item carries",
+              "strategy_mapping_invalid": "the Filters didn’t form a valid search",
+              "strategy_generation_envelope_invalid": "the output didn’t match the reviewed schema",
+              "strategy_generation_scope_invalid": "the loaded inputs didn’t belong to this Role"
+            },
+            "validation": "the output failed validation ({code})",
+            "provider": "the model call didn’t complete ({code})"
           },
           "polling": {
             "pausedDescription": "Automatic updates paused after two minutes. Refresh Strategy to check the latest persisted state.",
