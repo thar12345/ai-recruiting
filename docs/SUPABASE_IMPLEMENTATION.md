@@ -527,11 +527,11 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260909160000`. Both the web and worker runtime minima
-advance to that revision because this application build calls the new protected
-feedback-review functions and registers its worker. The database compatibility
-floor remains `20260908022000`, the campaign-sequence audit revision; the
-A5 migrations are additive and do not prohibit an older compatible runtime.
+The checked maximum is `20260913160000`. The web and worker runtime minima are
+`20260913150100`; the database compatibility floor remains `20260908022000`,
+the campaign-sequence audit revision. Later migrations are additive and do not
+prohibit an older compatible runtime, while hosted release still requires the
+exact checked head and floor.
 Revision `20260909160000` adds the exact bounded feedback-review contract,
 protected request/read/accept/reject functions, worker claim/settle/dead-letter
 functions, inactive prompt, and `feedback_confirmed` Strategy provenance.
