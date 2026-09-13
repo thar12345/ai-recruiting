@@ -66,12 +66,7 @@
       "rawCohortChildren": null,
       "filters": {
         "routeCount": 4,
-        "routeShares": [
-          35,
-          25,
-          20,
-          20
-        ],
+        "routeShares": [35, 25, 20, 20],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
         "exclusionFamiliesComplete": {
@@ -146,12 +141,7 @@
       "rawCohortChildren": null,
       "filters": {
         "routeCount": 4,
-        "routeShares": [
-          35,
-          25,
-          20,
-          20
-        ],
+        "routeShares": [35, 25, 20, 20],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
         "exclusionFamiliesComplete": {
@@ -196,9 +186,7 @@
       "outcome": "failed",
       "providerErrorCode": "strategy_output_invalid",
       "validationErrorCode": "strategy_employment_correlation_required",
-      "failingChecks": [
-        "validation_refused"
-      ],
+      "failingChecks": ["validation_refused"],
       "warningCodes": [],
       "usage": {
         "inputTokens": 16503,

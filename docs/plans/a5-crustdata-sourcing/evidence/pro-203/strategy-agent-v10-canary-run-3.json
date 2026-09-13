@@ -33,9 +33,7 @@
           "message:strategy_item:route_child": 1
         }
       },
-      "failingChecks": [
-        "agent_turn_not_completed"
-      ],
+      "failingChecks": ["agent_turn_not_completed"],
       "usage": {
         "inputTokens": 14733,
         "outputTokens": 617,

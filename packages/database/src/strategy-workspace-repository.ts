@@ -817,9 +817,7 @@ function mapGenerationRoutePools(
           !closedRefusalCodePattern.test(refinement.errorCode) ||
           (refinement.validationErrorCode !== null &&
             (typeof refinement.validationErrorCode !== "string" ||
-              !closedRefusalCodePattern.test(
-                refinement.validationErrorCode,
-              )))))
+              !closedRefusalCodePattern.test(refinement.validationErrorCode)))))
     ) {
       throw new Error("Invalid Strategy workspace route pools.");
     }

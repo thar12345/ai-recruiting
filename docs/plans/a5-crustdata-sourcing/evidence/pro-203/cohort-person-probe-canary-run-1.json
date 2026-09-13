@@ -26,9 +26,7 @@
       "variant": "narrow",
       "schemaAccepted": true,
       "requestShape": {
-        "fields": [
-          "crustdata_person_id"
-        ],
+        "fields": ["crustdata_person_id"],
         "limit": 1,
         "sortCount": 1,
         "outerConditionCount": 8,
@@ -52,9 +50,7 @@
       "variant": "broad",
       "schemaAccepted": true,
       "requestShape": {
-        "fields": [
-          "crustdata_person_id"
-        ],
+        "fields": ["crustdata_person_id"],
         "limit": 1,
         "sortCount": 1,
         "outerConditionCount": 8,

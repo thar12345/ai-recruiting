@@ -1364,7 +1364,9 @@ describe("sourcing Run executor", () => {
       }).execute({ events: [event] });
 
       expect(result.error).toBeUndefined();
-      expect(cohortStore.admitCompanyCohortPersonProbe).toHaveBeenCalledTimes(2);
+      expect(cohortStore.admitCompanyCohortPersonProbe).toHaveBeenCalledTimes(
+        2,
+      );
       expect(personPoolProbe.probe).not.toHaveBeenCalled();
       expect(
         vi.mocked(result.ctx.step.sleep).mock.calls.map(([id]) => String(id)),

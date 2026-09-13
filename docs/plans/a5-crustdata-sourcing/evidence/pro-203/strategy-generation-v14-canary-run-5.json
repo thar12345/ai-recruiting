@@ -66,12 +66,7 @@
       "rawCohortChildren": null,
       "filters": {
         "routeCount": 4,
-        "routeShares": [
-          35,
-          30,
-          20,
-          15
-        ],
+        "routeShares": [35, 30, 20, 15],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
         "exclusionFamiliesComplete": {
@@ -147,12 +142,7 @@
       "rawCohortChildren": null,
       "filters": {
         "routeCount": 4,
-        "routeShares": [
-          35,
-          25,
-          20,
-          20
-        ],
+        "routeShares": [35, 25, 20, 20],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
         "exclusionFamiliesComplete": {
@@ -249,12 +239,7 @@
       "rawCohortChildren": null,
       "filters": {
         "routeCount": 4,
-        "routeShares": [
-          35,
-          25,
-          20,
-          20
-        ],
+        "routeShares": [35, 25, 20, 20],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
         "exclusionFamiliesComplete": {

@@ -205,7 +205,11 @@ describe("company cohort person pool probe", () => {
 
   it.each([
     [
-      { outcome: "measured" as const, schemaVersion: 1 as const, totalCount: 6 },
+      {
+        outcome: "measured" as const,
+        schemaVersion: 1 as const,
+        totalCount: 6,
+      },
       { outcome: "measured", totalCount: 6 },
     ],
     [
@@ -217,35 +221,46 @@ describe("company cohort person pool probe", () => {
       { outcome: "unmeasured" },
     ],
     [
-      { outcome: "wait" as const, retryAfterMs: 2000, schemaVersion: 1 as const },
+      {
+        outcome: "wait" as const,
+        retryAfterMs: 2000,
+        schemaVersion: 1 as const,
+      },
       { outcome: "wait", retryAfterMs: 2000 },
     ],
     [
       { outcome: "not_resolved" as const, schemaVersion: 1 as const },
       { outcome: "not_resolved" },
     ],
-  ])("answers a non-calling admission without a provider call", async (admission, expected) => {
-    const probe = provider(5);
-    await expect(
-      probeCompanyCohortPersonPool(
-        {
-          newClaimToken: () => claimToken,
-          provider: probe,
-          store: store({
-            admitCompanyCohortPersonProbe: vi.fn(async () => admission),
-          }),
-        },
-        command,
-      ),
-    ).resolves.toEqual(expected);
-    expect(probe.probe).not.toHaveBeenCalled();
-  });
+  ])(
+    "answers a non-calling admission without a provider call",
+    async (admission, expected) => {
+      const probe = provider(5);
+      await expect(
+        probeCompanyCohortPersonPool(
+          {
+            newClaimToken: () => claimToken,
+            provider: probe,
+            store: store({
+              admitCompanyCohortPersonProbe: vi.fn(async () => admission),
+            }),
+          },
+          command,
+        ),
+      ).resolves.toEqual(expected);
+      expect(probe.probe).not.toHaveBeenCalled();
+    },
+  );
 
   it("refuses an invalid command before admission", async () => {
     const ports = store();
     await expect(
       probeCompanyCohortPersonPool(
-        { newClaimToken: () => claimToken, provider: provider(1), store: ports },
+        {
+          newClaimToken: () => claimToken,
+          provider: provider(1),
+          store: ports,
+        },
         { ...command, routeOrdinal: 4 },
       ),
     ).resolves.toEqual({ outcome: "unavailable" });

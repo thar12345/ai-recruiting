@@ -91,7 +91,9 @@ test("the plan is bounded to one small Company Search and two limit-1 probes", a
   assert.equal(plan.companySearchRequest.limit, 3);
   assert.equal(plan.templates.length, 2);
   assert.equal(plan.estimatedMaximumMilliCredits, 150);
-  assert.ok(plan.estimatedMaximumMilliCredits <= plan.cumulativeMilliCreditCeiling);
+  assert.ok(
+    plan.estimatedMaximumMilliCredits <= plan.cumulativeMilliCreditCeiling,
+  );
   assert.match(plan.requestChecksum, /^[0-9a-f]{64}$/u);
   const [narrow, broad] = plan.templates;
   assert.ok(

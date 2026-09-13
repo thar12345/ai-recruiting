@@ -513,7 +513,9 @@ describe("SourcingRunPanel", () => {
               attemptCount: 0,
               childId: "competitor_alumni",
               cohort: {
-                companies: [{ companyName: "Synthetic Rival", headcountTotal: 400 }],
+                companies: [
+                  { companyName: "Synthetic Rival", headcountTotal: 400 },
+                ],
                 companyCount: 1,
                 outcome: "resolved",
                 providerTotalCount: 1,

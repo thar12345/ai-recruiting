@@ -23,9 +23,7 @@
       "warningCode": null,
       "changedBlocks": null,
       "proposal": null,
-      "failingChecks": [
-        "agent_turn_not_completed"
-      ],
+      "failingChecks": ["agent_turn_not_completed"],
       "usage": {
         "inputTokens": 14732,
         "outputTokens": 390,

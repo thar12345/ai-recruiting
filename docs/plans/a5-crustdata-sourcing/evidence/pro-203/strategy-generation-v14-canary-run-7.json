@@ -66,12 +66,7 @@
       "rawCohortChildren": null,
       "filters": {
         "routeCount": 4,
-        "routeShares": [
-          35,
-          25,
-          20,
-          20
-        ],
+        "routeShares": [35, 25, 20, 20],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
         "exclusionFamiliesComplete": {
@@ -81,9 +76,7 @@
         },
         "relocationRoute": true,
         "companyCohortRouteCount": 1,
-        "companyCohortBoundsUsed": [
-          "acquisitionStatus"
-        ],
+        "companyCohortBoundsUsed": ["acquisitionStatus"],
         "locationBounded": true,
         "hardConstraintCount": 9
       },
@@ -149,12 +142,7 @@
       "rawCohortChildren": null,
       "filters": {
         "routeCount": 4,
-        "routeShares": [
-          30,
-          25,
-          20,
-          25
-        ],
+        "routeShares": [30, 25, 20, 25],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
         "exclusionFamiliesComplete": {
@@ -164,9 +152,7 @@
         },
         "relocationRoute": true,
         "companyCohortRouteCount": 1,
-        "companyCohortBoundsUsed": [
-          "acquisitionStatus"
-        ],
+        "companyCohortBoundsUsed": ["acquisitionStatus"],
         "locationBounded": true,
         "hardConstraintCount": 9
       },
@@ -253,12 +239,7 @@
       "rawCohortChildren": null,
       "filters": {
         "routeCount": 4,
-        "routeShares": [
-          35,
-          25,
-          20,
-          20
-        ],
+        "routeShares": [35, 25, 20, 20],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
         "exclusionFamiliesComplete": {
@@ -268,9 +249,7 @@
         },
         "relocationRoute": true,
         "companyCohortRouteCount": 1,
-        "companyCohortBoundsUsed": [
-          "acquisitionStatus"
-        ],
+        "companyCohortBoundsUsed": ["acquisitionStatus"],
         "locationBounded": true,
         "hardConstraintCount": 9
       },

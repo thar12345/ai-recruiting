@@ -513,10 +513,8 @@ export const sourcingRunRouteAllocationSchema = z
         : route.reason === "received_share"
           ? route.effectiveLimit > route.plannedLimit
           : route.reason === "trimmed_to_pool"
-            ? route.effectiveLimit <
-                route.plannedLimit &&
-              route.effectiveLimit ===
-                route.personPoolTotal
+            ? route.effectiveLimit < route.plannedLimit &&
+              route.effectiveLimit === route.personPoolTotal
             : route.effectiveLimit === 0,
     { message: "A route allocation must agree with its reason." },
   );

@@ -509,8 +509,8 @@ export function createStrategyGenerationRefinementRepository(
       return Object.freeze({
         errorCode: value.errorCode as StrategyGenerationRefinementErrorCode,
         outcome: "failed" as const,
-        validationErrorCode: value.validationErrorCode as
-          StrategyGenerationValidationErrorCode | null,
+        validationErrorCode:
+          value.validationErrorCode as StrategyGenerationValidationErrorCode | null,
       }) satisfies FailStrategyGenerationAfterRefusalsResult;
     },
   });

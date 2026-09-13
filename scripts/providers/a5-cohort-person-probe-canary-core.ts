@@ -156,7 +156,9 @@ function filters(variant: A5CohortPersonProbeVariant) {
 type WireNode = Readonly<Record<string, unknown>>;
 
 /** Leaf conditions of a wire filter by field; values never leave. */
-export function wireLeafFields(node: unknown): Readonly<Record<string, number>> {
+export function wireLeafFields(
+  node: unknown,
+): Readonly<Record<string, number>> {
   const counts: Record<string, number> = {};
   const visit = (value: unknown) => {
     if (typeof value !== "object" || value === null) return;
@@ -344,7 +346,8 @@ export async function executeA5CohortPersonProbeCanary(
       endpoint: "company_search_adapter",
       providerDispatched: outcome.dispatched,
       providerOutcome: outcome.outcome,
-      providerErrorCode: outcome.outcome === "accepted" ? null : outcome.errorCode,
+      providerErrorCode:
+        outcome.outcome === "accepted" ? null : outcome.errorCode,
       returnedCompanies: providerCompanyIds.length,
       providerTotalCount:
         outcome.outcome === "accepted" ? outcome.value.totalCount : null,
@@ -364,7 +367,8 @@ export async function executeA5CohortPersonProbeCanary(
           leftWithinMonths: 12,
           providerCompanyIds,
         });
-  if (stopped === null && condition === null) stopped = "cohort_condition_invalid";
+  if (stopped === null && condition === null)
+    stopped = "cohort_condition_invalid";
 
   if (stopped === null) {
     const probe = await dependencies.createPoolProbe();
@@ -406,8 +410,9 @@ export async function executeA5CohortPersonProbeCanary(
           ).length,
           lastOuterConditionIsCohort:
             canonicalStrategyJson(
-              ((request.filters as WireNode).conditions as readonly unknown[])
-                .at(-1),
+              (
+                (request.filters as WireNode).conditions as readonly unknown[]
+              ).at(-1),
             ) === canonicalStrategyJson(condition),
         },
         templateLeafFields: wireLeafFields(template.wireFilter),

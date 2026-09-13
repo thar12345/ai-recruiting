@@ -21,13 +21,9 @@
       "providerErrorCode": null,
       "kind": "proposed_change",
       "warningCode": null,
-      "changedBlocks": [
-        "criteria"
-      ],
+      "changedBlocks": ["criteria"],
       "proposal": {
-        "changeKinds": [
-          "criteria_changed"
-        ],
+        "changeKinds": ["criteria_changed"],
         "criteriaByEffectBefore": {
           "positive": 6,
           "hard_exclude": 4,

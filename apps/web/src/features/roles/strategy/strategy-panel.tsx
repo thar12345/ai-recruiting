@@ -383,7 +383,10 @@ function LatestGeneration({ workspace }: StrategyWorkspaceProps) {
     "Product.Role.sourcing.strategy.generationRefusals",
   );
   const refusalReason = (
-    refusal: Readonly<{ errorCode: string; validationErrorCode: string | null }>,
+    refusal: Readonly<{
+      errorCode: string;
+      validationErrorCode: string | null;
+    }>,
   ) => {
     if (refusal.validationErrorCode === null)
       return refusalReasons("provider", { code: refusal.errorCode });
