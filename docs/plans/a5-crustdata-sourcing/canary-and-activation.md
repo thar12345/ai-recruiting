@@ -375,6 +375,26 @@ Run it under a new journal case once the balance is above the reserve, before `A
 | Generation v15 | `a4000000-0000-4000-8000-000000000021` | `f123379f7ee42e37224a705e39dcc6a13e450ca350d07b3b5ce1fb4d31fc6159` | `bf59b7c3359aa7c0c81161e726aed4a9071294d0f6cdc5ea0d0cafa2fa6a0dfc` |
 | Agent v11      | `a4000000-0000-4000-8000-000000000022` | `fe2b1ec1f95293596713056ba1512179617f2ac84b629b3cf00aef35b30a7264` | `422cbab95596a8f479458b6ff2f415ac582d0762040e8729456dec1e8678a7a9` |
 
+**OpenAI generation canary (2026-09-13, synthetic, no persistence).** `node --conditions=react-server --import tsx scripts/local/strategy-generation-v15-canary.ts --execute` runs PRO-203's three v14 cases: an initial generation, a pool-evidence regeneration and a refusal retry. The input is PRO-203's synthetic input plus four structural must-haves the String AI re-run left unknown after enrichment: applied AI, web data collection, reliable asynchronous systems, and owning a product on a small team. A case passes when:
+
+- every v14 check passes and validation refuses nothing;
+- location, seniority and title criteria resolve on Search under classifier v4;
+- every positive criterion names a fact a Search snapshot or enriched profile states;
+- every Role Brain must-have is still cited.
+
+The last two are canary heuristics; production scoring has no such gate. Evidence is in [`evidence/pro-210/`](evidence/pro-210/): closed tokens, counts, usage, and for a criterion read as quality-only, its classifier kinds and fixed diagnostic tokens, never its text.
+
+The final template passed runs 31, 32 and 33 consecutively. Every case had 5 or 6 of 12 to 14 weighted criteria resolvable on Search under classifier v4, and every weighted criterion enrichable by the heuristic. Calls used 16.7k to 17.7k input and 6.3k to 7.2k output tokens.
+
+The runs before that, all kept as evidence, came from five earlier drafts and one heuristic correction:
+
+- Runs 1–7 (two drafts) kept a quality-only positive criterion and were refused for grounding a Filters group node or for an `all` group of current-employment leaves.
+- Later drafts added, in order: the rule that stated facts never become Filters leaves and that grounding names only leaves and criteria; a final self-check of every positive criterion; examples for applied AI and asynchronous systems; and a grounding item-key check in that self-check.
+- Runs 23–26 on the final template each kept one quality-only criterion under the original heuristic. Its closed diagnostic tokens showed no working-style word: an industry criterion and payments-domain criteria. The heuristic now counts a criterion with any structured classifier kind, or a payments, fintech or industry word, as stated, while ownership and collaboration stay quality-only.
+- Runs 29 and 30 then failed once on structural refusals v14 also produces (`strategy_employment_correlation_required` for a nested current-title and seniority `all` group, and `strategy_hard_leaf_partition_invalid`), and once on a single prose-only criterion.
+
+Production's refusal retry absorbs those structural refusals.
+
 **OpenAI agent canary (2026-09-13, synthetic, no persistence).** `node --conditions=react-server --import tsx scripts/local/strategy-agent-v11-canary.ts --execute` sends PRO-203's two Member messages plus a third that asks for a criterion for people who thrive owning a product end to end on a small team. A case passes when every v10 check passes and no positive criterion is added or rewritten without naming a fact a profile states.
 
 Run 1 used a draft whose "shorten Criteria" answer rewrote all five anti-pattern coverage criteria. The final amendment says it never rewrites an existing hard_exclude or penalty criterion. Runs 2, 3 and 4 of the final template then passed all three cases consecutively, at about 15k input and 1.1k to 2.0k output tokens per call. In each run the backend and small-team cases produced proposals that kept all five coverage criteria, and the shorten case produced a grounded explanation. Evidence is in [`evidence/pro-210/`](evidence/pro-210/).
