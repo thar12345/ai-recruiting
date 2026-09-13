@@ -3761,6 +3761,9 @@ model sending_release_capability_evidence {
   @@schema("app")
 }
 
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model sending_release_effect_admissions {
   id                                  String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   authorization_id                    String                              @db.Uuid
@@ -3782,11 +3785,11 @@ model sending_release_effect_admissions {
   effect_claim_generation             BigInt
   correlation_id                      String                              @db.Uuid
   admitted_at                         DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  sending_release_authorizations      sending_release_authorizations      @relation(fields: [authorization_id, provider_connection_id, provider_workspace_key, capability_evidence_id, authorization_generation], references: [id, provider_connection_id, provider_workspace_key, capability_evidence_id, generation], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_effect_admissions_authorization_fkey")
-  sending_release_capability_evidence sending_release_capability_evidence @relation(fields: [capability_evidence_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_effect_admissions_evidence_fkey")
-  provider_connections                provider_connections                @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_effect_admissions_connection_fkey")
-  provider_campaigns                  provider_campaigns                  @relation(fields: [provider_campaign_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_effect_admissions_campaign_fkey")
-  provider_campaign_control_requests  provider_campaign_control_requests  @relation(fields: [control_request_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_effect_admissions_control_fkey")
+  sending_release_authorizations      sending_release_authorizations      @relation(fields: [authorization_id, provider_connection_id, provider_workspace_key, capability_evidence_id, authorization_generation], references: [id, provider_connection_id, provider_workspace_key, capability_evidence_id, generation], onUpdate: NoAction, map: "sending_release_effect_admissions_authorization_fkey")
+  provider_campaigns                  provider_campaigns                  @relation(fields: [provider_campaign_id], references: [id], onUpdate: NoAction, map: "sending_release_effect_admissions_campaign_fkey")
+  provider_connections                provider_connections                @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "sending_release_effect_admissions_connection_fkey")
+  provider_campaign_control_requests  provider_campaign_control_requests  @relation(fields: [control_request_id], references: [id], onUpdate: NoAction, map: "sending_release_effect_admissions_control_fkey")
+  sending_release_capability_evidence sending_release_capability_evidence @relation(fields: [capability_evidence_id, provider_connection_id, provider_workspace_key], references: [id, provider_connection_id, provider_workspace_key], onUpdate: NoAction, map: "sending_release_effect_admissions_evidence_fkey")
 
   @@index([authorization_id, admitted_at, id], map: "sending_release_effect_admissions_authorization_idx")
   @@index([provider_campaign_id, admitted_at, id], map: "sending_release_effect_admissions_campaign_idx")
