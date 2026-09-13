@@ -579,6 +579,10 @@ export function SourcingRunPanel({
     (closeOpen && closeState.status !== "success") ||
     (cancelOpen && cancelState.status !== "success");
 
+  // Every action on this panel revalidates the route, so a successful
+  // response already commits the refreshed page; only polling refreshes.
+  // Refreshing again on success would render the page twice and hold the
+  // Member's next mutation behind that render.
   const refreshPanel = useCallback(() => {
     if (refreshInFlight.current) return;
     refreshInFlight.current = true;
@@ -588,25 +592,6 @@ export function SourcingRunPanel({
   useEffect(() => {
     if (!refreshPending) refreshInFlight.current = false;
   }, [refreshPending]);
-
-  useEffect(() => {
-    if (
-      activationState.status === "success" ||
-      runState.status === "success" ||
-      retryState.status === "success" ||
-      closeState.status === "success" ||
-      cancelState.status === "success"
-    ) {
-      refreshPanel();
-    }
-  }, [
-    activationState.status,
-    cancelState.status,
-    closeState.status,
-    refreshPanel,
-    retryState.status,
-    runState.status,
-  ]);
 
   useEffect(() => {
     if (!activeRun) return;
