@@ -5,7 +5,7 @@
 -- once to the runner and N times to a call-counting shim, and this suite's
 -- declared plan must not depend on which rule the reader applies.
 begin;
-select plan(198);
+select plan(199);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.m10(n integer) returns uuid language sql immutable as $fn$
@@ -2255,8 +2255,17 @@ select is((select outcome from m10_successor_enqueue), 'enqueued',
 create temporary table m10_successor_claim as
 select * from private.claim_provider_campaign_control(
   pg_temp.m10(4520), pg_temp.m10(4521), pg_temp.m10(4522), 300);
+grant select on m10_successor_claim to provena_worker;
 select is((select outcome from m10_successor_claim), 'claimed',
   'the successor add claims its exact control and effect fences');
+set local role provena_worker;
+select is(private.admit_sending_release_effect(
+    pg_temp.m10(4520), pg_temp.m10(4521),
+    (select owner_generation from m10_successor_claim), pg_temp.m10(4522),
+    (select effect_generation from m10_successor_claim),
+    'sha256:' || pg_catalog.repeat('b',64), pg_temp.m10(4524))->>'outcome',
+  'admitted', 'the later-day successor crosses a fresh exact effect admission');
+set local role provena_migrator;
 select is(private.mark_release_control_dispatched(
     pg_temp.m10(4520), pg_temp.m10(4521),
     (select owner_generation from m10_successor_claim)),
