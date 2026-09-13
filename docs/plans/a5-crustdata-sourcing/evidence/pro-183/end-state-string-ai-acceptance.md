@@ -12,7 +12,9 @@ request IDs. It follows the [Phase 2 note](../pro-182/phase-2-string-ai-acceptan
   was reset. A 0600 backup was taken first. The twelve pending migrations
   `20260912160000`–`20260912180000` were applied forward with the repository-pinned Supabase
   CLI (`migration up --include-all --local`) with no conflict. The head is now
-  `20260912180000`, and `pnpm local:health` passed.
+  `20260912180000`, and `pnpm local:health` passed. PRO-195 (compact expansion and
+  feedback-review prompts, migration `20260912200000`) merged to `main` at `3ceed1f8` after
+  this run. The main checkout stayed at `f485f5dd`, and that migration was not applied.
 - Activated locally:
   - generation v13 and agent v9, through `pnpm local:ai:prompts` with explicit ids after a
     preview. Template and schema hashes matched the reviewed rows. This retired v11 and v7.
