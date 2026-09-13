@@ -261,7 +261,10 @@ begin
       select 1 from app.send_release_batches batch
       where batch.id = control_row.subject_id
         and batch.provider_campaign_id = control_row.provider_campaign_id
-        and batch.state = 'running'))
+        -- Admission is the final pre-dispatch boundary. A release batch remains
+        -- prepared until provider evidence settles it; no caller may invent a
+        -- running projection merely to cross this gate.
+        and batch.state = 'prepared'))
     or (effect_kind_value = 'lead_resume' and not exists (
       select 1 from app.enrollment_control_transitions transition
       where transition.id = control_row.subject_id

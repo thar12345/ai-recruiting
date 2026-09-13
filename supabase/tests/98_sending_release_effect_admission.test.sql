@@ -82,7 +82,7 @@ insert into app.send_release_batches(id,company_id,role_id,campaign_id,campaign_
 values(pg_temp.s20b(31),pg_temp.s20b(13),pg_temp.s20b(12),pg_temp.s20b(11),
   pg_temp.s20b(15),pg_temp.s20b(10),pg_temp.s20b(14),current_date,pg_temp.s20b(16),
   'snd20b',repeat('2',64),pg_temp.s20b(17),1,'{}',pg_temp.s20b_policy(),1,
-  '{"schemaVersion":1,"excluded":[]}','running',pg_temp.s20b(18));
+  '{"schemaVersion":1,"excluded":[]}','prepared',pg_temp.s20b(18));
 insert into app.enrollment_control_transitions(id,sequence_enrollment_id,
   provider_campaign_id,campaign_id,role_id,company_id,campaign_membership_id,person_id,
   contact_method_id,kind,cause,control_generation,desired_target,request_hash,state,
