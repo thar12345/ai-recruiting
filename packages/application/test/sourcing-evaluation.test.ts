@@ -648,18 +648,46 @@ describe("executeSourcingEvaluation", () => {
     });
   });
 
-  it("never retries a connection lost after dispatch or a thrown scorer", async () => {
-    const lost = fixture();
-    lost.settle.mockResolvedValue({ outcome: "failed" });
-    lost.score.mockResolvedValue(
-      unavailableOutcome("provider_connection_lost"),
-    );
-    await expect(lost.run()).resolves.toEqual({ outcome: "failed" });
-    expect(lost.score).toHaveBeenCalledTimes(1);
-    expect(lost.settle.mock.calls[0]![0].settlement).toMatchObject({
-      failureSubCode: "provider_connection_lost",
-      providerRetry: null,
+  it("retries a connection lost before any response once when it carries no usage or response id", async () => {
+    const f = fixture();
+    f.score
+      .mockResolvedValueOnce(unavailableOutcome("provider_connection_lost"))
+      .mockResolvedValueOnce(succeeded);
+    await expect(f.run()).resolves.toEqual({
+      evaluationId: ids.evaluation,
+      outcome: "accepted",
     });
+    expect(f.claim).toHaveBeenCalledTimes(1);
+    expect(f.mark).toHaveBeenCalledTimes(1);
+    expect(f.score).toHaveBeenCalledTimes(2);
+    expect(f.settle.mock.calls[0]![0].settlement).toMatchObject({
+      outcome: "accepted",
+      providerRetry: { retriedFailureSubCode: "provider_connection_lost" },
+    });
+  });
+
+  it("never retries a lost connection that shows the request reached the provider, or a thrown scorer", async () => {
+    for (const evidence of [
+      { providerResponseId: "resp_synthetic" },
+      {
+        inputTokenCount: 211,
+        outputTokenCount: 0,
+        usageMeasurementStatus: "measured" as const,
+      },
+    ]) {
+      const lost = fixture();
+      lost.settle.mockResolvedValue({ outcome: "failed" });
+      lost.score.mockResolvedValue({
+        ...unavailableOutcome("provider_connection_lost"),
+        ...evidence,
+      });
+      await expect(lost.run()).resolves.toEqual({ outcome: "failed" });
+      expect(lost.score).toHaveBeenCalledTimes(1);
+      expect(lost.settle.mock.calls[0]![0].settlement).toMatchObject({
+        failureSubCode: "provider_connection_lost",
+        providerRetry: null,
+      });
+    }
 
     const thrown = fixture();
     thrown.settle.mockResolvedValue({ outcome: "failed" });

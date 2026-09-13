@@ -220,8 +220,9 @@ export type SourcingScoringErrorCode =
 /**
  * Closed causes persisted on a failed scoring attempt beside its outcome:
  * the exact assessment validation refusal, the unreadable-output kind, the
- * provider-unavailable cause, or a database refusal of output the
- * application accepted.
+ * provider-unavailable cause, a response cut at the pinned output-token cap,
+ * a request deadline that elapsed after dispatch, or a database refusal of
+ * output the application accepted.
  */
 export const sourcingScoringFailureSubCodes = Object.freeze([
   "sourcing_scoring_criterion_mismatch",
@@ -241,6 +242,8 @@ export const sourcingScoringFailureSubCodes = Object.freeze([
   "provider_http_conflict",
   "provider_http_server_error",
   "provider_response_server_error",
+  "provider_output_token_limit",
+  "provider_deadline_exceeded",
   "scorer_threw",
   "database_validation_refused",
 ] as const);
@@ -249,12 +252,15 @@ export type SourcingScoringFailureSubCode =
   (typeof sourcingScoringFailureSubCodes)[number];
 
 /**
- * Provider-unavailable causes that are definite and unbilled: the provider
- * answered with a failure status, or the connection was never established.
- * Exactly these may be retried once inside the same paid-call fence; a lost
- * connection after dispatch is ambiguous and never retried.
+ * Provider-unavailable causes that may be retried once inside the same
+ * paid-call fence: the provider answered with a failure status, the
+ * connection was never established, or the connection was lost before any
+ * response. The last is retryable only while the failed outcome carries no
+ * usage and no response id; any sign that a response reached Provena makes
+ * it ambiguous, and an elapsed deadline is never retried.
  */
 export const sourcingScoringRetryableFailureSubCodes = Object.freeze([
+  "provider_connection_lost",
   "provider_connection_not_established",
   "provider_http_conflict",
   "provider_http_server_error",

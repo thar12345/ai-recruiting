@@ -69,6 +69,8 @@ export type CandidateScoringFailureCause = Extract<
   | "provider_http_conflict"
   | "provider_http_server_error"
   | "provider_response_server_error"
+  | "provider_output_token_limit"
+  | "provider_deadline_exceeded"
   | "scorer_threw"
   | "sourcing_scoring_output_not_json"
   | "sourcing_scoring_output_schema_invalid"
@@ -872,13 +874,17 @@ export async function executeSourcingEvaluation(
     }
   };
   let providerOutcome = await invokeScorer();
-  // Exactly one retry, inside the same attempt, provider effect and lease,
-  // for a provider answer that is definite and unbilled. An ambiguous lost
-  // connection or a thrown scorer is never re-sent.
+  // Exactly one retry, inside the same attempt, provider effect and lease, for
+  // a provider failure that carries no usage and no response id: a failure
+  // status, a connection never established, or a connection lost before any
+  // response. A response, measured usage, an elapsed deadline or a thrown
+  // scorer shows the request may have reached the provider and is never re-sent.
   let providerRetry: CandidateScoringProviderRetry | null = null;
   if (
     providerOutcome.outcome === "failed" &&
     providerOutcome.errorCode === "provider_unavailable" &&
+    providerOutcome.usageMeasurementStatus === "unknown" &&
+    providerOutcome.providerResponseId === null &&
     isSourcingScoringRetryableFailureSubCode(providerOutcome.failureCause) &&
     leaseHoldsAnotherRequest(claim.leaseExpiresAt, dependencies.now)
   ) {

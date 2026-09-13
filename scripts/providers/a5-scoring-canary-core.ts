@@ -264,8 +264,14 @@ export type A5ScoringV5CanaryCase =
   | "scorer_v5_input_bounds"
   | "scorer_v5_thin_github"
   | "scorer_v5_thin_no_github";
+/** A String AI-sized Stage-2 measurement: rubric size and retained sample. */
+export type A5ScoringStage2MeasureCase =
+  `scorer_v5_stage2_measure_${"15c" | "16c"}_s${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 type A5ScoringPolicyV2CanaryCase =
-  A5ScoringV3CanaryCase | A5ScoringV4CanaryCase | A5ScoringV5CanaryCase;
+  | A5ScoringV3CanaryCase
+  | A5ScoringV4CanaryCase
+  | A5ScoringV5CanaryCase
+  | A5ScoringStage2MeasureCase;
 
 const promptV2TemplateChecksum =
   "a2a665159924499e5de53b65d9ed5458b30533f41991bb1253e90bfd167142d4";
@@ -1083,3 +1089,524 @@ export async function executeA5ScoringV3Canary(
 
 export const executeA5ScoringV4Canary = executeA5ScoringV3Canary;
 export const executeA5ScoringV5Canary = executeA5ScoringV3Canary;
+
+const stage2MeasureSamples = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+
+export const a5ScoringStage2MeasureCases: readonly A5ScoringStage2MeasureCase[] =
+  Object.freeze(
+    (["15c", "16c"] as const).flatMap((size) =>
+      stage2MeasureSamples.map(
+        (sample): A5ScoringStage2MeasureCase =>
+          `scorer_v5_stage2_measure_${size}_s${sample}`,
+      ),
+    ),
+  );
+
+type Stage2MeasureCriterion = StrategyCriteriaV1["items"][number];
+
+function stage2MeasureCriterion(
+  ordinal: number,
+  id: string,
+  label: string,
+  description: string,
+  effect: "penalty" | "positive",
+  magnitude: 1 | 2 | 3,
+): Stage2MeasureCriterion {
+  return {
+    id,
+    label,
+    description,
+    effect,
+    magnitude,
+    weightLabel:
+      magnitude === 1
+        ? "low"
+        : magnitude === 2
+          ? "medium"
+          : effect === "penalty"
+            ? "heavy"
+            : "high",
+    ordinal,
+    hardConstraintFilterIds: [],
+  };
+}
+
+/**
+ * Run 9's Strategy shape: location, seniority and title resolvable on Search,
+ * nine prose positives and three penalties. Its hard exclusion at ordinal 12
+ * is enforced by Filters and never scored, so the 15-criterion rubric keeps
+ * that gap; the 16-criterion rubric scores a positive there instead.
+ */
+function stage2MeasureCriteria(scored: 15 | 16): StrategyCriteriaV1 {
+  const positive = (
+    ordinal: number,
+    id: string,
+    label: string,
+    description: string,
+    magnitude: 1 | 2 | 3,
+  ) =>
+    stage2MeasureCriterion(
+      ordinal,
+      id,
+      label,
+      description,
+      "positive",
+      magnitude,
+    );
+  const penalty = (
+    ordinal: number,
+    id: string,
+    label: string,
+    description: string,
+  ) => stage2MeasureCriterion(ordinal, id, label, description, "penalty", 2);
+  return {
+    schemaVersion: 1,
+    items: [
+      positive(
+        0,
+        "nyc_area_or_relocation_fit",
+        "NYC area or relocation fit",
+        "Lives in the New York City metro area or states willingness to relocate there.",
+        3,
+      ),
+      positive(
+        1,
+        "senior_seniority_level",
+        "Senior seniority level",
+        "Current seniority level is senior, staff or principal.",
+        2,
+      ),
+      positive(
+        2,
+        "engineering_title_family",
+        "Engineering title family",
+        "Current title is a software, backend, infrastructure or platform engineer title.",
+        3,
+      ),
+      positive(
+        3,
+        "adjacent_product_background",
+        "Adjacent product background",
+        "Has built developer tools, data products or API platforms used by other engineers.",
+        2,
+      ),
+      positive(
+        4,
+        "backend_infrastructure_depth",
+        "Backend and infrastructure depth",
+        "Demonstrates depth in backend services, databases and cloud infrastructure.",
+        3,
+      ),
+      positive(
+        5,
+        "senior_ic_scope",
+        "Senior IC scope and judgment",
+        "Has led technical design and made architecture decisions as an individual contributor.",
+        2,
+      ),
+      positive(
+        6,
+        "production_system_ownership",
+        "Production system ownership",
+        "Has owned production systems including on-call, reliability and incident response.",
+        2,
+      ),
+      positive(
+        7,
+        "small_team_new_product",
+        "Small team or new product ownership",
+        "Has worked on a small team or built a new product from zero to launch.",
+        1,
+      ),
+      positive(
+        8,
+        "end_to_end_ownership",
+        "End-to-end technical ownership",
+        "Has owned features end to end from design through deployment and operation.",
+        2,
+      ),
+      positive(
+        9,
+        "reliable_async_systems",
+        "Reliable asynchronous systems",
+        "Has built reliable asynchronous systems such as queues, workers or event pipelines.",
+        2,
+      ),
+      positive(
+        10,
+        "web_data_collection",
+        "Web data collection experience",
+        "Has built web crawling, scraping or large-scale data collection systems.",
+        1,
+      ),
+      positive(
+        11,
+        "applied_ai_systems",
+        "Applied AI systems",
+        "Has shipped applied AI or machine learning systems into production.",
+        1,
+      ),
+      ...(scored === 16
+        ? [
+            positive(
+              12,
+              "distributed_systems_scale",
+              "Distributed systems at scale",
+              "Has operated distributed systems at scale across multiple regions.",
+              2,
+            ),
+          ]
+        : []),
+      penalty(
+        13,
+        "frontend_without_backend",
+        "Frontend without backend",
+        "Experience is only frontend engineering without backend or infrastructure work.",
+      ),
+      penalty(
+        14,
+        "research_only",
+        "Research only",
+        "Experience is only academic or industrial research without production engineering.",
+      ),
+      penalty(
+        15,
+        "system_administration_only",
+        "System administration only",
+        "Experience is only system administration or IT support without software engineering.",
+      ),
+    ],
+  };
+}
+
+const stage2MeasureSummary =
+  "Senior backend engineer with nine years building data-intensive products. I design and operate event-driven services in Go and Python, own PostgreSQL and Kafka infrastructure on AWS, and lead architecture reviews for my team. Recently I built a document ingestion platform that crawls and normalizes public web sources, added an embeddings-based retrieval service used by our product search, and moved our job orchestration to idempotent workers with dead-letter recovery. I enjoy small teams, ship end to end from design documents to on-call, and mentor engineers on testing, observability and incident reviews. Open to relocating to New York.";
+
+const stage2MeasureSkills = [
+  "Go",
+  "Python",
+  "PostgreSQL",
+  "Kafka",
+  "AWS",
+  "Kubernetes",
+  "Terraform",
+  "gRPC",
+  "Redis",
+  "Distributed Systems",
+  "Event-Driven Architecture",
+  "Data Pipelines",
+  "Web Scraping",
+  "Elasticsearch",
+  "Machine Learning",
+  "Observability",
+  "System Design",
+  "Docker",
+  "TypeScript",
+  "REST APIs",
+  "Microservices",
+  "CI/CD",
+  "Linux",
+  "Technical Leadership",
+] as const;
+
+/** Seven distinct synthetic role descriptions: two current, five past. */
+const stage2MeasureRoleDescriptions = [
+  "Lead backend engineer for the ingestion platform. Designed the Kafka and Go event pipeline that processes forty million documents a day with idempotent retries and dead-letter recovery, own the PostgreSQL schema and query performance, and run the weekly on-call rotation. Wrote the design documents for the move to partitioned storage and reviewed every change to the scheduling service. Mentor three engineers through design reviews and incident postmortems.",
+  "Staff engineer on a two-person team that built a retrieval service from zero to launch in five months. Chose the architecture, implemented embedding generation workers in Python, served nearest-neighbour search behind a gRPC API and set latency budgets and dashboards. Owned deployment on Kubernetes with Terraform and handled production incidents during the launch quarter.",
+  "Senior software engineer on the crawling team. Built distributed crawlers that fetched and parsed public web pages at scale, respected robots rules and rate limits, deduplicated content with shingling and stored normalized records in Elasticsearch. Reduced crawl cost by a third by rewriting the fetch scheduler and added alerting for stalled partitions.",
+  "Software engineer building internal developer tools. Created a service template and command-line tool used by sixty engineers to scaffold, test and deploy microservices, maintained the shared CI pipelines and wrote documentation and onboarding guides. Partnered with the platform team to standardize logging and tracing across services.",
+  "Backend engineer at a payments startup of twelve people. Implemented the ledger service and reconciliation jobs in Go, integrated card processors through REST APIs, and built the asynchronous webhook delivery system with retries and signing. Participated in on-call and led the incident review after a duplicate settlement event.",
+  "Software engineer on an analytics product. Built batch and streaming data pipelines that aggregated usage events into customer-facing dashboards, optimized PostgreSQL queries and materialized views, and maintained the Redis caching layer. Worked with product managers to scope features and shipped them from specification to release.",
+  "Junior software engineer on a machine learning research group. Wrote Python tooling to train and evaluate text classification models, packaged a model behind an internal HTTP service for a pilot, and maintained the Linux servers and GPU scheduling scripts the group used for experiments.",
+] as const;
+
+/** A String AI-sized enriched engineer: two current and five past roles. */
+function stage2MeasureSnapshot(): SourcingProfessionalProfileSnapshotV2 {
+  const [firstCurrent, secondCurrent, ...pastDescriptions] =
+    stage2MeasureRoleDescriptions;
+  const base = a5ScoringEnrichedEngineerSnapshot({
+    currentDescription: firstCurrent,
+    github: syntheticGithub,
+    pastDescription: pastDescriptions[0] ?? null,
+    skills: stage2MeasureSkills,
+    summary: stage2MeasureSummary,
+  });
+  const current = base.currentEmployment[0];
+  const past = base.pastEmployment[0];
+  if (current === undefined || past === undefined)
+    throw new Error("Synthetic Stage-2 measurement profile unavailable.");
+  const described = <
+    T extends Readonly<{
+      description: SourcingProfessionalProfileSnapshotV2["currentEmployment"][number]["description"];
+    }>,
+  >(
+    job: T,
+    value: string,
+  ): T => ({
+    ...job,
+    description: {
+      availability: "present" as const,
+      sourceFieldId: job.description.sourceFieldId,
+      truncation: null,
+      value,
+    },
+  });
+  return {
+    ...base,
+    currentEmployment: [firstCurrent, secondCurrent].map((value, ordinal) =>
+      described(renumberedJob(current, ordinal), value),
+    ),
+    pastEmployment: pastDescriptions.map((value, ordinal) =>
+      described(renumberedJob(past, ordinal), value),
+    ),
+  };
+}
+
+/**
+ * One String AI-sized Stage-2 request on scorer prompt v5 and classifier v4.
+ * The measurement cap and deadline are generous so the natural output size and
+ * latency are observed rather than cut at the reviewed limits.
+ */
+export function a5ScoringStage2MeasurePlan(
+  caseId: A5ScoringStage2MeasureCase,
+  promptV2Migration: string,
+  promptV3Migration: string,
+  promptV4Migration: string,
+  promptV5Migration: string,
+) {
+  const criteriaCount = caseId.includes("_16c_") ? 16 : 15;
+  return Object.freeze({
+    ...scoringPolicyV2CanaryPlan({
+      caseId,
+      classifierVersion: "strategy-criterion-evidence-v4",
+      costPolicyId: "openai-gpt-5.6-terra-2026-09-12-v5",
+      criteria: stage2MeasureCriteria(criteriaCount),
+      evidenceScope: "profile_enrich",
+      promptId: "a5080000-0000-4000-8000-000000000005",
+      snapshot: stage2MeasureSnapshot(),
+      template: a5ScoringPromptV5Template(
+        promptV2Migration,
+        promptV3Migration,
+        promptV4Migration,
+        promptV5Migration,
+      ),
+    }),
+    criteriaCount,
+    measurementLimits: Object.freeze({
+      maximumOutputTokens: 16_000,
+      requestTimeoutMilliseconds: 180_000,
+    }),
+  });
+}
+
+/** Closed tokens and counts from one provider response; never its text. */
+export type A5Stage2ResponseObservation = Readonly<{
+  elapsedMs: number;
+  incompleteReason: string | null;
+  outputTokenCount: number | null;
+  reasoningTokenCount: number | null;
+  responseStatus: string | null;
+  thrown: boolean;
+  visibleOutputUtf8Bytes: number | null;
+}>;
+
+function isMeasureRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function measureToken(value: unknown): string | null {
+  return typeof value === "string" && /^[a-z_]{1,40}$/u.test(value)
+    ? value
+    : null;
+}
+
+function measureCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : null;
+}
+
+export function observeA5Stage2Response(
+  response: unknown,
+  elapsedMs: number,
+): A5Stage2ResponseObservation {
+  const body = isMeasureRecord(response) ? response : {};
+  const usage = isMeasureRecord(body.usage) ? body.usage : {};
+  const details = isMeasureRecord(usage.output_tokens_details)
+    ? usage.output_tokens_details
+    : {};
+  const incomplete = isMeasureRecord(body.incomplete_details)
+    ? body.incomplete_details
+    : {};
+  return Object.freeze({
+    elapsedMs,
+    incompleteReason: measureToken(incomplete.reason),
+    outputTokenCount: measureCount(usage.output_tokens),
+    reasoningTokenCount: measureCount(details.reasoning_tokens),
+    responseStatus: measureToken(body.status),
+    thrown: false,
+    visibleOutputUtf8Bytes:
+      typeof body.output_text === "string"
+        ? Buffer.byteLength(body.output_text)
+        : null,
+  });
+}
+
+export function a5Stage2ThrownObservation(
+  elapsedMs: number,
+): A5Stage2ResponseObservation {
+  return Object.freeze({
+    elapsedMs,
+    incompleteReason: null,
+    outputTokenCount: null,
+    reasoningTokenCount: null,
+    responseStatus: null,
+    thrown: true,
+    visibleOutputUtf8Bytes: null,
+  });
+}
+
+/** Executes one retained Stage-2 measurement; reports counts and closed tokens only. */
+export async function executeA5ScoringStage2Measure(
+  plan: ReturnType<typeof a5ScoringStage2MeasurePlan>,
+  command: Readonly<{
+    sourceSha: string;
+    expectedSourceSha: string;
+    authorizedRequestChecksum: string;
+  }>,
+  dependencies: Readonly<{
+    claim: (input: {
+      caseId: string;
+      requestChecksum: string;
+      sourceSha: string;
+    }) => Promise<boolean>;
+    createMeasuredScorer: () => Promise<
+      Readonly<{
+        observation: () => A5Stage2ResponseObservation | null;
+        scorer: CandidateScorer;
+      }>
+    >;
+    now: () => number;
+  }>,
+) {
+  const base = {
+    caseId: plan.caseId,
+    sourceSha: command.sourceSha,
+    requestChecksum: plan.requestChecksum,
+    model: plan.request.prompt.model,
+    promptId: plan.request.prompt.id,
+    promptTemplateChecksum: plan.promptTemplateChecksum,
+    classifierVersion: plan.classifierVersion,
+    criteriaCount: plan.criteriaCount,
+    measurementLimits: plan.measurementLimits,
+    sourcePiiReachesScorer: false,
+    observedAt: new Date(dependencies.now()).toISOString(),
+  };
+  if (
+    !/^[0-9a-f]{40}$/u.test(command.sourceSha) ||
+    command.sourceSha !== command.expectedSourceSha ||
+    command.authorizedRequestChecksum !== plan.requestChecksum
+  )
+    return { ...base, calls: 0, outcome: "authorization_mismatch" as const };
+  if (
+    !(await dependencies.claim({
+      caseId: plan.caseId,
+      requestChecksum: plan.requestChecksum,
+      sourceSha: command.sourceSha,
+    }))
+  )
+    return { ...base, calls: 0, outcome: "attempt_already_retained" as const };
+  let measured: Awaited<ReturnType<typeof dependencies.createMeasuredScorer>>;
+  try {
+    measured = await dependencies.createMeasuredScorer();
+  } catch {
+    return {
+      ...base,
+      calls: 0,
+      outcome: "configuration_unavailable_keep_journal" as const,
+    };
+  }
+  try {
+    const result = await measured.scorer.score(plan.request);
+    const observation = measured.observation();
+    const inputTokens =
+      result.usageMeasurementStatus === "measured"
+        ? result.inputTokenCount
+        : null;
+    const outputTokens =
+      result.usageMeasurementStatus === "measured"
+        ? result.outputTokenCount
+        : null;
+    const evaluation =
+      result.outcome === "succeeded"
+        ? evaluateSourcingAssessment(plan.input, result.output)
+        : null;
+    const assessments =
+      result.outcome === "succeeded" ? result.output.assessments : [];
+    const explanationBytes = assessments.map((assessment) =>
+      Buffer.byteLength(assessment.explanation),
+    );
+    const citedValueUtf8BytesTotal =
+      result.outcome === "succeeded"
+        ? [
+            ...assessments.flatMap((assessment) => assessment.evidence),
+            ...result.output.reason.evidence,
+          ].reduce(
+            (total, cited) =>
+              total +
+              (cited.valueJson === null
+                ? 0
+                : Buffer.byteLength(cited.valueJson)),
+            0,
+          )
+        : null;
+    const elapsedMs = observation?.elapsedMs ?? null;
+    const fits = (maximumOutputTokens: number, deadlineMs: number) =>
+      outputTokens === null || elapsedMs === null
+        ? null
+        : outputTokens <= maximumOutputTokens && elapsedMs <= deadlineMs;
+    return {
+      ...base,
+      calls: result.dispatched ? 1 : 0,
+      providerOutcome: result.outcome,
+      errorCode: result.outcome === "failed" ? result.errorCode : null,
+      failureCause:
+        result.outcome === "failed" ? (result.failureCause ?? null) : null,
+      responseStatus: observation?.responseStatus ?? null,
+      incompleteReason: observation?.incompleteReason ?? null,
+      thrown: observation?.thrown ?? null,
+      elapsedMs,
+      inputTokenCount: inputTokens,
+      outputTokenCount: outputTokens,
+      reasoningTokenCount: observation?.reasoningTokenCount ?? null,
+      visibleOutputUtf8Bytes: observation?.visibleOutputUtf8Bytes ?? null,
+      actualMicroUsd:
+        inputTokens === null || outputTokens === null
+          ? null
+          : inputTokens * 2 + outputTokens * 12,
+      schemaAndGroundingAccepted: evaluation?.ok === true,
+      validationErrorCode:
+        evaluation?.ok === false ? evaluation.error.code : null,
+      assessmentCount: assessments.length,
+      explanationUtf8BytesMaximum:
+        explanationBytes.length === 0 ? null : Math.max(...explanationBytes),
+      explanationUtf8BytesTotal: explanationBytes.reduce(
+        (total, bytes) => total + bytes,
+        0,
+      ),
+      citedValueUtf8BytesTotal,
+      fitsLimits: {
+        outputTokens4000Deadline30s: fits(4_000, 30_000),
+        outputTokens8000Deadline60s: fits(8_000, 60_000),
+        outputTokens8000Deadline90s: fits(8_000, 90_000),
+      },
+      outcome: "measurement_recorded" as const,
+    };
+  } catch {
+    return {
+      ...base,
+      calls: null,
+      outcome: "dispatch_unknown_keep_journal" as const,
+    };
+  }
+}
