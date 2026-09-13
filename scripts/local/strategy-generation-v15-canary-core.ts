@@ -61,7 +61,7 @@ export const strategyGenerationV15CanaryCase = Object.freeze({
   schemaHash:
     "bf59b7c3359aa7c0c81161e726aed4a9071294d0f6cdc5ea0d0cafa2fa6a0dfc",
   templateHash:
-    "277594cd5ab6b7d73b0faafc7115803b2ffd34752acf33c53aa4e1a4628459e8",
+    "dee30755f8e7c27faf6d13ed4814f0e18346d0e9410324c40d27196cd55c4440",
 } as const);
 
 const v15PromptFile = "20260913180200_seed_strategy_generation_v15_prompts.sql";

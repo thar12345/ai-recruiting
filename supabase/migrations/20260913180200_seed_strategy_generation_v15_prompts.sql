@@ -23,7 +23,7 @@ declare
   previous_prompt_hash constant text :=
     '4c29887d4fd1e5017eea78f78bb25a63e7f02ecd46b5895186b5e2e564f94a2a';
   expected_prompt_hash constant text :=
-    '277594cd5ab6b7d73b0faafc7115803b2ffd34752acf33c53aa4e1a4628459e8';
+    'dee30755f8e7c27faf6d13ed4814f0e18346d0e9410324c40d27196cd55c4440';
   expected_schema_hash constant text :=
     'bf59b7c3359aa7c0c81161e726aed4a9071294d0f6cdc5ea0d0cafa2fa6a0dfc';
   amendment constant text := $strategy_generation_prompt_v15_amendment$
@@ -37,7 +37,7 @@ declare
 - Pool feedback and a previousRefusal retry keep every positive criterion stated as a fact. Carry each criterion's evidence wording through unchanged unless its fact changes, and a criterion that absorbs a quality in a merge still names its title, years, company size or stage, listed skill or role-description evidence.
 - A recently_left company_cohort route's person Search matches its title family against the person's past roles, never a current title, so people between jobs stay in its pool. Its child keeps only the location boundary and at most one title family of the Role's core titles, written as current_title leaves as v14 requires.
 
-Before returning, additionally verify: each positive and penalty criterion's label or description names a title family, a seniority level, a number of years, a company size or stage, a listed skill or technology, or what role descriptions describe; no positive criterion is only a working style or quality; no Filters leaf was added for a stated fact; every Role Brain must_have, seniority, target_background and nice_to_have sourceKey is still cited by some criterion or filter. Return only the structured object.$strategy_generation_prompt_v15_amendment$;
+Before returning, read every positive criterion's label and description together: when neither names a title family, a seniority level, a number of years, a company headcount or stage, a listed skill or technology, or what role descriptions describe, rewrite that criterion so it names one of them (a small team becomes a company headcount, ownership becomes what role descriptions describe) or merge it into the criterion that does. Additionally verify: each penalty criterion names such a fact too; no positive criterion is only a working style or quality; no Filters leaf was added for a stated fact; every Role Brain must_have, seniority, target_background and nice_to_have sourceKey is still cited by some criterion or filter. Return only the structured object.$strategy_generation_prompt_v15_amendment$;
   previous app.ai_prompt_versions%rowtype;
   existing app.ai_prompt_versions%rowtype;
   expected_prompt text;

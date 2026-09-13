@@ -297,9 +297,11 @@ select ok(
   and not private.sourcing_run_route_request_is_valid(
     pg_temp.whole_request()
   )
+  -- The stored shape accepts the smallest minimum any route policy pins
+  -- (PRO-210 V2: 10 rows); the pinned policy decides a Run's own minimum.
   and not private.sourcing_run_route_request_is_valid(
     (pg_temp.derived(pg_temp.named_routes(), 100) #> '{1,request}')
-      || '{"limit":24}'::jsonb
+      || '{"limit":9}'::jsonb
   )
   and (
     select pg_catalog.bool_and(
