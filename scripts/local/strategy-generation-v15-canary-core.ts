@@ -186,12 +186,15 @@ export const strategyProfileStatedEvidenceAnchors = Object.freeze([
   "distributed systems",
   "education",
   "employees",
+  "fintech",
   "funded",
   "funding",
   "gcp",
   "go",
   "golang",
   "headcount",
+  "industries",
+  "industry",
   "java",
   "javascript",
   "kafka",
@@ -201,6 +204,7 @@ export const strategyProfileStatedEvidenceAnchors = Object.freeze([
   "llm",
   "llms",
   "machine learning",
+  "payments",
   "pipeline",
   "pipelines",
   "postgres",
@@ -233,11 +237,17 @@ export const strategyProfileStatedEvidenceAnchors = Object.freeze([
 export function strategyCriterionIsProfileStated(
   criterion: Readonly<{ description: string; label: string }>,
 ): boolean {
+  // A criterion the classifier ties to any structured kind (title, seniority,
+  // tenure, company size, status or industry, education, location) names a
+  // stated fact even when it also carries prose. Closed canary diagnostics
+  // showed industry and payments-domain criteria were misread as qualities.
+  const profile = classifyStrategyCriterionEvidence(
+    criterion,
+    strategyCriterionEvidenceClassifierVersionV4,
+  );
   if (
-    classifyStrategyCriterionEvidence(
-      criterion,
-      strategyCriterionEvidenceClassifierVersionV4,
-    ).resolvableOnSearch
+    profile.resolvableOnSearch ||
+    profile.evidenceKinds.some((kind) => kind !== "prose")
   )
     return true;
   const text = tokens(`${criterion.label} ${criterion.description}`);
@@ -247,8 +257,38 @@ export function strategyCriterionIsProfileStated(
 }
 
 /**
+ * A fixed diagnostic vocabulary for a criterion the heuristic reads as
+ * quality-only: working-style words, and domain words that might name a
+ * stated fact the anchors miss. Only the matched tokens from this list leave
+ * the analysis, never a label or description.
+ */
+export const strategyQualityOnlyDiagnosticTokens = Object.freeze([
+  "ai",
+  "api",
+  "apis",
+  "async",
+  "asynchronous",
+  "collaboration",
+  "data",
+  "end to end",
+  "experience",
+  "infrastructure",
+  "judgment",
+  "ownership",
+  "product",
+  "production",
+  "reliability",
+  "reliable",
+  "services",
+  "small team",
+  "systems",
+  "team",
+] as const);
+
+/**
  * Classifier-v4 Search resolvability and the profile-stated heuristic for
- * every weighted criterion. Only counts and closed kinds leave it.
+ * every weighted criterion. Only counts, closed kinds and fixed diagnostic
+ * tokens leave it.
  */
 export function analyzeProfileStatedCriteria(criteria: unknown) {
   const items =
@@ -267,6 +307,7 @@ export function analyzeProfileStatedCriteria(criteria: unknown) {
         criterion,
         strategyCriterionEvidenceClassifierVersionV4,
       );
+      const text = tokens(`${criterion.label} ${criterion.description}`);
       return Object.freeze({
         effect: item.effect,
         kinds: profile.evidenceKinds,
@@ -274,6 +315,11 @@ export function analyzeProfileStatedCriteria(criteria: unknown) {
         profileStated: strategyCriterionIsProfileStated(criterion),
         screeningNote: tokens(criterion.description).includes(
           " confirm at screening ",
+        ),
+        diagnosticTokens: Object.freeze(
+          strategyQualityOnlyDiagnosticTokens.filter((token) =>
+            text.includes(` ${token} `),
+          ),
         ),
       });
     });
@@ -289,10 +335,14 @@ export function analyzeProfileStatedCriteria(criteria: unknown) {
     searchResolvableCount: resolvable.length,
     enrichableCount: enrichable.length,
     positiveQualityOnlyCount: positiveQualityOnly.length,
-    // Closed classifier kinds only, so a quality-only criterion can be
-    // diagnosed without its label or description leaving the analysis.
+    // Closed classifier kinds and fixed diagnostic tokens only, so a
+    // quality-only criterion can be diagnosed without its label or
+    // description leaving the analysis.
     positiveQualityOnlyKinds: Object.freeze(
       positiveQualityOnly.map((item) => Object.freeze([...item.kinds])),
+    ),
+    positiveQualityOnlyTokens: Object.freeze(
+      positiveQualityOnly.map((item) => item.diagnosticTokens),
     ),
     screeningNoteCount: weighted.filter((item) => item.screeningNote).length,
     failingChecks: Object.freeze([

@@ -73,6 +73,30 @@ test("a quality criterion is not profile-stated; a skills or size fact is", () =
   );
 });
 
+test("an industry or payments-domain criterion names a stated company or role fact", () => {
+  assert.equal(
+    strategyCriterionIsProfileStated({
+      description: "Worked in the infrastructure software industry.",
+      label: "Infrastructure company background",
+    }),
+    true,
+  );
+  assert.equal(
+    strategyCriterionIsProfileStated({
+      description: "Built payments or fintech products.",
+      label: "Payments background",
+    }),
+    true,
+  );
+  assert.equal(
+    strategyCriterionIsProfileStated({
+      description: "Takes ownership and collaborates well.",
+      label: "Collaborative ownership",
+    }),
+    false,
+  );
+});
+
 test("profile-stated analysis counts Search-resolvable and enrichable criteria", () => {
   const analysis = analyzeProfileStatedCriteria({
     items: [
