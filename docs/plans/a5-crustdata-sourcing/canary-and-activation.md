@@ -358,17 +358,32 @@ A route-count cap cannot fix the second defect: floor(100 / 25) is already the f
 
 **Recently-left cohort requests.** The account refused `experience.employment_details.past.end_date` in A5-20, so the end date stays on the untensed path. Crustdata's published person-search reference says a plain `and` group over one nested employment array matches a single employment. That would bind `experience.employment_details.company_id` and `end_date`, and optionally a title, to the cohort job.
 
-That form is not verified on this account, so V2 does not send it. V2 keeps the verified `past.company_id` plus untensed `end_date` condition, which is not bound to the cohort employment. It rewrites every current-title include in the template (phrase, all words or set) to `experience.employment_details.past.title`; title exclusions keep their current-title fields.
+V2 does not send that form. It keeps the verified `past.company_id` plus untensed `end_date` condition, which is not bound to the cohort employment. It rewrites every current-title include in the template (phrase, all words or set) to `experience.employment_details.past.title`; title exclusions keep their current-title fields. The PRO-213 counts below confirm that choice.
 
-**Live Crust verification: blocked by the acceptance reserve (2026-09-13).** `node --conditions=react-server --import tsx scripts/providers/a5-recently-left-cohort-canary.ts --execute --source-sha 79e9500229a44522944f76c7cce2f186d2f5c15a --request-checksum 52600116615bbbd85c4fedb15e642e11e1e6652b769a1f42221b1071ee4da4f6` read the free balance first. It was 139.65 credits, below the 200-credit acceptance reserve, so the canary stopped as `reserve_protected` before any Company Search or Person Search count and spent nothing ([report](evidence/pro-210/recently-left-cohort-canary-run-1.json)).
+**Live Crust verification, run 1: blocked by the acceptance reserve (2026-09-13).** `node --conditions=react-server --import tsx scripts/providers/a5-recently-left-cohort-canary.ts --execute --source-sha 79e9500229a44522944f76c7cce2f186d2f5c15a --request-checksum 52600116615bbbd85c4fedb15e642e11e1e6652b769a1f42221b1071ee4da4f6` read the free balance first. It was 139.65 credits, below the then 200-credit acceptance reserve, so the canary stopped as `reserve_protected` before any Company Search or Person Search count and spent nothing ([report](evidence/pro-210/recently-left-cohort-canary-run-1.json)).
 
-The reviewed packet is unchanged: one six-company Company Search on a synthetic web-data cohort, then ten `limit: 1` counts costing at most 0.48 credits in total. The counts compare:
+**Live Crust verification, PRO-213 (2026-09-13, bounded).** The epic brief then lowered the acceptance reserve to 95 credits. The canary now counts the exact requests a route policy V2 Run stores, under the new journal case `recently_left_cohort_live_shape`, with a 500 milli-credit ceiling. `node --conditions=react-server --import tsx scripts/providers/a5-recently-left-cohort-canary.ts --execute --source-sha 130cf9df2624efa3f636246c4381183d414bf1b3 --request-checksum 19ef5fc74b96ce430e12711b17c5efeb4cff44f32278c26fd1232b00d3210d95` spent 0.42 credits (balance 139.65 before, 139.23 after; [report](evidence/pro-213/recently-left-cohort-live-shape-run-1.json)). The six-domain synthetic web-data cohort resolved six companies for 0.18 credits. Ten `limit: 1` Person Search counts followed at 30 milli-credits each; the two zero totals were not billed.
 
-- the production cohort condition alone, and a past-scoped end date;
-- the untensed same-employment group, with and without a title;
-- the Run 9 template against the past-role template, with and without the current-title exclusions.
+| Count                             | Request                                                                                | Total |
+| --------------------------------- | -------------------------------------------------------------------------------------- | ----: |
+| `past_company_only`               | `past.company_id` in the cohort                                                        | 1,252 |
+| `production_cohort_condition`     | V2 cohort-only count: `past.company_id` and untensed `end_date` on or after 2025-09-13 |   388 |
+| `same_employment_condition`       | untensed `company_id` and `end_date` in one group                                      |   198 |
+| `split_employment_groups`         | the same two leaves in two outer groups                                                |   198 |
+| `same_employment_title_condition` | untensed company, end date and title in one group                                      |    11 |
+| `run9_template_us`                | V1 narrowed request: US boundary, current-title phrase, title exclusions, cohort       |     9 |
+| `compiled_v2_template_us`         | V2 narrowed request: the same template with the phrase on `past.title`                 |    20 |
+| `compiled_v2_template_nyc`        | V2 narrowed request inside New York, New Jersey and Connecticut                        |     0 |
+| `bound_title_template_us`         | US boundary, title exclusions, and company, end date and title in one untensed group   |     6 |
+| `bound_title_template_nyc`        | the bound form inside New York, New Jersey and Connecticut                             |     0 |
 
-Run it under a new journal case once the balance is above the reserve, before `A5_COMPANY_COHORT_ROUTE_ENABLED` is set anywhere. Switch to the bound form, in a new route policy, only if the same-employment counts prove the binding.
+What the counts show:
+
+- **The V2 past-role request returns people.** In a US boundary it counts 20 against 9 for the Run 9 current-title request, with the current-title exclusions still applied.
+- **The cohort cause is recorded correctly.** Inside the String AI boundary the V2 narrowed count is 0 while the cohort-only count is 388, which is at or above V2's 10-row minimum. `private.allocate_sourcing_run_routes` therefore records `template_excludes_cohort`: these cohort companies' people are outside that location, not missing from the cohort. `cohort_pool_below_minimum` needs a cohort-only count below 10.
+- **The end date cannot be bound to the cohort employment through the published form.** The untensed company and end date count 198 in one group and 198 in two, so the group does not correlate them. The untensed `company_id` also matches fewer people than `past.company_id` with the same recency (198 against 388), so it is not a past-employment match to bind. The bound title form counts fewer people than V2 as well (6 against 20 in the US).
+
+V2's cohort condition therefore stays, and no route policy or stored shape changes. Set `A5_COMPANY_COHORT_ROUTE_ENABLED` only with that limitation in mind: the recency bound can be met by any ended employment.
 
 | Prompt         | Id                                     | Template sha256                                                    | Schema hash                                                        |
 | -------------- | -------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
