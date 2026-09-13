@@ -1,5 +1,6 @@
 import type { SendingReleaseOpeningState } from "@provena/domain";
 import type { ProviderErrorKind } from "../outreach-ports.ts";
+import type { SendingReleaseEffectAdmissionPort } from "../sending-release-effect-admission.ts";
 
 /**
  * The durable surface the release worker needs, defined here because
@@ -228,9 +229,9 @@ export type LeadsAddClaim =
  * `not_dispatched` asserts the request provably never left. Nothing may claim it
  * from a transport error, and settling it fails the fenced effect permanently:
  * because the effect key is derived from the batch UUID, that batch can never be
- * pushed again. The terminal-failure and compensation path for such a batch is
- * unimplemented — `app.send_release_batches.state = 'failed'` has no writer — so
- * a caller that cannot prove non-dispatch must settle `ambiguous` instead.
+ * pushed again. Its dedicated terminal settlement fails the batch while
+ * retaining the current ledger-day debit. A caller that cannot prove
+ * non-dispatch must settle `ambiguous` instead.
  */
 export type LeadsAddResolution =
   | "confirmed"
@@ -339,7 +340,7 @@ export type ReleaseCampaign = Readonly<{
   scanCursor?: ReleaseScanCursor;
 }>;
 
-export interface SendingReleaseStore {
+export interface SendingReleaseStore extends SendingReleaseEffectAdmissionPort {
   /** Live provider campaigns a release opening may consider. */
   listReleaseCampaigns(
     limit: number,
@@ -414,6 +415,13 @@ export interface SendingReleaseStore {
       "resolution" | "reason" | "externalId"
     >,
   ): Promise<RetryLeadsAddResult>;
+  settleNotDispatchedLeadsAdd(
+    command: Omit<
+      SettleLeadsAddCommand,
+      "resolution" | "reason" | "externalId"
+    > &
+      Readonly<{ releaseBatchId: string }>,
+  ): Promise<SettleTerminalLeadsAddResult>;
   settleTerminalLeadsAddFailure(
     command: Omit<
       SettleLeadsAddCommand,

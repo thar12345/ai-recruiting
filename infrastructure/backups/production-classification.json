@@ -426,6 +426,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.send_release_not_dispatched_settlements",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sending_address_current_owners",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sending_address_ownership",
       "disposition": "exported"
     },
@@ -448,6 +456,22 @@
     {
       "name": "app.sending_policy",
       "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.sending_release_authorization_revocations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sending_release_authorizations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sending_release_capability_evidence",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sending_release_effect_admissions",
+      "disposition": "exported"
     },
     {
       "name": "app.sequence_enrollments",

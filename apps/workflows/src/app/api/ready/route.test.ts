@@ -55,6 +55,7 @@ function databaseHandle(
 ) {
   return {
     bindsPreparedRequestHash: true,
+    admit: vi.fn().mockResolvedValue({ outcome: "unavailable" }),
     activateRoleForSourcing: vi.fn(),
     applyRoleBrainDiff: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
@@ -431,6 +432,9 @@ function databaseHandle(
     invalidateContactMethodForBounce: vi
       .fn()
       .mockResolvedValue({ outcome: "unavailable" }),
+    admitSendingReleaseEffect: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
     listReleaseCampaigns: vi.fn(),
     listOpenReleaseBatches: vi.fn(),
     loadReleaseBatch: vi.fn(),
@@ -444,6 +448,7 @@ function databaseHandle(
     markLeadsAddDispatched: vi.fn(),
     settleLeadsAddControl: vi.fn(),
     retryLeadsAddControl: vi.fn(),
+    settleNotDispatchedLeadsAdd: vi.fn(),
     settleTerminalLeadsAddFailure: vi.fn(),
     settleLeadsAddBatch: vi.fn(),
     settlePendingEnrollments: vi.fn(),

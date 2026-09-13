@@ -5,11 +5,16 @@ import { cron, RetryAfterError, type Inngest } from "inngest";
 import {
   runSendingReleaseSweep,
   type SendingCampaignPort,
+  type SendingReleaseEffectAdmissionPort,
   type SendingReleaseStore,
   type SendingReleaseSummary,
 } from "@provena/application";
 
 import { workflowsLogger } from "../observability";
+import {
+  bindSendingReleaseEffectAdmission,
+  unavailableSendingReleaseEffectAdmission,
+} from "../lib/sending-release-admission";
 
 /**
  * The only worker that pushes new leads.
@@ -49,10 +54,15 @@ const productionDependencies: ReleaseSendsDependencies = Object.freeze({
 
 export function createReleaseSends(
   inngest: Inngest,
-  database: SendingReleaseStore,
+  database: Omit<SendingReleaseStore, "admit">,
   provider: SendingCampaignPort | null,
   dependencies: ReleaseSendsDependencies = productionDependencies,
+  releaseAdmission: SendingReleaseEffectAdmissionPort = unavailableSendingReleaseEffectAdmission,
 ) {
+  const applicationStore = bindSendingReleaseEffectAdmission(
+    database,
+    releaseAdmission,
+  );
   return inngest.createFunction(
     {
       concurrency: 1,
@@ -74,8 +84,12 @@ export function createReleaseSends(
         async (): Promise<SendingReleaseSummary> => {
           let result: SendingReleaseSummary;
           try {
+            const applicationPorts = {
+              store: applicationStore,
+              provider,
+            };
             result = await runSendingReleaseSweep(
-              { store: database, provider },
+              applicationPorts,
               {
                 correlationId,
                 deadlineMs: runBudgetMilliseconds,

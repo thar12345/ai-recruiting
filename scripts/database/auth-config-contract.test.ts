@@ -45,7 +45,13 @@ test("keeps the local synthetic-session exception and Auth hook exact", () => {
   );
   assert.deepEqual(
     authSections.map(({ name }) => name),
-    ["auth", "auth.email", "auth.sms", "auth.hook.before_user_created"],
+    [
+      "auth",
+      "auth.email",
+      "auth.sms",
+      "auth.rate_limit",
+      "auth.hook.before_user_created",
+    ],
   );
 
   const byName = new Map(
@@ -60,6 +66,9 @@ test("keeps the local synthetic-session exception and Auth hook exact", () => {
   });
   assert.deepEqual(byName.get("auth.email"), { enable_signup: "true" });
   assert.deepEqual(byName.get("auth.sms"), { enable_signup: "false" });
+  assert.deepEqual(byName.get("auth.rate_limit"), {
+    sign_in_sign_ups: "10000",
+  });
   assert.deepEqual(byName.get("auth.hook.before_user_created"), {
     enabled: "true",
     uri: '"pg-functions://postgres/private/before_user_created"',

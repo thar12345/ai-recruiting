@@ -21,10 +21,15 @@ import {
   type SendingProviderStateRecoveryStore,
   type SendingProviderStateRecoverySummary,
   type SendingCampaignPort,
+  type SendingReleaseEffectAdmissionPort,
   type SendingWebhookRecoveryStore,
 } from "@provena/application";
 
 import { workflowsLogger } from "../observability";
+import {
+  bindSendingReleaseEffectAdmission,
+  unavailableSendingReleaseEffectAdmission,
+} from "../lib/sending-release-admission";
 import type { SendingWebhookRecoveryRuntime } from "../lib/sending-history";
 
 const reconcileRequestedTrigger = Object.freeze({
@@ -47,7 +52,10 @@ export type ReconcileSendingWebhookPorts = Readonly<{
   store: SendingWebhookRecoveryStore;
 }>;
 export type ReconcileSendingRecoveryDatabase = ReplyHandoffRecoveryStorePort;
-export type ReconcileSendingControlDatabase = EnrollmentControlStore;
+export type ReconcileSendingControlDatabase = Omit<
+  EnrollmentControlStore,
+  "admit"
+>;
 export type ReconcileSendingProviderStateRuntime = Readonly<{
   provider: Pick<SendingCampaignPort, "listLeads" | "readCampaign"> | null;
   store: SendingProviderStateRecoveryStore;
@@ -99,7 +107,12 @@ export function createReconcileSending(
   webhookRuntime: SendingWebhookRecoveryRuntime | null = null,
   webhookPorts: ReconcileSendingWebhookPorts | null = null,
   providerStateRuntime: ReconcileSendingProviderStateRuntime | null = null,
+  releaseAdmission: SendingReleaseEffectAdmissionPort = unavailableSendingReleaseEffectAdmission,
 ) {
+  const applicationControlDatabase =
+    controlDatabase === null
+      ? null
+      : bindSendingReleaseEffectAdmission(controlDatabase, releaseAdmission);
   return inngest.createFunction(
     {
       concurrency: 1,
@@ -157,12 +170,14 @@ export function createReconcileSending(
           let operatorRequired = 0;
           let processed = 0;
           let retries = 0;
-          if (controlDatabase === null)
+          if (applicationControlDatabase === null)
             return { candidates, operatorRequired, processed, retries };
 
           try {
             operatorRequired = (
-              await controlDatabase.listEnrollmentControlOperatorAttention(25)
+              await applicationControlDatabase.listEnrollmentControlOperatorAttention(
+                25,
+              )
             ).length;
           } catch {
             retries += 1;
@@ -175,9 +190,10 @@ export function createReconcileSending(
             // Scan a wider bounded inventory than one provider-timeout window.
             // Normal failures persist backoff in M11; immediate exceptional
             // failures are skipped for this run so they cannot hide row six.
-            recovery = await controlDatabase.listEnrollmentControlRecovery(
-              controlRecoveryScanLimit,
-            );
+            recovery =
+              await applicationControlDatabase.listEnrollmentControlRecovery(
+                controlRecoveryScanLimit,
+              );
             candidates = recovery.length;
           } catch {
             retries += 1;
@@ -190,20 +206,18 @@ export function createReconcileSending(
             )
               break;
             try {
-              const result = await processEnrollmentControl(
-                {
-                  clock: { now: dependencies.now },
-                  provider: controlProvider,
-                  store: controlDatabase,
-                },
-                {
-                  claimToken: dependencies.token(),
-                  effectToken: dependencies.token(),
-                  now: dependencies.now(),
-                  transitionId: candidate.transitionId,
-                  workerId: "reconcile-sending-v1",
-                },
-              );
+              const applicationPorts = {
+                clock: { now: dependencies.now },
+                provider: controlProvider,
+                store: applicationControlDatabase,
+              };
+              const result = await processEnrollmentControl(applicationPorts, {
+                claimToken: dependencies.token(),
+                effectToken: dependencies.token(),
+                now: dependencies.now(),
+                transitionId: candidate.transitionId,
+                workerId: "reconcile-sending-v1",
+              });
               if (result.outcome === "settled") processed += 1;
               else if (
                 result.outcome === "retry" ||

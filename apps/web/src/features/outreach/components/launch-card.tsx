@@ -263,11 +263,18 @@ function LaunchPausedCard({
   runtimeAvailable: boolean;
 }>) {
   const t = useTranslations("Product.Outreach.sending.launch");
+  const providerPauseConfirmed = progress?.aggregateState === "paused";
+  const pauseTitle = providerPauseConfirmed
+    ? t("paused.confirmedTitle")
+    : t("paused.pendingTitle");
+  const pauseDescription = providerPauseConfirmed
+    ? t("paused.confirmedDescription")
+    : t("paused.pendingDescription");
 
   return (
-    // The paused campaign is the one state where a Role looks busy and is
-    // sending nothing, so the border says so as well as the copy, matching the
-    // Sequence card's paused treatment.
+    // Provena records the pause before the provider confirms it. Keep the card
+    // visually paused for editing while its copy distinguishes durable intent
+    // from observed provider state.
     <Card className="border-warning/40" size="sm">
       <CardHeader>
         <CardTitle>{t("title")}</CardTitle>
@@ -276,8 +283,8 @@ function LaunchPausedCard({
       <CardContent className="flex flex-col gap-4">
         <Alert variant="warning" role="status">
           <PauseIcon aria-hidden="true" />
-          <AlertTitle>{t("paused.alertTitle")}</AlertTitle>
-          <AlertDescription>{t("paused.alertDescription")}</AlertDescription>
+          <AlertTitle>{pauseTitle}</AlertTitle>
+          <AlertDescription>{pauseDescription}</AlertDescription>
         </Alert>
         <p className="text-xs text-muted-foreground">
           {t("paused.enrolmentUnavailable")}

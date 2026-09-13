@@ -2,6 +2,7 @@ import { loadCampaignSequenceData } from "@/features/outreach/sequence-data";
 import { loadCampaignSendingStateData } from "@/features/outreach/campaign-sending-state-data";
 import { loadRoleMailboxHealthData } from "@/features/outreach/mailbox-health-data";
 import { loadOutreachSendingData } from "@/features/outreach/sending-setup-data";
+import { campaignReleaseRuntimeAvailable } from "@/features/outreach/campaign-runtime-availability.server";
 import { OutreachScreen } from "@/features/roles/components/outreach-screen";
 import { loadRoleWorkspaceData } from "@/features/roles/role-workspace-data";
 import { requireMember } from "@/lib/auth/require-member";
@@ -53,6 +54,7 @@ export default async function RoleOutreachPage(
 
   return (
     <OutreachScreen
+      campaignControlsRuntimeAvailable={campaignReleaseRuntimeAvailable()}
       companyName={workspace.view.companyName}
       companySlug={workspace.view.companySlug}
       roleStatus={workspace.view.status}

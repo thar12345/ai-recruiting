@@ -51,10 +51,24 @@ archived Role reads as stopped and withdraws every ordering and correction
 control on the tab, and the card names what is not recorded — release, send and
 delivery counts — instead of standing a zero or a cap in for it. The stored
 pause and resume commands remain on `private.pause_campaign` and
-`private.resume_campaign`, but the corresponding public controls share the
-temporary fail-closed runtime gate. Suppression on
+`private.resume_campaign`. Launch, Pause and Resume admit durable intent only
+when the web runtime parses exact `SENDING_RELEASE_ENABLED=1`; absent, blank,
+malformed or unreadable configuration keeps both the rendered controls and a
+direct Server Action POST closed. The worker independently requires the same
+gate plus its narrower provider capability gates. Suppression on
 the tab is a statement of the rule and a link to the Company page that owns the
 record; it holds no control of its own.
+
+The authenticated web readiness response includes the resolved
+`sendingReleaseEnabled` boolean. Staging candidate and canonical readiness must
+match that boolean to the reviewed GitHub variable, so split web/workflow
+configuration cannot silently pass. A dedicated provider-free browser lane
+sets only this web admission flag to exact `1`, drives Launch through the real
+Server Action, and proves the only new rows are the campaign transition and
+IDs-only outbox intent plus the inactive provider-campaign row that owns that
+transition; provider credentials and execution gates stay blank and there is no
+provider effect, release batch, enrollment or outbound message. Production web
+forwarding is still an external release prerequisite.
 
 A Role owns one live sending domain and up to three mailboxes on it, each
 mailbox carrying the person it sends as: a required first name, last name and
@@ -96,11 +110,13 @@ this checked implementation.
 The provider-free SND-19 production-port journey carries one persisted Role and
 Campaign Membership through protected Publish, injected fake enrichment,
 inactive Launch preparation and the real current-day authorization loader. The
-checked capability evidence is deliberately absent, so the journey must end at
-`proof_unavailable` with no activation, lead add, sequence enrollment,
-enrollment control or sending observation. Existing webhook and control
-recovery integration cases use separate persisted synthetic fixtures and must
-not be described as continuation of that blocked Campaign.
+SND-20A capability-evidence, authorization and revocation ledgers are durable,
+append-only and default-empty. Because merging their substrate records no
+evidence or authorization, the journey must still end at `proof_unavailable`
+with no activation, lead add, sequence enrollment, enrollment control or
+sending observation. Existing webhook and control recovery integration cases
+use separate persisted synthetic fixtures and must not be described as
+continuation of that blocked Campaign.
 
 The protected Member Sending projection and controls are stored too. One
 page-scoped read returns a facet for every requested Campaign Membership and the
@@ -125,6 +141,12 @@ Its protected provider-progress read requires current generation, current
 serialized version and a database-observed authorization window before saying
 Live, and composes setup-only warming/joining mailboxes without inventing a
 provider row. Runtime-dependent mutations remain default-off.
+
+The production `/triage` route is an explicit unavailable boundary while the
+separate Triage project has no persisted consumer and screen. It renders no
+fixture replies, counts, classifications or enabled reply actions. The richer
+Triage fixture component remains unmounted from production navigation for
+development reference only.
 
 An active Member can request an exact Role-and-enrollment-bound Stop or resume an enrollment
 paused only because its mailbox was unusable. Both append scoped, immutable
@@ -1667,6 +1689,39 @@ proof-required block and allocates no next-day provider effect. Release has
 separate gates; this runtime does not
 add leads or send email. Physical pacing, complaint and complete-history
 evidence remain release requirements.
+
+SND-20A adds the durable, default-empty sending capability-evidence,
+authorization and revocation ledgers plus the `sending-release:authority`
+operator CLI. The CLI connects with the owner `DIRECT_URL` and assumes the
+dedicated `NOLOGIN`/`NOINHERIT` `provena_release_operator` role for its three
+narrow commands; no operator login or operator credential is provisioned. An
+authority is bound to the exact provider account connection, workspace,
+provider-credential SHA-256 digest and evidence digest. The worker can read only
+a content-free current-authority result. SND-20B adds append-only, worker-only
+effect admission before provider-mutating Campaign activation, leads
+add/enrollment and individual lead Resume. It binds the exact current authority
+generation and unexpired evidence to the live provider account connection,
+workspace and worker-derived credential digest, and fences the exact claimed
+control owner and exact claimed provider effect. Campaign
+create/update/configure, Pause/Stop, reads and reconciliation remain ungated.
+Default composition is unavailable, and no raw provider credential persists or
+crosses an event or job input.
+An exact definite retry of the same immutable provider effect must revalidate
+its current control and effect claims and replay the original admission; it
+must not manufacture fresh permission. Revocation blocks effects that were
+never admitted, while ambiguous effects remain on their readback path.
+If the leads-add adapter instead proves the request never entered transport,
+the worker terminally settles that immutable control, effect, batch and its
+untouched enrollments as `not_dispatched`. Future obligations are removed while
+the original ledger-day debit remains spent. A still-eligible Member returns to
+the release queue, but only a strictly later authorized day may create the one
+lineage-linked successor batch, control, effect key and fresh SND-20B admission;
+the failed batch is never reopened. Suppression that won the race remains
+blocked and keeps its ordered stop obligation.
+Merging the checked code records no evidence or authorization, deploys nothing,
+activates no hosted gate or provider credential, authorizes no paid effect and
+sends no email. A committed revocation blocks future admissions; it does not
+cancel an already admitted or in-flight provider effect.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

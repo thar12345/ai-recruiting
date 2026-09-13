@@ -417,10 +417,42 @@ discovery through its own `sending_day_renewal` integration cursor, leaving
 provider-observation freshness untouched. Pre-call and
 post-call checks fence generation, lifecycle, review, holds, connection and the
 exact policy window; stale or ambiguous evidence cannot project activation.
-Capability proof remains unavailable pending SND-20. A prior-day active
-readback proves neither unattended expiry nor safe reopening, so renewal returns
-a named proof-required block and allocates no provider effect. Release remains
-separately gated, so registration is not by itself a send path. The route builds the Instantly adapter from
+SND-20A supplies durable, default-empty capability-evidence, authorization and
+revocation ledgers. Its worker-only current-authority read is content-free and
+binds the exact provider connection/account, workspace and provider-credential
+digest to recorded evidence. SND-20B adds append-only worker-only admission
+before provider-mutating Campaign activation, leads add/enrollment and
+individual lead Resume. The workflows composition derives the credential
+SHA-256 digest from its loaded provider credential; the raw credential is not
+persisted or carried through an event or job input. The database transaction
+binds the exact current authority generation and unexpired evidence to the live
+provider account connection, workspace and digest and fences the exact claimed
+control owner and exact claimed provider effect. Campaign
+create/update/configure, Pause/Stop, reads and reconciliation remain ungated.
+Default composition supplies the unavailable admission port and fails closed
+before any of the three provider mutations.
+An exact definite retry revalidates the current control-owner and provider-
+effect claim fences, then replays the same immutable admission without creating
+new permission. Revocation blocks never-admitted effects; an ambiguous effect
+continues through readback rather than requesting another admission.
+A typed leads-add `not_dispatched` response takes a different, terminal path:
+the exact control, effect, batch and untouched enrollments settle together, the
+original ledger-day debit remains spent, and future obligations disappear.
+Only a still-eligible membership on a strictly later authorized day may create
+one lineage-linked successor batch. Its new batch UUID produces a new control,
+provider-effect key and fresh SND-20B admission decision; the failed predecessor
+is never reopened. A suppression winner remains blocked and its ordered Stop
+must settle before later add work can pass the provider-control lane.
+A prior-day active readback proves neither unattended expiry nor safe reopening,
+so renewal returns a named proof-required block and allocates no provider
+effect. Release remains separately gated, so registration is not by itself a
+send path. Merging this checked boundary records no evidence or authorization,
+deploys nothing, activates no hosted gate or provider credential, authorizes no
+paid effect, performs no paid call and sends no email. Hosted
+deployment/configuration, observed provider acceptance, explicit authorization
+and the real staging send remain separate release actions. A committed
+revocation prevents a future admission; it cannot cancel an effect already
+admitted or in flight. The route builds the Instantly adapter from
 `lib/sending-infrastructure.ts` once per request and hands the reconciler and
 provisioner `null` when `INSTANTLY_API_KEY` is absent. `pnpm test:integration`
 verifies that exact registry through the local Inngest server, invokes the

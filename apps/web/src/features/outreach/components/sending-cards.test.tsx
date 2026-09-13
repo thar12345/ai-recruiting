@@ -70,6 +70,7 @@ import type {
   OutreachInboxView,
   OutreachSendingView,
 } from "@/features/outreach/sending-view-model";
+import type { CampaignSendingStateView } from "@/features/outreach/campaign-sending-state-view-model";
 import type { CampaignControlTarget } from "@/features/outreach/sequence-view-model";
 
 const now = new Date("2026-09-04T12:00:00.000Z");
@@ -186,6 +187,74 @@ function control(
     versionId: "44444444-4444-4444-8444-444444444444",
     ...overrides,
   });
+}
+
+const known = <T extends string>(value: T) => ({
+  kind: "known" as const,
+  value,
+});
+
+function pauseProgress(
+  aggregateState: "paused" | "pausing" | "waiting_for_evidence",
+): CampaignSendingStateView {
+  const confirmed = aggregateState === "paused";
+  const provider = {
+    id: "77777777-7777-4777-8777-777777777777",
+    sendingInboxId: "11111111-1111-4111-8111-111111111111",
+    mailboxEmail: "sarah@warpcareers.com",
+    launchState: known(confirmed ? "paused" : "pausing"),
+    serializedVersion: {
+      id: "44444444-4444-4444-8444-444444444444",
+      number: 1,
+    },
+    desiredGeneration: 2,
+    desiredState: known("paused"),
+    observedGeneration: confirmed ? 2 : 1,
+    observedState: known(confirmed ? "paused" : "active"),
+    lastReconciledAt: now.toISOString(),
+    mailboxHealthHalt: null,
+    currentEvidence: {
+      generation: confirmed,
+      serializedVersion: true,
+      authorizationWindow: false,
+    },
+    authorization: {
+      state: known("blocked"),
+      ledgerDay: null,
+      transitionId: null,
+      confirmedDailyLimit: null,
+      windowStartAt: null,
+      windowEndAt: null,
+      confirmedAt: null,
+    },
+    latestTransition: {
+      id: "88888888-8888-4888-8888-888888888888",
+      kind: known("pause"),
+      step: known("pause"),
+      state: known(
+        aggregateState === "waiting_for_evidence"
+          ? "ambiguous"
+          : confirmed
+            ? "done"
+            : "running",
+      ),
+      failureCode: null,
+      desiredGeneration: 2,
+      createdAt: now.toISOString(),
+      settledAt: confirmed ? now.toISOString() : null,
+    },
+  };
+  return {
+    roleId: "66666666-6666-4666-8666-666666666666",
+    campaignId: "33333333-3333-4333-8333-333333333333",
+    campaignStatus: known("paused"),
+    currentVersionId: "44444444-4444-4444-8444-444444444444",
+    launchedVersionId: "44444444-4444-4444-8444-444444444444",
+    observedAt: now.toISOString(),
+    aggregateState,
+    providerCampaigns: [provider],
+    mailboxes: [{ kind: "provider", value: provider }],
+  };
 }
 
 function descriptionText(): string {
@@ -659,11 +728,15 @@ describe("SendingSetupCard", () => {
     expect(descriptionText()).toBe("Ready · 1 mailbox · 15 a day");
   });
 
-  // A paused campaign sends nothing and an archived Role's campaign is stopped
-  // outright. Reading either as the launched state would put a Role that is
-  // silent under a line that says how much it sends a day.
+  // A paused campaign is recorded in Provena, while provider stop truth lives
+  // in Launch progress. An archived Role is stopped outright rather than shown
+  // under a line that says how much it sends a day.
   it.each([
-    ["paused", "Paused", "Paused to edit · nothing is sending"],
+    [
+      "paused",
+      "Paused",
+      "Paused in Provena · verify provider status in Launch",
+    ],
     ["stopped", "Stopped", "Stopped · the role is archived"],
   ] as const)(
     "separates the %s campaign from the launched one",
@@ -1243,12 +1316,37 @@ describe("LaunchCard", () => {
     ).toBeVisible();
   });
 
-  // A paused campaign sends nothing. Reading it as live was the whole of the
-  // untruthfulness this ticket exists to remove.
-  it("reads a paused campaign as sending nothing and offers the resume", () => {
+  it.each(["pausing", "waiting_for_evidence"] as const)(
+    "does not claim delivery stopped while provider pause is %s",
+    (aggregateState) => {
+      renderWithIntl(
+        <LaunchCard
+          control={control()}
+          progress={pauseProgress(aggregateState)}
+          runtimeAvailable
+          view={view({
+            launchGates: Object.freeze([]),
+            state: "paused",
+            summaryLine: Object.freeze({ kind: "paused" }),
+          })}
+        />,
+      );
+
+      expect(
+        screen.getByText("Waiting for provider pause confirmation"),
+      ).toBeVisible();
+      expect(screen.getByText(/sending may still continue/iu)).toBeVisible();
+      expect(
+        screen.queryByText(/nothing is sending/iu),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("claims the provider pause only from confirmed persisted readback", () => {
     renderWithIntl(
       <LaunchCard
         control={control()}
+        progress={pauseProgress("paused")}
         runtimeAvailable
         view={view({
           launchGates: Object.freeze([]),
@@ -1258,8 +1356,9 @@ describe("LaunchCard", () => {
       />,
     );
 
+    expect(screen.getByText("Provider pause confirmed")).toBeVisible();
     expect(
-      screen.getByText("Paused to edit — nothing is sending"),
+      screen.getByText(/every provider campaign is observed paused/iu),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
     expect(

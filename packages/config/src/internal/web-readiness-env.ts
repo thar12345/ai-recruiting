@@ -31,6 +31,7 @@ export const WEB_READINESS_ENVIRONMENT_NAMES = [
   "NEXT_PUBLIC_SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
+  "SENDING_RELEASE_ENABLED",
   "SENTRY_DSN",
 ] as const;
 
@@ -42,6 +43,10 @@ const webReadinessSchema = z.object({
   NEXT_PUBLIC_SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
+  SENDING_RELEASE_ENABLED: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.literal("1").optional(),
+  ),
   SENTRY_DSN: optionalStringSchema,
 });
 
@@ -50,6 +55,7 @@ export interface WebReadinessConfig {
   readonly appVersion: string;
   readonly databaseUrl: string;
   readonly healthcheckToken: string;
+  readonly sendingReleaseEnabled: boolean;
 }
 
 export function parseWebReadinessEnv(
@@ -65,6 +71,7 @@ export function parseWebReadinessEnv(
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
     OTEL_EXPORTER_OTLP_HEADERS: environment.OTEL_EXPORTER_OTLP_HEADERS,
+    SENDING_RELEASE_ENABLED: environment.SENDING_RELEASE_ENABLED,
     SENTRY_DSN: environment.SENTRY_DSN,
   });
   if (!result.success) {
@@ -113,5 +120,6 @@ export function parseWebReadinessEnv(
     appVersion: parsed.APP_VERSION,
     databaseUrl: parsed.DATABASE_URL,
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
+    sendingReleaseEnabled: parsed.SENDING_RELEASE_ENABLED === "1",
   });
 }

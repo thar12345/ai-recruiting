@@ -29,7 +29,7 @@ import {
   type SendingDomainAvailability,
   type SendingMutationState,
 } from "@/features/outreach/sending-action-state";
-import { campaignReleaseRuntimeAvailable } from "@/features/outreach/campaign-runtime-availability";
+import { campaignReleaseRuntimeAvailable } from "@/features/outreach/campaign-runtime-availability.server";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { requestSendingOrderCheck } from "@/lib/workflows/sending-orders-client";
 
@@ -627,7 +627,7 @@ export async function launchCampaignAction(
   // intent until the matching release consumer and recovery path are live.
   // Keep this refusal in the action as well as the card so a direct POST
   // cannot move the campaign into a state no deployed worker can execute.
-  if (!campaignReleaseRuntimeAvailable) {
+  if (!campaignReleaseRuntimeAvailable()) {
     return state({ code: "unavailable", status: "error" });
   }
 

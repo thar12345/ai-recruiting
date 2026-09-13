@@ -30,7 +30,9 @@ Use these limits when interpreting results:
   launch gates are live. AI drafting fails closed without `OPENAI_API_KEY`.
 - Campaign creation at Instantly and lead release are independently default-off.
   Provena has no worker that directly sends email. The public launch/pause/resume
-  controls remain fail-closed while their checked runtime gate is disabled.
+  controls admit durable intent only when web parses the exact shared
+  `SENDING_RELEASE_ENABLED=1` decision. The worker still requires that gate and
+  every narrower provider/capability gate; none is enabled by checked code.
 - Webhook, send-observation, bounce, stop/recovery, and reply-handoff behavior is
   primarily backend/runtime behavior. Do not use `/triage` or
   `/roles/[roleId]/candidates` as proof of persisted reply processing: those

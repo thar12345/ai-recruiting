@@ -1745,6 +1745,9 @@ model members {
   sending_domains                                                                           sending_domains[]
   sending_inboxes                                                                           sending_inboxes[]
   sending_policy                                                                            sending_policy[]
+  sending_release_authorization_revocations                                                 sending_release_authorization_revocations[]
+  sending_release_authorizations                                                            sending_release_authorizations[]
+  sending_release_capability_evidence                                                       sending_release_capability_evidence[]
   sourcing_enrichment_authorizations                                                        sourcing_enrichment_authorizations[]
   sourcing_evaluation_replacement_authorizations                                            sourcing_evaluation_replacement_authorizations[]
   sourcing_run_continuations                                                                sourcing_run_continuations[]
@@ -2198,6 +2201,9 @@ model provider_connections {
   sending_inboxes                                                                           sending_inboxes[]
   sending_observations                                                                      sending_observations[]
   sending_outbound_evidence_acknowledgements                                                sending_outbound_evidence_acknowledgements[]
+  sending_release_authorizations                                                            sending_release_authorizations[]
+  sending_release_capability_evidence                                                       sending_release_capability_evidence[]
+  sending_release_effect_admissions                                                         sending_release_effect_admissions[]
   sequence_enrollments                                                                      sequence_enrollments[]
   slack_installations                                                                       slack_installations[]
   sourcing_provider_attempts                                                                sourcing_provider_attempts[]
@@ -2723,6 +2729,7 @@ model sending_inboxes {
   provider_campaigns                provider_campaigns[]
   send_execution_reservations       send_execution_reservations[]
   send_release_batches              send_release_batches[]
+  sending_address_current_owners    sending_address_current_owners[]
   sending_address_ownership         sending_address_ownership[]
   companies                         companies                        @relation(fields: [company_id], references: [id], onUpdate: NoAction)
   sending_domains                   sending_domains                  @relation(fields: [sending_domain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sending_inboxes_domain_company_fkey")
@@ -3690,6 +3697,114 @@ model sending_policy {
   @@schema("app")
 }
 
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model sending_release_authorization_revocations {
+  id                             String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  authorization_id               String                         @unique @db.Uuid
+  revoked_by_member_id           String                         @db.Uuid
+  normalized_reason              String
+  idempotency_key                String                         @db.Uuid
+  correlation_id                 String                         @db.Uuid
+  revoked_at                     DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sending_release_authorizations sending_release_authorizations @relation(fields: [authorization_id], references: [id], onUpdate: NoAction, map: "sending_release_authorization_revocations_authorization_fkey")
+  members                        members                        @relation(fields: [revoked_by_member_id], references: [id], onUpdate: NoAction, map: "sending_release_authorization_revocations_member_fkey")
+
+  @@unique([revoked_by_member_id, idempotency_key], map: "sending_release_authorization_revocations_idempotency_key")
+  @@schema("app")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model sending_release_authorizations {
+  id                                        String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_connection_id                    String                                     @db.Uuid
+  provider_workspace_key                    String
+  capability_evidence_id                    String                                     @db.Uuid
+  authorized_by_member_id                   String                                     @db.Uuid
+  generation                                BigInt
+  normalized_reason                         String
+  idempotency_key                           String                                     @db.Uuid
+  correlation_id                            String                                     @db.Uuid
+  valid_from                                DateTime                                   @db.Timestamptz(6)
+  valid_until                               DateTime                                   @db.Timestamptz(6)
+  authorized_at                             DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sending_release_authorization_revocations sending_release_authorization_revocations?
+  provider_connections                      provider_connections                       @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "sending_release_authorizations_connection_fkey")
+  sending_release_capability_evidence       sending_release_capability_evidence        @relation(fields: [capability_evidence_id, provider_connection_id, provider_workspace_key], references: [id, provider_connection_id, provider_workspace_key], onUpdate: NoAction, map: "sending_release_authorizations_evidence_fkey")
+  members                                   members                                    @relation(fields: [authorized_by_member_id], references: [id], onUpdate: NoAction, map: "sending_release_authorizations_member_fkey")
+  sending_release_effect_admissions         sending_release_effect_admissions[]
+
+  @@unique([id, provider_connection_id, provider_workspace_key, capability_evidence_id, generation], map: "sending_release_authorizations_effect_scope_key")
+  @@unique([provider_connection_id, generation], map: "sending_release_authorizations_generation_key")
+  @@unique([authorized_by_member_id, idempotency_key], map: "sending_release_authorizations_idempotency_key")
+  @@index([provider_connection_id, valid_until(sort: Desc), authorized_at(sort: Desc), id], map: "sending_release_authorizations_current_idx")
+  @@schema("app")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model sending_release_capability_evidence {
+  id                                String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_connection_id            String                              @db.Uuid
+  provider_workspace_key            String
+  provider_credential_sha256        String
+  capabilities                      String[]
+  observed_at                       DateTime                            @db.Timestamptz(6)
+  valid_until                       DateTime                            @db.Timestamptz(6)
+  evidence_sha256                   String
+  recorded_by_member_id             String                              @db.Uuid
+  correlation_id                    String                              @db.Uuid
+  recorded_at                       DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sending_release_authorizations    sending_release_authorizations[]
+  provider_connections              provider_connections                @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "sending_release_capability_evidence_connection_fkey")
+  members                           members                             @relation(fields: [recorded_by_member_id], references: [id], onUpdate: NoAction, map: "sending_release_capability_evidence_member_fkey")
+  sending_release_effect_admissions sending_release_effect_admissions[]
+
+  @@unique([provider_connection_id, provider_workspace_key, provider_credential_sha256, evidence_sha256], map: "sending_release_capability_evidence_replay_key")
+  @@unique([id, provider_connection_id, provider_workspace_key], map: "sending_release_capability_evidence_scope_key")
+  @@index([provider_connection_id, valid_until(sort: Desc), recorded_at(sort: Desc), id], map: "sending_release_capability_evidence_current_idx")
+  @@schema("app")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model sending_release_effect_admissions {
+  id                                  String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  authorization_id                    String                              @db.Uuid
+  authorization_generation            BigInt
+  capability_evidence_id              String                              @db.Uuid
+  provider_connection_id              String                              @db.Uuid
+  provider_workspace_key              String
+  provider_credential_sha256          String
+  provider_campaign_id                String                              @db.Uuid
+  control_request_id                  String                              @unique @db.Uuid
+  owner_claim_token                   String                              @db.Uuid
+  owner_claim_generation              BigInt
+  subject_kind                        String
+  subject_id                          String                              @db.Uuid
+  effect_kind                         String
+  effect_scope                        String
+  effect_key                          String                              @unique
+  effect_claim_token                  String                              @db.Uuid
+  effect_claim_generation             BigInt
+  correlation_id                      String                              @db.Uuid
+  admitted_at                         DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sending_release_authorizations      sending_release_authorizations      @relation(fields: [authorization_id, provider_connection_id, provider_workspace_key, capability_evidence_id, authorization_generation], references: [id, provider_connection_id, provider_workspace_key, capability_evidence_id, generation], onUpdate: NoAction, map: "sending_release_effect_admissions_authorization_fkey")
+  provider_campaigns                  provider_campaigns                  @relation(fields: [provider_campaign_id], references: [id], onUpdate: NoAction, map: "sending_release_effect_admissions_campaign_fkey")
+  provider_connections                provider_connections                @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "sending_release_effect_admissions_connection_fkey")
+  provider_campaign_control_requests  provider_campaign_control_requests  @relation(fields: [control_request_id], references: [id], onUpdate: NoAction, map: "sending_release_effect_admissions_control_fkey")
+  sending_release_capability_evidence sending_release_capability_evidence @relation(fields: [capability_evidence_id, provider_connection_id, provider_workspace_key], references: [id, provider_connection_id, provider_workspace_key], onUpdate: NoAction, map: "sending_release_effect_admissions_evidence_fkey")
+
+  @@index([authorization_id, admitted_at, id], map: "sending_release_effect_admissions_authorization_idx")
+  @@index([provider_campaign_id, admitted_at, id], map: "sending_release_effect_admissions_campaign_idx")
+  @@schema("app")
+}
+
 model strategy_ai_submission_buckets {
   id                              String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   capability                      String
@@ -4154,6 +4269,7 @@ model provider_campaigns {
   send_release_batches_send_release_batches_provider_campaign_id_campaign_idToprovider_campaigns                                      send_release_batches[]               @relation("send_release_batches_provider_campaign_id_campaign_idToprovider_campaigns")
   send_release_batches_send_release_batches_provider_campaign_id_sending_inbox_idToprovider_campaigns                                 send_release_batches[]               @relation("send_release_batches_provider_campaign_id_sending_inbox_idToprovider_campaigns")
   sending_address_ownership                                                                                                           sending_address_ownership[]
+  sending_release_effect_admissions                                                                                                   sending_release_effect_admissions[]
 
   @@unique([authorized_transition_id, id], map: "provider_campaigns_authorized_transition_key")
   @@unique([id, campaign_id], map: "provider_campaigns_id_campaign_key")
@@ -4249,6 +4365,8 @@ model provider_campaign_control_requests {
   enrollment_control_transitions                enrollment_control_transitions?
   provider_campaigns                            provider_campaigns                              @relation(fields: [provider_campaign_id], references: [id], onUpdate: NoAction)
   provider_campaign_control_settlement_receipts provider_campaign_control_settlement_receipts[]
+  send_release_not_dispatched_settlements       send_release_not_dispatched_settlements?
+  sending_release_effect_admissions             sending_release_effect_admissions?
 
   @@unique([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_ordinal_key")
   @@index([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_lane_idx")
@@ -4282,28 +4400,31 @@ model send_execution_reservations {
 }
 
 model send_release_batch_members {
-  id                     String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  release_batch_id       String               @db.Uuid
-  sending_inbox_id       String               @db.Uuid
-  sequence_enrollment_id String               @db.Uuid
-  campaign_membership_id String               @db.Uuid
-  candidacy_id           String               @db.Uuid
-  person_id              String               @db.Uuid
-  contact_method_id      String               @db.Uuid
-  normalized_email       String
-  frozen_first_name      String?
-  frozen_last_name       String?
-  outcome                String               @default("not_observed")
-  evidence_kind          String?
-  provider_lead_id       String?
-  refusal_code           String?
-  created_at             DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  settled_at             DateTime?            @db.Timestamptz(6)
-  send_release_batches   send_release_batches @relation(fields: [release_batch_id, sending_inbox_id], references: [id, sending_inbox_id], onUpdate: NoAction, map: "send_release_batch_members_batch_fkey")
-  contact_methods        contact_methods      @relation(fields: [contact_method_id], references: [id], onUpdate: NoAction, map: "send_release_batch_members_contact_fkey")
-  sequence_enrollments   sequence_enrollments @relation(fields: [sequence_enrollment_id], references: [id], onUpdate: NoAction, map: "send_release_batch_members_enrollment_fkey")
-  campaign_memberships   campaign_memberships @relation(fields: [campaign_membership_id, candidacy_id], references: [id, candidacy_id], onUpdate: NoAction, map: "send_release_batch_members_membership_fkey")
-  people                 people               @relation(fields: [person_id], references: [id], onUpdate: NoAction, map: "send_release_batch_members_person_fkey")
+  id                          String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  release_batch_id            String                      @db.Uuid
+  sending_inbox_id            String                      @db.Uuid
+  sequence_enrollment_id      String                      @db.Uuid
+  campaign_membership_id      String                      @db.Uuid
+  candidacy_id                String                      @db.Uuid
+  person_id                   String                      @db.Uuid
+  contact_method_id           String                      @db.Uuid
+  normalized_email            String
+  frozen_first_name           String?
+  frozen_last_name            String?
+  outcome                     String                      @default("not_observed")
+  evidence_kind               String?
+  provider_lead_id            String?
+  refusal_code                String?
+  created_at                  DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                  DateTime?                   @db.Timestamptz(6)
+  predecessor_batch_member_id String?                     @unique(map: "send_release_batch_members_predecessor_key") @db.Uuid
+  send_release_batches        send_release_batches        @relation(fields: [release_batch_id, sending_inbox_id], references: [id, sending_inbox_id], onUpdate: NoAction, map: "send_release_batch_members_batch_fkey")
+  contact_methods             contact_methods             @relation(fields: [contact_method_id], references: [id], onUpdate: NoAction, map: "send_release_batch_members_contact_fkey")
+  sequence_enrollments        sequence_enrollments        @relation(fields: [sequence_enrollment_id], references: [id], onUpdate: NoAction, map: "send_release_batch_members_enrollment_fkey")
+  campaign_memberships        campaign_memberships        @relation(fields: [campaign_membership_id, candidacy_id], references: [id, candidacy_id], onUpdate: NoAction, map: "send_release_batch_members_membership_fkey")
+  people                      people                      @relation(fields: [person_id], references: [id], onUpdate: NoAction, map: "send_release_batch_members_person_fkey")
+  predecessor                 send_release_batch_members? @relation("send_release_batch_member_successors", fields: [predecessor_batch_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "send_release_batch_members_predecessor_fkey")
+  successors                  send_release_batch_members? @relation("send_release_batch_member_successors")
 
   @@unique([release_batch_id, sequence_enrollment_id], map: "send_release_batch_members_enrollment_key")
   @@unique([release_batch_id, campaign_membership_id], map: "send_release_batch_members_membership_key")
@@ -4313,37 +4434,38 @@ model send_release_batch_members {
 }
 
 model send_release_batches {
-  id                                                                                                String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  company_id                                                                                        String                           @db.Uuid
-  role_id                                                                                           String                           @db.Uuid
-  campaign_id                                                                                       String                           @db.Uuid
-  campaign_version_id                                                                               String                           @db.Uuid
-  provider_campaign_id                                                                              String                           @db.Uuid
-  sending_inbox_id                                                                                  String                           @db.Uuid
-  ledger_day                                                                                        DateTime                         @db.Date
-  run_id                                                                                            String                           @db.Uuid
+  id                                                                                                String                                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                                                                                        String                                   @db.Uuid
+  role_id                                                                                           String                                   @db.Uuid
+  campaign_id                                                                                       String                                   @db.Uuid
+  campaign_version_id                                                                               String                                   @db.Uuid
+  provider_campaign_id                                                                              String                                   @db.Uuid
+  sending_inbox_id                                                                                  String                                   @db.Uuid
+  ledger_day                                                                                        DateTime                                 @db.Date
+  run_id                                                                                            String                                   @db.Uuid
   slot_key                                                                                          String
   request_hash                                                                                      String
-  serialization_id                                                                                  String                           @db.Uuid
+  serialization_id                                                                                  String                                   @db.Uuid
   desired_generation                                                                                BigInt
   sender_inputs_json                                                                                Json
   policy_snapshot_json                                                                              Json
   frozen_member_count                                                                               Int
   excluded_json                                                                                     Json
-  state                                                                                             String                           @default("prepared")
+  state                                                                                             String                                   @default("prepared")
   failure_code                                                                                      String?
-  correlation_id                                                                                    String                           @db.Uuid
-  created_at                                                                                        DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                                                                                        DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  settled_at                                                                                        DateTime?                        @db.Timestamptz(6)
+  correlation_id                                                                                    String                                   @db.Uuid
+  created_at                                                                                        DateTime                                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                                        DateTime                                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                                                                                        DateTime?                                @db.Timestamptz(6)
   send_release_batch_members                                                                        send_release_batch_members[]
-  campaigns                                                                                         campaigns                        @relation(fields: [campaign_id, role_id, company_id], references: [id, role_id, company_id], onUpdate: NoAction, map: "send_release_batches_campaign_fkey")
-  sending_inboxes                                                                                   sending_inboxes                  @relation(fields: [sending_inbox_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "send_release_batches_inbox_fkey")
-  mailbox_send_ledger                                                                               mailbox_send_ledger              @relation(fields: [sending_inbox_id, ledger_day], references: [sending_inbox_id, policy_day], onUpdate: NoAction, map: "send_release_batches_ledger_day_fkey")
-  provider_campaigns_send_release_batches_provider_campaign_id_campaign_idToprovider_campaigns      provider_campaigns               @relation("send_release_batches_provider_campaign_id_campaign_idToprovider_campaigns", fields: [provider_campaign_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "send_release_batches_provider_campaign_fkey")
-  provider_campaigns_send_release_batches_provider_campaign_id_sending_inbox_idToprovider_campaigns provider_campaigns               @relation("send_release_batches_provider_campaign_id_sending_inbox_idToprovider_campaigns", fields: [provider_campaign_id, sending_inbox_id], references: [id, sending_inbox_id], onUpdate: NoAction, map: "send_release_batches_provider_campaign_inbox_fkey")
-  provider_campaign_serializations                                                                  provider_campaign_serializations @relation(fields: [serialization_id], references: [id], onUpdate: NoAction, map: "send_release_batches_serialization_fkey")
-  campaign_versions                                                                                 campaign_versions                @relation(fields: [campaign_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "send_release_batches_version_fkey")
+  campaigns                                                                                         campaigns                                @relation(fields: [campaign_id, role_id, company_id], references: [id, role_id, company_id], onUpdate: NoAction, map: "send_release_batches_campaign_fkey")
+  sending_inboxes                                                                                   sending_inboxes                          @relation(fields: [sending_inbox_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "send_release_batches_inbox_fkey")
+  mailbox_send_ledger                                                                               mailbox_send_ledger                      @relation(fields: [sending_inbox_id, ledger_day], references: [sending_inbox_id, policy_day], onUpdate: NoAction, map: "send_release_batches_ledger_day_fkey")
+  provider_campaigns_send_release_batches_provider_campaign_id_campaign_idToprovider_campaigns      provider_campaigns                       @relation("send_release_batches_provider_campaign_id_campaign_idToprovider_campaigns", fields: [provider_campaign_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "send_release_batches_provider_campaign_fkey")
+  provider_campaigns_send_release_batches_provider_campaign_id_sending_inbox_idToprovider_campaigns provider_campaigns                       @relation("send_release_batches_provider_campaign_id_sending_inbox_idToprovider_campaigns", fields: [provider_campaign_id, sending_inbox_id], references: [id, sending_inbox_id], onUpdate: NoAction, map: "send_release_batches_provider_campaign_inbox_fkey")
+  provider_campaign_serializations                                                                  provider_campaign_serializations         @relation(fields: [serialization_id], references: [id], onUpdate: NoAction, map: "send_release_batches_serialization_fkey")
+  campaign_versions                                                                                 campaign_versions                        @relation(fields: [campaign_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "send_release_batches_version_fkey")
+  send_release_not_dispatched_settlements                                                           send_release_not_dispatched_settlements?
   sequence_enrollments                                                                              sequence_enrollments[]
 
   @@unique([id, campaign_id], map: "send_release_batches_id_campaign_key")
@@ -4356,24 +4478,56 @@ model send_release_batches {
 }
 
 model sending_address_ownership {
-  id                     String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sending_inbox_id       String               @db.Uuid
-  company_id             String               @db.Uuid
-  normalized_email       String
-  person_id              String               @db.Uuid
-  provider_campaign_id   String               @db.Uuid
-  sequence_enrollment_id String               @unique(map: "sending_address_ownership_enrollment_key") @db.Uuid
-  provider_lead_id       String?
-  claimed_at             DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at             DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  sequence_enrollments   sequence_enrollments @relation(fields: [sequence_enrollment_id], references: [id], onUpdate: NoAction, map: "sending_address_ownership_enrollment_fkey")
-  sending_inboxes        sending_inboxes      @relation(fields: [sending_inbox_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sending_address_ownership_inbox_fkey")
-  people                 people               @relation(fields: [person_id], references: [id], onUpdate: NoAction, map: "sending_address_ownership_person_fkey")
-  provider_campaigns     provider_campaigns   @relation(fields: [provider_campaign_id], references: [id], onUpdate: NoAction, map: "sending_address_ownership_provider_campaign_fkey")
+  id                             String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sending_inbox_id               String                          @db.Uuid
+  company_id                     String                          @db.Uuid
+  normalized_email               String
+  person_id                      String                          @db.Uuid
+  provider_campaign_id           String                          @db.Uuid
+  sequence_enrollment_id         String                          @unique(map: "sending_address_ownership_enrollment_key") @db.Uuid
+  provider_lead_id               String?
+  claimed_at                     DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                     DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  predecessor_ownership_id       String?                         @unique(map: "sending_address_ownership_predecessor_key") @db.Uuid
+  sending_address_current_owners sending_address_current_owners?
+  sequence_enrollments           sequence_enrollments            @relation(fields: [sequence_enrollment_id], references: [id], onUpdate: NoAction, map: "sending_address_ownership_enrollment_fkey")
+  sending_inboxes                sending_inboxes                 @relation(fields: [sending_inbox_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sending_address_ownership_inbox_fkey")
+  people                         people                          @relation(fields: [person_id], references: [id], onUpdate: NoAction, map: "sending_address_ownership_person_fkey")
+  predecessor                    sending_address_ownership?      @relation("sending_address_ownership_successors", fields: [predecessor_ownership_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_address_ownership_predecessor_fkey")
+  successors                     sending_address_ownership?      @relation("sending_address_ownership_successors")
+  provider_campaigns             provider_campaigns              @relation(fields: [provider_campaign_id], references: [id], onUpdate: NoAction, map: "sending_address_ownership_provider_campaign_fkey")
 
-  @@unique([sending_inbox_id, normalized_email], map: "sending_address_ownership_mailbox_address_key")
+  @@unique([id, sending_inbox_id, normalized_email], map: "sending_address_ownership_identity_key")
   @@index([normalized_email], map: "sending_address_ownership_address_idx")
   @@index([person_id, sending_inbox_id], map: "sending_address_ownership_person_idx")
+  @@schema("app")
+}
+
+model sending_address_current_owners {
+  sending_inbox_id String                    @db.Uuid
+  normalized_email String
+  ownership_id     String                    @unique @db.Uuid
+  updated_at       DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  ownership        sending_address_ownership @relation(fields: [ownership_id, sending_inbox_id, normalized_email], references: [id, sending_inbox_id, normalized_email], onUpdate: NoAction, map: "sending_address_current_owner_ownership_id_sending_inbox_i_fkey")
+  sending_inboxes  sending_inboxes           @relation(fields: [sending_inbox_id], references: [id], onUpdate: NoAction)
+
+  @@id([sending_inbox_id, normalized_email])
+  @@unique([ownership_id, sending_inbox_id, normalized_email], map: "sending_address_current_owner_ownership_id_sending_inbox_id_key")
+  @@schema("app")
+}
+
+model send_release_not_dispatched_settlements {
+  id                String                             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  request_id        String                             @unique @db.Uuid
+  release_batch_id  String                             @unique @db.Uuid
+  owner_token       String                             @db.Uuid
+  owner_generation  BigInt
+  effect_token      String                             @db.Uuid
+  effect_generation BigInt
+  settled_at        DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  release_batch     send_release_batches               @relation(fields: [release_batch_id], references: [id], onUpdate: NoAction)
+  control_request   provider_campaign_control_requests @relation(fields: [request_id], references: [id], onUpdate: NoAction)
+
   @@schema("app")
 }
 

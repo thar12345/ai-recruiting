@@ -41,7 +41,6 @@
       "triage": "Triage",
       "companies": "Companies",
       "settings": "Settings",
-      "unreadCount": "{count, number}",
       "memberFallback": "Member",
       "accountMenuLabel": "Account menu",
       "signOut": "Sign out",
@@ -3534,7 +3533,7 @@
           "reviewedUnattributed": "{count, plural, one {# step} other {# steps}} · client-reviewed {date}",
           "live": "{count, plural, one {# step} other {# steps}} · live since {date} · v{version, number}",
           "liveUndated": "{count, plural, one {# step} other {# steps}} · live · v{version, number}",
-          "pausedForEditing": "Paused to edit — nothing is sending",
+          "pausedForEditing": "Paused in Provena to edit · verify provider status in Sending progress",
           "drafting": "Drafting from Role Brain v{roleBrain, number} · Company Brain v{companyBrain, number} · JD v{jobDescription, number}",
           "draftingWithoutJd": "Drafting from Role Brain v{roleBrain, number} · Company Brain v{companyBrain, number}",
           "draftingUnversioned": "Drafting the sequence",
@@ -3649,8 +3648,8 @@
           "description": "Sequence copy is written against an approved Role Brain, so nothing can be saved until one is approved on the role's overview."
         },
         "paused": {
-          "alertTitle": "Nothing is sending",
-          "alertDescription": "While this campaign is paused nothing goes out. Candidates who enter the sequence after you resume receive this version."
+          "alertTitle": "Pause recorded in Provena",
+          "alertDescription": "Do not assume sending has stopped until every mailbox shows Paused in Sending progress. Candidates who enter the sequence after you resume receive this version."
         },
         "editor": {
           "save": "Save",
@@ -3951,7 +3950,7 @@
           "warmingUnscheduled": "Warming · no mailbox has started warm-up",
           "ready": "Ready · {count, plural, one {# mailbox} other {# mailboxes}} · {capacity, number} a day",
           "needsAttention": "Needs attention · {reason}",
-          "paused": "Paused to edit · nothing is sending",
+          "paused": "Paused in Provena · verify provider status in Launch",
           "stopped": "Stopped · the role is archived"
         },
         "toggle": "Toggle sending setup details",
@@ -4148,9 +4147,11 @@
           "controlsUnavailable": "The sequence could not be read, so pausing and resuming are unavailable here. Reload the page; nothing has been changed.",
           "controlsRuntimeUnavailable": "Campaign controls are unavailable until the sending runtime is deployed. Nothing has been changed.",
           "paused": {
-            "description": "Nothing is sending while this campaign is paused.",
-            "alertTitle": "Paused to edit — nothing is sending",
-            "alertDescription": "Edit the copy on the Sequence card above, or resume as it is. Candidates who enter the sequence after you resume receive the version stored now.",
+            "description": "Provena has recorded a pause so the sequence can be edited.",
+            "pendingTitle": "Waiting for provider pause confirmation",
+            "pendingDescription": "Sending may still continue until every mailbox is observed paused. Check Sending progress before treating the campaign as stopped.",
+            "confirmedTitle": "Provider pause confirmed",
+            "confirmedDescription": "Every provider campaign is observed paused. Edit the copy on the Sequence card above, or resume as it is.",
             "enrolmentUnavailable": "How many candidates are already part-way through the sequence is not recorded yet, so this card cannot say who a change to the copy reaches."
           },
           "resume": {
@@ -4388,6 +4389,11 @@
     "Triage": {
       "title": "Triage",
       "description": "Review every reply, take the next action, and keep the candidate record in sync.",
+      "unavailable": {
+        "title": "Triage is not available yet",
+        "description": "Reply review and actions are not connected in this build. No candidate replies are shown here.",
+        "captureBoundary": "Sending can retain reply facts and pending handoffs, but a recorded reply is not presented as triaged until the separate Triage workflow is implemented."
+      },
       "channels": {
         "email": "Email",
         "linkedin": "LinkedIn"

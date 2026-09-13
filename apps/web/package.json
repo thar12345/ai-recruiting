@@ -10,11 +10,12 @@
     "typecheck": "next typegen && NODE_OPTIONS=\"${NODE_OPTIONS:-} --max-old-space-size=4096\" tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "pnpm test:e2e:production && pnpm test:e2e:development && pnpm test:e2e:publish",
+    "test:e2e": "pnpm test:e2e:production && pnpm test:e2e:development && pnpm test:e2e:publish && pnpm test:e2e:sending-release",
     "test:e2e:production": "pnpm --workspace-root run build:test && playwright test",
     "test:e2e:development": "playwright test --config=playwright.dev.config.ts",
     "test:e2e:install": "playwright install --with-deps --no-shell chromium",
-    "test:e2e:publish": "playwright test --config=playwright.publish.config.ts"
+    "test:e2e:publish": "playwright test --config=playwright.publish.config.ts",
+    "test:e2e:sending-release": "playwright test --config=playwright.sending-release.config.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

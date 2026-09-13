@@ -357,6 +357,7 @@ async function runDuplicateDelivery(
           recordSerialization: store.recordSendingLaunchSerialization,
         },
         controls: {
+          admit: async () => ({ outcome: "admitted" as const }),
           claim: store.claimSendingLaunchControl,
           recheck: store.recheckSendingLaunchControl,
           settle: store.settleSendingLaunchControl,
@@ -425,6 +426,7 @@ async function runAdmissionRace(
           recordSerialization: store.recordSendingLaunchSerialization,
         },
         controls: {
+          admit: async () => ({ outcome: "admitted" as const }),
           claim: store.claimSendingLaunchControl,
           recheck,
           settle: store.settleSendingLaunchControl,
@@ -501,6 +503,7 @@ async function runUnknownSettlementRecovery(
         recordSerialization: store.recordSendingLaunchSerialization,
       },
       controls: {
+        admit: async () => ({ outcome: "admitted" as const }),
         claim: store.claimSendingLaunchControl,
         recheck: store.recheckSendingLaunchControl,
         async settle(input) {
@@ -549,6 +552,7 @@ async function runUnknownSettlementRecovery(
         recordSerialization: store.recordSendingLaunchSerialization,
       },
       controls: {
+        admit: async () => ({ outcome: "admitted" as const }),
         claim: store.claimSendingLaunchControl,
         recheck: store.recheckSendingLaunchControl,
         settle: store.settleSendingLaunchControl,

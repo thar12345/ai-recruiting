@@ -231,9 +231,10 @@ describe("the collapsed sequence line", () => {
     expect(screen.getByText(sequence.statuses.live)).toBeVisible();
   });
 
-  // The operational trap in `screens.md`: a paused campaign is dark, and the
-  // line has to say that rather than merely "paused".
-  it("says nothing is sending while the campaign is paused", () => {
+  // Campaign state changes before provider readback. The sequence card has no
+  // provider projection, so it points to Sending progress instead of claiming
+  // that a requested pause has physically stopped delivery.
+  it("keeps a paused campaign explicit about provider confirmation", () => {
     renderWithIntl(
       <SequenceCard
         preview={previewContext}

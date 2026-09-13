@@ -13,7 +13,7 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts sourcing repairs while preserving the current runtime floor", () => {
+  it("accepts sourcing repairs, non-dispatch recovery, and the Strategy failure cause", () => {
     expect(MAX_SCHEMA_REVISION).toBe("20260913200000");
     // The web reads per-stage evidence coverage and released route pools
     // (PRO-211), after a released cohort's cause and the pinned route minimum
