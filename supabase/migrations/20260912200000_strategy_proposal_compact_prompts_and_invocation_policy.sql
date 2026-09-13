@@ -231,8 +231,10 @@ create table app.sourcing_strategy_ai_invocation_policies (
   constraint sourcing_strategy_ai_invocation_policies_pkey primary key (id),
   constraint sourcing_strategy_ai_invocation_policies_version_key
     unique (capability, version_number),
+  -- The foreign key fixes the schema hash for a prompt id, so this pair is
+  -- one policy per prompt and matches the relation Prisma can project.
   constraint sourcing_strategy_ai_invocation_policies_prompt_key
-    unique (prompt_version_id),
+    unique (prompt_version_id, prompt_schema_hash),
   constraint sourcing_strategy_ai_invocation_policies_prompt_fkey
     foreign key (prompt_version_id, prompt_schema_hash)
     references app.ai_prompt_versions (id, schema_hash) on delete restrict,
