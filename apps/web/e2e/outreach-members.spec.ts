@@ -485,7 +485,7 @@ test.describe("stored Outreach Members", () => {
     const fixture = await createMembersFixture(
       syntheticSession.ids.memberId,
       [{ name: "Synthetic pending person", status: "pending_enrichment" }],
-      { sending: "no_domain" },
+      { sending: "order_failed_cpl" },
     );
     await page.clock.install();
     await page.goto(`/roles/${fixture.roleId}/outreach?context=polling`);
