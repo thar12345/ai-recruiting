@@ -300,10 +300,23 @@ export function SetupSendingDialog({
   // The field the simulation refused belongs to the domain that was submitted;
   // once the CPL edits the name the refusal no longer describes the field.
   const [submittedDomain, setSubmittedDomain] = useState<string | null>(null);
+  const [submittedInboxes, setSubmittedInboxes] = useState<
+    readonly MailboxDraft[] | null
+  >(null);
   const [state, action, pending] = useActionState(
     async (previous: SendingMutationState, formData: FormData) => {
       const domain = formData.get("domainName");
       setSubmittedDomain(typeof domain === "string" ? domain : null);
+      const postedInboxes = formData.get("inboxes");
+      try {
+        setSubmittedInboxes(
+          typeof postedInboxes === "string"
+            ? (JSON.parse(postedInboxes) as readonly MailboxDraft[])
+            : null,
+        );
+      } catch {
+        setSubmittedInboxes(null);
+      }
       const result = await setupRoleSendingAction(previous, formData);
       if (result.status === "success" && result.code === "domain-ordered") {
         onOrdered?.(result.note);
@@ -475,7 +488,11 @@ export function SetupSendingDialog({
   // The action names the row and the field it refused, so the refusal lands
   // on the input the CPL has to fix rather than only in the summary alert.
   function fieldIssue(index: number, field: InboxFieldName): string | null {
-    if (state.status !== "error") return null;
+    if (
+      state.status !== "error" ||
+      submittedInboxes?.[index]?.[field] !== inboxes[index]?.[field]
+    )
+      return null;
     if (
       state.code === "invalid-inbox-fields" &&
       state.inboxFields.some(

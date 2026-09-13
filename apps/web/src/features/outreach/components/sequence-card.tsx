@@ -290,6 +290,7 @@ export function SequenceCard({
   // draft or on a Role that predates the feature, and both readings of "what
   // now" are offered rather than one being assumed.
   const [writingManually, setWritingManually] = useState(false);
+  const [editorDirty, setEditorDirty] = useState(false);
   // PRD V1-OUT-27. Nothing is written against a Brain nobody approved, and the
   // command refuses it at the door, so the card explains rather than offering
   // an editor whose save could only be refused.
@@ -390,13 +391,13 @@ export function SequenceCard({
                   <span>{t(`drafting.errors.${failure}`)}</span>
                   <span>{t("drafting.manualPath")}</span>
                   {view.roleBrainApproved ? (
-                    hasSteps ? (
+                    hasSteps && !editorDirty ? (
                       <RedraftButton
                         dayOffsets={version.steps.map((step) => step.dayOffset)}
                         roleId={view.roleId}
                         versionId={version.id}
                       />
-                    ) : (
+                    ) : hasSteps ? null : (
                       <DraftSequenceButton
                         label={t("drafting.retry")}
                         roleId={view.roleId}
@@ -480,7 +481,7 @@ export function SequenceCard({
 
             {editable && (hasSteps || writingManually) ? (
               <div className="flex flex-col gap-3">
-                {hasSteps ? (
+                {hasSteps && failure === null && !editorDirty ? (
                   <div className="flex flex-wrap justify-end gap-2">
                     <RedraftButton
                       dayOffsets={version.steps.map((step) => step.dayOffset)}
@@ -490,6 +491,7 @@ export function SequenceCard({
                   </div>
                 ) : null}
                 <SequenceEditor
+                  onDirtyChange={setEditorDirty}
                   preview={preview}
                   runtimeAvailable={runtimeAvailable}
                   view={view}

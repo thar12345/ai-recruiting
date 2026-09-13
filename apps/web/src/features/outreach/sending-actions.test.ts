@@ -533,6 +533,9 @@ const sendingInboxId = "00000000-0000-4000-8000-000000000501";
 function editForm(overrides: Record<string, string> = {}): FormData {
   const form = new FormData();
   const fields: Record<string, string> = {
+    expectedFirstName: "Sarah",
+    expectedLastName: "Chen",
+    expectedTitle: "Head of Talent",
     firstName: "Sarah",
     lastName: "Chen",
     roleId,
@@ -572,6 +575,9 @@ describe("the edit mailbox identity action", () => {
       actorAuthUserId,
       actorMemberId,
       correlationId: expect.stringMatching(uuidPattern) as unknown,
+      expectedFirstName: "Sarah",
+      expectedLastName: "Chen",
+      expectedTitle: "Head of Talent",
       firstName: "Sarah",
       lastName: "Chen-Okafor",
       sendingInboxId,
@@ -648,6 +654,23 @@ describe("the edit mailbox identity action", () => {
     );
 
     expect(result).toEqual({ code: "mailbox-has-sent", status: "error" });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/outreach`,
+    );
+  });
+
+  it("revalidates and reports a competing identity edit", async () => {
+    mocks.updateSendingInboxIdentity.mockResolvedValue({
+      error: { code: "sending_inbox_identity_conflict", kind: "conflict" },
+      ok: false,
+    });
+
+    const result = await updateSendingInboxIdentityAction(
+      idleSendingMutationState,
+      editForm(),
+    );
+
+    expect(result).toEqual({ code: "mailbox-conflict", status: "error" });
     expect(mocks.revalidatePath).toHaveBeenCalledWith(
       `/roles/${roleId}/outreach`,
     );

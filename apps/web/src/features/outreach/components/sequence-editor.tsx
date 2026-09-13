@@ -118,6 +118,39 @@ type PostedStep = Readonly<{
   subject: string;
 }>;
 
+function parsePostedSteps(
+  value: FormDataEntryValue | null,
+): readonly PostedStep[] | null {
+  if (typeof value !== "string") return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) return null;
+    const steps: PostedStep[] = [];
+    for (const entry of parsed) {
+      if (
+        typeof entry !== "object" ||
+        entry === null ||
+        !("body" in entry) ||
+        !("dayOffset" in entry) ||
+        !("subject" in entry) ||
+        typeof entry.body !== "string" ||
+        typeof entry.dayOffset !== "number" ||
+        typeof entry.subject !== "string"
+      ) {
+        return null;
+      }
+      steps.push({
+        body: entry.body,
+        dayOffset: entry.dayOffset,
+        subject: entry.subject,
+      });
+    }
+    return steps;
+  } catch {
+    return null;
+  }
+}
+
 type ResumeReview = Readonly<{
   fields: Readonly<Record<string, string>>;
   currentSteps: readonly CampaignSequenceDiffStep[] | null;
@@ -395,10 +428,12 @@ type BodyPreview = Readonly<{
 }>;
 
 export function SequenceEditor({
+  onDirtyChange,
   preview,
   runtimeAvailable = campaignReleaseRuntimeAvailable,
   view,
 }: Readonly<{
+  onDirtyChange?: (dirty: boolean) => void;
   preview: CampaignPreviewContext;
   /** Test seam until the reviewed release runtime is deployed. */
   runtimeAvailable?: boolean;
@@ -447,7 +482,21 @@ export function SequenceEditor({
   const [bodyPreviews, setBodyPreviews] = useState<
     Readonly<Record<string, BodyPreview>>
   >({});
+  // The server's refusals describe one exact submission. Keeping that payload
+  // lets an edited field retire only its own stale refusal while unrelated
+  // errors remain visible.
+  const [submittedSteps, setSubmittedSteps] = useState<
+    readonly PostedStep[] | null
+  >(null);
   const [dirty, setDirty] = useState(false);
+  // The route can receive a new immutable version while this Client Component
+  // stays mounted. Keep the optimistic-concurrency operands paired with the
+  // copy actually in the editor; a dirty editor must conflict rather than
+  // silently submitting old copy against a newly refreshed pointer.
+  const [loadedVersionId, setLoadedVersionId] = useState(view.currentVersionId);
+  const [loadedCampaignLockVersion, setLoadedCampaignLockVersion] = useState(
+    view.campaignLockVersion,
+  );
   const [linkStepKey, setLinkStepKey] = useState<string | null>(null);
   // One dialog for the whole editor rather than one per step: a mounted dialog
   // is a focus trap, and three of them fight the editor for the focus it moves
@@ -465,6 +514,58 @@ export function SequenceEditor({
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
     crypto.randomUUID(),
   );
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => {
+      if (dirty) onDirtyChange?.(false);
+    };
+  }, [dirty, onDirtyChange]);
+
+  // A restore, agent completion, or another clean save changes the immutable
+  // current-version pointer. Next's route refresh deliberately preserves
+  // Client Component state, so adjust a clean editor before committing this
+  // render. A dirty editor stays pinned to its original version and lock.
+  if (!dirty && view.currentVersionId !== loadedVersionId) {
+    const refreshedSteps = view.currentVersion?.steps ?? [];
+    const refreshedDefaults = defaultDayOffsets.map(
+      (_, index) => `${fieldId}-new-step-${index + 1}`,
+    );
+    setSteps(
+      refreshedSteps.length >= campaignMinimumStepCount
+        ? refreshedSteps.map((step) => newEditorStep(step.id, step.body))
+        : refreshedDefaults.map((key) => newEditorStep(key, Object.freeze([]))),
+    );
+    setDayOffsets(
+      refreshedSteps.length >= campaignMinimumStepCount
+        ? Object.fromEntries(
+            refreshedSteps.map((step) => [step.id, String(step.dayOffset)]),
+          )
+        : Object.fromEntries(
+            defaultDayOffsets.map((offset, index) => [
+              refreshedDefaults[index]!,
+              String(offset),
+            ]),
+          ),
+    );
+    setSubject(
+      refreshedSteps.find((step) => step.position === 1)?.subject ?? "",
+    );
+    setBodyMarkup({});
+    setBodyPreviews({});
+    setSubmittedSteps(null);
+    setLoadedVersionId(view.currentVersionId);
+    setLoadedCampaignLockVersion(view.campaignLockVersion);
+  } else if (
+    !dirty &&
+    view.currentVersionId === loadedVersionId &&
+    view.campaignLockVersion !== loadedCampaignLockVersion
+  ) {
+    // Client review moves the campaign lock without creating a copy version.
+    // A clean editor can safely adopt that lock; otherwise its next save would
+    // conflict with the review action performed from this same card.
+    setLoadedCampaignLockVersion(view.campaignLockVersion);
+  }
 
   /**
    * Read one step's document. The canonical form is posted when the browser
@@ -557,8 +658,8 @@ export function SequenceEditor({
     setResumeReview({
       fields: {
         roleId: view.roleId,
-        currentVersionId: view.currentVersionId ?? "",
-        lockVersion: view.campaignLockVersion ?? "",
+        currentVersionId: loadedVersionId ?? "",
+        lockVersion: loadedCampaignLockVersion ?? "",
         idempotencyKey,
         intent: "resume",
         steps: JSON.stringify(
@@ -625,6 +726,18 @@ export function SequenceEditor({
       // A confirmed Resume posts the captured dialog payload, even if the
       // editor or its props changed while confirmation was open.
       if (!resume) formData.set("steps", JSON.stringify(readStepPayload()));
+      const submission = parsePostedSteps(formData.get("steps"));
+      setSubmittedSteps(submission);
+      if (submission !== null) {
+        setBodyMarkup(
+          Object.fromEntries(
+            positioned.map((entry, index) => [
+              entry.step.key,
+              submission[index]?.body ?? "",
+            ]),
+          ),
+        );
+      }
       const result = await saveCampaignSequenceAction(previous, formData);
       setIdempotencyKey(crypto.randomUUID());
       setResumeReview(null);
@@ -676,6 +789,16 @@ export function SequenceEditor({
     field: SequenceStepField,
   ): string | null {
     if (state.status !== "error" || state.code !== "refused") return null;
+    const submitted = submittedSteps?.[position - 1];
+    const current = stepPayload[position - 1];
+    if (submitted === undefined || current === undefined) return null;
+    if (
+      (field === "body" && current.body !== submitted.body) ||
+      (field === "dayOffset" && current.dayOffset !== submitted.dayOffset) ||
+      (field === "subject" && current.subject !== submitted.subject)
+    ) {
+      return null;
+    }
 
     for (const entry of state.bodyRefusals) {
       if (entry.stepNumber !== position || field !== "body") continue;
@@ -883,12 +1006,12 @@ export function SequenceEditor({
         <input
           name="currentVersionId"
           type="hidden"
-          value={view.currentVersionId ?? ""}
+          value={loadedVersionId ?? ""}
         />
         <input
           name="lockVersion"
           type="hidden"
-          value={view.campaignLockVersion ?? ""}
+          value={loadedCampaignLockVersion ?? ""}
         />
         <input
           name="idempotencyKey"
@@ -1008,6 +1131,7 @@ export function SequenceEditor({
         {view.currentVersionId === null ? null : (
           <RedraftDialog
             dayOffsets={storedDayOffsets}
+            key={redraftStepPosition ?? 0}
             onOpenChange={(open) => {
               if (!open) setRedraftStepPosition(null);
             }}
