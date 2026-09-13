@@ -87,6 +87,10 @@ import {
   idleStrategyAgentOlderPageState,
 } from "@/features/roles/strategy/strategy-agent-action-state";
 
+// Every mutation below revalidates this route, so its own Server Action
+// response commits the refreshed page. Next runs router work one action at a
+// time, so a further router.refresh() on success would render the whole page
+// again and hold the Member's next mutation behind it; only polling refreshes.
 const pollingIntervalMs = 2_000;
 const maximumVisiblePolls = 60;
 const agentHeadingId = "strategy-agent-title";
@@ -332,7 +336,6 @@ function ProposalActions({
   rejectAction: StrategyAgentMutationAction;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.agent");
-  const router = useRouter();
   const [warningAcknowledged, setWarningAcknowledged] = useState(false);
   const confirmFeedbackRef = useRef<HTMLDivElement>(null);
   const rejectFeedbackRef = useRef<HTMLDivElement>(null);
@@ -353,7 +356,6 @@ function ProposalActions({
     if (confirmState.status === "error") confirmFeedbackRef.current?.focus();
     if (confirmState.status === "success") {
       onResolved(proposal.id);
-      router.refresh();
       document
         .getElementById(
           confirmState.kind === "confirmed"
@@ -362,16 +364,15 @@ function ProposalActions({
         )
         ?.focus();
     }
-  }, [confirmState, onResolved, proposal.id, router]);
+  }, [confirmState, onResolved, proposal.id]);
 
   useEffect(() => {
     if (rejectState.status === "error") rejectFeedbackRef.current?.focus();
     if (rejectState.status === "success") {
       onResolved(proposal.id);
-      router.refresh();
       document.getElementById(agentHeadingId)?.focus();
     }
-  }, [onResolved, proposal.id, rejectState, router]);
+  }, [onResolved, proposal.id, rejectState]);
 
   if (!exactBaseAvailable) {
     return (
@@ -755,7 +756,6 @@ function RetryTurn({
   retryAction: StrategyAgentMutationAction;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.agent");
-  const router = useRouter();
   const feedbackRef = useRef<HTMLDivElement>(null);
   const [state, formAction, pending] = useActionState(
     retryAction,
@@ -765,10 +765,7 @@ function RetryTurn({
 
   useEffect(() => {
     if (state.status === "error") feedbackRef.current?.focus();
-    if (state.status === "success") {
-      router.refresh();
-    }
-  }, [router, state]);
+  }, [state]);
 
   if (turn === null) return null;
 
@@ -860,7 +857,6 @@ function Composer({
   submitAction: StrategyAgentMutationAction;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.agent");
-  const router = useRouter();
   const feedbackId = useId();
   const feedbackRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -883,11 +879,8 @@ function Composer({
 
   useEffect(() => {
     if (state.status === "error") feedbackRef.current?.focus();
-    if (state.status === "success") {
-      router.refresh();
-      textareaRef.current?.focus();
-    }
-  }, [router, state]);
+    if (state.status === "success") textareaRef.current?.focus();
+  }, [state]);
 
   const requestSubmit = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey)) return;
