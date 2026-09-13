@@ -4126,6 +4126,7 @@
             "addressFixed": "The provider created this address, so it cannot be changed. Retire the mailbox and add a replacement instead."
           },
           "feedback": {
+            "conflict": "Someone else changed this mailbox while you had it open. The latest saved identity is shown; review it before trying again.",
             "hasSent": "This mailbox has sent since you opened this. The person it sends as is now part of that record and cannot be changed.",
             "missing": "This mailbox is no longer available to change.",
             "invalid": "The change could not be saved. Check the person this mailbox sends as."

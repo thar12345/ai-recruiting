@@ -359,6 +359,7 @@ export function RedraftButton({
       <RedraftTrigger label={t("redraft.all")} onClick={() => setOpen(true)} />
       <RedraftDialog
         dayOffsets={dayOffsets}
+        key={open ? "open" : "closed"}
         onOpenChange={setOpen}
         open={open}
         roleId={roleId}

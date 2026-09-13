@@ -190,7 +190,8 @@ writes. The checked outreach sending slice is the first product persistence:
 guarded functions set up a Role's one live sending domain and up to three
 mailboxes, each carrying the person it sends as — a required first name, last
 name and title — add a second or third mailbox
-to a domain the Role already has, correct the person an unsent mailbox sends as,
+to a domain the Role already has, correct the person an unsent mailbox sends as
+only when the identity the CPL opened is still current,
 retire a refused domain and its mailboxes so a different domain can be set up
 with the same people, and refuse a launch whose warm-up, client-review or
 publication gates are unmet. Publication satisfies Launch only when at least

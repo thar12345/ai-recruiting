@@ -248,7 +248,7 @@ describe("SendingSetupCard", () => {
     expect(navigation.router.refresh).toHaveBeenCalledOnce();
   });
 
-  it("stops automatic refreshes at a stable state", () => {
+  it("slows automatic refreshes after reaching a stable state", () => {
     vi.useFakeTimers();
     onTestFinished(() => {
       vi.useRealTimers();
@@ -266,9 +266,50 @@ describe("SendingSetupCard", () => {
     expect(navigation.router.refresh).toHaveBeenCalledOnce();
 
     rendered.rerender(<SendingSetupCard view={view()} />);
-    act(() => vi.advanceTimersByTime(20_000));
+    act(() => vi.advanceTimersByTime(59_000));
     expect(navigation.router.refresh).toHaveBeenCalledOnce();
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(navigation.router.refresh).toHaveBeenCalledTimes(2);
   });
+
+  it.each(["ready", "published", "live", "paused"] as const)(
+    "refreshes the %s state when a hidden tab becomes visible",
+    (state) => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const visibility = vi
+        .spyOn(document, "visibilityState", "get")
+        .mockReturnValue("hidden");
+      onTestFinished(() => visibility.mockRestore());
+      renderWithIntl(<SendingSetupCard view={view({ state })} />);
+
+      act(() => vi.advanceTimersByTime(120_000));
+      expect(navigation.router.refresh).not.toHaveBeenCalled();
+      visibility.mockReturnValue("visible");
+      act(() => document.dispatchEvent(new Event("visibilitychange")));
+      expect(navigation.router.refresh).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(["no_domain", "order_failed", "no_inbox", "stopped"] as const)(
+    "does not poll the %s state without an asynchronous path forward",
+    (state) => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const stateView =
+        state === "no_domain"
+          ? view({ domain: null, state, summaryLine: null })
+          : view({ state });
+      renderWithIntl(<SendingSetupCard view={stateView} />);
+
+      act(() => vi.advanceTimersByTime(120_000));
+      expect(navigation.router.refresh).not.toHaveBeenCalled();
+    },
+  );
 
   it("bounds automatic refreshes and leaves a manual recovery", () => {
     vi.useFakeTimers();
@@ -2309,6 +2350,11 @@ describe("correcting who a mailbox sends as", () => {
     await waitFor(() => {
       expect(mocks.updateSendingInboxIdentityAction).toHaveBeenCalledOnce();
     });
+    const submittedForm = mocks.updateSendingInboxIdentityAction.mock
+      .calls[0]![1] as FormData;
+    expect(submittedForm.get("expectedFirstName")).toBe("Sarah");
+    expect(submittedForm.get("expectedLastName")).toBe("Chen");
+    expect(submittedForm.get("expectedTitle")).toBe("Head of Talent");
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
@@ -2327,6 +2373,39 @@ describe("correcting who a mailbox sends as", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /this mailbox has sent since you opened this/iu,
     );
+  });
+
+  it("shows the winning identity after a concurrent edit", async () => {
+    mocks.updateSendingInboxIdentityAction.mockResolvedValue({
+      code: "mailbox-conflict",
+      status: "error",
+    });
+    const rendered = renderWithIntl(<SendingSetupCard view={view()} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Toggle sending setup details" }),
+    );
+    fireEvent.click(editTrigger("sarah@warpcareers.com")!);
+    fireEvent.change(screen.getByLabelText("Last name"), {
+      target: { value: "Chen-Okafor" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /someone else changed this mailbox/iu,
+    );
+
+    rendered.rerender(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([
+            inbox({ lastName: "Chen-Smith", title: "Talent Director" }),
+          ]),
+        })}
+      />,
+    );
+
+    expect(screen.getByLabelText("Last name")).toHaveValue("Chen-Smith");
+    expect(screen.getByLabelText("Title")).toHaveValue("Talent Director");
   });
 
   // The same rule the other two dialogs follow: a refusal that names a field is

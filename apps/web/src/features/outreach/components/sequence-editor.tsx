@@ -118,6 +118,39 @@ type PostedStep = Readonly<{
   subject: string;
 }>;
 
+function parsePostedSteps(
+  value: FormDataEntryValue | null,
+): readonly PostedStep[] | null {
+  if (typeof value !== "string") return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) return null;
+    const steps: PostedStep[] = [];
+    for (const entry of parsed) {
+      if (
+        typeof entry !== "object" ||
+        entry === null ||
+        !("body" in entry) ||
+        !("dayOffset" in entry) ||
+        !("subject" in entry) ||
+        typeof entry.body !== "string" ||
+        typeof entry.dayOffset !== "number" ||
+        typeof entry.subject !== "string"
+      ) {
+        return null;
+      }
+      steps.push({
+        body: entry.body,
+        dayOffset: entry.dayOffset,
+        subject: entry.subject,
+      });
+    }
+    return steps;
+  } catch {
+    return null;
+  }
+}
+
 type ResumeReview = Readonly<{
   fields: Readonly<Record<string, string>>;
   currentSteps: readonly CampaignSequenceDiffStep[] | null;
@@ -449,6 +482,12 @@ export function SequenceEditor({
   const [bodyPreviews, setBodyPreviews] = useState<
     Readonly<Record<string, BodyPreview>>
   >({});
+  // The server's refusals describe one exact submission. Keeping that payload
+  // lets an edited field retire only its own stale refusal while unrelated
+  // errors remain visible.
+  const [submittedSteps, setSubmittedSteps] = useState<
+    readonly PostedStep[] | null
+  >(null);
   const [dirty, setDirty] = useState(false);
   // The route can receive a new immutable version while this Client Component
   // stays mounted. Keep the optimistic-concurrency operands paired with the
@@ -514,7 +553,17 @@ export function SequenceEditor({
     );
     setBodyMarkup({});
     setBodyPreviews({});
+    setSubmittedSteps(null);
     setLoadedVersionId(view.currentVersionId);
+    setLoadedCampaignLockVersion(view.campaignLockVersion);
+  } else if (
+    !dirty &&
+    view.currentVersionId === loadedVersionId &&
+    view.campaignLockVersion !== loadedCampaignLockVersion
+  ) {
+    // Client review moves the campaign lock without creating a copy version.
+    // A clean editor can safely adopt that lock; otherwise its next save would
+    // conflict with the review action performed from this same card.
     setLoadedCampaignLockVersion(view.campaignLockVersion);
   }
 
@@ -677,6 +726,18 @@ export function SequenceEditor({
       // A confirmed Resume posts the captured dialog payload, even if the
       // editor or its props changed while confirmation was open.
       if (!resume) formData.set("steps", JSON.stringify(readStepPayload()));
+      const submission = parsePostedSteps(formData.get("steps"));
+      setSubmittedSteps(submission);
+      if (submission !== null) {
+        setBodyMarkup(
+          Object.fromEntries(
+            positioned.map((entry, index) => [
+              entry.step.key,
+              submission[index]?.body ?? "",
+            ]),
+          ),
+        );
+      }
       const result = await saveCampaignSequenceAction(previous, formData);
       setIdempotencyKey(crypto.randomUUID());
       setResumeReview(null);
@@ -728,6 +789,16 @@ export function SequenceEditor({
     field: SequenceStepField,
   ): string | null {
     if (state.status !== "error" || state.code !== "refused") return null;
+    const submitted = submittedSteps?.[position - 1];
+    const current = stepPayload[position - 1];
+    if (submitted === undefined || current === undefined) return null;
+    if (
+      (field === "body" && current.body !== submitted.body) ||
+      (field === "dayOffset" && current.dayOffset !== submitted.dayOffset) ||
+      (field === "subject" && current.subject !== submitted.subject)
+    ) {
+      return null;
+    }
 
     for (const entry of state.bodyRefusals) {
       if (entry.stepNumber !== position || field !== "body") continue;
@@ -1060,6 +1131,7 @@ export function SequenceEditor({
         {view.currentVersionId === null ? null : (
           <RedraftDialog
             dayOffsets={storedDayOffsets}
+            key={redraftStepPosition ?? 0}
             onOpenChange={(open) => {
               if (!open) setRedraftStepPosition(null);
             }}

@@ -600,7 +600,14 @@ const automaticallyRefreshingStates: ReadonlySet<OutreachSetupState> = new Set([
   "provisioning",
   "warming",
 ]);
+const steadilyRefreshingStates: ReadonlySet<OutreachSetupState> = new Set([
+  "ready",
+  "published",
+  "live",
+  "paused",
+]);
 const sendingRefreshIntervalMs = 10_000;
+const steadySendingRefreshIntervalMs = 60_000;
 const maximumAutomaticSendingRefreshes = 30;
 
 /**
@@ -619,36 +626,42 @@ function SendingSetupRefresher({ state }: { state: OutreachSetupState }) {
   useEffect(() => {
     refreshCount.current = 0;
   }, [state]);
-  const active = automaticallyRefreshingStates.has(state);
-  const automaticPaused = pausedState === state;
+  const rapidlyRefreshing = automaticallyRefreshingStates.has(state);
+  const steadilyRefreshing = steadilyRefreshingStates.has(state);
+  const refreshInterval = rapidlyRefreshing
+    ? sendingRefreshIntervalMs
+    : steadilyRefreshing
+      ? steadySendingRefreshIntervalMs
+      : null;
+  const automaticPaused = rapidlyRefreshing && pausedState === state;
   const refresh = useCallback(() => {
     if (!refreshing) startRefresh(() => router.refresh());
   }, [refreshing, router]);
 
   useEffect(() => {
-    if (!active || automaticPaused) return;
+    if (refreshInterval === null || automaticPaused) return;
 
     const refreshIfVisible = () => {
       if (document.visibilityState !== "visible") return;
-      if (refreshCount.current >= maximumAutomaticSendingRefreshes) {
+      if (
+        rapidlyRefreshing &&
+        refreshCount.current >= maximumAutomaticSendingRefreshes
+      ) {
         setPausedState(state);
         return;
       }
       refreshCount.current += 1;
       refresh();
     };
-    const timer = window.setInterval(
-      refreshIfVisible,
-      sendingRefreshIntervalMs,
-    );
+    const timer = setInterval(refreshIfVisible, refreshInterval);
     document.addEventListener("visibilitychange", refreshIfVisible);
     return () => {
-      window.clearInterval(timer);
+      clearInterval(timer);
       document.removeEventListener("visibilitychange", refreshIfVisible);
     };
-  }, [active, automaticPaused, refresh, state]);
+  }, [automaticPaused, rapidlyRefreshing, refresh, refreshInterval, state]);
 
-  if (!active || !automaticPaused) return null;
+  if (!rapidlyRefreshing || !automaticPaused) return null;
   return (
     <CardContent>
       <div className="flex flex-wrap items-center gap-2" role="status">

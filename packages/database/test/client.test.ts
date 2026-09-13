@@ -814,6 +814,9 @@ describe("runtime database client", () => {
         actorAuthUserId: memberIdentity.authUserId,
         actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
         correlationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        expectedFirstName: "Ana",
+        expectedLastName: "Diaz",
+        expectedTitle: "Recruiting Lead",
         firstName: "Ana",
         lastName: "Diaz",
         sendingInboxId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
@@ -1142,7 +1145,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260912174000",
+        currentRevision: "20260912180000",
         minimumRuntimeRevision: "20260908022000",
       },
     ]);
@@ -1151,7 +1154,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260912174000",
+      currentRevision: "20260912180000",
       minimumRuntimeRevision: "20260908022000",
       status: "compatible",
     });

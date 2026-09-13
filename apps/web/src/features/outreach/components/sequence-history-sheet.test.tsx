@@ -147,6 +147,46 @@ describe("the history list", () => {
     ).toBeVisible();
   });
 
+  it("reloads an open sheet when a new version becomes current", async () => {
+    const nextVersionId = "77777777-7777-4777-8777-777777777777";
+    actions.loadCampaignSequenceHistoryAction
+      .mockResolvedValueOnce(loaded())
+      .mockResolvedValueOnce(
+        loaded([
+          entry({
+            id: nextVersionId,
+            isCurrent: true,
+            versionNumber: 5,
+          }),
+          entry({ isCurrent: false }),
+          olderEntry,
+        ]),
+      );
+    const rendered = renderWithIntl(<SequenceHistorySheet view={view()} />);
+    await openHistory();
+    expect(await screen.findByText("v4")).toBeVisible();
+
+    rendered.rerender(
+      <SequenceHistorySheet
+        view={{
+          ...view(),
+          campaignLockVersion: "5",
+          currentVersionId: nextVersionId,
+        }}
+      />,
+    );
+
+    expect(await screen.findByText("v5")).toBeVisible();
+    expect(actions.loadCampaignSequenceHistoryAction).toHaveBeenCalledTimes(2);
+    const rows = screen.getAllByRole("listitem");
+    expect(
+      within(rows[0]!).getByText(sequence.history.row.current),
+    ).toBeVisible();
+    expect(
+      within(rows[1]!).queryByText(sequence.history.row.current),
+    ).not.toBeInTheDocument();
+  });
+
   it("marks the version a live campaign launched", async () => {
     actions.loadCampaignSequenceHistoryAction.mockResolvedValue(
       loaded([entry({ isLaunched: true }), olderEntry]),

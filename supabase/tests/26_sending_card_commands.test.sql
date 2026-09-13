@@ -5,7 +5,7 @@
 -- here reaches a provider.
 begin;
 
-select plan(44);
+select plan(45);
 
 select ok(
   exists (
@@ -48,7 +48,7 @@ select is(
     select pg_catalog.count(*)::integer
     from pg_catalog.unnest(
       array[
-        'private.update_sending_inbox_identity(uuid,uuid,uuid,text,text,text,uuid)',
+        'private.update_sending_inbox_identity(uuid,uuid,uuid,text,text,text,text,text,text,uuid)',
         'private.retire_role_sending(uuid,uuid,uuid,uuid)'
       ]
     ) as signatures(signature)
@@ -65,7 +65,7 @@ select is(
 select is(
   pg_catalog.pg_get_function_result(
     pg_catalog.to_regprocedure(
-      'private.update_sending_inbox_identity(uuid,uuid,uuid,text,text,text,uuid)'
+      'private.update_sending_inbox_identity(uuid,uuid,uuid,text,text,text,text,text,text,uuid)'
     )
   ),
   'TABLE(outcome text)',
@@ -85,7 +85,7 @@ select is(
     select pg_catalog.count(*)::integer
     from pg_catalog.unnest(
       array[
-        'private.update_sending_inbox_identity(uuid,uuid,uuid,text,text,text,uuid)',
+        'private.update_sending_inbox_identity(uuid,uuid,uuid,text,text,text,text,text,text,uuid)',
         'private.retire_role_sending(uuid,uuid,uuid,uuid)'
       ]
     ) as signatures(signature)
@@ -108,7 +108,7 @@ select ok(
     ) as role_names(role_name)
     cross join pg_catalog.unnest(
       array[
-        'private.update_sending_inbox_identity(uuid,uuid,uuid,text,text,text,uuid)',
+        'private.update_sending_inbox_identity(uuid,uuid,uuid,text,text,text,text,text,text,uuid)',
         'private.retire_role_sending(uuid,uuid,uuid,uuid)'
       ]
     ) as signatures(signature)
@@ -452,6 +452,7 @@ select is(
       attempt.member_id,
       attempt.auth_user_id,
       '00000000-0000-4000-8000-000000002651',
+      'Ana', 'Fixture', 'Ana Title',
       'Anna', 'Fixture', 'Head of Talent',
       '00000000-0000-4000-8000-000000002691'
     ) as refused
@@ -476,6 +477,7 @@ select is(
       '00000000-0000-4000-8000-000000002611',
       '00000000-0000-4000-8000-000000002601',
       '00000000-0000-4000-8000-000000002651',
+      'Ana', 'Fixture', 'Ana Title',
       attempt.first_name, attempt.last_name, attempt.title,
       '00000000-0000-4000-8000-000000002691'
     ) as refused
@@ -494,6 +496,7 @@ select is(
       '00000000-0000-4000-8000-000000002611',
       '00000000-0000-4000-8000-000000002601',
       '00000000-0000-4000-8000-000000002651',
+      'Ana', 'Fixture', 'Ana Title',
       'Anna', 'Fixture', 'Head of Talent',
       null
     ) as refused
@@ -516,6 +519,7 @@ select is(
       '00000000-0000-4000-8000-000000002601',
       attempt.inbox_id,
       'Anna', 'Fixture', 'Head of Talent',
+      'Anna', 'Fixture', 'Head of Talent',
       '00000000-0000-4000-8000-000000002691'
     ) as refused
   ),
@@ -530,6 +534,7 @@ select is(
       '00000000-0000-4000-8000-000000002611',
       '00000000-0000-4000-8000-000000002601',
       '00000000-0000-4000-8000-000000002653',
+      'Carla', 'Fixture', 'Head of Talent',
       'Carla', 'Fixture', 'Head of Talent',
       '00000000-0000-4000-8000-000000002691'
     ) as refused
@@ -577,6 +582,7 @@ from private.update_sending_inbox_identity(
   '00000000-0000-4000-8000-000000002611',
   '00000000-0000-4000-8000-000000002601',
   '00000000-0000-4000-8000-000000002651',
+  'Ana', 'Fixture', 'Ana Title',
   '  Anna  ', '  Fixture-Okafor  ', '  Head of Recruiting  ',
   '00000000-0000-4000-8000-000000002691'
 ) as updated
@@ -589,6 +595,22 @@ select is(
   :'identity_outcome'::text,
   'updated',
   'an active operator corrects an unsent mailbox through the web role'
+);
+
+select is(
+  (
+    select refused.outcome
+    from private.update_sending_inbox_identity(
+      '00000000-0000-4000-8000-000000002611',
+      '00000000-0000-4000-8000-000000002601',
+      '00000000-0000-4000-8000-000000002651',
+      'Ana', 'Fixture', 'Ana Title',
+      'Ana', 'Different', 'Head of People',
+      '00000000-0000-4000-8000-000000002692'
+    ) as refused
+  ),
+  'identity_conflict',
+  'an edit opened before another identity change cannot overwrite its winner'
 );
 
 select is(
@@ -635,6 +657,7 @@ select is(
       '00000000-0000-4000-8000-000000002611',
       '00000000-0000-4000-8000-000000002601',
       '00000000-0000-4000-8000-000000002651',
+      'Anna', 'Fixture-Okafor', 'Head of Recruiting',
       'Anna', 'Fixture-Okafor', 'Head of Recruiting',
       '00000000-0000-4000-8000-000000002691'
     ) as refused
