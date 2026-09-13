@@ -760,6 +760,21 @@ Run panel shows each cohort's outcome and company names without provider
 identifiers. A bounded account canary verified the Company Search and person
 company-id filter shapes on 2026-09-12.
 
+PRO-186 adds inactive generation prompt v13 and agent prompt v9, chained from
+v12 and v8 as their own activation set: they write each Search-resolvable fact
+(location, seniority level, title, job function, headcount, company status,
+tenure and years of experience) as its own criterion in the phrasings the
+PRO-185 audit verified under classifier v3, keep prose criteria separate, and
+under pool feedback return every company cohort route's company query exactly
+unless that route is too narrow, because a cohort pool count is only an upper
+bound. Regeneration pool evidence now carries each cohort route's company query.
+Inactive expansion and feedback-review prompts v5 carry the company-first route
+schema, so a proposal over a Strategy with ranked or cohort routes can keep
+them; a ranked query word or cohort company outside the Brains or the base
+Strategy is refused. The Run panel's reservation line includes the cohort
+Company Search ceiling. Synthetic OpenAI canary evidence is under
+`docs/plans/a5-crustdata-sourcing/evidence/pro-186/`.
+
 A5-18 adds deterministic receptivity signals. After scoring fan-out,
 reconciliation and any gated employer facts and retrieval probe settle,
 `execute-sourcing-run-v1` computes each eligible, currently unsuppressed

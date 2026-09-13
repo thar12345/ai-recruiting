@@ -1,0 +1,151 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-12T23:13:00.460Z",
+  "provider": "openai",
+  "automaticRetry": false,
+  "promptId": "a4000000-0000-4000-8000-000000000017",
+  "promptVersion": 13,
+  "model": "gpt-5.6-terra",
+  "templateHash": "6ac42eba097dcaf9bf9d64f727a421ed8172037c381e21d74b51eacf505e96e1",
+  "schemaHash": "bf59b7c3359aa7c0c81161e726aed4a9071294d0f6cdc5ea0d0cafa2fa6a0dfc",
+  "templateHashMatched": true,
+  "schemaHashMatched": true,
+  "outcome": "under_test_failed",
+  "providerCalls": 2,
+  "cases": [
+    {
+      "case": "initial_generation",
+      "providerCalls": 1,
+      "outcome": "failed",
+      "rawRouteDiagnosis": null,
+      "providerErrorCode": "provider_timeout",
+      "validationErrorCode": null,
+      "semanticAccepted": null,
+      "failingChecks": [],
+      "warningCodes": [],
+      "usage": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "status": "unknown"
+      },
+      "criterionCount": 0,
+      "sourceCount": 0,
+      "criteria": null,
+      "filters": null,
+      "hardLeafPartition": null,
+      "filterDiagnosis": null,
+      "passed": false
+    },
+    {
+      "case": "pool_evidence_regeneration",
+      "providerCalls": 1,
+      "outcome": "completed",
+      "rawRouteDiagnosis": null,
+      "providerErrorCode": null,
+      "validationErrorCode": null,
+      "semanticAccepted": false,
+      "failingChecks": [
+        "location_criterion_not_resolvable",
+        "company_cohort_bounds_unmeasured"
+      ],
+      "warningCodes": [],
+      "usage": {
+        "inputTokens": 14893,
+        "outputTokens": 7660,
+        "status": "reported"
+      },
+      "criterionCount": 12,
+      "sourceCount": 48,
+      "criteria": {
+        "classifierVersion": "strategy-criterion-evidence-v3",
+        "weightedCount": 9,
+        "resolvableCount": 5,
+        "positiveResolvableCount": 5,
+        "penaltyResolvableCount": 0,
+        "proseOnlyCount": 3,
+        "mixedProseCount": 1,
+        "resolvableKindCounts": {
+          "seniority": 1,
+          "tenure": 2,
+          "title": 4
+        },
+        "failingChecks": ["location_criterion_not_resolvable"]
+      },
+      "filters": {
+        "routeCount": 4,
+        "routeSorts": [
+          "?",
+          "recently_changed_jobs",
+          "role_started",
+          "recently_changed_jobs"
+        ],
+        "routeShares": [35, 25, 20, 20],
+        "rankedRouteCount": 1,
+        "filteredRouteCount": 2,
+        "filteredSorts": ["recently_changed_jobs", "role_started"],
+        "exclusionFamiliesComplete": {
+          "executive": true,
+          "founder": true,
+          "management": true
+        },
+        "relocationRoute": true,
+        "companyCohort": {
+          "cohortRouteCount": 1,
+          "employments": ["recently_left"],
+          "anchorCounts": {
+            "companyDomains": 0,
+            "companyNames": 1,
+            "industries": 0
+          },
+          "boundsUsed": [],
+          "companyLimit": 1,
+          "namesGrounded": true,
+          "domainsGrounded": true,
+          "providerIdentifierFree": true,
+          "failingChecks": []
+        },
+        "routesWithCurrentTitleAnchor": 4,
+        "locationBounded": true,
+        "hardConstraintCount": 10
+      },
+      "hardLeafPartition": {
+        "duplicateReferenceCount": 0,
+        "expectedHardLeafCount": 10,
+        "flatHardConstraintFields": [
+          "current_title:exclude",
+          "person_country:include"
+        ],
+        "hardExcludeCriteriaWithoutReferences": 0,
+        "nonHardExcludeCriteriaWithReferences": 0,
+        "referencedHardLeafCount": 10,
+        "sameEmploymentHardClauseCount": 0,
+        "sameEmploymentHardLeafIdsMissingFromPredicate": 0,
+        "unknownReferenceCount": 0,
+        "unknownReferenceTargets": [],
+        "unreferencedHardLeafCount": 0
+      },
+      "filterDiagnosis": null,
+      "passed": false,
+      "poolEvidenceSource": "synthetic_routes",
+      "poolEvidenceBands": [
+        {
+          "band": "too_broad",
+          "kind": null
+        },
+        {
+          "band": "within_range",
+          "kind": null
+        },
+        {
+          "band": "too_narrow",
+          "kind": null
+        }
+      ],
+      "hardConstraintsUnchanged": null,
+      "hardConstraintPreservation": null,
+      "companyCohortRouteKept": null,
+      "companyCohortBoundsHeld": null,
+      "companyCohortChangedFields": []
+    }
+  ]
+}

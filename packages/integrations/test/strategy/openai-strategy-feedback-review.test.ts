@@ -5,6 +5,7 @@ vi.mock("server-only", () => ({}));
 import {
   strategyFeedbackReviewOpenAIJsonSchema,
   strategyFeedbackReviewOpenAIJsonSchemaV3,
+  strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes,
   strategyFeedbackReviewOpenAIJsonSchemaV3Routes,
 } from "../../src/strategy/openai-strategy-schemas.ts";
 
@@ -15,6 +16,8 @@ const feedbackSchemaHashV3 =
   "666a96b5a5760df873232702b5afdda76d7de2e0406dc26cc4b76a8618b612e9";
 const feedbackSchemaHashV3Routes =
   "fefecd96d74a3f1ed112bb36fec08320059614267a576f7a1d022700852a53d8";
+const feedbackSchemaHashV3CohortRoutes =
+  "8c441e9197f965a20b8b6b3a282719210cf2f9e686bb87ff20206faa9ea9c83b";
 
 import { createOpenAIStrategyFeedbackReviewAgentFromSender } from "../../src/strategy/openai-strategy-feedback-review.ts";
 import { openAIResponse } from "./openai-support.ts";
@@ -223,6 +226,53 @@ describe("OpenAI Strategy feedback review adapter", () => {
       });
       expect(create).not.toHaveBeenCalled();
     }
+  });
+
+  it("sends the company-first schema only for the pinned V5 prompt", async () => {
+    const baseV3 = {
+      ...baseContent,
+      filters: { ...baseContent.filters, schemaVersion: 3 as const },
+    };
+    const inputV3 = { ...input, baseContent: baseV3 };
+    const outputV3 = { ...output, afterState: baseV3 };
+    const metadataCohortRoutes = {
+      ...metadata,
+      promptSchemaHash: feedbackSchemaHashV3CohortRoutes,
+    };
+    const sender = {
+      create: vi.fn().mockResolvedValue(
+        openAIResponse({
+          ...outputV3,
+          afterState: {
+            ...baseV3,
+            filters: { ...baseV3.filters, routes: null },
+          },
+        }),
+      ),
+    };
+    await expect(
+      createOpenAIStrategyFeedbackReviewAgentFromSender(sender).generate(
+        inputV3,
+        metadataCohortRoutes,
+      ),
+    ).resolves.toMatchObject({ output: outputV3, status: "succeeded" });
+    expect(sender.create.mock.calls[0]![0].text?.format).toEqual({
+      name: "strategy_feedback_review_filters_v3_cohort_routes",
+      schema: strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes,
+      strict: true,
+      type: "json_schema",
+    });
+    const create = vi.fn();
+    await expect(
+      createOpenAIStrategyFeedbackReviewAgentFromSender({ create }).generate(
+        input,
+        metadataCohortRoutes,
+      ),
+    ).resolves.toMatchObject({
+      errorCode: "configuration_unavailable",
+      status: "failed",
+    });
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("maps malformed output and private provider detail to closed failures", async () => {

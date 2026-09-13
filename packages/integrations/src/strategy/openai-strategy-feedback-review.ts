@@ -2,6 +2,7 @@ import {
   reviewedStrategyAfterStateSchema,
   strategyFeedbackReviewOpenAIJsonSchema,
   strategyFeedbackReviewOpenAIJsonSchemaV3,
+  strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes,
   strategyFeedbackReviewOpenAIJsonSchemaV3Routes,
   withoutNullStrategyRoutesAt,
 } from "./openai-strategy-schemas.ts";
@@ -29,6 +30,8 @@ import {
   classifyOpenAIResponseError,
   classifyOpenAIThrownError,
 } from "../openai-provider-failure.ts";
+
+export { strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes };
 
 export type OpenAIStrategyFeedbackReviewResponseSender = Readonly<{
   create: (
@@ -97,10 +100,14 @@ export function createOpenAIStrategyFeedbackReviewAgentFromSender(
         {
           v2: strategyFeedbackReviewOpenAIJsonSchema,
           v3: strategyFeedbackReviewOpenAIJsonSchemaV3,
+          v3CohortRoutes: strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes,
           v3Routes: strategyFeedbackReviewOpenAIJsonSchemaV3Routes,
         },
       );
+      const usesCohortRoutes =
+        outputSchema === strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes;
       const usesRoutes =
+        usesCohortRoutes ||
         outputSchema === strategyFeedbackReviewOpenAIJsonSchemaV3Routes;
       if (
         outputSchema === null ||
@@ -125,11 +132,13 @@ export function createOpenAIStrategyFeedbackReviewAgentFromSender(
             stream: false,
             text: {
               format: {
-                name: usesRoutes
-                  ? "strategy_feedback_review_filters_v3_routes"
-                  : outputSchema === strategyFeedbackReviewOpenAIJsonSchemaV3
-                    ? "strategy_feedback_review_filters_v3"
-                    : "strategy_feedback_review_v1",
+                name: usesCohortRoutes
+                  ? "strategy_feedback_review_filters_v3_cohort_routes"
+                  : usesRoutes
+                    ? "strategy_feedback_review_filters_v3_routes"
+                    : outputSchema === strategyFeedbackReviewOpenAIJsonSchemaV3
+                      ? "strategy_feedback_review_filters_v3"
+                      : "strategy_feedback_review_v1",
                 schema: outputSchema,
                 strict: true,
                 type: "json_schema",

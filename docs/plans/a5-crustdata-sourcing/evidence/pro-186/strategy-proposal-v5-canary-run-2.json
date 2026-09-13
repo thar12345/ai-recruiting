@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-12T22:34:18.727Z",
+  "provider": "openai",
+  "automaticRetry": false,
+  "outcome": "under_test_failed",
+  "providerCalls": 2,
+  "cases": [
+    {
+      "case": "strategy_expansion",
+      "providerCalls": 1,
+      "outcome": "failed",
+      "providerErrorCode": "invalid_output",
+      "validationKind": null,
+      "firmConstraintChanged": null,
+      "changedBlocks": null,
+      "warningCodes": null,
+      "sourceKinds": null,
+      "routesGrounded": null,
+      "routes": null,
+      "criteria": null,
+      "usage": {
+        "estimatedCostMilliUsd": 6,
+        "inputTokens": 6085,
+        "outputTokens": 2002
+      },
+      "failingChecks": ["provider_call_failed"],
+      "passed": false
+    },
+    {
+      "case": "strategy_feedback_review",
+      "providerCalls": 1,
+      "outcome": "failed",
+      "providerErrorCode": "timeout",
+      "validationKind": null,
+      "firmConstraintChanged": null,
+      "changedBlocks": null,
+      "warningCodes": null,
+      "citedFeedbackCount": null,
+      "routesGrounded": null,
+      "routes": null,
+      "criteria": null,
+      "usage": null,
+      "failingChecks": ["provider_call_failed"],
+      "passed": false
+    }
+  ]
+}

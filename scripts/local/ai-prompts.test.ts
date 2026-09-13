@@ -12,6 +12,7 @@ import {
   reviewedLocalStrategyPrompts,
   reviewedRankedRouteStrategyPrompts,
   reviewedRouteStrategyPrompts,
+  reviewedSearchResolvableStrategyPrompts,
   runPromptLifecycleTransaction,
   selectReviewedLocalPrompts,
   type LocalPromptLifecycleDependencies,
@@ -28,6 +29,7 @@ test("local activation pins the checked Filters V3, route-aware, ranked-route an
       "20260912120300_seed_strategy_route_prompts.sql",
       "20260912140200_seed_strategy_ranked_route_prompts.sql",
       "20260912170200_seed_strategy_company_cohort_prompts.sql",
+      "20260912180000_seed_strategy_search_resolvable_prompts.sql",
     ].map((file) =>
       readFile(
         new URL(`../../supabase/migrations/${file}`, import.meta.url),
@@ -46,12 +48,13 @@ test("local activation pins the checked Filters V3, route-aware, ranked-route an
       ),
     )
     .filter((definition) => definition[1]!.startsWith("a4000000-"));
-  assert.equal(definitions.length, 8);
+  assert.equal(definitions.length, 10);
   const reviewed = [
     ...reviewedLocalStrategyPrompts,
     ...reviewedRouteStrategyPrompts,
     ...reviewedRankedRouteStrategyPrompts,
     ...reviewedCompanyCohortRouteStrategyPrompts,
+    ...reviewedSearchResolvableStrategyPrompts,
   ];
   assert.deepEqual(
     reviewed.map((prompt) => [
@@ -63,7 +66,7 @@ test("local activation pins the checked Filters V3, route-aware, ranked-route an
   );
   assert.deepEqual(
     reviewed.map((prompt) => prompt.version),
-    [9, 5, 10, 6, 11, 7, 12, 8],
+    [9, 5, 10, 6, 11, 7, 12, 8, 13, 9],
   );
   // The default set (staging activation and bare preview) must stay one
   // prompt per capability; route-aware, ranked-route and company-first
@@ -73,6 +76,7 @@ test("local activation pins the checked Filters V3, route-aware, ranked-route an
     reviewedRouteStrategyPrompts,
     reviewedRankedRouteStrategyPrompts,
     reviewedCompanyCohortRouteStrategyPrompts,
+    reviewedSearchResolvableStrategyPrompts,
   ])
     assert.equal(
       new Set(set.map((prompt) => prompt.capability)).size,
