@@ -300,24 +300,28 @@ select private.pro_211_patch_function(
 
 -- A new Run pins its Stage-2 ceiling from its policy: the reviewed top K of
 -- sixty enriched results at the Stage-2 reservation. Earlier policies keep
--- 10,560 milli-USD, the former column default.
+-- 10,560 milli-USD, the former column default. The column and value follow the
+-- route policy that revision 20260913180000 pins on the same insert.
 select private.pro_211_patch_function(
   'private.request_sourcing_run(uuid,uuid,uuid,bigint,uuid,uuid,bigint,text,text,uuid,uuid,uuid,uuid,integer,integer,text,uuid,integer,date,jsonb,text,text,text,text,integer,integer,jsonb,text,jsonb,jsonb,text,text,bigint,bigint,integer,integer,integer,uuid,uuid)',
-  $old$    company_cohort_maximum_milli_credits,company_cohort_probe_maximum_milli_credits
+  $old$    company_cohort_maximum_milli_credits,company_cohort_probe_maximum_milli_credits,
+    sourcing_run_route_policy_id
   ) values ($old$,
   $new$    company_cohort_maximum_milli_credits,company_cohort_probe_maximum_milli_credits,
-    stage_2_scoring_maximum_milli_usd
+    sourcing_run_route_policy_id,stage_2_scoring_maximum_milli_usd
   ) values ($new$
 );
 select private.pro_211_patch_function(
   'private.request_sourcing_run(uuid,uuid,uuid,bigint,uuid,uuid,bigint,text,text,uuid,uuid,uuid,uuid,integer,integer,text,uuid,integer,date,jsonb,text,text,text,text,integer,integer,jsonb,text,jsonb,jsonb,text,text,bigint,bigint,integer,integer,integer,uuid,uuid)',
-  $old$    (select pg_catalog.count(*)*30
-      from pg_catalog.jsonb_array_elements(routes_value) route_item
-      where route_item->>'kind'='company_cohort')
-  );$old$,
-  $new$    (select pg_catalog.count(*)*30
+  $old$    (select pg_catalog.count(*)*route_policy.cohort_probe_milli_credits_per_route
       from pg_catalog.jsonb_array_elements(routes_value) route_item
       where route_item->>'kind'='company_cohort'),
+    route_policy.id
+  );$old$,
+  $new$    (select pg_catalog.count(*)*route_policy.cohort_probe_milli_credits_per_route
+      from pg_catalog.jsonb_array_elements(routes_value) route_item
+      where route_item->>'kind'='company_cohort'),
+    route_policy.id,
     (select 60*coalesce(policy_row.stage_2_reserved_cost_milli_usd_per_attempt,
         policy_row.reserved_cost_milli_usd_per_attempt)
       from app.sourcing_scoring_cost_policies policy_row
