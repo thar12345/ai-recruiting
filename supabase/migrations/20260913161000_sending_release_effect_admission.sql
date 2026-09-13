@@ -151,6 +151,10 @@ begin
   if authorization_row.id is null then
     return '{"schemaVersion":1,"outcome":"refused"}'::jsonb;
   end if;
+  -- The authorization lock may have waited behind an admission. Record the
+  -- revocation after that serialization point so immutable audit chronology
+  -- reflects the order the database enforced.
+  now_value := pg_catalog.clock_timestamp();
   select revocation.* into existing
   from app.sending_release_authorization_revocations revocation
   where revocation.authorization_id = p_authorization_id
@@ -340,7 +344,15 @@ begin
   where evidence.id = authorization_row.capability_evidence_id;
   select connection.* into connection_row
   from app.provider_connections connection
-  where connection.id = provider_row.provider_connection_id;
+  where connection.id = provider_row.provider_connection_id
+  for share;
+  -- The connection lock may itself have waited behind a health update. All
+  -- lease and validity decisions below use time observed after the last lock.
+  now_value := pg_catalog.clock_timestamp();
+  if control_row.lease_expires_at <= now_value
+    or provider_row.owner_lease_expires_at <= now_value then
+    return '{"schemaVersion":1,"outcome":"stale_control"}'::jsonb;
+  end if;
   if authorization_row.valid_from > now_value
     or authorization_row.valid_until <= now_value then
     return '{"schemaVersion":1,"outcome":"authorization_expired"}'::jsonb;

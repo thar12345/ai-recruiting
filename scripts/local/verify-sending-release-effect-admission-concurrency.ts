@@ -28,6 +28,10 @@ export const admissionConcurrencyStages = [
   "admission-first-blocking",
   "revocation-first",
   "revocation-first-blocking",
+  "connection-admission-first",
+  "connection-admission-first-blocking",
+  "connection-invalidation-first",
+  "connection-invalidation-first-blocking",
   "verify",
   "cleanup",
 ] as const;
@@ -39,12 +43,20 @@ interface Fixture {
   readonly campaignId: string;
   readonly transitionA: string;
   readonly transitionB: string;
+  readonly transitionC: string;
+  readonly transitionD: string;
   readonly controlA: string;
   readonly controlB: string;
+  readonly controlC: string;
+  readonly controlD: string;
   readonly claimA: string;
   readonly claimB: string;
+  readonly claimC: string;
+  readonly claimD: string;
   readonly effectClaimA: string;
   readonly effectClaimB: string;
+  readonly effectClaimC: string;
+  readonly effectClaimD: string;
   readonly correlations: readonly string[];
 }
 
@@ -55,13 +67,21 @@ function fixtureIds(): Fixture {
     campaignId: randomUUID(),
     transitionA: randomUUID(),
     transitionB: randomUUID(),
+    transitionC: randomUUID(),
+    transitionD: randomUUID(),
     controlA: randomUUID(),
     controlB: randomUUID(),
+    controlC: randomUUID(),
+    controlD: randomUUID(),
     claimA: randomUUID(),
     claimB: randomUUID(),
+    claimC: randomUUID(),
+    claimD: randomUUID(),
     effectClaimA: randomUUID(),
     effectClaimB: randomUUID(),
-    correlations: Array.from({ length: 8 }, () => randomUUID()),
+    effectClaimC: randomUUID(),
+    effectClaimD: randomUUID(),
+    correlations: Array.from({ length: 12 }, () => randomUUID()),
   };
 }
 
@@ -242,7 +262,7 @@ async function authorize(
   operator: Client,
   fixture: Fixture,
   evidenceId: string,
-  index: 1 | 2,
+  index: 1 | 2 | 3,
 ): Promise<string> {
   const result = await operator.query<{
     readonly result: Record<string, unknown>;
@@ -298,6 +318,48 @@ async function beginAdmission(
   const outcome = result.rows[0]?.result.outcome;
   if (typeof outcome !== "string") throw new Error();
   return outcome;
+}
+
+async function beginAdditionalAdmission(
+  database: Client,
+  fixture: Fixture,
+  control: "C" | "D",
+): Promise<string> {
+  const values =
+    control === "C"
+      ? [fixture.controlC, fixture.claimC, 3, fixture.effectClaimC, 8]
+      : [fixture.controlD, fixture.claimD, 4, fixture.effectClaimD, 9];
+  await database.query("begin");
+  await database.query("set local role provena_worker");
+  const result = await database.query<{
+    readonly result: Record<string, unknown>;
+  }>(
+    `select private.admit_sending_release_effect(
+      $1::uuid,$2::uuid,$3::bigint,$4::uuid,1,$5::text,$6::uuid) as result`,
+    [
+      ...values.slice(0, 4),
+      credentialDigest,
+      fixture.correlations[values[4] as number],
+    ],
+  );
+  const outcome = result.rows[0]?.result.outcome;
+  if (typeof outcome !== "string") throw new Error();
+  return outcome;
+}
+
+async function beginConnectionInvalidation(
+  database: Client,
+  fixture: Fixture,
+): Promise<void> {
+  await database.query("begin");
+  await database.query("set local role provena_migrator");
+  await database.query(
+    `update app.provider_connections
+     set status='disconnected',last_error_code='provider_unauthorized',
+       updated_at=pg_catalog.clock_timestamp()
+     where id=$1::uuid`,
+    [fixture.connectionId],
+  );
 }
 
 async function beginRevocation(
@@ -382,6 +444,105 @@ async function prepareSecondControl(
   }
 }
 
+async function prepareAdditionalControl(
+  admin: Client,
+  fixture: Fixture,
+  control: "C" | "D",
+): Promise<void> {
+  const values =
+    control === "C"
+      ? {
+          claim: fixture.claimC,
+          control: fixture.controlC,
+          effectClaim: fixture.effectClaimC,
+          generation: 3,
+          ordinal: 3,
+          transition: fixture.transitionC,
+        }
+      : {
+          claim: fixture.claimD,
+          control: fixture.controlD,
+          effectClaim: fixture.effectClaimD,
+          generation: 4,
+          ordinal: 4,
+          transition: fixture.transitionD,
+        };
+  await admin.query("begin");
+  try {
+    await admin.query("set local session_replication_role=replica");
+    await admin.query("set local role provena_migrator");
+    await admin.query(
+      `update app.provider_campaigns set owner_claim_token=$2::uuid,
+         owner_claim_generation=$3::bigint,
+         owner_lease_expires_at=pg_catalog.clock_timestamp()+interval '10 minutes'
+       where id=$1::uuid`,
+      [fixture.campaignId, values.claim, values.generation],
+    );
+    await admin.query(
+      `insert into app.provider_campaign_transitions(id,provider_campaign_id,
+         campaign_id,role_id,company_id,kind,step,state,desired_generation,
+         request_hash,inputs_json)
+       select $2::uuid,id,campaign_id,role_id,company_id,'resume','activate',
+         'running',1,pg_catalog.repeat('5',64),'{}'::jsonb
+       from app.provider_campaigns where id=$1::uuid`,
+      [fixture.campaignId, values.transition],
+    );
+    await admin.query(
+      `insert into app.provider_campaign_control_requests(id,provider_campaign_id,
+         control_ordinal,subject_kind,subject_id,operation,request_hash,
+         desired_generation,claim_token,claim_generation,lease_expires_at,state)
+       values($1::uuid,$2::uuid,$3::bigint,'provider_campaign_transition',$4::uuid,
+         'activate',pg_catalog.repeat('6',64),1,$5::uuid,$6::bigint,
+         pg_catalog.clock_timestamp()+interval '10 minutes','claimed')`,
+      [
+        values.control,
+        fixture.campaignId,
+        values.ordinal,
+        values.transition,
+        values.claim,
+        values.generation,
+      ],
+    );
+    await admin.query(
+      `insert into app.idempotency_records(scope,idempotency_key,request_hash,status,
+         started_at,expires_at,claim_token,claim_generation)
+       values('provider_effect:instantly',$1::text,$1::text,'processing',
+         pg_catalog.clock_timestamp(),pg_catalog.clock_timestamp()+interval '30 days',
+         $2::uuid,1)`,
+      [
+        `v1|instantly_campaign_activate|${values.transition}`,
+        values.effectClaim,
+      ],
+    );
+    await admin.query("commit");
+  } catch (caught) {
+    await admin.query("rollback").catch(() => undefined);
+    throw caught;
+  }
+}
+
+async function reconnectProvider(
+  admin: Client,
+  fixture: Fixture,
+): Promise<void> {
+  await admin.query("begin");
+  try {
+    await admin.query("set local role provena_migrator");
+    await admin.query(
+      `update app.provider_connections
+       set status='connected',last_error_code=null,
+         last_health_check_at=pg_catalog.clock_timestamp(),
+         updated_at=pg_catalog.clock_timestamp()
+       where id=$1::uuid`,
+      [fixture.connectionId],
+    );
+    await admin.query("commit");
+  } catch (caught) {
+    await admin.query("rollback").catch(() => undefined);
+    throw caught;
+  }
+}
+
 async function cleanup(admin: Client, fixture: Fixture): Promise<void> {
   await admin.query("rollback").catch(() => undefined);
   await admin.query("begin");
@@ -419,6 +580,8 @@ async function cleanup(admin: Client, fixture: Fixture): Promise<void> {
       [
         `v1|instantly_campaign_activate|${fixture.transitionA}`,
         `v1|instantly_campaign_activate|${fixture.transitionB}`,
+        `v1|instantly_campaign_activate|${fixture.transitionC}`,
+        `v1|instantly_campaign_activate|${fixture.transitionD}`,
       ],
     ],
   );
@@ -464,8 +627,11 @@ export async function verifySendingReleaseEffectAdmissionConcurrency(
   const fixture = fixtureIds();
   const admin = client("snd20b-admin", port, true);
   const operator = client("snd20b-operator", port);
-  const admissionA = client("snd20b-admission-a", port);
-  const admissionB = client("snd20b-admission-b", port);
+  // Local Supabase intentionally does not grant postgres SET on the worker
+  // role. Superuser connections assume the worker role inside each transaction
+  // so function privileges still exercise the production caller boundary.
+  const admissionA = client("snd20b-admission-a", port, true);
+  const admissionB = client("snd20b-admission-b", port, true);
   const revocationA = client("snd20b-revocation-a", port);
   const revocationB = client("snd20b-revocation-b", port);
   const observer = client("snd20b-observer", port);
@@ -531,14 +697,78 @@ export async function verifySendingReleaseEffectAdmissionConcurrency(
     if ((await blockedAdmission) !== "authorization_revoked") throw new Error();
     await admissionB.query("commit");
 
+    await operator.query("begin");
+    await operator.query("set local role provena_release_operator");
+    await authorize(operator, fixture, evidenceId, 3);
+    await operator.query("commit");
+    await prepareAdditionalControl(admin, fixture, "C");
+
+    stage = "connection-admission-first";
+    const connectionAdmissionPid = await pid(admissionA);
+    const blockedInvalidationPid = await pid(revocationB);
+    if (
+      (await beginAdditionalAdmission(admissionA, fixture, "C")) !== "admitted"
+    )
+      throw new Error();
+    stage = "connection-admission-first-blocking";
+    const blockedInvalidation = beginConnectionInvalidation(
+      revocationB,
+      fixture,
+    );
+    await requireBlocked(
+      observer,
+      blockedInvalidationPid,
+      connectionAdmissionPid,
+    );
+    await admissionA.query("commit");
+    await blockedInvalidation;
+    await revocationB.query("commit");
+
+    await reconnectProvider(admin, fixture);
+    await prepareAdditionalControl(admin, fixture, "D");
+    stage = "connection-invalidation-first";
+    const invalidatorPid = await pid(revocationA);
+    const blockedConnectionAdmissionPid = await pid(admissionB);
+    await beginConnectionInvalidation(revocationA, fixture);
+    stage = "connection-invalidation-first-blocking";
+    const blockedConnectionAdmission = beginAdditionalAdmission(
+      admissionB,
+      fixture,
+      "D",
+    );
+    await requireBlocked(
+      observer,
+      blockedConnectionAdmissionPid,
+      invalidatorPid,
+    );
+    await revocationA.query("commit");
+    if (
+      (await blockedConnectionAdmission) !== "provider_connection_unavailable"
+    )
+      throw new Error();
+    await admissionB.query("commit");
+
     stage = "verify";
-    const result = await admin.query<{ readonly count: string }>(
-      `select pg_catalog.count(*)::text as count
-       from app.sending_release_effect_admissions
-       where provider_connection_id=$1::uuid and control_request_id=$2::uuid`,
+    const result = await admin.query<{
+      readonly chronology: boolean;
+      readonly count: string;
+    }>(
+      `select
+        (select pg_catalog.count(*)::text
+         from app.sending_release_effect_admissions
+         where provider_connection_id=$1::uuid) as count,
+        exists(
+          select 1
+          from app.sending_release_effect_admissions admission
+          join app.sending_release_authorization_revocations revocation
+            on revocation.authorization_id=admission.authorization_id
+          where admission.control_request_id=$2::uuid
+            and revocation.revoked_at >= admission.admitted_at
+        ) as chronology`,
       [fixture.connectionId, fixture.controlA],
     );
-    if (result.rows[0]?.count !== "1") throw new Error();
+    if (result.rows[0]?.count !== "2" || result.rows[0]?.chronology !== true)
+      throw new Error();
   } catch (caught) {
     throw new Error(formatAdmissionConcurrencyFailure(stage, caught));
   } finally {
