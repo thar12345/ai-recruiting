@@ -528,7 +528,7 @@ requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
 The checked maximum is `20260913170000`. The web and worker runtime minima are
-`20260913140000`; the database compatibility floor remains `20260908022000`,
+`20260913150100`; the database compatibility floor remains `20260908022000`,
 the campaign-sequence audit revision. Later migrations are additive and do not
 prohibit an older compatible runtime, while hosted release still requires the
 exact checked head and floor.
