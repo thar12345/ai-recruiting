@@ -3062,6 +3062,8 @@ function StrategyEditDialog({
     if (state.status === "success" && !successHandledRef.current) {
       successHandledRef.current = true;
       onOpenChange(false);
+      // editStrategyAction does not revalidate the route, so this refresh is
+      // the only way the new version reaches the page.
       router.refresh();
       document.getElementById("sourcing-strategy-title")?.focus();
     }
@@ -3359,6 +3361,8 @@ function StrategyApprovalDialog({
     if (state.status === "success" && !successHandledRef.current) {
       successHandledRef.current = true;
       onOpenChange(false);
+      // approveStrategyAction does not revalidate the route, so this refresh
+      // is the only way the approval reaches the page.
       router.refresh();
       document.getElementById("sourcing-strategy-title")?.focus();
     }
