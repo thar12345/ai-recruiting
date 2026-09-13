@@ -66,7 +66,9 @@ function harness(
     post: async (_url, body) => {
       posts.push(body);
       const text = JSON.stringify(body);
-      return text.includes("past.end_date")
+      return text.includes('"experience.employment_details.company_id"') &&
+        !text.includes("current.title") &&
+        !text.includes('"(.)"')
         ? {
             status: 400,
             creditsMilli: null,
@@ -89,14 +91,66 @@ test("the preview packet is fixed and within the ticket budget", () => {
   const second = a5RecentlyLeftCohortCanaryPlan();
   assert.equal(first.requestChecksum, second.requestChecksum);
   assert.equal(first.companySearchRequest.limit, 6);
-  assert.ok(first.estimatedMaximumMilliCredits <= 2_000);
+  assert.equal(first.reserveCredits, 95);
+  assert.ok(first.estimatedMaximumMilliCredits <= 500);
+  assert.ok(first.cumulativeMilliCreditCeiling <= 500);
   for (const item of first.counts) {
     assert.equal((item.request as { limit: number }).limit, 1);
   }
 });
 
+test("the V2 counts send the stored cohort-only and past-role requests", () => {
+  const cases = new Map(
+    a5RecentlyLeftCohortCanaryPlan().counts.map((item) => [
+      item.id,
+      item.request as { filters: { conditions: unknown[] } },
+    ]),
+  );
+  const cohort = {
+    conditions: [
+      {
+        field: "experience.employment_details.past.company_id",
+        type: "in",
+        value: "<resolved cohort ids>",
+      },
+      {
+        field: "experience.employment_details.end_date",
+        type: "=>",
+        value: "2025-09-13",
+      },
+    ],
+    op: "and",
+  };
+  // `private.admit_company_cohort_person_probe` with scope `cohort_only`.
+  assert.deepEqual(cases.get("production_cohort_condition")?.filters, {
+    conditions: [cohort],
+    op: "and",
+  });
+  const narrowed = cases.get("compiled_v2_template_us")?.filters.conditions;
+  assert.deepEqual(narrowed?.at(-1), cohort);
+  const serialized = JSON.stringify(narrowed);
+  assert.equal(
+    serialized.includes(
+      '"field":"experience.employment_details.past.title","type":"(.)"',
+    ),
+    true,
+  );
+  assert.equal(
+    serialized.includes(
+      '"field":"experience.employment_details.current.title","type":"(.)"',
+    ),
+    false,
+  );
+  assert.equal(
+    serialized.includes(
+      '"field":"experience.employment_details.current.title","type":"(!)"',
+    ),
+    true,
+  );
+});
+
 test("a balance below the acceptance reserve spends nothing", async () => {
-  const { companySearches, dependencies, posts } = harness({ credits: 139.65 });
+  const { companySearches, dependencies, posts } = harness({ credits: 94.99 });
   const plan = a5RecentlyLeftCohortCanaryPlan();
   const report = await executeA5RecentlyLeftCohortCanary(
     { authorizedRequestChecksum: plan.requestChecksum, sourceSha: sha },
@@ -121,7 +175,7 @@ test("counts bind sorted cohort identities and keep only aggregates", async () =
     assert.equal(serialized.includes(sentinel), false);
   assert.ok(JSON.stringify(posts[0]).includes("[7770001,7770002,7770003]"));
   const refused = report.calls.find(
-    (call) => call.id === "past_end_date_field",
+    (call) => call.id === "same_employment_condition",
   );
   assert.equal(refused?.httpStatus, 400);
   assert.equal(refused?.totalCount, null);

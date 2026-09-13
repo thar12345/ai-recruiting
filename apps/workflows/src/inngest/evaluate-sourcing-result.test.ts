@@ -374,6 +374,51 @@ describe("sourcing result evaluator provider retry", () => {
       ],
     ]);
   });
+
+  it("retries a connection lost before any response once and settles its evidence", async () => {
+    const { database } = hardExclusionDatabase();
+    const settled: unknown[] = [];
+    const settle = database.settleSourcingEvaluation;
+    const recordingDatabase: SourcingResultEvaluationStore = {
+      ...database,
+      settleSourcingEvaluation: async (input) => {
+        settled.push(input.settlement.providerRetry);
+        return settle(input);
+      },
+    };
+    const score = vi
+      .fn<CandidateScorer["score"]>()
+      .mockResolvedValueOnce({
+        dispatched: true,
+        errorCode: "provider_unavailable",
+        failureCause: "provider_connection_lost",
+        inputTokenCount: null,
+        outcome: "failed",
+        outputTokenCount: null,
+        providerResponseId: null,
+        usageMeasurementStatus: "unknown",
+      })
+      .mockImplementation(headlineScorer.score);
+    const fn = createEvaluateSourcingResult(
+      new Inngest({ id: "sourcing-evaluator-connection-retry", isDev: true }),
+      recordingDatabase,
+      { configured: true, provider: "openai", score },
+      {
+        claimToken: () => testUuid(5),
+        now: () => new Date("2026-09-12T00:00:00.000Z"),
+      },
+    );
+    const result = await new InngestTestEngine({ function: fn }).execute({
+      events: [event],
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({ outcome: "accepted" });
+    expect(score).toHaveBeenCalledTimes(2);
+    expect(settled).toEqual([
+      { retriedFailureSubCode: "provider_connection_lost" },
+    ]);
+  });
 });
 
 describe("sourcing result evaluator", () => {
