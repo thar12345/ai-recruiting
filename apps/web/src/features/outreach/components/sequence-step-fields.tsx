@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useId, type ReactNode, type RefObject } from "react";
+import { memo, useEffect, useId, type ReactNode, type RefObject } from "react";
 import { useTranslations } from "next-intl";
 
 import {
@@ -72,12 +72,14 @@ export function sequenceStepFieldInputId(
 const SequenceBodyDocument = memo(
   function SequenceBodyDocument({
     bodyRef,
+    descriptionId,
     id,
     initialBody,
     labelId,
     onInput,
   }: Readonly<{
     bodyRef: RefObject<HTMLDivElement | null>;
+    descriptionId: string;
     id: string;
     initialBody: CampaignBodyModel;
     labelId: string;
@@ -85,6 +87,7 @@ const SequenceBodyDocument = memo(
   }>) {
     return (
       <div
+        aria-describedby={descriptionId}
         aria-labelledby={labelId}
         aria-multiline="true"
         className={`min-h-32 rounded-md border bg-background px-3 py-2 text-sm focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none ${campaignBodyClassName}`}
@@ -164,6 +167,17 @@ export function SequenceStepFields({
   // Read out of the object so each stays narrowed inside the handler that
   // inserts it; a property access would widen back to `string | null` there.
   const { companyDomainHref, jobDescriptionHref } = linkInserts;
+
+  // React never reconciles this browser-owned document after mount. Keep its
+  // dynamic validation attributes in sync imperatively for the same reason,
+  // so a server refusal is announced without risking the CPL's edited DOM.
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (body === null) return;
+    body.setAttribute("aria-describedby", `${bodyId}-description`);
+    if (bodyIssue === null) body.removeAttribute("aria-invalid");
+    else body.setAttribute("aria-invalid", "true");
+  }, [bodyId, bodyIssue, bodyRef]);
 
   return (
     <section
@@ -293,6 +307,7 @@ export function SequenceStepFields({
         </div>
         <SequenceBodyDocument
           bodyRef={bodyRef}
+          descriptionId={`${bodyId}-description`}
           id={bodyId}
           initialBody={initialBody}
           labelId={labelId}

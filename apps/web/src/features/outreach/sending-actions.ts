@@ -152,6 +152,9 @@ function mailboxFieldErrors(error: z.ZodError): readonly InboxFieldError[] {
  */
 const editIdentityInputSchema = z
   .object({
+    expectedFirstName: z.string().trim().min(1).max(maximumNameLength),
+    expectedLastName: z.string().trim().min(1).max(maximumNameLength),
+    expectedTitle: z.string().trim().min(1).max(maximumTitleLength),
     firstName: z.string().trim().min(1).max(maximumNameLength),
     lastName: z.string().trim().min(1).max(maximumNameLength),
     roleId: z.uuid(),
@@ -496,7 +499,16 @@ export async function updateSendingInboxIdentityAction(
   const input = editIdentityInputSchema.safeParse(
     exactFormData(
       formData,
-      new Set(["firstName", "lastName", "roleId", "sendingInboxId", "title"]),
+      new Set([
+        "expectedFirstName",
+        "expectedLastName",
+        "expectedTitle",
+        "firstName",
+        "lastName",
+        "roleId",
+        "sendingInboxId",
+        "title",
+      ]),
     ),
   );
   if (!input.success) {
@@ -511,6 +523,9 @@ export async function updateSendingInboxIdentityAction(
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
       correlationId: randomUUID(),
+      expectedFirstName: input.data.expectedFirstName,
+      expectedLastName: input.data.expectedLastName,
+      expectedTitle: input.data.expectedTitle,
       firstName: input.data.firstName,
       lastName: input.data.lastName,
       sendingInboxId: input.data.sendingInboxId,
@@ -522,6 +537,9 @@ export async function updateSendingInboxIdentityAction(
   if (!result.ok) {
     if (result.error.kind === "forbidden") redirect("/not-authorized");
     switch (result.error.code) {
+      case "sending_inbox_identity_conflict":
+        revalidateOutreach(input.data.roleId);
+        return state({ code: "mailbox-conflict", status: "error" });
       case "sending_inbox_not_found":
         return state({ code: "mailbox-not-found", status: "error" });
       case "sending_inbox_has_sent":

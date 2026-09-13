@@ -482,9 +482,11 @@ test.describe("stored Outreach Members", () => {
     page,
     syntheticSession,
   }) => {
-    const fixture = await createMembersFixture(syntheticSession.ids.memberId, [
-      { name: "Synthetic pending person", status: "pending_enrichment" },
-    ]);
+    const fixture = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      [{ name: "Synthetic pending person", status: "pending_enrichment" }],
+      { sending: "order_failed_cpl" },
+    );
     await page.clock.install();
     await page.goto(`/roles/${fixture.roleId}/outreach?context=polling`);
     const card = page.getByRole("region", { name: members.title, exact: true });

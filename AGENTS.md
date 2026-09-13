@@ -309,7 +309,9 @@ change; everything it decides lives in the function it calls.
 
 A second or third mailbox can be added after setup while the domain is
 provisioning, warming or ready. A mailbox's person can be corrected until it has
-sent, after which the card says why it cannot. An order the provider refused for
+sent, provided the three identity fields the CPL opened are still current; a
+competing edit is refused and the card reloads its winner. After a send, the
+card says why it cannot be edited. An order the provider refused for
 a reason a CPL can fix is retired — domain and mailboxes together — so a
 different domain can be set up with the same people, while the refused name
 stays claimed and the draft campaign is left alone. Retiring is refused once a

@@ -1,7 +1,15 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import {
+  useActionState,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { useFormStatus } from "react-dom";
+import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import {
   ArchiveIcon,
@@ -13,6 +21,7 @@ import {
   LoaderCircleIcon,
   MailIcon,
   PauseIcon,
+  RefreshCwIcon,
   SendIcon,
 } from "lucide-react";
 
@@ -48,6 +57,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AddMailboxDialog } from "@/features/outreach/components/add-mailbox-dialog";
 import { EditMailboxDialog } from "@/features/outreach/components/edit-mailbox-dialog";
 import type { MailboxDraft } from "@/features/outreach/components/mailbox-fields";
+import { outreachOverlayIsOpen } from "@/features/outreach/components/members-refresher";
 import { SetupSendingDialog } from "@/features/outreach/components/setup-sending-dialog";
 import { retireRoleSendingAction } from "@/features/outreach/sending-actions";
 import {
@@ -586,6 +596,99 @@ const collapsedStates: ReadonlySet<OutreachSetupState> = new Set([
   "stopped",
 ]);
 
+const automaticallyRefreshingStates: ReadonlySet<OutreachSetupState> = new Set([
+  "ordering",
+  "provisioning",
+  "warming",
+]);
+const steadilyRefreshingStates: ReadonlySet<OutreachSetupState> = new Set([
+  "ready",
+  "published",
+  "live",
+  "paused",
+]);
+const sendingRefreshIntervalMs = 10_000;
+const steadySendingRefreshIntervalMs = 60_000;
+const maximumAutomaticSendingRefreshes = 30;
+
+/**
+ * Provider work completes after the page action returns. Follow that persisted
+ * state while the tab is useful, then leave an explicit refresh rather than
+ * polling forever through a warm-up that can last days.
+ */
+function SendingSetupRefresher({ state }: { state: OutreachSetupState }) {
+  const t = useTranslations("Product.Outreach.sending");
+  const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
+  const [pausedState, setPausedState] = useState<OutreachSetupState | null>(
+    null,
+  );
+  const refreshCount = useRef(0);
+  useEffect(() => {
+    refreshCount.current = 0;
+  }, [state]);
+  const rapidlyRefreshing = automaticallyRefreshingStates.has(state);
+  const steadilyRefreshing = steadilyRefreshingStates.has(state);
+  const refreshInterval = rapidlyRefreshing
+    ? sendingRefreshIntervalMs
+    : steadilyRefreshing
+      ? steadySendingRefreshIntervalMs
+      : null;
+  const automaticPaused = rapidlyRefreshing && pausedState === state;
+  const refresh = useCallback(() => {
+    if (!refreshing) startRefresh(() => router.refresh());
+  }, [refreshing, router]);
+
+  useEffect(() => {
+    if (refreshInterval === null || automaticPaused) return;
+
+    const refreshIfVisible = () => {
+      if (document.visibilityState !== "visible" || outreachOverlayIsOpen())
+        return;
+      if (
+        rapidlyRefreshing &&
+        refreshCount.current >= maximumAutomaticSendingRefreshes
+      ) {
+        setPausedState(state);
+        return;
+      }
+      refreshCount.current += 1;
+      refresh();
+    };
+    const timer = setInterval(refreshIfVisible, refreshInterval);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+    };
+  }, [automaticPaused, rapidlyRefreshing, refresh, refreshInterval, state]);
+
+  if (!rapidlyRefreshing || !automaticPaused) return null;
+  return (
+    <CardContent>
+      <div className="flex flex-wrap items-center gap-2" role="status">
+        <span className="text-xs text-muted-foreground">
+          {t("automaticRefreshPaused")}
+        </span>
+        <Button
+          disabled={refreshing}
+          onClick={() => {
+            refreshCount.current = 0;
+            setPausedState(null);
+            refresh();
+          }}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          <RefreshCwIcon aria-hidden="true" data-icon="inline-start" />
+          {refreshing ? t("refreshing") : t("refresh")}
+        </Button>
+      </div>
+    </CardContent>
+  );
+}
+
 /**
  * The domain states an extra mailbox can be ordered onto. A domain still
  * `requested` has no provider-side object to attach an account to, and a
@@ -758,6 +861,8 @@ export function SendingSetupCard({
             </CollapsibleTrigger>
           </CardAction>
         </CardHeader>
+
+        <SendingSetupRefresher state={view.state} />
 
         {roleArchived ? (
           <CardContent>
