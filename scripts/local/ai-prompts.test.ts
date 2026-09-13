@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
+import { strategyPromptTemplateMaximumCodePoints } from "../../packages/application/src/strategy-prompt-template.js";
 import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
 import type { ActiveLocalSupabaseRuntime } from "../database/local-supabase-session.js";
 import { localSupabaseIdentity } from "../database/supabase-identity.js";
@@ -12,6 +13,7 @@ import {
   reviewedCoverageStrategyPrompts,
   reviewedLocalStrategyPrompts,
   reviewedProfileStatedStrategyPrompts,
+  reviewedPromptTemplatesLoad,
   reviewedRankedRouteStrategyPrompts,
   reviewedRouteStrategyPrompts,
   reviewedSearchResolvableStrategyPrompts,
@@ -155,6 +157,7 @@ function promptRow(
     provider: prompt.provider,
     schemaHash: prompt.schemaHash,
     schemaJsonHash: prompt.schemaHash,
+    template: "Use only the supplied Brain facts.",
     templateHash: prompt.templateHash,
     version: prompt.version,
     ...overrides,
@@ -352,6 +355,69 @@ test("rolls back schema, prompt, update, and ownership failures", async () => {
   );
   assert.deepEqual(result, { failure: "local_ownership_lost" });
   assert(lost.calls.includes("rollback"));
+});
+
+test("refuses a reviewed prompt whose template the worker input loader cannot load", async () => {
+  const bounded = "r".repeat(strategyPromptTemplateMaximumCodePoints);
+  const oversized = `${bounded}r`;
+  assert.equal(
+    reviewedPromptTemplatesLoad([promptRow(expected, "inactive")], [expected]),
+    true,
+  );
+  assert.equal(
+    reviewedPromptTemplatesLoad(
+      [promptRow(expected, "inactive", { template: bounded })],
+      [expected],
+    ),
+    true,
+  );
+  for (const template of [oversized, " Leading whitespace.", ""]) {
+    assert.equal(
+      reviewedPromptTemplatesLoad(
+        [promptRow(expected, "inactive", { template })],
+        [expected],
+      ),
+      false,
+    );
+  }
+  for (const mode of ["preview", "activate"] as const) {
+    const repository = new FakeRepository();
+    repository.rows = [
+      promptRow(expected, "inactive", { template: oversized }),
+    ];
+    assert.deepEqual(
+      await runPromptLifecycleTransaction(
+        mode,
+        [expected],
+        async () => true,
+        () => repository,
+      ),
+      { failure: "prompt_template_unloadable" },
+    );
+    assert.equal(
+      repository.calls.some((call) => call.startsWith("activate:")),
+      false,
+    );
+    assert(repository.calls.includes("rollback"));
+    assert.equal(repository.calls.includes("commit"), false);
+  }
+});
+
+test("the seeded-row pgTAP guard checks the worker template bound", async () => {
+  const guard = await readFile(
+    new URL(
+      "../../supabase/tests/101_strategy_prompt_template_bound.test.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(
+    guard,
+    new RegExp(
+      `char_length\\(prompt_template\\) > ${strategyPromptTemplateMaximumCodePoints}\\b`,
+      "u",
+    ),
+  );
 });
 
 test("holds verified local ownership through commit and cleanup", async () => {

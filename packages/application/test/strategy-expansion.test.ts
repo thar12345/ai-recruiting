@@ -234,6 +234,27 @@ describe("generateStrategyExpansion", () => {
     );
   });
 
+  it("settles a claimed input the loader refuses without a provider call", async () => {
+    const f = fixture();
+    f.claim.mockResolvedValue({
+      claimToken: id(5),
+      generation: 1,
+      outcome: "input_invalid",
+    });
+    f.settle.mockResolvedValue({ outcome: "failed" });
+    await expect(f.run()).resolves.toEqual({ outcome: "failed" });
+    expect(f.generate).not.toHaveBeenCalled();
+    expect(f.settle).toHaveBeenCalledExactlyOnceWith({
+      claimToken: id(5),
+      correlationId: id(6),
+      errorCode: "input_invalid",
+      generation: 1,
+      output: null,
+      proposalId: id(2),
+      usage: null,
+    });
+  });
+
   it("persists controlled provider failure without a second call", async () => {
     const f = fixture();
     f.generate.mockResolvedValue({

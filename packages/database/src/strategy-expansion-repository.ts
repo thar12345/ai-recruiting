@@ -9,6 +9,7 @@ import type {
 import {
   parseStrategyExpansionContent,
   parseStrategyExpansionWorkspace,
+  strategyPromptTemplateIsLoadable,
 } from "@provena/application";
 
 export type StrategyExpansionQueryExecutor = (
@@ -209,34 +210,19 @@ export function createStrategyExpansionRepository(
         return Object.freeze({ outcome: value.outcome });
       const claimToken = value.claimToken;
       const generation = value.generation;
+      if (
+        value.outcome !== "claimed" ||
+        typeof claimToken !== "string" ||
+        !uuid.test(claimToken) ||
+        !Number.isSafeInteger(generation)
+      )
+        throw createError();
       const inputValue = record(value.input);
       const metadata = record(value.metadata);
       const baseContent = parseStrategyExpansionContent(
         inputValue?.baseContent,
       );
       const aggregates = record(inputValue?.aggregates);
-      if (
-        value.outcome !== "claimed" ||
-        typeof claimToken !== "string" ||
-        !uuid.test(claimToken) ||
-        !Number.isSafeInteger(generation) ||
-        typeof inputValue?.proposalId !== "string" ||
-        typeof inputValue.roleId !== "string" ||
-        typeof inputValue.completionRevisionId !== "string" ||
-        typeof inputValue.countsChecksum !== "string" ||
-        !checksum.test(inputValue.countsChecksum) ||
-        typeof inputValue.strategyVersionId !== "string" ||
-        baseContent === null ||
-        aggregates === null ||
-        metadata === null ||
-        typeof metadata.model !== "string" ||
-        typeof metadata.promptTemplate !== "string" ||
-        typeof metadata.promptSchemaHash !== "string" ||
-        !checksum.test(metadata.promptSchemaHash) ||
-        !Number.isSafeInteger(metadata.maximumOutputTokens) ||
-        !Number.isSafeInteger(metadata.timeoutMilliseconds)
-      )
-        throw createError();
       const aggregateKeys = [
         "eligibleCount",
         "excludedDuplicateCount",
@@ -250,8 +236,32 @@ export function createStrategyExpansionRepository(
         "tier2Count",
         "tier3Count",
       ] as const;
-      if (aggregateKeys.some((key) => typeof aggregates[key] !== "number"))
-        throw createError();
+      // The proposal is claimed now: an input every retry would refuse is
+      // settled with a closed cause instead of holding the lease until it
+      // expires as a possibly dispatched call.
+      if (
+        typeof inputValue?.proposalId !== "string" ||
+        typeof inputValue.roleId !== "string" ||
+        typeof inputValue.completionRevisionId !== "string" ||
+        typeof inputValue.countsChecksum !== "string" ||
+        !checksum.test(inputValue.countsChecksum) ||
+        typeof inputValue.strategyVersionId !== "string" ||
+        baseContent === null ||
+        aggregates === null ||
+        aggregateKeys.some((key) => typeof aggregates[key] !== "number") ||
+        metadata === null ||
+        typeof metadata.model !== "string" ||
+        !strategyPromptTemplateIsLoadable(metadata.promptTemplate) ||
+        typeof metadata.promptSchemaHash !== "string" ||
+        !checksum.test(metadata.promptSchemaHash) ||
+        !Number.isSafeInteger(metadata.maximumOutputTokens) ||
+        !Number.isSafeInteger(metadata.timeoutMilliseconds)
+      )
+        return Object.freeze({
+          claimToken,
+          generation: generation as number,
+          outcome: "input_invalid" as const,
+        });
       return Object.freeze({
         claimToken,
         generation: generation as number,
