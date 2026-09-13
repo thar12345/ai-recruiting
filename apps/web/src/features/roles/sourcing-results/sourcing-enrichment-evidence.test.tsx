@@ -52,6 +52,7 @@ function enrichment(
     request: null,
     requestReason: "already_enriched",
     source: "automatic",
+    stage2FailureSubCode: null,
     stage2Status: "succeeded",
     state: "loaded",
     ...overrides,
@@ -140,6 +141,7 @@ describe("Sourcing enrichment evidence", () => {
           enrichedProfile: null,
           generation: 2,
           source: "manual",
+          stage2FailureSubCode: null,
           stage2Status: "not_registered",
           state: "calling",
         })}
@@ -151,6 +153,63 @@ describe("Sourcing enrichment evidence", () => {
     expect(screen.getByText("Rescoring not started")).toBeVisible();
   });
 
+  it.each([
+    [
+      "sourcing_scoring_evidence_claim_invalid",
+      "The model cited evidence this profile does not support, so the rescore was refused.",
+    ],
+    [
+      "sourcing_scoring_output_schema_invalid",
+      "The model's answer was not a readable assessment, so the rescore was refused.",
+    ],
+    [
+      "provider_http_server_error",
+      "OpenAI was unavailable, so the rescore did not finish.",
+    ],
+    [
+      "database_validation_refused",
+      "The stored assessment failed the database check, so the rescore was refused.",
+    ],
+  ] as const)(
+    "explains a failed rescore with the %s cause in words",
+    (stage2FailureSubCode, sentence) => {
+      const { container } = renderWithIntl(
+        <SourcingEnrichmentStatus
+          enrichment={enrichment({
+            stage2FailureSubCode,
+            stage2Status: "failed",
+          })}
+        />,
+      );
+      expect(
+        screen.getByText("Rescoring failed; the Search score stands"),
+      ).toBeVisible();
+      expect(screen.getByText(sentence)).toBeVisible();
+      expect(
+        container.querySelector(
+          `[data-stage2-failure-sub-code="${stage2FailureSubCode}"]`,
+        ),
+      ).not.toBeNull();
+    },
+  );
+
+  it("adds no cause sentence to a failed rescore that recorded none", () => {
+    const { container } = renderWithIntl(
+      <SourcingEnrichmentStatus
+        enrichment={enrichment({
+          stage2FailureSubCode: null,
+          stage2Status: "failed",
+        })}
+      />,
+    );
+    expect(
+      screen.getByText("Rescoring failed; the Search score stands"),
+    ).toBeVisible();
+    expect(
+      container.querySelector("[data-stage2-failure-sub-code]"),
+    ).toBeNull();
+  });
+
   it("explains why an unrequested result cannot be enriched and hides ordinary rows", () => {
     const { container, rerender } = renderWithIntl(
       <SourcingEnrichmentStatus
@@ -160,6 +219,7 @@ describe("Sourcing enrichment evidence", () => {
           generation: null,
           requestReason: "run_active",
           source: null,
+          stage2FailureSubCode: null,
           stage2Status: "not_registered",
           state: "not_requested",
         })}
@@ -183,6 +243,7 @@ describe("Sourcing enrichment evidence", () => {
           },
           requestReason: "available",
           source: null,
+          stage2FailureSubCode: null,
           stage2Status: "not_registered",
           state: "not_requested",
         })}

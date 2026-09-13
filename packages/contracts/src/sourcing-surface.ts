@@ -1,3 +1,4 @@
+import { sourcingScoringFailureSubCodes } from "@provena/domain";
 import { z } from "zod";
 
 import {
@@ -534,6 +535,8 @@ export const sourcingRunResultEnrichmentSchema = z
     generation: enrichmentGenerationSchema.nullable(),
     request: sourcingRunResultEnrichmentRequestSchema,
     source: z.enum(sourcingEnrichmentSources).nullable(),
+    /** The closed cause of a failed Stage-2 scoring attempt, when recorded. */
+    stage2FailureSubCode: z.enum(sourcingScoringFailureSubCodes).nullable(),
     stage2Status: z.enum(sourcingRunResultEnrichmentStage2Statuses),
     state: z.enum(["not_requested", ...sourcingEnrichmentStates] as const),
   })
@@ -559,6 +562,16 @@ export const sourcingRunResultEnrichmentSchema = z
         code: "custom",
         message: "Unrequested enrichment cannot have follow-up work.",
         path: ["stage2Status"],
+      });
+    }
+    if (
+      enrichment.stage2FailureSubCode !== null &&
+      enrichment.stage2Status !== "failed"
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Only failed Stage-2 scoring carries a failure sub-code.",
+        path: ["stage2FailureSubCode"],
       });
     }
     if (enrichment.enrichedProfile !== null && enrichment.state !== "loaded") {

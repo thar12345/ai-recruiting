@@ -598,8 +598,12 @@ set local role provena_web;
 select private.load_sourcing_run_results_page(pg_temp.a521_id(10),pg_temp.a521_id(1),pg_temp.a521_id(30),
   pg_temp.a521_id(40),1,'fit') as a521_page \gset
 reset role;
-select is((:'a521_page'::jsonb#>>'{page,summary,enrichedCount}')::integer,1,
-  'the results summary counts enriched accepted evaluations');
+select is((:'a521_page'::jsonb#>>'{page,summary,stage2ScoredCount}')::integer,1,
+  'the results summary counts Stage-2 accepted evaluations');
+select is((:'a521_page'::jsonb#>>'{page,summary,enrichedProfileCount}')::integer,1,
+  'the results summary counts loaded enriched profiles separately, never the GitHub follow-up');
+select ok(not (:'a521_page'::jsonb#>'{page,summary}') ? 'enrichedCount',
+  'the ambiguous enriched count is no longer returned');
 select ok(exists(select 1 from pg_catalog.jsonb_array_elements(:'a521_page'::jsonb#>'{page,rows}') row_json(value)
     where row_json.value->>'id'=pg_temp.a521_id(3001)::text
       and row_json.value#>>'{evaluation,evidenceStage}'='2'

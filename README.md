@@ -837,6 +837,17 @@ gives `profile_updated_within_30d` no weight. New Runs pin criterion evidence
 classifier v3, which resolves structured company-status, tenure and job-function
 phrasings that v2 filed as prose.
 
+PRO-204 fixes the Stage-2 losses of the end-state String AI Run. An unknown
+finding may cite any supplied field with a null or exact value, and a sentence
+may end with closing quotation marks; both rules had refused valid enriched
+output. A failed scoring attempt stores a closed failure sub-code, a definite
+and unbilled provider failure (HTTP 5xx, 409 or a connection never established)
+is retried once inside the same attempt and lease, and a lost connection is
+never re-sent. The results summary reports enriched profiles and Stage-2 scored
+results separately, and a failed rescore explains its cause. New Runs pin
+criterion evidence classifier v4, which lets a title-family criterion such as
+"infrastructure, data or full stack engineer title" resolve on Search.
+
 Contacted/In-sequence loads through Sending's protected
 `private.load_role_contact_counts` projection. Each Role's count failure remains
 explicitly unavailable without failing the independently loaded dashboard. Company

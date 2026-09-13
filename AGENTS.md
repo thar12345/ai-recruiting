@@ -1360,6 +1360,38 @@ Search-resolvable criteria are in
 `docs/plans/a5-crustdata-sourcing/evidence/pro-185/criteria-resolvability-audit.md`.
 Scorer prompt v5 applies unchanged. No gate or prompt was activated.
 
+### Stage-2 failure causes, retry and title criteria (PRO-204)
+
+The end-state String AI Run lost 11 of 60 Stage-2 scores. A read-only diagnosis
+(`docs/plans/a5-crustdata-sourcing/evidence/pro-204/stage-2-scoring-and-title-criterion.md`)
+found two rules refusing valid enriched output and no input-bounding or schema
+defect. An unknown finding may now cite any supplied field with a null or exact
+value, because scorer prompts v3 and v4 point it at a summary that an enriched
+profile has; and a sentence terminal may be followed by closing quotation marks
+or brackets. `evaluateSourcingAssessment`, the contract schema and
+`private.sourcing_candidate_evaluation_v1_validation` apply both rules. Revision
+`20260913140000` gives a failed attempt a closed `failure_sub_code` (the exact
+assessment refusal, an unreadable-output kind, a provider-unavailable cause,
+`scorer_threw` or `database_validation_refused`) through an 11-argument
+`private.settle_sourcing_candidate_evaluation`, whose 8-argument form delegates.
+The adapter now names why a provider was unavailable, and a definite, unbilled
+cause (HTTP 5xx, 409 or a connection never established) is retried once inside
+the same attempt, provider effect and claim lease, recorded as
+`provider_retry_count` and `retried_failure_sub_code`; a connection lost after
+dispatch, a server error inside a fulfilled response and a thrown scorer are
+never re-sent. The results summary reports `enrichedProfileCount` (loaded
+Person Enrich profiles) and `stage2ScoredCount` in place of `enrichedCount`, and
+a failed Stage-2 row returns `stage2FailureSubCode`, which the result card
+explains in words. Revision `20260913140100` pins classifier
+`strategy-criterion-evidence-v4` for new Runs; earlier Runs keep their pins. v4
+keeps every v3 keyword and kind and, before prose keywords match, masks the
+title-family modifiers immediately before an engineer or developer head and the
+exact Crust labels "Technology, Information and Internet", "IT Services and IT
+Consulting" and "Owner / Partner", so the generation v13 title criterion
+resolves on Search. The fixes would have accepted 6 of Run 8's 9 model-output
+refusals; its Stage-2 median coverage stays 0.6786 because enriched profiles
+rarely state its prose criteria. No gate or prompt was activated.
+
 ### Create Role and Company Brain (A3)
 
 Create Role can atomically persist a Draft for an existing
