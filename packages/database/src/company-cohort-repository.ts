@@ -1,7 +1,10 @@
 import {
   parseAdmitCompanyCohortCallResult,
+  parseAdmitCompanyCohortPersonProbeResult,
+  parseAllocateSourcingRunRoutesResult,
   parseRefuseCompanyCohortRouteResult,
   parseSettleCompanyCohortCallResult,
+  type CompanyCohortPersonPoolStore,
   type CompanyCohortStore,
 } from "@provena/application";
 
@@ -26,8 +29,29 @@ function result(rows: unknown): unknown {
 /** Worker-only company cohort fence. Every answer is parsed against its closed contract. */
 export function createCompanyCohortRepository(
   execute: CompanyCohortQueryExecutor,
-): CompanyCohortStore {
-  const repository: CompanyCohortStore = {
+): CompanyCohortStore &
+  Omit<CompanyCohortPersonPoolStore, "settleStrategyPoolProbe"> {
+  const repository: CompanyCohortStore &
+    Omit<CompanyCohortPersonPoolStore, "settleStrategyPoolProbe"> = {
+    async admitCompanyCohortPersonProbe(input) {
+      return parseAdmitCompanyCohortPersonProbeResult(
+        result(
+          await execute`select private.admit_company_cohort_person_probe(
+            ${input.sourcingRunId}::uuid,${input.expectedGeneration}::bigint,
+            ${input.routeOrdinal}::integer,${input.claimToken}::uuid,
+            ${input.correlationId}::uuid) as result`,
+        ),
+      );
+    },
+    async allocateSourcingRunRoutes(input) {
+      return parseAllocateSourcingRunRoutesResult(
+        result(
+          await execute`select private.allocate_sourcing_run_routes(
+            ${input.sourcingRunId}::uuid,${input.expectedGeneration}::bigint,
+            ${input.correlationId}::uuid) as result`,
+        ),
+      );
+    },
     async admitCompanyCohortCall(input) {
       return parseAdmitCompanyCohortCallResult(
         result(

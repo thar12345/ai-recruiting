@@ -2,6 +2,9 @@ import {
   parseStrategyPoolProbeAdmission,
   type AdmitStrategyCandidatePoolProbeCommand,
   type AdvanceStrategyGenerationRefinementResult,
+  type FailStrategyGenerationAfterRefusalsResult,
+  type StrategyGenerationRefinementErrorCode,
+  type StrategyGenerationValidationErrorCode,
   type LoadStrategyCandidatePoolEvidenceResult,
   type LoadStrategyGenerationCandidateResult,
   type RecordStrategyGenerationCandidateCommand,
@@ -20,6 +23,7 @@ export type StrategyGenerationRefinementRepository = Pick<
   StrategyGenerationRefinementStore,
   | "admitStrategyCandidatePoolProbe"
   | "advanceStrategyGenerationRefinement"
+  | "failStrategyGenerationAfterRefusals"
   | "loadStrategyCandidatePoolEvidence"
   | "loadStrategyGenerationCandidate"
   | "loadStrategyGenerationRefinement"
@@ -32,6 +36,7 @@ const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const checksumPattern = /^[0-9a-f]{64}$/u;
 const routeIdPattern = /^[a-z][a-z0-9_]{0,63}$/u;
+const closedCodePattern = /^[a-z][a-z0-9_]{0,79}$/u;
 const candidateStatuses: ReadonlySet<string> = new Set([
   "accepted",
   "failed",
@@ -480,6 +485,33 @@ export function createStrategyGenerationRefinementRepository(
         outcome: "recorded" as const,
         routes: Object.freeze(routes),
       }) satisfies RecordStrategyGenerationRoutePoolsResult;
+    },
+
+    async failStrategyGenerationAfterRefusals(command) {
+      const value = result(
+        await execute`select private.fail_strategy_generation_after_refusals(
+          ${requireUuid(command.jobId)}::uuid,
+          ${requireUuid(command.claimToken)}::uuid) as result`,
+      );
+      if (value.outcome !== "failed") {
+        return closedOnly(value, ["claim_lost", "not_refused"] as const);
+      }
+      if (
+        !exactKeys(value, ["errorCode", "outcome", "validationErrorCode"]) ||
+        typeof value.errorCode !== "string" ||
+        !closedCodePattern.test(value.errorCode) ||
+        (value.validationErrorCode !== null &&
+          (typeof value.validationErrorCode !== "string" ||
+            !closedCodePattern.test(value.validationErrorCode)))
+      ) {
+        invalid();
+      }
+      return Object.freeze({
+        errorCode: value.errorCode as StrategyGenerationRefinementErrorCode,
+        outcome: "failed" as const,
+        validationErrorCode:
+          value.validationErrorCode as StrategyGenerationValidationErrorCode | null,
+      }) satisfies FailStrategyGenerationAfterRefusalsResult;
     },
   });
 }

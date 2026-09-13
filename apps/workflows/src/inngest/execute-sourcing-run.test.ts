@@ -5,6 +5,7 @@ import { Inngest } from "inngest";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  buildStrategyPoolProbeRequest,
   unavailableEmployerFacts,
   unavailableProfessionalSearch,
   unavailableSourcingSignalProbe,
@@ -16,6 +17,7 @@ import {
   candidateSignalPolicyV1,
   crustCompanyCohortSearchRequestSchema,
   sourcingProfessionalSearchProjectionV1,
+  type SourcingRunRouteAllocationReason,
 } from "@provena/contracts";
 import { canonicalStrategyJson } from "@provena/domain";
 import { testUuid } from "@provena/testkit";
@@ -1030,6 +1032,95 @@ describe("sourcing Run executor", () => {
       );
     }
 
+    function allocated(
+      routes: readonly (readonly [
+        plannedLimit: number,
+        effectiveLimit: number,
+        reason: SourcingRunRouteAllocationReason,
+        personPoolTotal: number | null,
+      ])[],
+    ) {
+      return {
+        outcome: "allocated" as const,
+        routes: routes.map(
+          ([plannedLimit, effectiveLimit, reason, personPoolTotal], index) => ({
+            effectiveLimit,
+            personPoolTotal,
+            plannedLimit,
+            reason,
+            routeOrdinal: index,
+          }),
+        ),
+        schemaVersion: 1 as const,
+        unabsorbedCount: 0,
+      };
+    }
+
+    function resolvedCohortStore(companyCount: number) {
+      return {
+        admitCompanyCohortCall: vi.fn(async () => ({
+          attemptId: testUuid(20),
+          claimToken: testUuid(21),
+          leaseExpiresAt: "2099-01-01T00:02:00.000Z",
+          maxCreditsMilli: 60,
+          outcome: "calling" as const,
+          request: companyCohortRequest,
+          requestHash: "0".repeat(64),
+          routeOrdinal: 1,
+          schemaVersion: 1 as const,
+        })),
+        settleCompanyCohortCall: vi.fn(async () => ({
+          attemptState: "succeeded" as const,
+          cohortOutcome: "resolved" as const,
+          companyCount,
+          outcome: "settled" as const,
+          schemaVersion: 1 as const,
+        })),
+        refuseCompanyCohortRoute: vi.fn(),
+        admitCompanyCohortPersonProbe: vi.fn(),
+        settleStrategyPoolProbe: vi.fn(),
+        allocateSourcingRunRoutes: vi.fn(async () =>
+          allocated([
+            [60, 60, "unchanged", null],
+            [40, 40, "unchanged", null],
+          ]),
+        ),
+      };
+    }
+
+    // The frozen person request of a cohort that resolved two companies: the
+    // route template's root group, then the recently-left cohort condition.
+    const cohortPersonFilters = {
+      conditions: [
+        {
+          conditions: [
+            {
+              field: "experience.employment_details.current.title",
+              type: "in",
+              value: ["Software Engineer"],
+            },
+          ],
+          op: "or",
+        },
+        {
+          conditions: [
+            {
+              field: "experience.employment_details.past.company_id",
+              type: "in",
+              value: [900_000, 900_001],
+            },
+            {
+              field: "experience.employment_details.end_date",
+              type: "=>",
+              value: "2098-01-01",
+            },
+          ],
+          op: "and",
+        },
+      ],
+      op: "and",
+    } as const;
+
     async function requestHash() {
       const digest = await crypto.subtle.digest(
         "SHA-256",
@@ -1045,8 +1136,9 @@ describe("sourcing Run executor", () => {
       ).join("");
     }
 
-    it("resolves the cohort in its own step before that route's person Search", async () => {
+    it("resolves every cohort and freezes route limits before any person Search", async () => {
       const cohortStore = {
+        ...resolvedCohortStore(2),
         admitCompanyCohortCall: vi.fn(async () => ({
           attemptId: testUuid(20),
           claimToken: testUuid(21),
@@ -1067,13 +1159,13 @@ describe("sourcing Run executor", () => {
           outcome: "settled" as const,
           schemaVersion: 1 as const,
         })),
-        refuseCompanyCohortRoute: vi.fn(),
       };
       const executionStore = routedStore({});
       const professionalSearch = provider();
       const companies = cohortProvider(2);
       const result = await new InngestTestEngine({
         function: cohortWorkflow(executionStore, professionalSearch, {
+          personPoolProbe: null,
           provider: companies,
           store: cohortStore,
         }),
@@ -1101,13 +1193,23 @@ describe("sourcing Run executor", () => {
         totalCount: 2,
       });
       expect(professionalSearch.search).toHaveBeenCalledTimes(2);
+      expect(cohortStore.allocateSourcingRunRoutes).toHaveBeenCalledWith({
+        correlationId: event.data.correlationId,
+        expectedGeneration: 1,
+        sourcingRunId: event.data.recordId,
+      });
       const steps = vi
         .mocked(result.ctx.step.run)
         .mock.calls.map(([id]) => String(id));
-      expect(steps.indexOf("execute-fenced-sourcing-search-0")).toBeLessThan(
-        steps.indexOf("resolve-company-cohort-r1"),
-      );
+      // Without a probe port a resolved cohort stays uncounted at its limit.
+      expect(steps).not.toContain("probe-company-cohort-person-pool-r1");
       expect(steps.indexOf("resolve-company-cohort-r1")).toBeLessThan(
+        steps.indexOf("allocate-sourcing-run-routes"),
+      );
+      expect(steps.indexOf("allocate-sourcing-run-routes")).toBeLessThan(
+        steps.indexOf("execute-fenced-sourcing-search-0"),
+      );
+      expect(steps.indexOf("execute-fenced-sourcing-search-0")).toBeLessThan(
         steps.indexOf("execute-fenced-sourcing-search-r1-0"),
       );
       expect(JSON.stringify(result.result)).not.toMatch(
@@ -1115,8 +1217,171 @@ describe("sourcing Run executor", () => {
       );
     });
 
-    it("settles an empty cohort as a failed route without a person Search", async () => {
+    it("counts a resolved cohort's narrowed person pool and gives an empty pool's share to the other route", async () => {
+      const probe = await buildStrategyPoolProbeRequest({
+        compilerId: "strategy-crustdata-compiler-v3",
+        mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v3",
+        wireFilter: cohortPersonFilters as never,
+      });
       const cohortStore = {
+        ...resolvedCohortStore(6),
+        admitCompanyCohortPersonProbe: vi.fn(
+          async (input: { claimToken: string; routeOrdinal: number }) => ({
+            attemptId: testUuid(30),
+            claimToken: input.claimToken,
+            compilerId: "strategy-crustdata-compiler-v3" as const,
+            mappingContractId:
+              "crust-person-search-2025-11-01.strategy-filters-v3" as const,
+            outcome: "admitted" as const,
+            probeId: testUuid(31),
+            request: probe.request,
+            requestHash: probe.requestHash,
+            routeOrdinal: input.routeOrdinal,
+            schemaVersion: 1 as const,
+          }),
+        ),
+        settleStrategyPoolProbe: vi.fn(async () => ({
+          observedAt: "2099-01-01T00:00:00.000Z",
+          outcome: "recorded" as const,
+          status: "succeeded" as const,
+          totalCount: 0,
+        })),
+        allocateSourcingRunRoutes: vi.fn(async () =>
+          allocated([
+            [60, 100, "received_share", null],
+            [40, 0, "released_empty_pool", 0],
+          ]),
+        ),
+      };
+      const personPoolProbe = {
+        probe: vi.fn(async () => ({
+          creditsUsedMilli: 30,
+          providerDispatched: true,
+          providerErrorCode: null,
+          providerOutcome: "accepted" as const,
+          providerRequestId: "private-probe-request-never-crosses",
+          retryAfterMs: null,
+          totalCount: 0,
+          usageOutcome: "known" as const,
+        })),
+      };
+      const executionStore = routedStore({
+        loadSourcingSearchReceipt: vi.fn(async () => ({
+          ingestedCount: 0,
+          nextOrdinal: 0,
+          outcome: "ready" as const,
+          quarantinedCount: 0,
+          returnedCount: 100,
+        })),
+        ingestSourcingSearchReceiptChunk: vi.fn(async () => ({
+          ingestedCount: 100,
+          nextOrdinal: 100,
+          outcome: "completed" as const,
+          quarantinedCount: 0,
+          returnedCount: 100,
+        })),
+        finishSourcingRunRouteRetrieval: vi.fn(async () => ({
+          completedRouteCount: 1,
+          failedRouteCount: 0,
+          outcome: "evaluating" as const,
+        })),
+      });
+      const professionalSearch = provider();
+      const result = await new InngestTestEngine({
+        function: cohortWorkflow(executionStore, professionalSearch, {
+          personPoolProbe,
+          provider: cohortProvider(6),
+          store: cohortStore,
+        }),
+      }).execute({ events: [event] });
+
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({
+        failedRouteCount: 0,
+        outcome: "completed",
+        releasedRouteCount: 1,
+        returnedCount: 100,
+        routeCount: 2,
+      });
+      expect(personPoolProbe.probe).toHaveBeenCalledOnce();
+      expect(personPoolProbe.probe).toHaveBeenCalledWith(probe.request);
+      expect(cohortStore.admitCompanyCohortPersonProbe).toHaveBeenCalledWith(
+        expect.objectContaining({ routeOrdinal: 1 }),
+      );
+      expect(professionalSearch.search).toHaveBeenCalledOnce();
+      expect(
+        vi
+          .mocked(executionStore.reserveSourcingSearchAttempt)
+          .mock.calls.map(([command]) => command.routeOrdinal),
+      ).toEqual([0]);
+      const steps = vi
+        .mocked(result.ctx.step.run)
+        .mock.calls.map(([id]) => String(id));
+      expect(steps.indexOf("resolve-company-cohort-r1")).toBeLessThan(
+        steps.indexOf("probe-company-cohort-person-pool-r1"),
+      );
+      expect(steps.indexOf("probe-company-cohort-person-pool-r1")).toBeLessThan(
+        steps.indexOf("allocate-sourcing-run-routes"),
+      );
+      expect(steps.indexOf("allocate-sourcing-run-routes")).toBeLessThan(
+        steps.indexOf("execute-fenced-sourcing-search-0"),
+      );
+      expect(JSON.stringify(result.result)).not.toMatch(
+        /private-probe-request|900000|Synthetic Company/u,
+      );
+    });
+
+    it("waits out the shared Search permit before counting a cohort's person pool", async () => {
+      const cohortStore = {
+        ...resolvedCohortStore(2),
+        admitCompanyCohortPersonProbe: vi
+          .fn()
+          .mockResolvedValueOnce({
+            outcome: "wait" as const,
+            retryAfterMs: 2_000,
+            schemaVersion: 1 as const,
+          })
+          .mockResolvedValue({
+            outcome: "measured" as const,
+            schemaVersion: 1 as const,
+            totalCount: 900,
+          }),
+      };
+      const personPoolProbe = { probe: vi.fn() };
+      const executionStore = routedStore({});
+      const result = await new InngestTestEngine({
+        function: cohortWorkflow(executionStore, provider(), {
+          personPoolProbe,
+          provider: cohortProvider(2),
+          store: cohortStore,
+        }),
+        steps: [
+          {
+            handler: () => undefined,
+            id: "wait-for-company-cohort-person-pool-r1-0",
+          },
+        ],
+      }).execute({ events: [event] });
+
+      expect(result.error).toBeUndefined();
+      expect(cohortStore.admitCompanyCohortPersonProbe).toHaveBeenCalledTimes(
+        2,
+      );
+      expect(personPoolProbe.probe).not.toHaveBeenCalled();
+      expect(
+        vi.mocked(result.ctx.step.sleep).mock.calls.map(([id]) => String(id)),
+      ).toContain("wait-for-company-cohort-person-pool-r1-0");
+      expect(cohortStore.allocateSourcingRunRoutes).toHaveBeenCalledOnce();
+      expect(result.result).toMatchObject({
+        failedRouteCount: 0,
+        outcome: "completed",
+        routeCount: 2,
+      });
+    });
+
+    it("releases an empty cohort's share without a person Search or a route failure", async () => {
+      const cohortStore = {
+        ...resolvedCohortStore(0),
         admitCompanyCohortCall: vi.fn(async () => ({
           attemptId: testUuid(20),
           claimToken: testUuid(21),
@@ -1135,24 +1400,25 @@ describe("sourcing Run executor", () => {
           outcome: "settled" as const,
           schemaVersion: 1 as const,
         })),
-        refuseCompanyCohortRoute: vi.fn(),
+        allocateSourcingRunRoutes: vi.fn(async () =>
+          allocated([
+            [60, 100, "received_share", null],
+            [40, 0, "released_empty_cohort", null],
+          ]),
+        ),
       };
       const executionStore = routedStore({
         finishSourcingRunRouteRetrieval: vi.fn(async () => ({
           completedRouteCount: 1,
-          failedRouteCount: 1,
+          failedRouteCount: 0,
           outcome: "evaluating" as const,
-        })),
-        reconcileSourcingRun: vi.fn(async () => ({
-          completionRevision: 1,
-          countsChecksum: null,
-          outcome: "reconciled" as const,
-          status: "partially_completed" as const,
         })),
       });
       const professionalSearch = provider();
+      const personPoolProbe = { probe: vi.fn() };
       const result = await new InngestTestEngine({
         function: cohortWorkflow(executionStore, professionalSearch, {
+          personPoolProbe,
           provider: cohortProvider(0),
           store: cohortStore,
         }),
@@ -1160,12 +1426,14 @@ describe("sourcing Run executor", () => {
 
       expect(result.error).toBeUndefined();
       expect(result.result).toMatchObject({
-        failedRouteCount: 1,
+        failedRouteCount: 0,
         outcome: "completed",
+        releasedRouteCount: 1,
         returnedCount: 60,
         routeCount: 2,
-        runState: "partially_completed",
       });
+      expect(cohortStore.admitCompanyCohortPersonProbe).not.toHaveBeenCalled();
+      expect(personPoolProbe.probe).not.toHaveBeenCalled();
       expect(professionalSearch.search).toHaveBeenCalledOnce();
       expect(
         vi
@@ -1214,6 +1482,7 @@ describe("sourcing Run executor", () => {
       const professionalSearch = provider();
       const result = await new InngestTestEngine({
         function: cohortWorkflow(executionStore, professionalSearch, {
+          personPoolProbe: null,
           provider: cohortProvider(1),
           store: {
             admitCompanyCohortCall: vi.fn(async () => ({
@@ -1222,6 +1491,9 @@ describe("sourcing Run executor", () => {
             })),
             settleCompanyCohortCall: vi.fn(),
             refuseCompanyCohortRoute: vi.fn(),
+            admitCompanyCohortPersonProbe: vi.fn(),
+            settleStrategyPoolProbe: vi.fn(),
+            allocateSourcingRunRoutes: vi.fn(),
           },
         }),
       }).execute({ events: [event] });

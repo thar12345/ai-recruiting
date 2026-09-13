@@ -976,7 +976,9 @@ export function createStrategyGenerationRepository(
             groundingChecksum: "0".repeat(64),
             output: {} as CompleteStrategyGenerationCommand["output"],
           }) ||
-          !generationErrorCodeSet.has(command.errorCode)
+          !generationErrorCodeSet.has(command.errorCode) ||
+          (command.validationErrorCode !== null &&
+            !/^[a-z][a-z0-9_]{0,79}$/u.test(command.validationErrorCode))
         ) {
           throw new Error("Invalid Strategy failure input.");
         }
@@ -991,7 +993,8 @@ export function createStrategyGenerationRepository(
             ${command.inputTokenCount}::pg_catalog.int4,
             ${command.outputTokenCount}::pg_catalog.int4,
             ${command.usageMeasurementStatus}::pg_catalog.text,
-            ${command.providerResponseId}::pg_catalog.text
+            ${command.providerResponseId}::pg_catalog.text,
+            ${command.validationErrorCode}::pg_catalog.text
           ) as failed
         `;
         const mapped = exactRows(rows, ["jobStatus", "outcome"]);

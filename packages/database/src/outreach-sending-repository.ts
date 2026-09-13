@@ -167,6 +167,7 @@ const identityOutcomes: ReadonlySet<string> = new Set([
   "actor_forbidden",
   "inbox_not_found",
   "already_sent",
+  "identity_conflict",
   "invalid_request",
 ]);
 const retireOutcomes: ReadonlySet<string> = new Set([
@@ -873,7 +874,13 @@ export function createOutreachSendingRepository(
           command.lastName.trim() === "" ||
           command.lastName.length > maximumPersonNameLength ||
           command.title.trim() === "" ||
-          command.title.length > maximumTitleLength
+          command.title.length > maximumTitleLength ||
+          command.expectedFirstName.trim() === "" ||
+          command.expectedFirstName.length > maximumPersonNameLength ||
+          command.expectedLastName.trim() === "" ||
+          command.expectedLastName.length > maximumPersonNameLength ||
+          command.expectedTitle.trim() === "" ||
+          command.expectedTitle.length > maximumTitleLength
         ) {
           fail();
         }
@@ -884,6 +891,9 @@ export function createOutreachSendingRepository(
             ${actorMemberId}::pg_catalog.uuid,
             ${actorAuthUserId}::pg_catalog.uuid,
             ${sendingInboxId}::pg_catalog.uuid,
+            ${command.expectedFirstName}::pg_catalog.text,
+            ${command.expectedLastName}::pg_catalog.text,
+            ${command.expectedTitle}::pg_catalog.text,
             ${command.firstName}::pg_catalog.text,
             ${command.lastName}::pg_catalog.text,
             ${command.title}::pg_catalog.text,

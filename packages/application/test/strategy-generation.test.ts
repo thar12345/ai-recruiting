@@ -547,6 +547,7 @@ describe("Strategy generation worker", () => {
       providerResponseId: "response_synthetic",
       retryable: false,
       usageMeasurementStatus: "reported",
+      validationErrorCode: "strategy_source_manifest_invalid",
     });
     expect(
       JSON.stringify(vi.mocked(database.failStrategyGeneration).mock.calls),
@@ -885,6 +886,7 @@ describe("Strategy generation worker", () => {
       providerResponseId: null,
       retryable: false,
       usageMeasurementStatus: "unknown",
+      validationErrorCode: null,
     });
     expect(
       JSON.stringify(vi.mocked(database.failStrategyGeneration).mock.calls),

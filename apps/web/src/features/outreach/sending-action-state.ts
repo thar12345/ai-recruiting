@@ -18,6 +18,7 @@ export type SendingErrorCode =
   | "local-part-taken"
   | "inbox-local-part-invalid"
   | "mailbox-has-sent"
+  | "mailbox-conflict"
   | "mailbox-not-found"
   | "nothing-to-retire"
   | "role-already-set-up"

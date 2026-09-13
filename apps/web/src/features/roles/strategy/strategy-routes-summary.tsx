@@ -9,6 +9,7 @@ import { TriangleAlertIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { namedStrategyGenerationRefusalCode } from "@/features/roles/strategy/strategy-generation-refusal-reason";
 
 type RoutePool =
   StrategyWorkspaceGenerationRoutePoolsSnapshot["routes"][number];
@@ -26,6 +27,26 @@ export function StrategyRoutesSummary({
   version: StrategyWorkspaceVersionSnapshot;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.routes");
+  const strategy = useTranslations("Product.Role.sourcing.strategy");
+  const refusalReason = (
+    refusal: Readonly<{
+      errorCode: string;
+      validationErrorCode: string | null;
+    }>,
+  ) => {
+    if (refusal.validationErrorCode === null)
+      return strategy("generationRefusals.provider", {
+        code: refusal.errorCode,
+      });
+    const named = namedStrategyGenerationRefusalCode(
+      refusal.validationErrorCode,
+    );
+    return named === null
+      ? strategy("generationRefusals.validation", {
+          code: refusal.validationErrorCode,
+        })
+      : strategy(`generationRefusals.codes.${named}`);
+  };
   if (version.filtersSchemaVersion !== 3 || version.content === null) {
     return null;
   }
@@ -50,14 +71,23 @@ export function StrategyRoutesSummary({
         {t("pools.unmeasured")}
       </span>
     ) : (
-      <span
-        className="type-caption text-muted-foreground"
-        data-pool-state="measured"
-      >
-        {companyCohort
-          ? t("pools.cohortUpperBound", { count: pool.totalCount })
-          : t(`pools.${pool.band}`, { count: pool.totalCount })}
-      </span>
+      <>
+        <span
+          className="type-caption text-muted-foreground"
+          data-pool-state="measured"
+        >
+          {companyCohort
+            ? t("pools.cohortUpperBound", { count: pool.totalCount })
+            : t(`pools.${pool.band}`, { count: pool.totalCount })}
+        </span>
+        {pool.refinement === null ? null : (
+          <span className="type-caption" data-pool-refinement="refused">
+            {t("pools.regenerationRefused", {
+              reason: refusalReason(pool.refinement),
+            })}
+          </span>
+        )}
+      </>
     );
   const unmeasuredCount =
     pools?.filter((pool) => pool.poolState === "unmeasured").length ?? 0;

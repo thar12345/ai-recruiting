@@ -30,10 +30,8 @@ import {
 } from "./resolve-employer-facts";
 import { computePersistedCandidateSignals } from "./compute-candidate-signals";
 import { crustAdmissionWaitSeconds } from "./crust-admission-wait";
-import {
-  resolveCompanyCohortRoute,
-  type CompanyCohortRuntime,
-} from "./resolve-company-cohort";
+import { measureCompanyCohortRoutes } from "./measure-company-cohort-routes";
+import { type CompanyCohortRuntime } from "./resolve-company-cohort";
 import {
   resolvePersistedSourcingSignalProbes,
   type SourcingSignalProbeRuntime,
@@ -369,7 +367,11 @@ export function createExecuteSourcingRun(
 
       const surfaceCompletedSearch = async (
         search: ReceiptProgress,
-        routes: Readonly<{ failedRouteCount: number; routeCount: number }>,
+        routes: Readonly<{
+          failedRouteCount: number;
+          releasedRouteCount: number;
+          routeCount: number;
+        }>,
       ) => {
         // Each route receipt and its references are bounded at 500 and one
         // person is referenced once per Run, so ten 50-row chunks suffice.
@@ -477,6 +479,9 @@ export function createExecuteSourcingRun(
                 ? {}
                 : {
                     failedRouteCount: routes.failedRouteCount,
+                    ...(routes.releasedRouteCount === 0
+                      ? {}
+                      : { releasedRouteCount: routes.releasedRouteCount }),
                     routeCount: routes.routeCount,
                   }),
               runState:
@@ -659,38 +664,43 @@ export function createExecuteSourcingRun(
         quarantinedCount: 0,
         returnedCount: 0,
       };
+      // Every company cohort route is resolved and measured before the first
+      // person Search, so an empty cohort's share can move to the other
+      // routes; a cohort that did not resolve settles its route as failed.
+      const cohortRoutes = await measureCompanyCohortRoutes(
+        companyCohorts,
+        store,
+        step,
+        command,
+        plan,
+        dependencies,
+      );
+      if (cohortRoutes.kind === "stopped")
+        return Object.freeze({
+          outcome: cohortRoutes.outcome,
+          runId: data.recordId,
+        });
       const failures: Extract<RouteRetrieval, { kind: "failed" }>[] = [];
+      let releasedRouteCount = 0;
       for (
         let routeOrdinal = 0;
         routeOrdinal < plan.routeCount;
         routeOrdinal += 1
       ) {
-        // A company cohort route resolves its cohort before its person Search;
-        // a cohort that did not resolve settles the route as failed.
-        if (plan.cohortRouteOrdinals.includes(routeOrdinal)) {
-          const cohort = await resolveCompanyCohortRoute(
-            companyCohorts,
-            store,
-            step,
-            { ...command, routeOrdinal },
-            dependencies,
+        const disposition = cohortRoutes.routes[routeOrdinal];
+        if (disposition?.kind === "failed") {
+          failures.push(
+            Object.freeze({
+              admissionCycle: 0,
+              kind: "failed",
+              outcome: disposition.outcome,
+            }),
           );
-          if (cohort.kind === "stopped")
-            return Object.freeze({
-              outcome: cohort.outcome,
-              runId: data.recordId,
-            });
-          if (cohort.kind === "failed") {
-            failures.push(
-              Object.freeze({
-                admissionCycle: 0,
-                kind: "failed",
-                outcome:
-                  cohort.cohortOutcome === "unknown" ? "unknown" : "refused",
-              }),
-            );
-            continue;
-          }
+          continue;
+        }
+        if (disposition?.kind === "released") {
+          releasedRouteCount += 1;
+          continue;
         }
         const retrieval = await retrieveRoute(routeOrdinal);
         if (retrieval.kind === "stopped")
@@ -705,14 +715,16 @@ export function createExecuteSourcingRun(
       }
 
       const firstFailure = failures[0];
-      if (firstFailure !== undefined && failures.length === plan.routeCount) {
+      // No route searched: every route failed, or gave its share away because
+      // its cohort matched nobody. Reconciliation settles the Run.
+      if (failures.length + releasedRouteCount === plan.routeCount) {
         const reconciled = await reconcile(
-          plan.routeCount === 1
+          plan.routeCount === 1 && firstFailure !== undefined
             ? `reconcile-sourcing-run-after-search-${firstFailure.admissionCycle}`
             : "reconcile-sourcing-run-after-routes",
         );
         return Object.freeze({
-          outcome: firstFailure.outcome,
+          outcome: firstFailure?.outcome ?? "released",
           runId: data.recordId,
           runState:
             reconciled.outcome === "reconciled"
@@ -747,7 +759,11 @@ export function createExecuteSourcingRun(
           nextOrdinal: totals.returnedCount,
           outcome: "completed" as const,
         }),
-        { failedRouteCount: failures.length, routeCount: plan.routeCount },
+        {
+          failedRouteCount: failures.length,
+          releasedRouteCount,
+          routeCount: plan.routeCount,
+        },
       );
     },
   );
