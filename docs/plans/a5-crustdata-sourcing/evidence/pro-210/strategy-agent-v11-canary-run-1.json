@@ -1,0 +1,186 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-13T11:48:36.528Z",
+  "provider": "openai",
+  "automaticRetry": false,
+  "promptId": "a4000000-0000-4000-8000-000000000022",
+  "promptVersion": 11,
+  "model": "gpt-5.6-terra",
+  "templateHash": "5fc968894b792a8d3a061b31bab2e0c506b0c80d0671dfbcd73988ed7d8d0bed",
+  "schemaHash": "422cbab95596a8f479458b6ff2f415ac582d0762040e8729456dec1e8678a7a9",
+  "previousTemplateHashMatched": true,
+  "templateHashMatched": true,
+  "schemaHashMatched": true,
+  "outcome": "under_test_failed",
+  "providerCalls": 3,
+  "cases": [
+    {
+      "case": "cohort_deeper_backend",
+      "providerCalls": 1,
+      "outcome": "completed",
+      "providerErrorCode": null,
+      "kind": "proposed_change",
+      "warningCode": null,
+      "changedBlocks": ["criteria"],
+      "proposal": {
+        "changeKinds": ["criteria_changed"],
+        "criteriaByEffectBefore": {
+          "positive": 6,
+          "hard_exclude": 4,
+          "penalty": 1
+        },
+        "criteriaByEffectAfter": {
+          "positive": 6,
+          "hard_exclude": 4,
+          "penalty": 1
+        },
+        "coverage": {
+          "required": 5,
+          "kept": 5,
+          "ordinalShifted": 0,
+          "failingChecks": []
+        },
+        "confirmedCoverage": {
+          "required": 4,
+          "covered": 4,
+          "observations": []
+        },
+        "cohortChildren": {
+          "cohortRouteCount": 1,
+          "locationLeafCount": 1,
+          "titleIncludeLeafCount": 1,
+          "titleExcludeLeafCount": 0,
+          "forbiddenFields": [],
+          "failingChecks": [],
+          "locationLeafCountBefore": 1
+        },
+        "failingChecks": []
+      },
+      "proposedQualityCriteria": {
+        "changedPositiveCount": 0,
+        "qualityOnlyCount": 0,
+        "failingChecks": []
+      },
+      "sourceDiagnosis": null,
+      "failingChecks": [],
+      "usage": {
+        "inputTokens": 15026,
+        "outputTokens": 1338,
+        "status": "reported"
+      },
+      "passed": true
+    },
+    {
+      "case": "shorten_criteria",
+      "providerCalls": 1,
+      "outcome": "completed",
+      "providerErrorCode": null,
+      "kind": "proposed_change",
+      "warningCode": null,
+      "changedBlocks": ["criteria"],
+      "proposal": {
+        "changeKinds": ["criteria_changed"],
+        "criteriaByEffectBefore": {
+          "positive": 6,
+          "hard_exclude": 4,
+          "penalty": 1
+        },
+        "criteriaByEffectAfter": {
+          "positive": 6,
+          "hard_exclude": 4,
+          "penalty": 1
+        },
+        "coverage": {
+          "required": 5,
+          "kept": 0,
+          "ordinalShifted": 0,
+          "failingChecks": ["coverage_criterion_changed"]
+        },
+        "confirmedCoverage": {
+          "required": 4,
+          "covered": 0,
+          "observations": ["anti_pattern_reattributed_on_confirmation"]
+        },
+        "cohortChildren": {
+          "cohortRouteCount": 1,
+          "locationLeafCount": 1,
+          "titleIncludeLeafCount": 1,
+          "titleExcludeLeafCount": 0,
+          "forbiddenFields": [],
+          "failingChecks": [],
+          "locationLeafCountBefore": 1
+        },
+        "failingChecks": ["coverage_criterion_changed"]
+      },
+      "proposedQualityCriteria": {
+        "changedPositiveCount": 5,
+        "qualityOnlyCount": 0,
+        "failingChecks": []
+      },
+      "sourceDiagnosis": null,
+      "failingChecks": ["coverage_criterion_changed"],
+      "usage": {
+        "inputTokens": 15018,
+        "outputTokens": 1974,
+        "status": "reported"
+      },
+      "passed": false
+    },
+    {
+      "case": "small_team_quality",
+      "providerCalls": 1,
+      "outcome": "completed",
+      "providerErrorCode": null,
+      "kind": "proposed_change",
+      "warningCode": null,
+      "changedBlocks": ["criteria"],
+      "proposal": {
+        "changeKinds": ["criteria_changed"],
+        "criteriaByEffectBefore": {
+          "positive": 6,
+          "hard_exclude": 4,
+          "penalty": 1
+        },
+        "criteriaByEffectAfter": {
+          "positive": 6,
+          "hard_exclude": 4,
+          "penalty": 1
+        },
+        "coverage": {
+          "required": 5,
+          "kept": 5,
+          "ordinalShifted": 0,
+          "failingChecks": []
+        },
+        "confirmedCoverage": {
+          "required": 4,
+          "covered": 4,
+          "observations": []
+        },
+        "cohortChildren": {
+          "cohortRouteCount": 1,
+          "locationLeafCount": 1,
+          "titleIncludeLeafCount": 1,
+          "titleExcludeLeafCount": 0,
+          "forbiddenFields": [],
+          "failingChecks": [],
+          "locationLeafCountBefore": 1
+        },
+        "failingChecks": []
+      },
+      "proposedQualityCriteria": {
+        "changedPositiveCount": 1,
+        "qualityOnlyCount": 0,
+        "failingChecks": []
+      },
+      "sourceDiagnosis": null,
+      "failingChecks": [],
+      "usage": {
+        "inputTokens": 15022,
+        "outputTokens": 1156,
+        "status": "reported"
+      },
+      "passed": true
+    }
+  ]
+}

@@ -476,6 +476,12 @@ export {
   type SourcingRunRoutesRead,
 } from "./sourcing-run-routes.ts";
 export {
+  sourcingRunRouteLimitFloor,
+  sourcingRunRoutePolicy,
+  sourcingRunRoutePolicyV1,
+  sourcingRunRoutePolicyV2,
+} from "./sourcing-run-route-policy.ts";
+export {
   admitCompanyCohortCallResultSchema,
   admitCompanyCohortPersonProbeResultSchema,
   allocateSourcingRunRoutesResultSchema,
@@ -483,6 +489,10 @@ export {
   companyCohortOutcomes,
   companyCohortPersonPoolPolicyV1,
   companyCohortPersonProbeRunMilliCredits,
+  companyCohortPersonProbeScopes,
+  sourcingRunRouteEmptyPoolCauses,
+  type CompanyCohortPersonProbeScope,
+  type SourcingRunRouteEmptyPoolCause,
   crustCompanyCohortPersonConditionSchema,
   crustCompanyCohortSearchRequestSchema,
   refuseCompanyCohortRouteResultSchema,

@@ -810,6 +810,21 @@ v14 and agent prompt v10 keep anti-pattern coverage above the Criteria limit
 and keep a company cohort's person template to its location boundary and one
 core title family.
 
+PRO-210 pins an immutable route policy on every new Run. Route policy V2
+(`sourcing-run-routes-2026-09-13-v2`) lowers the per-route minimum from 25 to 10
+rows, so four routes in a 100-row batch are planned by their shares instead of
+25 each; earlier Runs keep V1. When a counted company cohort's narrowed pool is
+below that minimum, the worker spends one more fenced `limit: 1` count on the
+cohort condition alone, and the frozen allocation records whether the cohort
+itself had too few people or the route's filters excluded them; the Run panel
+says which. A recently-left cohort's person request now matches the template's
+title includes against past roles, never a current title, so people between
+jobs stay in its pool. The Strategy and Run panels warn when a run size would
+not follow the route shares. Strategy generation AI runs now record the cost of
+their reported usage. Inactive generation prompt v15 and agent prompt v11 write
+weighted criteria as facts Search snapshots and enriched profiles state, and
+`pnpm local:ai:prompts` can activate v14/v10 and v15/v11 by id.
+
 A5-18 adds deterministic receptivity signals. After scoring fan-out,
 reconciliation and any gated employer facts and retrieval probe settle,
 `execute-sourcing-run-v1` computes each eligible, currently unsuppressed
