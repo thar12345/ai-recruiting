@@ -1,5 +1,6 @@
 import { pathToFileURL } from "node:url";
 
+import { strategyPromptTemplateIsLoadable } from "../../packages/application/src/strategy-prompt-template.js";
 import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
 import { Client, type QueryResultRow } from "pg";
 
@@ -248,6 +249,7 @@ interface PromptDatabaseRow extends QueryResultRow {
   readonly provider: string;
   readonly schemaHash: string;
   readonly schemaJsonHash: string;
+  readonly template: string;
   readonly templateHash: string;
   readonly version: number;
 }
@@ -267,6 +269,7 @@ export type PromptLifecycleResult =
         | "database_unavailable"
         | "local_ownership_lost"
         | "prompt_mismatch"
+        | "prompt_template_unloadable"
         | "schema_mismatch"
         | "topology_unavailable"
         | "transaction_failed";
@@ -319,6 +322,7 @@ function isPromptRow(value: unknown): value is PromptDatabaseRow {
     typeof row.model === "string" &&
     typeof row.schemaHash === "string" &&
     typeof row.schemaJsonHash === "string" &&
+    typeof row.template === "string" &&
     typeof row.templateHash === "string" &&
     (row.lifecycle === "active" ||
       row.lifecycle === "inactive" ||
@@ -382,6 +386,25 @@ export function planReviewedPromptLifecycle(
   return Object.freeze(plans);
 }
 
+/**
+ * A reviewed prompt hash pins the template bytes, not whether a worker can
+ * claim them: generation v15 was reviewed and activated with a template its
+ * input loader refused. Each selected template must pass that loader rule.
+ */
+export function reviewedPromptTemplatesLoad(
+  suppliedRows: readonly unknown[],
+  expectations: readonly ReviewedPromptExpectation[],
+): boolean {
+  return expectations.every((expected) => {
+    const prompt = suppliedRows
+      .filter(isPromptRow)
+      .find((row) => row.id === expected.id);
+    return (
+      prompt !== undefined && strategyPromptTemplateIsLoadable(prompt.template)
+    );
+  });
+}
+
 export async function runPromptLifecycleTransaction(
   mode: PromptLifecycleMode,
   expectations: readonly ReviewedPromptExpectation[],
@@ -406,15 +429,17 @@ export async function runPromptLifecycleTransaction(
       result = failed("schema_mismatch");
       throw new Error(failureMessage);
     }
-    const plans = planReviewedPromptLifecycle(
-      await repository.loadPrompts(
-        expectations.map((prompt) => prompt.capability),
-        mode === "activate",
-      ),
-      expectations,
+    const rows = await repository.loadPrompts(
+      expectations.map((prompt) => prompt.capability),
+      mode === "activate",
     );
+    const plans = planReviewedPromptLifecycle(rows, expectations);
     if (plans === null) {
       result = failed("prompt_mismatch");
+      throw new Error(failureMessage);
+    }
+    if (!reviewedPromptTemplatesLoad(rows, expectations)) {
+      result = failed("prompt_template_unloadable");
       throw new Error(failureMessage);
     }
     if (mode === "activate") {
@@ -508,6 +533,7 @@ class PgPromptLifecycleRepository implements PromptLifecycleRepository {
       `select id::text,capability,version_number as version,provider,
          model_default as model,schema_hash as "schemaHash",
          pg_catalog.encode(extensions.digest(pg_catalog.convert_to(output_schema_json::text,'UTF8'),'sha256'),'hex') as "schemaJsonHash",
+         prompt_template as template,
          pg_catalog.encode(extensions.digest(pg_catalog.convert_to(prompt_template,'UTF8'),'sha256'),'hex') as "templateHash",
          case when retired_at is not null then 'retired'
               when activated_at is not null then 'active' else 'inactive' end as lifecycle
@@ -665,7 +691,7 @@ export async function runLocalAiPromptsCli(
     command.expectations,
   );
   if ("failure" in result) {
-    console.error(failureMessage);
+    console.error(`${failureMessage} Cause: ${result.failure}.`);
     return 1;
   }
   console.log(JSON.stringify(result, null, 2));
