@@ -348,39 +348,10 @@ export function RoleBrainLiveCard({
     changeSet?.status === "pending" || changeSet?.status === "processing";
   const backgroundActive = generationActive || diffActive;
 
-  useEffect(() => {
-    if (generationState.status === "success") router.refresh();
-  }, [generationState, router]);
-
-  useEffect(() => {
-    if (editState.status === "success") {
-      router.refresh();
-    }
-  }, [editState, router]);
-
-  useEffect(() => {
-    if (approvalState.status === "success") {
-      router.refresh();
-    }
-  }, [approvalState, router]);
-
-  useEffect(() => {
-    if (
-      diffRequestState.status === "success" ||
-      diffRetryState.status === "success" ||
-      diffDecisionState.status === "success" ||
-      diffApplyState.status === "success"
-    ) {
-      router.refresh();
-    }
-  }, [
-    diffApplyState,
-    diffDecisionState,
-    diffRequestState,
-    diffRetryState,
-    router,
-  ]);
-
+  // Every action on this card revalidates the Role route, so a successful
+  // response already commits the refreshed card; only polling refreshes.
+  // Refreshing again on success would render the page twice and hold the
+  // Member's next mutation behind that render.
   useEffect(() => {
     if (!backgroundActive) {
       pollCount.current = 0;

@@ -12,7 +12,6 @@ import {
 } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 
 import { candidateQuadrants } from "@provena/contracts/browser";
@@ -269,7 +268,6 @@ function RecentContactOverrideDialog({
   result: SourcingSurfaceResultView;
 }>) {
   const t = useTranslations("Product.Role.sourcing.surface.override");
-  const router = useRouter();
   const feedbackRef = useRef<HTMLDivElement>(null);
   const successHandledRef = useRef(false);
   const reasonId = useId();
@@ -283,14 +281,16 @@ function RecentContactOverrideDialog({
   const binding = result.override;
   const normalizedReason = normalizedOverrideReason(reason);
 
+  // confirmRecentContactOverrideAction revalidates the Sourcing route, so its
+  // response already commits the refreshed results. Refreshing again would
+  // render the page twice and hold the Member's next mutation behind it.
   useEffect(() => {
     if (state.status === "error") feedbackRef.current?.focus();
     if (state.status === "success" && !successHandledRef.current) {
       successHandledRef.current = true;
       onSuccess();
-      router.refresh();
     }
-  }, [onSuccess, router, state]);
+  }, [onSuccess, state]);
 
   if (binding === null || result.recentContact === null) return null;
 
