@@ -257,7 +257,7 @@ select ok((
     )
   from (
     select pg_catalog.pg_get_functiondef(
-      'private.settle_sourcing_candidate_evaluation(uuid,uuid,text,jsonb,text,jsonb,text,text)'::pg_catalog.regprocedure
+      'private.settle_sourcing_candidate_evaluation(uuid,uuid,text,jsonb,text,jsonb,text,text,text,smallint,text)'::pg_catalog.regprocedure
     ) definition
   ) settlement_definition
 ), 'settlement uses the same ancestor, work, permit and attempt lock order');

@@ -81,6 +81,7 @@ function projectEnrichment(
         : null,
     requestReason: quote.reason,
     source: enrichment.source,
+    stage2FailureSubCode: enrichment.stage2FailureSubCode,
     stage2Status: enrichment.stage2Status,
     state: enrichment.state,
   });

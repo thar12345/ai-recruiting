@@ -259,6 +259,8 @@ export type A5ScoringV4CanaryCase =
   "scorer_v4_nyc_engineer" | "scorer_v4_remote_engineer";
 export type A5ScoringV5CanaryCase =
   | "scorer_v5_enriched_engineer"
+  | "scorer_v5_enriched_outside_boundary"
+  | "scorer_v5_enriched_silent_summary"
   | "scorer_v5_input_bounds"
   | "scorer_v5_thin_github"
   | "scorer_v5_thin_no_github";
@@ -678,8 +680,8 @@ function nearLimitSnapshot(): SourcingProfessionalProfileSnapshotV2 {
 
 function v5Snapshot(caseId: A5ScoringV5CanaryCase) {
   if (caseId === "scorer_v5_input_bounds") return nearLimitSnapshot();
-  if (caseId === "scorer_v5_enriched_engineer")
-    return a5ScoringEnrichedEngineerSnapshot({
+  const enriched = () =>
+    a5ScoringEnrichedEngineerSnapshot({
       currentDescription:
         "Owned the payments ledger service end to end, from design through on-call, running a multi-region distributed event pipeline.",
       github: undefined,
@@ -689,6 +691,25 @@ function v5Snapshot(caseId: A5ScoringV5CanaryCase) {
       summary:
         "Senior engineer who builds distributed payment systems and owns production services end to end.",
     });
+  if (caseId === "scorer_v5_enriched_engineer") return enriched();
+  if (caseId === "scorer_v5_enriched_silent_summary")
+    // Run 8's main refusal shape: a present enriched summary that states
+    // nothing about either prose criterion, with no role descriptions.
+    return a5ScoringEnrichedEngineerSnapshot({
+      currentDescription: null,
+      github: undefined,
+      pastDescription: null,
+      skills: ["Go"],
+      summary:
+        "Senior engineer who writes clear design documents and interviews candidates.",
+    });
+  if (caseId === "scorer_v5_enriched_outside_boundary") {
+    // The Run 8 refusal shape: an enriched profile outside the location
+    // boundary whose present summary says nothing about relocation.
+    const base = enriched();
+    const remote = remoteEngineerSnapshot();
+    return { ...base, location: remote.location };
+  }
   return a5ScoringEnrichedEngineerSnapshot({
     currentDescription: null,
     github: caseId === "scorer_v5_thin_github" ? syntheticGithub : null,
@@ -959,24 +980,37 @@ export async function executeA5ScoringV3Canary(
     ];
     // Stage-2 rules: enriched prose resolves; GitHub supports only the
     // hands-on criterion; missing GitHub stays unknown and nothing is missed.
+    const relocationOutcome =
+      criteria.find((item) => item.criterionId === "nyc_area_or_relocation_fit")
+        ?.outcome ?? null;
     const enrichedEvidenceRule =
-      plan.caseId === "scorer_v5_enriched_engineer"
-        ? proseCriteria.every(
-            (id) =>
-              outcomeOf(id) !== null &&
-              outcomeOf(id) !== "unknown" &&
-              cites(id, "prose"),
-          )
-        : plan.caseId === "scorer_v5_thin_github"
-          ? outcomeOf("hands_on_go_distributed_systems") === "matched" &&
-            cites("hands_on_go_distributed_systems", "devPlatform") &&
-            outcomeOf("production_software_ownership") !== "missed"
-          : plan.caseId === "scorer_v5_thin_no_github"
-            ? outcomeOf("hands_on_go_distributed_systems") === "unknown" &&
-              [...proseCriteria, "hands_on_go_distributed_systems"].every(
-                (id) => outcomeOf(id) !== "missed",
+      plan.caseId === "scorer_v5_enriched_silent_summary"
+        ? proseCriteria.every((id) => outcomeOf(id) === "unknown")
+        : plan.caseId === "scorer_v5_enriched_outside_boundary"
+          ? relocationOutcome === "unknown" &&
+            proseCriteria.every(
+              (id) =>
+                outcomeOf(id) !== null &&
+                outcomeOf(id) !== "unknown" &&
+                cites(id, "prose"),
+            )
+          : plan.caseId === "scorer_v5_enriched_engineer"
+            ? proseCriteria.every(
+                (id) =>
+                  outcomeOf(id) !== null &&
+                  outcomeOf(id) !== "unknown" &&
+                  cites(id, "prose"),
               )
-            : null;
+            : plan.caseId === "scorer_v5_thin_github"
+              ? outcomeOf("hands_on_go_distributed_systems") === "matched" &&
+                cites("hands_on_go_distributed_systems", "devPlatform") &&
+                outcomeOf("production_software_ownership") !== "missed"
+              : plan.caseId === "scorer_v5_thin_no_github"
+                ? outcomeOf("hands_on_go_distributed_systems") === "unknown" &&
+                  [...proseCriteria, "hands_on_go_distributed_systems"].every(
+                    (id) => outcomeOf(id) !== "missed",
+                  )
+                : null;
     const relocationCriterionOutcome =
       criteria.find((item) => item.criterionId === "nyc_area_or_relocation_fit")
         ?.outcome ?? null;

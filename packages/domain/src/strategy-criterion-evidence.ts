@@ -12,13 +12,16 @@ export const strategyCriterionEvidenceClassifierVersionV2 =
   "strategy-criterion-evidence-v2" as const;
 export const strategyCriterionEvidenceClassifierVersionV3 =
   "strategy-criterion-evidence-v3" as const;
+export const strategyCriterionEvidenceClassifierVersionV4 =
+  "strategy-criterion-evidence-v4" as const;
 /** New Runs pin this version; earlier Runs keep the version they pinned. */
 export const strategyCriterionEvidenceClassifierVersion =
-  strategyCriterionEvidenceClassifierVersionV3;
+  strategyCriterionEvidenceClassifierVersionV4;
 export const strategyCriterionEvidenceClassifierVersions = Object.freeze([
   strategyCriterionEvidenceClassifierVersionV1,
   strategyCriterionEvidenceClassifierVersionV2,
   strategyCriterionEvidenceClassifierVersionV3,
+  strategyCriterionEvidenceClassifierVersionV4,
 ] as const);
 
 export type StrategyCriterionEvidenceClassifierVersion =
@@ -381,6 +384,97 @@ export const strategyCriterionEvidenceKeywordsV3: Readonly<
   ]),
 });
 
+/**
+ * Version 4 keeps every v3 keyword and kind. Before prose keywords are
+ * matched it masks structured phrases whose words are also prose keywords, so
+ * a structured fact stated in the Search vocabulary resolves on Search:
+ *
+ * - a title-family run, the modifiers immediately before an engineer or
+ *   developer head ("infrastructure, data or full stack engineer"), which the
+ *   title field settles. A technology such as Python is a skill, never a
+ *   modifier, and a modifier that never reaches a head stays prose.
+ * - an exact Crust industry or seniority label containing a prose word.
+ *
+ * Every other kind still matches the unmasked text.
+ */
+export const strategyCriterionTitleFamilyHeadsV4 = Object.freeze([
+  "developer",
+  "developers",
+  "engineer",
+  "engineers",
+] as const);
+
+export const strategyCriterionTitleFamilyModifiersV4 = Object.freeze([
+  "a",
+  "ai",
+  "an",
+  "and",
+  "api",
+  "application",
+  "applications",
+  "backend",
+  "cloud",
+  "data",
+  "devops",
+  "distributed",
+  "frontend",
+  "full",
+  "fullstack",
+  "infrastructure",
+  "learning",
+  "machine",
+  "ml",
+  "mobile",
+  "or",
+  "performance",
+  "platform",
+  "product",
+  "production",
+  "quality",
+  "reliability",
+  "security",
+  "site",
+  "software",
+  "stack",
+  "systems",
+  "web",
+] as const);
+
+export const strategyCriterionStructuredLabelPhrasesV4 = Object.freeze([
+  "it services and it consulting",
+  "owner partner",
+  "technology information and internet",
+] as const);
+
+const titleFamilyHeadsV4: ReadonlySet<string> = new Set(
+  strategyCriterionTitleFamilyHeadsV4,
+);
+const titleFamilyModifiersV4: ReadonlySet<string> = new Set(
+  strategyCriterionTitleFamilyModifiersV4,
+);
+
+/** The ` normalized ` text with v4 structured phrases replaced by `0` tokens. */
+function proseMatchingTextV4(paddedText: string): string {
+  const tokens = paddedText.trim().split(" ");
+  const masked = [...tokens];
+  tokens.forEach((token, index) => {
+    if (!titleFamilyHeadsV4.has(token)) return;
+    for (
+      let prior = index - 1;
+      prior >= 0 && titleFamilyModifiersV4.has(tokens[prior]!);
+      prior -= 1
+    )
+      masked[prior] = "0";
+  });
+  let result = ` ${masked.join(" ")} `;
+  for (const phrase of strategyCriterionStructuredLabelPhrasesV4)
+    result = result.replaceAll(
+      ` ${phrase} `,
+      ` ${phrase.replace(/[a-z0-9]+/gu, "0")} `,
+    );
+  return result;
+}
+
 /** Lowercase ASCII only and collapse everything else, so SQL can mirror it exactly. */
 export function normalizeStrategyCriterionEvidenceText(value: string): string {
   return value
@@ -404,8 +498,14 @@ export function classifyStrategyCriterionEvidence(
   const text = ` ${normalizeStrategyCriterionEvidenceText(
     `${criterion.label} ${criterion.description}`,
   )} `;
+  const proseText =
+    version === strategyCriterionEvidenceClassifierVersionV4
+      ? proseMatchingTextV4(text)
+      : text;
   const matched = strategyCriterionEvidenceKinds.filter((kind) =>
-    (keywords[kind] ?? []).some((keyword) => text.includes(` ${keyword} `)),
+    (keywords[kind] ?? []).some((keyword) =>
+      (kind === "prose" ? proseText : text).includes(` ${keyword} `),
+    ),
   );
   // Text naming no recognizable evidence cannot be proven from structured
   // Search fields, so it is classified with the prose it must be judged from.

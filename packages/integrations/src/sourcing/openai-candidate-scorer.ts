@@ -4,6 +4,7 @@ import {
   sourcingCandidateScoringModel,
   type CandidateScorer,
   type CandidateScoringErrorCode,
+  type CandidateScoringFailureCause,
   type CandidateScoringInvocationMetadata,
   type CandidateScoringOutcome,
   type CandidateScoringRequest,
@@ -31,6 +32,7 @@ import type {
 import {
   classifyOpenAIResponseError,
   classifyOpenAIThrownError,
+  classifyOpenAIUnavailableCause,
 } from "../openai-provider-failure.ts";
 import { openAIJsonSchemasEqual } from "../strategy/openai-strategy-shared.ts";
 
@@ -63,11 +65,13 @@ function failure(
   dispatched: boolean,
   metadata: CandidateScoringInvocationMetadata = unknownMetadata,
   invalidOutput?: unknown,
+  failureCause?: CandidateScoringFailureCause,
 ): CandidateScoringOutcome {
   return Object.freeze({
     ...metadata,
     dispatched,
     errorCode,
+    ...(failureCause === undefined ? {} : { failureCause }),
     ...(invalidOutput === undefined ? {} : { invalidOutput }),
     outcome: "failed" as const,
   });
@@ -138,7 +142,17 @@ function responseFailure(
 ): CandidateScoringOutcome | null {
   if (response.error !== null && response.error !== undefined) {
     const classified = classifyOpenAIResponseError(response.error);
-    return failure(classified.errorCode, true, metadata);
+    // A fulfilled response may already carry usage, so its server error is
+    // never treated as the definite, unbilled answer a retry needs.
+    return failure(
+      classified.errorCode,
+      true,
+      metadata,
+      undefined,
+      classified.errorCode === "provider_unavailable"
+        ? "provider_response_server_error"
+        : undefined,
+    );
   }
   if (
     response.status === "incomplete" ||
@@ -152,7 +166,13 @@ function responseFailure(
   if (disposition === "refused")
     return failure("provider_refused", true, metadata);
   if (disposition === "invalid")
-    return failure("sourcing_scoring_output_invalid", true, metadata);
+    return failure(
+      "sourcing_scoring_output_invalid",
+      true,
+      metadata,
+      undefined,
+      "sourcing_scoring_output_shape_invalid",
+    );
   return null;
 }
 
@@ -305,7 +325,14 @@ export function createOpenAICandidateScorerFromSender(
           },
         );
       } catch (error) {
-        return failure(classifyOpenAIThrownError(error).errorCode, true);
+        const cause = classifyOpenAIUnavailableCause(error);
+        return failure(
+          classifyOpenAIThrownError(error).errorCode,
+          cause !== "provider_connection_not_established",
+          unknownMetadata,
+          undefined,
+          cause ?? undefined,
+        );
       }
 
       const metadata = invocationMetadata(response);
@@ -315,7 +342,13 @@ export function createOpenAICandidateScorerFromSender(
       try {
         parsedJson = JSON.parse(response.output_text);
       } catch {
-        return failure("sourcing_scoring_output_invalid", true, metadata);
+        return failure(
+          "sourcing_scoring_output_invalid",
+          true,
+          metadata,
+          undefined,
+          "sourcing_scoring_output_not_json",
+        );
       }
       const parsed = sourcingEvaluationModelOutputSchema.safeParse(parsedJson);
       if (!parsed.success)
@@ -324,6 +357,7 @@ export function createOpenAICandidateScorerFromSender(
           true,
           metadata,
           parsedJson,
+          "sourcing_scoring_output_schema_invalid",
         );
       // reviewedRequest already proved this exact schema 1 or 2 input; never
       // throw after a dispatched, billed call.

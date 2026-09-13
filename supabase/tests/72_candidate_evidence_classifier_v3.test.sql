@@ -159,7 +159,7 @@ select throws_ok($$insert into app.strategy_criterion_evidence_profiles(
     sourcing_run_id,strategy_version_id,strategy_criterion_id,criterion_key,
     classifier_version,evidence_kinds,resolvable_on_search
   ) values(pg_temp.p185c_id(61),pg_temp.p185c_id(50),pg_temp.p185c_id(100),
-    'p_location','strategy-criterion-evidence-v4',array['location'],true)$$,
+    'p_location','strategy-criterion-evidence-v5',array['location'],true)$$,
   '23514',null,'an unknown classifier version cannot be pinned');
 select throws_ok($$insert into app.strategy_criterion_evidence_profiles(
     sourcing_run_id,strategy_version_id,strategy_criterion_id,criterion_key,
@@ -181,8 +181,9 @@ select ok(not exists(
   )
 ),'the v3 classifier and pin functions remain ungranted');
 
--- A new Run pins classifier v3. Fixture parents are inserted with triggers and
--- foreign keys off; the pin trigger is forced on for the Run insert.
+-- A new Run pins the current classifier, v4 since PRO-204, which classifies
+-- every one of these v3 vectors identically. Fixture parents are inserted with
+-- triggers and foreign keys off; the pin trigger is forced on for the Run insert.
 reset role;
 set local session_replication_role=replica;
 set local role provena_migrator;
@@ -213,8 +214,8 @@ alter table app.sourcing_runs
 select is((select pg_catalog.count(*)::integer
   from app.strategy_criterion_evidence_profiles
   where sourcing_run_id=pg_temp.p185c_id(60)
-    and classifier_version='strategy-criterion-evidence-v3'),20,
-  'a new Run pins every scoreable criterion with classifier v3 and no hard exclusion');
+    and classifier_version='strategy-criterion-evidence-v4'),20,
+  'a new Run pins every scoreable criterion with the current classifier and no hard exclusion');
 select ok(not exists(
   select 1 from app.strategy_criterion_evidence_profiles profile_row
   join p185c_criteria criterion on criterion.criterion_key=profile_row.criterion_key
