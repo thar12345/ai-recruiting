@@ -328,6 +328,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/local/verify-staging-ready-pool-admission-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/local/verify-enrollment-control-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],

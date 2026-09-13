@@ -73,6 +73,9 @@ jobs:
       - name: Run database contract tests
         run: pnpm db:test
 
+      - name: Verify staging Ready pool admission concurrency
+        run: pnpm test:staging-ready-pool-admission-concurrency --confirm-disposable-local
+
       - name: Verify Sending release authority concurrency
         run: pnpm test:sending-release-authority-concurrency --confirm-disposable-local
 
