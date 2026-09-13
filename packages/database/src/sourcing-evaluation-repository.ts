@@ -14,6 +14,7 @@ import {
   type StoredSourcingCandidateEvaluation,
   type StoredSourcingEvaluationEvidence,
 } from "@provena/application";
+import { sourcingScoringRequestLimits } from "@provena/domain";
 
 export type SourcingEvaluationQueryExecutor = (
   query: TemplateStringsArray,
@@ -279,6 +280,10 @@ function mapLoadInput(
   const scoringPolicyVersion = integer(policy.scoringPolicyVersion, 1);
   const inputSchemaVersion = integer(policy.inputSchemaVersion, 1);
   const profileSchemaVersion = integer(policy.profileSchemaVersion, 1);
+  const requestLimits = sourcingScoringRequestLimits(
+    maximumOutputTokens,
+    policy.requestTimeoutMilliseconds,
+  );
   const asOfDateUtc =
     typeof value.asOfDateUtc === "string" &&
     /^\d{4}-\d{2}-\d{2}$/u.test(value.asOfDateUtc)
@@ -315,7 +320,7 @@ function mapLoadInput(
     maximumInputTokens === null ||
     maximumOutputTokens === null ||
     policy.maximumCriteria !== 20 ||
-    policy.requestTimeoutMilliseconds !== 30_000 ||
+    requestLimits === null ||
     policy.storeResponses !== false ||
     policy.toolsEnabled !== false ||
     policy.sdkMaxRetries !== 0
@@ -406,6 +411,7 @@ function mapLoadInput(
       inputTokenReservation: maximumInputTokens,
       outputTokenMaximum: maximumOutputTokens,
       profileSchemaVersion: profileSchemaVersion as number,
+      requestTimeoutMilliseconds: requestLimits.requestTimeoutMilliseconds,
       scoringPolicyVersion: scoringPolicyVersion as number,
       thresholdsVersion: 1,
     }),
@@ -477,8 +483,10 @@ function mapClaim(
     !Number.isFinite(Date.parse(claimExpiresAt)) ||
     value.provider !== "openai" ||
     value.model !== sourcingCandidateScoringModel ||
-    value.maximumOutputTokens !== 4_000 ||
-    value.requestTimeoutMilliseconds !== 30_000 ||
+    sourcingScoringRequestLimits(
+      value.maximumOutputTokens,
+      value.requestTimeoutMilliseconds,
+    )?.claimLeaseSeconds !== input.leaseSeconds ||
     value.storeResponses !== false ||
     value.toolsEnabled !== false ||
     value.sdkMaxRetries !== 0
