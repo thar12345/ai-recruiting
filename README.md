@@ -775,6 +775,22 @@ Strategy is refused. The Run panel's reservation line includes the cohort
 Company Search ceiling. Synthetic OpenAI canary evidence is under
 `docs/plans/a5-crustdata-sourcing/evidence/pro-186/`.
 
+PRO-203 keeps a company cohort route's share and a Strategy generation
+refusal's cause. `execute-sourcing-run-v1` resolves every company cohort before
+the first person Search, counts each resolved cohort's narrowed person request
+with one fenced `limit: 1` probe inside a new pinned 30 milli-credit per-route
+ceiling, and freezes an immutable per-generation route allocation: a cohort
+that matched no company, or fewer people than the 25-row route minimum, gives
+its share to the other routes within their row maximums, and the Run panel
+shows each changed limit and why. A refused generation attempt now stores its
+closed validation sub-code; with pool refinement on, a refused candidate is
+retried within the three-call budget, the job fails with the last refusal's
+codes only when no candidate was valid, and a route kept out of range by a
+refused regeneration says so in the Strategy panel. Inactive generation prompt
+v14 and agent prompt v10 keep anti-pattern coverage above the Criteria limit
+and keep a company cohort's person template to its location boundary and one
+core title family.
+
 A5-18 adds deterministic receptivity signals. After scoring fan-out,
 reconciliation and any gated employer facts and retrieval probe settle,
 `execute-sourcing-run-v1` computes each eligible, currently unsuppressed

@@ -7,6 +7,7 @@ import {
 } from "@provena/contracts";
 import {
   normalizeStrategyContentV3,
+  type StrategyContentV3,
   type StrategyFiltersV3,
 } from "@provena/domain";
 
@@ -214,7 +215,22 @@ export interface StrategyGenerationRefinementStore extends StrategyGenerationSto
       routes: readonly CandidateRouteRequest[];
     }>,
   ) => Promise<RecordStrategyGenerationRoutePoolsResult>;
+  /**
+   * Fail the job with its last refusal's closed codes, read from durable
+   * candidate rows, once no candidate of the cycle was valid.
+   */
+  readonly failStrategyGenerationAfterRefusals: (
+    command: Readonly<{ claimToken: string; jobId: string }>,
+  ) => Promise<FailStrategyGenerationAfterRefusalsResult>;
 }
+
+export type FailStrategyGenerationAfterRefusalsResult =
+  | Readonly<{
+      errorCode: StrategyGenerationRefinementErrorCode;
+      outcome: "failed";
+      validationErrorCode: StrategyGenerationValidationErrorCode | null;
+    }>
+  | Readonly<{ outcome: "claim_lost" | "not_refused" }>;
 
 export type StrategyGenerationCandidateCommand = Readonly<{
   claimToken: string;
@@ -223,8 +239,16 @@ export type StrategyGenerationCandidateCommand = Readonly<{
   iteration: number;
   jobId: string;
   outboxEventId: string;
-  /** The latest valid candidate a regeneration refines; null for iteration 0. */
+  /**
+   * The latest valid candidate a regeneration refines: null for iteration 0,
+   * and for a retry after a refused candidate when none was valid.
+   */
   previousCandidateId: string | null;
+  /** The refusal a retry follows, or null. */
+  previousRefusal: Readonly<{
+    iteration: number;
+    validationErrorCode: StrategyGenerationValidationErrorCode;
+  }> | null;
   roleId: string;
   workflowRunId: string;
 }>;
@@ -245,6 +269,8 @@ export type StrategyGenerationCandidateStepResult =
         | "invalid_output"
         | "not_refined"
         | "provider_failure";
+      /** The closed validation code of an invalid output, when known. */
+      validationErrorCode: StrategyGenerationValidationErrorCode | null;
     }>
   | Readonly<{ outcome: "finished"; result: RunStrategyGenerationResult }>
   | Readonly<{ outcome: "retry_later" }>;
@@ -274,6 +300,7 @@ export type StrategyCandidatePoolStepResult = Readonly<{
 
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+const closedCodePattern = /^[a-z][a-z0-9_]{0,79}$/u;
 
 const unknownUsage: StrategyGenerationInvocationMetadata = Object.freeze({
   inputTokenCount: 0,
@@ -293,9 +320,16 @@ function validCommand(command: StrategyGenerationCandidateCommand): boolean {
     Number.isSafeInteger(command.iteration) &&
     command.iteration >= 0 &&
     command.iteration < strategyGenerationRefinementMaximumIterations &&
-    (command.iteration === 0) === (command.previousCandidateId === null) &&
+    (command.iteration > 0 ||
+      (command.previousCandidateId === null &&
+        command.previousRefusal === null)) &&
     (command.previousCandidateId === null ||
       uuidPattern.test(command.previousCandidateId)) &&
+    (command.previousRefusal === null ||
+      (Number.isSafeInteger(command.previousRefusal.iteration) &&
+        command.previousRefusal.iteration >= 0 &&
+        command.previousRefusal.iteration < command.iteration &&
+        closedCodePattern.test(command.previousRefusal.validationErrorCode))) &&
     command.workflowRunId.trim() === command.workflowRunId &&
     command.workflowRunId.length >= 1 &&
     command.workflowRunId.length <= 255
@@ -319,9 +353,59 @@ function usageOf(
 
 type CompiledCandidateRoutes = Readonly<{
   compiled: CompiledStrategyCrustdataFilters;
+  criteria: StrategyContentV3["criteria"];
   hardConstraints: StrategyFiltersV3["hardConstraints"];
   routes: readonly CompiledStrategyCrustdataRoute[];
 }>;
+
+/**
+ * The hard_exclude and penalty criteria of a recorded candidate with the
+ * source keys its grounding cites for each, in criterion order.
+ */
+function candidateCoverageCriteria(
+  candidate: StrategyGenerationCandidate,
+  criteria: StrategyContentV3["criteria"],
+): NonNullable<StrategyGenerationPoolEvidenceV1["coverageCriteria"]> {
+  const grounding = (candidate.output as Readonly<{ grounding?: unknown }>)
+    .grounding;
+  const entries =
+    typeof grounding === "object" &&
+    grounding !== null &&
+    Array.isArray((grounding as { entries?: unknown }).entries)
+      ? ((grounding as { entries: readonly unknown[] }).entries as readonly {
+          block?: unknown;
+          itemKey?: unknown;
+          sources?: unknown;
+        }[])
+      : [];
+  return Object.freeze(
+    criteria.items
+      .filter((criterion) => criterion.effect !== "positive")
+      .map((criterion) => {
+        const sourceKeys = new Set<string>();
+        for (const entry of entries) {
+          if (
+            entry.block !== "criteria" ||
+            entry.itemKey !== criterion.id ||
+            !Array.isArray(entry.sources)
+          ) {
+            continue;
+          }
+          for (const source of entry.sources as readonly {
+            sourceKey?: unknown;
+          }[]) {
+            if (typeof source.sourceKey === "string") {
+              sourceKeys.add(source.sourceKey);
+            }
+          }
+        }
+        return Object.freeze({
+          criterion,
+          sourceKeys: Object.freeze([...sourceKeys].sort()),
+        });
+      }),
+  );
+}
 
 /** Compile a recorded candidate's Filters V3 routes at one UTC date. */
 async function compileCandidateRoutes(
@@ -347,6 +431,7 @@ async function compileCandidateRoutes(
   if (!routes.ok || routes.value.length !== candidate.routeCount) return null;
   return Object.freeze({
     compiled: compiled.value,
+    criteria: content.value.criteria,
     hardConstraints: content.value.filters.hardConstraints,
     routes: routes.value,
   });
@@ -393,12 +478,18 @@ export async function loadStrategyGenerationPoolEvidence(
     claimToken: command.claimToken,
     jobId: command.jobId,
   });
-  if (loaded.outcome !== "loaded") return null;
+  if (loaded.outcome !== "loaded" || loaded.candidate.status !== "valid") {
+    return null;
+  }
   const compiled = await compileCandidateRoutes(
     loaded.candidate,
     utcDate(command.now),
   );
   if (compiled === null) return null;
+  const coverageCriteria = candidateCoverageCriteria(
+    loaded.candidate,
+    compiled.criteria,
+  );
   const evidence = await store.loadStrategyCandidatePoolEvidence({
     candidateId: command.candidateId,
     claimToken: command.claimToken,
@@ -415,6 +506,7 @@ export async function loadStrategyGenerationPoolEvidence(
     return null;
   }
   return Object.freeze({
+    ...(coverageCriteria.length === 0 ? {} : { coverageCriteria }),
     hardConstraints: compiled.hardConstraints,
     iteration: command.iteration,
     routes: Object.freeze(
@@ -469,6 +561,7 @@ async function replayRecordedCandidate(
           candidate.status === "invalid"
             ? "invalid_output"
             : "provider_failure",
+        validationErrorCode: null,
       });
 }
 
@@ -490,6 +583,7 @@ async function failFirstCandidate(
     providerResponseId: failure.providerResponseId,
     retryable: strategyGenerationErrorIsRetryable(failure.errorCode),
     usageMeasurementStatus: failure.usageMeasurementStatus,
+    validationErrorCode,
   });
   return Object.freeze({
     outcome: "finished",
@@ -542,6 +636,7 @@ async function rejectRegeneration(
     iteration: command.iteration,
     outcome: "rejected",
     reason: rejection.reason,
+    validationErrorCode: rejection.validationErrorCode,
   });
 }
 
@@ -631,34 +726,43 @@ export async function generateStrategyCandidate(
         validationErrorCode: null,
       });
     }
+    const notRefined: StrategyGenerationCandidateStepResult = Object.freeze({
+      iteration: command.iteration,
+      outcome: "rejected",
+      reason: "not_refined",
+      validationErrorCode: null,
+    });
+    // A regeneration follows the valid candidate it refines. A retry follows
+    // a refused candidate and refines the latest valid candidate of the cycle
+    // when there is one, otherwise it generates afresh.
     if (
       state.iteration !== command.iteration - 1 ||
       state.candidateId === null ||
-      state.candidateId !== command.previousCandidateId ||
-      state.candidateStatus !== "valid"
+      (state.candidateStatus === "valid"
+        ? state.candidateId !== command.previousCandidateId ||
+          command.previousRefusal !== null
+        : state.candidateStatus !== "invalid" ||
+          (command.previousRefusal !== null &&
+            command.previousRefusal.iteration !== state.iteration))
     ) {
-      return Object.freeze({
-        iteration: command.iteration,
-        outcome: "rejected",
-        reason: "not_refined",
-      });
+      return notRefined;
     }
-    const evidence = await loadStrategyGenerationPoolEvidence(store, {
-      candidateId: state.candidateId,
-      claimToken: command.claimToken,
-      iteration: command.iteration,
-      jobId: command.jobId,
-      now: ports.now(),
-    });
-    if (
-      evidence === null ||
-      evidence.routes.every((route) => route.totalCount === null)
-    ) {
-      return Object.freeze({
+    let evidence: StrategyGenerationPoolEvidenceV1 | undefined;
+    if (command.previousCandidateId !== null) {
+      const loadedEvidence = await loadStrategyGenerationPoolEvidence(store, {
+        candidateId: command.previousCandidateId,
+        claimToken: command.claimToken,
         iteration: command.iteration,
-        outcome: "rejected",
-        reason: "not_refined",
+        jobId: command.jobId,
+        now: ports.now(),
       });
+      if (
+        loadedEvidence === null ||
+        loadedEvidence.routes.every((route) => route.totalCount === null)
+      ) {
+        return notRefined;
+      }
+      evidence = loadedEvidence;
     }
     const advanced = await store.advanceStrategyGenerationRefinement({
       claimToken: command.claimToken,
@@ -666,13 +770,7 @@ export async function generateStrategyCandidate(
       jobId: command.jobId,
     });
     if (advanced.outcome === "claim_lost") return finished("stale");
-    if (advanced.outcome !== "advanced") {
-      return Object.freeze({
-        iteration: command.iteration,
-        outcome: "rejected",
-        reason: "not_refined",
-      });
-    }
+    if (advanced.outcome !== "advanced") return notRefined;
     if (advanced.iteration !== command.iteration) return finished("stale");
     aiRunId = advanced.aiRunId;
     poolEvidence = evidence;
@@ -705,10 +803,13 @@ export async function generateStrategyCandidate(
           validationErrorCode: inputFailure,
         });
   }
-  const input: ExactStrategyGenerationInput =
-    poolEvidence === undefined
-      ? loaded.input
-      : Object.freeze({ ...loaded.input, poolEvidence });
+  const input: ExactStrategyGenerationInput = Object.freeze({
+    ...loaded.input,
+    ...(poolEvidence === undefined ? {} : { poolEvidence }),
+    ...(command.iteration === 0 || command.previousRefusal === null
+      ? {}
+      : { previousRefusal: command.previousRefusal }),
+  });
   const generated = await invokeStrategyGenerator(ports.generator, input);
   if (generated.outcome === "failed") {
     return claim !== null
@@ -724,20 +825,15 @@ export async function generateStrategyCandidate(
     generated.output,
   );
   if (!validated.ok) {
-    return claim !== null
-      ? failFirstCandidate(
-          store,
-          command,
-          claim,
-          { ...generated, errorCode: validated.errorCode },
-          validated.validationErrorCode,
-        )
-      : rejectRegeneration(store, command, aiRunId, {
-          ...generated,
-          errorCode: validated.errorCode,
-          reason: "invalid_output",
-          validationErrorCode: validated.validationErrorCode,
-        });
+    // A refused output, first or later, is recorded with its closed code and
+    // never ends the job here: the workflow retries it within the refinement
+    // budget and fails the job only when no candidate was valid.
+    return rejectRegeneration(store, command, aiRunId, {
+      ...generated,
+      errorCode: validated.errorCode,
+      reason: "invalid_output",
+      validationErrorCode: validated.validationErrorCode,
+    });
   }
 
   if (
@@ -808,6 +904,25 @@ export async function generateStrategyCandidate(
         reason: "invalid_output",
         validationErrorCode: "strategy_generation_envelope_invalid",
       });
+}
+
+/**
+ * End a refinement cycle whose every candidate was refused: the job fails
+ * with the last refusal's closed codes, which the database reads from its own
+ * candidate rows.
+ */
+export async function failStrategyGenerationAfterRefusals(
+  store: StrategyGenerationRefinementStore,
+  command: Readonly<{ claimToken: string; jobId: string }>,
+): Promise<RunStrategyGenerationResult> {
+  if (!uuidPattern.test(command.claimToken) || !uuidPattern.test(command.jobId))
+    return strategyGenerationRunResult(command.jobId, "not_found");
+  const failed = await store.failStrategyGenerationAfterRefusals(command);
+  return failed.outcome === "failed"
+    ? strategyGenerationRunResult(command.jobId, "failed", {
+        validationErrorCode: failed.validationErrorCode,
+      })
+    : strategyGenerationRunResult(command.jobId, "stale");
 }
 
 /**

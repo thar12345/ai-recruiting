@@ -7,6 +7,7 @@ import {
   type StrategyWorkspaceApprovalSnapshot,
   type StrategyWorkspaceBrainSnapshot,
   type StrategyWorkspaceCompanyBrainSnapshot,
+  type StrategyWorkspaceGenerationRefusal,
   type StrategyWorkspaceGenerationRoutePoolsSnapshot,
   type StrategyWorkspaceGenerationSnapshot,
   type StrategyWorkspacePortResult,
@@ -107,11 +108,49 @@ const generationKeys = [
   "leaseExpiresAt",
   "outboxEventId",
   "promptVersionId",
+  "refusals",
   "retryEligible",
   "startedAt",
   "status",
   "triggerKind",
 ] as const;
+const closedRefusalCodePattern = /^[a-z][a-z0-9_]{0,79}$/u;
+
+function mapGenerationRefusals(
+  value: unknown,
+): StrategyWorkspaceGenerationRefusal[] | null {
+  if (!Array.isArray(value) || value.length > 6) return null;
+  const refusals: StrategyWorkspaceGenerationRefusal[] = [];
+  for (const item of value) {
+    if (
+      !isRecord(item) ||
+      !exactKeys(item, [
+        "errorCode",
+        "executionAttemptNumber",
+        "iteration",
+        "validationErrorCode",
+      ]) ||
+      typeof item.errorCode !== "string" ||
+      !closedRefusalCodePattern.test(item.errorCode) ||
+      integer(item.executionAttemptNumber, 1, 6) === null ||
+      (item.iteration !== null && integer(item.iteration, 0, 2) === null) ||
+      (item.validationErrorCode !== null &&
+        (typeof item.validationErrorCode !== "string" ||
+          !closedRefusalCodePattern.test(item.validationErrorCode)))
+    ) {
+      return null;
+    }
+    refusals.push(
+      Object.freeze({
+        errorCode: item.errorCode,
+        executionAttemptNumber: item.executionAttemptNumber as number,
+        iteration: item.iteration as number | null,
+        validationErrorCode: item.validationErrorCode as string | null,
+      }),
+    );
+  }
+  return refusals;
+}
 const unavailableReasons = new Set<StrategyWorkspaceUnavailableReason>([
   "brain_schema_unavailable",
   "company_brain_unavailable",
@@ -601,6 +640,10 @@ function mapGeneration(
   ) {
     throw new Error("Invalid Strategy workspace generation.");
   }
+  const refusals = mapGenerationRefusals(value.refusals);
+  if (refusals === null) {
+    throw new Error("Invalid Strategy workspace generation.");
+  }
   return Object.freeze({
     attemptNumber,
     completedAt,
@@ -613,6 +656,7 @@ function mapGeneration(
     leaseExpiresAt,
     outboxEventId,
     promptVersionId,
+    refusals: Object.freeze(refusals),
     retryEligible: value.retryEligible,
     startedAt,
     status: value.status,
@@ -724,7 +768,13 @@ function mapGenerationRoutePools(
   const routes = value.routes.map((route) => {
     if (
       !isRecord(route) ||
-      !exactKeys(route, ["band", "poolState", "routeId", "totalCount"]) ||
+      !exactKeys(route, [
+        "band",
+        "poolState",
+        "refinement",
+        "routeId",
+        "totalCount",
+      ]) ||
       (route.routeId !== null &&
         (typeof route.routeId !== "string" ||
           !routeIdPattern.test(route.routeId)))
@@ -733,27 +783,58 @@ function mapGenerationRoutePools(
     }
     const routeId = route.routeId as string | null;
     if (route.poolState === "unmeasured") {
-      if (route.totalCount !== null || route.band !== null) {
+      if (
+        route.totalCount !== null ||
+        route.band !== null ||
+        route.refinement !== null
+      ) {
         throw new Error("Invalid Strategy workspace route pools.");
       }
       return Object.freeze({
         band: null,
         poolState: "unmeasured" as const,
+        refinement: null,
         routeId,
         totalCount: null,
       });
     }
     const totalCount = integer(route.totalCount, 0, Number.MAX_SAFE_INTEGER);
+    const refinement = route.refinement;
     if (
       route.poolState !== "measured" ||
       totalCount === null ||
-      route.band !== poolBand(totalCount)
+      route.band !== poolBand(totalCount) ||
+      (refinement !== null &&
+        (!isRecord(refinement) ||
+          !exactKeys(refinement, [
+            "errorCode",
+            "outcome",
+            "validationErrorCode",
+          ]) ||
+          refinement.outcome !== "regeneration_refused" ||
+          route.band === "within_range" ||
+          typeof refinement.errorCode !== "string" ||
+          !closedRefusalCodePattern.test(refinement.errorCode) ||
+          (refinement.validationErrorCode !== null &&
+            (typeof refinement.validationErrorCode !== "string" ||
+              !closedRefusalCodePattern.test(
+                refinement.validationErrorCode,
+              )))))
     ) {
       throw new Error("Invalid Strategy workspace route pools.");
     }
     return Object.freeze({
       band: poolBand(totalCount),
       poolState: "measured" as const,
+      refinement:
+        refinement === null
+          ? null
+          : Object.freeze({
+              errorCode: refinement.errorCode as string,
+              outcome: "regeneration_refused" as const,
+              validationErrorCode: refinement.validationErrorCode as
+                string | null,
+            }),
       routeId,
       totalCount,
     });

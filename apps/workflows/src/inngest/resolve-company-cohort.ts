@@ -1,9 +1,11 @@
 import {
   refuseCompanyCohortRoute,
   resolveCompanyCohort,
+  type CompanyCohortPersonPoolStore,
   type CompanyCohortSearchPort,
   type CompanyCohortStore,
   type ResolveCompanyCohortResult,
+  type StrategyPoolProbePort,
 } from "@provena/application";
 import type { CompanyCohortOutcome } from "@provena/contracts";
 
@@ -17,7 +19,12 @@ export interface CompanyCohortWorkflowSteps {
 
 export type CompanyCohortRuntime = Readonly<{
   provider: CompanyCohortSearchPort;
-  store: CompanyCohortStore;
+  /**
+   * Counts a resolved cohort's narrowed person request before its Search;
+   * null leaves every resolved cohort unmeasured at its planned limit.
+   */
+  personPoolProbe: StrategyPoolProbePort | null;
+  store: CompanyCohortStore & CompanyCohortPersonPoolStore;
 }>;
 
 export type CompanyCohortRouteResolution =

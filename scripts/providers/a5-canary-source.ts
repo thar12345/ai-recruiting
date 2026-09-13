@@ -28,6 +28,7 @@ export function verifyA5CanarySource(
       | "filters-v3"
       | "routes"
       | "company-cohort"
+      | "cohort-person-probe"
       | "strategy-pacing"
       | "rate-window";
     expectedSourceSha: string;
@@ -44,6 +45,7 @@ export function verifyA5CanarySource(
         input.kind !== "filters-v3" &&
         input.kind !== "routes" &&
         input.kind !== "company-cohort" &&
+        input.kind !== "cohort-person-probe" &&
         input.kind !== "strategy-pacing" &&
         input.kind !== "rate-window")
     )

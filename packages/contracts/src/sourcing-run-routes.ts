@@ -18,6 +18,7 @@ import {
 import { strategyCompanyCohortQueryV3Schema } from "./strategy.ts";
 import {
   crustCompanyCohortSearchRequestSchema,
+  sourcingRunRouteAllocationSchema,
   sourcingRunRouteCohortSummarySchema,
 } from "./strategy-company-cohort.ts";
 
@@ -285,6 +286,7 @@ export const sourcingRunRouteSearchStates = Object.freeze([
   "failed_before_dispatch",
   "refused",
   "unknown",
+  "released",
 ] as const);
 
 export const sourcingRunRouteIngestionStates = Object.freeze([
@@ -334,6 +336,12 @@ export const sourcingRunRouteProgressSchema = z
       .nullable(),
     /** The frozen cohort once resolved or refused; never provider identities. */
     cohort: sourcingRunRouteCohortSummarySchema.nullable(),
+    /**
+     * The limit this route dispatches once every cohort route was measured,
+     * and why it differs from the planned share. Null before allocation and
+     * for a Run without company cohort routes.
+     */
+    allocation: sourcingRunRouteAllocationSchema.nullable(),
     sort: z.enum(strategyRouteSortsV3).nullable(),
     query: z.string().min(1).max(200).nullable(),
     share: z.number().int().min(10).max(100),

@@ -9,6 +9,7 @@ import type {
   CompanyEventsIngestStore,
   CompanyEventsReadStore,
   CandidateSignalsStore,
+  CompanyCohortPersonPoolStore,
   CompanyCohortStore,
   EmployerFactsStore,
   SourcingRunEmployerFactsReadStore,
@@ -437,6 +438,7 @@ export interface Database
     StrategyRecoveryStore,
     EmployerFactsStore,
     CompanyCohortStore,
+    CompanyCohortPersonPoolStore,
     SourcingRunEmployerFactsReadStore,
     CandidateSignalsStore,
     CompanyEventsCommandStore,
@@ -1114,6 +1116,13 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return strategyGenerationRefinement.recordStrategyGenerationRoutePools(
+        input,
+      );
+    },
+    failStrategyGenerationAfterRefusals: async (input) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyGenerationRefinement.failStrategyGenerationAfterRefusals(
         input,
       );
     },
@@ -3081,6 +3090,24 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return companyCohorts.refuseCompanyCohortRoute(...arguments_);
+    },
+    admitCompanyCohortPersonProbe: async (
+      ...arguments_: Parameters<
+        CompanyCohortPersonPoolStore["admitCompanyCohortPersonProbe"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return companyCohorts.admitCompanyCohortPersonProbe(...arguments_);
+    },
+    allocateSourcingRunRoutes: async (
+      ...arguments_: Parameters<
+        CompanyCohortPersonPoolStore["allocateSourcingRunRoutes"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return companyCohorts.allocateSourcingRunRoutes(...arguments_);
     },
     loadSourcingRunEmployerFactsSummary: async (
       ...arguments_: Parameters<
