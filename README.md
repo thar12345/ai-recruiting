@@ -819,7 +819,10 @@ cohort condition alone, and the frozen allocation records whether the cohort
 itself had too few people or the route's filters excluded them; the Run panel
 says which. A recently-left cohort's person request now matches the template's
 title includes against past roles, never a current title, so people between
-jobs stay in its pool. The Strategy and Run panels warn when a run size would
+jobs stay in its pool. A bounded live canary (PRO-213, 0.42 Crustdata credits)
+confirmed that this request returns people and that the account cannot bind the
+cohort's end date to the cohort employment, so any ended employment can meet
+its recency bound. The Strategy and Run panels warn when a run size would
 not follow the route shares. Strategy generation AI runs now record the cost of
 their reported usage. Inactive generation prompt v15 and agent prompt v11 write
 weighted criteria as facts Search snapshots and enriched profiles state, and
@@ -890,6 +893,17 @@ never re-sent. The results summary reports enriched profiles and Stage-2 scored
 results separately, and a failed rescore explains its cause. New Runs pin
 criterion evidence classifier v4, which lets a title-family criterion such as
 "infrastructure, data or full stack engineer title" resolve on Search.
+
+PRO-211 keeps an unattended Run moving after one Stage-1 transport loss and
+gives Stage 2 its own limits. A connection lost before any response, with no
+usage and no response id, is retried once inside the same attempt; a response
+cut at the output cap and an elapsed deadline store their own closed sub-codes
+and are not retried. Automatic top-K enrichment now starts for a partially
+completed Crust Run over its succeeded Stage-1 results. Inactive cost policy v6
+keeps the Stage-1 limits and pins 8,000 output tokens and 90 seconds for Stage
+2, sized from String AI-sized synthetic measurements. The results summary
+reports median evidence coverage per stage and shows a released route with its
+cause and a zero count.
 
 Contacted/In-sequence loads through Sending's protected
 `private.load_role_contact_counts` projection. Each Role's count failure remains

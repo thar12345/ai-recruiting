@@ -5,8 +5,8 @@ grant provena_worker to postgres with inherit false, set true;
 
 select is(
   (select revision from app.schema_revisions order by revision desc limit 1),
-  '20260913180200',
-  'the database head includes the composed Sending runtime through exact release effect admission, PRO-207 ordinal-independent Strategy confirmation provenance, and PRO-210 route policy v2, Strategy generation cost and generation v15 with agent v11'
+  '20260913190100',
+  'the database head includes the composed Sending runtime through exact release effect admission and PRO-211 Stage-2 scoring limits, lost-connection retry, enrichment after partial completion and per-stage results coverage'
 );
 
 select is(

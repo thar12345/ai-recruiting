@@ -27,6 +27,51 @@ export const sourcingEvaluationProfessionalEvidenceMaximum = 300 as const;
 export const sourcingEvaluationInputTokenReservation = 64_000 as const;
 export const sourcingEvaluationOutputTokenMaximum = 4_000 as const;
 
+/**
+ * The output-token cap and request deadline a scoring cost policy may pin for
+ * one evidence stage, with the claim lease that holds that deadline twice (the
+ * request and its one in-attempt retry) plus thirty seconds of settlement.
+ */
+export type SourcingScoringRequestLimits = Readonly<{
+  claimLeaseSeconds: number;
+  maximumOutputTokens: number;
+  requestTimeoutMilliseconds: number;
+}>;
+
+export const sourcingScoringRequestLimitsStage1 = Object.freeze({
+  claimLeaseSeconds: 90,
+  maximumOutputTokens: sourcingEvaluationOutputTokenMaximum,
+  requestTimeoutMilliseconds: 30_000,
+} as const satisfies SourcingScoringRequestLimits);
+
+/**
+ * Stage 2 scores an enriched profile whose cited evidence is several times
+ * longer. Measured String AI-sized requests produced up to 2,607 output tokens
+ * in 19 seconds, and Run 9 reached the 4,000-token cap in 24 to 27 seconds.
+ */
+export const sourcingScoringRequestLimitsStage2 = Object.freeze({
+  claimLeaseSeconds: 210,
+  maximumOutputTokens: 8_000,
+  requestTimeoutMilliseconds: 90_000,
+} as const satisfies SourcingScoringRequestLimits);
+
+/** The reviewed limits for an exact cap and deadline, or null. */
+export function sourcingScoringRequestLimits(
+  maximumOutputTokens: unknown,
+  requestTimeoutMilliseconds: unknown,
+): SourcingScoringRequestLimits | null {
+  for (const limits of [
+    sourcingScoringRequestLimitsStage1,
+    sourcingScoringRequestLimitsStage2,
+  ])
+    if (
+      limits.maximumOutputTokens === maximumOutputTokens &&
+      limits.requestTimeoutMilliseconds === requestTimeoutMilliseconds
+    )
+      return limits;
+  return null;
+}
+
 /** Policy v2 tier eligibility floors on rounded evidence coverage. */
 export const sourcingScoringCoverageFloorsV2 = Object.freeze({
   tier1Minimum: "0.5000",
@@ -220,8 +265,9 @@ export type SourcingScoringErrorCode =
 /**
  * Closed causes persisted on a failed scoring attempt beside its outcome:
  * the exact assessment validation refusal, the unreadable-output kind, the
- * provider-unavailable cause, or a database refusal of output the
- * application accepted.
+ * provider-unavailable cause, a response cut at the pinned output-token cap,
+ * a request deadline that elapsed after dispatch, or a database refusal of
+ * output the application accepted.
  */
 export const sourcingScoringFailureSubCodes = Object.freeze([
   "sourcing_scoring_criterion_mismatch",
@@ -241,6 +287,8 @@ export const sourcingScoringFailureSubCodes = Object.freeze([
   "provider_http_conflict",
   "provider_http_server_error",
   "provider_response_server_error",
+  "provider_output_token_limit",
+  "provider_deadline_exceeded",
   "scorer_threw",
   "database_validation_refused",
 ] as const);
@@ -249,12 +297,15 @@ export type SourcingScoringFailureSubCode =
   (typeof sourcingScoringFailureSubCodes)[number];
 
 /**
- * Provider-unavailable causes that are definite and unbilled: the provider
- * answered with a failure status, or the connection was never established.
- * Exactly these may be retried once inside the same paid-call fence; a lost
- * connection after dispatch is ambiguous and never retried.
+ * Provider-unavailable causes that may be retried once inside the same
+ * paid-call fence: the provider answered with a failure status, the
+ * connection was never established, or the connection was lost before any
+ * response. The last is retryable only while the failed outcome carries no
+ * usage and no response id; any sign that a response reached Provena makes
+ * it ambiguous, and an elapsed deadline is never retried.
  */
 export const sourcingScoringRetryableFailureSubCodes = Object.freeze([
+  "provider_connection_lost",
   "provider_connection_not_established",
   "provider_http_conflict",
   "provider_http_server_error",
