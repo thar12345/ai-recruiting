@@ -1145,7 +1145,21 @@ milli-credit Run ceiling. `execute-sourcing-run-v1` runs
 reconciliation, and only when `A5_EMPLOYER_FACTS_ENABLED=1` and
 `CRUSTDATA_API_KEY` select the Crust adapter; otherwise no employer-facts step
 runs. Admission commits `calling` before HTTP, an expired possible dispatch
-becomes terminal `unknown`, and no transport retry re-dispatches. A bounded live
+becomes terminal `unknown`, and no transport retry re-dispatches. PRO-205
+(revision `20260913120000`) stops a paced resolution from stranding requests:
+the loop bounds consecutive admission waits (eight, reset whenever a call
+settles) inside iteration, settled-call and twenty-minute sleep budgets, so
+ordinary 15 rpm Company Enrich spacing no longer ends it. Whatever it still
+defers stays pending for `recover-sourcing-employer-facts-v1`, a five-minute,
+concurrency-one cron. Its worker-only `private.recover_sourcing_employer_facts`
+takes at most three idle Runs under the admission lock order, turns an expired
+`calling` attempt into terminal `unknown` and closes requests with no progress
+for thirty minutes as `failed`/`employer_facts_stalled`. The worker re-enters
+ordinary admission, so nothing is re-dispatched and the pinned ceiling holds.
+`private.load_candidate_signal_inputs` refuses as `employer_facts_pending` while
+a requested fact is pending or calling, so signals compute once, after the facts
+settle; the executor then leaves signals and the automatic enrichment request
+to that recovery, and no evaluation is recomputed. A bounded live
 canary (`scripts/providers/a5-company-canary.ts`) verified the account
 inventory, Company Identify, Company Search and Company Enrich shapes on
 2026-09-11 for 4.09 credits. Revision `20260911161000` matches the adapter and

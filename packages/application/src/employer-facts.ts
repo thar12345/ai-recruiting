@@ -3,6 +3,7 @@ import {
   employerFactEnrichObservationSchema,
   employerFactSearchObservationSchema,
   employerFactsPolicyV1,
+  recoverSourcingEmployerFactsResultSchema,
   registerEmployerFactRequestsResultSchema,
   settleEmployerFactCallResultSchema,
   sourcingRunEmployerFactsSummaryResultSchema,
@@ -11,6 +12,7 @@ import {
   type EmployerFactRequestCounts,
   type EmployerFactSearchObservation,
   type EmployerFactsTier,
+  type RecoverSourcingEmployerFactsResult,
   type RegisterEmployerFactRequestsResult,
   type SettleEmployerFactCallResult,
   type SourcingRunEmployerFactsSummaryResult,
@@ -124,6 +126,16 @@ export interface EmployerFactsStore {
   ) => Promise<SettleEmployerFactCallResult>;
 }
 
+/**
+ * Worker-only recovery scan. It expires stale calls as unknown and closes
+ * stalled requests; it never admits or dispatches a company call itself.
+ */
+export interface EmployerFactsRecoveryStore {
+  readonly recoverSourcingEmployerFacts: (
+    input: Readonly<{ correlationId: string; maximumRuns: number }>,
+  ) => Promise<RecoverSourcingEmployerFactsResult>;
+}
+
 export interface SourcingRunEmployerFactsReadStore {
   readonly loadSourcingRunEmployerFactsSummary: (
     input: Readonly<{
@@ -186,6 +198,22 @@ export function parseSettleEmployerFactCallResult(
     value,
     "Invalid employer facts settlement response.",
   );
+}
+
+export function parseRecoverSourcingEmployerFactsResult(
+  value: unknown,
+): RecoverSourcingEmployerFactsResult {
+  const result = parsed(
+    recoverSourcingEmployerFactsResultSchema,
+    value,
+    "Invalid employer facts recovery response.",
+  );
+  if (
+    new Set(result.runs.map((run) => run.sourcingRunId)).size !==
+    result.runs.length
+  )
+    throw new Error("Invalid employer facts recovery response.");
+  return result;
 }
 
 export function parseSourcingRunEmployerFactsSummaryResult(

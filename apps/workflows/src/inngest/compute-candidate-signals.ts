@@ -13,6 +13,7 @@ export type CandidateSignalsWorkflowResult = Readonly<{
   insertedCount: number;
   outcome:
     | "completed"
+    | "employer_facts_pending"
     | "inactive"
     | "invalid_input"
     | "not_found"
@@ -44,7 +45,9 @@ function count(value: unknown): number {
 /**
  * Computes every eligible result's receptivity signals in bounded chunks after
  * employer facts and retrieval probes settle. Employer-fact signals stay
- * unknown when facts were not requested for this Run.
+ * unknown when facts were not requested for this Run. While a requested
+ * employer fact is still pending the read refuses as `employer_facts_pending`,
+ * so no immutable evaluation is written from partial facts.
  */
 export async function computePersistedCandidateSignals(
   store: CandidateSignalsStore,
@@ -96,6 +99,7 @@ export async function computePersistedCandidateSignals(
       continue;
     }
     if (
+      result.outcome === "employer_facts_pending" ||
       result.outcome === "inactive" ||
       result.outcome === "invalid_input" ||
       result.outcome === "not_found" ||

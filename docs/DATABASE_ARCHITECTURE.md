@@ -2193,7 +2193,16 @@ too. The person Search proof never admits a company call.
 employers from eligible results (current employers, or the most recently ended
 past employer for a Person between jobs). The web-only
 `private.load_sourcing_run_employer_facts_summary` reads the latest Crust
-Run's counts.
+Run's counts. Revision `20260913120000` (PRO-205) adds worker-only
+`private.recover_sourcing_employer_facts(maximum_runs 1–3, correlation)`: for
+idle Runs with pending or calling requests of their current generation it takes
+the admission lock order, turns expired `calling` attempts into terminal
+`unknown`, fails pending requests with no progress for thirty minutes as
+`failed`/`employer_facts_stalled` and returns each Run's pending count. It never
+reserves or dispatches. The same revision makes
+`private.load_candidate_signal_inputs` refuse as `employer_facts_pending` while
+a requested employer fact of that Run generation is pending or calling, so a
+signal evaluation is written once, after the facts settle.
 
 `app.company_events` stores attributed, company-level events (`layoff`,
 `shutdown`, `acquisition`, `hiring_freeze`, `rto`) from `layoffs_fyi`, `warn` or

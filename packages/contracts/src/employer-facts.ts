@@ -301,3 +301,37 @@ export const sourcingRunEmployerFactsSummaryResultSchema = z.discriminatedUnion(
 export type SourcingRunEmployerFactsSummaryResult = z.infer<
   typeof sourcingRunEmployerFactsSummaryResultSchema
 >;
+
+/** The SQL bound on Runs one recovery pass may hand back to the worker. */
+export const employerFactsRecoveryMaximumRuns = 3;
+
+/**
+ * Runs whose employer facts stopped part-way. A Run with pending requests is
+ * driven again through ordinary admission; a Run whose stalled requests were
+ * just closed has none left and only needs its signals computed.
+ */
+export const recoverSourcingEmployerFactsResultSchema = z
+  .object({
+    ...versioned,
+    expiredCallingCount: countSchema,
+    outcome: z.literal("recovered"),
+    runs: z
+      .array(
+        z
+          .object({
+            companyId: uuidSchema,
+            correlationId: uuidSchema,
+            generation: z.number().int().min(1).max(maximumSafeInteger),
+            pendingCount: countSchema,
+            roleId: uuidSchema,
+            sourcingRunId: uuidSchema,
+          })
+          .strict(),
+      )
+      .max(employerFactsRecoveryMaximumRuns),
+    stalledCount: countSchema,
+  })
+  .strict();
+export type RecoverSourcingEmployerFactsResult = z.infer<
+  typeof recoverSourcingEmployerFactsResultSchema
+>;

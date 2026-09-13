@@ -39,7 +39,14 @@ export type EmployerFactsWorkflowResult = Readonly<{
 // Fourteen fifteen-company Search chunks cover 200 employers and at most fifteen
 // Enrich calls follow; the slack absorbs replays after a lost acknowledgement.
 const maximumCalls = 36;
-const maximumWaits = 12;
+// Company Enrich is paced at 15 rpm, so ordinary spacing makes most admissions
+// wait once. Only waits with no settled call between them count toward the
+// stall bound; eight back off past a two-minute cooldown. The iteration and
+// sleep totals bound the whole resolution. A deferred resolution leaves its
+// requests pending for recover-sourcing-employer-facts-v1.
+const maximumConsecutiveWaits = 8;
+const maximumIterations = 96;
+const maximumWaitSeconds = 1200;
 
 function outcomeOf(value: unknown): string | null {
   return typeof value === "object" &&
@@ -90,10 +97,12 @@ export async function resolvePersistedEmployerFacts(
           : "stale",
     });
 
-  let waits = 0;
   let consecutiveWaits = 0;
+  let waitedSeconds = 0;
   let callCount = 0;
-  for (let call = 0; call < maximumCalls; call += 1) {
+  // Step names keep the iteration index, so a replay of a Run started before
+  // this bound changed resolves against its recorded steps.
+  for (let call = 0; call < maximumIterations; call += 1) {
     const result = await steps.run(
       `resolve-employer-facts-${call}`,
       async () => {
@@ -107,16 +116,18 @@ export async function resolvePersistedEmployerFacts(
     if (outcome === "settled" || outcome === "already_settled") {
       callCount += 1;
       consecutiveWaits = 0;
+      if (callCount >= maximumCalls) break;
       continue;
     }
     if (outcome === "wait") {
-      waits += 1;
-      if (waits > maximumWaits) break;
+      if (consecutiveWaits >= maximumConsecutiveWaits) break;
       const seconds = crustAdmissionWaitSeconds(
         consecutiveWaits,
         (result as { retryAfterMs?: unknown }).retryAfterMs,
       );
+      if (waitedSeconds + seconds > maximumWaitSeconds) break;
       consecutiveWaits += 1;
+      waitedSeconds += seconds;
       await steps.sleep(`wait-employer-facts-${call}`, `${seconds}s`);
       continue;
     }

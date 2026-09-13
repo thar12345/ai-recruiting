@@ -29,7 +29,8 @@ export function verifyA5CanarySource(
       | "routes"
       | "company-cohort"
       | "strategy-pacing"
-      | "rate-window";
+      | "rate-window"
+      | "employer-facts-pacing";
     expectedSourceSha: string;
   }>,
 ): Readonly<{ sourceSha: string; journalDirectory: string }> {
@@ -45,7 +46,8 @@ export function verifyA5CanarySource(
         input.kind !== "routes" &&
         input.kind !== "company-cohort" &&
         input.kind !== "strategy-pacing" &&
-        input.kind !== "rate-window")
+        input.kind !== "rate-window" &&
+        input.kind !== "employer-facts-pacing")
     )
       throw new Error(failureMessage);
     const root = realpathSync(input.root);
@@ -89,7 +91,7 @@ export function verifyA5CanarySource(
             "supabase/migrations/20260911170000_candidate_evidence_classifier_v2.sql",
           ]
         : []),
-      ...(input.kind === "company"
+      ...(input.kind === "company" || input.kind === "employer-facts-pacing"
         ? [
             "packages/integrations/src/crust/company-facts.ts",
             "packages/application/src/employer-facts.ts",
