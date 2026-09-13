@@ -1,6 +1,7 @@
 "use client";
 
-import { AlertCircleIcon } from "lucide-react";
+import { allocateStrategyRouteLimits } from "@provena/domain";
+import { AlertCircleIcon, TriangleAlertIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -35,6 +36,27 @@ export function SourcingRunRoutesTable({
   const headingId = `sourcing-run-${runId}-routes`;
   const count = (value: number | null) =>
     value === null ? t("notRecorded") : format.number(value);
+  // The planned limits are what the Run froze before any cohort released a
+  // share; compare them with the split of the same batch by share alone.
+  const planned =
+    view.status === "loaded"
+      ? view.routes.map(
+          (route) => route.allocation?.plannedLimit ?? route.requestedLimit,
+        )
+      : [];
+  const shares =
+    view.status === "loaded" ? view.routes.map((route) => route.share) : [];
+  const proportional =
+    planned.length > 1
+      ? allocateStrategyRouteLimits({
+          batchSize: planned.reduce((total, limit) => total + limit, 0),
+          minimumLimit: 1,
+          shares,
+        })
+      : null;
+  const sharesNotFollowed =
+    proportional !== null &&
+    proportional.some((limit, index) => limit !== planned[index]);
 
   return (
     <section
@@ -47,6 +69,23 @@ export function SourcingRunRoutesTable({
         </h3>
         <p className="text-sm text-muted-foreground">{t("description")}</p>
       </div>
+      {!sharesNotFollowed || proportional === null ? null : (
+        <Alert data-slot="sourcing-run-route-shares" variant="warning">
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertTitle>{t("sharesNotFollowedTitle")}</AlertTitle>
+          <AlertDescription>
+            {t("sharesNotFollowed", {
+              planned: format.list(
+                planned.map((limit) => format.number(limit)),
+              ),
+              proportional: format.list(
+                proportional.map((limit) => format.number(limit)),
+              ),
+              shares: format.list(shares.map((share) => t("share", { share }))),
+            })}
+          </AlertDescription>
+        </Alert>
+      )}
       {view.status === "unavailable" ? (
         <Alert variant="warning">
           <AlertCircleIcon aria-hidden="true" />
