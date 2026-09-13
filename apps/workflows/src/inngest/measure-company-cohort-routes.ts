@@ -6,7 +6,10 @@ import {
   type CompanyCohortStore,
   type ProbeCompanyCohortPersonPoolResult,
 } from "@provena/application";
-import type { AllocateSourcingRunRoutesResult } from "@provena/contracts";
+import type {
+  AllocateSourcingRunRoutesResult,
+  CompanyCohortPersonProbeScope,
+} from "@provena/contracts";
 
 import { crustAdmissionWaitSeconds } from "./crust-admission-wait";
 import {
@@ -45,21 +48,27 @@ async function probePersonPool(
   steps: CompanyCohortWorkflowSteps,
   command: RunCommand & Readonly<{ routeOrdinal: number }>,
   newClaimToken: () => string,
+  scope: CompanyCohortPersonProbeScope,
 ): Promise<ProbeCompanyCohortPersonPoolResult> {
   const probe = runtime.personPoolProbe;
   if (probe === null) return { outcome: "unmeasured" };
   const suffix = `r${command.routeOrdinal}`;
+  const stepName =
+    scope === "narrowed"
+      ? "company-cohort-person-pool"
+      : "company-cohort-only-person-pool";
   let consecutiveWaits = 0;
   for (let wait = 0; wait <= personPoolProbeWaits; wait += 1) {
     const result = (await steps.run(
       wait === 0
-        ? `probe-company-cohort-person-pool-${suffix}`
-        : `probe-company-cohort-person-pool-${suffix}-${wait}`,
+        ? `probe-${stepName}-${suffix}`
+        : `probe-${stepName}-${suffix}-${wait}`,
       async () => {
         try {
           const probed = await probeCompanyCohortPersonPool(
             { newClaimToken, provider: probe, store: runtime.store },
             command,
+            scope,
           );
           if (probed.outcome === "unavailable")
             throw new Error("company_cohort_person_pool_unavailable");
@@ -128,11 +137,13 @@ export async function measureCompanyCohortRoutes(
     }
     reallocatable = true;
     if (runtime === null) continue;
+    const newClaimToken = dependencies.newClaimToken ?? randomUUID;
     const pool = await probePersonPool(
       runtime,
       steps,
       routeCommand,
-      dependencies.newClaimToken ?? randomUUID,
+      newClaimToken,
+      "narrowed",
     );
     if (
       pool.outcome !== "measured" &&
@@ -140,6 +151,25 @@ export async function measureCompanyCohortRoutes(
       pool.outcome !== "not_resolved"
     )
       return { kind: "stopped", outcome: pool.outcome };
+    if (pool.outcome !== "measured") continue;
+    // A counted cohort whose narrowed pool is below the pinned route minimum
+    // also counts its cohort condition alone, so the allocation can say why it
+    // released the route. Admission answers `not_required` without a call for
+    // every other count and for Runs pinned to a policy without that count.
+    const cause = await probePersonPool(
+      runtime,
+      steps,
+      routeCommand,
+      newClaimToken,
+      "cohort_only",
+    );
+    if (
+      cause.outcome !== "measured" &&
+      cause.outcome !== "unmeasured" &&
+      cause.outcome !== "not_resolved" &&
+      cause.outcome !== "not_required"
+    )
+      return { kind: "stopped", outcome: cause.outcome };
   }
   // Only a resolved or empty cohort can change a limit; refused and unknown
   // cohorts stay route failures and leave every planned share in place.

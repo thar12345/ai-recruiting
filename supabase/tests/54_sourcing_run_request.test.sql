@@ -93,8 +93,9 @@ select is(
     where constraint_row.conrelid = 'app.sourcing_run_jobs'::regclass
       and constraint_row.contype = 'f'
   ),
-  11,
-  'pins retain exact run, job, outbox, approval, Strategy and Brain lineage'
+  -- PRO-210 adds the pinned route policy to the lineage.
+  12,
+  'pins retain exact run, job, outbox, approval, Strategy, Brain and route policy lineage'
 );
 
 select ok(

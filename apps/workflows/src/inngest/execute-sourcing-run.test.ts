@@ -1044,7 +1044,10 @@ describe("sourcing Run executor", () => {
         outcome: "allocated" as const,
         routes: routes.map(
           ([plannedLimit, effectiveLimit, reason, personPoolTotal], index) => ({
+            cohortPoolTotal: null,
             effectiveLimit,
+            emptyPoolCause: null,
+            minimumLimit: 10,
             personPoolTotal,
             plannedLimit,
             reason,
@@ -1223,29 +1226,49 @@ describe("sourcing Run executor", () => {
         mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v3",
         wireFilter: cohortPersonFilters as never,
       });
+      // The database builds the cohort-only request from the frozen cohort
+      // condition alone; the worker only re-derives its identity.
+      const cohortOnly = await buildStrategyPoolProbeRequest({
+        compilerId: "strategy-crustdata-compiler-v3",
+        mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v3",
+        wireFilter: {
+          conditions: [cohortPersonFilters.conditions[1]],
+          op: "and",
+        } as never,
+      });
       const cohortStore = {
         ...resolvedCohortStore(6),
         admitCompanyCohortPersonProbe: vi.fn(
-          async (input: { claimToken: string; routeOrdinal: number }) => ({
-            attemptId: testUuid(30),
+          async (input: {
+            claimToken: string;
+            routeOrdinal: number;
+            scope: "narrowed" | "cohort_only";
+          }) => ({
+            attemptId: testUuid(input.scope === "narrowed" ? 30 : 32),
             claimToken: input.claimToken,
             compilerId: "strategy-crustdata-compiler-v3" as const,
             mappingContractId:
               "crust-person-search-2025-11-01.strategy-filters-v3" as const,
             outcome: "admitted" as const,
-            probeId: testUuid(31),
-            request: probe.request,
-            requestHash: probe.requestHash,
+            probeId: testUuid(input.scope === "narrowed" ? 31 : 33),
+            request:
+              input.scope === "narrowed" ? probe.request : cohortOnly.request,
+            requestHash:
+              input.scope === "narrowed"
+                ? probe.requestHash
+                : cohortOnly.requestHash,
             routeOrdinal: input.routeOrdinal,
             schemaVersion: 1 as const,
           }),
         ),
-        settleStrategyPoolProbe: vi.fn(async () => ({
-          observedAt: "2099-01-01T00:00:00.000Z",
-          outcome: "recorded" as const,
-          status: "succeeded" as const,
-          totalCount: 0,
-        })),
+        settleStrategyPoolProbe: vi.fn(
+          async (input: { observation: { totalCount: number | null } }) => ({
+            observedAt: "2099-01-01T00:00:00.000Z",
+            outcome: "recorded" as const,
+            status: "succeeded" as const,
+            totalCount: input.observation.totalCount,
+          }),
+        ),
         allocateSourcingRunRoutes: vi.fn(async () =>
           allocated([
             [60, 100, "received_share", null],
@@ -1254,14 +1277,14 @@ describe("sourcing Run executor", () => {
         ),
       };
       const personPoolProbe = {
-        probe: vi.fn(async () => ({
+        probe: vi.fn(async (request: unknown) => ({
           creditsUsedMilli: 30,
           providerDispatched: true,
           providerErrorCode: null,
           providerOutcome: "accepted" as const,
           providerRequestId: "private-probe-request-never-crosses",
           retryAfterMs: null,
-          totalCount: 0,
+          totalCount: request === cohortOnly.request ? 57 : 0,
           usageOutcome: "known" as const,
         })),
       };
@@ -1303,11 +1326,23 @@ describe("sourcing Run executor", () => {
         returnedCount: 100,
         routeCount: 2,
       });
-      expect(personPoolProbe.probe).toHaveBeenCalledOnce();
-      expect(personPoolProbe.probe).toHaveBeenCalledWith(probe.request);
-      expect(cohortStore.admitCompanyCohortPersonProbe).toHaveBeenCalledWith(
-        expect.objectContaining({ routeOrdinal: 1 }),
+      // The narrowed count, then the cohort condition alone that splits why it
+      // was empty; each is its own fenced count settled against its own fence.
+      expect(personPoolProbe.probe).toHaveBeenCalledTimes(2);
+      expect(personPoolProbe.probe).toHaveBeenNthCalledWith(1, probe.request);
+      expect(personPoolProbe.probe).toHaveBeenNthCalledWith(
+        2,
+        cohortOnly.request,
       );
+      expect(
+        vi
+          .mocked(cohortStore.admitCompanyCohortPersonProbe)
+          .mock.calls.map(([input]) => [input.routeOrdinal, input.scope]),
+      ).toEqual([
+        [1, "narrowed"],
+        [1, "cohort_only"],
+      ]);
+      expect(cohortStore.settleStrategyPoolProbe).toHaveBeenCalledTimes(2);
       expect(professionalSearch.search).toHaveBeenCalledOnce();
       expect(
         vi
@@ -1321,8 +1356,11 @@ describe("sourcing Run executor", () => {
         steps.indexOf("probe-company-cohort-person-pool-r1"),
       );
       expect(steps.indexOf("probe-company-cohort-person-pool-r1")).toBeLessThan(
-        steps.indexOf("allocate-sourcing-run-routes"),
+        steps.indexOf("probe-company-cohort-only-person-pool-r1"),
       );
+      expect(
+        steps.indexOf("probe-company-cohort-only-person-pool-r1"),
+      ).toBeLessThan(steps.indexOf("allocate-sourcing-run-routes"));
       expect(steps.indexOf("allocate-sourcing-run-routes")).toBeLessThan(
         steps.indexOf("execute-fenced-sourcing-search-0"),
       );
@@ -1364,9 +1402,16 @@ describe("sourcing Run executor", () => {
       }).execute({ events: [event] });
 
       expect(result.error).toBeUndefined();
+      // The wait, the settled narrowed count, then the cause admission, which
+      // answers from the database without a provider call.
       expect(cohortStore.admitCompanyCohortPersonProbe).toHaveBeenCalledTimes(
-        2,
+        3,
       );
+      expect(
+        vi
+          .mocked(cohortStore.admitCompanyCohortPersonProbe)
+          .mock.calls.at(-1)?.[0],
+      ).toMatchObject({ routeOrdinal: 1, scope: "cohort_only" });
       expect(personPoolProbe.probe).not.toHaveBeenCalled();
       expect(
         vi.mocked(result.ctx.step.sleep).mock.calls.map(([id]) => String(id)),
