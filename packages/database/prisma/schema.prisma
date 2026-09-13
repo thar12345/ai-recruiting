@@ -4249,7 +4249,6 @@ model provider_campaigns {
   enrollment_control_transitions                                                                                                      enrollment_control_transitions[]
   provider_campaign_control_requests                                                                                                  provider_campaign_control_requests[]
   provider_campaign_serializations                                                                                                    provider_campaign_serializations[]
-  sending_release_effect_admissions                                                                                                   sending_release_effect_admissions[]
   provider_campaign_transitions_provider_campaign_transitions_provider_campaign_id_campaign_id_role_id_company_idToprovider_campaigns provider_campaign_transitions[]      @relation("provider_campaign_transitions_provider_campaign_id_campaign_id_role_id_company_idToprovider_campaigns")
   mailbox_send_ledger                                                                                                                 mailbox_send_ledger?                 @relation(fields: [sending_inbox_id, authorized_ledger_day], references: [sending_inbox_id, policy_day], onUpdate: NoAction, map: "provider_campaigns_authorized_day_fkey")
   provider_campaign_transitions_provider_campaigns_authorized_transition_id_idToprovider_campaign_transitions                         provider_campaign_transitions?       @relation("provider_campaigns_authorized_transition_id_idToprovider_campaign_transitions", fields: [authorized_transition_id, id], references: [id, provider_campaign_id], onUpdate: NoAction, map: "provider_campaigns_authorized_transition_fkey")
@@ -4261,6 +4260,7 @@ model provider_campaigns {
   send_release_batches_send_release_batches_provider_campaign_id_campaign_idToprovider_campaigns                                      send_release_batches[]               @relation("send_release_batches_provider_campaign_id_campaign_idToprovider_campaigns")
   send_release_batches_send_release_batches_provider_campaign_id_sending_inbox_idToprovider_campaigns                                 send_release_batches[]               @relation("send_release_batches_provider_campaign_id_sending_inbox_idToprovider_campaigns")
   sending_address_ownership                                                                                                           sending_address_ownership[]
+  sending_release_effect_admissions                                                                                                   sending_release_effect_admissions[]
 
   @@unique([authorized_transition_id, id], map: "provider_campaigns_authorized_transition_key")
   @@unique([id, campaign_id], map: "provider_campaigns_id_campaign_key")
