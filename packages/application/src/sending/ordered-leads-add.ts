@@ -12,6 +12,7 @@ import type {
   PendingEnrollmentItem,
   SendingReleaseStore,
 } from "./release-port.ts";
+import { admitSendingReleaseEffect } from "../sending-release-effect-admission.ts";
 
 /**
  * The one place a lead batch reaches a provider.
@@ -283,6 +284,39 @@ export async function runOrderedLeadsAdd(
         batchId: batch.batchId,
         reason: safety.reason,
       };
+    }
+
+    const admission = await admitSendingReleaseEffect(ports.store, {
+      operation: "leads_add",
+      providerConnectionId: batch.providerConnectionId,
+      controlRequestId: command.controlRequestId,
+      effectSubjectId: batch.batchId,
+      effectKey: context.idempotencyKey,
+      ownerToken: claim.ownerToken,
+      ownerGeneration: claim.ownerGeneration,
+      effectToken: claim.effectToken,
+      effectGeneration: claim.effectGeneration,
+      correlationId: command.correlationId,
+    });
+    if (admission.outcome === "refused") {
+      const released = await ports.store.retryLeadsAddControl({
+        requestId: command.controlRequestId,
+        ownerToken: claim.ownerToken,
+        ownerGeneration: claim.ownerGeneration,
+        effectToken: claim.effectToken,
+        effectGeneration: claim.effectGeneration,
+      });
+      return released.outcome === "released"
+        ? {
+            outcome: "refused_before_dispatch",
+            batchId: batch.batchId,
+            reason: admission.reason,
+          }
+        : {
+            outcome: "not_claimed",
+            batchId: batch.batchId,
+            reason: `pre_dispatch_release_${released.outcome}`,
+          };
     }
 
     let added: SendingCampaignResult<SendingLeadAddReceipt>;

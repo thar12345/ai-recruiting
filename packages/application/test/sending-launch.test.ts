@@ -179,6 +179,10 @@ async function harness(kind: "launch" | "join" = "launch", inbox = 6) {
     ),
   };
   const controls: SendingControlStore = {
+    admit: vi.fn<SendingControlStore["admit"]>(async () => ({
+      outcome: "admitted",
+      admissionId: id(200),
+    })),
     claim: vi.fn<SendingControlStore["claim"]>(async () => {
       events.push("claim");
       return receipt?.observation.resolution === "confirmed"

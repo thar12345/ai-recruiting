@@ -1,5 +1,6 @@
 import type { SendingReleaseOpeningState } from "@provena/domain";
 import type { ProviderErrorKind } from "../outreach-ports.ts";
+import type { SendingReleaseEffectAdmissionPort } from "../sending-release-effect-admission.ts";
 
 /**
  * The durable surface the release worker needs, defined here because
@@ -339,7 +340,7 @@ export type ReleaseCampaign = Readonly<{
   scanCursor?: ReleaseScanCursor;
 }>;
 
-export interface SendingReleaseStore {
+export interface SendingReleaseStore extends SendingReleaseEffectAdmissionPort {
   /** Live provider campaigns a release opening may consider. */
   listReleaseCampaigns(
     limit: number,

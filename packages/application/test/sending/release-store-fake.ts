@@ -165,6 +165,7 @@ export function createFakeReleaseStore(
   }
 
   const store: SendingReleaseStore = {
+    admit: async () => ({ outcome: "admitted", admissionId: "admission-one" }),
     listReleaseCampaigns: async (limit) => {
       record("listReleaseCampaigns", null, { limit });
       return (

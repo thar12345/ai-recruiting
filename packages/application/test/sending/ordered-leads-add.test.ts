@@ -44,6 +44,43 @@ const bothLeads = [
  * provider fake records those as different facts.
  */
 describe("runOrderedLeadsAdd", () => {
+  it.each(["authorization_expired", "authorization_revoked"] as const)(
+    "does not add leads when release authority is %s",
+    async (reason) => {
+      const store = createFakeReleaseStore({
+        batches: [batch({ batchId: "batch-one" })],
+      });
+      store.store.admit = vi
+        .fn()
+        .mockResolvedValue({ outcome: "denied", reason });
+      const provider = createFakeSendingCampaign({
+        addLeads: [{ interrupt: null, result: acceptedAdd(2) }],
+      });
+
+      await expect(
+        runOrderedLeadsAdd(
+          { store: store.store, provider: provider.port },
+          command,
+          clock,
+        ),
+      ).resolves.toEqual({
+        outcome: "refused_before_dispatch",
+        batchId: "batch-one",
+        reason: `release_authority_${reason}`,
+      });
+
+      expect(store.store.admit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operation: "leads_add",
+          controlRequestId: command.controlRequestId,
+          effectSubjectId: command.batchId,
+        }),
+      );
+      expect(provider.callsTo("addLeads")).toHaveLength(0);
+      expect(store.callsTo("retryLeadsAddControl")).toHaveLength(1);
+    },
+  );
+
   it("adds the frozen inputs once and settles by reading them back", async () => {
     const store = createFakeReleaseStore({
       batches: [batch({ batchId: "batch-one" })],

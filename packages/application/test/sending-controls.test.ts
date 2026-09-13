@@ -95,6 +95,10 @@ function harness(intent = makeIntent()) {
   if (effectIdentity === null) throw new Error("Invalid test intent");
   identities.set(effectIdentity.idempotencyKey, intent);
   const store: SendingControlStore = {
+    admit: vi.fn<SendingControlStore["admit"]>(async () => ({
+      outcome: "admitted",
+      admissionId: id(200),
+    })),
     claim: vi.fn<SendingControlStore["claim"]>(async (request) => {
       events.push("claim");
       const key = deriveSendingControlEffect(request.intent)?.idempotencyKey;
@@ -907,6 +911,88 @@ describe("ordered control executor preparation", () => {
       });
       expect(h.effect.reconcile).toHaveBeenCalledTimes(1);
       expect(h.getResolution()).not.toBe("rejected_retryable");
+    },
+  );
+
+  it.each(["authorization_expired", "authorization_revoked"] as const)(
+    "blocks activation when release authority is %s and records no dispatch",
+    async (reason) => {
+      const h = harness();
+      vi.mocked(h.store.admit).mockResolvedValue({ outcome: "denied", reason });
+
+      await expect(h.run()).resolves.toEqual({
+        outcome: "blocked",
+        reason: `release_authority_${reason}`,
+      });
+
+      expect(h.store.admit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operation: "activate",
+          controlRequestId: h.intent.requestId,
+          effectSubjectId: h.intent.subject.id,
+        }),
+      );
+      expect(h.effect.perform).not.toHaveBeenCalled();
+      expect(h.effect.reconcile).not.toHaveBeenCalled();
+      expect(h.receipts.at(-1)?.observation.resolution).toBe("not_dispatched");
+    },
+  );
+
+  it("admits activation after the final recheck and immediately before perform", async () => {
+    const h = harness();
+    const order: string[] = [];
+    vi.mocked(h.store.admit).mockImplementation(async () => {
+      order.push("admit");
+      h.events.push("admit");
+      return { outcome: "admitted" };
+    });
+    vi.mocked(h.effect.perform).mockImplementation(async () => {
+      order.push("perform");
+      h.events.push("perform");
+      return { outcome: "accepted", externalId: id(99) };
+    });
+
+    await expect(h.run()).resolves.toMatchObject({ outcome: "settled" });
+    expect(order).toEqual(["admit", "perform"]);
+    expect(h.events.indexOf("recheck")).toBeLessThan(
+      h.events.indexOf("perform"),
+    );
+  });
+
+  it("does not demand fresh authority while reconciling an uncertain activation", async () => {
+    const h = harness();
+    vi.mocked(h.effect.perform).mockRejectedValue(new Error("synthetic"));
+    vi.mocked(h.effect.reconcile).mockResolvedValue({
+      state: "indeterminate",
+      reasonCode: "readback_unavailable",
+    });
+
+    await expect(h.run()).resolves.toMatchObject({ resolution: "ambiguous" });
+    await expect(h.run()).resolves.toMatchObject({ resolution: "ambiguous" });
+
+    expect(h.store.admit).toHaveBeenCalledTimes(1);
+    expect(h.effect.perform).toHaveBeenCalledTimes(1);
+    expect(h.effect.reconcile).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["create", "launch"],
+    ["update", "resume"],
+    ["configure_day", "authorize_day"],
+    ["pause", "pause"],
+    ["lead_stop", "stop"],
+  ] as const)(
+    "%s remains operable without release authority",
+    async (operation, transitionKind) => {
+      const h = harness(makeIntent(operation, transitionKind));
+      vi.mocked(h.store.admit).mockResolvedValue({
+        outcome: "denied",
+        reason: "authorization_revoked",
+      });
+
+      await expect(h.run()).resolves.toMatchObject({ outcome: "settled" });
+      expect(h.store.admit).not.toHaveBeenCalled();
+      expect(h.effect.perform).toHaveBeenCalledTimes(1);
     },
   );
 });
