@@ -8,6 +8,7 @@ import {
 import { z } from "zod";
 
 import { employerFactSearchObservationSchema } from "./employer-facts.ts";
+import { sourcingRunRoutePolicy } from "./sourcing-run-route-policy.ts";
 import { strategyCrustdataMappingContractIdV3 } from "./strategy.ts";
 import { strategyPoolProbeWireRequestSchema } from "./strategy-pool-probe.ts";
 
@@ -413,12 +414,40 @@ export const companyCohortPersonPoolPolicyV1 = Object.freeze({
   filteredRouteRowMaximum: 500,
 } as const);
 
-/** The probe ceiling a Run pins: one `limit: 1` count per cohort route. */
+/**
+ * The probe ceiling a Run pins under the active route policy: the narrowed
+ * count and, for a released cohort, its cohort-only count per cohort route.
+ */
 export function companyCohortPersonProbeRunMilliCredits(
   cohortRouteCount: number,
 ): number {
-  return cohortRouteCount * companyCohortPersonPoolPolicyV1.probeMilliCredits;
+  return (
+    cohortRouteCount * sourcingRunRoutePolicy.cohortProbeMilliCreditsPerRoute
+  );
 }
+
+/**
+ * Which request a Run route's `limit: 1` count measures: the narrowed person
+ * request, or a released cohort's cohort condition alone.
+ */
+export const companyCohortPersonProbeScopes = Object.freeze([
+  "narrowed",
+  "cohort_only",
+] as const);
+export type CompanyCohortPersonProbeScope =
+  (typeof companyCohortPersonProbeScopes)[number];
+
+/**
+ * Why a released cohort's narrowed pool was below the route minimum: the
+ * cohort condition alone also counted below it, or it counted enough people
+ * and the route template excluded them.
+ */
+export const sourcingRunRouteEmptyPoolCauses = Object.freeze([
+  "cohort_pool_below_minimum",
+  "template_excludes_cohort",
+] as const);
+export type SourcingRunRouteEmptyPoolCause =
+  (typeof sourcingRunRouteEmptyPoolCauses)[number];
 
 /** Worker admission of one resolved cohort route's person-pool count. */
 export const admitCompanyCohortPersonProbeResultSchema = z.discriminatedUnion(
@@ -468,6 +497,7 @@ export const admitCompanyCohortPersonProbeResultSchema = z.discriminatedUnion(
           "inactive",
           "not_company_cohort",
           "not_resolved",
+          "not_required",
         ]),
       })
       .strict(),
@@ -504,6 +534,16 @@ export const sourcingRunRouteAllocationSchema = z
       .min(0)
       .max(Number.MAX_SAFE_INTEGER)
       .nullable(),
+    /** The per-route row minimum of the route policy the Run pinned. */
+    minimumLimit: z.number().int().min(1).max(100),
+    /** A released cohort's cohort condition counted alone, once settled. */
+    cohortPoolTotal: z
+      .number()
+      .int()
+      .min(0)
+      .max(Number.MAX_SAFE_INTEGER)
+      .nullable(),
+    emptyPoolCause: z.enum(sourcingRunRouteEmptyPoolCauses).nullable(),
   })
   .strict()
   .refine(
@@ -517,6 +557,17 @@ export const sourcingRunRouteAllocationSchema = z
               route.effectiveLimit === route.personPoolTotal
             : route.effectiveLimit === 0,
     { message: "A route allocation must agree with its reason." },
+  )
+  .refine(
+    (route) =>
+      (route.cohortPoolTotal === null) === (route.emptyPoolCause === null) &&
+      (route.emptyPoolCause === null ||
+        (route.reason === "released_empty_pool" &&
+          route.emptyPoolCause ===
+            ((route.cohortPoolTotal ?? 0) < route.minimumLimit
+              ? "cohort_pool_below_minimum"
+              : "template_excludes_cohort"))),
+    { message: "A released cohort's cause must agree with its counts." },
   );
 export type SourcingRunRouteAllocation = z.output<
   typeof sourcingRunRouteAllocationSchema
