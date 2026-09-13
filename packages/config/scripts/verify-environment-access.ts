@@ -126,6 +126,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "getuid", "stdout"]),
   ],
   [
+    "scripts/providers/a5-recently-left-cohort-canary.ts",
+    new Set(["argv", "exitCode", "getuid", "stdout"]),
+  ],
+  [
     "scripts/providers/a5-profile-updated-canary.ts",
     new Set(["argv", "exitCode", "getuid", "stdout"]),
   ],
@@ -280,6 +284,14 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   [
     "scripts/local/strategy-agent-v10-canary.ts",
+    new Set(["argv", "exitCode", "stdout"]),
+  ],
+  [
+    "scripts/local/strategy-generation-v15-canary.ts",
+    new Set(["argv", "exitCode", "stdout"]),
+  ],
+  [
+    "scripts/local/strategy-agent-v11-canary.ts",
     new Set(["argv", "exitCode", "stdout"]),
   ],
   [

@@ -68,6 +68,52 @@ function routeItems() {
   return within(screen.getAllByRole("list")[0]!).getAllByRole("listitem");
 }
 
+describe("StrategyRoutesSummary route shares", () => {
+  function withRoutes(routes: unknown): StrategyWorkspaceVersionSnapshot {
+    const base = version();
+    const content = base.content as StrategyContentV3;
+    return Object.freeze({
+      ...base,
+      content: {
+        ...content,
+        filters: { ...content.filters, routes },
+      } as StrategyContentV3,
+    });
+  }
+
+  it("warns when a ranked route's 100-profile window moves a large run off its share", () => {
+    const routes = (version().content as StrategyContentV3).filters.routes!;
+    renderWithIntl(
+      <StrategyRoutesSummary
+        version={withRoutes([
+          {
+            childId: routes[0]!.childId,
+            intent: "Ranked engineers",
+            kind: "ranked",
+            query: "Software Engineer platform",
+            share: 60,
+          },
+          { ...routes[1]!, share: 40 },
+        ])}
+      />,
+    );
+    const warning = screen.getByRole("alert");
+    expect(warning).toHaveTextContent(
+      "Some run sizes won’t follow these shares",
+    );
+    expect(warning).toHaveTextContent(
+      "A 500-profile run would plan 100 and 400 profiles for shares of 60% and 40%, not the split by share alone, 300 and 200",
+    );
+  });
+
+  it("shows no warning when every run size follows the shares", () => {
+    renderWithIntl(<StrategyRoutesSummary version={version()} />);
+    expect(
+      document.querySelector('[data-slot="strategy-route-shares"]'),
+    ).toBeNull();
+  });
+});
+
 describe("StrategyRoutesSummary pool states", () => {
   it("names a measured route's pool and marks an unmeasured one", () => {
     renderWithIntl(

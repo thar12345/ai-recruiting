@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-13T12:46:59.978Z",
+  "provider": "openai",
+  "automaticRetry": false,
+  "promptId": "a4000000-0000-4000-8000-000000000021",
+  "promptVersion": 15,
+  "model": "gpt-5.6-terra",
+  "templateHash": "3306396245c4180d3f8262ecfbbb445489acff582830695e8fd130d1277b4617",
+  "schemaHash": "bf59b7c3359aa7c0c81161e726aed4a9071294d0f6cdc5ea0d0cafa2fa6a0dfc",
+  "templateHashMatched": true,
+  "schemaHashMatched": true,
+  "outcome": "under_test_failed",
+  "providerCalls": 3,
+  "cases": [
+    {
+      "case": "initial_generation",
+      "providerCalls": 1,
+      "outcome": "failed",
+      "providerErrorCode": "provider_timeout",
+      "validationErrorCode": null,
+      "failingChecks": [],
+      "warningCodes": [],
+      "usage": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "status": "unknown"
+      },
+      "criterionCount": 0,
+      "criteria": null,
+      "citations": null,
+      "antiPatterns": null,
+      "coverageKept": null,
+      "cohortChildren": null,
+      "filters": null,
+      "filterDiagnosis": null,
+      "correlationDiagnosis": null,
+      "groundingDiagnosis": null,
+      "passed": false
+    },
+    {
+      "case": "pool_evidence_regeneration",
+      "providerCalls": 1,
+      "outcome": "failed",
+      "providerErrorCode": "strategy_output_invalid",
+      "validationErrorCode": "strategy_route_invalid",
+      "failingChecks": ["validation_refused"],
+      "warningCodes": [],
+      "usage": {
+        "inputTokens": 16751,
+        "outputTokens": 7105,
+        "status": "reported"
+      },
+      "criterionCount": 0,
+      "criteria": null,
+      "citations": null,
+      "antiPatterns": null,
+      "coverageKept": null,
+      "cohortChildren": null,
+      "filters": null,
+      "filterDiagnosis": {
+        "code": "strategy_route_invalid",
+        "path": "filters.routes",
+        "leafKind": null,
+        "leafField": null,
+        "hardConstraintCount": 9,
+        "totalLeafCount": 24
+      },
+      "correlationDiagnosis": null,
+      "groundingDiagnosis": {
+        "contentValid": false
+      },
+      "passed": false,
+      "poolEvidenceSource": "synthetic_routes",
+      "coverageCriteriaCount": 0,
+      "companyCohortChangedFields": null
+    },
+    {
+      "case": "refusal_retry",
+      "providerCalls": 1,
+      "outcome": "completed",
+      "providerErrorCode": null,
+      "validationErrorCode": null,
+      "failingChecks": [
+        "relocation_route_missing",
+        "coverage_seed_unavailable",
+        "company_cohort_bounds_unmeasured"
+      ],
+      "warningCodes": [],
+      "usage": {
+        "inputTokens": 16772,
+        "outputTokens": 7411,
+        "status": "reported"
+      },
+      "criterionCount": 16,
+      "criteria": {
+        "classifierVersion": "strategy-criterion-evidence-v4",
+        "weightedCount": 13,
+        "positiveCount": 12,
+        "searchResolvableCount": 5,
+        "enrichableCount": 13,
+        "positiveQualityOnlyCount": 0,
+        "positiveQualityOnlyKinds": [],
+        "screeningNoteCount": 1,
+        "failingChecks": []
+      },
+      "citations": {
+        "required": 6,
+        "cited": 6,
+        "failingChecks": []
+      },
+      "antiPatterns": {
+        "required": 4,
+        "covered": 4,
+        "criteriaByEffect": {
+          "positive": 12,
+          "hard_exclude": 3,
+          "penalty": 1
+        },
+        "failingChecks": []
+      },
+      "coverageKept": {
+        "required": 0,
+        "kept": 0,
+        "failingChecks": []
+      },
+      "cohortChildren": {
+        "cohortRouteCount": 1,
+        "locationLeafCount": 1,
+        "titleIncludeLeafCount": 1,
+        "titleExcludeLeafCount": 0,
+        "forbiddenFields": [],
+        "failingChecks": []
+      },
+      "filters": {
+        "routeCount": 4,
+        "routeShares": [35, 25, 20, 20],
+        "rankedRouteCount": 1,
+        "filteredRouteCount": 2,
+        "exclusionFamiliesComplete": {
+          "executive": true,
+          "founder": true,
+          "management": true
+        },
+        "relocationRoute": false,
+        "companyCohortRouteCount": 1,
+        "companyCohortBoundsUsed": [],
+        "locationBounded": true,
+        "hardConstraintCount": 9
+      },
+      "filterDiagnosis": null,
+      "correlationDiagnosis": null,
+      "groundingDiagnosis": null,
+      "passed": false
+    }
+  ]
+}
