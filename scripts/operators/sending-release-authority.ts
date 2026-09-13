@@ -84,13 +84,30 @@ interface CliDependencies {
   readonly execute: (
     config: SendingReleaseAuthorityConfig,
     arguments_: SendingReleaseAuthorityArguments,
-  ) => Promise<void>;
+  ) => Promise<SendingReleaseAuthoritySuccess>;
   readonly loadConfig: (
     environment: SendingReleaseAuthorityEnvironment,
   ) => SendingReleaseAuthorityConfig;
   readonly stderr: (message: string) => void;
   readonly stdout: (message: string) => void;
 }
+
+export type SendingReleaseAuthoritySuccess =
+  | Readonly<{
+      evidenceId: string;
+      operation: "record-capability";
+      outcome: "recorded" | "replayed";
+    }>
+  | Readonly<{
+      authorizationId: string;
+      operation: "authorize";
+      outcome: "authorized" | "replayed";
+    }>
+  | Readonly<{
+      operation: "revoke";
+      outcome: "replayed" | "revoked";
+      revocationId: string;
+    }>;
 
 interface EnvironmentVariables {
   readonly DIRECT_URL?: string | undefined;
@@ -516,19 +533,52 @@ function command(arguments_: SendingReleaseAuthorityArguments): Readonly<{
   };
 }
 
-function validResult(
+function sanitizedResult(
+  arguments_: SendingReleaseAuthorityArguments,
   rows: readonly Record<string, unknown>[],
   successfulOutcomes: ReadonlySet<string>,
-): boolean {
+): SendingReleaseAuthoritySuccess | undefined {
   const result = rows[0]?.result;
-  return (
-    rows.length === 1 &&
-    typeof result === "object" &&
-    result !== null &&
-    !Array.isArray(result) &&
-    Reflect.get(result, "schemaVersion") === 1 &&
-    successfulOutcomes.has(String(Reflect.get(result, "outcome")))
-  );
+  if (
+    rows.length !== 1 ||
+    typeof result !== "object" ||
+    result === null ||
+    Array.isArray(result) ||
+    Reflect.get(result, "schemaVersion") !== 1
+  ) {
+    return undefined;
+  }
+  const outcome = String(Reflect.get(result, "outcome"));
+  if (!successfulOutcomes.has(outcome)) return undefined;
+
+  if (arguments_.operation === "record-capability") {
+    const evidenceId = Reflect.get(result, "evidenceId");
+    return typeof evidenceId === "string" && validUuid(evidenceId)
+      ? {
+          operation: arguments_.operation,
+          outcome: outcome as "recorded" | "replayed",
+          evidenceId,
+        }
+      : undefined;
+  }
+  if (arguments_.operation === "authorize") {
+    const authorizationId = Reflect.get(result, "authorizationId");
+    return typeof authorizationId === "string" && validUuid(authorizationId)
+      ? {
+          operation: arguments_.operation,
+          outcome: outcome as "authorized" | "replayed",
+          authorizationId,
+        }
+      : undefined;
+  }
+  const revocationId = Reflect.get(result, "revocationId");
+  return typeof revocationId === "string" && validUuid(revocationId)
+    ? {
+        operation: arguments_.operation,
+        outcome: outcome as "replayed" | "revoked",
+        revocationId,
+      }
+    : undefined;
 }
 
 export async function executeSendingReleaseAuthorityOperation(
@@ -558,7 +608,7 @@ export async function executeSendingReleaseAuthorityOperation(
       },
     };
   },
-): Promise<void> {
+): Promise<SendingReleaseAuthoritySuccess> {
   if (config.environment !== arguments_.environment)
     throw new Error(failureMessage);
   const client = createClient(config.directUrl);
@@ -578,11 +628,17 @@ export async function executeSendingReleaseAuthorityOperation(
       operation.statement,
       operation.parameters,
     );
-    if (!validResult(result.rows, operation.successfulOutcomes)) {
+    const success = sanitizedResult(
+      arguments_,
+      result.rows,
+      operation.successfulOutcomes,
+    );
+    if (success === undefined) {
       throw new Error(failureMessage);
     }
     await client.query("commit");
     transactionStarted = false;
+    return success;
   } catch (error) {
     if (transactionStarted) await client.query("rollback");
     throw error;
@@ -602,8 +658,8 @@ export async function runSendingReleaseAuthorityCli(
   }
   try {
     const config = dependencies.loadConfig(parsed.environment);
-    await dependencies.execute(config, parsed);
-    dependencies.stdout("Sending release authority operation completed.");
+    const success = await dependencies.execute(config, parsed);
+    dependencies.stdout(JSON.stringify(success));
     return 0;
   } catch {
     dependencies.stderr(failureMessage);

@@ -18,6 +18,7 @@ const ids = Object.freeze({
   evidence: "423e4567-e89b-42d3-a456-426614174003",
   idempotency: "523e4567-e89b-42d3-a456-426614174004",
   provider: "623e4567-e89b-42d3-a456-426614174005",
+  revocation: "723e4567-e89b-42d3-a456-426614174006",
 });
 const localUrl =
   "postgresql://postgres:postgres@127.0.0.1:54322/postgres?sslmode=disable";
@@ -247,11 +248,17 @@ test("calls each protected function with parameterized inputs and a migrator tra
     authorizeArguments,
     revokeArguments,
   ]) {
+    const resultId =
+      arguments_.operation === "record-capability"
+        ? { evidenceId: ids.evidence }
+        : arguments_.operation === "authorize"
+          ? { authorizationId: ids.authorization }
+          : { revocationId: ids.revocation };
     const calls: Array<{
       readonly parameters: readonly unknown[] | undefined;
       readonly statement: string;
     }> = [];
-    await executeSendingReleaseAuthorityOperation(
+    const success = await executeSendingReleaseAuthorityOperation(
       config,
       arguments_,
       (connectionString) => {
@@ -266,7 +273,14 @@ test("calls each protected function with parameterized inputs and a migrator tra
                   rows: [
                     {
                       result: {
+                        ...resultId,
+                        actorMemberId: ids.actor,
+                        connectionUrl: hostedUrl,
+                        correlationId: ids.correlation,
                         outcome: outcomes[arguments_.operation],
+                        providerCredentialDigest:
+                          recordArguments.providerCredentialDigest,
+                        reason: "private operator reason",
                         schemaVersion: 1,
                       },
                     },
@@ -277,6 +291,11 @@ test("calls each protected function with parameterized inputs and a migrator tra
         };
       },
     );
+    assert.deepEqual(success, {
+      operation: arguments_.operation,
+      outcome: outcomes[arguments_.operation],
+      ...resultId,
+    });
     assert.deepEqual(
       calls.slice(0, 5).map(({ statement }) => statement),
       [
@@ -322,7 +341,15 @@ test("passes the exact closed capability set to evidence recording", async () =>
         if (statement.includes("record_sending_release_capability_evidence")) {
           parameters = values ?? [];
           return {
-            rows: [{ result: { outcome: "recorded", schemaVersion: 1 } }],
+            rows: [
+              {
+                result: {
+                  evidenceId: ids.evidence,
+                  outcome: "recorded",
+                  schemaVersion: 1,
+                },
+              },
+            ],
           };
         }
         return { rows: [] };
@@ -380,7 +407,11 @@ test("emits only fixed output and never loads credentials for malformed input", 
   let loads = 0;
   assert.equal(
     await runSendingReleaseAuthorityCli([], {
-      execute: async () => undefined,
+      execute: async () => ({
+        evidenceId: ids.evidence,
+        operation: "record-capability",
+        outcome: "recorded",
+      }),
       loadConfig: () => {
         loads += 1;
         return config;
@@ -410,4 +441,72 @@ test("emits only fixed output and never loads credentials for malformed input", 
     output.join(" "),
     /owner-secret|private@example|raw-evidence/u,
   );
+});
+
+test("emits one machine-readable chaining result without private input", async () => {
+  const cases = [
+    {
+      arguments_: recordArguments,
+      success: {
+        evidenceId: ids.evidence,
+        operation: "record-capability",
+        outcome: "recorded",
+      } as const,
+    },
+    {
+      arguments_: authorizeArguments,
+      success: {
+        authorizationId: ids.authorization,
+        operation: "authorize",
+        outcome: "authorized",
+      } as const,
+    },
+    {
+      arguments_: revokeArguments,
+      success: {
+        operation: "revoke",
+        outcome: "revoked",
+        revocationId: ids.revocation,
+      } as const,
+    },
+  ];
+
+  for (const { arguments_, success } of cases) {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    assert.equal(
+      await runSendingReleaseAuthorityCli(flagsFor(arguments_), {
+        execute: async () => success,
+        loadConfig: () => config,
+        stderr: (message) => stderr.push(message),
+        stdout: (message) => stdout.push(message),
+      }),
+      0,
+    );
+    assert.deepEqual(stderr, []);
+    assert.deepEqual(stdout, [JSON.stringify(success)]);
+    assert.deepEqual(JSON.parse(stdout[0] ?? ""), success);
+    assert.doesNotMatch(
+      stdout.join("\n"),
+      new RegExp(
+        [
+          "owner-secret",
+          arguments_.actorMemberId,
+          arguments_.correlationId,
+          "reason" in arguments_ ? arguments_.reason : "workspace-key",
+          "idempotencyKey" in arguments_ ? arguments_.idempotencyKey : "",
+          "evidenceDigest" in arguments_ ? arguments_.evidenceDigest : "",
+          "providerCredentialDigest" in arguments_
+            ? arguments_.providerCredentialDigest
+            : "",
+          "providerWorkspaceKey" in arguments_
+            ? arguments_.providerWorkspaceKey
+            : "",
+        ]
+          .filter(Boolean)
+          .join("|"),
+        "u",
+      ),
+    );
+  }
 });

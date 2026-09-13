@@ -1,6 +1,6 @@
 -- SND-20A ordinary sending release authority. Synthetic evidence only; no provider calls.
 begin;
-select plan(32);
+select plan(39);
 
 grant provena_worker, provena_backup to postgres with inherit false, set true;
 
@@ -153,6 +153,9 @@ set local role provena_migrator;
 insert into app.members(id, auth_user_id, email, display_name) values
   (pg_temp.s20a_id(11), pg_temp.s20a_id(1), 'snd20a@example.test', 'SND-20A Operator'),
   (pg_temp.s20a_id(12), pg_temp.s20a_id(2), 'snd20a-two@example.test', 'SND-20A Operator Two');
+insert into app.members(id, email, display_name, status, revoked_at) values
+  (pg_temp.s20a_id(13), 'snd20a-inactive@example.test', 'SND-20A Inactive Operator',
+    'revoked', clock_timestamp());
 insert into app.provider_connections(
   id, provider, scope_type, scope_key, display_name, status, config_json,
   capabilities_json, connected_at, last_health_check_at, created_by_member_id
@@ -268,6 +271,15 @@ select is(
   'conflict',
   'reuse of an authorization idempotency key with different intent conflicts'
 );
+select is(
+  private.authorize_sending_release(
+    (select (value->>'evidenceId')::uuid from s20a_results where name = 'evidence'),
+    pg_temp.s20a_id(13), 'An inactive Member cannot approve release.',
+    :'authorization_from'::timestamptz, :'authorization_until'::timestamptz,
+    pg_temp.s20a_id(205), pg_temp.s20a_id(206))->>'outcome',
+  'refused',
+  'an inactive Member cannot authorize sending release'
+);
 set local role provena_migrator;
 
 set local role provena_worker;
@@ -299,6 +311,119 @@ select is((select value->>'outcome' from s20a_results where name = 'wrong-accoun
   'unavailable', 'authority for one provider account cannot authorize another account');
 select is((select value->>'outcome' from s20a_results where name = 'wrong-credential'),
   'unavailable', 'rotating the provider credential closes the prior authority');
+
+savepoint stale_provider_health;
+update app.provider_connections
+set last_health_check_at = clock_timestamp() - interval '31 minutes'
+where id = pg_temp.s20a_id(41);
+set local role provena_worker;
+select private.current_sending_release_authority(
+  pg_temp.s20a_id(41),'sha256:' || pg_catalog.repeat('b',64))->>'outcome'
+  as stale_provider_outcome \gset
+set local role provena_migrator;
+rollback to savepoint stale_provider_health;
+select is(:'stale_provider_outcome'::text, 'unavailable'::text,
+  'a stale provider health observation closes current authority');
+
+savepoint degraded_provider_health;
+update app.provider_connections
+set status = 'degraded'
+where id = pg_temp.s20a_id(41);
+set local role provena_worker;
+select private.current_sending_release_authority(
+  pg_temp.s20a_id(41),'sha256:' || pg_catalog.repeat('b',64))->>'outcome'
+  as degraded_provider_outcome \gset
+set local role provena_migrator;
+rollback to savepoint degraded_provider_health;
+select is(:'degraded_provider_outcome'::text, 'unavailable'::text,
+  'a degraded provider connection closes current authority');
+
+savepoint revoked_provider_health;
+update app.provider_connections
+set status = 'revoked', revoked_at = clock_timestamp()
+where id = pg_temp.s20a_id(41);
+set local role provena_worker;
+select private.current_sending_release_authority(
+  pg_temp.s20a_id(41),'sha256:' || pg_catalog.repeat('b',64))->>'outcome'
+  as revoked_provider_outcome \gset
+set local role provena_migrator;
+rollback to savepoint revoked_provider_health;
+select is(:'revoked_provider_outcome'::text, 'unavailable'::text,
+  'a revoked provider connection closes current authority');
+
+savepoint changed_provider_workspace;
+update app.provider_connections
+set config_json = '{"workspace_id":"workspace-changed"}'
+where id = pg_temp.s20a_id(41);
+set local role provena_worker;
+select private.current_sending_release_authority(
+  pg_temp.s20a_id(41),'sha256:' || pg_catalog.repeat('b',64))->>'outcome'
+  as changed_workspace_outcome \gset
+set local role provena_migrator;
+rollback to savepoint changed_provider_workspace;
+select is(:'changed_workspace_outcome'::text, 'unavailable'::text,
+  'changing the provider workspace closes authority pinned to the old workspace');
+
+savepoint expired_capability_evidence;
+insert into app.sending_release_capability_evidence(
+  id, provider_connection_id, provider_workspace_key, provider_credential_sha256,
+  capabilities, observed_at, valid_until, evidence_sha256,
+  recorded_by_member_id, correlation_id, recorded_at
+) values(
+  pg_temp.s20a_id(501), pg_temp.s20a_id(41), 'workspace-a',
+  'sha256:' || pg_catalog.repeat('b',64), pg_temp.s20a_capabilities(),
+  clock_timestamp() - interval '2 days', clock_timestamp() - interval '1 day',
+  'sha256:' || pg_catalog.repeat('5',64), pg_temp.s20a_id(11),
+  pg_temp.s20a_id(502), clock_timestamp() - interval '2 days'
+);
+set local role provena_release_operator;
+select private.authorize_sending_release(
+  pg_temp.s20a_id(501), pg_temp.s20a_id(11),
+  'Expired evidence cannot authorize release.', clock_timestamp() - interval '1 minute',
+  clock_timestamp() + interval '1 day', pg_temp.s20a_id(503),
+  pg_temp.s20a_id(504))->>'outcome' as expired_evidence_outcome \gset
+set local role provena_migrator;
+rollback to savepoint expired_capability_evidence;
+select is(:'expired_evidence_outcome'::text, 'refused'::text,
+  'expired capability evidence cannot authorize a release');
+
+savepoint expired_newest_authorization;
+insert into app.sending_release_capability_evidence(
+  id, provider_connection_id, provider_workspace_key, provider_credential_sha256,
+  capabilities, observed_at, valid_until, evidence_sha256,
+  recorded_by_member_id, correlation_id, recorded_at
+) values(
+  pg_temp.s20a_id(505), pg_temp.s20a_id(41), 'workspace-a',
+  'sha256:' || pg_catalog.repeat('b',64), pg_temp.s20a_capabilities(),
+  clock_timestamp() - interval '2 days', clock_timestamp() + interval '5 days',
+  'sha256:' || pg_catalog.repeat('6',64), pg_temp.s20a_id(11),
+  pg_temp.s20a_id(506), clock_timestamp() - interval '2 days'
+);
+insert into app.sending_release_authorizations(
+  id, provider_connection_id, provider_workspace_key, capability_evidence_id,
+  authorized_by_member_id, generation, normalized_reason, idempotency_key,
+  correlation_id, valid_from, valid_until, authorized_at
+) values(
+  pg_temp.s20a_id(507), pg_temp.s20a_id(41), 'workspace-a', pg_temp.s20a_id(505),
+  pg_temp.s20a_id(11), 2, 'Historically valid synthetic authorization.',
+  pg_temp.s20a_id(508), pg_temp.s20a_id(509), clock_timestamp() - interval '2 days',
+  clock_timestamp() - interval '1 day', clock_timestamp() - interval '2 days'
+);
+set local role provena_worker;
+select private.current_sending_release_authority(
+  pg_temp.s20a_id(41),'sha256:' || pg_catalog.repeat('b',64))->>'outcome'
+  as expired_newest_outcome \gset
+set local role provena_migrator;
+rollback to savepoint expired_newest_authorization;
+select is(:'expired_newest_outcome'::text, 'unavailable'::text,
+  'an expired newest generation suppresses an older still-valid authorization');
+
+-- This transactional pgTAP file has one database session, so it cannot prove
+-- that a second session blocks on the evidence, account-generation, or
+-- revocation advisory locks. A separate two-session concurrency test must hold
+-- each lock in one connection and assert blocking plus the replay/conflict or
+-- monotonic-generation result in another connection.
+
 set local role provena_release_operator;
 insert into s20a_results values(
   'revocation',

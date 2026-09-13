@@ -50,11 +50,12 @@ const validSendingReleaseOperatorBoundary = Object.freeze({
   any_schema_create: false,
   app_schema_create: false,
   app_schema_usage: false,
-  direct_function_grants: [
-    "private.authorize_sending_release(uuid, uuid, text, timestamp with time zone, timestamp with time zone, uuid, uuid)",
-    "private.record_sending_release_capability_evidence(uuid, text, text, text[], timestamp with time zone, timestamp with time zone, text, uuid, uuid)",
-    "private.revoke_sending_release_authorization(uuid, uuid, text, uuid, uuid)",
+  authority_read_acl_grants: [
+    "private.current_sending_release_authority(uuid, text)=provena_worker:false",
   ],
+  authority_read_forbidden_execute_count: 0,
+  authority_read_operator_execute: false,
+  authority_read_worker_execute: true,
   direct_ledger_privilege_count: 0,
   explicit_set_membership_count: 1,
   incoming_membership_count: 1,
@@ -73,6 +74,13 @@ const validSendingReleaseOperatorBoundary = Object.freeze({
   role_replication: false,
   role_superuser: false,
   unexpected_incoming_membership_count: 0,
+  write_function_acl_grants: [
+    "private.authorize_sending_release(uuid, uuid, text, timestamp with time zone, timestamp with time zone, uuid, uuid)=provena_release_operator:false",
+    "private.record_sending_release_capability_evidence(uuid, text, text, text[], timestamp with time zone, timestamp with time zone, text, uuid, uuid)=provena_release_operator:false",
+    "private.revoke_sending_release_authorization(uuid, uuid, text, uuid, uuid)=provena_release_operator:false",
+  ],
+  write_function_forbidden_execute_count: 0,
+  write_function_operator_execute_count: 3,
 });
 
 function sendingReleaseOperatorClient(
@@ -169,23 +177,64 @@ test("rejects excessive sending release operator schema or ledger access", async
 });
 
 test("rejects missing or excessive sending release operator function access", async () => {
-  const exact = validSendingReleaseOperatorBoundary.direct_function_grants;
-  for (const direct_function_grants of [
+  const exact = validSendingReleaseOperatorBoundary.write_function_acl_grants;
+  for (const write_function_acl_grants of [
     exact.slice(1),
-    [...exact, "private.current_sending_release_authority(uuid, text)"],
-    [...exact, "private.current_schema_state()"],
+    [
+      ...exact,
+      "private.authorize_sending_release(uuid, uuid, text, timestamp with time zone, timestamp with time zone, uuid, uuid)=PUBLIC:false",
+    ],
+    [
+      ...exact,
+      "private.authorize_sending_release(uuid, uuid, text, timestamp with time zone, timestamp with time zone, uuid, uuid)=provena_web:false",
+    ],
+    [
+      ...exact,
+      "private.authorize_sending_release(uuid, uuid, text, timestamp with time zone, timestamp with time zone, uuid, uuid)=provena_worker:false",
+    ],
+    [
+      ...exact,
+      "private.authorize_sending_release(uuid, uuid, text, timestamp with time zone, timestamp with time zone, uuid, uuid)=unexpected_release_role:false",
+    ],
   ]) {
     await assert.rejects(() =>
       verifySendingReleaseOperatorBoundary(
-        sendingReleaseOperatorClient({ direct_function_grants }),
+        sendingReleaseOperatorClient({ write_function_acl_grants }),
       ),
     );
   }
-  await assert.rejects(() =>
-    verifySendingReleaseOperatorBoundary(
-      sendingReleaseOperatorClient({ operator_owned_function_count: 1 }),
-    ),
-  );
+  for (const overrides of [
+    { operator_owned_function_count: 1 },
+    { write_function_forbidden_execute_count: 1 },
+    { write_function_operator_execute_count: 2 },
+  ]) {
+    await assert.rejects(() =>
+      verifySendingReleaseOperatorBoundary(
+        sendingReleaseOperatorClient(overrides),
+      ),
+    );
+  }
+});
+
+test("requires the authority read function to remain worker-only", async () => {
+  for (const overrides of [
+    { authority_read_acl_grants: [] },
+    {
+      authority_read_acl_grants: [
+        ...validSendingReleaseOperatorBoundary.authority_read_acl_grants,
+        "private.current_sending_release_authority(uuid, text)=PUBLIC:false",
+      ],
+    },
+    { authority_read_forbidden_execute_count: 1 },
+    { authority_read_operator_execute: true },
+    { authority_read_worker_execute: false },
+  ]) {
+    await assert.rejects(() =>
+      verifySendingReleaseOperatorBoundary(
+        sendingReleaseOperatorClient(overrides),
+      ),
+    );
+  }
 });
 
 function projectOutput(

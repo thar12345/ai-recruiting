@@ -85,6 +85,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "normalize",
   "num_nonnulls",
   "octet_length",
+  "oid",
   "oidvectortypes",
   "percentile_cont",
   "percentile_disc",

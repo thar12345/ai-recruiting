@@ -1395,6 +1395,12 @@ adds `pnpm sending-release:authority` with `record-capability`, `authorize` and
 credential for that role: its only intended member is `postgres`, with `SET`
 permitted and inheritance disabled.
 
+Each successful CLI invocation prints one JSON line containing only its
+operation, outcome and generated `evidenceId`, `authorizationId` or
+`revocationId`. Use that identifier for the next operation; do not query the
+ledgers through the unrestricted owner connection. Failure output is fixed and
+contains no submitted reason, digest, Member identifier or database response.
+
 Capability evidence and authorization must identify the exact provider account
 connection and workspace and bind both the provider-credential SHA-256 digest
 and sanitized evidence digest. The operator inputs must contain no provider
