@@ -345,11 +345,13 @@ export const loadCandidateSignalInputsResultSchema = z.discriminatedUnion(
       .strict(),
     z
       .object({
+        // Signals compute once, after the Run generation's employer facts settle.
         outcome: z.enum([
           "not_found",
           "stale",
           "inactive",
           "policy_unavailable",
+          "employer_facts_pending",
         ]),
         schemaVersion: z.literal(1),
       })

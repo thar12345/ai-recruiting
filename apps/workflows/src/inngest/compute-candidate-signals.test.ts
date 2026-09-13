@@ -104,6 +104,26 @@ describe("computePersistedCandidateSignals", () => {
       }),
     ).resolves.toMatchObject({ outcome: "inactive" });
 
+    const pending = store();
+    vi.mocked(pending.loadCandidateSignalInputs).mockResolvedValue({
+      outcome: "employer_facts_pending",
+      schemaVersion: 1,
+    });
+    const pendingSteps = steps();
+    await expect(
+      computePersistedCandidateSignals(pending, pendingSteps.tools, command, {
+        includeEmployerFacts: true,
+      }),
+    ).resolves.toEqual({
+      computedCount: 0,
+      insertedCount: 0,
+      outcome: "employer_facts_pending",
+      replayedCount: 0,
+      skippedCount: 0,
+    });
+    expect(pendingSteps.ids).toEqual(["compute-candidate-signals-0"]);
+    expect(pending.settleCandidateSignalEvaluations).not.toHaveBeenCalled();
+
     const unavailable = store();
     vi.mocked(unavailable.loadCandidateSignalInputs).mockRejectedValue(
       new Error("database unavailable"),
