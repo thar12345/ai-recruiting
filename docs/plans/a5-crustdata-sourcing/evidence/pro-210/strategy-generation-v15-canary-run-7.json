@@ -64,12 +64,7 @@
       },
       "filters": {
         "routeCount": 4,
-        "routeShares": [
-          30,
-          25,
-          20,
-          25
-        ],
+        "routeShares": [30, 25, 20, 25],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
         "exclusionFamiliesComplete": {
@@ -142,12 +137,7 @@
       },
       "filters": {
         "routeCount": 4,
-        "routeShares": [
-          35,
-          25,
-          20,
-          20
-        ],
+        "routeShares": [35, 25, 20, 20],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
         "exclusionFamiliesComplete": {
@@ -174,9 +164,7 @@
       "outcome": "completed",
       "providerErrorCode": null,
       "validationErrorCode": null,
-      "failingChecks": [
-        "positive_criterion_not_profile_stated"
-      ],
+      "failingChecks": ["positive_criterion_not_profile_stated"],
       "warningCodes": [],
       "usage": {
         "inputTokens": 17660,
@@ -191,15 +179,9 @@
         "searchResolvableCount": 6,
         "enrichableCount": 13,
         "positiveQualityOnlyCount": 1,
-        "positiveQualityOnlyKinds": [
-          [
-            "prose"
-          ]
-        ],
+        "positiveQualityOnlyKinds": [["prose"]],
         "screeningNoteCount": 0,
-        "failingChecks": [
-          "positive_criterion_not_profile_stated"
-        ]
+        "failingChecks": ["positive_criterion_not_profile_stated"]
       },
       "citations": {
         "required": 6,
@@ -231,12 +213,7 @@
       },
       "filters": {
         "routeCount": 4,
-        "routeShares": [
-          30,
-          25,
-          20,
-          25
-        ],
+        "routeShares": [30, 25, 20, 25],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
         "exclusionFamiliesComplete": {

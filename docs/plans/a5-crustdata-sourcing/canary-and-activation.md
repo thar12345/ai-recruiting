@@ -372,7 +372,7 @@ Run it under a new journal case once the balance is above the reserve, before `A
 
 | Prompt         | Id                                     | Template sha256                                                    | Schema hash                                                        |
 | -------------- | -------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| Generation v15 | `a4000000-0000-4000-8000-000000000021` | `3306396245c4180d3f8262ecfbbb445489acff582830695e8fd130d1277b4617` | `bf59b7c3359aa7c0c81161e726aed4a9071294d0f6cdc5ea0d0cafa2fa6a0dfc` |
+| Generation v15 | `a4000000-0000-4000-8000-000000000021` | `f123379f7ee42e37224a705e39dcc6a13e450ca350d07b3b5ce1fb4d31fc6159` | `bf59b7c3359aa7c0c81161e726aed4a9071294d0f6cdc5ea0d0cafa2fa6a0dfc` |
 | Agent v11      | `a4000000-0000-4000-8000-000000000022` | `fe2b1ec1f95293596713056ba1512179617f2ac84b629b3cf00aef35b30a7264` | `422cbab95596a8f479458b6ff2f415ac582d0762040e8729456dec1e8678a7a9` |
 
 **OpenAI agent canary (2026-09-13, synthetic, no persistence).** `node --conditions=react-server --import tsx scripts/local/strategy-agent-v11-canary.ts --execute` sends PRO-203's two Member messages plus a third that asks for a criterion for people who thrive owning a product end to end on a small team. A case passes when every v10 check passes and no positive criterion is added or rewritten without naming a fact a profile states.
