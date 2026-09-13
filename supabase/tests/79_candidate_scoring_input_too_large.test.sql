@@ -34,7 +34,7 @@ select ok(
   'only the worker may fail work as input_too_large before a claim');
 
 select ok(pg_catalog.pg_get_functiondef(
-  'private.settle_sourcing_candidate_evaluation_a508(uuid,uuid,text,jsonb,text,jsonb,text,text)'::regprocedure
+  'private.settle_sourcing_candidate_evaluation_a508(uuid,uuid,text,jsonb,text,jsonb,text,text,text,smallint,text)'::regprocedure
 ) like '%''retries_exhausted'',%''input_too_large''%',
   'settlement admits input_too_large as a closed outcome');
 

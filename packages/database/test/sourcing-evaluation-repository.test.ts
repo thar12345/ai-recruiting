@@ -438,6 +438,7 @@ describe("Sourcing evaluation repository", () => {
       settlement: {
         dispatched: true,
         errorCode: "sourcing_scoring_output_invalid",
+        failureSubCode: "sourcing_scoring_output_schema_invalid",
         invocation: {
           inputTokenCount: 211,
           outputTokenCount: 97,
@@ -446,6 +447,7 @@ describe("Sourcing evaluation repository", () => {
         },
         modelOutput: { schemaVersion: 1 },
         outcome: "failed",
+        providerRetry: null,
       },
     });
     expect(execute.mock.calls[0]?.[3]).toBe("invalid_schema");
@@ -457,6 +459,51 @@ describe("Sourcing evaluation repository", () => {
       }),
     );
     expect(execute.mock.calls[0]?.[6]).toBe('{"schemaVersion":1}');
+    expect(execute.mock.calls[0]?.slice(9)).toEqual([
+      "sourcing_scoring_output_schema_invalid",
+      0,
+      null,
+    ]);
+  });
+
+  it("passes one in-attempt provider retry and its closed cause to settlement", async () => {
+    const execute = executor({ outcome: "failed" });
+    await createSourcingEvaluationRepository(execute).settleSourcingEvaluation({
+      fence: {
+        aiRunId: ids.aiRun,
+        attemptId: ids.attempt,
+        claimToken: ids.claim,
+        expectedGeneration: 1,
+        providerEffectKey: `v1|candidate_score|${ids.attempt}`,
+        workItemId: ids.work,
+      },
+      settlement: {
+        dispatched: true,
+        errorCode: "provider_unavailable",
+        failureSubCode: "provider_http_server_error",
+        invocation: {
+          inputTokenCount: null,
+          outputTokenCount: null,
+          providerResponseId: null,
+          usageMeasurementStatus: "unknown",
+        },
+        outcome: "failed",
+        providerRetry: {
+          retriedFailureSubCode: "provider_connection_not_established",
+        },
+      },
+    });
+    expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+      "private.settle_sourcing_candidate_evaluation",
+    );
+    expect(execute.mock.calls[0]?.[3]).toBe("unknown");
+    expect(execute.mock.calls[0]?.slice(7)).toEqual([
+      "provider_unavailable",
+      null,
+      "provider_http_server_error",
+      1,
+      "provider_connection_not_established",
+    ]);
   });
 
   it("settles a pre-dispatch size refusal as input_too_large, not configuration", async () => {
@@ -473,6 +520,7 @@ describe("Sourcing evaluation repository", () => {
       settlement: {
         dispatched: false,
         errorCode: "input_too_large",
+        failureSubCode: null,
         invocation: {
           inputTokenCount: null,
           outputTokenCount: null,
@@ -480,6 +528,7 @@ describe("Sourcing evaluation repository", () => {
           usageMeasurementStatus: "unknown",
         },
         outcome: "failed",
+        providerRetry: null,
       },
     });
     expect(execute.mock.calls[0]?.[3]).toBe("input_too_large");

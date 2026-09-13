@@ -319,6 +319,63 @@ describe("sourcing result evaluator with Strategy hard exclusions", () => {
   });
 });
 
+describe("sourcing result evaluator provider retry", () => {
+  it("retries one definite provider failure inside the same attempt and settles its evidence", async () => {
+    const { database } = hardExclusionDatabase();
+    const settled: unknown[][] = [];
+    const settle = database.settleSourcingEvaluation;
+    const recordingDatabase: SourcingResultEvaluationStore = {
+      ...database,
+      settleSourcingEvaluation: async (input) => {
+        settled.push([
+          input.settlement.outcome,
+          input.settlement.outcome === "failed"
+            ? input.settlement.failureSubCode
+            : null,
+          input.settlement.providerRetry,
+        ]);
+        return settle(input);
+      },
+    };
+    const score = vi
+      .fn<CandidateScorer["score"]>()
+      .mockResolvedValueOnce({
+        dispatched: true,
+        errorCode: "provider_unavailable",
+        failureCause: "provider_http_server_error",
+        inputTokenCount: null,
+        outcome: "failed",
+        outputTokenCount: null,
+        providerResponseId: null,
+        usageMeasurementStatus: "unknown",
+      })
+      .mockImplementation(headlineScorer.score);
+    const fn = createEvaluateSourcingResult(
+      new Inngest({ id: "sourcing-evaluator-provider-retry", isDev: true }),
+      recordingDatabase,
+      { configured: true, provider: "openai", score },
+      {
+        claimToken: () => testUuid(5),
+        now: () => new Date("2026-09-12T00:00:00.000Z"),
+      },
+    );
+    const result = await new InngestTestEngine({ function: fn }).execute({
+      events: [event],
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({ outcome: "accepted" });
+    expect(score).toHaveBeenCalledTimes(2);
+    expect(settled).toEqual([
+      [
+        "accepted",
+        null,
+        { retriedFailureSubCode: "provider_http_server_error" },
+      ],
+    ]);
+  });
+});
+
 describe("sourcing result evaluator", () => {
   it("passes the exact delivery ordinal into admission and returns safe state", async () => {
     const database = store();

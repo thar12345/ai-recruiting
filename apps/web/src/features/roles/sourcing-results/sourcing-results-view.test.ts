@@ -90,7 +90,8 @@ function candidate(
 
 const summary: SourcingRunResultsPage["summary"] = {
   candidateCount: 1,
-  enrichedCount: 0,
+  enrichedProfileCount: 0,
+  stage2ScoredCount: 0,
   evaluatedCount: 0,
   medianEvidenceCoverage: null,
   medianSignalCoverageBp: null,
@@ -313,6 +314,7 @@ describe("projectSourcingResultsPanel", () => {
         scoringReservationMilliUsd: 176,
       },
       source: null,
+      stage2FailureSubCode: null,
       stage2Status: "not_registered" as const,
       state: "not_requested" as const,
     };
@@ -346,6 +348,7 @@ describe("projectSourcingResultsPanel", () => {
       },
       requestReason: "available",
       source: null,
+      stage2FailureSubCode: null,
       stage2Status: "not_registered",
       state: "not_requested",
     });

@@ -1249,8 +1249,10 @@
             "percentValue": "{percent, number, percent}",
             "needsEnriched": "Needs enriched evidence",
             "needsEnrichedValue": "{count, number} of {evaluated, number} scored candidates",
-            "enriched": "Rescored on enriched evidence",
-            "enrichedValue": "{count, number} of {evaluated, number} scored candidates",
+            "enrichedProfiles": "Profiles enriched",
+            "enrichedProfilesValue": "{count, number} of {candidates, number} candidates",
+            "stage2Scored": "Rescored on enriched evidence",
+            "stage2ScoredValue": "{count, number} of {enriched, number} enriched profiles",
             "signals": "Receptivity computed",
             "signalsValue": "{computed, number} of {candidates, number} candidates",
             "signalCoverage": "Median signal coverage",
@@ -1394,6 +1396,12 @@
               "succeeded": "Rescored on enriched evidence",
               "failed": "Rescoring failed; the Search score stands",
               "cancelled": "Rescoring cancelled"
+            },
+            "stage2Failure": {
+              "evidence": "The model cited evidence this profile does not support, so the rescore was refused.",
+              "output": "The model's answer was not a readable assessment, so the rescore was refused.",
+              "provider": "OpenAI was unavailable, so the rescore did not finish.",
+              "database": "The stored assessment failed the database check, so the rescore was refused."
             },
             "unavailable": {
               "not_latest": "Only the latest Run's results can be enriched.",

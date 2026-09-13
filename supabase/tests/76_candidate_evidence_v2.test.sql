@@ -375,13 +375,13 @@ select ok(not exists(
   select 1 from app.strategy_criterion_evidence_profiles profile_row
   join a517_criteria criterion on criterion.criterion_key=profile_row.criterion_key
   where profile_row.sourcing_run_id=pg_temp.a517_id(60)
-    -- New Runs pin classifier v3 (PRO-185), which keeps v2's separate
+    -- New Runs pin classifier v4 (PRO-204), which keeps v2's separate
     -- relocation kind and classifies these criteria exactly as v2 does.
     and (profile_row.evidence_kinds is distinct from case
         when criterion.criterion_key='nyc_area_or_relocation_fit'
           then array['location','relocation']
         else criterion.expected_kinds end
-      or profile_row.classifier_version<>'strategy-criterion-evidence-v3'
+      or profile_row.classifier_version<>'strategy-criterion-evidence-v4'
       or profile_row.strategy_version_id<>pg_temp.a517_id(50))
 ),'pinned rows carry the exact classification, version and Strategy');
 

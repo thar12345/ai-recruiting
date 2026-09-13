@@ -74,7 +74,8 @@ describe("candidate signal contracts", () => {
     const base = {
       aggregatePoolSize: 74_578,
       candidateCount: 3,
-      enrichedCount: 0,
+      enrichedProfileCount: 0,
+      stage2ScoredCount: 0,
       evaluatedCount: 0,
       medianEvidenceCoverage: null,
       medianSignalCoverageBp: null,
@@ -148,8 +149,9 @@ describe("candidate signal contracts", () => {
     const summary = {
       aggregatePoolSize: null,
       candidateCount: 3,
-      enrichedCount: 1,
+      enrichedProfileCount: 1,
       evaluatedCount: 2,
+      stage2ScoredCount: 1,
       medianEvidenceCoverage: "0.4500",
       medianSignalCoverageBp: 6111,
       needsEnrichedEvidenceCount: 1,
@@ -170,6 +172,33 @@ describe("candidate signal contracts", () => {
       sourcingRunResultsSummarySchema.safeParse({
         ...summary,
         evaluatedCount: 0,
+      }).success,
+    ).toBe(false);
+    // A Stage-2 score needs a loaded enriched profile, and a profile needs a
+    // candidate: the two counts are reported separately and never swapped.
+    expect(
+      sourcingRunResultsSummarySchema.safeParse({
+        ...summary,
+        stage2ScoredCount: 2,
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingRunResultsSummarySchema.safeParse({
+        ...summary,
+        enrichedProfileCount: 4,
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingRunResultsSummarySchema.safeParse({
+        ...summary,
+        enrichedProfileCount: 3,
+        stage2ScoredCount: 1,
+      }).success,
+    ).toBe(true);
+    expect(
+      sourcingRunResultsSummarySchema.safeParse({
+        ...summary,
+        enrichedCount: 1,
       }).success,
     ).toBe(false);
   });
