@@ -80,6 +80,10 @@ test("loads the checked production classification", () => {
     },
     {
       disposition: "migration-recreated",
+      name: "app.sourcing_strategy_ai_invocation_policies",
+    },
+    {
+      disposition: "migration-recreated",
       name: "app.strategy_ai_submission_policies",
     },
   ]);

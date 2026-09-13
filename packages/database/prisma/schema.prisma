@@ -28,7 +28,7 @@ model ai_prompt_versions {
   ai_runs                                  ai_runs[]
   sourcing_evaluation_work_items           sourcing_evaluation_work_items[]
   sourcing_scoring_cost_policies           sourcing_scoring_cost_policies[]
-  sourcing_strategy_ai_invocation_policies sourcing_strategy_ai_invocation_policies[]
+  sourcing_strategy_ai_invocation_policies sourcing_strategy_ai_invocation_policies?
   strategy_agent_turns                     strategy_agent_turns[]
   strategy_expansion_proposals             strategy_expansion_proposals[]
   strategy_feedback_reviews                strategy_feedback_reviews[]
