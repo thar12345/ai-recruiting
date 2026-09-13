@@ -382,19 +382,6 @@ export async function runStrategyProposalLatencyCanaryCommand(
     process.stdout.write('{"code":"hash_pin_mismatch_no_requests"}\n');
     return 1;
   }
-  // Local diagnosis only: raw synthetic outputs go to a directory outside the
-  // repository and never into committed evidence.
-  const debugDirectory = process.env.STRATEGY_PROPOSAL_CANARY_DEBUG_DIR;
-  if (
-    debugDirectory !== undefined &&
-    (parsed.mode !== "diagnose" ||
-      resolve(debugDirectory).startsWith(
-        fileURLToPath(new URL("../../", import.meta.url)),
-      ))
-  ) {
-    process.stdout.write('{"code":"invalid_debug_directory_no_requests"}\n');
-    return 2;
-  }
   const apiKey = await openAIApiKey();
   if (!apiKey) {
     process.stdout.write('{"code":"configuration_unavailable_no_requests"}\n');
@@ -454,17 +441,6 @@ export async function runStrategyProposalLatencyCanaryCommand(
       }
       const wallElapsedMs = Date.now() - wallStarted;
       const record = records[0];
-      if (debugDirectory !== undefined && record?.completeOutputText) {
-        await mkdir(debugDirectory, { recursive: true });
-        await writeFile(
-          join(
-            debugDirectory,
-            `${parsed.capability}-${Date.now()}-${index + 1}.json`,
-          ),
-          record.completeOutputText,
-          { flag: "wx" },
-        );
-      }
       return Object.freeze({
         sample: index + 1,
         wallElapsedMs,

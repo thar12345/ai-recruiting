@@ -14,25 +14,25 @@ datasource db {
 }
 
 model ai_prompt_versions {
-  id                             String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  capability                     String                           @unique(map: "ai_prompt_versions_one_active_idx", where: raw("((activated_at IS NOT NULL) AND (retired_at IS NULL))"))
-  version_number                 Int
-  provider                       String
-  model_default                  String
-  prompt_template                String
-  output_schema_json             Json
-  schema_hash                    String
-  created_at                     DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  activated_at                   DateTime?                        @db.Timestamptz(6)
-  retired_at                     DateTime?                        @db.Timestamptz(6)
-  ai_runs                        ai_runs[]
-  sourcing_evaluation_work_items sourcing_evaluation_work_items[]
-  sourcing_scoring_cost_policies sourcing_scoring_cost_policies[]
+  id                                       String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  capability                               String                                     @unique(map: "ai_prompt_versions_one_active_idx", where: raw("((activated_at IS NOT NULL) AND (retired_at IS NULL))"))
+  version_number                           Int
+  provider                                 String
+  model_default                            String
+  prompt_template                          String
+  output_schema_json                       Json
+  schema_hash                              String
+  created_at                               DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  activated_at                             DateTime?                                  @db.Timestamptz(6)
+  retired_at                               DateTime?                                  @db.Timestamptz(6)
+  ai_runs                                  ai_runs[]
+  sourcing_evaluation_work_items           sourcing_evaluation_work_items[]
+  sourcing_scoring_cost_policies           sourcing_scoring_cost_policies[]
   sourcing_strategy_ai_invocation_policies sourcing_strategy_ai_invocation_policies[]
-  strategy_agent_turns           strategy_agent_turns[]
-  strategy_expansion_proposals   strategy_expansion_proposals[]
-  strategy_feedback_reviews      strategy_feedback_reviews[]
-  strategy_generation_jobs       strategy_generation_jobs[]
+  strategy_agent_turns                     strategy_agent_turns[]
+  strategy_expansion_proposals             strategy_expansion_proposals[]
+  strategy_feedback_reviews                strategy_feedback_reviews[]
+  strategy_generation_jobs                 strategy_generation_jobs[]
 
   @@unique([capability, version_number], map: "ai_prompt_versions_capability_version_key")
   @@unique([id, provider])

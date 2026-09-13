@@ -270,6 +270,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "scripts/local/strategy-proposal-v5-canary.ts",
     new Set(["argv", "exitCode", "stdout"]),
   ],
+  [
+    "scripts/local/strategy-proposal-latency-canary.ts",
+    new Set(["argv", "exitCode", "stdout"]),
+  ],
   ["scripts/local/verify-ai-prompt-lifecycle.ts", new Set(["exitCode"])],
   [
     "scripts/local/ai-config.ts",
