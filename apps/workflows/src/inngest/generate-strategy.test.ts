@@ -415,6 +415,40 @@ describe("Strategy generation workflow", () => {
     },
   );
 
+  it("fails a claimed input the loader refuses with its cause instead of retrying", async () => {
+    const store = database();
+    vi.mocked(store.loadStrategyGenerationInput).mockResolvedValue({
+      outcome: "input_invalid",
+    });
+    const generator = successfulGenerator();
+    const fn = createGenerateStrategy(
+      new Inngest({ id: "strategy-input-invalid-test", isDev: true }),
+      store,
+      generator,
+      { claimToken: () => ids.claim },
+    );
+
+    const result = await new InngestTestEngine({ function: fn }).execute({
+      events: [event()],
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      jobId: ids.job,
+      outcome: "failed",
+      versionId: null,
+    });
+    expect(store.failStrategyGeneration).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        aiRunId: ids.aiRun,
+        errorCode: "strategy_input_invalid",
+        retryable: false,
+      }),
+    );
+    expect(generator.generate).not.toHaveBeenCalled();
+    expect(store.completeStrategyGeneration).not.toHaveBeenCalled();
+  });
+
   it("keeps the checked retry and two-level concurrency policy", () => {
     const fn = createGenerateStrategy(
       new Inngest({ id: "strategy-policy-test", isDev: true }),
@@ -697,6 +731,64 @@ describe("Strategy generation workflow", () => {
         "accepted",
       ]);
       expect(fake.completions[0]!.aiRunId).toBe(fake.candidates[1]!.aiRunId);
+    });
+
+    it("fails the job with the loader's closed cause before the first model call", async () => {
+      const fake = createStrategyGenerationRefinementStoreFake(
+        await buildRoutedStrategyGenerationInput(),
+      );
+      const store = {
+        ...fake.store,
+        loadStrategyGenerationInput: async () => ({
+          outcome: "input_invalid" as const,
+        }),
+      };
+      const generator = generatorReturning();
+      const fn = createGenerateStrategy(
+        new Inngest({
+          id: "strategy-refinement-input-invalid-test",
+          isDev: true,
+        }),
+        store,
+        generator,
+        {
+          claimToken: () => ids.claim,
+          now: () => new Date("2026-09-12T12:00:00Z"),
+        },
+        { provider: createStrategyPoolProbeProviderFake(poolTotals), store },
+      );
+
+      const result = await new InngestTestEngine({ function: fn }).execute({
+        events: [
+          {
+            ...event(),
+            data: {
+              ...event().data,
+              companyId: routedStrategyGenerationIds.company,
+              roleId: routedStrategyGenerationIds.role,
+            },
+          },
+        ],
+      });
+
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({
+        outcome: "failed",
+        versionId: null,
+      });
+      expect(generator.generate).not.toHaveBeenCalled();
+      expect(fake.job.status).toBe("failed");
+      expect(fake.failures).toEqual([
+        expect.objectContaining({
+          errorCode: "strategy_input_invalid",
+          retryable: false,
+        }),
+      ]);
+      expect(result.ctx.step.run.mock.calls.map(([name]) => name)).toEqual([
+        "register-strategy-workflow-run",
+        "create-strategy-claim-token",
+        "generate-strategy-candidate-0",
+      ]);
     });
 
     it("fails the job with the last refusal's closed codes when every call is refused", async () => {

@@ -7,6 +7,7 @@ import {
   strategyAgentErrorCodes,
   strategyAgentErrorIsRetryable,
   strategyGenerationMappingContractId,
+  strategyPromptTemplateIsLoadable,
   type ClaimStrategyAgentTurnResult,
   type CompleteStrategyAgentTurnCommand,
   type CompleteStrategyAgentTurnResult,
@@ -1546,7 +1547,9 @@ async function mapSensitiveInput(
   );
   const promptId = uuid(value.prompt.id);
   const promptModel = boundedText(value.prompt.model, 255);
-  const promptTemplate = boundedText(value.prompt.template, 50_000);
+  const promptTemplate = strategyPromptTemplateIsLoadable(value.prompt.template)
+    ? value.prompt.template
+    : null;
   const promptSchemaHash =
     typeof value.prompt.schemaHash === "string" &&
     checksumPattern.test(value.prompt.schemaHash)
@@ -1830,11 +1833,19 @@ async function mapSensitiveLoad(
   }
   const row = rows[0]!;
   if (row.outcome === "loaded") {
-    const input = await mapSensitiveInput(
-      row.inputJson,
-      row.capabilityContext,
-      row.capabilityContextChecksum,
-    );
+    // Every retry would refuse the same claimed input, so it becomes a closed
+    // outcome the worker fails the turn with instead of an error that holds
+    // the lease until retries dead-letter the job.
+    let input: ExactStrategyAgentInput;
+    try {
+      input = await mapSensitiveInput(
+        row.inputJson,
+        row.capabilityContext,
+        row.capabilityContextChecksum,
+      );
+    } catch {
+      return Object.freeze({ outcome: "input_invalid" });
+    }
     if (
       typeof row.inputEnvelopeChecksum !== "string" ||
       !checksumPattern.test(row.inputEnvelopeChecksum) ||
@@ -1842,7 +1853,7 @@ async function mapSensitiveLoad(
         strategyAgentBusinessDataEnvelope(input),
       )) !== row.inputEnvelopeChecksum
     ) {
-      throw new Error("Invalid Strategy agent sensitive-load checksum.");
+      return Object.freeze({ outcome: "input_invalid" });
     }
     return Object.freeze({
       input,

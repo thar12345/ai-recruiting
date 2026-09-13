@@ -45,6 +45,50 @@ const baseContent = {
 };
 
 describe("generateStrategyFeedbackReview", () => {
+  it("settles a claimed input the loader refuses without a provider call", async () => {
+    const generate = vi.fn<StrategyFeedbackReviewAgent["generate"]>();
+    const settle = vi
+      .fn<StrategyFeedbackReviewWorkerStore["settleStrategyFeedbackReview"]>()
+      .mockResolvedValue({ outcome: "failed" });
+    await expect(
+      generateStrategyFeedbackReview(
+        {
+          agent: { generate },
+          store: {
+            claimStrategyFeedbackReview: vi
+              .fn<
+                StrategyFeedbackReviewWorkerStore["claimStrategyFeedbackReview"]
+              >()
+              .mockResolvedValue({
+                claimToken: id(2),
+                generation: 1,
+                outcome: "input_invalid",
+              }),
+            deadLetterStrategyFeedbackReview: vi.fn(),
+            settleStrategyFeedbackReview: settle,
+          },
+        },
+        {
+          correlationId: id(8),
+          outboxEventId: id(9),
+          reviewId: id(4),
+          workflowRunId: "workflow-1",
+        },
+        { claimToken: () => id(2) },
+      ),
+    ).resolves.toEqual({ outcome: "failed" });
+    expect(generate).not.toHaveBeenCalled();
+    expect(settle).toHaveBeenCalledExactlyOnceWith({
+      claimToken: id(2),
+      correlationId: id(8),
+      errorCode: "input_invalid",
+      generation: 1,
+      output: null,
+      reviewId: id(4),
+      usage: null,
+    });
+  });
+
   it("reloads the bounded corpus inside one claimed operation and settles validation", async () => {
     const feedbackInputs = [
       {
