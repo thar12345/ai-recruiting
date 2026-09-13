@@ -3721,13 +3721,13 @@ model sending_release_authorizations {
   valid_from                                DateTime                                   @db.Timestamptz(6)
   valid_until                               DateTime                                   @db.Timestamptz(6)
   authorized_at                             DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sending_release_authorization_revocations sending_release_authorization_revocations?
   provider_connections                      provider_connections                       @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "sending_release_authorizations_connection_fkey")
   sending_release_capability_evidence       sending_release_capability_evidence        @relation(fields: [capability_evidence_id, provider_connection_id, provider_workspace_key], references: [id, provider_connection_id, provider_workspace_key], onUpdate: NoAction, map: "sending_release_authorizations_evidence_fkey")
   members                                   members                                    @relation(fields: [authorized_by_member_id], references: [id], onUpdate: NoAction, map: "sending_release_authorizations_member_fkey")
-  sending_release_authorization_revocations sending_release_authorization_revocations?
 
-  @@unique([authorized_by_member_id, idempotency_key], map: "sending_release_authorizations_idempotency_key")
   @@unique([provider_connection_id, generation], map: "sending_release_authorizations_generation_key")
+  @@unique([authorized_by_member_id, idempotency_key], map: "sending_release_authorizations_idempotency_key")
   @@index([provider_connection_id, valid_until(sort: Desc), authorized_at(sort: Desc), id], map: "sending_release_authorizations_current_idx")
   @@schema("app")
 }
@@ -3747,9 +3747,9 @@ model sending_release_capability_evidence {
   recorded_by_member_id          String                           @db.Uuid
   correlation_id                 String                           @db.Uuid
   recorded_at                    DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sending_release_authorizations sending_release_authorizations[]
   provider_connections           provider_connections             @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "sending_release_capability_evidence_connection_fkey")
   members                        members                          @relation(fields: [recorded_by_member_id], references: [id], onUpdate: NoAction, map: "sending_release_capability_evidence_member_fkey")
-  sending_release_authorizations sending_release_authorizations[]
 
   @@unique([provider_connection_id, provider_workspace_key, provider_credential_sha256, evidence_sha256], map: "sending_release_capability_evidence_replay_key")
   @@unique([id, provider_connection_id, provider_workspace_key], map: "sending_release_capability_evidence_scope_key")
