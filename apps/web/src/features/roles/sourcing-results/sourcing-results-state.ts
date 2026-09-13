@@ -38,6 +38,7 @@ export type SourcingEnrichmentView = Readonly<{
   }> | null;
   requestReason: SourcingRunResultEnrichment["request"]["reason"];
   source: SourcingRunResultEnrichment["source"];
+  stage2FailureSubCode: SourcingRunResultEnrichment["stage2FailureSubCode"];
   stage2Status: SourcingRunResultEnrichment["stage2Status"];
   state: SourcingRunResultEnrichment["state"];
 }>;

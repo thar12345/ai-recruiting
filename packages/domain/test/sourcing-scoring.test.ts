@@ -436,7 +436,7 @@ describe("A5 sourcing scoring policy", () => {
     });
   });
 
-  it("rejects unknown against complete evidence and missed against present null", () => {
+  it("accepts unknown on present evidence that cannot settle a criterion, never an altered value", () => {
     const rubric = { ...criteria(), items: [criteria().items[0]!] };
     const completeInput = inputFor(snapshot(), rubric);
     const complete = evidence(completeInput, "basic_profile.headline", false);
@@ -460,7 +460,28 @@ describe("A5 sourcing scoring policy", () => {
       },
       schemaVersion: 1,
     };
+    // An enriched profile's summary can be present and still silent on a
+    // criterion: the finding stays unknown and contributes nothing.
     expect(evaluateSourcingAssessment(completeInput, unknown)).toMatchObject({
+      ok: true,
+      value: { evidenceCoverage: "0.0000", limitedEvidence: true },
+    });
+    const echoed = evidence(completeInput, "basic_profile.headline");
+    expect(
+      evaluateSourcingAssessment(completeInput, {
+        ...unknown,
+        assessments: [{ ...unknown.assessments[0]!, evidence: [echoed] }],
+        reason: { ...unknown.reason, evidence: [echoed] },
+      }),
+    ).toMatchObject({ ok: true });
+    const altered = { ...echoed, valueJson: '"Exceeded quota"' };
+    expect(
+      evaluateSourcingAssessment(completeInput, {
+        ...unknown,
+        assessments: [{ ...unknown.assessments[0]!, evidence: [altered] }],
+        reason: { ...unknown.reason, evidence: [altered] },
+      }),
+    ).toMatchObject({
       error: { code: "sourcing_scoring_evidence_claim_invalid" },
       ok: false,
     });
@@ -548,6 +569,42 @@ describe("A5 sourcing scoring policy", () => {
     };
     expect(
       evaluateSourcingAssessment(input, unsupportedEmployer),
+    ).toMatchObject({
+      error: { code: "sourcing_scoring_reason_invalid" },
+      ok: false,
+    });
+  });
+
+  it("accepts one sentence whose terminal is followed by closing quotation marks", () => {
+    const input = inputFor();
+    const supported = strongOutput(input);
+    const quoted: SourcingEvaluationModelOutput = {
+      ...supported,
+      assessments: supported.assessments.map((assessment, index) =>
+        index === 0
+          ? {
+              ...assessment,
+              explanation: 'The headline states "Built outbound pipelines."',
+            }
+          : assessment,
+      ),
+      reason: {
+        ...supported.reason,
+        text: 'Outbound motion is supported by "Built outbound pipelines."',
+      },
+    };
+    expect(evaluateSourcingAssessment(input, quoted)).toMatchObject({
+      ok: true,
+      value: { score: "50.0000" },
+    });
+    expect(
+      evaluateSourcingAssessment(input, {
+        ...quoted,
+        reason: {
+          ...quoted.reason,
+          text: 'Outbound motion is supported by "Built outbound pipelines." It fits.',
+        },
+      }),
     ).toMatchObject({
       error: { code: "sourcing_scoring_reason_invalid" },
       ok: false,

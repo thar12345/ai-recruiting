@@ -15,11 +15,12 @@ const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 describe("schema compatibility", () => {
   it("accepts sourcing repairs while preserving the current runtime floor", () => {
     expect(MAX_SCHEMA_REVISION).toBe("20260913150200");
-    // The web reads route allocations and generation refusals (PRO-203).
+    // The web reads route allocations and generation refusals (PRO-203),
+    // after split enrichment counts and the Stage-2 failure sub-code (PRO-204).
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260913150100");
     // The worker counts cohort person pools and fails refused cycles (PRO-203),
-    // after the employer-facts recovery scan and pending signal refusal
-    // (PRO-205) and each proposal claim's deadline (PRO-195).
+    // after scoring failure sub-codes and retry evidence (PRO-204) and the
+    // employer-facts recovery scan (PRO-205).
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260913150100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
   });

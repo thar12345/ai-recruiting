@@ -1360,6 +1360,38 @@ Search-resolvable criteria are in
 `docs/plans/a5-crustdata-sourcing/evidence/pro-185/criteria-resolvability-audit.md`.
 Scorer prompt v5 applies unchanged. No gate or prompt was activated.
 
+### Stage-2 failure causes, retry and title criteria (PRO-204)
+
+The end-state String AI Run lost 11 of 60 Stage-2 scores. A read-only diagnosis
+(`docs/plans/a5-crustdata-sourcing/evidence/pro-204/stage-2-scoring-and-title-criterion.md`)
+found two rules refusing valid enriched output and no input-bounding or schema
+defect. An unknown finding may now cite any supplied field with a null or exact
+value, because scorer prompts v3 and v4 point it at a summary that an enriched
+profile has; and a sentence terminal may be followed by closing quotation marks
+or brackets. `evaluateSourcingAssessment`, the contract schema and
+`private.sourcing_candidate_evaluation_v1_validation` apply both rules. Revision
+`20260913140000` gives a failed attempt a closed `failure_sub_code` (the exact
+assessment refusal, an unreadable-output kind, a provider-unavailable cause,
+`scorer_threw` or `database_validation_refused`) through an 11-argument
+`private.settle_sourcing_candidate_evaluation`, whose 8-argument form delegates.
+The adapter now names why a provider was unavailable, and a definite, unbilled
+cause (HTTP 5xx, 409 or a connection never established) is retried once inside
+the same attempt, provider effect and claim lease, recorded as
+`provider_retry_count` and `retried_failure_sub_code`; a connection lost after
+dispatch, a server error inside a fulfilled response and a thrown scorer are
+never re-sent. The results summary reports `enrichedProfileCount` (loaded
+Person Enrich profiles) and `stage2ScoredCount` in place of `enrichedCount`, and
+a failed Stage-2 row returns `stage2FailureSubCode`, which the result card
+explains in words. Revision `20260913140100` pins classifier
+`strategy-criterion-evidence-v4` for new Runs; earlier Runs keep their pins. v4
+keeps every v3 keyword and kind and, before prose keywords match, masks the
+title-family modifiers immediately before an engineer or developer head and the
+exact Crust labels "Technology, Information and Internet", "IT Services and IT
+Consulting" and "Owner / Partner", so the generation v13 title criterion
+resolves on Search. The fixes would have accepted 6 of Run 8's 9 model-output
+refusals; its Stage-2 median coverage stays 0.6786 because enriched profiles
+rarely state its prose criteria. No gate or prompt was activated.
+
 ### Company cohort person pools and route allocation (PRO-203)
 
 The end-state String AI Run resolved a recently-left company cohort of six companies whose person Search then matched no one, so that route's 30-row share was lost. Revision `20260913150000` measures and reallocates it. `execute-sourcing-run-v1` now resolves every company cohort route before the first person Search. For each resolved cohort, the `probe-company-cohort-person-pool-r{n}` step runs worker-only `private.admit_company_cohort_person_probe`. It reuses the pool-probe row (a `strategy_pool_probes` row whose subject is the exact Run generation and route), its `strategy_probe` attempt, the Search permit, the token gate, account proof and billing stops, and commits a 30 milli-credit calling fence. That fence falls within the new pinned `sourcing_run_jobs.company_cohort_probe_maximum_milli_credits` (30 per cohort route), which the Run panel's reservation line includes. The probe then sends one `limit: 1` count of the frozen cohort person request through the pool-probe adapter, and `private.settle_strategy_pool_probe` settles it. The adapter is selected by the same `A5_COMPANY_COHORT_ROUTE_ENABLED=1` gate and Crust key as the cohort. A Run requested before this revision has no probe ceiling and keeps its planned limits.

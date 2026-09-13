@@ -108,6 +108,66 @@ export function classifyOpenAIThrownError(
   return result("provider_unknown_failure", false);
 }
 
+/**
+ * System error codes that fail before any request byte can reach the
+ * provider: connection refused, name resolution, unreachable network, the
+ * connect-phase timeout and TLS certificate verification.
+ */
+const connectionNotEstablishedCodes = new Set([
+  "CERT_HAS_EXPIRED",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "EAI_AGAIN",
+  "ECONNREFUSED",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ENOTFOUND",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+export type OpenAIProviderUnavailableCause =
+  | "provider_connection_lost"
+  | "provider_connection_not_established"
+  | "provider_http_conflict"
+  | "provider_http_server_error";
+
+/**
+ * The closed cause of a thrown provider-unavailable failure. Only a failure
+ * status answered by the provider, or a connection proven never established,
+ * is definite; any other connection failure may follow dispatch and is lost.
+ * Reads status and nested system error codes only, never messages.
+ */
+export function classifyOpenAIUnavailableCause(
+  error: unknown,
+): OpenAIProviderUnavailableCause | null {
+  if (classifyOpenAIThrownError(error).errorCode !== "provider_unavailable")
+    return null;
+  if (error instanceof APIConnectionError) {
+    let cause: unknown = error.cause;
+    for (let depth = 0; depth < 4 && isRecord(cause); depth += 1) {
+      if (
+        typeof cause.code === "string" &&
+        connectionNotEstablishedCodes.has(cause.code)
+      )
+        return "provider_connection_not_established";
+      cause = cause.cause;
+    }
+    return "provider_connection_lost";
+  }
+  const status =
+    error instanceof APIError
+      ? error.status
+      : isRecord(error) && typeof error.status === "number"
+        ? error.status
+        : undefined;
+  if (status === 409) return "provider_http_conflict";
+  if (status !== undefined && status >= 500)
+    return "provider_http_server_error";
+  return null;
+}
+
 /** Classify a fulfilled Responses API error without retaining provider detail. */
 export function classifyOpenAIResponseError(
   error: unknown,

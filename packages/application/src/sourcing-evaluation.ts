@@ -4,6 +4,8 @@ import {
   canonicalStrategyJson,
   classifyStrategyCriterionEvidence,
   evaluateSourcingAssessment,
+  isSourcingScoringFailureSubCode,
+  isSourcingScoringRetryableFailureSubCode,
   isStrategyCriterionEvidenceClassifierVersion,
   sourcingEvaluationInputMaximumUtf8Bytes,
   sourcingEvaluationInputTokenReservation,
@@ -14,7 +16,9 @@ import {
   type SourcingEvaluationModelOutput,
   type SourcingEvaluationRetrievalContext,
   type SourcingProfessionalSnapshotForEvaluation,
+  type SourcingScoringFailureSubCode,
   type SourcingScoringResult,
+  type SourcingScoringRetryableFailureSubCode,
   type StrategyCriteriaV1,
   type StrategyCriterionEvidenceKind,
 } from "@provena/domain";
@@ -57,6 +61,20 @@ export type CandidateScoringRequest = Readonly<{
   prompt: CandidateScoringPrompt;
 }>;
 
+/** The closed cause an adapter can report beside its error code. */
+export type CandidateScoringFailureCause = Extract<
+  SourcingScoringFailureSubCode,
+  | "provider_connection_lost"
+  | "provider_connection_not_established"
+  | "provider_http_conflict"
+  | "provider_http_server_error"
+  | "provider_response_server_error"
+  | "scorer_threw"
+  | "sourcing_scoring_output_not_json"
+  | "sourcing_scoring_output_schema_invalid"
+  | "sourcing_scoring_output_shape_invalid"
+>;
+
 export type CandidateScoringOutcome =
   | (CandidateScoringInvocationMetadata &
       Readonly<{
@@ -68,9 +86,15 @@ export type CandidateScoringOutcome =
       Readonly<{
         dispatched: boolean;
         errorCode: CandidateScoringErrorCode;
+        failureCause?: CandidateScoringFailureCause;
         invalidOutput?: unknown;
         outcome: "failed";
       }>);
+
+/** The one definite, unbilled provider failure retried inside the attempt. */
+export type CandidateScoringProviderRetry = Readonly<{
+  retriedFailureSubCode: SourcingScoringRetryableFailureSubCode;
+}>;
 
 export interface CandidateScorer {
   readonly configured: boolean;
@@ -216,14 +240,17 @@ export type CandidateScoringSettlement =
       invocation: CandidateScoringInvocationMetadata;
       modelOutput: SourcingEvaluationModelOutput;
       outcome: "accepted";
+      providerRetry: CandidateScoringProviderRetry | null;
     }>
   | Readonly<{
       dispatched: boolean;
       errorCode:
         CandidateScoringErrorCode | "sourcing_scoring_evidence_invalid";
+      failureSubCode: SourcingScoringFailureSubCode | null;
       invocation: CandidateScoringInvocationMetadata;
       modelOutput?: unknown;
       outcome: "failed";
+      providerRetry: CandidateScoringProviderRetry | null;
     }>;
 
 export type SettleSourcingEvaluationResult = Readonly<{
@@ -644,16 +671,35 @@ function invocationMetadata(
 
 function failedSettlement(
   outcome: Extract<CandidateScoringOutcome, { outcome: "failed" }>,
+  providerRetry: CandidateScoringProviderRetry | null,
 ): CandidateScoringSettlement {
   return Object.freeze({
     dispatched: outcome.dispatched,
     errorCode: outcome.errorCode,
+    failureSubCode: isSourcingScoringFailureSubCode(outcome.failureCause)
+      ? outcome.failureCause
+      : null,
     invocation: invocationMetadata(outcome),
     ...(outcome.invalidOutput === undefined
       ? {}
       : { modelOutput: outcome.invalidOutput }),
     outcome: "failed" as const,
+    providerRetry,
   });
+}
+
+/**
+ * Whether one more request deadline fits the claim lease. The same bound
+ * admits the first dispatch, so a retry never outlives the fence.
+ */
+function leaseHoldsAnotherRequest(
+  leaseExpiresAt: string,
+  now: () => Date,
+): boolean {
+  const current = now().valueOf();
+  return (
+    Number.isFinite(current) && current + 30_000 < Date.parse(leaseExpiresAt)
+  );
 }
 
 /**
@@ -786,7 +832,7 @@ export async function executeSourcingEvaluation(
     return settleWithReconciliation(
       ports.store,
       claim.fence,
-      failedSettlement(failure),
+      failedSettlement(failure, null),
     );
   }
 
@@ -806,26 +852,46 @@ export async function executeSourcingEvaluation(
       : { outcome: marked.outcome };
   }
 
-  let providerOutcome: CandidateScoringOutcome;
-  try {
-    providerOutcome = await ports.scorer.score({
-      completeEnvelopeUtf8ByteCount: completeInputBytes,
-      inputCanonicalJson: built.value.canonicalJson,
-      prompt: loaded.input.prompt,
+  const request: CandidateScoringRequest = Object.freeze({
+    completeEnvelopeUtf8ByteCount: completeInputBytes,
+    inputCanonicalJson: built.value.canonicalJson,
+    prompt: loaded.input.prompt,
+  });
+  const invokeScorer = async (): Promise<CandidateScoringOutcome> => {
+    try {
+      return await ports.scorer.score(request);
+    } catch {
+      // A throw after the calling boundary proves nothing about dispatch.
+      return {
+        ...unknownInvocationMetadata,
+        dispatched: true,
+        errorCode: "provider_unavailable",
+        failureCause: "scorer_threw",
+        outcome: "failed",
+      };
+    }
+  };
+  let providerOutcome = await invokeScorer();
+  // Exactly one retry, inside the same attempt, provider effect and lease,
+  // for a provider answer that is definite and unbilled. An ambiguous lost
+  // connection or a thrown scorer is never re-sent.
+  let providerRetry: CandidateScoringProviderRetry | null = null;
+  if (
+    providerOutcome.outcome === "failed" &&
+    providerOutcome.errorCode === "provider_unavailable" &&
+    isSourcingScoringRetryableFailureSubCode(providerOutcome.failureCause) &&
+    leaseHoldsAnotherRequest(claim.leaseExpiresAt, dependencies.now)
+  ) {
+    providerRetry = Object.freeze({
+      retriedFailureSubCode: providerOutcome.failureCause,
     });
-  } catch {
-    providerOutcome = {
-      ...unknownInvocationMetadata,
-      dispatched: true,
-      errorCode: "provider_unavailable",
-      outcome: "failed",
-    };
+    providerOutcome = await invokeScorer();
   }
   if (providerOutcome.outcome === "failed") {
     return settleWithReconciliation(
       ports.store,
       claim.fence,
-      failedSettlement(providerOutcome),
+      failedSettlement(providerOutcome, providerRetry),
     );
   }
 
@@ -837,9 +903,13 @@ export async function executeSourcingEvaluation(
     return settleWithReconciliation(ports.store, claim.fence, {
       dispatched: true,
       errorCode: "sourcing_scoring_evidence_invalid",
+      failureSubCode: isSourcingScoringFailureSubCode(evaluated.error.code)
+        ? evaluated.error.code
+        : null,
       invocation: invocationMetadata(providerOutcome),
       modelOutput: providerOutcome.output,
       outcome: "failed",
+      providerRetry,
     });
   }
   return settleWithReconciliation(ports.store, claim.fence, {
@@ -847,5 +917,6 @@ export async function executeSourcingEvaluation(
     invocation: invocationMetadata(providerOutcome),
     modelOutput: providerOutcome.output,
     outcome: "accepted",
+    providerRetry,
   });
 }

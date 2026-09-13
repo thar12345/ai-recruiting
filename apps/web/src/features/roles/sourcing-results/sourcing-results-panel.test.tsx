@@ -449,6 +449,7 @@ describe("SourcingResultsPanel", () => {
               request: quote,
               requestReason: "available",
               source: null,
+              stage2FailureSubCode: null,
               stage2Status: "not_registered",
               state: "not_requested",
             },
@@ -490,6 +491,7 @@ describe("SourcingResultsPanel", () => {
       },
       requestReason: "available" as const,
       source: "automatic" as const,
+      stage2FailureSubCode: null,
       stage2Status: "not_registered" as const,
       state: "unknown" as const,
     };
@@ -589,7 +591,8 @@ describe("SourcingResultsPanel", () => {
           ...state(scoredResult()),
           summary: {
             candidateCount: 2,
-            enrichedCount: 0,
+            enrichedProfileCount: 0,
+            stage2ScoredCount: 0,
             evaluatedCount: 1,
             medianEvidenceCoverage: "0.4000",
             medianSignalCoverageBp: 5556,
