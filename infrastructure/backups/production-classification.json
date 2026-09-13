@@ -578,6 +578,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_strategy_ai_invocation_policies",
+      "disposition": "migration-recreated"
+    },
+    {
       "name": "app.strategies",
       "disposition": "exported"
     },
