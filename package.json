@@ -49,6 +49,7 @@
     "test:strategy-review-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-strategy-review-concurrency.ts",
     "test:sending-launch-recovery": "tsx scripts/local/verify-sending-launch-recovery.ts",
     "test:enrollment-control-concurrency": "tsx scripts/local/verify-enrollment-control-concurrency.ts --database-port=54322",
+    "test:sending-release-authority-concurrency": "tsx scripts/local/verify-sending-release-authority-concurrency.ts",
     "test:sending-observation-concurrency": "tsx scripts/local/verify-sending-observation-concurrency.ts --database-port=54322",
     "test:sourcing-run-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-sourcing-run-concurrency.ts",
     "test:sourcing-surface-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-sourcing-run-concurrency.ts --surface",
@@ -75,7 +76,7 @@
     "format": "prettier . --write",
     "format:check": "prettier . --check",
     "check": "pnpm db:generate:check && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build:test && pnpm build:workflows:test",
-    "check:foundation": "pnpm check && pnpm local:setup && pnpm local:health && pnpm test:auth-foundation && pnpm test:worker-foundation && pnpm test:ai-prompt-foundation && pnpm db:test && pnpm test:local-outreach-acceptance-concurrency && pnpm test:campaign-sequence-concurrency-foundation && pnpm test:strategy-review-foundation && pnpm test:sourcing-run-foundation && pnpm test:sourcing-surface-foundation && pnpm db:drift && pnpm local:setup && pnpm test:sending-observation-concurrency && pnpm backup:recovery:smoke && pnpm local:setup && pnpm test:integration && pnpm test:enrollment-control-concurrency"
+    "check:foundation": "pnpm check && pnpm local:setup && pnpm local:health && pnpm test:auth-foundation && pnpm test:worker-foundation && pnpm test:ai-prompt-foundation && pnpm db:test && pnpm test:sending-release-authority-concurrency --confirm-disposable-local && pnpm test:local-outreach-acceptance-concurrency && pnpm test:campaign-sequence-concurrency-foundation && pnpm test:strategy-review-foundation && pnpm test:sourcing-run-foundation && pnpm test:sourcing-surface-foundation && pnpm db:drift && pnpm local:setup && pnpm test:sending-observation-concurrency && pnpm backup:recovery:smoke && pnpm local:setup && pnpm test:integration && pnpm test:enrollment-control-concurrency"
   },
   "engines": {
     "node": ">=24.19.0 <25",
