@@ -84,7 +84,8 @@ const signals = Object.freeze({
 
 const summary = Object.freeze({
   candidateCount: 1,
-  enrichedCount: 0,
+  enrichedProfileCount: 0,
+  stage2ScoredCount: 0,
   evaluatedCount: 1,
   medianEvidenceCoverage: "1.0000",
   medianSignalCoverageBp: 1111,
@@ -196,6 +197,7 @@ describe("Sourcing surface contracts", () => {
           scoringReservationMilliUsd: 176,
         },
         source: null,
+        stage2FailureSubCode: null,
         stage2Status: "not_registered" as const,
         state: "not_requested" as const,
       },
@@ -427,12 +429,41 @@ describe("Sourcing surface contracts", () => {
       generation: null,
       request,
       source: null,
+      stage2FailureSubCode: null,
       stage2Status: "not_registered" as const,
       state: "not_requested" as const,
     };
     expect(
       sourcingRunResultEnrichmentSchema.safeParse(notRequested).success,
     ).toBe(true);
+    const loaded = {
+      ...notRequested,
+      generation: 1,
+      request: { ...request, available: false, reason: "already_enriched" },
+      source: "automatic",
+      state: "loaded",
+    };
+    expect(
+      sourcingRunResultEnrichmentSchema.safeParse({
+        ...loaded,
+        stage2FailureSubCode: "sourcing_scoring_evidence_claim_invalid",
+        stage2Status: "failed",
+      }).success,
+    ).toBe(true);
+    expect(
+      sourcingRunResultEnrichmentSchema.safeParse({
+        ...loaded,
+        stage2FailureSubCode: "provider_http_server_error",
+        stage2Status: "succeeded",
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingRunResultEnrichmentSchema.safeParse({
+        ...loaded,
+        stage2FailureSubCode: "an_open_code",
+        stage2Status: "failed",
+      }).success,
+    ).toBe(false);
     expect(
       sourcingRunResultEnrichmentSchema.safeParse({
         ...notRequested,

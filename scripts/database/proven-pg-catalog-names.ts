@@ -28,6 +28,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "array_position",
   "array_remove",
   "array_to_json",
+  "array_to_string",
   "ascii",
   "bool",
   "bool_and",

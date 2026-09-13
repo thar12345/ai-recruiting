@@ -213,7 +213,7 @@ select is((
   'attempt ownership survives an explicitly authorized work generation advance');
 
 select ok(pg_catalog.pg_get_functiondef(
-  'private.settle_sourcing_candidate_evaluation_a508(uuid,uuid,text,jsonb,text,jsonb,text,text)'::regprocedure
+  'private.settle_sourcing_candidate_evaluation_a508(uuid,uuid,text,jsonb,text,jsonb,text,text,text,smallint,text)'::regprocedure
   ) like '%actual_currency_minor:=(actual_micro+9999)/10000%',
   'the retained settlement body rounds generic ai_runs cost to USD cents');
 

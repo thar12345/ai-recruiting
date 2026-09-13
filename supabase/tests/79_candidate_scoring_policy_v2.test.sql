@@ -271,7 +271,7 @@ where policy_row.id='openai-gpt-5.6-terra-2026-09-11-v3';
 
 select is(private.sourcing_scoring_criterion_evidence_json(pg_temp.a517s_id(110)),
   '{
-    "classifierVersion":"strategy-criterion-evidence-v3",
+    "classifierVersion":"strategy-criterion-evidence-v4",
     "evidenceScope":"search",
     "criteria":[
       {"criterionId":"outbound_sales","evidenceKinds":["title"],
@@ -449,6 +449,42 @@ select is((select private.sourcing_candidate_evaluation_v1_validation(
     '[{"fieldId":"basic_profile.headline","valueJson":"\"Outbound sales development representative\""}]'
   )) from a517s_output),'valid',
   'policy v1 validation alone would not have caught the unresolvable finding');
+
+-- PRO-204: unknown may cite present evidence with a null or exact value, and a
+-- sentence terminal may be followed by closing quotation marks.
+select is((select private.sourcing_candidate_evaluation_v2_validation(
+  pg_temp.a517s_id(130),pg_catalog.jsonb_set(output,'{assessments,1,evidence}',
+    '[{"fieldId":"basic_profile.headline","valueJson":null}]'))
+  from a517s_output),'valid',
+  'an unknown finding may cite present evidence that does not settle it');
+select is((select private.sourcing_candidate_evaluation_v2_validation(
+  pg_temp.a517s_id(130),pg_catalog.jsonb_set(output,'{assessments,1,evidence}',
+    '[{"fieldId":"basic_profile.headline","valueJson":"\"Outbound sales development representative\""}]'))
+  from a517s_output),'valid',
+  'an unknown finding may cite the exact present value');
+select is((select private.sourcing_candidate_evaluation_v2_validation(
+  pg_temp.a517s_id(130),pg_catalog.jsonb_set(output,'{assessments,1,evidence}',
+    '[{"fieldId":"basic_profile.headline","valueJson":"\"Invented value\""}]'))
+  from a517s_output),'invalid_evidence',
+  'an unknown finding never cites an altered value');
+select is((select private.sourcing_candidate_evaluation_v2_validation(
+  pg_temp.a517s_id(130),pg_catalog.jsonb_set(
+    pg_catalog.jsonb_set(output,'{reason,text}',
+      '"Outbound sales title is supported by \"Outbound sales development representative.\""'),
+    '{assessments,0,explanation}',
+    '"The headline reads \"Outbound sales development representative.\""'))
+  from a517s_output),'valid',
+  'a sentence may end with closing quotation marks after its terminal');
+select is((select private.sourcing_candidate_evaluation_v2_validation(
+  pg_temp.a517s_id(130),pg_catalog.jsonb_set(output,'{reason,text}',
+    '"Outbound sales title is supported with limited evidence.\""'))
+  from a517s_output),'valid',
+  'a lone closing quotation mark after the terminal still ends one sentence');
+select is((select private.sourcing_candidate_evaluation_v2_validation(
+  pg_temp.a517s_id(130),pg_catalog.jsonb_set(output,'{reason,text}',
+    '"Outbound sales title is supported\""'))
+  from a517s_output),'invalid_schema',
+  'a closing quotation mark without a terminal is not a sentence');
 
 select is((select private.settle_sourcing_candidate_evaluation(
   pg_temp.a517s_id(130),pg_temp.a517s_id(131),'succeeded',

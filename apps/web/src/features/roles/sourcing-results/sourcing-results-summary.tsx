@@ -48,10 +48,17 @@ export function SourcingResultsSummaryCard({
       }),
     },
     {
-      key: "enriched",
-      value: t("enrichedValue", {
-        count: summary.enrichedCount,
-        evaluated: summary.evaluatedCount,
+      key: "enrichedProfiles",
+      value: t("enrichedProfilesValue", {
+        candidates: summary.candidateCount,
+        count: summary.enrichedProfileCount,
+      }),
+    },
+    {
+      key: "stage2Scored",
+      value: t("stage2ScoredValue", {
+        count: summary.stage2ScoredCount,
+        enriched: summary.enrichedProfileCount,
       }),
     },
     {
