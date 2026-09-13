@@ -315,10 +315,10 @@ select ok(
 select ok(
   pg_catalog.pg_get_functiondef(
     'private.register_sourcing_stage_2_evaluation(uuid,uuid,timestamp with time zone)'::regprocedure)
-    like '%stage_2_reserved_cost_milli_usd_per_attempt%'
+    like '%sourcing_scoring_stage_limits(policy_record.id,2)%'
   and pg_catalog.pg_get_functiondef(
     'private.sourcing_enrichment_request_context(uuid)'::regprocedure)
-    like '%stage_2_reserved_cost_milli_usd_per_attempt%'
+    like '%sourcing_scoring_stage_limits(scoring_record.id,2)%'
   and pg_catalog.pg_get_functiondef(
     'private.request_sourcing_run(uuid,uuid,uuid,bigint,uuid,uuid,bigint,text,text,uuid,uuid,uuid,uuid,integer,integer,text,uuid,integer,date,jsonb,text,text,text,text,integer,integer,jsonb,text,jsonb,jsonb,text,text,bigint,bigint,integer,integer,integer,uuid,uuid)'::regprocedure)
     like '%stage_2_scoring_maximum_milli_usd%',
