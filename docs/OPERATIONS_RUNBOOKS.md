@@ -1213,8 +1213,12 @@ default, so the checked runtime makes no company call and reads no feed.
    or stale `employerFactsAdmissionV1` company-endpoint proof for that tier,
    billing stop or insufficient credits) or the gate was cleared. Check the
    latest capability probe settlement before suspecting the Run.
-   They do not retry on their own; a later Run registers its own requests and
-   reuses facts observed within thirty days.
+   `recover-sourcing-employer-facts-v1` re-drives idle pending requests every
+   five minutes through the same admission, and fails requests with no progress
+   for thirty minutes as `employer_facts_stalled`. Do not reset a stalled or
+   `unknown` request to `pending`; a later Run registers its own requests and
+   reuses facts observed within thirty days. Receptivity signals for the Run
+   wait until no request is pending or calling (`employer_facts_pending`).
 4. An expired `calling` attempt becomes terminal `unknown` at the next admission
    for that Run. It is a possible dispatch: never delete it, clear its claim or
    re-send its companies. Reconcile billing from provider evidence.
@@ -1242,7 +1246,11 @@ A5-18 computes receptivity signals deterministically inside
    run only after scoring fan-out, reconciliation and any gated employer facts
    and retrieval probe settle; a Run whose workflow stopped earlier shows
    "signals not computed" until a later execution of the same Run generation
-   resumes the `compute-candidate-signals-{n}` steps.
+   resumes the `compute-candidate-signals-{n}` steps. While an employer-fact
+   request is still `pending` or `calling` the input read answers
+   `employer_facts_pending` and writes nothing; the employer-facts recovery
+   cron computes the signals once those requests settle or are closed as
+   stalled. Never close requests by hand to hurry signals.
 2. Inspect `app.candidate_signal_evaluations` only through counts, Run and result
    IDs, the policy ID, closed flag outcomes, scores and coverage. The table holds
    no person data; do not join it to profiles in tickets.

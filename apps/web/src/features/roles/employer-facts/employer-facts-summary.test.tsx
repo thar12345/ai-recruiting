@@ -18,7 +18,7 @@ const counts = Object.freeze({
 });
 
 describe("employer facts summary", () => {
-  it("states persisted loaded, pending and unresolved employers", () => {
+  it("states persisted loaded, Enrich, pending, failed and unresolved employers", () => {
     renderWithIntl(
       <EmployerFactsSummary view={{ counts, runNumber: 4, status: "ready" }} />,
     );
@@ -28,10 +28,42 @@ describe("employer facts summary", () => {
     expect(
       screen.getByText("Run 4: employer facts loaded for 12 of 18 employers."),
     ).toBeVisible();
-    expect(screen.getByText("2 still in progress.")).toBeVisible();
     expect(
-      screen.getByText("4 not found, skipped by budget or unavailable."),
+      screen.getByText("Company Enrich loaded for 1 of 2 employers."),
     ).toBeVisible();
+    expect(
+      screen.getByText(
+        "2 still in progress. Receptivity signals are computed once they finish.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText("1 failed, stalled or left unknown."),
+    ).toBeVisible();
+    expect(screen.getByText("3 not found or skipped by budget.")).toBeVisible();
+  });
+
+  it("omits the Enrich, pending and failure lines when there is nothing to state", () => {
+    renderWithIntl(
+      <EmployerFactsSummary
+        view={{
+          counts: {
+            ...counts,
+            enrichLoadedCount: 0,
+            enrichRequestedCount: 0,
+            failedCount: 0,
+            notFoundCount: 0,
+            pendingCount: 0,
+            skippedBudgetCount: 0,
+          },
+          runNumber: 4,
+          status: "ready",
+        }}
+      />,
+    );
+    expect(screen.queryByText(/Company Enrich/u)).toBeNull();
+    expect(screen.queryByText(/still in progress/u)).toBeNull();
+    expect(screen.queryByText(/failed, stalled/u)).toBeNull();
+    expect(screen.queryByText(/not found or skipped/u)).toBeNull();
   });
 
   it("renders nothing for a Run that never requested employer facts", () => {

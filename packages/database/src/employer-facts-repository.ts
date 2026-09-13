@@ -1,8 +1,10 @@
 import {
   parseAdmitEmployerFactCallResult,
+  parseRecoverSourcingEmployerFactsResult,
   parseRegisterEmployerFactRequestsResult,
   parseSettleEmployerFactCallResult,
   parseSourcingRunEmployerFactsSummaryResult,
+  type EmployerFactsRecoveryStore,
   type EmployerFactsStore,
   type SourcingRunEmployerFactsReadStore,
 } from "@provena/application";
@@ -28,7 +30,7 @@ function result(rows: unknown): unknown {
 /** Worker-only employer-facts fence. Every answer is parsed against its closed contract. */
 export function createEmployerFactsRepository(
   execute: EmployerFactsQueryExecutor,
-): EmployerFactsStore {
+): EmployerFactsStore & EmployerFactsRecoveryStore {
   return {
     async registerEmployerFactRequests(input) {
       return parseRegisterEmployerFactRequestsResult(
@@ -54,6 +56,14 @@ export function createEmployerFactsRepository(
           await execute`select private.settle_employer_fact_call(
             ${input.attemptId}::uuid,${input.claimToken}::uuid,
             ${JSON.stringify(input.result)}::jsonb) as result`,
+        ),
+      );
+    },
+    async recoverSourcingEmployerFacts(input) {
+      return parseRecoverSourcingEmployerFactsResult(
+        result(
+          await execute`select private.recover_sourcing_employer_facts(
+            ${input.maximumRuns}::integer,${input.correlationId}::uuid) as result`,
         ),
       );
     },

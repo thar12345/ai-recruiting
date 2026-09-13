@@ -1103,7 +1103,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 49 and
+            .function_count == 50 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1279,7 +1279,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 49 and
+            .function_count == 50 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1402,6 +1402,7 @@ jobs:
               "reconcile-provider-v1",
               "reconcile-sending-v1",
               "recover-a5-sourcing-v1",
+              "recover-sourcing-employer-facts-v1",
               "recover-sourcing-enrichment-v1",
               "redact-webhook-payloads-v1",
               "release-sends-v1",
@@ -1453,6 +1454,7 @@ jobs:
               ["reconcile-provider-v1", 2],
               ["reconcile-sending-v1", 2],
               ["recover-a5-sourcing-v1", 2],
+              ["recover-sourcing-employer-facts-v1", 1],
               ["recover-sourcing-enrichment-v1", 1],
               ["redact-webhook-payloads-v1", 1],
               ["release-sends-v1", 1],

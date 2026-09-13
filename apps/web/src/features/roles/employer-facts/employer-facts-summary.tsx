@@ -15,8 +15,7 @@ export function EmployerFactsSummary({
       </p>
     );
   const { counts } = view;
-  const unresolved =
-    counts.notFoundCount + counts.failedCount + counts.skippedBudgetCount;
+  const unresolved = counts.notFoundCount + counts.skippedBudgetCount;
   return (
     <section
       aria-label={t("label")}
@@ -29,9 +28,22 @@ export function EmployerFactsSummary({
           total: counts.employerCount,
         })}
       </p>
+      {counts.enrichRequestedCount > 0 ? (
+        <p className="text-muted-foreground">
+          {t("enrich", {
+            loaded: counts.enrichLoadedCount,
+            requested: counts.enrichRequestedCount,
+          })}
+        </p>
+      ) : null}
       {counts.pendingCount > 0 ? (
         <p className="text-muted-foreground">
           {t("pending", { count: counts.pendingCount })}
+        </p>
+      ) : null}
+      {counts.failedCount > 0 ? (
+        <p className="text-muted-foreground">
+          {t("failed", { count: counts.failedCount })}
         </p>
       ) : null}
       {unresolved > 0 ? (

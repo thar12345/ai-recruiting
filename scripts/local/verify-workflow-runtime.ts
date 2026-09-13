@@ -125,6 +125,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["reconcile-provider-v1", 2],
     ["reconcile-sending-v1", 2],
     ["recover-a5-sourcing-v1", 2],
+    ["recover-sourcing-employer-facts-v1", 1],
     ["recover-sourcing-enrichment-v1", 1],
     ["redact-webhook-payloads-v1", 1],
     ["release-sends-v1", 1],
