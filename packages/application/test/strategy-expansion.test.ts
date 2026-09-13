@@ -112,6 +112,7 @@ function fixture() {
         model: "gpt-5.6-terra",
         promptSchemaHash: "c".repeat(64),
         promptTemplate: "Propose a bounded complete Strategy after-state.",
+        timeoutMilliseconds: 30_000,
       },
       outcome: "claimed",
     });
@@ -167,6 +168,56 @@ describe("generateStrategyExpansion", () => {
       }),
     );
   });
+
+  it("claims past the longest reviewed deadline and passes the pinned limits", async () => {
+    const f = fixture();
+    f.claim.mockResolvedValueOnce({
+      ...(await f.claim.getMockImplementation()!({} as never)),
+      metadata: {
+        maximumOutputTokens: 16_000,
+        model: "gpt-5-mini",
+        promptSchemaHash: "c".repeat(64),
+        promptTemplate: "Return only the changed blocks.",
+        timeoutMilliseconds: 150_000,
+      },
+    } as never);
+    await expect(f.run()).resolves.toEqual({ outcome: "proposed" });
+    expect(f.claim).toHaveBeenCalledWith(
+      expect.objectContaining({ leaseSeconds: 240 }),
+    );
+    expect(f.generate.mock.calls[0]?.[1]).toMatchObject({
+      maximumOutputTokens: 16_000,
+      timeoutMilliseconds: 150_000,
+    });
+  });
+
+  it.each([
+    { maximumOutputTokens: 16_000, timeoutMilliseconds: 30_000 },
+    { maximumOutputTokens: 4_000, timeoutMilliseconds: 240_000 },
+  ])(
+    "settles unreviewed or lease-exceeding limits %o without a provider call",
+    async (limits) => {
+      const f = fixture();
+      f.claim.mockResolvedValueOnce({
+        ...(await f.claim.getMockImplementation()!({} as never)),
+        metadata: {
+          model: "gpt-5-mini",
+          promptSchemaHash: "c".repeat(64),
+          promptTemplate: "Return only the changed blocks.",
+          ...limits,
+        },
+      } as never);
+      await expect(f.run()).resolves.toEqual({ outcome: "proposed" });
+      expect(f.generate).not.toHaveBeenCalled();
+      expect(f.settle).toHaveBeenCalledWith(
+        expect.objectContaining({
+          errorCode: "configuration_unavailable",
+          output: null,
+          usage: null,
+        }),
+      );
+    },
+  );
 
   it("settles malformed provider output as invalid without retrying the model", async () => {
     const f = fixture();

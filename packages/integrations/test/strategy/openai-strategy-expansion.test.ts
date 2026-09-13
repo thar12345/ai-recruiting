@@ -1,3 +1,4 @@
+import { APIUserAbortError } from "openai";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -6,6 +7,7 @@ import {
   strategyExpansionOpenAIJsonSchema,
   strategyExpansionOpenAIJsonSchemaV3,
   strategyExpansionOpenAIJsonSchemaV3CohortRoutes,
+  strategyExpansionOpenAIJsonSchemaV3CompactCohortRoutes,
   strategyExpansionOpenAIJsonSchemaV3Routes,
 } from "../../src/strategy/openai-strategy-schemas.ts";
 
@@ -21,6 +23,8 @@ const expansionSchemaHashV3Routes =
   "60dc7364cd43d53e7a69f664ce1375a7ef289ad7efc6946f4ed49c2afed5f0f5";
 const expansionSchemaHashV3CohortRoutes =
   "388707b44c82190d9171c5560208425ab0fbff5b430d491e36ada9bacf377637";
+const expansionSchemaHashV3CompactCohortRoutes =
+  "e668855634aa22b7c9ecdbf663a239d4767c537589e188edcf44149e09907ffb";
 
 const baseContent = {
   criteria: {
@@ -343,6 +347,138 @@ describe("OpenAI Strategy expansion adapter", () => {
       status: "failed",
     });
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it("sends the compact schema and reviewed V2 limits only for the pinned V6 prompt", async () => {
+    const inputV3 = {
+      ...input,
+      baseContent: {
+        ...baseContent,
+        filters: { ...baseContent.filters, schemaVersion: 3 as const },
+      },
+    };
+    const changedFilters = {
+      ...output.afterState.filters,
+      schemaVersion: 3 as const,
+    };
+    const sender = {
+      create: vi.fn().mockResolvedValue(
+        openAIResponse({
+          ...output,
+          afterState: {
+            criteria: null,
+            filters: { ...changedFilters, routes: null },
+          },
+        }),
+      ),
+    };
+    const metadata = {
+      maximumOutputTokens: 16_000,
+      model: "gpt-5-mini",
+      promptSchemaHash: expansionSchemaHashV3CompactCohortRoutes,
+      promptTemplate: "Return only the changed blocks.",
+      timeoutMilliseconds: 150_000,
+    };
+    // An unchanged block is restored from the exact base before validation.
+    await expect(
+      createOpenAIStrategyExpansionAgentFromSender(sender).generate(
+        inputV3,
+        metadata,
+      ),
+    ).resolves.toMatchObject({
+      output: {
+        afterState: {
+          criteria: inputV3.baseContent.criteria,
+          filters: changedFilters,
+        },
+      },
+      status: "succeeded",
+    });
+    expect(sender.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        max_output_tokens: 16_000,
+        reasoning: { effort: "low" },
+        store: false,
+        text: {
+          format: {
+            name: "strategy_expansion_filters_v3_compact_cohort_routes",
+            schema: strategyExpansionOpenAIJsonSchemaV3CompactCohortRoutes,
+            strict: true,
+            type: "json_schema",
+          },
+        },
+      }),
+      { maxRetries: 0, signal: expect.any(AbortSignal), timeout: 150_000 },
+    );
+
+    const noChange = {
+      create: vi.fn().mockResolvedValue(
+        openAIResponse({
+          ...output,
+          afterState: { criteria: null, filters: null },
+          changedBlocks: [],
+        }),
+      ),
+    };
+    await expect(
+      createOpenAIStrategyExpansionAgentFromSender(noChange).generate(
+        inputV3,
+        metadata,
+      ),
+    ).resolves.toMatchObject({
+      output: { afterState: inputV3.baseContent, changedBlocks: [] },
+      status: "succeeded",
+    });
+
+    // Every unreviewed cap and deadline pairing is refused before a call.
+    const create = vi.fn();
+    for (const limits of [
+      { maximumOutputTokens: 16_000, timeoutMilliseconds: 30_000 },
+      { maximumOutputTokens: 4_000, timeoutMilliseconds: 150_000 },
+      { maximumOutputTokens: 16_000, timeoutMilliseconds: 240_000 },
+    ]) {
+      await expect(
+        createOpenAIStrategyExpansionAgentFromSender({ create }).generate(
+          inputV3,
+          { ...metadata, ...limits },
+        ),
+      ).resolves.toMatchObject({
+        errorCode: "configuration_unavailable",
+        status: "failed",
+      });
+    }
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("maps a deadline abort and an output-cap stop to the timeout failure", async () => {
+    const aborted = {
+      create: vi.fn().mockRejectedValue(new APIUserAbortError()),
+    };
+    await expect(
+      createOpenAIStrategyExpansionAgentFromSender(aborted).generate(input, {
+        maximumOutputTokens: 4_000,
+        model: "gpt-5-mini",
+        promptSchemaHash: expansionSchemaHashV2,
+        promptTemplate: "Return one complete bounded after-state.",
+        timeoutMilliseconds: 30_000,
+      }),
+    ).resolves.toMatchObject({ errorCode: "timeout", status: "failed" });
+    const capped = {
+      create: vi.fn().mockResolvedValue({
+        ...openAIResponse(output),
+        incomplete_details: { reason: "max_output_tokens" },
+        status: "incomplete",
+      }),
+    };
+    await expect(
+      createOpenAIStrategyExpansionAgentFromSender(capped).generate(input, {
+        maximumOutputTokens: 4_000,
+        model: "gpt-5-mini",
+        promptSchemaHash: expansionSchemaHashV2,
+        promptTemplate: "Return one complete bounded after-state.",
+        timeoutMilliseconds: 30_000,
+      }),
+    ).resolves.toMatchObject({ errorCode: "timeout", status: "failed" });
   });
 
   it("maps malformed output and provider detail to closed safe failures", async () => {

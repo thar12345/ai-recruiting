@@ -159,7 +159,25 @@ vi.mock("../../../observability", () => {
   };
 });
 
-import { GET, PUT } from "./route";
+import {
+  sourcingStrategyAiPolicyV2,
+  strategyProposalClaimLeaseSeconds,
+} from "@provena/application";
+
+import { GET, maxDuration, PUT } from "./route";
+
+describe("Strategy proposal step timing", () => {
+  it("lets one proposal step outlive its claim lease and longest deadline", () => {
+    // The claim lease already covers the longest reviewed deadline plus
+    // settlement, so a step inside the serve duration settles under its claim.
+    expect(strategyProposalClaimLeaseSeconds * 1_000).toBeGreaterThan(
+      sourcingStrategyAiPolicyV2.requestTimeoutMilliseconds,
+    );
+    expect(maxDuration).toBeGreaterThanOrEqual(
+      strategyProposalClaimLeaseSeconds,
+    );
+  });
+});
 import { createStrategyAiPorts } from "../../../lib/strategy-ai";
 
 describe("Inngest serve route", () => {

@@ -79,10 +79,11 @@ describe("Strategy expansion claim", () => {
             strategyVersionId: "00000000-0000-4000-8000-000000000206",
           },
           metadata: {
-            maximumOutputTokens: 4000,
+            maximumOutputTokens: 16000,
             model: "synthetic-model",
             promptSchemaHash: "c".repeat(64),
             promptTemplate: "Synthetic template.",
+            timeoutMilliseconds: 150000,
           },
           outcome: "claimed",
           schemaVersion: 1,
@@ -102,6 +103,29 @@ describe("Strategy expansion claim", () => {
     expect(claim.outcome).toBe("claimed");
     if (claim.outcome !== "claimed") return;
     expect(claim.input.baseContent.filters.schemaVersion).toBe(3);
+    expect(claim.metadata).toMatchObject({
+      maximumOutputTokens: 16000,
+      timeoutMilliseconds: 150000,
+    });
+
+    // A claim without the pinned deadline is a contract failure, never a
+    // silently assumed limit.
+    const [row] = await execute.mock.results[0]!.value;
+    const withoutDeadline = structuredClone(row) as {
+      result: { metadata: Record<string, unknown> };
+    };
+    delete withoutDeadline.result.metadata.timeoutMilliseconds;
+    execute.mockResolvedValueOnce([withoutDeadline] as never);
+    await expect(
+      createStrategyExpansionRepository(execute).claimStrategyExpansion({
+        claimToken: "00000000-0000-4000-8000-000000000201",
+        correlationId: "00000000-0000-4000-8000-000000000207",
+        leaseSeconds: 240,
+        outboxEventId: "00000000-0000-4000-8000-000000000208",
+        proposalId: "00000000-0000-4000-8000-000000000203",
+        workflowRunId: "synthetic-run",
+      }),
+    ).rejects.toThrow();
   });
 });
 
