@@ -1,3 +1,4 @@
+import { strategyPromptTemplateMaximumCodePoints } from "@provena/application";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -98,19 +99,54 @@ describe("Strategy feedback review claim", () => {
       timeoutMilliseconds: 150000,
     });
 
-    // A claim without the pinned deadline is a contract failure, never a
-    // silently assumed limit.
+    // A claim without the pinned deadline, with a template the loader refuses
+    // or with a malformed feedback input fails its claim with a closed cause,
+    // never a silently assumed limit or an error that holds the lease.
     const [row] = await execute.mock.results[0]!.value;
+    const claimAgain = (claimed: unknown) => {
+      execute.mockResolvedValueOnce([claimed] as never);
+      return createStrategyFeedbackReviewRepository(
+        execute,
+      ).claimStrategyFeedbackReview(claimCommand);
+    };
+    const inputInvalid = {
+      claimToken: "00000000-0000-4000-8000-000000000201",
+      generation: 1,
+      outcome: "input_invalid",
+    };
     const withoutDeadline = structuredClone(row) as {
       result: { metadata: Record<string, unknown> };
     };
     delete withoutDeadline.result.metadata.timeoutMilliseconds;
-    execute.mockResolvedValueOnce([withoutDeadline] as never);
+    await expect(claimAgain(withoutDeadline)).resolves.toEqual(inputInvalid);
+
+    const withTemplate = (template: string) => {
+      const claimed = structuredClone(row) as {
+        result: { metadata: Record<string, unknown> };
+      };
+      claimed.result.metadata.promptTemplate = template;
+      return claimAgain(claimed);
+    };
     await expect(
-      createStrategyFeedbackReviewRepository(
-        execute,
-      ).claimStrategyFeedbackReview(claimCommand),
-    ).rejects.toThrow();
+      withTemplate("r".repeat(strategyPromptTemplateMaximumCodePoints)),
+    ).resolves.toMatchObject({ outcome: "claimed" });
+    await expect(
+      withTemplate("r".repeat(strategyPromptTemplateMaximumCodePoints + 1)),
+    ).resolves.toEqual(inputInvalid);
+
+    const withMalformedFeedback = structuredClone(row) as {
+      result: { input: Record<string, unknown> };
+    };
+    withMalformedFeedback.result.input.feedbackInputs = [{ kind: "unknown" }];
+    await expect(claimAgain(withMalformedFeedback)).resolves.toEqual(
+      inputInvalid,
+    );
+
+    const unclaimable = structuredClone(row) as {
+      result: Record<string, unknown>;
+    };
+    unclaimable.result.claimToken = "not-a-claim-token";
+    await expect(claimAgain(unclaimable)).rejects.toThrow();
   });
 });
 

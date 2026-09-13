@@ -255,13 +255,27 @@ describe("workflows environment", () => {
         A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: "1",
       }).a5StrategyFeedbackReviewAiEnabled,
     ).toBe(true);
-    expect(() =>
+    expect(
       parseWorkflowsEnv({
         ...hostedWorkflowsEnv,
-        A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: "true",
-      }),
-    ).toThrow(/A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED/u);
+        A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: "",
+      }).a5StrategyFeedbackReviewAiEnabled,
+    ).toBe(false);
   });
+
+  // An unset or blank gate is off; `0` is not an off value and fails
+  // configuration validation like any other non-literal value.
+  it.each(["0", "true", "false", " ", " 1", "1 "])(
+    "rejects the non-literal A5 feedback-review gate value %j",
+    (value) => {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: value,
+        }),
+      ).toThrow(/A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED/u);
+    },
+  );
 
   it("defaults the A5 employer facts gate off and accepts only literal one", () => {
     expect(parseWorkflowsEnv(hostedWorkflowsEnv).a5EmployerFactsEnabled).toBe(
