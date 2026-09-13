@@ -104,7 +104,7 @@ export function reviewedStrategyAgentV10Template(): string {
   return (
     reviewedStrategyAgentV9Template() +
     migrationPiece(
-      "20260913130200_seed_strategy_generation_v14_prompts.sql",
+      "20260913150200_seed_strategy_generation_v14_prompts.sql",
       "strategy_agent_prompt_v10_amendment",
     )
   );

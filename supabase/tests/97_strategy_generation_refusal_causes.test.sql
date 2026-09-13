@@ -17,7 +17,7 @@ set local role provena_migrator;
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision = '20260913130100'
+    where revision = '20260913150100'
       and minimum_runtime_revision = '20260908022000'
   ),
   'the refusal-cause revision preserves the runtime compatibility floor'

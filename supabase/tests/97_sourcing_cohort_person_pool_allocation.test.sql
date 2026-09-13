@@ -12,7 +12,7 @@ set local role provena_migrator;
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision = '20260913130000'
+    where revision = '20260913150000'
       and minimum_runtime_revision = '20260908022000'
   ),
   'the cohort allocation revision preserves the runtime compatibility floor'

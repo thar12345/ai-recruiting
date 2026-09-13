@@ -66,7 +66,7 @@ export const strategyGenerationV14CanaryCase = Object.freeze({
     "4c29887d4fd1e5017eea78f78bb25a63e7f02ecd46b5895186b5e2e564f94a2a",
 } as const);
 
-const v14PromptFile = "20260913130200_seed_strategy_generation_v14_prompts.sql";
+const v14PromptFile = "20260913150200_seed_strategy_generation_v14_prompts.sql";
 
 function migrationPiece(file: string, tag: string): string {
   const parts = readFileSync(
