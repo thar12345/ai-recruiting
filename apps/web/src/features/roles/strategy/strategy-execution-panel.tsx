@@ -171,6 +171,8 @@ function CompatibilityDialog({
     if (state.status === "success" && !successHandledRef.current) {
       successHandledRef.current = true;
       onOpenChange(false);
+      // confirmStrategyCompatibilityAction does not revalidate the route, so
+      // this refresh is the only way the repaired version reaches the page.
       router.refresh();
       document.getElementById("strategy-execution-title")?.focus();
     }

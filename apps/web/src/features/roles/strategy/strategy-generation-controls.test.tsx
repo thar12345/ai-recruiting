@@ -310,6 +310,26 @@ describe("StrategyGenerationControls", () => {
     ).toBe(rotatedIdempotencyKey);
   });
 
+  it.each([
+    ["generation", generateIntent],
+    ["retry", retryIntent],
+    ["latest-prompt regeneration", latestPromptIntent],
+  ] as const)(
+    "commits a queued %s from its revalidating response without a second route refresh",
+    (_kind, intent) => {
+      mocks.state = { jobId: ids.job, status: "success" };
+      renderWithIntl(controls({ intent }));
+
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Strategy generation was queued.",
+      );
+      expect(
+        screen.getByRole("button", { name: "Generation queued" }),
+      ).toBeDisabled();
+      expect(mocks.router.refresh).not.toHaveBeenCalled();
+    },
+  );
+
   it("refreshes active work at most 60 visible times and cleans up on unmount", () => {
     vi.useFakeTimers();
     const view = renderWithIntl(
