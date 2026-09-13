@@ -166,9 +166,13 @@ function fixture() {
   const state = vi
     .fn<SourcingEvaluationStore["loadSourcingEvaluationAttemptState"]>()
     .mockResolvedValue({ outcome: "unsettled" });
+  const failTooLarge = vi
+    .fn<SourcingEvaluationStore["failSourcingEvaluationInputTooLarge"]>()
+    .mockResolvedValue({ outcome: "failed" });
   const score = vi.fn<CandidateScorer["score"]>().mockResolvedValue(succeeded);
   const store: SourcingEvaluationStore = {
     claimSourcingEvaluation: claim,
+    failSourcingEvaluationInputTooLarge: failTooLarge,
     loadSourcingEvaluationAttemptState: state,
     loadSourcingEvaluationInput: load,
     markSourcingEvaluationCalling: mark,
@@ -193,7 +197,7 @@ function fixture() {
         now: () => new Date("2026-09-09T14:00:00.000Z"),
       },
     );
-  return { claim, load, mark, run, score, settle, state };
+  return { claim, failTooLarge, load, mark, run, score, settle, state };
 }
 
 function policyV2Input(
@@ -407,7 +411,7 @@ describe("executeSourcingEvaluation under scoring policy v2", () => {
 
     const unknownVersion = fixture();
     unknownVersion.load.mockResolvedValue({
-      input: policyV2Input("import", prose, "strategy-criterion-evidence-v3"),
+      input: policyV2Input("import", prose, "strategy-criterion-evidence-v4"),
       outcome: "ready",
     });
     await expect(unknownVersion.run()).resolves.toEqual({
@@ -478,6 +482,7 @@ describe("executeSourcingEvaluation", () => {
     const f = fixture();
     const store = {
       claimSourcingEvaluation: f.claim,
+      failSourcingEvaluationInputTooLarge: f.failTooLarge,
       loadSourcingEvaluationAttemptState: f.state,
       loadSourcingEvaluationInput: f.load,
       markSourcingEvaluationCalling: f.mark,
@@ -576,7 +581,7 @@ describe("executeSourcingEvaluation", () => {
     });
   });
 
-  it("refuses an oversized complete prompt before reserving budget", async () => {
+  it("fails an input that cannot fit its request limit before reserving budget", async () => {
     const f = fixture();
     f.load.mockResolvedValue({
       input: {
@@ -585,10 +590,71 @@ describe("executeSourcingEvaluation", () => {
       },
       outcome: "ready",
     });
-    await expect(f.run()).resolves.toEqual({ outcome: "invalid_input" });
+    await expect(f.run()).resolves.toEqual({ outcome: "failed" });
+    expect(f.failTooLarge).toHaveBeenCalledExactlyOnceWith({
+      correlationId: ids.correlation,
+      expectedDeliveryOrdinal: 0,
+      expectedGeneration: 1,
+      workItemId: ids.work,
+    });
     expect(f.claim).not.toHaveBeenCalled();
     expect(f.mark).not.toHaveBeenCalled();
     expect(f.score).not.toHaveBeenCalled();
+  });
+
+  it("fails a rubric the pinned prompt leaves no room for, never as configuration", async () => {
+    const f = fixture();
+    f.load.mockResolvedValue({
+      input: {
+        ...loadedInput,
+        prompt: { ...loadedInput.prompt, template: "x".repeat(63_500) },
+      },
+      outcome: "ready",
+    });
+    f.failTooLarge.mockResolvedValue({ outcome: "stale" });
+    await expect(f.run()).resolves.toEqual({ outcome: "stale" });
+    expect(f.failTooLarge).toHaveBeenCalledOnce();
+    expect(f.claim).not.toHaveBeenCalled();
+  });
+
+  it("keeps a failed pre-claim write retryable as unavailable", async () => {
+    const f = fixture();
+    f.load.mockResolvedValue({
+      input: {
+        ...loadedInput,
+        prompt: { ...loadedInput.prompt, template: "x".repeat(63_900) },
+      },
+      outcome: "ready",
+    });
+    f.failTooLarge.mockRejectedValue(new Error("connection reset"));
+    await expect(f.run()).resolves.toEqual({ outcome: "unavailable" });
+  });
+
+  it("settles an adapter size refusal as an undispatched input_too_large failure", async () => {
+    const f = fixture();
+    f.score.mockResolvedValue({
+      dispatched: false,
+      errorCode: "input_too_large",
+      inputTokenCount: null,
+      outcome: "failed",
+      outputTokenCount: null,
+      providerResponseId: null,
+      usageMeasurementStatus: "unknown",
+    });
+    f.settle.mockResolvedValue({ outcome: "failed" });
+    await expect(f.run()).resolves.toEqual({ outcome: "failed" });
+    expect(f.settle.mock.calls[0]![0].settlement).toEqual({
+      dispatched: false,
+      errorCode: "input_too_large",
+      invocation: {
+        inputTokenCount: null,
+        outputTokenCount: null,
+        providerResponseId: null,
+        usageMeasurementStatus: "unknown",
+      },
+      outcome: "failed",
+    });
+    expect(f.failTooLarge).not.toHaveBeenCalled();
   });
 
   it("rejects malformed delivery ordinals and extra private command data", async () => {
@@ -599,6 +665,7 @@ describe("executeSourcingEvaluation", () => {
           scorer: { configured: true, provider: "openai", score: f.score },
           store: {
             claimSourcingEvaluation: f.claim,
+            failSourcingEvaluationInputTooLarge: f.failTooLarge,
             loadSourcingEvaluationAttemptState: f.state,
             loadSourcingEvaluationInput: f.load,
             markSourcingEvaluationCalling: f.mark,

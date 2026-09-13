@@ -847,6 +847,7 @@
             "batchLabel": "Requested batch",
             "batchOption": "{count, number} profiles",
             "searchEstimate": "Search reservation: up to {credits, number} Crust credits.",
+            "searchEstimateWithCohorts": "Search reservation: up to {credits, number} Crust credits, including up to {cohortCredits, number} for company cohort Searches.",
             "scoringEstimate": "Maximum scoring reservation: {amount} USD. Actual and unknown spend are recorded separately.",
             "scoringUnavailable": "Scoring-credit ceiling is unavailable until the scoring executor and policy are enabled.",
             "open": "Review run request",
@@ -1165,6 +1166,7 @@
             "manual": "Manual review",
             "pending": "Scoring pending",
             "failed": "Scoring unavailable",
+            "inputTooLarge": "This profile holds more evidence than one scoring request can carry, even after its oldest records were left out, so it was not sent for scoring.",
             "work": "Generation {generation, number} · {status}"
           },
           "receptivity": {
@@ -1223,9 +1225,23 @@
           },
           "summary": {
             "title": "Run quality summary",
-            "poolSize": "Provider pool size",
+            "aggregatePoolSize": "Route pools combined",
+            "aggregatePoolSizeValue": "{count, number} matching profiles across {routes, plural, one {# route} other {# routes}}",
+            "aggregatePoolSizeNote": "The combined figure adds each route's own pool. One profile can match more than one route, so it is not a count of distinct profiles.",
             "poolSizeValue": "{count, number} matching profiles",
             "poolSizeUnavailable": "Unavailable",
+            "routePools": "Pool by route",
+            "routePoolLabel": "Route {ordinal, number} · {kind} · {intent}",
+            "routePoolWholeStrategy": "Whole Strategy",
+            "routePoolUnavailable": "Pool not reported",
+            "routePoolEstimate": "Estimated when the Run was requested: {count, number}",
+            "routePoolUpperBound": "Person template before the company cohort: at most {count, number} (an upper bound)",
+            "routePoolsNone": "No route pool is recorded for this Run.",
+            "routeKinds": {
+              "company_cohort": "Company cohort",
+              "filtered": "Filtered",
+              "ranked": "Ranked"
+            },
             "evidenceCoverage": "Median evidence coverage",
             "evidenceCoverageUnavailable": "No scored candidates yet",
             "percentValue": "{percent, number, percent}",
@@ -1616,6 +1632,15 @@
               "role_started": "Most recent employment start first",
               "company_tenure": "Longest company tenure first"
             },
+            "pools": {
+              "within_range": "Pool at generation: about {count, number} people, inside the 50 to 50,000 target.",
+              "too_broad": "Pool at generation: about {count, number} people, above the 50,000 target. A run reads only the first profiles of a pool this broad.",
+              "too_narrow": "Pool at generation: about {count, number} people, below the 50 target.",
+              "cohortUpperBound": "Pool at generation: at most {count, number} people, the person template before the company cohort (an upper bound).",
+              "unmeasured": "Pool not measured: generation saved this version before this route could be counted.",
+              "unmeasuredTitle": "{count, plural, one {# route pool wasn’t measured} other {# route pools weren’t measured}}",
+              "unmeasuredDescription": "Generation ran out of time to count every route before saving this version, so it wasn’t checked against the 50 to 50,000 target. Estimate the pool size before requesting a run."
+            },
             "cohort": {
               "label": "Company-first route",
               "variantCurrent": "People who work now at up to {limit, number} matching companies",
@@ -1778,11 +1803,14 @@
               "title": "Indexed values awaiting a bounded check",
               "check": "Check indexed values",
               "checking": "Checking indexed values…",
-              "bound": "Checks up to five values against provider suggestions. Suggestions never change your Strategy automatically.",
+              "checkingPause": "When the provider asks for a pause between values, this check waits for up to about two and a half minutes.",
+              "bound": "Checks up to five values against provider suggestions, pausing when the provider asks. Suggestions never change your Strategy automatically.",
               "results": {
                 "checked": "Checked {count} values. Continue if more remain.",
+                "checkedProgress": "Checked {count, number} {count, plural, one {value} other {values}}. {remaining, number} still {remaining, plural, one {needs} other {need}} a check. Check again to continue with the rest.",
                 "complete": "Finished checking the current values. Review any remaining unavailable or differing suggestions.",
                 "waiting": "The provider rate limit is occupied. Readiness has refreshed; try again shortly.",
+                "waitingProgress": "Checked {count, number} {count, plural, one {value} other {values}}; {remaining, number} still {remaining, plural, one {needs} other {need}} a check. The provider asked for a {seconds, number}-second pause, longer than this check can wait. Check again after the pause to continue with the rest; finished values are kept.",
                 "forbidden": "An active Member is required.",
                 "stale": "The Strategy changed. Readiness has refreshed.",
                 "unavailable": "The checks could not finish. Readiness has refreshed; manual editing remains available."

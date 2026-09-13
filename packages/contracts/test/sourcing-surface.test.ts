@@ -89,7 +89,8 @@ const summary = Object.freeze({
   medianEvidenceCoverage: "1.0000",
   medianSignalCoverageBp: 1111,
   needsEnrichedEvidenceCount: 0,
-  poolSize: null,
+  aggregatePoolSize: null,
+  routePools: [],
   quadrantCounts: {
     strong_fit_less_likely: 0,
     strong_fit_likely_to_move: 1,

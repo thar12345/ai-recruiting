@@ -70,15 +70,90 @@ describe("candidate signal contracts", () => {
     ).toBe(false);
   });
 
+  it("sums route pools only when every route reported one", () => {
+    const base = {
+      aggregatePoolSize: 74_578,
+      candidateCount: 3,
+      enrichedCount: 0,
+      evaluatedCount: 0,
+      medianEvidenceCoverage: null,
+      medianSignalCoverageBp: null,
+      needsEnrichedEvidenceCount: 0,
+      quadrantCounts: {
+        strong_fit_less_likely: 0,
+        strong_fit_likely_to_move: 0,
+        unscored: 3,
+        weaker_fit_less_likely: 0,
+        weaker_fit_likely_to_move: 0,
+      },
+      routePools: [
+        {
+          intent: "New York engineers",
+          kind: "ranked" as const,
+          ordinal: 0,
+          totalCount: 56_643,
+          estimatedTotalCount: 56_717,
+        },
+        {
+          intent: "New Jersey engineers",
+          kind: "filtered" as const,
+          ordinal: 1,
+          totalCount: 17_935,
+          estimatedTotalCount: null,
+        },
+      ],
+      signalsComputedCount: 0,
+    };
+    expect(sourcingRunResultsSummarySchema.safeParse(base).success).toBe(true);
+    // A single route's figure can no longer stand in for the Run's pools.
+    expect(
+      sourcingRunResultsSummarySchema.safeParse({
+        ...base,
+        aggregatePoolSize: 17_935,
+      }).success,
+    ).toBe(false);
+    const unreported = {
+      ...base,
+      routePools: [
+        base.routePools[0]!,
+        { ...base.routePools[1]!, totalCount: null },
+      ],
+    };
+    expect(sourcingRunResultsSummarySchema.safeParse(unreported).success).toBe(
+      false,
+    );
+    expect(
+      sourcingRunResultsSummarySchema.safeParse({
+        ...unreported,
+        aggregatePoolSize: null,
+      }).success,
+    ).toBe(true);
+    expect(
+      sourcingRunResultsSummarySchema.safeParse({
+        ...base,
+        routePools: [{ ...base.routePools[1]!, ordinal: 1 }],
+        aggregatePoolSize: 17_935,
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingRunResultsSummarySchema.safeParse({
+        ...base,
+        aggregatePoolSize: null,
+        routePools: [],
+      }).success,
+    ).toBe(true);
+  });
+
   it("reconciles the Run summary", () => {
     const summary = {
+      aggregatePoolSize: null,
       candidateCount: 3,
       enrichedCount: 1,
       evaluatedCount: 2,
       medianEvidenceCoverage: "0.4500",
       medianSignalCoverageBp: 6111,
       needsEnrichedEvidenceCount: 1,
-      poolSize: null,
+      routePools: [],
       quadrantCounts: {
         strong_fit_less_likely: 0,
         strong_fit_likely_to_move: 1,

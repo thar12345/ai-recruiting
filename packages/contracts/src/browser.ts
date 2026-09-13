@@ -59,6 +59,8 @@ export {
   candidateSignalFlagKeys,
   candidateSignalOutcomes,
   candidateSignalPolicyV1,
+  candidateSignalPolicyV2,
+  reviewedCandidateSignalPolicy,
   sourcingRunResultsSummarySchema,
   type CandidateResultSignals,
   type SourcingRunResultsSummary,

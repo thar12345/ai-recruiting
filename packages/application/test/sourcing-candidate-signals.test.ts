@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   candidateSignalPolicyV1,
+  candidateSignalPolicyV2,
   type LoadCandidateSignalInputsResult,
 } from "@provena/contracts";
 import {
@@ -110,6 +111,29 @@ function store(
 }
 
 describe("computeCandidateSignalsChunk", () => {
+  it("settles under the exact v2 policy the database loaded", async () => {
+    const signalStore = store(
+      ready({
+        policy: {
+          checksum: candidateSignalPolicyV2.checksum,
+          content: candidateSignalPolicyV2.content,
+          id: candidateSignalPolicyV2.id,
+          versionNumber: candidateSignalPolicyV2.versionNumber,
+        },
+      }),
+    );
+    await expect(
+      computeCandidateSignalsChunk(signalStore, command),
+    ).resolves.toMatchObject({ insertedCount: 1, outcome: "completed" });
+    expect(
+      vi.mocked(signalStore.settleCandidateSignalEvaluations).mock
+        .calls[0]?.[0],
+    ).toMatchObject({
+      policyChecksum: candidateSignalPolicyV2.checksum,
+      policyId: candidateSignalPolicyV2.id,
+    });
+  });
+
   it("computes, scores and settles one chunk under the exact policy", async () => {
     const signalStore = store();
     await expect(

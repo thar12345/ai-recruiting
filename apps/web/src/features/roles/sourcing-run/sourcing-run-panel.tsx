@@ -625,9 +625,22 @@ export function SourcingRunPanel({
   }, [activeRun, a5DialogOpen, mutationPending, refreshPanel]);
 
   const batch = Number(batchSize);
-  const milliCredits = initialState.policy.searchMilliCreditsPerProfile * batch;
-  const estimatedCredits = milliCredits / 1_000;
   const controls = initialState.controls;
+  // A Run reserves every company cohort route's Company Search ceiling beside
+  // the person Search, so the preview names both.
+  const cohortMilliCredits =
+    controls.status === "loaded" ? controls.cohortCompanySearchMilliCredits : 0;
+  const milliCredits =
+    initialState.policy.searchMilliCreditsPerProfile * batch +
+    cohortMilliCredits;
+  const estimatedCredits = milliCredits / 1_000;
+  const searchEstimate =
+    cohortMilliCredits > 0
+      ? t("request.searchEstimateWithCohorts", {
+          cohortCredits: cohortMilliCredits / 1_000,
+          credits: estimatedCredits,
+        })
+      : t("request.searchEstimate", { credits: estimatedCredits });
   const scoringEstimate =
     controls.status === "loaded" &&
     controls.executionAvailable &&
@@ -749,11 +762,7 @@ export function SourcingRunPanel({
               </Select>
             </Field>
             <div className="flex flex-col gap-1 text-sm">
-              <p>
-                {t("request.searchEstimate", {
-                  credits: estimatedCredits,
-                })}
-              </p>
+              <p>{searchEstimate}</p>
               <p className="text-muted-foreground">
                 {scoringEstimate === null
                   ? t("request.scoringUnavailable")
@@ -992,11 +1001,7 @@ export function SourcingRunPanel({
               </DialogDescription>
             </DialogHeader>
             <div className="rounded-lg border p-3 text-sm">
-              <p>
-                {t("request.searchEstimate", {
-                  credits: estimatedCredits,
-                })}
-              </p>
+              <p>{searchEstimate}</p>
               <p className="text-muted-foreground">
                 {scoringEstimate === null
                   ? t("request.scoringUnavailable")

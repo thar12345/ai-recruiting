@@ -50,6 +50,7 @@ const workspace = Object.freeze({
   }),
   currentVersion: null,
   generationEligible: true,
+  generationRoutePools: null,
   latestApproval: null,
   regenerationReason: null,
   latestGeneration: null,

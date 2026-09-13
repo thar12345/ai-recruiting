@@ -234,6 +234,7 @@ describe("loadSourcingRunPanelData", () => {
     expect(result).toMatchObject({
       panel: {
         controls: {
+          cohortCompanySearchMilliCredits: 0,
           exactStrategy,
           executionAvailable: true,
           roleActive: true,

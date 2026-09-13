@@ -544,6 +544,43 @@ describe("SourcingResultsPanel", () => {
     expect(screen.queryByText(/Search fit/u)).not.toBeInTheDocument();
   });
 
+  it("explains a result whose evidence was too large to send for scoring", () => {
+    const failed = renderPanel(
+      scoredResult({
+        evaluation: {
+          failureCode: "input_too_large",
+          outcome: "failed",
+          workGeneration: 1,
+          workItemId: ids.idempotency,
+          workStatus: "failed",
+        },
+      }),
+    );
+    expect(screen.getByText("Scoring unavailable")).toBeVisible();
+    expect(
+      screen.getByText(
+        "This profile holds more evidence than one scoring request can carry, even after its oldest records were left out, so it was not sent for scoring.",
+      ),
+    ).toBeVisible();
+    failed.unmount();
+
+    renderPanel(
+      scoredResult({
+        evaluation: {
+          failureCode: "configuration_unavailable",
+          outcome: "failed",
+          workGeneration: 1,
+          workItemId: ids.idempotency,
+          workStatus: "failed",
+        },
+      }),
+    );
+    expect(screen.getByText("Scoring unavailable")).toBeVisible();
+    expect(
+      screen.queryByText(/more evidence than one scoring request/u),
+    ).not.toBeInTheDocument();
+  });
+
   it("renders the whole-Run summary with an unavailable pool size", () => {
     renderWithIntl(
       <SourcingResultsPanel
@@ -557,7 +594,8 @@ describe("SourcingResultsPanel", () => {
             medianEvidenceCoverage: "0.4000",
             medianSignalCoverageBp: 5556,
             needsEnrichedEvidenceCount: 1,
-            poolSize: null,
+            aggregatePoolSize: null,
+            routePools: [],
             quadrantCounts: {
               strong_fit_less_likely: 0,
               strong_fit_likely_to_move: 1,

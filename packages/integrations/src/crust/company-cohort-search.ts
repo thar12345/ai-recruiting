@@ -24,7 +24,7 @@ import {
   MalformedBodyError,
   readJson,
 } from "./http.ts";
-import { readCrustMetadata } from "./metadata.ts";
+import { readCrustReceiptMetadata } from "./metadata.ts";
 import { crustProfessionalSearchHttpFailure } from "./professional-search-contract.ts";
 
 export const crustCompanyCohortSearchUrl =
@@ -155,23 +155,6 @@ const unknownMetadata = Object.freeze({
   retryAfterMs: null,
 });
 
-function metadata(headers: Headers, jitterMs: number) {
-  const value = readCrustMetadata(headers, jitterMs);
-  const rawCredits = headers.get("x-credits-used");
-  let creditsUsedMilli: number | null = null;
-  if (rawCredits !== null && /^\d+(?:\.\d{1,3})?$/u.test(rawCredits)) {
-    const [whole = "0", fraction = ""] = rawCredits.split(".");
-    const parsed = Number(`${whole}${fraction.padEnd(3, "0")}`);
-    if (Number.isSafeInteger(parsed)) creditsUsedMilli = parsed;
-  }
-  return Object.freeze({
-    creditsUsedMilli,
-    privateRequestId: value.requestId,
-    rateRemaining: value.rateRemaining,
-    retryAfterMs: value.retryAfterMs,
-  });
-}
-
 async function sha256(value: unknown): Promise<string> {
   const digest = await crypto.subtle.digest(
     "SHA-256",
@@ -258,7 +241,11 @@ export function createCrustCompanyCohortSearch(
           }),
           timeout,
         ]);
-        receiptMetadata = metadata(response.headers, jitterMs);
+        receiptMetadata = readCrustReceiptMetadata(
+          response.headers,
+          response.status,
+          jitterMs,
+        );
         let body: unknown = undefined;
         const contentType = response.headers.get("content-type");
         if (response.ok || response.status === 403) {

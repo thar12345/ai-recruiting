@@ -95,13 +95,19 @@ it("uses the worker runtime and returns bounded uncached metadata only", async (
     input,
     expect.objectContaining({
       newClaimToken: expect.anything(),
+      now: expect.anything(),
       wait: expect.anything(),
     }),
   );
   const ports = mocks.check.mock.calls[0]?.[1];
   expect(typeof ports.newClaimToken).toBe("function");
   expect(typeof ports.wait).toBe("function");
+  expect(typeof ports.now()).toBe("number");
   expect(mocks.close).toHaveBeenCalledTimes(1);
+});
+it("allows the route longer than the action's cooldown budget", async () => {
+  const { maxDuration } = await import("./route");
+  expect(maxDuration).toBeGreaterThan(150);
 });
 it("a private failure closes the handle and never escapes into the response", async () => {
   mocks.check.mockRejectedValue(new Error("PRIVATE_PROVIDER_ERROR"));
@@ -110,6 +116,8 @@ it("a private failure closes the handle and never escapes into the response", as
   expect(await response.json()).toEqual({
     outcome: "unavailable",
     checkedCount: 0,
+    remainingCount: null,
+    retryAfterSeconds: null,
   });
   expect(mocks.close).toHaveBeenCalledTimes(1);
 });

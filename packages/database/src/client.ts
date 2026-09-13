@@ -1110,6 +1110,13 @@ export function createDatabase(
         input,
       );
     },
+    recordStrategyGenerationRoutePools: async (input) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyGenerationRefinement.recordStrategyGenerationRoutePools(
+        input,
+      );
+    },
     completeStrategyAgentTurn: async (
       ...arguments_: Parameters<StrategyAgentStore["completeStrategyAgentTurn"]>
     ) => {
@@ -2786,6 +2793,18 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingEvaluation.loadSourcingEvaluationInput(...arguments_);
+    },
+    failSourcingEvaluationInputTooLarge: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationStore["failSourcingEvaluationInputTooLarge"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingEvaluation.failSourcingEvaluationInputTooLarge(
+        ...arguments_,
+      );
     },
     claimSourcingEvaluation: async (
       ...arguments_: Parameters<

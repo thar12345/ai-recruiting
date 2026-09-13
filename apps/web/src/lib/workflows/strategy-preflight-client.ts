@@ -21,7 +21,8 @@ export async function requestStrategyIndexedPreflight(
         method: "POST",
         redirect: "error",
         cache: "no-store",
-        signal: AbortSignal.timeout(40_000),
+        // Longer than the workflows action budget, which waits out cooldowns.
+        signal: AbortSignal.timeout(175_000),
         headers: {
           authorization: `Bearer ${config.internalServiceToken}`,
           "content-type": "application/json",
@@ -38,5 +39,10 @@ export async function requestStrategyIndexedPreflight(
   } catch {
     /* Readiness stays unavailable; no literal or provider error crosses. */
   }
-  return { outcome: "unavailable", checkedCount: 0 };
+  return {
+    outcome: "unavailable",
+    checkedCount: 0,
+    remainingCount: null,
+    retryAfterSeconds: null,
+  };
 }

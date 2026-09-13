@@ -103,14 +103,16 @@ describe("Crust Strategy pool-size probe", () => {
   it("retains throttling and unknown dispatch without a retry", async () => {
     const throttled = adapter(
       null,
-      { "x-ratelimit-reset": "30", "x-ratelimit-remaining": "0" },
+      { "x-ratelimit-reset": "30", "x-ratelimit-remaining": "5" },
       { status: 429 },
     );
-    expect(await throttled.probe.probe(request)).toMatchObject({
+    const refused = await throttled.probe.probe(request);
+    expect(refused).toMatchObject({
       providerDispatched: true,
       providerOutcome: "failed",
       providerErrorCode: "provider_rate_limited",
     });
+    expect(refused.retryAfterMs).toBeGreaterThanOrEqual(30_000);
     expect(throttled.fetchApi).toHaveBeenCalledOnce();
 
     const fetchApi = vi

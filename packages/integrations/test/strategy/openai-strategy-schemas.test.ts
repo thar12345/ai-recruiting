@@ -17,10 +17,13 @@ import {
   reviewedStrategyAfterStateSchema,
   strategyExpansionOpenAIJsonSchema,
   strategyExpansionOpenAIJsonSchemaV3,
+  strategyExpansionOpenAIJsonSchemaV3CohortRoutes,
   strategyExpansionOpenAIJsonSchemaV3Routes,
   strategyFeedbackReviewOpenAIJsonSchema,
   strategyFeedbackReviewOpenAIJsonSchemaV3,
+  strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes,
   strategyFeedbackReviewOpenAIJsonSchemaV3Routes,
+  strategyGenerationOpenAIJsonSchemaV3CohortRoutes,
   strategyAgentOpenAIJsonSchema,
   strategyAgentOpenAIJsonSchemaV1,
   strategyAgentOpenAIJsonSchemaV2,
@@ -166,6 +169,14 @@ const reviewedSchemas = [
   ["feedback review V3 routes", strategyFeedbackReviewOpenAIJsonSchemaV3Routes],
   ["generation V3 routes", strategyGenerationOpenAIJsonSchemaV3Routes],
   ["agent V3 routes", strategyAgentOpenAIJsonSchemaV3Routes],
+  [
+    "expansion V3 company-first routes",
+    strategyExpansionOpenAIJsonSchemaV3CohortRoutes,
+  ],
+  [
+    "feedback review V3 company-first routes",
+    strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes,
+  ],
 ] as const;
 
 describe("route-aware Filters V3 schemas", () => {
@@ -263,11 +274,26 @@ describe("route-aware Filters V3 schemas", () => {
     const schemas = {
       v2: strategyExpansionOpenAIJsonSchema,
       v3: strategyExpansionOpenAIJsonSchemaV3,
+      v3CohortRoutes: strategyExpansionOpenAIJsonSchemaV3CohortRoutes,
       v3Routes: strategyExpansionOpenAIJsonSchemaV3Routes,
     };
     await expect(
       reviewedStrategyAfterStateSchema(3, hash(schemas.v3Routes), schemas),
     ).resolves.toBe(schemas.v3Routes);
+    await expect(
+      reviewedStrategyAfterStateSchema(
+        3,
+        hash(schemas.v3CohortRoutes),
+        schemas,
+      ),
+    ).resolves.toBe(schemas.v3CohortRoutes);
+    await expect(
+      reviewedStrategyAfterStateSchema(
+        2,
+        hash(schemas.v3CohortRoutes),
+        schemas,
+      ),
+    ).resolves.toBeNull();
     await expect(
       reviewedStrategyAfterStateSchema(3, hash(schemas.v3), schemas),
     ).resolves.toBe(schemas.v3);
@@ -280,6 +306,47 @@ describe("route-aware Filters V3 schemas", () => {
     await expect(
       reviewedStrategyAfterStateSchema(1, hash(schemas.v2), schemas),
     ).resolves.toBeNull();
+  });
+});
+
+describe("company-first proposal schemas", () => {
+  it("add only the generation schema's route kinds and cohort query to each V4 proposal schema", async () => {
+    const hash = (schema: unknown) =>
+      createHash("sha256").update(canonicalStrategyJson(schema)).digest("hex");
+    const generationDefinitions = definitionsOf(
+      strategyGenerationOpenAIJsonSchemaV3CohortRoutes,
+    );
+    for (const [routes, cohortRoutes, pinnedHash] of [
+      [
+        strategyExpansionOpenAIJsonSchemaV3Routes,
+        strategyExpansionOpenAIJsonSchemaV3CohortRoutes,
+        "388707b44c82190d9171c5560208425ab0fbff5b430d491e36ada9bacf377637",
+      ],
+      [
+        strategyFeedbackReviewOpenAIJsonSchemaV3Routes,
+        strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes,
+        "8c441e9197f965a20b8b6b3a282719210cf2f9e686bb87ff20206faa9ea9c83b",
+      ],
+    ] as const) {
+      const {
+        company_cohort_query: companyCohortQuery,
+        route,
+        ...otherCohortDefinitions
+      } = definitionsOf(cohortRoutes);
+      const otherRouteDefinitions = { ...definitionsOf(routes) };
+      delete otherRouteDefinitions.route;
+      expect(otherCohortDefinitions).toEqual(otherRouteDefinitions);
+      expect({ ...cohortRoutes, $defs: {} }).toEqual({ ...routes, $defs: {} });
+      expect(route).toEqual(generationDefinitions.route);
+      expect(companyCohortQuery).toEqual(
+        generationDefinitions.company_cohort_query,
+      );
+      expect((route!.anyOf as unknown[]).length).toBe(3);
+      expect(JSON.stringify(cohortRoutes)).not.toContain("crustdata");
+      expect(hash(cohortRoutes)).toBe(pinnedHash);
+      expect(maximumObjectDepth(cohortRoutes, false)).toBeLessThanOrEqual(10);
+      expect(maximumObjectDepth(cohortRoutes, true)).toBeLessThanOrEqual(10);
+    }
   });
 });
 

@@ -121,7 +121,7 @@ select throws_ok($$insert into app.strategy_criterion_evidence_profiles(
     sourcing_run_id,strategy_version_id,strategy_criterion_id,criterion_key,
     classifier_version,evidence_kinds,resolvable_on_search
   ) values(pg_temp.a518c_id(61),pg_temp.a518c_id(50),pg_temp.a518c_id(100),
-    'nyc_area_or_relocation_fit','strategy-criterion-evidence-v3',
+    'nyc_area_or_relocation_fit','strategy-criterion-evidence-v4',
     array['location'],true)$$,'23514',null,
   'an unknown classifier version cannot be pinned');
 
@@ -228,8 +228,8 @@ alter table app.sourcing_runs
 select is((select pg_catalog.count(*)::integer
   from app.strategy_criterion_evidence_profiles
   where sourcing_run_id=pg_temp.a518c_id(60)
-    and classifier_version='strategy-criterion-evidence-v2'),15,
-  'a new Run pins every scoreable criterion with classifier v2');
+    and classifier_version='strategy-criterion-evidence-v3'),15,
+  'a new Run pins every scoreable criterion with the current classifier v3');
 select ok(not exists(
   select 1 from app.strategy_criterion_evidence_profiles profile_row
   join a518c_criteria criterion on criterion.criterion_key=profile_row.criterion_key
@@ -306,7 +306,7 @@ where policy_row.id='openai-gpt-5.6-terra-2026-09-11-v4';
 
 select is(private.sourcing_scoring_criterion_evidence_json(pg_temp.a518c_id(230)),
   '{
-    "classifierVersion":"strategy-criterion-evidence-v2",
+    "classifierVersion":"strategy-criterion-evidence-v3",
     "evidenceScope":"search",
     "criteria":[
       {"criterionId":"nyc_relocation","evidenceKinds":["location","relocation"],
@@ -316,7 +316,7 @@ select is(private.sourcing_scoring_criterion_evidence_json(pg_temp.a518c_id(230)
       {"criterionId":"founder_title","evidenceKinds":["title"],
         "resolvableOnSearch":true,"resolvableOnThisScope":true}
     ]
-  }'::jsonb,'the work item reads its v2 pin with the relocation kind');
+  }'::jsonb,'the work item reads its current pin with the relocation kind');
 
 insert into app.ai_runs(
   id,capability,prompt_version_id,provider,model,status,idempotency_key,
