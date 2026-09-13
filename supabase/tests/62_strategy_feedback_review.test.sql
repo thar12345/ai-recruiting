@@ -463,12 +463,33 @@ select (:'queued_result'::jsonb)->>'reviewId' as review_id,
 
 reset role;
 set local role provena_worker;
+savepoint pro_195_short_lease;
+select is(private.claim_strategy_feedback_review(
+  :'review_id'::uuid,:'outbox_id'::uuid,'a5-13-synthetic-workflow',
+  pg_temp.a513_id(120),89,pg_temp.a513_id(111)
+)->>'outcome','already_terminal',
+  'a lease that cannot outlive the pinned 30-second deadline plus a minute fails closed');
+reset role;
+set local role provena_migrator;
+select ok((select review.status='failed'
+    and review.error_code='configuration_unavailable'
+    and run_row.error_code='configuration_unavailable'
+    and not run_row.input_manifest_json ? 'a5Invocation'
+  from app.strategy_feedback_reviews review
+  join app.ai_runs run_row on run_row.id=review.ai_run_id
+  where review.id=:'review_id'::uuid),
+  'the short-lease refusal settles before the paid-call reservation records a dispatch');
+rollback to savepoint pro_195_short_lease;
 select private.claim_strategy_feedback_review(
   :'review_id'::uuid,:'outbox_id'::uuid,'a5-13-synthetic-workflow',
   pg_temp.a513_id(120),120,pg_temp.a513_id(111)
 ) as claim_result \gset
 select is((:'claim_result'::jsonb)->>'outcome','claimed',
   'the worker reloads the exact private corpus inside its claimed operation');
+select is((:'claim_result'::jsonb)#>>'{metadata,maximumOutputTokens}','4000',
+  'a claim under the v1 purpose policy carries its pinned output cap');
+select is((:'claim_result'::jsonb)#>>'{metadata,timeoutMilliseconds}','30000',
+  'a claim under the v1 purpose policy carries its reviewed 30-second deadline');
 select is(pg_catalog.jsonb_array_length((:'claim_result'::jsonb)#>'{input,feedbackInputs}'),50,
   'only the persisted bounded corpus reaches the sensitive worker step');
 select private.settle_strategy_feedback_review(

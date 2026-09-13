@@ -233,7 +233,8 @@ export function createStrategyExpansionRepository(
         typeof metadata.promptTemplate !== "string" ||
         typeof metadata.promptSchemaHash !== "string" ||
         !checksum.test(metadata.promptSchemaHash) ||
-        !Number.isSafeInteger(metadata.maximumOutputTokens)
+        !Number.isSafeInteger(metadata.maximumOutputTokens) ||
+        !Number.isSafeInteger(metadata.timeoutMilliseconds)
       )
         throw createError();
       const aggregateKeys = [
@@ -270,6 +271,7 @@ export function createStrategyExpansionRepository(
           model: metadata.model,
           promptSchemaHash: metadata.promptSchemaHash,
           promptTemplate: metadata.promptTemplate,
+          timeoutMilliseconds: metadata.timeoutMilliseconds as number,
         }),
         outcome: "claimed" as const,
       }) as StrategyExpansionClaimResult;
