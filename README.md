@@ -738,7 +738,13 @@ verified the Company Search, Company Enrich and account-inventory shapes on
 admission requires the probe-recorded company-endpoint proof
 (`employerFactsAdmissionV1`) rather than the person Search proof. The openings
 growth unit and the target account's recorded proof remain activation checks,
-and no feed has been called.
+and no feed has been called. PRO-205 bounds only consecutive admission waits,
+so ordinary 15 rpm Company Enrich pacing no longer stops a resolution part-way.
+A five-minute `recover-sourcing-employer-facts-v1` cron re-drives idle pending
+requests through the same fenced admission and closes requests stalled for
+thirty minutes. Receptivity signals now compute once, after every employer-fact
+request is loaded, skipped or terminally failed. The summary also shows Company
+Enrich progress and failed requests.
 
 A5-24 adds company-first routes. A Filters V3 route of kind `company_cohort`
 carries a provider-neutral company query (names, domains or industries from the

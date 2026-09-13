@@ -969,21 +969,28 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260912200000",
   }),
   Object.freeze({
+    filename:
+      "20260913120000_employer_facts_recovery_and_signal_settlement.sql",
+    name: "employer_facts_recovery_and_signal_settlement",
+    statements: Object.freeze(["select 151"]),
+    version: "20260913120000",
+  }),
+  Object.freeze({
     filename: "20260913130000_sourcing_cohort_person_pool_allocation.sql",
     name: "sourcing_cohort_person_pool_allocation",
-    statements: Object.freeze(["select 151"]),
+    statements: Object.freeze(["select 152"]),
     version: "20260913130000",
   }),
   Object.freeze({
     filename: "20260913130100_strategy_generation_refusal_causes.sql",
     name: "strategy_generation_refusal_causes",
-    statements: Object.freeze(["select 152"]),
+    statements: Object.freeze(["select 153"]),
     version: "20260913130100",
   }),
   Object.freeze({
     filename: "20260913130200_seed_strategy_generation_v14_prompts.sql",
     name: "seed_strategy_generation_v14_prompts",
-    statements: Object.freeze(["select 153"]),
+    statements: Object.freeze(["select 154"]),
     version: "20260913130200",
   }),
 ]);

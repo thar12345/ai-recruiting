@@ -17,7 +17,9 @@ describe("schema compatibility", () => {
     expect(MAX_SCHEMA_REVISION).toBe("20260913130200");
     // The web reads route allocations and generation refusals (PRO-203).
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260913130100");
-    // The worker counts cohort person pools and fails refused cycles (PRO-203).
+    // The worker counts cohort person pools and fails refused cycles (PRO-203),
+    // after the employer-facts recovery scan and pending signal refusal
+    // (PRO-205) and each proposal claim's deadline (PRO-195).
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260913130100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
   });

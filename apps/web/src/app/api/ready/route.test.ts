@@ -545,6 +545,7 @@ function databaseHandle(
     registerEmployerFactRequests: vi.fn(),
     admitEmployerFactCall: vi.fn(),
     settleEmployerFactCall: vi.fn(),
+    recoverSourcingEmployerFacts: vi.fn(),
     admitCompanyCohortCall: vi.fn(),
     admitCompanyCohortPersonProbe: vi.fn(),
     allocateSourcingRunRoutes: vi.fn(),

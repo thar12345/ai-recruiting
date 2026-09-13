@@ -52,6 +52,7 @@ import {
 import { createSourcingPersonEnrichProvider } from "../../../lib/sourcing-person-enrich";
 import { createEnrichSourcingTopK } from "../../../inngest/enrich-sourcing-top-k";
 import { createRecoverSourcingEnrichment } from "../../../inngest/sourcing-enrichment-recovery";
+import { createRecoverSourcingEmployerFacts } from "../../../inngest/sourcing-employer-facts-recovery";
 import { createEvaluateSourcingResult } from "../../../inngest/evaluate-sourcing-result";
 import { createGenerateStrategyExpansion } from "../../../inngest/generate-strategy-expansion";
 import { createGenerateStrategyFeedbackReview } from "../../../inngest/generate-strategy-feedback-review";
@@ -272,6 +273,13 @@ function createHandlers(config: WorkflowsConfig) {
               },
         ),
         createRecoverSourcingEnrichment(client, database),
+        createRecoverSourcingEmployerFacts(
+          client,
+          database,
+          employerFacts === null
+            ? null
+            : { provider: employerFacts, store: database },
+        ),
         createIngestCompanyEvents(client, database, companyEventsFeed),
         createExecuteCandidateImport(client, database, candidateImportLookup),
         createEvaluateSourcingResult(client, database, sourcingAi.scorer),

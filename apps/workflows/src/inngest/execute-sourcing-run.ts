@@ -444,17 +444,19 @@ export function createExecuteSourcingRun(
             // Stage-2 selection ranks by receptivity, so the automatic
             // enrichment request is offered only after the signal steps.
             // Reconciliation offers it again when scoring completes; the
-            // later of the two appends it.
-            await step.run("request-sourcing-run-enrichment", async () => {
-              try {
-                return await store.requestSourcingRunEnrichment({
-                  correlationId: data.correlationId,
-                  sourcingRunId: data.recordId,
-                });
-              } catch {
-                throw new Error("sourcing_enrichment_request_unavailable");
-              }
-            });
+            // later of the two appends it. Facts still pending leave signals
+            // and the request to recover-sourcing-employer-facts-v1.
+            if (candidateSignals.outcome !== "employer_facts_pending")
+              await step.run("request-sourcing-run-enrichment", async () => {
+                try {
+                  return await store.requestSourcingRunEnrichment({
+                    correlationId: data.correlationId,
+                    sourcingRunId: data.recordId,
+                  });
+                } catch {
+                  throw new Error("sourcing_enrichment_request_unavailable");
+                }
+              });
             return Object.freeze({
               ...publicSurfaceProgress(data.recordId, search, surfaced),
               ...(employerFactsResult === null

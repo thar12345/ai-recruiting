@@ -11,6 +11,7 @@ import type {
   CandidateSignalsStore,
   CompanyCohortPersonPoolStore,
   CompanyCohortStore,
+  EmployerFactsRecoveryStore,
   EmployerFactsStore,
   SourcingRunEmployerFactsReadStore,
   SourcingEnrichmentStore,
@@ -437,6 +438,7 @@ export interface Database
     StrategyReadStore,
     StrategyRecoveryStore,
     EmployerFactsStore,
+    EmployerFactsRecoveryStore,
     CompanyCohortStore,
     CompanyCohortPersonPoolStore,
     SourcingRunEmployerFactsReadStore,
@@ -3069,6 +3071,15 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return employerFacts.settleEmployerFactCall(...arguments_);
+    },
+    recoverSourcingEmployerFacts: async (
+      ...arguments_: Parameters<
+        EmployerFactsRecoveryStore["recoverSourcingEmployerFacts"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return employerFacts.recoverSourcingEmployerFacts(...arguments_);
     },
     admitCompanyCohortCall: async (
       ...arguments_: Parameters<CompanyCohortStore["admitCompanyCohortCall"]>
