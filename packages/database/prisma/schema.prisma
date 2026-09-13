@@ -14,24 +14,25 @@ datasource db {
 }
 
 model ai_prompt_versions {
-  id                             String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  capability                     String                           @unique(map: "ai_prompt_versions_one_active_idx", where: raw("((activated_at IS NOT NULL) AND (retired_at IS NULL))"))
-  version_number                 Int
-  provider                       String
-  model_default                  String
-  prompt_template                String
-  output_schema_json             Json
-  schema_hash                    String
-  created_at                     DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  activated_at                   DateTime?                        @db.Timestamptz(6)
-  retired_at                     DateTime?                        @db.Timestamptz(6)
-  ai_runs                        ai_runs[]
-  sourcing_evaluation_work_items sourcing_evaluation_work_items[]
-  sourcing_scoring_cost_policies sourcing_scoring_cost_policies[]
-  strategy_agent_turns           strategy_agent_turns[]
-  strategy_expansion_proposals   strategy_expansion_proposals[]
-  strategy_feedback_reviews      strategy_feedback_reviews[]
-  strategy_generation_jobs       strategy_generation_jobs[]
+  id                                       String                                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  capability                               String                                    @unique(map: "ai_prompt_versions_one_active_idx", where: raw("((activated_at IS NOT NULL) AND (retired_at IS NULL))"))
+  version_number                           Int
+  provider                                 String
+  model_default                            String
+  prompt_template                          String
+  output_schema_json                       Json
+  schema_hash                              String
+  created_at                               DateTime                                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  activated_at                             DateTime?                                 @db.Timestamptz(6)
+  retired_at                               DateTime?                                 @db.Timestamptz(6)
+  ai_runs                                  ai_runs[]
+  sourcing_evaluation_work_items           sourcing_evaluation_work_items[]
+  sourcing_scoring_cost_policies           sourcing_scoring_cost_policies[]
+  sourcing_strategy_ai_invocation_policies sourcing_strategy_ai_invocation_policies?
+  strategy_agent_turns                     strategy_agent_turns[]
+  strategy_expansion_proposals             strategy_expansion_proposals[]
+  strategy_feedback_reviews                strategy_feedback_reviews[]
+  strategy_generation_jobs                 strategy_generation_jobs[]
 
   @@unique([capability, version_number], map: "ai_prompt_versions_capability_version_key")
   @@unique([id, provider])
@@ -4813,6 +4814,40 @@ model sourcing_scoring_cost_policies {
   ai_prompt_versions                  ai_prompt_versions               @relation(fields: [prompt_version_id, prompt_schema_hash], references: [id, schema_hash], onUpdate: NoAction, map: "sourcing_scoring_cost_policies_prompt_fkey")
 
   @@unique([id, prompt_version_id], map: "sourcing_scoring_cost_policies_id_prompt_key")
+  @@schema("app")
+}
+
+model sourcing_strategy_ai_invocation_policies {
+  id                              String             @id
+  version_number                  Int
+  capability                      String
+  prompt_version_id               String             @db.Uuid
+  prompt_schema_hash              String
+  prompt_template_checksum        String
+  provider                        String
+  model                           String
+  input_maximum_utf8_bytes        Int
+  input_token_maximum             Int
+  output_token_maximum            Int
+  wire_overhead_utf8_bytes        Int
+  request_timeout_milliseconds    Int
+  claim_lease_seconds             Int
+  reasoning_effort                String
+  store_responses                 Boolean
+  tools_enabled                   Boolean
+  sdk_max_retries                 Int
+  currency                        String
+  rate_unit                       String
+  input_rate_micro_usd_per_token  Decimal            @db.Decimal
+  output_rate_micro_usd_per_token Decimal            @db.Decimal
+  rate_card_checked_on            DateTime           @db.Date
+  rate_card_source_uri            String
+  maximum_cost_milli_usd          BigInt
+  created_at                      DateTime           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  ai_prompt_versions              ai_prompt_versions @relation(fields: [prompt_version_id, prompt_schema_hash], references: [id, schema_hash], onUpdate: NoAction, map: "sourcing_strategy_ai_invocation_policies_prompt_fkey")
+
+  @@unique([prompt_version_id, prompt_schema_hash], map: "sourcing_strategy_ai_invocation_policies_prompt_key")
+  @@unique([capability, version_number], map: "sourcing_strategy_ai_invocation_policies_version_key")
   @@schema("app")
 }
 

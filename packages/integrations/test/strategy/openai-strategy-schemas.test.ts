@@ -18,6 +18,7 @@ import {
   strategyExpansionOpenAIJsonSchema,
   strategyExpansionOpenAIJsonSchemaV3,
   strategyExpansionOpenAIJsonSchemaV3CohortRoutes,
+  strategyExpansionOpenAIJsonSchemaV3CompactCohortRoutes,
   strategyExpansionOpenAIJsonSchemaV3Routes,
   strategyFeedbackReviewOpenAIJsonSchema,
   strategyFeedbackReviewOpenAIJsonSchemaV3,
@@ -275,11 +276,27 @@ describe("route-aware Filters V3 schemas", () => {
       v2: strategyExpansionOpenAIJsonSchema,
       v3: strategyExpansionOpenAIJsonSchemaV3,
       v3CohortRoutes: strategyExpansionOpenAIJsonSchemaV3CohortRoutes,
+      v3CompactCohortRoutes:
+        strategyExpansionOpenAIJsonSchemaV3CompactCohortRoutes,
       v3Routes: strategyExpansionOpenAIJsonSchemaV3Routes,
     };
     await expect(
       reviewedStrategyAfterStateSchema(3, hash(schemas.v3Routes), schemas),
     ).resolves.toBe(schemas.v3Routes);
+    await expect(
+      reviewedStrategyAfterStateSchema(
+        3,
+        hash(schemas.v3CompactCohortRoutes),
+        schemas,
+      ),
+    ).resolves.toBe(schemas.v3CompactCohortRoutes);
+    await expect(
+      reviewedStrategyAfterStateSchema(
+        2,
+        hash(schemas.v3CompactCohortRoutes),
+        schemas,
+      ),
+    ).resolves.toBeNull();
     await expect(
       reviewedStrategyAfterStateSchema(
         3,

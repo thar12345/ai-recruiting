@@ -129,7 +129,7 @@ A5-12 registers `provena/strategy-expansion.generate.requested.v1`,
 for the latest fully scored, evidence-sufficient Crust completion with fewer
 than twenty historically qualified Tier 1/2 results; imports and sparse/no
 eligible evidence produce no AI work. The event carries the proposal and normal
-envelope identities only. A two-minute claim reloads the exact completion,
+envelope identities only. A four-minute claim reloads the exact completion,
 approved schema-v2 Strategy, Role Brain, Company Brain, prompt and aggregate
 counts inside the sensitive step. The adapter returns a complete after-state,
 actual changed Filters/Criteria, source references drawn only from the supplied
@@ -146,8 +146,13 @@ Production composition selects the OpenAI expansion adapter only when
 version-1 `strategy_expansion` prompt remains inactive, so the checked default
 cannot create intent that reaches the provider. The adapter uses one foreground
 Responses request per admitted invocation, `gpt-5-mini` from the pinned prompt,
-strict Structured Outputs, `reasoning.effort: low`, no tools, `store: false`, a
-4,000-token output ceiling, a 30-second deadline, and no SDK retry. Proposal
+strict Structured Outputs, `reasoning.effort: low`, no tools, `store: false`,
+the output ceiling and deadline the run's pinned purpose policy returns (4,000
+tokens and 30 seconds under the v1 policy; 16,000 tokens and 150 seconds under
+the PRO-195 invocation policy of the compact v6 prompt), and no SDK retry. The
+claim refuses a lease that cannot outlive that deadline plus a minute, and the
+worker settles unreviewed limits as `configuration_unavailable` before any call.
+Proposal
 confirmation/rejection is synchronous PostgreSQL work: no Inngest event starts a
 new Run or applies a Strategy automatically.
 
@@ -157,7 +162,7 @@ same disjoint A5 lane. A protected request first freezes the exact prior Crust
 Run/completion, approved Strategy/Brains, cutoff, and latest at most fifty
 eligible Feedback Event IDs. Zero inputs settle locally as a pending no-change
 review and create no event. For nonempty input, the IDs-only envelope carries
-only the review and standard aggregate/correlation identifiers. A two-minute
+only the review and standard aggregate/correlation identifiers. A four-minute
 claim reloads the exact private feedback text and Strategy inside one sensitive
 step; no private input or provider detail crosses its result. The function has
 five SDK retries and concurrency two total/one per Role. Live claims retry
@@ -167,8 +172,9 @@ the run-fenced failure handler records `workflow_retries_exhausted`.
 Production composition selects the strict Responses adapter only when
 `A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED=1` and `OPENAI_API_KEY` are both
 present. Its version-1 prompt remains inactive by default. One admitted call is
-foreground, tool-free, `store: false`, capped at 4,000 output tokens, timed out
-at 30 seconds and uses no SDK retry. The application/database validate exact
+foreground, tool-free, `store: false`, capped and timed out by its pinned purpose
+policy (4,000 output tokens and 30 seconds under v1; 16,000 tokens and 150
+seconds for the compact v6 prompt) and uses no SDK retry. The application/database validate exact
 feedback citations, a complete compiler-ready after-state, actual changed
 blocks, and required firm-constraint acknowledgement warnings. Accept/reject
 remains synchronous protected PostgreSQL work and neither action starts a Run.

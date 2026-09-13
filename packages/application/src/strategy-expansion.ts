@@ -1,4 +1,9 @@
-import type { SourcingStrategyAiUsage } from "./sourcing-strategy-ai-policy.ts";
+import {
+  sourcingStrategyAiInvocationIsReviewed,
+  strategyProposalClaimLeaseSeconds,
+  strategyProposalInvocationFitsClaim,
+  type SourcingStrategyAiUsage,
+} from "./sourcing-strategy-ai-policy.ts";
 import { strategyExpansionProposalRoutesAreGrounded } from "./strategy-proposal-route-grounding.ts";
 import {
   confirmStrategyExpansionSchema,
@@ -232,11 +237,13 @@ export type StrategyExpansionClaimResult =
       claimToken: string;
       generation: number;
       input: StrategyExpansionAgentInput;
+      /** Limits pinned by the AI run's immutable cost policy. */
       metadata: Readonly<{
         maximumOutputTokens: number;
         model: string;
         promptSchemaHash: string;
         promptTemplate: string;
+        timeoutMilliseconds: number;
       }>;
       outcome: "claimed";
     }>
@@ -315,16 +322,29 @@ export async function generateStrategyExpansion(
   const claim = await ports.store.claimStrategyExpansion({
     claimToken: dependencies.claimToken(),
     correlationId: command.correlationId,
-    leaseSeconds: 120,
+    leaseSeconds: strategyProposalClaimLeaseSeconds,
     outboxEventId: command.outboxEventId,
     proposalId: command.proposalId,
     workflowRunId: command.workflowRunId,
   });
   if (claim.outcome !== "claimed") return claim;
-  const invocation = await ports.agent.generate(claim.input, {
-    ...claim.metadata,
-    timeoutMilliseconds: 30_000,
-  });
+  // A deadline the claim cannot outlive would let a result arrive after the
+  // lease, so it fails closed before any provider call.
+  if (
+    !sourcingStrategyAiInvocationIsReviewed(claim.metadata) ||
+    !strategyProposalInvocationFitsClaim(claim.metadata.timeoutMilliseconds)
+  ) {
+    return ports.store.settleStrategyExpansion({
+      claimToken: claim.claimToken,
+      correlationId: command.correlationId,
+      errorCode: "configuration_unavailable",
+      generation: claim.generation,
+      output: null,
+      proposalId: command.proposalId,
+      usage: null,
+    });
+  }
+  const invocation = await ports.agent.generate(claim.input, claim.metadata);
   if (invocation.status === "failed") {
     return ports.store.settleStrategyExpansion({
       claimToken: claim.claimToken,

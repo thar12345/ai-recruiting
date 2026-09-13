@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-13T00:25:11.668Z",
+  "provider": "openai",
+  "mode": "diagnose",
+  "capability": "expansion",
+  "promptId": "a5120000-0000-4000-8000-000000000005",
+  "model": "gpt-5-mini",
+  "automaticRetry": false,
+  "concurrency": 1,
+  "adapterLimits": {
+    "maximumOutputTokens": 4000,
+    "timeoutMilliseconds": 30000
+  },
+  "overrides": {
+    "effort": null,
+    "maxOutputTokens": 32000,
+    "prompt": "v6-draft",
+    "verbosity": null
+  },
+  "transportDeadlineMs": 240000,
+  "providerCalls": 1,
+  "passedCount": 0,
+  "summary": {
+    "wallElapsedMs": {
+      "count": 1,
+      "min": 307,
+      "p50": 307,
+      "p90": 307,
+      "p95": 307,
+      "max": 307
+    },
+    "completedElapsedMs": {
+      "count": 0,
+      "min": null,
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "max": null
+    },
+    "inputTokens": {
+      "count": 0,
+      "min": null,
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "max": null
+    },
+    "outputTokens": {
+      "count": 0,
+      "min": null,
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "max": null
+    },
+    "reasoningTokens": {
+      "count": 0,
+      "min": null,
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "max": null
+    }
+  },
+  "samples": [
+    {
+      "sample": 1,
+      "wallElapsedMs": 307,
+      "outcome": "failed",
+      "providerErrorCode": "unknown_provider_failure",
+      "validationKind": null,
+      "firmConstraintChanged": null,
+      "changedBlocks": null,
+      "warningCodes": null,
+      "routesGrounded": null,
+      "afterRouteKinds": null,
+      "criteria": null,
+      "usage": null,
+      "failingChecks": ["provider_call_failed"],
+      "passed": false,
+      "transport": {
+        "elapsedMs": 296,
+        "httpStatus": 400,
+        "errorCode": "missing_required_parameter",
+        "errorParam": "text.format.schema",
+        "responseStatus": null,
+        "incompleteReason": null,
+        "inputTokens": null,
+        "outputTokens": null,
+        "reasoningTokens": null,
+        "nullBlockCount": null,
+        "thrown": true,
+        "contract": null
+      }
+    }
+  ]
+}

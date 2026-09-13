@@ -75,6 +75,7 @@ describe("generateStrategyFeedbackReview", () => {
           model: "gpt-5-mini",
           promptSchemaHash: "c".repeat(64),
           promptTemplate: "Use only the exact feedback corpus.",
+          timeoutMilliseconds: 30_000,
         },
         outcome: "claimed",
       });
@@ -115,8 +116,56 @@ describe("generateStrategyFeedbackReview", () => {
       ),
     ).resolves.toEqual({ outcome: "no_change" });
     expect(generate).toHaveBeenCalledOnce();
+    expect(claim).toHaveBeenCalledWith(
+      expect.objectContaining({ leaseSeconds: 240 }),
+    );
+    expect(generate.mock.calls[0]?.[1]).toMatchObject({
+      maximumOutputTokens: 4_000,
+      timeoutMilliseconds: 30_000,
+    });
     expect(settle).toHaveBeenCalledWith(
       expect.objectContaining({ errorCode: null, reviewId: id(4) }),
+    );
+
+    // A pinned deadline the claim cannot outlive fails closed before a call.
+    generate.mockClear();
+    settle.mockClear();
+    settle.mockResolvedValueOnce({ outcome: "failed" });
+    const claimed = await claim.getMockImplementation()!({} as never);
+    claim.mockResolvedValueOnce({
+      ...claimed,
+      metadata: {
+        ...(claimed as { metadata: object }).metadata,
+        maximumOutputTokens: 16_000,
+        timeoutMilliseconds: 240_000,
+      },
+    } as never);
+    await expect(
+      generateStrategyFeedbackReview(
+        {
+          agent: { generate },
+          store: {
+            claimStrategyFeedbackReview: claim,
+            deadLetterStrategyFeedbackReview: vi.fn(),
+            settleStrategyFeedbackReview: settle,
+          },
+        },
+        {
+          correlationId: id(8),
+          outboxEventId: id(9),
+          reviewId: id(4),
+          workflowRunId: "workflow-1",
+        },
+        { claimToken: () => id(2) },
+      ),
+    ).resolves.toEqual({ outcome: "failed" });
+    expect(generate).not.toHaveBeenCalled();
+    expect(settle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorCode: "configuration_unavailable",
+        output: null,
+        usage: null,
+      }),
     );
   });
 });
