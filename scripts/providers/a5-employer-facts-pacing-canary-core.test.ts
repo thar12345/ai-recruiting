@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type {
-  EmployerFactEnrichObservation,
   EmployerFactsOutcome,
   EmployerFactsPort,
 } from "@provena/application";
+import type { EmployerFactEnrichObservation } from "@provena/contracts";
 
 import {
   a5EmployerFactsPacingCanaryPlan,

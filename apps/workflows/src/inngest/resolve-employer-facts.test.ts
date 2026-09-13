@@ -152,28 +152,30 @@ function pacedStore(input: Readonly<{ enrichCount: number }>) {
     skippedBudgetCount: 0,
   });
   const fake: EmployerFactsStore = {
-    admitEmployerFactCall: vi.fn(async () => {
-      const tier = search.pending.length > 0 ? "search" : "enrich";
-      const queue = tier === "search" ? search.pending : enrich.pending;
-      if (queue.length === 0)
-        return { counts: counts(), outcome: "complete", schemaVersion: 1 };
-      if (nowMs < nextAllowedMs)
+    admitEmployerFactCall: vi.fn<EmployerFactsStore["admitEmployerFactCall"]>(
+      async () => {
+        const tier = search.pending.length > 0 ? "search" : "enrich";
+        const queue = tier === "search" ? search.pending : enrich.pending;
+        if (queue.length === 0)
+          return { counts: counts(), outcome: "complete", schemaVersion: 1 };
+        if (nowMs < nextAllowedMs)
+          return {
+            outcome: "wait",
+            retryAfterMs: Math.max(1000, nextAllowedMs - nowMs),
+            schemaVersion: 1,
+          };
+        nextAllowedMs = nowMs + (tier === "search" ? 2000 : 4000);
+        attempt += 1;
+        const ids = tier === "search" ? [...queue] : [queue[0] as number];
+        tiers.set(testUuid(100 + attempt), tier);
         return {
-          outcome: "wait",
-          retryAfterMs: Math.max(1000, nextAllowedMs - nowMs),
-          schemaVersion: 1,
+          ...calling(ids, attempt),
+          leaseExpiresAt: new Date(nowMs + 120_000).toISOString(),
+          maxCreditsMilli: tier === "search" ? ids.length * 30 : 2000,
+          tier,
         };
-      nextAllowedMs = nowMs + (tier === "search" ? 2000 : 4000);
-      attempt += 1;
-      const ids = tier === "search" ? [...queue] : [queue[0] as number];
-      tiers.set(testUuid(100 + attempt), tier);
-      return {
-        ...calling(ids, attempt),
-        leaseExpiresAt: new Date(nowMs + 120_000).toISOString(),
-        maxCreditsMilli: tier === "search" ? ids.length * 30 : 2000,
-        tier,
-      };
-    }),
+      },
+    ),
     registerEmployerFactRequests: vi.fn(async () => ({
       counts: counts(),
       outcome: "registered" as const,
