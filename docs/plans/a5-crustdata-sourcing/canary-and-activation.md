@@ -641,6 +641,14 @@ v6 needs activation. The measurements are in
   deadline leaves room for reasoning variance. Cost policy v6 prices Stage 2 at 224 milli-USD
   per attempt and a Run's Stage-2 ceiling at 13,440 milli-USD. The 210-second claim lease holds
   two 90-second requests plus settlement inside the 300-second Inngest route duration.
+- **Canary under the v6 Stage-2 limits (2026-09-13, OpenAI, synthetic).** Cases
+  `scorer_v5_stage2_limits_16c_s1` to `_s3` and `scorer_v5_stage2_limits_15c_s1` sent the same
+  String AI-sized request through the production adapter unmodified, with the reviewed 8,000
+  tokens and 90 seconds, from clean commit `b1862c9ebdd26b139d1aa996030181f8c328844b`. All four
+  consecutive attempts completed and were accepted by schema and grounding validation, with no
+  failure cause: 2,215 to 2,794 output tokens (168 to 516 reasoning), 16.6 to 22.0 seconds, 43
+  to 50 milli-USD, none near the cap or deadline. Redacted reports: `limits-*.json` in the
+  evidence directory.
 - **Retry bound.** A lost connection is retried only when the failed outcome has no usage and
   no response id, once per attempt and only while another deadline of the attempt's stage fits
   the lease. `provider_output_token_limit` and `provider_deadline_exceeded` are never retried.

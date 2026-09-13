@@ -1145,7 +1145,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260913150100",
+        currentRevision: "20260913190100",
         minimumRuntimeRevision: "20260908022000",
       },
     ]);
@@ -1154,7 +1154,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260913150100",
+      currentRevision: "20260913190100",
       minimumRuntimeRevision: "20260908022000",
       status: "compatible",
     });
@@ -1162,6 +1162,27 @@ describe("runtime database client", () => {
 
     await database.close();
   });
+
+  // The web reads per-stage coverage and released routes; the worker claims
+  // Stage-2 work under its own lease and records a retried lost connection.
+  it.each(["web-readiness", "worker-readiness"] as const)(
+    "refuses a database without the PRO-211 scoring revisions for %s",
+    async (runtime) => {
+      prismaClient.queryRaw.mockResolvedValue([
+        {
+          currentRevision: "20260913160000",
+          minimumRuntimeRevision: "20260908022000",
+        },
+      ]);
+      const database = createDatabase(connectionString, { runtime });
+
+      await expect(database.checkSchemaCompatibility()).resolves.toEqual({
+        status: "incompatible",
+      });
+
+      await database.close();
+    },
+  );
 
   it.each(["20260907023923", "20260907085155"])(
     "refuses a database missing M6 web export commands (%s)",

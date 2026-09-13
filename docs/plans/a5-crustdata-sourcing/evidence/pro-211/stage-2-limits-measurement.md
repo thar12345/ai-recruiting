@@ -54,3 +54,20 @@ Redacted reports: `stage2-15c_s1.json` to `stage2-16c_s3.json` in this directory
   176 milli-USD.
 - The claim lease is twice the deadline plus 30 seconds: 210 seconds for Stage 2, within the
   Inngest route's 300-second `maxDuration`.
+
+## Canary under the reviewed Stage-2 limits
+
+Cases `scorer_v5_stage2_limits_<size>_s<n>` send the same request through the production
+adapter without any override, with the reviewed 8,000 tokens and 90 seconds, from clean commit
+`b1862c9ebdd26b139d1aa996030181f8c328844b`. Four consecutive attempts passed.
+
+| Case     | Outcome   | Latency (s) | Input tokens | Output tokens | Reasoning tokens | Failure cause | Validation | Cost (milli-USD) |
+| -------- | --------- | ----------- | ------------ | ------------- | ---------------- | ------------- | ---------- | ---------------- |
+| `16c_s1` | completed | 17.6        | 8,271        | 2,590         | 330              | none          | accepted   | 48               |
+| `16c_s2` | completed | 16.6        | 8,271        | 2,642         | 383              | none          | accepted   | 49               |
+| `16c_s3` | completed | 22.0        | 8,271        | 2,794         | 516              | none          | accepted   | 51               |
+| `15c_s1` | completed | 17.1        | 8,216        | 2,215         | 168              | none          | accepted   | 44               |
+
+Redacted reports: `limits-16c_s1.json`, `limits-16c_s2.json`, `limits-16c_s3.json` and
+`limits-15c_s1.json` in this directory. The largest output used 35% of the cap and the slowest
+request 24% of the deadline.
