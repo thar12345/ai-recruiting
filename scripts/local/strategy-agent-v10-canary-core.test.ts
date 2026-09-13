@@ -103,7 +103,7 @@ test("a years-of-experience leaf in the cohort child is named by field", async (
   assert.deepEqual(analysis.changeKinds, ["company_cohort_child_changed"]);
 });
 
-test("shortening positives keeps coverage but confirmation reattributes it", async () => {
+test("shortening positives keeps coverage and confirmation keeps its sources", async () => {
   const input = await syntheticInput();
   const raw = copy(input.strategy.content);
   raw.criteria.items = raw.criteria.items
@@ -116,9 +116,11 @@ test("shortening positives keeps coverage but confirmation reattributes it", asy
   assert.deepEqual(analysis.failingChecks, []);
   assert.equal(analysis.coverage.kept, 5);
   assert.equal(analysis.coverage.ordinalShifted, 5);
-  assert.deepEqual(analysis.confirmedCoverage.observations, [
-    "anti_pattern_reattributed_on_confirmation",
-  ]);
+  assert.equal(
+    analysis.confirmedCoverage.covered,
+    analysis.confirmedCoverage.required,
+  );
+  assert.deepEqual(analysis.confirmedCoverage.observations, []);
 });
 
 test("dropping the penalty criterion fails coverage", async () => {

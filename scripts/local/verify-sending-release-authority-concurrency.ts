@@ -188,7 +188,7 @@ async function requireDisposableTopology(owner: Client): Promise<void> {
        ) is not null
        and exists (
          select 1 from app.schema_revisions
-         where revision = '20260913160000'
+         where revision = '20260913160100'
        ) as revision_present`,
   );
   const row = result.rows[0];
