@@ -1,4 +1,5 @@
 import type { SourcingStrategyAiUsage } from "./sourcing-strategy-ai-policy.ts";
+import { strategyExpansionProposalRoutesAreGrounded } from "./strategy-proposal-route-grounding.ts";
 import {
   confirmStrategyExpansionSchema,
   rejectStrategyExpansionSchema,
@@ -339,12 +340,21 @@ export async function generateStrategyExpansion(
     claim.input,
     invocation.output,
   );
+  // A ranked query or cohort company must be grounded like a generated one.
+  const accepted =
+    validation.kind !== "invalid" &&
+    strategyExpansionProposalRoutesAreGrounded(
+      claim.input,
+      validation.output.afterState,
+    )
+      ? validation
+      : null;
   return ports.store.settleStrategyExpansion({
     claimToken: claim.claimToken,
     correlationId: command.correlationId,
-    errorCode: validation.kind === "invalid" ? "invalid_output" : null,
+    errorCode: accepted === null ? "invalid_output" : null,
     generation: claim.generation,
-    output: validation.kind === "invalid" ? null : validation.output,
+    output: accepted === null ? null : accepted.output,
     proposalId: command.proposalId,
     usage: invocation.usage,
   });

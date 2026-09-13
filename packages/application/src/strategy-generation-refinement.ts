@@ -422,6 +422,7 @@ export async function loadStrategyGenerationPoolEvidence(
         const totalCount = evidence.routes[index]!.totalCount;
         return Object.freeze({
           band: bandOf(totalCount),
+          ...(route.cohort === null ? {} : { companyCohort: route.cohort }),
           intent: route.intent,
           kind: route.kind,
           routeId: route.childId,

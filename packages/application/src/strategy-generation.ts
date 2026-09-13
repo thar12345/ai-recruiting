@@ -122,6 +122,19 @@ export type StrategyGenerationPoolEvidenceV1 = Readonly<{
     intent: string | null;
     /** The measured route's kind, so a regeneration keeps a ranked route ranked. */
     kind?: NonNullable<StrategyFiltersV3["routes"]>[number]["kind"];
+    /**
+     * A company_cohort route's cohort as the measured candidate wrote it, so a
+     * regeneration can return it exactly: its count is an upper bound.
+     */
+    companyCohort?: Readonly<
+      Pick<
+        Extract<
+          NonNullable<StrategyFiltersV3["routes"]>[number],
+          { kind: "company_cohort" }
+        >,
+        "companyQuery" | "employment" | "leftWithinMonths"
+      >
+    >;
     routeId: string | null;
     totalCount: number | null;
   }>[];

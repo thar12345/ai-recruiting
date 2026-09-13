@@ -1,4 +1,5 @@
 import type { SourcingStrategyAiUsage } from "./sourcing-strategy-ai-policy.ts";
+import { strategyFeedbackReviewProposalRoutesAreGrounded } from "./strategy-proposal-route-grounding.ts";
 import {
   requestStrategyFeedbackReviewSchema,
   resolveStrategyFeedbackReviewSchema,
@@ -309,12 +310,21 @@ export async function generateStrategyFeedbackReview(
     claim.input,
     invocation.output,
   );
+  // A ranked query or cohort company must stay grounded in the reviewed inputs.
+  const accepted =
+    validation.kind !== "invalid" &&
+    strategyFeedbackReviewProposalRoutesAreGrounded(
+      claim.input,
+      validation.output.afterState,
+    )
+      ? validation
+      : null;
   return ports.store.settleStrategyFeedbackReview({
     claimToken: claim.claimToken,
     correlationId: command.correlationId,
-    errorCode: validation.kind === "invalid" ? "invalid_output" : null,
+    errorCode: accepted === null ? "invalid_output" : null,
     generation: claim.generation,
-    output: validation.kind === "invalid" ? null : validation.output,
+    output: accepted === null ? null : accepted.output,
     reviewId: command.reviewId,
     usage: invocation.usage,
   });
