@@ -1302,6 +1302,64 @@ export const strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes: Readonly<Json
   });
 
 /**
+ * Output size, not reasoning, sets proposal latency: restating an unchanged
+ * block is most of the answer. Prompt V6 spells an unchanged block as null.
+ */
+function compactProposalSchema(
+  schema: Readonly<JsonSchema>,
+): Readonly<JsonSchema> {
+  const properties = schema.properties as Record<string, JsonSchema>;
+  return deepFreezeSchema({
+    ...schema,
+    properties: {
+      ...properties,
+      afterState: strictObject({
+        criteria: nullable(reference("criteria")),
+        filters: nullable(reference("filters")),
+      }),
+    },
+  });
+}
+
+/** Company-first expansion proposals with unchanged blocks as null (V6). */
+export const strategyExpansionOpenAIJsonSchemaV3CompactCohortRoutes: Readonly<JsonSchema> =
+  compactProposalSchema(strategyExpansionOpenAIJsonSchemaV3CohortRoutes);
+
+/** Company-first feedback reviews with unchanged blocks as null (V6). */
+export const strategyFeedbackReviewOpenAIJsonSchemaV3CompactCohortRoutes: Readonly<JsonSchema> =
+  compactProposalSchema(strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes);
+
+/**
+ * Restore each null after-state block of an untrusted compact proposal from
+ * the exact base content, so the complete after-state is validated as before.
+ */
+export function withUnchangedStrategyBlocks(
+  value: unknown,
+  baseContent: Readonly<{ criteria: unknown; filters: unknown }>,
+): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return value;
+  const record = value as Record<string, unknown>;
+  const afterState = record.afterState;
+  if (
+    typeof afterState !== "object" ||
+    afterState === null ||
+    Array.isArray(afterState)
+  )
+    return value;
+  const blocks = afterState as Record<string, unknown>;
+  return {
+    ...record,
+    afterState: {
+      ...blocks,
+      criteria:
+        blocks.criteria === null ? baseContent.criteria : blocks.criteria,
+      filters: blocks.filters === null ? baseContent.filters : blocks.filters,
+    },
+  };
+}
+
+/**
  * A route-aware provider object answers `routes: null` when it keeps one
  * implicit whole-root route. The domain contract spells that as an absent
  * key, so the null is removed at the provider boundary.
@@ -1345,12 +1403,18 @@ export async function reviewedStrategyAfterStateSchema<
     v2: Schema;
     v3: Schema;
     v3CohortRoutes: Schema;
+    v3CompactCohortRoutes: Schema;
     v3Routes: Schema;
   }>,
 ): Promise<Schema | null> {
   const candidates =
     baseFiltersSchemaVersion === 3
-      ? [schemas.v3, schemas.v3Routes, schemas.v3CohortRoutes]
+      ? [
+          schemas.v3,
+          schemas.v3Routes,
+          schemas.v3CohortRoutes,
+          schemas.v3CompactCohortRoutes,
+        ]
       : baseFiltersSchemaVersion === 2
         ? [schemas.v2]
         : [];

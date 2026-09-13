@@ -3,8 +3,10 @@ import {
   strategyFeedbackReviewOpenAIJsonSchema,
   strategyFeedbackReviewOpenAIJsonSchemaV3,
   strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes,
+  strategyFeedbackReviewOpenAIJsonSchemaV3CompactCohortRoutes,
   strategyFeedbackReviewOpenAIJsonSchemaV3Routes,
   withoutNullStrategyRoutesAt,
+  withUnchangedStrategyBlocks,
 } from "./openai-strategy-schemas.ts";
 import "server-only";
 
@@ -31,7 +33,10 @@ import {
   classifyOpenAIThrownError,
 } from "../openai-provider-failure.ts";
 
-export { strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes };
+export {
+  strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes,
+  strategyFeedbackReviewOpenAIJsonSchemaV3CompactCohortRoutes,
+};
 
 export type OpenAIStrategyFeedbackReviewResponseSender = Readonly<{
   create: (
@@ -39,7 +44,7 @@ export type OpenAIStrategyFeedbackReviewResponseSender = Readonly<{
     options: Readonly<{
       maxRetries: 0;
       signal: AbortSignal;
-      timeout: 30_000;
+      timeout: number;
     }>,
   ) => Promise<Response>;
 }>;
@@ -101,10 +106,16 @@ export function createOpenAIStrategyFeedbackReviewAgentFromSender(
           v2: strategyFeedbackReviewOpenAIJsonSchema,
           v3: strategyFeedbackReviewOpenAIJsonSchemaV3,
           v3CohortRoutes: strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes,
+          v3CompactCohortRoutes:
+            strategyFeedbackReviewOpenAIJsonSchemaV3CompactCohortRoutes,
           v3Routes: strategyFeedbackReviewOpenAIJsonSchemaV3Routes,
         },
       );
+      const usesCompact =
+        outputSchema ===
+        strategyFeedbackReviewOpenAIJsonSchemaV3CompactCohortRoutes;
       const usesCohortRoutes =
+        usesCompact ||
         outputSchema === strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes;
       const usesRoutes =
         usesCohortRoutes ||
@@ -132,13 +143,16 @@ export function createOpenAIStrategyFeedbackReviewAgentFromSender(
             stream: false,
             text: {
               format: {
-                name: usesCohortRoutes
-                  ? "strategy_feedback_review_filters_v3_cohort_routes"
-                  : usesRoutes
-                    ? "strategy_feedback_review_filters_v3_routes"
-                    : outputSchema === strategyFeedbackReviewOpenAIJsonSchemaV3
-                      ? "strategy_feedback_review_filters_v3"
-                      : "strategy_feedback_review_v1",
+                name: usesCompact
+                  ? "strategy_feedback_review_filters_v3_compact_cohort_routes"
+                  : usesCohortRoutes
+                    ? "strategy_feedback_review_filters_v3_cohort_routes"
+                    : usesRoutes
+                      ? "strategy_feedback_review_filters_v3_routes"
+                      : outputSchema ===
+                          strategyFeedbackReviewOpenAIJsonSchemaV3
+                        ? "strategy_feedback_review_filters_v3"
+                        : "strategy_feedback_review_v1",
                 schema: outputSchema,
                 strict: true,
                 type: "json_schema",
@@ -150,8 +164,8 @@ export function createOpenAIStrategyFeedbackReviewAgentFromSender(
           },
           {
             maxRetries: 0,
-            signal: AbortSignal.timeout(30_000),
-            timeout: 30_000,
+            signal: AbortSignal.timeout(metadata.timeoutMilliseconds),
+            timeout: metadata.timeoutMilliseconds,
           },
         );
       } catch (error) {
@@ -170,10 +184,15 @@ export function createOpenAIStrategyFeedbackReviewAgentFromSender(
       } catch {
         return failed("invalid", usage);
       }
+      // A compact answer spells an unchanged block as null; the complete
+      // after-state is rebuilt from the exact base before validation.
+      const complete = usesCompact
+        ? withUnchangedStrategyBlocks(output, input.baseContent)
+        : output;
       const parsed = strategyFeedbackReviewProviderOutputSchema.safeParse(
         usesRoutes
-          ? withoutNullStrategyRoutesAt(output, ["afterState", "filters"])
-          : output,
+          ? withoutNullStrategyRoutesAt(complete, ["afterState", "filters"])
+          : complete,
       );
       if (
         !parsed.success ||

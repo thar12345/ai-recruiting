@@ -6,8 +6,12 @@ import {
   strategyFeedbackReviewOpenAIJsonSchema,
   strategyFeedbackReviewOpenAIJsonSchemaV3,
   strategyFeedbackReviewOpenAIJsonSchemaV3CohortRoutes,
+  strategyFeedbackReviewOpenAIJsonSchemaV3CompactCohortRoutes,
   strategyFeedbackReviewOpenAIJsonSchemaV3Routes,
 } from "../../src/strategy/openai-strategy-schemas.ts";
+
+const feedbackSchemaHashV3CompactCohortRoutes =
+  "5a0666b23a5ca8cf58de04447aeef80c5367de394dcb2978a2fce796460ac31a";
 
 // Canonical schema hashes pinned by feedback-review prompt rows V2, V3 and V4.
 const feedbackSchemaHashV2 =
@@ -267,6 +271,66 @@ describe("OpenAI Strategy feedback review adapter", () => {
       createOpenAIStrategyFeedbackReviewAgentFromSender({ create }).generate(
         input,
         metadataCohortRoutes,
+      ),
+    ).resolves.toMatchObject({
+      errorCode: "configuration_unavailable",
+      status: "failed",
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("sends the compact schema and reviewed V2 limits only for the pinned V6 prompt", async () => {
+    const baseV3 = {
+      ...baseContent,
+      filters: { ...baseContent.filters, schemaVersion: 3 as const },
+    };
+    const inputV3 = { ...input, baseContent: baseV3 };
+    const metadataCompact = {
+      ...metadata,
+      maximumOutputTokens: 16_000,
+      model: "gpt-5-mini",
+      promptSchemaHash: feedbackSchemaHashV3CompactCohortRoutes,
+      timeoutMilliseconds: 150_000,
+    };
+    const sender = {
+      create: vi.fn().mockResolvedValue(
+        openAIResponse({
+          ...output,
+          afterState: { criteria: null, filters: null },
+        }),
+      ),
+    };
+    // Both unchanged blocks are restored from the exact base.
+    await expect(
+      createOpenAIStrategyFeedbackReviewAgentFromSender(sender).generate(
+        inputV3,
+        metadataCompact,
+      ),
+    ).resolves.toMatchObject({
+      output: { ...output, afterState: baseV3 },
+      status: "succeeded",
+    });
+    expect(sender.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        max_output_tokens: 16_000,
+        store: false,
+        text: {
+          format: {
+            name: "strategy_feedback_review_filters_v3_compact_cohort_routes",
+            schema: strategyFeedbackReviewOpenAIJsonSchemaV3CompactCohortRoutes,
+            strict: true,
+            type: "json_schema",
+          },
+        },
+      }),
+      { maxRetries: 0, signal: expect.any(AbortSignal), timeout: 150_000 },
+    );
+    // The compact schema never reaches the provider under V1 limits.
+    const create = vi.fn();
+    await expect(
+      createOpenAIStrategyFeedbackReviewAgentFromSender({ create }).generate(
+        inputV3,
+        { ...metadataCompact, maximumOutputTokens: 4_001 },
       ),
     ).resolves.toMatchObject({
       errorCode: "configuration_unavailable",
