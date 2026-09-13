@@ -88,6 +88,9 @@ function EditMailboxFeedback({
     case "mailbox-has-sent":
       message = t("editMailbox.feedback.hasSent");
       break;
+    case "mailbox-conflict":
+      message = t("editMailbox.feedback.conflict");
+      break;
     case "mailbox-not-found":
       message = t("editMailbox.feedback.missing");
       break;
@@ -120,14 +123,6 @@ export function EditMailboxDialog({
 }>) {
   const t = useTranslations("Product.Outreach.sending");
   const [open, setOpen] = useState(defaultOpen);
-  const [state, action, pending] = useActionState(
-    async (previous: SendingMutationState, formData: FormData) => {
-      const result = await updateSendingInboxIdentityAction(previous, formData);
-      if (result.status === "success") setOpen(false);
-      return result;
-    },
-    idleSendingMutationState,
-  );
   const fieldId = useId();
   const feedbackId = useId();
   const [draft, setDraft] = useState<MailboxDraft>(() => ({
@@ -136,11 +131,46 @@ export function EditMailboxDialog({
     localPart: inbox.localPart,
     title: inbox.title,
   }));
+  const [submittedDraft, setSubmittedDraft] = useState<MailboxDraft | null>(
+    null,
+  );
+  const [conflictAcknowledged, setConflictAcknowledged] = useState(false);
+  const [state, action, pending] = useActionState(
+    async (previous: SendingMutationState, formData: FormData) => {
+      setSubmittedDraft({ ...draft });
+      const result = await updateSendingInboxIdentityAction(previous, formData);
+      if (result.status === "success") {
+        setSubmittedDraft(null);
+        setOpen(false);
+      } else if (
+        result.status === "error" &&
+        result.code === "mailbox-conflict"
+      ) {
+        setConflictAcknowledged(false);
+      }
+      return result;
+    },
+    idleSendingMutationState,
+  );
+  const conflictNeedsReview =
+    state.status === "error" &&
+    state.code === "mailbox-conflict" &&
+    !conflictAcknowledged;
+  const shownDraft: MailboxDraft = conflictNeedsReview
+    ? {
+        firstName: inbox.firstName,
+        lastName: inbox.lastName,
+        localPart: inbox.localPart,
+        title: inbox.title,
+      }
+    : draft;
 
   function fieldIssue(field: InboxFieldName): string | null {
     if (
       state.status !== "error" ||
       state.code !== "invalid-inbox-fields" ||
+      submittedDraft === null ||
+      shownDraft[field] !== submittedDraft[field] ||
       !state.inboxFields.some((entry) => entry.field === field)
     ) {
       return null;
@@ -196,26 +226,34 @@ export function EditMailboxDialog({
         <form action={action} aria-describedby={feedbackId}>
           <input type="hidden" name="roleId" value={roleId} />
           <input type="hidden" name="sendingInboxId" value={inbox.id} />
+          <input
+            type="hidden"
+            name="expectedFirstName"
+            value={inbox.firstName}
+          />
+          <input type="hidden" name="expectedLastName" value={inbox.lastName} />
+          <input type="hidden" name="expectedTitle" value={inbox.title} />
           <FieldGroup>
             <MailboxFields
               addressFixed
               disabled={pending}
               domain={domainName}
-              draft={draft}
+              draft={shownDraft}
               idPrefix={`${fieldId}-mailbox`}
               issueFor={fieldIssue}
-              onChange={(patch) =>
-                setDraft((current) => ({ ...current, ...patch }))
-              }
+              onChange={(patch) => {
+                setDraft({ ...shownDraft, ...patch });
+                setConflictAcknowledged(true);
+              }}
             />
             <FieldDescription>
               {t("editMailbox.syncDescription")}
             </FieldDescription>
           </FieldGroup>
 
-          <input type="hidden" name="firstName" value={draft.firstName} />
-          <input type="hidden" name="lastName" value={draft.lastName} />
-          <input type="hidden" name="title" value={draft.title} />
+          <input type="hidden" name="firstName" value={shownDraft.firstName} />
+          <input type="hidden" name="lastName" value={shownDraft.lastName} />
+          <input type="hidden" name="title" value={shownDraft.title} />
 
           <div className="mt-4">
             <EditMailboxFeedback id={feedbackId} state={state} />

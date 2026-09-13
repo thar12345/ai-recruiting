@@ -152,6 +152,9 @@ export type AddRoleSendingMailboxPortResult =
 export type UpdateSendingInboxIdentityCommand = OutreachActor &
   Readonly<{
     correlationId: string;
+    expectedFirstName: string;
+    expectedLastName: string;
+    expectedTitle: string;
     firstName: string;
     lastName: string;
     sendingInboxId: string;
@@ -162,6 +165,7 @@ export type UpdateSendingInboxIdentityPortResult = Readonly<{
   outcome:
     | "actor_forbidden"
     | "already_sent"
+    | "identity_conflict"
     | "inbox_not_found"
     | "invalid_request"
     | "updated";
@@ -640,6 +644,7 @@ export async function addRoleSendingMailbox(
 export type UpdateSendingInboxIdentityError = Readonly<{
   code:
     | "invalid_order_request"
+    | "sending_inbox_identity_conflict"
     | "sending_inbox_has_sent"
     | "sending_inbox_not_found";
   kind: "conflict" | "not_found" | "validation";
@@ -707,6 +712,11 @@ export async function updateSendingInboxIdentity(
     case "already_sent":
       return Object.freeze({
         error: identityError("sending_inbox_has_sent", "conflict"),
+        ok: false,
+      });
+    case "identity_conflict":
+      return Object.freeze({
+        error: identityError("sending_inbox_identity_conflict", "conflict"),
         ok: false,
       });
     case "invalid_request":
