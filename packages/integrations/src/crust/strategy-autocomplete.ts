@@ -10,7 +10,7 @@ import {
   type StrategyAutocompleteObservation,
 } from "@provena/contracts";
 import { readJson } from "./http.ts";
-import { readCrustMetadata } from "./metadata.ts";
+import { crustEnforcedCooldownMs, readCrustMetadata } from "./metadata.ts";
 
 const responseSchema = z
   .object({
@@ -97,15 +97,7 @@ export function createCrustStrategyAutocomplete(
           ...metadata,
           creditsUsedMilli:
             milli !== null && Number.isSafeInteger(milli) ? milli : null,
-          // Every live answer carries the 60-second rate-window reset while
-          // requests remain (PRO-184 canary: 299 of 300); only a spent,
-          // unreported or refused window is a cooldown the gate must hold.
-          retryAfterMs:
-            response.status === 429 ||
-            observed.rateRemaining === null ||
-            observed.rateRemaining === 0
-              ? observed.retryAfterMs
-              : null,
+          retryAfterMs: crustEnforcedCooldownMs(observed, response.status),
         };
         if (
           !response.ok ||

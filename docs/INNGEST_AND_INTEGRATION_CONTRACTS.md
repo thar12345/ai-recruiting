@@ -586,7 +586,7 @@ When the SDK supports two concurrency clauses, enforce both the total and keyed 
 ### Retry classification
 
 - Zod validation, unsupported schema version, suppression/gate failure, revoked authorization, and known permanent provider rejection are non-retryable and create an operator-safe terminal result.
-- HTTP `429` and explicit provider reset times use retry-after semantics.
+- HTTP `429` and explicit provider reset times use retry-after semantics. Crust sends `x-ratelimit-reset` on every answer while requests remain, so a sourcing Crust adapter reports that reset as a cooldown only when `x-ratelimit-remaining` is 0, missing or malformed, or the answer is a `429` (PRO-187).
 - timeouts, `408`, most `5xx`, connection resets, and lease conflicts are retryable.
 - `401`/`403` is retryable once only when credential refresh exists; otherwise mark the Provider Connection degraded/revoked and create an operator task.
 - `409` is reconciled against provider state before retrying.
@@ -867,8 +867,9 @@ exact, expiring discovery permit on the aggregate token row. While that permit
 is active, every other Search, Profile and Contact admission waits. The adapter
 paces the credits read from the permissions request's actual dispatch time by
 the stricter of the durable and newly observed aggregate caps, also honoring a
-successful permissions response's response-relative Retry-After before that
-read, and refuses when either boundary cannot fit the same ten-second deadline. Exact normal
+successful permissions response's response-relative rate-window reset before
+that read when it is an enforced cooldown (remaining requests 0, missing or
+malformed), and refuses when either boundary cannot fit the same ten-second deadline. Exact normal
 settlement clears the permit and advances the aggregate boundary from
 settlement; lost, late, billing-stopped or revoked work leaves the permit to
 expire. Thus a slow permissions response or newly reported restrictive cap

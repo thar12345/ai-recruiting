@@ -28,7 +28,8 @@ export function verifyA5CanarySource(
       | "filters-v3"
       | "routes"
       | "company-cohort"
-      | "strategy-pacing";
+      | "strategy-pacing"
+      | "rate-window";
     expectedSourceSha: string;
   }>,
 ): Readonly<{ sourceSha: string; journalDirectory: string }> {
@@ -43,7 +44,8 @@ export function verifyA5CanarySource(
         input.kind !== "filters-v3" &&
         input.kind !== "routes" &&
         input.kind !== "company-cohort" &&
-        input.kind !== "strategy-pacing")
+        input.kind !== "strategy-pacing" &&
+        input.kind !== "rate-window")
     )
       throw new Error(failureMessage);
     const root = realpathSync(input.root);
