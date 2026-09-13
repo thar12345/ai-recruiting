@@ -9,8 +9,9 @@ import {
   isStrategyCriterionEvidenceClassifierVersion,
   sourcingEvaluationInputMaximumUtf8Bytes,
   sourcingEvaluationInputTokenReservation,
-  sourcingEvaluationOutputTokenMaximum,
+  sourcingScoringRequestLimits,
   type BuildSourcingEvaluationInputResult,
+  type SourcingScoringRequestLimits,
   type SourcingCriterionEvidenceScope,
   type SourcingEvaluationInput as DomainSourcingEvaluationInput,
   type SourcingEvaluationModelOutput,
@@ -58,6 +59,8 @@ export type CandidateScoringPrompt = Readonly<{
 export type CandidateScoringRequest = Readonly<{
   completeEnvelopeUtf8ByteCount: number;
   inputCanonicalJson: string;
+  /** The output cap and deadline the attempt's pinned cost policy reviewed. */
+  limits: SourcingScoringRequestLimits;
   prompt: CandidateScoringPrompt;
 }>;
 
@@ -69,6 +72,8 @@ export type CandidateScoringFailureCause = Extract<
   | "provider_http_conflict"
   | "provider_http_server_error"
   | "provider_response_server_error"
+  | "provider_output_token_limit"
+  | "provider_deadline_exceeded"
   | "scorer_threw"
   | "sourcing_scoring_output_not_json"
   | "sourcing_scoring_output_schema_invalid"
@@ -167,6 +172,7 @@ export type ExactSourcingEvaluationWorkInput = Readonly<{
     inputTokenReservation: number;
     outputTokenMaximum: number;
     profileSchemaVersion: number;
+    requestTimeoutMilliseconds: number;
     scoringPolicyVersion: number;
     thresholdsVersion: number;
   }>;
@@ -302,7 +308,8 @@ export interface SourcingEvaluationStore {
       expectedGeneration: number;
       inputManifest: SourcingEvaluationManifest;
       inputManifestChecksum: string;
-      leaseSeconds: 90;
+      /** The reviewed claim lease for the loaded cost policy's limits. */
+      leaseSeconds: number;
       workItemId: string;
     }>,
   ) => Promise<ClaimSourcingEvaluationResult>;
@@ -495,7 +502,10 @@ function exactLoadedInput(
       sourcingEvaluationInputMaximumUtf8Bytes &&
     input.policy.inputTokenReservation ===
       sourcingEvaluationInputTokenReservation &&
-    input.policy.outputTokenMaximum === sourcingEvaluationOutputTokenMaximum &&
+    sourcingScoringRequestLimits(
+      input.policy.outputTokenMaximum,
+      input.policy.requestTimeoutMilliseconds,
+    ) !== null &&
     ((input.policy.scoringPolicyVersion === 1 &&
       input.policy.inputSchemaVersion === 1 &&
       input.policy.profileSchemaVersion === 1 &&
@@ -695,10 +705,12 @@ function failedSettlement(
 function leaseHoldsAnotherRequest(
   leaseExpiresAt: string,
   now: () => Date,
+  requestTimeoutMilliseconds: number,
 ): boolean {
   const current = now().valueOf();
   return (
-    Number.isFinite(current) && current + 30_000 < Date.parse(leaseExpiresAt)
+    Number.isFinite(current) &&
+    current + requestTimeoutMilliseconds < Date.parse(leaseExpiresAt)
   );
 }
 
@@ -793,6 +805,13 @@ export async function executeSourcingEvaluation(
   });
   const claimToken = dependencies.claimToken();
   if (!uuidPattern.test(claimToken)) return { outcome: "unavailable" };
+  // The loaded cost policy pins the reviewed cap and deadline for this stage;
+  // the claim lease holds that deadline twice plus settlement.
+  const limits = sourcingScoringRequestLimits(
+    loaded.input.policy.outputTokenMaximum,
+    loaded.input.policy.requestTimeoutMilliseconds,
+  );
+  if (limits === null) return { outcome: "unavailable" };
 
   let claim: ClaimSourcingEvaluationResult;
   try {
@@ -804,7 +823,7 @@ export async function executeSourcingEvaluation(
       expectedGeneration: command.expectedGeneration,
       inputManifest: manifest,
       inputManifestChecksum: await sha256(canonicalStrategyJson(manifest)),
-      leaseSeconds: 90,
+      leaseSeconds: limits.claimLeaseSeconds,
       workItemId: command.workItemId,
     });
   } catch {
@@ -815,7 +834,7 @@ export async function executeSourcingEvaluation(
     return { outcome: "unavailable" };
 
   const now = dependencies.now().valueOf();
-  const deadline = now + 30_000;
+  const deadline = now + limits.requestTimeoutMilliseconds;
   if (
     !Number.isFinite(now) ||
     deadline >= Date.parse(claim.leaseExpiresAt) ||
@@ -855,6 +874,7 @@ export async function executeSourcingEvaluation(
   const request: CandidateScoringRequest = Object.freeze({
     completeEnvelopeUtf8ByteCount: completeInputBytes,
     inputCanonicalJson: built.value.canonicalJson,
+    limits,
     prompt: loaded.input.prompt,
   });
   const invokeScorer = async (): Promise<CandidateScoringOutcome> => {
@@ -872,15 +892,23 @@ export async function executeSourcingEvaluation(
     }
   };
   let providerOutcome = await invokeScorer();
-  // Exactly one retry, inside the same attempt, provider effect and lease,
-  // for a provider answer that is definite and unbilled. An ambiguous lost
-  // connection or a thrown scorer is never re-sent.
+  // Exactly one retry, inside the same attempt, provider effect and lease, for
+  // a provider failure that carries no usage and no response id: a failure
+  // status, a connection never established, or a connection lost before any
+  // response. A response, measured usage, an elapsed deadline or a thrown
+  // scorer shows the request may have reached the provider and is never re-sent.
   let providerRetry: CandidateScoringProviderRetry | null = null;
   if (
     providerOutcome.outcome === "failed" &&
     providerOutcome.errorCode === "provider_unavailable" &&
+    providerOutcome.usageMeasurementStatus === "unknown" &&
+    providerOutcome.providerResponseId === null &&
     isSourcingScoringRetryableFailureSubCode(providerOutcome.failureCause) &&
-    leaseHoldsAnotherRequest(claim.leaseExpiresAt, dependencies.now)
+    leaseHoldsAnotherRequest(
+      claim.leaseExpiresAt,
+      dependencies.now,
+      limits.requestTimeoutMilliseconds,
+    )
   ) {
     providerRetry = Object.freeze({
       retriedFailureSubCode: providerOutcome.failureCause,
