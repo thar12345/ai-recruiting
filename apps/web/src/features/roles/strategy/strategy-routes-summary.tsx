@@ -27,9 +27,7 @@ export function StrategyRoutesSummary({
   version: StrategyWorkspaceVersionSnapshot;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.routes");
-  const refusalReasons = useTranslations(
-    "Product.Role.sourcing.strategy.generationRefusals",
-  );
+  const strategy = useTranslations("Product.Role.sourcing.strategy");
   const refusalReason = (
     refusal: Readonly<{
       errorCode: string;
@@ -37,13 +35,17 @@ export function StrategyRoutesSummary({
     }>,
   ) => {
     if (refusal.validationErrorCode === null)
-      return refusalReasons("provider", { code: refusal.errorCode });
+      return strategy("generationRefusals.provider", {
+        code: refusal.errorCode,
+      });
     const named = namedStrategyGenerationRefusalCode(
       refusal.validationErrorCode,
     );
     return named === null
-      ? refusalReasons("validation", { code: refusal.validationErrorCode })
-      : refusalReasons(`codes.${named}`);
+      ? strategy("generationRefusals.validation", {
+          code: refusal.validationErrorCode,
+        })
+      : strategy(`generationRefusals.codes.${named}`);
   };
   if (version.filtersSchemaVersion !== 3 || version.content === null) {
     return null;

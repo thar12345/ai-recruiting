@@ -34,6 +34,7 @@ import {
   StrategyGenerationControls,
   type StrategyGenerationIntent,
 } from "@/features/roles/strategy/strategy-generation-controls";
+import { namedStrategyGenerationRefusalCode } from "@/features/roles/strategy/strategy-generation-refusal-reason";
 import { StrategyExecutionPanel } from "@/features/roles/strategy/strategy-execution-panel";
 import type { StrategyExecutionPanelState } from "@/features/roles/strategy/strategy-execution-state";
 import { StrategyReviewControls } from "@/features/roles/strategy/strategy-review-controls";
@@ -375,13 +376,8 @@ function StrategyProvenance({ workspace }: StrategyWorkspaceProps) {
   );
 }
 
-import { namedStrategyGenerationRefusalCode } from "@/features/roles/strategy/strategy-generation-refusal-reason";
-
 function LatestGeneration({ workspace }: StrategyWorkspaceProps) {
   const t = useTranslations("Product.Role.sourcing.strategy");
-  const refusalReasons = useTranslations(
-    "Product.Role.sourcing.strategy.generationRefusals",
-  );
   const refusalReason = (
     refusal: Readonly<{
       errorCode: string;
@@ -389,13 +385,15 @@ function LatestGeneration({ workspace }: StrategyWorkspaceProps) {
     }>,
   ) => {
     if (refusal.validationErrorCode === null)
-      return refusalReasons("provider", { code: refusal.errorCode });
+      return t("generationRefusals.provider", { code: refusal.errorCode });
     const named = namedStrategyGenerationRefusalCode(
       refusal.validationErrorCode,
     );
     return named === null
-      ? refusalReasons("validation", { code: refusal.validationErrorCode })
-      : refusalReasons(`codes.${named}`);
+      ? t("generationRefusals.validation", {
+          code: refusal.validationErrorCode,
+        })
+      : t(`generationRefusals.codes.${named}`);
   };
   const format = useFormatter();
   const generation = workspace.latestGeneration;
