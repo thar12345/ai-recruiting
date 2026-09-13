@@ -816,6 +816,13 @@ their reported usage. Inactive generation prompt v15 and agent prompt v11 write
 weighted criteria as facts Search snapshots and enriched profiles state, and
 `pnpm local:ai:prompts` can activate v14/v10 and v15/v11 by id.
 
+PRO-216 lets generation v15 load: every Strategy input loader now accepts a
+prompt template of up to 64,000 code points, a pgTAP guard fails when a seeded
+Strategy template exceeds that, and `pnpm local:ai:prompts` refuses to activate
+one. A claimed input a loader refuses fails its job at once with the closed
+cause `strategy_input_invalid` (expansion and feedback review settle as
+`input_invalid`) instead of retrying until it dead-letters with no cause.
+
 A5-18 adds deterministic receptivity signals. After scoring fan-out,
 reconciliation and any gated employer facts and retrieval probe settle,
 `execute-sourcing-run-v1` computes each eligible, currently unsuppressed

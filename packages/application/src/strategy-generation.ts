@@ -76,6 +76,7 @@ export const strategyGenerationErrorCodes = Object.freeze([
   "provider_unavailable",
   "provider_unknown_failure",
   "strategy_checksum_mismatch",
+  "strategy_input_invalid",
   "strategy_output_invalid",
   "strategy_sources_invalid",
 ] as const);
@@ -389,7 +390,11 @@ export type ClaimStrategyGenerationResult =
 export type LoadStrategyGenerationInputResult =
   | Readonly<{ input: ExactStrategyGenerationInput; outcome: "loaded" }>
   | Readonly<{
-      outcome: "claim_lost" | "not_found" | "not_processing";
+      /**
+       * `input_invalid`: the claimed input loaded but failed the loader's own
+       * validation, which no retry can change.
+       */
+      outcome: "claim_lost" | "input_invalid" | "not_found" | "not_processing";
     }>;
 
 export type CompleteStrategyGenerationCommand =
@@ -1556,6 +1561,12 @@ export async function runStrategyGeneration(
     claimToken: command.claimToken,
     jobId: command.jobId,
   });
+  if (loaded.outcome === "input_invalid") {
+    return persistFailure(store, claim, command.claimToken, {
+      ...unknownInvocationMetadata,
+      errorCode: "strategy_input_invalid",
+    });
+  }
   if (loaded.outcome !== "loaded") {
     return safeRunResult(
       command.jobId,

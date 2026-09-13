@@ -956,9 +956,14 @@ export type ClaimStrategyAgentTurnResult =
 export type LoadStrategyAgentInputResult =
   | Readonly<{ input: ExactStrategyAgentInput; outcome: "loaded" }>
   | Readonly<{
+      /**
+       * `input_invalid`: the claimed input loaded but failed the loader's own
+       * validation, which no retry can change.
+       */
       outcome:
         | "claim_lost"
         | "history_integrity_failed"
+        | "input_invalid"
         | "not_found"
         | "not_processing";
     }>;
@@ -1564,6 +1569,12 @@ export async function runStrategyAgent(
     return persistFailure(store, claim, command.claimToken, {
       ...unknownMetadata,
       errorCode: "history_integrity_failed",
+    });
+  }
+  if (loaded.outcome === "input_invalid") {
+    return persistFailure(store, claim, command.claimToken, {
+      ...unknownMetadata,
+      errorCode: "strategy_input_invalid",
     });
   }
   if (loaded.outcome !== "loaded") {

@@ -503,6 +503,28 @@ describe("Strategy agent application", () => {
     );
   });
 
+  it("fails a claimed input the loader refuses with its closed cause before invoking the agent", async () => {
+    const store = workerStore(await exactInput());
+    vi.mocked(store.value.loadStrategyAgentInput).mockResolvedValue({
+      outcome: "input_invalid",
+    });
+    const respond = vi.fn();
+
+    const result = await runStrategyAgent(store.value, { respond }, runCommand);
+
+    expect(result.outcome).toBe("failed");
+    expect(respond).not.toHaveBeenCalled();
+    expect(store.fail).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        aiRunId: ids.aiRun,
+        errorCode: "strategy_input_invalid",
+        jobId: ids.job,
+        retryable: false,
+      }),
+    );
+    expect(store.complete).not.toHaveBeenCalled();
+  });
+
   it("keeps retry policy closed", () => {
     expect(strategyAgentErrorIsRetryable("provider_timeout")).toBe(true);
     expect(strategyAgentErrorIsRetryable("provider_rate_limited")).toBe(true);
