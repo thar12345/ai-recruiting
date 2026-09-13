@@ -444,7 +444,7 @@ select ok((select pg_catalog.bool_and(row_value->'signals'='null'::jsonb and row
     where row_value->>'id' in(pg_temp.a518_id(1203)::text,pg_temp.a518_id(1204)::text)),
   'excluded and not-yet-computed rows stay unscored without signals');
 select is(:'a518_fit'::jsonb#>'{page,summary}',
-  '{"aggregatePoolSize":null,"routePools":[{"ordinal":0,"kind":"filtered","intent":null,"totalCount":null,"estimatedTotalCount":null}],"candidateCount":4,"enrichedProfileCount":0,"evaluatedCount":2,"stage2ScoredCount":0,"medianEvidenceCoverage":"0.3000","needsEnrichedEvidenceCount":1,"signalsComputedCount":2,"medianSignalCoverageBp":9444,"quadrantCounts":{"strong_fit_likely_to_move":1,"strong_fit_less_likely":0,"weaker_fit_likely_to_move":1,"weaker_fit_less_likely":0,"unscored":2}}'::jsonb,
+  '{"aggregatePoolSize":null,"routePools":[{"ordinal":0,"kind":"filtered","intent":null,"totalCount":null,"estimatedTotalCount":null,"release":null}],"candidateCount":4,"enrichedProfileCount":0,"evaluatedCount":2,"stage2ScoredCount":0,"stage1MedianEvidenceCoverage":"0.3000","stage2MedianEvidenceCoverage":null,"needsEnrichedEvidenceCount":1,"signalsComputedCount":2,"medianSignalCoverageBp":9444,"quadrantCounts":{"strong_fit_likely_to_move":1,"strong_fit_less_likely":0,"weaker_fit_likely_to_move":1,"weaker_fit_less_likely":0,"unscored":2}}'::jsonb,
   'the summary counts the whole Run independently of the page');
 
 select * from finish();

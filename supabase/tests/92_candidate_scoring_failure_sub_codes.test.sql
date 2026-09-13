@@ -239,8 +239,8 @@ select is(private.settle_sourcing_candidate_evaluation(
 select is(private.settle_sourcing_candidate_evaluation(
   pg_temp.p204_id(130),pg_temp.p204_id(140),'unknown',
   '{"measurementStatus":"unknown"}',null,null,'provider_unavailable',
-  null,'provider_connection_lost',1::smallint,'provider_connection_lost')->>'outcome',
-  'invalid_input','an ambiguous lost connection is never recorded as retried');
+  null,'provider_deadline_exceeded',1::smallint,'provider_deadline_exceeded')->>'outcome',
+  'invalid_input','an elapsed deadline is never recorded as retried');
 select is(private.settle_sourcing_candidate_evaluation(
   pg_temp.p204_id(130),pg_temp.p204_id(140),'unknown',
   '{"measurementStatus":"unknown"}',null,null,'provider_unavailable',

@@ -5,9 +5,15 @@ vi.mock("server-only", () => ({}));
 import {
   canonicalStrategyJson,
   evaluateSourcingAssessment,
+  sourcingScoringRequestLimitsStage1,
+  sourcingScoringRequestLimitsStage2,
 } from "@provena/domain";
 import { sourcingEvaluationModelOutputJsonSchema } from "@provena/contracts";
-import { APIConnectionError, APIError } from "openai";
+import {
+  APIConnectionError,
+  APIConnectionTimeoutError,
+  APIError,
+} from "openai";
 import type { Response } from "openai/resources/responses/responses";
 
 import {
@@ -118,6 +124,7 @@ const request = {
         canonicalStrategyJson(evaluationInput),
     ).length + 200,
   inputCanonicalJson: canonicalStrategyJson(evaluationInput),
+  limits: sourcingScoringRequestLimitsStage1,
   prompt: {
     id: "00000000-0000-4000-8000-000000000001",
     model: "gpt-5.6-terra",
@@ -272,6 +279,48 @@ describe("OpenAI candidate scorer", () => {
         timeout: 30_000,
       },
     );
+  });
+
+  it("sends the Stage-2 output cap and deadline its request pins", async () => {
+    const sender = {
+      create: vi.fn().mockResolvedValue(response(acceptedOutput)),
+    };
+    await createOpenAICandidateScorerFromSender(sender).score({
+      ...request,
+      limits: sourcingScoringRequestLimitsStage2,
+    });
+    expect(sender.create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ max_output_tokens: 8_000 }),
+      {
+        maxRetries: 0,
+        signal: expect.any(AbortSignal),
+        timeout: 90_000,
+      },
+    );
+  });
+
+  it.each([
+    [
+      "an unreviewed output cap",
+      { ...sourcingScoringRequestLimitsStage2, maximumOutputTokens: 6_000 },
+    ],
+    [
+      "a lease that does not match its deadline",
+      { ...sourcingScoringRequestLimitsStage2, claimLeaseSeconds: 90 },
+    ],
+  ])("refuses %s before any provider call", async (_label, limits) => {
+    const sender = { create: vi.fn() };
+    await expect(
+      createOpenAICandidateScorerFromSender(sender).score({
+        ...request,
+        limits,
+      }),
+    ).resolves.toMatchObject({
+      dispatched: false,
+      errorCode: "provider_not_configured",
+      outcome: "failed",
+    });
+    expect(sender.create).not.toHaveBeenCalled();
   });
 
   it("dispatches an exact schema 2 input under scoring policy 2", async () => {
@@ -493,6 +542,67 @@ describe("OpenAI candidate scorer", () => {
       });
       expect(JSON.stringify(result)).not.toContain("private detail");
     });
+  });
+
+  describe("output-cap and deadline causes", () => {
+    it("names a response cut at the output-token cap and keeps its usage", async () => {
+      const truncated = response(acceptedOutput, {
+        incomplete_details: { reason: "max_output_tokens" },
+        status: "incomplete",
+        usage: {
+          input_tokens: 9_000,
+          input_tokens_details: { cached_tokens: 0 },
+          output_tokens: candidateScoringOpenAIMaxOutputTokens,
+          output_tokens_details: { reasoning_tokens: 1_200 },
+          total_tokens: 9_000 + candidateScoringOpenAIMaxOutputTokens,
+        },
+      } as Partial<Response>);
+      await expect(
+        createOpenAICandidateScorerFromSender({
+          create: vi.fn().mockResolvedValue(truncated),
+        }).score(request),
+      ).resolves.toMatchObject({
+        dispatched: true,
+        errorCode: "provider_incomplete",
+        failureCause: "provider_output_token_limit",
+        outputTokenCount: candidateScoringOpenAIMaxOutputTokens,
+        usageMeasurementStatus: "measured",
+      });
+    });
+
+    it("leaves an incomplete response with another reason without a cap cause", async () => {
+      const filtered = response(acceptedOutput, {
+        incomplete_details: { reason: "content_filter" },
+        status: "incomplete",
+      } as Partial<Response>);
+      const result = await createOpenAICandidateScorerFromSender({
+        create: vi.fn().mockResolvedValue(filtered),
+      }).score(request);
+      expect(result).toMatchObject({ errorCode: "provider_incomplete" });
+      expect(result).not.toHaveProperty("failureCause");
+    });
+
+    it.each([
+      ["an SDK timeout", new APIConnectionTimeoutError()],
+      [
+        "an aborted deadline signal",
+        Object.assign(new Error("aborted"), { name: "TimeoutError" }),
+      ],
+    ])(
+      "names %s as an elapsed deadline that stays dispatched",
+      async (_label, error) => {
+        await expect(
+          createOpenAICandidateScorerFromSender({
+            create: vi.fn().mockRejectedValue(error),
+          }).score(request),
+        ).resolves.toMatchObject({
+          dispatched: true,
+          errorCode: "provider_timeout",
+          failureCause: "provider_deadline_exceeded",
+          usageMeasurementStatus: "unknown",
+        });
+      },
+    );
   });
 
   it("records missing usage as unknown nulls, never synthetic zero", async () => {
