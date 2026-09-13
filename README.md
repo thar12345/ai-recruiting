@@ -807,7 +807,10 @@ cohort condition alone, and the frozen allocation records whether the cohort
 itself had too few people or the route's filters excluded them; the Run panel
 says which. A recently-left cohort's person request now matches the template's
 title includes against past roles, never a current title, so people between
-jobs stay in its pool. The Strategy and Run panels warn when a run size would
+jobs stay in its pool. A bounded live canary (PRO-213, 0.42 Crustdata credits)
+confirmed that this request returns people and that the account cannot bind the
+cohort's end date to the cohort employment, so any ended employment can meet
+its recency bound. The Strategy and Run panels warn when a run size would
 not follow the route shares. Strategy generation AI runs now record the cost of
 their reported usage. Inactive generation prompt v15 and agent prompt v11 write
 weighted criteria as facts Search snapshots and enriched profiles state, and
