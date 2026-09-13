@@ -2,6 +2,10 @@ import type {
   SendingCampaignPort,
   SendingLeadSnapshot,
 } from "./sending-campaign-port.ts";
+import {
+  admitSendingReleaseEffect,
+  type SendingReleaseEffectAdmissionPort,
+} from "./sending-release-effect-admission.ts";
 
 export type EnrollmentControlClaim =
   | Readonly<{
@@ -50,7 +54,7 @@ export type EnrollmentControlOperatorAttention = Readonly<{
   transitionId: string;
 }>;
 
-export interface EnrollmentControlStore {
+export interface EnrollmentControlStore extends SendingReleaseEffectAdmissionPort {
   claimEnrollmentControl(
     command: Readonly<{
       claimToken: string;
@@ -217,6 +221,31 @@ export async function processEnrollmentControl(
   };
 
   if (claim.claimMode === "perform") {
+    if (claim.kind === "resume") {
+      const admission = await admitSendingReleaseEffect(ports.store, {
+        operation: "lead_resume",
+        providerConnectionId: claim.providerConnectionId,
+        controlRequestId: claim.controlRequestId,
+        effectSubjectId: claim.transitionId,
+        effectKey: `v1|instantly_lead_resume|${claim.transitionId}`,
+        ownerToken: command.claimToken,
+        ownerGeneration: claim.ownerGeneration,
+        effectToken: claim.effectClaimToken,
+        effectGeneration: claim.effectGeneration,
+        correlationId: claim.correlationId,
+      });
+      if (admission.outcome === "refused") {
+        const released = await ports.store.releaseEnrollmentControlClaim({
+          claimToken: command.claimToken,
+          transitionId: claim.transitionId,
+        });
+        return Object.freeze({
+          outcome: released === "released" ? "blocked" : "retry",
+          reasonCode:
+            released === "released" ? admission.reason : "stale_claim",
+        });
+      }
+    }
     const marked = await ports.store.markEnrollmentControlDispatched({
       claimToken: command.claimToken,
       transitionId: claim.transitionId,

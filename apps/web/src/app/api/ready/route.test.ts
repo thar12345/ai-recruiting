@@ -34,6 +34,7 @@ const config = Object.freeze({
   databaseUrl:
     "postgresql://provena_web_login_blue.project:test-only@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require",
   healthcheckToken: "test-only-healthcheck-token",
+  sendingReleaseEnabled: false,
 } as const);
 
 const revision = MAX_SCHEMA_REVISION;
@@ -53,6 +54,10 @@ function databaseHandle(
 ) {
   return {
     bindsPreparedRequestHash: true,
+    admit: vi.fn().mockResolvedValue({ outcome: "unavailable" }),
+    admitSendingReleaseEffect: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
     loadSendingLaunchEvent: vi.fn(),
     loadSendingLaunch: vi.fn(),
     recordSendingLaunchSerialization: vi.fn(),
@@ -426,6 +431,7 @@ function databaseHandle(
     markLeadsAddDispatched: vi.fn(),
     settleLeadsAddControl: vi.fn(),
     retryLeadsAddControl: vi.fn(),
+    settleNotDispatchedLeadsAdd: vi.fn(),
     settleTerminalLeadsAddFailure: vi.fn(),
     settleLeadsAddBatch: vi.fn(),
     settlePendingEnrollments: vi.fn(),
@@ -637,6 +643,7 @@ describe("web readiness route", () => {
       runtimeMaximumSchemaRevision: MAX_SCHEMA_REVISION,
       runtimeMinimumSchemaRevision: WEB_MIN_SCHEMA_REVISION,
       schemaRevision: revision,
+      sendingReleaseEnabled: false,
       status: "ready",
     });
     expect(createRuntimeDatabase).toHaveBeenCalledWith(config.databaseUrl, {
@@ -644,6 +651,25 @@ describe("web readiness route", () => {
     });
     expect(database.checkSchemaCompatibility).toHaveBeenCalledOnce();
     expect(database.close).toHaveBeenCalledOnce();
+  });
+
+  it("reports the resolved sending release state", async () => {
+    loadConfig.mockReturnValue({ ...config, sendingReleaseEnabled: true });
+    createRuntimeDatabase.mockReturnValue(
+      databaseHandle({
+        currentRevision: revision,
+        minimumRuntimeRevision,
+        status: "compatible",
+      }),
+    );
+
+    const response = await GET(readinessRequest());
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      sendingReleaseEnabled: true,
+      status: "ready",
+    });
   });
 
   it("reports an incompatible schema after closing the database", async () => {

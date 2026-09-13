@@ -17,6 +17,12 @@ import type {
   ProviderCallContext,
   ProviderCallOutcome,
 } from "./outreach-ports.ts";
+import {
+  admitSendingReleaseEffect,
+  requiresSendingReleaseEffectAdmission,
+  type SendingReleaseEffectAdmissionFailure,
+  type SendingReleaseEffectAdmissionPort,
+} from "./sending-release-effect-admission.ts";
 
 export type SendingControlRefusal =
   | "in_flight"
@@ -27,7 +33,8 @@ export type SendingControlRefusal =
   | "held"
   | "review_required"
   | "lifecycle_unavailable"
-  | "day_authorization_required";
+  | "day_authorization_required"
+  | SendingReleaseEffectAdmissionFailure;
 const refusals: readonly SendingControlRefusal[] = [
   "in_flight",
   "stale",
@@ -38,6 +45,16 @@ const refusals: readonly SendingControlRefusal[] = [
   "review_required",
   "lifecycle_unavailable",
   "day_authorization_required",
+  "release_authority_authorization_missing",
+  "release_authority_authorization_expired",
+  "release_authority_authorization_revoked",
+  "release_authority_capability_evidence_expired",
+  "release_authority_provider_connection_unavailable",
+  "release_authority_provider_binding_mismatch",
+  "release_authority_control_unavailable",
+  "release_authority_stale_control",
+  "release_authority_conflict",
+  "release_authority_unavailable",
 ];
 
 export type SendingControlObservation = Readonly<{
@@ -100,7 +117,7 @@ export type SendingControlReadiness =
  * An accepted external ID survives ambiguous readback as evidence, not proof of
  * association or permission to mutate. The owner must reuse it for reconciliation.
  * No method deletes evidence. Existing provisioning/Enrichment ports are untouched. */
-export interface SendingControlStore {
+export interface SendingControlStore extends SendingReleaseEffectAdmissionPort {
   claim(
     input: Readonly<{ intent: SendingControlIntent; correlationId: string }>,
   ): Promise<SendingControlClaim>;
@@ -472,7 +489,10 @@ async function settle(
  * The worker must persist/pass a prior unknown fence on its retry so mutable
  * preflight refusals cannot erase an earlier successful commit. */
 export async function executeSendingControl(
-  ports: Readonly<{ store: SendingControlStore; effect: SendingControlEffect }>,
+  ports: Readonly<{
+    store: SendingControlStore;
+    effect: SendingControlEffect;
+  }>,
   rawInput: unknown,
   clock: Readonly<{ now(): Date }>,
 ): Promise<ExecuteSendingControlResult> {
@@ -561,6 +581,32 @@ export async function executeSendingControl(
         : { outcome: "blocked", reason: checked };
     }
     deadline = checked;
+    if (requiresSendingReleaseEffectAdmission(intent.operation)) {
+      const admission = await admitSendingReleaseEffect(ports.store, {
+        operation: intent.operation,
+        providerConnectionId: intent.providerConnectionId,
+        controlRequestId: intent.requestId,
+        effectSubjectId: intent.subject.id,
+        effectKey: identity.idempotencyKey,
+        ownerToken: fence.ownerToken,
+        ownerGeneration: fence.ownerGeneration,
+        effectToken: fence.effectToken,
+        effectGeneration: fence.effectGeneration,
+        correlationId: input.correlationId,
+      });
+      if (admission.outcome === "refused") {
+        const saved = await settle(
+          ports.store,
+          intent,
+          fence,
+          observation("not_dispatched", "not_dispatched"),
+          input.correlationId,
+        );
+        return saved.outcome === "settled"
+          ? { outcome: "blocked", reason: admission.reason }
+          : saved;
+      }
+    }
   }
   const context: ProviderCallContext = {
     correlationId: input.correlationId,

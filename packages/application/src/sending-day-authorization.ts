@@ -1055,6 +1055,7 @@ export async function ensureProviderCampaignDayAuthorization(
         return { outcome: "unavailable" };
       let readback: SendingDayReadback | null = null;
       const store: SendingControlStore = {
+        admit: (value) => ports.controls.admit(value),
         claim: (value) => ports.controls.claim(value),
         readSettlement: (value) => ports.controls.readSettlement(value),
         recheck: async (value) => {

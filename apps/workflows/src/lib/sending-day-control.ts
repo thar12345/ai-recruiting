@@ -4,6 +4,7 @@ import type {
   SendingCampaignSnapshot,
   SendingCampaignPort,
   SendingDayAuthorizationRequest,
+  SendingReleaseEffectAdmissionPort,
 } from "@provena/application";
 import {
   ensureProviderCampaignDayAuthorization,
@@ -27,6 +28,10 @@ import {
   type ProviderCampaignControlRenewal,
 } from "../inngest/provider-campaign-control";
 import { workflowsLogger } from "../observability";
+import {
+  bindSendingReleaseEffectAdmission,
+  unavailableSendingReleaseEffectAdmission,
+} from "./sending-release-admission";
 
 type DayProvider = Pick<
   SendingCampaignPort,
@@ -110,12 +115,17 @@ export function createProviderCampaignControlRunner(
   input: Readonly<{
     store: SendingDayAuthorizationDatabaseStore;
     provider: DayProvider | null;
+    releaseAdmission?: SendingReleaseEffectAdmissionPort;
     sanitizer: CampaignBodySanitizerPort;
     now?: () => Date;
   }>,
 ): ProviderCampaignControlRunner {
   if (input.provider === null) return unavailableProviderCampaignControlRunner;
   const ports = sendingDayAuthorizationPortsFor(input.store);
+  const controls = bindSendingReleaseEffectAdmission(
+    ports.controls,
+    input.releaseAdmission ?? unavailableSendingReleaseEffectAdmission,
+  );
   const clock = { now: input.now ?? (() => new Date()) };
 
   async function run(
@@ -124,12 +134,14 @@ export function createProviderCampaignControlRunner(
     transitionId: string,
     priorUnknownSettlement: ProviderCampaignControlExecution["priorUnknownSettlement"],
   ): Promise<ProviderCampaignControlSummary> {
+    const applicationPorts = {
+      ...ports,
+      controls,
+      provider: input.provider as DayProvider,
+      sanitizer: input.sanitizer,
+    };
     const result = await ensureProviderCampaignDayAuthorization(
-      {
-        ...ports,
-        provider: input.provider as DayProvider,
-        sanitizer: input.sanitizer,
-      },
+      applicationPorts,
       { request, priorUnknownSettlement },
       clock,
     );
@@ -198,7 +210,7 @@ export function createProviderCampaignControlRunner(
         return summary("pause", "unavailable", 0);
       const recovered = await executeSendingControl(
         {
-          store: ports.controls,
+          store: controls,
           effect: {
             intent,
             perform: async () => ({
@@ -260,7 +272,7 @@ export function createProviderCampaignControlRunner(
     const source = loaded.source;
     const result = await executeSendingControl(
       {
-        store: ports.controls,
+        store: controls,
         effect: {
           intent,
           perform: async (context) => {
@@ -427,6 +439,7 @@ export function createSendingDayControlRunner(
     >;
     fetchApi: InstantlyFetch;
     store: SendingDayAuthorizationDatabaseStore;
+    releaseAdmission?: SendingReleaseEffectAdmissionPort;
     sanitizer: CampaignBodySanitizerPort;
     now?: () => Date;
   }>,
@@ -434,6 +447,8 @@ export function createSendingDayControlRunner(
   return createProviderCampaignControlRunner({
     store: input.store,
     provider: createSendingDayProvider(input.config, input.fetchApi),
+    releaseAdmission:
+      input.releaseAdmission ?? unavailableSendingReleaseEffectAdmission,
     sanitizer: input.sanitizer,
     ...(input.now === undefined ? {} : { now: input.now }),
   });

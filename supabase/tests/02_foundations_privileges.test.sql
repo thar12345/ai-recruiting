@@ -1,6 +1,6 @@
 begin;
 
-select plan(38);
+select plan(40);
 
 select is(
   (
@@ -23,12 +23,14 @@ select is(
       'provena_migrator',
       'provena_web',
       'provena_worker',
-      'provena_backup'
+      'provena_backup',
+      'provena_release_operator'
     )
   ),
   '{
     "provena_backup": {"login": false, "superuser": false, "create_db": false, "create_role": false, "inherit": false, "replication": false, "bypass_rls": false, "connection_limit": -1},
     "provena_migrator": {"login": false, "superuser": false, "create_db": false, "create_role": false, "inherit": false, "replication": false, "bypass_rls": false, "connection_limit": -1},
+    "provena_release_operator": {"login": false, "superuser": false, "create_db": false, "create_role": false, "inherit": false, "replication": false, "bypass_rls": false, "connection_limit": -1},
     "provena_web": {"login": false, "superuser": false, "create_db": false, "create_role": false, "inherit": false, "replication": false, "bypass_rls": false, "connection_limit": -1},
     "provena_worker": {"login": false, "superuser": false, "create_db": false, "create_role": false, "inherit": false, "replication": false, "bypass_rls": false, "connection_limit": -1}
   }'::jsonb,
@@ -45,7 +47,8 @@ select ok(
       'provena_migrator',
       'provena_web',
       'provena_worker',
-      'provena_backup'
+      'provena_backup',
+      'provena_release_operator'
     )
   )
     and not exists (
@@ -59,7 +62,8 @@ select ok(
         'provena_migrator',
         'provena_web',
         'provena_worker',
-        'provena_backup'
+        'provena_backup',
+        'provena_release_operator'
       )
         and not (
           member_role.rolname = 'postgres'
@@ -123,6 +127,38 @@ select ok(
 );
 
 select ok(
+  (select pg_catalog.count(*) from pg_catalog.pg_auth_members membership
+   where membership.roleid = 'provena_release_operator'::pg_catalog.regrole
+     and membership.member = 'postgres'::pg_catalog.regrole
+     and not membership.admin_option and not membership.inherit_option
+     and membership.set_option) = 1
+    and (select pg_catalog.count(*) from pg_catalog.pg_auth_members membership
+         where membership.roleid = 'provena_release_operator'::pg_catalog.regrole
+           and membership.admin_option and not membership.inherit_option
+           and not membership.set_option) <= 1
+    and not exists (
+      select 1 from pg_catalog.pg_auth_members membership
+      where membership.roleid = 'provena_release_operator'::pg_catalog.regrole
+        and (membership.member <> 'postgres'::pg_catalog.regrole
+          or membership.inherit_option
+          or not ((not membership.admin_option and membership.set_option)
+            or (membership.admin_option and not membership.set_option))))
+    and not exists (
+      select 1 from pg_catalog.pg_auth_members membership
+      where membership.member = 'provena_release_operator'::pg_catalog.regrole),
+  'postgres alone may administer or explicitly assume the release operator role'
+);
+
+select ok(
+  has_schema_privilege('provena_release_operator', 'private', 'USAGE')
+    and not has_schema_privilege('provena_release_operator', 'app', 'USAGE')
+    and not has_schema_privilege('provena_release_operator', 'private', 'CREATE')
+    and not has_schema_privilege('provena_release_operator', 'app', 'CREATE')
+    and not has_schema_privilege('provena_release_operator', 'public', 'CREATE'),
+  'the release operator can resolve private commands but cannot create objects or resolve app tables'
+);
+
+select ok(
   has_schema_privilege('provena_web', 'app', 'USAGE'),
   'the web role may resolve application objects'
 );
@@ -177,7 +213,8 @@ select ok(
         'authenticator',
         'provena_web',
         'provena_worker',
-        'provena_backup'
+        'provena_backup',
+        'provena_release_operator'
       ]
     ) as role_names(role_name)
     cross join unnest(array['app', 'private', 'public'])
@@ -206,7 +243,8 @@ select ok(
         'authenticator',
         'provena_web',
         'provena_worker',
-        'provena_backup'
+        'provena_backup',
+        'provena_release_operator'
       ]
     ) as role_names(role_name)
     cross join unnest(
@@ -257,7 +295,8 @@ select ok(
         'authenticated',
         'service_role',
         'authenticator',
-        'provena_backup'
+        'provena_backup',
+        'provena_release_operator'
       ]
     ) as role_names(role_name)
   ),
@@ -297,7 +336,8 @@ select ok(
         'authenticated',
         'service_role',
         'authenticator',
-        'provena_backup'
+        'provena_backup',
+        'provena_release_operator'
       ]
     ) as role_names(role_name)
   ),
@@ -329,7 +369,8 @@ select ok(
         'service_role',
         'authenticator',
         'provena_web',
-        'provena_worker'
+        'provena_worker',
+        'provena_release_operator'
       ]
     ) as role_names(role_name)
   ),
@@ -462,7 +503,8 @@ select ok(
         'authenticator',
         'provena_web',
         'provena_worker',
-        'provena_backup'
+        'provena_backup',
+        'provena_release_operator'
       ]
     ) as role_names(role_name)
     cross join unnest(
@@ -497,7 +539,8 @@ select ok(
         'authenticator',
         'provena_web',
         'provena_worker',
-        'provena_backup'
+        'provena_backup',
+        'provena_release_operator'
       ]
     ) as role_names(role_name)
     cross join unnest(array['SELECT', 'USAGE', 'UPDATE'])
@@ -523,7 +566,8 @@ select ok(
         'authenticator',
         'provena_web',
         'provena_worker',
-        'provena_backup'
+        'provena_backup',
+        'provena_release_operator'
       ]
     ) as role_names(role_name)
   ),
@@ -547,7 +591,8 @@ select ok(
         'authenticator',
         'provena_web',
         'provena_worker',
-        'provena_backup'
+        'provena_backup',
+        'provena_release_operator'
       ]
     ) as role_names(role_name)
   ),
@@ -589,7 +634,8 @@ select ok(
         'provena_migrator',
         'provena_web',
         'provena_worker',
-        'provena_backup'
+        'provena_backup',
+        'provena_release_operator'
       ]
     ) as role_names(role_name)
     cross join unnest(
@@ -625,7 +671,8 @@ select ok(
         'provena_migrator',
         'provena_web',
         'provena_worker',
-        'provena_backup'
+        'provena_backup',
+        'provena_release_operator'
       ]
     ) as role_names(role_name)
     cross join unnest(array['SELECT', 'USAGE', 'UPDATE'])

@@ -14,10 +14,8 @@ const mocks = vi.hoisted(() => ({
   setCampaignClientReview: vi.fn(),
 }));
 
-vi.mock("@/features/outreach/campaign-runtime-availability", () => ({
-  get campaignReleaseRuntimeAvailable() {
-    return mocks.campaignReleaseRuntimeAvailable;
-  },
+vi.mock("@/features/outreach/campaign-runtime-availability.server", () => ({
+  campaignReleaseRuntimeAvailable: () => mocks.campaignReleaseRuntimeAvailable,
 }));
 
 vi.mock("server-only", () => ({}));

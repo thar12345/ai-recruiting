@@ -32,7 +32,6 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
-  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
@@ -220,11 +219,6 @@ function PrimaryNavigation() {
               <Icon />
               <span>{t(item.labelKey)}</span>
             </SidebarMenuButton>
-            {item.href === "/triage" ? (
-              <SidebarMenuBadge>
-                {t("unreadCount", { count: 7 })}
-              </SidebarMenuBadge>
-            ) : null}
           </SidebarMenuItem>
         );
       })}

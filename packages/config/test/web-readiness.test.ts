@@ -13,6 +13,7 @@ const readinessConfigKeys = [
   "appVersion",
   "databaseUrl",
   "healthcheckToken",
+  "sendingReleaseEnabled",
 ].sort();
 
 describe("web readiness environment", () => {
@@ -28,6 +29,7 @@ describe("web readiness environment", () => {
       appVersion: hostedWebEnv.APP_VERSION,
       databaseUrl: hostedWebEnv.DATABASE_URL,
       healthcheckToken: hostedWebEnv.HEALTHCHECK_TOKEN,
+      sendingReleaseEnabled: false,
     });
     expect(Object.isFrozen(config)).toBe(true);
   });
@@ -64,6 +66,31 @@ describe("web readiness environment", () => {
       appVersion: "local",
       databaseUrl: localWebEnv.DATABASE_URL,
     });
+  });
+
+  it("enables sending release only for the exact value 1", () => {
+    expect(
+      parseWebReadinessEnv({
+        ...hostedWebEnv,
+        SENDING_RELEASE_ENABLED: "1",
+      }).sendingReleaseEnabled,
+    ).toBe(true);
+
+    expect(
+      parseWebReadinessEnv({
+        ...hostedWebEnv,
+        SENDING_RELEASE_ENABLED: "",
+      }).sendingReleaseEnabled,
+    ).toBe(false);
+
+    for (const value of ["0", "true", "TRUE", " 1 "]) {
+      expect(() =>
+        parseWebReadinessEnv({
+          ...hostedWebEnv,
+          SENDING_RELEASE_ENABLED: value,
+        }),
+      ).toThrow(/SENDING_RELEASE_ENABLED/);
+    }
   });
 
   it("enforces the hosted version, web database, and token contracts", () => {

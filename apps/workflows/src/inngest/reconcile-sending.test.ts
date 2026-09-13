@@ -9,7 +9,6 @@ vi.mock("../observability", () => ({
 }));
 
 import type {
-  EnrollmentControlStore,
   OperatorAlertPort,
   ProviderIdempotencyPort,
   SendingHistoryPageProcessor,
@@ -21,6 +20,7 @@ import { inngestCheckpoints } from "../test/inngest-checkpoints";
 import {
   createReconcileSending,
   type ReconcileSendingDatabase,
+  type ReconcileSendingControlDatabase,
   type ReconcileSendingRecoveryDatabase,
   type ReconcileSendingWebhookPorts,
 } from "./reconcile-sending";
@@ -191,7 +191,7 @@ describe("reconcile-sending-v1", () => {
       recordEnrollmentControlFailure: vi.fn(),
       releaseEnrollmentControlClaim: vi.fn(),
       settleEnrollmentControl: vi.fn(),
-    } satisfies EnrollmentControlStore;
+    } satisfies ReconcileSendingControlDatabase;
     const processor: SendingHistoryPageProcessor = {
       processPage: vi.fn(),
     };
@@ -274,7 +274,7 @@ describe("reconcile-sending-v1", () => {
       recordEnrollmentControlFailure: vi.fn(),
       releaseEnrollmentControlClaim: vi.fn(),
       settleEnrollmentControl: vi.fn(),
-    } satisfies EnrollmentControlStore;
+    } satisfies ReconcileSendingControlDatabase;
     const processor: SendingHistoryPageProcessor = { processPage: vi.fn() };
     const function_ = createReconcileSending(
       new Inngest({ id: "reconcile-sending-test", isDev: true }),
@@ -319,7 +319,7 @@ describe("reconcile-sending-v1", () => {
       recordEnrollmentControlFailure: vi.fn(),
       releaseEnrollmentControlClaim: vi.fn(),
       settleEnrollmentControl: vi.fn(),
-    } satisfies EnrollmentControlStore;
+    } satisfies ReconcileSendingControlDatabase;
     const processor: SendingHistoryPageProcessor = { processPage: vi.fn() };
     const function_ = createReconcileSending(
       new Inngest({ id: "reconcile-sending-test", isDev: true }),

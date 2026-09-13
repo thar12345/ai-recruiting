@@ -10,7 +10,7 @@ export async function runProviderFreePortPreflight(
     return 2;
   }
   try {
-    await requireAvailableLocalPorts([3_001, 3_120, 8_288]);
+    await requireAvailableLocalPorts([3_001, 3_102, 3_120, 8_288]);
     return 0;
   } catch {
     console.error(failureMessage);

@@ -211,6 +211,12 @@ describe("SND-07 provider composition", () => {
           projection: "evidence_only" as const,
         },
       }));
+      const deniedRelease = {
+        admit: vi.fn(async () => ({
+          outcome: "denied" as const,
+          reason: "authorization_revoked" as const,
+        })),
+      };
       const store = {
         loadSendingDayCommand: vi.fn(async () => ({
           outcome: "ready" as const,
@@ -253,6 +259,7 @@ describe("SND-07 provider composition", () => {
       } as unknown as SendingDayAuthorizationDatabaseStore;
       const runner = createProviderCampaignControlRunner({
         store,
+        releaseAdmission: deniedRelease,
         provider: {
           pauseCampaign: vi.fn(async () => {
             throw new Error("provider response lost");
@@ -309,6 +316,7 @@ describe("SND-07 provider composition", () => {
           }),
         }),
       );
+      expect(deniedRelease.admit).not.toHaveBeenCalled();
     },
   );
 });

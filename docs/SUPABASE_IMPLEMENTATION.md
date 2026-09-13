@@ -527,11 +527,11 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260909160000`. Both the web and worker runtime minima
-advance to that revision because this application build calls the new protected
-feedback-review functions and registers its worker. The database compatibility
-floor remains `20260908022000`, the campaign-sequence audit revision; the
-A5 migrations are additive and do not prohibit an older compatible runtime.
+The checked maximum is `20260913170000`. The web and worker runtime minima are
+`20260913150100`; the database compatibility floor remains `20260908022000`,
+the campaign-sequence audit revision. Later migrations are additive and do not
+prohibit an older compatible runtime, while hosted release still requires the
+exact checked head and floor.
 Revision `20260909160000` adds the exact bounded feedback-review contract,
 protected request/read/accept/reject functions, worker claim/settle/dead-letter
 functions, inactive prompt, and `feedback_confirmed` Strategy provenance.
@@ -1513,6 +1513,45 @@ Create the reusable infrastructure foundation in this order:
     replay/conflict, concurrency and the no-raw-email boundary. Prisma projects
     all five relations; a later reviewed application/provider composition and
     exact grants are still required before any runtime can consume the ledger.
+
+48. the SND-20A sending-release authority revision `20260913160100`, adding
+    three append-only, default-empty ledgers for exact provider capability
+    evidence, release authorization and revocation. Evidence and authorization
+    bind the provider connection/account, workspace, provider-credential SHA-256
+    digest and evidence digest. Three narrow write commands are executable only
+    by the dedicated `NOLOGIN`/`NOINHERIT` `provena_release_operator`, which the
+    owner connection assumes transaction-locally; no operator login or
+    credential is provisioned. The worker receives only a content-free
+    current-authority read. Applying this migration creates no evidence or
+    authorization, activates no hosted gate, performs no paid call and sends no
+    email.
+49. the SND-20B sending-release effect-admission revision `20260913161000`,
+    adding an append-only admission ledger and worker-only transactional command
+    for provider-mutating Campaign activation, leads add/enrollment and
+    individual lead Resume. Admission binds the exact current authorization
+    generation and unexpired capability evidence to the live provider account
+    connection, workspace and credential SHA-256 digest derived from the
+    provider credential loaded by workflows, and fences the exact claimed
+    control owner and exact claimed provider effect. Campaign
+    create/update/configure, Pause/Stop, reads and reconciliation do not use this
+    command. Default composition is unavailable and fails closed before any of
+    the three provider mutations; no raw provider credential is persisted or
+    passed through an event or job input. Applying the revision deploys no
+    runtime, activates no provider credential or hosted gate, records no
+    evidence or authorization, authorizes no paid effect and sends no email.
+    Hosted deployment/configuration, observed provider acceptance, explicit
+    authorization and the real staging send remain separately approved release
+    actions. A committed revocation blocks a future admission but does not
+    cancel an effect already admitted or in flight.
+50. the ordinary release reliability revision `20260913170000`, adding the
+    worker-only exact-fence settlement for typed leads-add `not_dispatched`,
+    immutable predecessor lineage, and an explicit current address-owner
+    pointer. The command terminally fails the original control, effect, batch
+    and untouched enrollments, removes future obligations without refunding the
+    original ledger-day debit, and requeues only still-safe memberships. The
+    ordinary release command permits exactly one successor on a strictly later
+    authorized day; its new batch UUID requires a fresh control, effect claim
+    and SND-20B admission. It adds no hosted composition and calls no provider.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

@@ -1548,6 +1548,7 @@ jobs:
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
+          SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
@@ -1579,6 +1580,7 @@ jobs:
             --env="INNGEST_EVENT_KEY=${INNGEST_EVENT_KEY}" \
             --env="HEALTHCHECK_TOKEN=${HEALTHCHECK_TOKEN}" \
             --env="INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}" \
+            --env="SENDING_RELEASE_ENABLED=${SENDING_RELEASE_ENABLED}" \
             --env="NEXT_PUBLIC_APP_ENV=staging" \
             --env="NEXT_PUBLIC_SENTRY_DSN=${NEXT_PUBLIC_SENTRY_DSN}" \
             --env="NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}" \
@@ -1620,6 +1622,7 @@ jobs:
       - name: Check staging web candidate readiness
         env:
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
           TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.web_runtime_minimum }}
@@ -1649,19 +1652,22 @@ jobs:
             --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
             --arg head "${TARGET_SCHEMA_HEAD}" \
             --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
-            --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" '
+            --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" \
+            --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" '
             (keys | sort) == [
               "minimumRuntimeSchemaRevision",
               "runtimeMaximumSchemaRevision",
               "runtimeMinimumSchemaRevision",
               "schemaRevision",
+              "sendingReleaseEnabled",
               "status"
             ] and
             .status == "ready" and
             .minimumRuntimeSchemaRevision == $floor and
             .runtimeMaximumSchemaRevision == $runtime_maximum and
             .runtimeMinimumSchemaRevision == $runtime_minimum and
-            .schemaRevision == $head
+            .schemaRevision == $head and
+            .sendingReleaseEnabled == ($expected_sending_release_enabled == "1")
           ' "${response_file}" > /dev/null
 
       - name: Record staging web candidate identity
@@ -1763,6 +1769,7 @@ jobs:
 
       - name: Check canonical staging web readiness
         env:
+          EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
           TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.web_runtime_minimum }}
@@ -1788,19 +1795,22 @@ jobs:
             --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
             --arg head "${TARGET_SCHEMA_HEAD}" \
             --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
-            --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" '
+            --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" \
+            --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" '
             (keys | sort) == [
               "minimumRuntimeSchemaRevision",
               "runtimeMaximumSchemaRevision",
               "runtimeMinimumSchemaRevision",
               "schemaRevision",
+              "sendingReleaseEnabled",
               "status"
             ] and
             .status == "ready" and
             .minimumRuntimeSchemaRevision == $floor and
             .runtimeMaximumSchemaRevision == $runtime_maximum and
             .runtimeMinimumSchemaRevision == $runtime_minimum and
-            .schemaRevision == $head
+            .schemaRevision == $head and
+            .sendingReleaseEnabled == ($expected_sending_release_enabled == "1")
           ' "${response_file}" > /dev/null
 
       - name: Activate reviewed staging Strategy prompts

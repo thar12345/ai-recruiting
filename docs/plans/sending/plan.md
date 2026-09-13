@@ -1,15 +1,15 @@
 # Sending implementation plan
 
-| Field                    | Value                                                                                                                                 |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Status                   | `Active` — SND-01–19 are composed in the local candidate; SND-20 capability/release authority remains external                        |
-| Owner                    | Tharsihan (Engineer B); execution lead assigns one writer per ticket                                                                  |
-| Tracking                 | [Outreach — Sending](https://linear.app/provena-os/project/outreach-sending-524fd0686679); [ticket map](../outreach/linear-map.json)  |
-| Target                   | V1 stored, recoverable sending and truthful Outreach/Settings controls                                                                |
-| Target branch            | `main` after recorded predecessor merges; a stack uses an explicitly recorded assignment base                                         |
-| Verified repository base | Current `origin/main` `1998700e`; local SND-01–19 candidate parent `b03dcd0d92ad46ba64b49d6511f46dac4c05a03c`                         |
-| Last verified            | `2026-09-10`; independent review accepted the provider-free candidate; exact-head final gates run after this documentation checkpoint |
-| Review cadence           | Before ticket assignment, after a material base change, at each migration handoff and release gate                                    |
+| Field                    | Value                                                                                                                                               |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status                   | `Active` — SND-01–19 are composed; SND-20A authority and SND-20B effect admission exist in the candidate, but controlled release remains incomplete |
+| Owner                    | Tharsihan (Engineer B); execution lead assigns one writer per ticket                                                                                |
+| Tracking                 | [Outreach — Sending](https://linear.app/provena-os/project/outreach-sending-524fd0686679); [ticket map](../outreach/linear-map.json)                |
+| Target                   | V1 stored, recoverable sending and truthful Outreach/Settings controls                                                                              |
+| Target branch            | `main` after recorded predecessor merges; a stack uses an explicitly recorded assignment base                                                       |
+| Verified repository base | Current `origin/main` `1998700e`; local SND-01–19 candidate parent `b03dcd0d92ad46ba64b49d6511f46dac4c05a03c`                                       |
+| Last verified            | `2026-09-13`; SND-20B checked against the candidate implementation; exact-head final gates run after this documentation checkpoint                  |
+| Review cadence           | Before ticket assignment, after a material base change, at each migration handoff and release gate                                                  |
 
 ## Outcome and authority
 
@@ -47,14 +47,15 @@ The bounded current-state and command inspection was refreshed against current
 is not a working business flow, and candidate code is not on `main` until the PR
 merges.
 
-| Claim                                                                                                   | Checked evidence                                                                                                                                                                     | Planning consequence                                                                                                         |
-| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| Setup, mailbox identity, warm-up sync and database-backed Launch/Pause/Resume are implemented           | `apps/web/src/features/outreach/sending-actions.ts`, `packages/application/src/outreach-sending.ts`, M9 `20260908020000_provider_campaigns_and_launch_intents.sql`, and nearby tests | Preserve the existing commands and ordered intent/fencing. Checked intent is not provider execution or deployment evidence.  |
-| SND-06–16 provider preparation, authorization, release, observation, recovery and Member controls exist | Current `origin/main` `1998700e`, migrations through `20260908072000`, the registered workflows, protected database ports and provider-free application/database/browser suites      | All runtime-dependent effects remain independently default-off; checked code and tests do not establish provider capability. |
-| SND-17 persisted Outreach controls and provider-progress views exist in the candidate                   | The integrated PR #386 candidate, `20260908073000_campaign_sending_state_read.sql`, protected database ports and focused unit/browser/database tests                                 | These changes are not on `main` until PR #386 merges and cannot activate provider effects.                                   |
-| SND-18 persisted Settings and Role health views exist                                                   | `20260908074000_settings_sending_health.sql`, `private.load_settings_sending_health`, the Role health projection and focused unit/browser/database tests                             | Complaint measurement remains unavailable; health evidence cannot activate sending.                                          |
-| SND-19 crosses the production ports only to the explicit capability gate                                | `apps/workflows/testkit/verify-outreach-production-journey.ts`, protected Publish/Enrichment/Launch/day-authorization ports and production-route browser acceptance                  | The journey ends at `proof_unavailable` with no activation, lead add, enrollment, observation, paid call or send.            |
-| SND-20 remains an external release-evidence gate                                                        | The capability matrix and release checklist in this plan                                                                                                                             | No local test, PR merge or UI state authorizes hosted activation, provider mutation, candidate release or a real email.      |
+| Claim                                                                                                   | Checked evidence                                                                                                                                                                     | Planning consequence                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Setup, mailbox identity, warm-up sync and database-backed Launch/Pause/Resume are implemented           | `apps/web/src/features/outreach/sending-actions.ts`, `packages/application/src/outreach-sending.ts`, M9 `20260908020000_provider_campaigns_and_launch_intents.sql`, and nearby tests | Preserve the existing commands and ordered intent/fencing. Checked intent is not provider execution or deployment evidence.                       |
+| SND-06–16 provider preparation, authorization, release, observation, recovery and Member controls exist | Current `origin/main` `1998700e`, migrations through `20260908072000`, the registered workflows, protected database ports and provider-free application/database/browser suites      | All runtime-dependent effects remain independently default-off; checked code and tests do not establish provider capability.                      |
+| SND-17 persisted Outreach controls and provider-progress views exist in the candidate                   | The integrated PR #386 candidate, `20260908073000_campaign_sending_state_read.sql`, protected database ports and focused unit/browser/database tests                                 | These changes are not on `main` until PR #386 merges and cannot activate provider effects.                                                        |
+| SND-18 persisted Settings and Role health views exist                                                   | `20260908074000_settings_sending_health.sql`, `private.load_settings_sending_health`, the Role health projection and focused unit/browser/database tests                             | Complaint measurement remains unavailable; health evidence cannot activate sending.                                                               |
+| SND-19 crosses the production ports only to the explicit capability gate                                | `apps/workflows/testkit/verify-outreach-production-journey.ts`, protected Publish/Enrichment/Launch/day-authorization ports and production-route browser acceptance                  | The journey ends at `proof_unavailable` with no activation, lead add, enrollment, observation, paid call or send.                                 |
+| SND-20A adds default-empty release-evidence and authority ledgers                                       | `20260913160100_sending_release_capability_authority.sql`, operator CLI, protected commands and tests                                                                                | The substrate records no evidence or authorization by itself; SND-20B consumes it, while every controlled release action remains.                 |
+| SND-20B gates exact spend-increasing sending effects                                                    | `20260913161000_sending_release_effect_admission.sql`, application admission port, workflows binding and concurrency tests                                                           | Activation, leads add/enrollment and individual Resume fail closed without exact live authority; hosted deployment and controlled release remain. |
 
 The current candidate retains stored sequence link-insert fields and
 `campaignLinkHrefForDomain`; preserve them in SND-02/17. Its allocated
@@ -794,6 +795,17 @@ live status while the default-off Resume-sends control remains focusable and
 truthfully unavailable. Axe passes at 320px. Together with the checked-boundary
 journey below, this closes the locally feasible SND-19 route/action proof. It
 does not authorize provider activation, release, real sends or candidate use.
+**Web launch-admission increment (2026-09-11):** A separate provider-free
+Chromium lane now reopens only the web `SENDING_RELEASE_ENABLED=1` boundary,
+drives Launch through the authenticated Role route and real Server Action, and
+checks PostgreSQL for the campaign transition plus its IDs-only launch outbox
+intent. All provider keys and provider-execution gates remain blank, while the
+case asserts the one inactive provider-campaign intent row and no provider
+effect, release batch, sequence enrollment or outbound message. Authenticated
+web readiness exposes the resolved boolean and staging verifies it before and
+after cutover. Production web forwarding remains an explicit external SND-20
+release prerequisite, not evidence completed here.
+
 **Owned paths:** Shared QA scenario contributions under lead lease, cross-project
 synthetic fixtures and regression tests, current-behavior documentation updates.
 
@@ -836,6 +848,45 @@ TRIAGE-READY before candidate rollout. **Tracking:** See the shared Linear ticke
 **Owned paths:** Evidence/runbook contributions through the execution lead; authorized
 operator targets only. This plan-writing task performs none of these actions.
 
+**Current checked SND-20A/B boundary:** The candidate contains durable, append-only and
+default-empty capability-evidence, authorization and revocation ledgers and the
+`sending-release:authority` operator CLI. The CLI connects through owner
+`DIRECT_URL` and assumes the dedicated `NOLOGIN`/`NOINHERIT`
+`provena_release_operator`; no operator login or credential is provisioned.
+Authority binds the exact provider connection/account, workspace,
+provider-credential SHA-256 digest and evidence digest, while the worker read is
+content-free. Merge or migration creates no evidence or authorization, activates
+no hosted gate, performs no paid call and sends no email.
+
+SND-20B adds append-only worker-only effect admission before provider-mutating
+Campaign activation, leads add/enrollment and individual lead Resume. The
+workflows runtime derives the credential SHA-256 digest from its loaded provider
+credential, never from an event or job input. The database transaction binds the
+exact current authorization generation and unexpired evidence to the live
+provider account connection, workspace and digest and fences the exact claimed
+control owner and exact claimed provider effect. Campaign
+create/update/configure, Pause/Stop, reads and reconciliation remain ungated.
+Default composition is unavailable and fails closed before any of the three
+provider mutations; no raw credential persists.
+An exact definite retry of the same immutable provider effect revalidates the
+current control and effect claims and replays its original admission without
+creating fresh permission. Revocation blocks effects that were never admitted;
+ambiguous effects remain on readback.
+Typed provider `not_dispatched` after a leads-add attempt is terminal for that
+immutable batch and effect. The worker removes its future obligations, preserves
+the original-day debit, and requeues only memberships that remain eligible. A
+strictly later authorized day can create exactly one lineage-linked successor,
+whose new control and effect key require fresh SND-20B admission; suppression
+winners remain blocked and retain their ordered stop work.
+
+SND-20 controlled release is not complete. The checked implementation deploys
+nothing, activates no provider credential or hosted gate, records no evidence or
+authorization, authorizes no paid effect and sends no email. Hosted
+deployment/configuration, observed provider acceptance, explicit authorization
+and the bounded real staging send remain separately approved actions. A
+committed revocation blocks future admissions; it does not immediately cancel
+an effect already admitted or in flight.
+
 **Acceptance:** Consume SND-01/03's prepared cases early when separately authorized;
 do not postpone discovering a failed capability until final rollout. Prove all-email
 counting, total-counter preservation/reset timezone, lower cap, carry-over, bounded
@@ -862,8 +913,9 @@ The command inventory below was verified at the merged SHA in the header.
 `pnpm check` uses `pnpm build:test` and `pnpm build:workflows:test`, which call
 `scripts/test/run-provider-free.ts` with the reviewed provider-free environment.
 `pnpm test:integration` uses the provider-free workflow build. Playwright injects
-`PROVIDER_FREE_TEST_OVERRIDES`, refuses server reuse and checks ports 3001/8288
-are free before the suite; production web runs on 3100. Do not point a browser
+`PROVIDER_FREE_TEST_OVERRIDES`, refuses server reuse and checks ports 3001, 3102,
+3120 and 8288 are free before the suite; production web runs on 3100. The
+isolated web launch-admission suite runs on 3102. Do not point a browser
 test at an ordinary provider-configured dev server. No runtime test, reset,
 provider call or new process was run while writing this plan.
 
@@ -978,7 +1030,7 @@ README follow actual landed behavior and distinguish checked code from hosted st
 | Plan source inspection            | Complete against current main and the PR #386 candidate                                                                                                                                       | SHA/date in header; AGENTS, package scripts, provider-free runner/Playwright config, schema floors and relevant code/tests                                                                                    |
 | Plan format/links/diff            | Local formatter, scoped diff check and all Markdown target links passed                                                                                                                       | `node node_modules/prettier/bin/prettier.cjs docs/plans/sending/plan.md --write`; `git diff --check -- docs/plans/sending/plan.md`. Initial pnpm wrapper attempted install and failed; no installation retry. |
 | Current implementation evidence   | Current main `1998700e` and the integrated PR #386 candidate were inspected; the exact provider-free local matrix and interactive walkthrough passed before this documentation reconciliation | SND-01–16 are on main; SND-17–19 are present in the candidate and remain unmerged by this record; exact-head PR checks must rerun after the documentation-only commit                                         |
-| Hosted/provider/candidate actions | Not performed or authorized by this plan                                                                                                                                                      | SND-20 requires separate recorded decisions                                                                                                                                                                   |
+| Hosted/provider/candidate actions | Not performed or authorized by this plan                                                                                                                                                      | SND-20 controlled release requires separate recorded decisions                                                                                                                                                |
 
 Before compaction or owner change, update execution-state with current ticket and
 Linear/PR links, actual base branch/full SHA, integrated prerequisite heads, leased

@@ -110,6 +110,7 @@ async function checkReadiness(request: Request): Promise<Response> {
       runtimeMaximumSchemaRevision: MAX_SCHEMA_REVISION,
       runtimeMinimumSchemaRevision: WEB_MIN_SCHEMA_REVISION,
       schemaRevision: compatibility.currentRevision,
+      sendingReleaseEnabled: config.sendingReleaseEnabled,
       status: "ready",
     },
     { status: 200, headers: responseHeaders },

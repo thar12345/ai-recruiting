@@ -18,9 +18,9 @@ const packageJson = JSON.parse(
 
 /** Every single-command root script step, in workflow order. */
 function workflowScriptSteps(): readonly string[] {
-  return [...databaseWorkflow.matchAll(/^ {8}run: pnpm ([a-z][a-z:-]*)$/gmu)]
+  return [...databaseWorkflow.matchAll(/^ {8}run: pnpm ([a-z][^\r\n]+)$/gmu)]
     .map((match) => match[1] ?? "")
-    .filter((script) => script !== "install");
+    .filter((script) => !script.startsWith("install "));
 }
 
 // Local runs repeat exactly what CI provisions, in CI's order, because the
@@ -33,7 +33,7 @@ test("check:foundation runs pnpm check, then the Database workflow's exact seque
   const local = (packageJson.scripts["check:foundation"] ?? "")
     .split(" && ")
     .map((command) => {
-      const match = /^pnpm ([a-z][a-z:-]*)$/u.exec(command);
+      const match = /^pnpm ([a-z][a-z:-]*(?: --[a-z-]+)*)$/u.exec(command);
       assert.ok(match, `unexpected check:foundation command: ${command}`);
       return match[1];
     });

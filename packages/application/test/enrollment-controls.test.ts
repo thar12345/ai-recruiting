@@ -16,25 +16,38 @@ const claimToken = id("5");
 const effectToken = id("6");
 const now = new Date("2026-09-08T14:00:00.000Z");
 
+function claimed(
+  kind: "resume" | "stop" = "stop",
+): Extract<
+  Awaited<ReturnType<EnrollmentControlStore["claimEnrollmentControl"]>>,
+  { outcome: "claimed" }
+> {
+  return {
+    cause: "suppression",
+    claimMode: "perform",
+    controlGeneration: 1,
+    controlRequestId: id("7"),
+    correlationId,
+    effectClaimToken: effectToken,
+    effectGeneration: 1,
+    kind,
+    leadEmail: "person@example.test",
+    outcome: "claimed",
+    ownerGeneration: 1,
+    providerCampaignExternalId: "provider-campaign-1",
+    providerCampaignId,
+    providerConnectionId,
+    transitionId,
+  };
+}
+
 function store(): EnrollmentControlStore {
   return {
-    claimEnrollmentControl: vi.fn().mockResolvedValue({
-      cause: "suppression",
-      claimMode: "perform",
-      controlGeneration: 1,
-      controlRequestId: id("7"),
-      correlationId,
-      effectClaimToken: effectToken,
-      effectGeneration: 1,
-      kind: "stop",
-      leadEmail: "person@example.test",
-      outcome: "claimed",
-      ownerGeneration: 1,
-      providerCampaignExternalId: "provider-campaign-1",
-      providerCampaignId,
-      providerConnectionId,
-      transitionId,
+    admit: vi.fn().mockResolvedValue({
+      outcome: "admitted",
+      admissionId: id("8"),
     }),
+    claimEnrollmentControl: vi.fn().mockResolvedValue(claimed()),
     listEnrollmentControlOperatorAttention: vi.fn().mockResolvedValue([]),
     listEnrollmentControlRecovery: vi.fn().mockResolvedValue([]),
     markEnrollmentControlDispatched: vi.fn().mockResolvedValue("dispatched"),
@@ -50,6 +63,10 @@ function provider(): SendingCampaignPort {
   return {
     provider: "instantly",
     stopLead: vi.fn().mockResolvedValue({
+      outcome: "accepted",
+      value: { acknowledged: true },
+    }),
+    resumeLead: vi.fn().mockResolvedValue({
       outcome: "accepted",
       value: { acknowledged: true },
     }),
@@ -77,6 +94,108 @@ function provider(): SendingCampaignPort {
 }
 
 describe("processEnrollmentControl", () => {
+  it.each(["authorization_expired", "authorization_revoked"] as const)(
+    "does not resume a lead when release authority is %s",
+    async (reason) => {
+      const targetStore = store();
+      vi.mocked(targetStore.claimEnrollmentControl).mockResolvedValue(
+        claimed("resume"),
+      );
+      vi.mocked(targetStore.admit).mockResolvedValue({
+        outcome: "denied",
+        reason,
+      });
+      const targetProvider = provider();
+
+      await expect(
+        processEnrollmentControl(
+          {
+            clock: { now: () => new Date("2026-09-08T14:00:01.000Z") },
+            provider: targetProvider,
+            store: targetStore,
+          },
+          { claimToken, effectToken, now, transitionId, workerId: "worker-1" },
+        ),
+      ).resolves.toEqual({
+        outcome: "blocked",
+        reasonCode: `release_authority_${reason}`,
+      });
+
+      expect(
+        targetStore.markEnrollmentControlDispatched,
+      ).not.toHaveBeenCalled();
+      expect(targetProvider.resumeLead).not.toHaveBeenCalled();
+      expect(targetProvider.listLeads).not.toHaveBeenCalled();
+      expect(targetStore.releaseEnrollmentControlClaim).toHaveBeenCalledWith({
+        claimToken,
+        transitionId,
+      });
+    },
+  );
+
+  it("keeps Stop operable after release authority is revoked", async () => {
+    const targetStore = store();
+    vi.mocked(targetStore.admit).mockResolvedValue({
+      outcome: "denied",
+      reason: "authorization_revoked",
+    });
+    const targetProvider = provider();
+
+    await expect(
+      processEnrollmentControl(
+        {
+          clock: { now: () => new Date("2026-09-08T14:00:01.000Z") },
+          provider: targetProvider,
+          store: targetStore,
+        },
+        { claimToken, effectToken, now, transitionId, workerId: "worker-1" },
+      ),
+    ).resolves.toEqual({ outcome: "settled", reasonCode: "stopped" });
+
+    expect(targetStore.admit).not.toHaveBeenCalled();
+    expect(targetProvider.stopLead).toHaveBeenCalledTimes(1);
+  });
+
+  it("admits Resume before marking it dispatched and calling the provider", async () => {
+    const targetStore = store();
+    const order: string[] = [];
+    vi.mocked(targetStore.claimEnrollmentControl).mockResolvedValue(
+      claimed("resume"),
+    );
+    vi.mocked(targetStore.admit).mockImplementation(async () => {
+      order.push("admit");
+      return { outcome: "admitted" };
+    });
+    vi.mocked(targetStore.markEnrollmentControlDispatched).mockImplementation(
+      async () => {
+        order.push("mark");
+        return "dispatched";
+      },
+    );
+    vi.mocked(targetStore.settleEnrollmentControl).mockResolvedValue({
+      outcome: "resumed",
+      unconfirmedAttempts: 0,
+    });
+    const targetProvider = provider();
+    vi.mocked(targetProvider.resumeLead).mockImplementation(async () => {
+      order.push("resume");
+      return { outcome: "accepted", value: { acknowledged: true } };
+    });
+
+    await expect(
+      processEnrollmentControl(
+        {
+          clock: { now: () => new Date("2026-09-08T14:00:01.000Z") },
+          provider: targetProvider,
+          store: targetStore,
+        },
+        { claimToken, effectToken, now, transitionId, workerId: "worker-1" },
+      ),
+    ).resolves.toEqual({ outcome: "settled", reasonCode: "resumed" });
+
+    expect(order).toEqual(["admit", "mark", "resume"]);
+  });
+
   it("stops, reads back, and settles under the exact claim", async () => {
     const targetStore = store();
     const targetProvider = provider();

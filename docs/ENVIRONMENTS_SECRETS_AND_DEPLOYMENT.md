@@ -111,8 +111,8 @@ exposing an error.
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`   | publishable Auth/Storage key                                                                                                                                                                                            | web browser/server       |
 | `A4_STRATEGY_GENERATION_AI_ENABLED`      | exact `1` selects the A4 generator only when the shared key is also present; absent/blank defaults off                                                                                                                  | workflows                |
 | `A4_STRATEGY_AGENT_AI_ENABLED`           | exact `1` selects the A4 agent only when the shared key is also present; absent/blank defaults off                                                                                                                      | workflows                |
+| `SENDING_RELEASE_ENABLED`                | exact `1` admits public campaign controls in web and selects the sole lead-release adapter only with the other worker/provider gates; absent/blank defaults both sides off                                              | both apps                |
 | `A4_STRATEGY_POOL_PROBE_ENABLED`         | exact `1` permits the explicit one-row Strategy pool-size probe only with the Crust key; independent of `A5_SOURCING_SEARCH_ENABLED`; absent/blank defaults off                                                         | workflows                |
-| `SENDING_RELEASE_ENABLED`                | exact `1` selects the sole lead-release adapter only with `INSTANTLY_API_KEY`; absent/blank defaults off                                                                                                                | workflows                |
 | `INSTANTLY_PROVIDER_EXECUTION_ENABLED`   | exact `1` permits any outbound Instantly adapter only with `INSTANTLY_API_KEY`; absent/blank keeps order, simulation, reconciliation, warm-up, campaign, lead-control, webhook-management and history reads unavailable | workflows                |
 | `CONTACT_ENRICHMENT_ENABLED`             | exact `1` selects paid member enrichment only with `CRUSTDATA_API_KEY`; absent/blank leaves key-only discovery available                                                                                                | workflows                |
 | `FEATURE_CLAY_FALLBACK`                  | `false` until measured activation decision                                                                                                                                                                              | workflows                |
@@ -272,7 +272,7 @@ to the Sentry Next.js plugin. They upload release source maps for the exact
 `APP_VERSION`, and the uploaded maps are deleted from the build artifact. These
 three names are forbidden from runtime projections and Vercel `--env` input.
 
-`INSTANTLY_API_KEY` and `INSTANTLY_WEBHOOK_SECRET` are static, workspace-wide workflows secrets held in Vercel under [ADR 0003](./adr/0003-provider-credential-storage.md), not Vault credentials. They are optional as a pair, and hosted configuration rejects placeholder values. Retaining the pair does not permit an outbound call: `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` is the global, exact-literal provider-execution decision and defaults off. Lead release additionally requires the narrower `SENDING_RELEASE_ENABLED=1` gate, while inactive campaign creation additionally requires `SND06_INACTIVE_CAMPAIGN_ENABLED=1`. The checked staging and production releases forward these nonsecret gates and report their resolved booleans through authenticated workflow readiness. `INTERNAL_SERVICE_TOKEN` is one shared value forwarded to both deployables; rotate it in both in the same release. If a provider issues per-Company/OAuth credentials, remove that credential from static variables and store it in Vault. Config validation rejects `FEATURE_CLAY_FALLBACK=true` without `CLAY_API_KEY` and rejects production with any `FAKE_*` adapter mode.
+`INSTANTLY_API_KEY` and `INSTANTLY_WEBHOOK_SECRET` are static, workspace-wide workflows secrets held in Vercel under [ADR 0003](./adr/0003-provider-credential-storage.md), not Vault credentials. They are optional as a pair, and hosted configuration rejects placeholder values. Retaining the pair does not permit an outbound call: `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` is the global, exact-literal provider-execution decision and defaults off. Lead release additionally requires the narrower `SENDING_RELEASE_ENABLED=1` gate; web parses the same exact value before admitting Launch/Pause/Resume intent, while inactive campaign creation additionally requires `SND06_INACTIVE_CAMPAIGN_ENABLED=1`. Enabling web admission alone does not select a provider adapter or bypass worker gates. The checked staging release forwards that shared nonsecret gate to both deployables. Authenticated web and workflow readiness each report their resolved boolean, and candidate plus canonical checks compare it with the reviewed GitHub variable so split configuration fails the release. Production web forwarding and its matching readiness checks remain a separately authorized production release prerequisite; the workflow side is already checked. `INTERNAL_SERVICE_TOKEN` is one shared value forwarded to both deployables; rotate it in both in the same release. If a provider issues per-Company/OAuth credentials, remove that credential from static variables and store it in Vault. Config validation rejects `FEATURE_CLAY_FALLBACK=true` without `CLAY_API_KEY` and rejects production with any `FAKE_*` adapter mode.
 
 ### Local-only variables
 
@@ -649,6 +649,34 @@ Member-binding database substrate, but the command does not push Supabase Auth
 service configuration, select or credential a Google provider, register the
 hosted hook, bootstrap a Member, or create Auth users. It also excludes Storage,
 Vault, seeds, backup-login access, and product data or browser behavior.
+
+SND-20A's hosted database verification also checks the dedicated
+`provena_release_operator` role, its exact membership and its three narrow
+command grants. The role is `NOLOGIN` and `NOINHERIT`; no operator login,
+password, connection URL or deployable secret is provisioned for it. The
+`sending-release:authority` CLI uses the existing owner `DIRECT_URL`, begins a
+transaction and assumes that role locally. Its records bind the exact provider
+connection/account, workspace, provider-credential SHA-256 digest and evidence
+digest. The migration leaves all three authority ledgers empty. Deploying it
+does not record evidence or authorization, enable a hosted/provider/release
+gate, perform a paid call or send email.
+
+SND-20B makes the workflows runtime derive the SHA-256 digest from its loaded
+provider credential and supplies only that digest to the worker-only,
+transactional effect-admission command. Provider-mutating Campaign activation,
+leads add/enrollment and individual lead Resume require admission bound to the
+exact current authority generation and unexpired evidence, live provider
+account connection/workspace, worker-derived credential digest, exact claimed
+control owner and exact claimed provider effect. Campaign
+create/update/configure, Pause/Stop, reads and reconciliation remain outside
+this gate. Default composition is unavailable, and no raw credential is
+persisted or carried in an event or job input. This checked implementation
+deploys nothing, activates no provider credential or hosted gate, records no
+release evidence or authorization, authorizes no paid effect and sends no email.
+Deployment/configuration, observed provider acceptance, explicit authorization
+and a bounded real staging send remain separate approved release actions. A
+committed revocation prevents a future admission; it cannot cancel an effect
+already admitted or in flight.
 
 The live `provena-web-staging` and `provena-workflows-staging` projects have no
 Git connection, use their separate app roots with source outside the root,

@@ -9,6 +9,7 @@ import {
   countSetupIntents,
   createOutreachFixture,
   readCampaignExecutionState,
+  setSyntheticProviderPauseEvidence,
   type OutreachFixture,
   type OutreachFixtureState,
 } from "./outreach-fixture";
@@ -469,6 +470,57 @@ test.describe("outreach sending setup", () => {
       },
     );
   });
+
+  for (const scenario of [
+    {
+      evidence: "pausing" as const,
+      title: sending.launch.paused.pendingTitle,
+      description: sending.launch.paused.pendingDescription,
+    },
+    {
+      evidence: "waiting_for_evidence" as const,
+      title: sending.launch.paused.pendingTitle,
+      description: sending.launch.paused.pendingDescription,
+    },
+    {
+      evidence: "paused" as const,
+      title: sending.launch.paused.confirmedTitle,
+      description: sending.launch.paused.confirmedDescription,
+    },
+  ]) {
+    test(`keeps ${scenario.evidence} pause copy bound to provider readback across reload`, async ({
+      page,
+      syntheticSession,
+    }) => {
+      await withFixture(
+        "live",
+        syntheticSession.ids.memberId,
+        async (fixture) => {
+          await setSyntheticProviderPauseEvidence(
+            fixture.roleId,
+            scenario.evidence,
+          );
+
+          for (const load of ["initial", "reload"] as const) {
+            if (load === "initial") {
+              await page.goto(`/roles/${fixture.roleId}/outreach`);
+            } else {
+              await page.reload();
+            }
+            const tab = await waitForLandmark(outreachTab(page));
+            await expect(
+              tab.getByText(scenario.title, { exact: true }),
+            ).toBeVisible();
+            await expect(
+              tab.getByText(scenario.description, { exact: true }),
+            ).toBeVisible();
+            await expect(tab.getByText(/nothing is sending/iu)).toHaveCount(0);
+            await expect(tab.getByText(/nothing goes out/iu)).toHaveCount(0);
+          }
+        },
+      );
+    });
+  }
 
   test("renders every state legibly at a narrow viewport", async ({
     page,

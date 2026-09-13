@@ -18,6 +18,7 @@ const webServerConfigKeys = [
   "otelExporterOtlpHeaders",
   "otelServiceName",
   "sentryDsn",
+  "sendingReleaseEnabled",
   "supabasePublishableKey",
   "supabaseUrl",
   "workflowsInternalBaseUrl",
@@ -38,6 +39,7 @@ describe("web server environment", () => {
       inngestDev: false,
       logLevel: "info",
       otelServiceName: "provena-web",
+      sendingReleaseEnabled: false,
       supabasePublishableKey: "sb_publishable_0123456789abcdefghijklmnop",
       supabaseUrl: "https://staging-project.supabase.co",
       workflowsInternalBaseUrl: "https://workflows-staging.provena.example",
@@ -52,6 +54,34 @@ describe("web server environment", () => {
     expect(config.inngestDev).toBe(true);
     expect(config.inngestBaseUrl).toBe("http://127.0.0.1:8288");
   });
+
+  it("enables browser campaign controls only for the exact release value", () => {
+    expect(
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        SENDING_RELEASE_ENABLED: "1",
+      }).sendingReleaseEnabled,
+    ).toBe(true);
+    expect(parseWebServerEnv(hostedWebEnv).sendingReleaseEnabled).toBe(false);
+    expect(
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        SENDING_RELEASE_ENABLED: "",
+      }).sendingReleaseEnabled,
+    ).toBe(false);
+  });
+
+  it.each(["0", "true", "TRUE", " 1", "1 "])(
+    "rejects non-exact campaign-control gate %s",
+    (value) => {
+      expect(() =>
+        parseWebServerEnv({
+          ...hostedWebEnv,
+          SENDING_RELEASE_ENABLED: value,
+        }),
+      ).toThrow(/SENDING_RELEASE_ENABLED/u);
+    },
+  );
 
   it("allows telemetry to be absent locally", () => {
     const config = parseWebServerEnv(
@@ -125,6 +155,7 @@ describe("web server environment", () => {
       for (const appOrigin of [
         "http://127.0.0.1:3100",
         "http://127.0.0.1:3101",
+        "http://127.0.0.1:3102",
       ]) {
         expect(
           parseWebServerEnv({
@@ -143,7 +174,7 @@ describe("web server environment", () => {
     (appEnv) => {
       for (const appOrigin of [
         "http://127.0.0.1:3099",
-        "http://127.0.0.1:3102",
+        "http://127.0.0.1:3103",
         "http://localhost:3100",
         "http://127.0.0.2:3100",
         "https://127.0.0.1:3100",

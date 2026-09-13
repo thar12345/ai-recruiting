@@ -127,6 +127,7 @@ export function sendingDayAuthorizationPortsFor(
         store.settleSendingDayControl({ ...input, readback: null }),
     } satisfies SendingDayAuthorizationStore,
     controls: {
+      admit: async () => Object.freeze({ outcome: "unavailable" as const }),
       claim: store.claimSendingDayControl,
       recheck: store.recheckSendingDayControl,
       settle: store.settleSendingDayControl,
