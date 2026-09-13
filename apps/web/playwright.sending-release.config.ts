@@ -1,0 +1,18 @@
+import { createBrowserSuite } from "./playwright.shared";
+
+const baseURL = "http://127.0.0.1:3102";
+
+/**
+ * One deliberately narrow positive gate case. createBrowserSuite blanks every
+ * provider credential and provider-execution gate first; this suite reopens
+ * only the browser/server campaign-control boundary.
+ */
+export default createBrowserSuite({
+  baseURL,
+  command:
+    "pnpm build && pnpm exec next start --hostname 127.0.0.1 --port 3102",
+  environment: { SENDING_RELEASE_ENABLED: "1" },
+  readinessPath: "/api/health",
+  reportName: "sending-release-admission",
+  testMatch: "**/campaign-release-admission.spec.ts",
+});

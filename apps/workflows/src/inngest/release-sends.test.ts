@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type {
   SendingCampaignPort,
+  SendingReleaseEffectAdmissionPort,
   SendingReleaseStore,
 } from "@provena/application";
 
@@ -28,6 +29,12 @@ function inngest() {
 }
 
 const store = {} as SendingReleaseStore;
+const admittedRelease: SendingReleaseEffectAdmissionPort = {
+  admit: vi.fn(async () => ({
+    outcome: "admitted" as const,
+    admissionId: "admission-one",
+  })),
+};
 
 type Handler = (input: Readonly<{ step: Step }>) => Promise<unknown>;
 type Step = Readonly<{
@@ -177,15 +184,27 @@ describe("createReleaseSends", () => {
         retryable: true,
       })),
     } as unknown as SendingCampaignPort;
-    createReleaseSends(client, releaseStore, provider, {
-      correlationId: () => "correlation-one",
-      now: () => new Date("2026-09-14T15:00:00Z"),
-    });
+    createReleaseSends(
+      client,
+      releaseStore,
+      provider,
+      {
+        correlationId: () => "correlation-one",
+        now: () => new Date("2026-09-14T15:00:00Z"),
+      },
+      admittedRelease,
+    );
 
     await expect(
       handler(created)({ step: checkpointingStep() }),
     ).rejects.toMatchObject({ name: "RetryAfterError", retryAfter: "120" });
     expect(provider.addLeads).toHaveBeenCalledTimes(1);
+    expect(admittedRelease.admit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: "leads_add",
+        controlRequestId: "batch-one",
+      }),
+    );
     expect(releaseStore.retryLeadsAddControl).toHaveBeenCalledTimes(1);
     expect(releaseStore.listReleaseCampaigns).toBeUndefined();
   });

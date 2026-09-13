@@ -98,6 +98,102 @@ export async function readCampaignExecutionState(
   );
 }
 
+export type CampaignLaunchFootprint = Readonly<{
+  controlRequests: number;
+  launchOutboxEvents: number;
+  outboundMessages: number;
+  providerCampaigns: number;
+  providerEffects: number;
+  releaseBatches: number;
+  sequenceEnrollments: number;
+  status: string;
+  transitionCount: number;
+}>;
+
+/**
+ * Read every durable boundary a browser launch could cross. The launch command
+ * is allowed to change only campaign state, the inactive provider-campaign
+ * intent rows, its transition ledger and the IDs-only outbox intent. Provider
+ * effects, release work and recipient enrollment belong to workers and must
+ * remain absent in this provider-free browser lane.
+ */
+export async function readCampaignLaunchFootprint(
+  roleId: string,
+): Promise<CampaignLaunchFootprint> {
+  return withOwnerClient(
+    "provena_browser_campaign_launch_footprint",
+    async (owner) => {
+      await owner.query("begin transaction read only");
+      try {
+        await owner.query("set local role provena_migrator");
+        const result = await owner.query<{
+          control_requests: number;
+          launch_outbox_events: number;
+          outbound_messages: number;
+          provider_campaigns: number;
+          provider_effects: number;
+          release_batches: number;
+          sequence_enrollments: number;
+          status: string;
+          transition_count: number;
+        }>(
+          `select campaign.status::text as status,
+           (select count(*)::integer
+              from app.provider_campaign_transitions as transition
+             where transition.campaign_id = campaign.id) as transition_count,
+           (select count(*)::integer
+              from app.outbox_events as event_row
+             where event_row.event_type = 'provena/provider-campaign.launch.requested.v1'
+               and event_row.payload_json ->> 'roleId' = $1::text) as launch_outbox_events,
+           (select count(*)::integer
+              from app.provider_campaigns as provider_campaign
+             where provider_campaign.role_id = $1::uuid) as provider_campaigns,
+           (select count(*)::integer
+              from app.provider_campaign_control_requests as control_request
+              join app.provider_campaigns as provider_campaign
+                on provider_campaign.id = control_request.provider_campaign_id
+             where provider_campaign.role_id = $1::uuid) as control_requests,
+           (select count(*)::integer
+              from app.send_release_batches as release_batch
+             where release_batch.campaign_id = campaign.id) as release_batches,
+           (select count(*)::integer
+              from app.sequence_enrollments as enrollment
+              join app.campaign_memberships as membership
+                on membership.id = enrollment.campaign_membership_id
+             where membership.role_id = $1::uuid) as sequence_enrollments,
+           (select count(*)::integer
+              from app.messages as message
+             where message.role_id = $1::uuid
+               and message.direction = 'outbound') as outbound_messages,
+           (select count(*)::integer
+              from app.idempotency_records as effect
+             where effect.scope = 'provider_effect:instantly') as provider_effects
+          from app.campaigns as campaign
+         where campaign.role_id = $1::uuid`,
+          [roleId],
+        );
+        await owner.query("commit");
+        const row = result.rows[0];
+        if (row === undefined) throw new Error("Synthetic campaign missing");
+        return Object.freeze({
+          controlRequests: row.control_requests,
+          launchOutboxEvents: row.launch_outbox_events,
+          outboundMessages: row.outbound_messages,
+          providerCampaigns: row.provider_campaigns,
+          providerEffects: row.provider_effects,
+          releaseBatches: row.release_batches,
+          sequenceEnrollments: row.sequence_enrollments,
+          status: row.status,
+          transitionCount: row.transition_count,
+        });
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
 const fixtureFailureMessage = "Synthetic outreach fixture setup failed.";
 const missingPolicyMessage =
   "app.sending_policy holds no row, so the readiness gate has no threshold.";
@@ -258,11 +354,101 @@ export async function createSyntheticProviderCampaign(
   );
 }
 
+export type SyntheticProviderPauseEvidence =
+  "pausing" | "waiting_for_evidence" | "paused";
+
+/**
+ * Move a live synthetic campaign onto the same persisted pause/readback states
+ * the production command and worker expose. The route must not turn Provena's
+ * pause intent into a provider-stop claim before the final observed state.
+ */
+export async function setSyntheticProviderPauseEvidence(
+  roleId: string,
+  evidence: SyntheticProviderPauseEvidence,
+): Promise<void> {
+  await withOwnerClient(
+    "provena_browser_campaign_pause_evidence",
+    async (owner) => {
+      const target = await owner.query<{
+        campaign_id: string;
+        company_id: string;
+        provider_campaign_id: string;
+      }>(
+        `select campaign.id::text as campaign_id,
+              campaign.company_id::text as company_id,
+              provider.id::text as provider_campaign_id
+         from app.campaigns campaign
+         join app.provider_campaigns provider on provider.campaign_id=campaign.id
+        where campaign.role_id=$1::uuid
+        order by provider.id
+        limit 1`,
+        [roleId],
+      );
+      const row = target.rows[0];
+      if (row === undefined)
+        throw new Error(
+          "Synthetic provider campaign missing for pause evidence",
+        );
+
+      const confirmed = evidence === "paused";
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        await owner.query(
+          `update app.campaigns set status='paused',lock_version=lock_version+1
+          where id=$1::uuid`,
+          [row.campaign_id],
+        );
+        await owner.query(
+          `update app.provider_campaigns
+            set launch_state=$2::text,desired_state='paused',desired_generation=2,
+                observed_generation=$3::bigint,observed_state=$4::text,
+                last_reconciled_at=now(),lock_version=lock_version+1
+          where id=$1::uuid`,
+          [
+            row.provider_campaign_id,
+            confirmed ? "paused" : "pausing",
+            confirmed ? 2 : 1,
+            confirmed ? "paused" : "active",
+          ],
+        );
+        await owner.query(
+          `insert into app.provider_campaign_transitions(
+           provider_campaign_id,campaign_id,role_id,company_id,kind,step,state,
+           desired_generation,request_hash,inputs_json,settled_at
+         ) values (
+           $1::uuid,$2::uuid,$3::uuid,$4::uuid,'pause','pause',$5::text,
+           2,repeat('0',64),'{}'::jsonb,
+           case when $5::text='done' then now() else null end
+         )`,
+          [
+            row.provider_campaign_id,
+            row.campaign_id,
+            roleId,
+            row.company_id,
+            confirmed
+              ? "done"
+              : evidence === "waiting_for_evidence"
+                ? "ambiguous"
+                : "running",
+          ],
+        );
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback");
+        throw error;
+      }
+    },
+  );
+}
+
 export async function createOutreachFixture(
   state: OutreachFixtureState,
   memberId: string,
   options: Readonly<{
     approveRoleBrain?: boolean;
+    /** Give the ready mailbox a stored provider connection without calling it. */
+    connectReadyInbox?: boolean;
     /** SC9. Give the Company a stored domain, so the toolbar can insert it. */
     companyPrimaryDomain?: string;
     /**
@@ -280,6 +466,7 @@ export async function createOutreachFixture(
     fail(new Error("Member status overrides require a published fixture."));
   }
   const approveRoleBrain = options.approveRoleBrain ?? false;
+  const connectReadyInbox = options.connectReadyInbox ?? false;
   const researchCompanyBrain = options.researchCompanyBrain ?? false;
   const companyPrimaryDomain = options.companyPrimaryDomain ?? null;
   const jobDescriptionUrl = options.jobDescriptionUrl ?? null;
@@ -453,6 +640,21 @@ export async function createOutreachFixture(
       }
 
       if (hasDomain) {
+        if (connectReadyInbox) {
+          await owner.query(
+            `insert into app.provider_connections (
+               id, provider, scope_type, scope_key, company_id, display_name,
+               status, config_json, capabilities_json, connected_at,
+               created_by_member_id
+             ) values (
+               $1::uuid, 'instantly', 'company', $2::text, $2::uuid,
+               'Synthetic Instantly sending', 'connected', '{}'::jsonb,
+               '{}'::jsonb, now(), $3::uuid
+             )`,
+            [connectionId, companyId, memberId],
+          );
+        }
+
         await owner.query(
           `insert into app.sending_domains (
              id, company_id, role_id, domain_name, status, ordered_at,
@@ -539,7 +741,7 @@ export async function createOutreachFixture(
               warmedInboxEmail,
               hoursAgo(500),
               lastHealthSyncAt,
-              null,
+              connectReadyInbox ? connectionId : null,
             ],
           );
         }

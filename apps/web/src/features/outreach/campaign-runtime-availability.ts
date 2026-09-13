@@ -1,7 +1,6 @@
 /**
- * Launch must remain unavailable until the release consumer and its recovery
- * path are deployed with the campaign command. This is intentionally a code
- * gate: enabling real sending is a reviewed release change, not environment
- * configuration that can drift independently of the deployed workers.
+ * Client-component fallback. The route passes the server-validated release
+ * decision explicitly; isolated component renders stay closed unless a test
+ * supplies that decision itself.
  */
 export const campaignReleaseRuntimeAvailable = false;

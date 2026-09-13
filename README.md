@@ -236,6 +236,18 @@ thirty-a-day per-mailbox cap are stored rows, so moving either is a settings
 change. The same row stores the ramp, the sending window and the bounce and
 complaint halt thresholds.
 
+The public Launch, Pause and Resume controls use the same exact
+`SENDING_RELEASE_ENABLED=1` release decision on the web deployment before they
+can append durable control intent. Missing, blank, malformed or unreadable web
+configuration leaves the controls disabled and direct Server Action posts
+fail closed. That admission does not select a provider adapter: the workflows
+deployment must independently satisfy the release and narrower Instantly gates.
+Authenticated `/api/ready` reports the resolved web
+`sendingReleaseEnabled` boolean, and the staging release checks that it matches
+the reviewed GitHub variable both before and after cutover. The checked
+production release does not yet forward that web variable; adding and verifying
+it there remains an explicit production release prerequisite.
+
 SND-16 adds the protected Member Sending handoff consumed by Publish. Its
 page-scoped reader returns one facet per requested Campaign Membership and a
 Role-wide unmatched-reply count even for an empty page. A non-terminal
@@ -962,7 +974,9 @@ invokes due recovery every five minutes. Reconcile-specific operator alerting is
 still pending. Triage acknowledgement accepts any exact generation with
 durable publication evidence, including a prior generation delivered before a
 recovery successor was queued. This creates no provider subscription, calls no
-provider and sends no email.
+provider and sends no email. The production `/triage` route therefore renders a
+read-only unavailable boundary with no fixture candidates, unread counts or
+enabled actions until the separate persisted Triage consumer and screen land.
 
 The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,
@@ -1213,7 +1227,8 @@ after its exact transition and current
 generation, lifecycle, review, hold, connection and day/window checks pass;
 settlement repeats those checks after HTTP and records stale or ambiguous
 observations as evidence-only. Provider cap/window/reset/expiry/reopening
-capability proof is still absent, so activation remains blocked pending SND-20.
+capability evidence has a durable SND-20A ledger but no evidence is recorded, so
+activation remains blocked pending the rest of SND-20.
 A prior-day active readback returns a named proof-required block and allocates
 no next-day provider effect. Release remains
 separately gated, and this does not send email.
@@ -1222,8 +1237,9 @@ The provider-free SND-19 production-port journey uses one persisted Role and
 Campaign Membership through the protected Publish command, injected fake
 enrichment provider, inactive Launch preparation and current-day authorization
 loader. The protected loader returns its content-free `blocked` outcome because
-durable provider capability evidence is absent; the pure domain contract tests
-pin the underlying refusal as `proof_unavailable`. The loader retains exactly
+the default-empty SND-20A ledgers contain no applicable evidence or
+authorization; the pure domain contract tests pin the underlying refusal as
+`proof_unavailable`. The loader retains exactly
 one pending current-day authorization intent across replay, but allocates no
 authorization control or provider effect. The journey asserts that no provider
 activation, lead add, sequence enrollment, enrollment control or sending
@@ -1231,6 +1247,39 @@ observation was created. The separate webhook and
 enrollment-control runtime cases prove downstream observation and recovery
 contracts against their own synthetic persisted fixtures; they are not evidence
 that this blocked Campaign crossed the SND-20 release gate.
+
+SND-20A provides append-only capability-evidence, authorization and revocation
+ledgers and the `pnpm sending-release:authority` operator CLI. The CLI uses the
+owner `DIRECT_URL` to assume the dedicated non-login
+`provena_release_operator`; Provena provisions neither an operator login nor a
+separate operator credential. Evidence and authority bind the exact provider
+connection/account, workspace, provider-credential SHA-256 digest and evidence
+digest. The worker-facing read discloses only a content-free authority outcome.
+SND-20B adds append-only, worker-only effect admission before provider-mutating
+Campaign activation, leads add/enrollment and individual lead Resume. It binds
+the exact current authority generation and unexpired evidence to the live
+provider account connection, workspace and worker-derived credential digest,
+and fences the exact claimed control owner and exact claimed provider effect.
+Campaign create/update/configure, Pause/Stop, reads and reconciliation remain
+outside this gate. Default composition is unavailable, and the raw provider
+credential is neither persisted nor placed in an event or job input.
+An exact definite retry of the same immutable provider effect revalidates its
+current control and effect claims and replays the original admission rather
+than creating new permission; an ambiguous effect remains on readback. Merging
+the checked implementation also treats the adapter's typed `not_dispatched`
+answer as terminal for the exact leads-add control, effect and batch. It removes
+that batch's future obligations without refunding its original ledger-day
+debit, and only a still-eligible membership on a strictly later authorized day
+can create one lineage-linked successor with a new claim, effect key and fresh
+admission. The immutable failed batch is never retried, and a suppression-race
+winner remains blocked with its stop obligation intact. Merging
+the checked implementation writes no evidence or authorization, deploys
+nothing, activates no hosted gate or provider credential, authorizes no paid
+effect, makes no paid call and sends no email. Deployment/configuration,
+observed provider acceptance, explicit authorization and the real staging send
+remain separately controlled actions. A committed revocation blocks future
+admissions; it does not cancel an already admitted or in-flight provider
+effect.
 
 | Route                              | Current surface                                                                                           |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------- |

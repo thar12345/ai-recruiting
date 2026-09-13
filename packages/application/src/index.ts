@@ -1195,6 +1195,18 @@ export {
   type ProcessEnrollmentControlResult,
 } from "./enrollment-controls.ts";
 export {
+  admitSendingReleaseEffect,
+  requiresSendingReleaseEffectAdmission,
+  sendingReleaseEffectAdmissionDenials,
+  sendingReleaseEffectOperations,
+  type SendingReleaseEffectAdmissionDenial,
+  type SendingReleaseEffectAdmissionFailure,
+  type SendingReleaseEffectAdmissionPort,
+  type SendingReleaseEffectAdmissionRequest,
+  type SendingReleaseEffectAdmissionResult,
+  type SendingReleaseEffectOperation,
+} from "./sending-release-effect-admission.ts";
+export {
   loadCompanyPage,
   type CompanyOverviewPort,
   type CompanyOverviewSnapshot,

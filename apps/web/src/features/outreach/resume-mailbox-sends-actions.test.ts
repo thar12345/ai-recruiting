@@ -10,10 +10,8 @@ const mocks = vi.hoisted(() => ({
   requireActiveMember: vi.fn(),
   resumeMailboxSends: vi.fn(),
 }));
-vi.mock("./campaign-runtime-availability", () => ({
-  get campaignReleaseRuntimeAvailable() {
-    return mocks.campaignReleaseRuntimeAvailable;
-  },
+vi.mock("./campaign-runtime-availability.server", () => ({
+  campaignReleaseRuntimeAvailable: () => mocks.campaignReleaseRuntimeAvailable,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/config/web-server", () => ({

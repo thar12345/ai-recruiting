@@ -17,6 +17,7 @@ import {
   verifyHostedMigrationState,
   verifyHostedReleaseCompatibility,
   verifyHostedProject,
+  verifySendingReleaseOperatorBoundary,
   verifySslEnforcement,
 } from "./provision-hosted-database.js";
 
@@ -43,6 +44,224 @@ const config: HostedDatabaseProvisioningConfig = Object.freeze({
     password: "worker-secret",
     runtime: "worker",
   }),
+});
+
+const validSendingReleaseOperatorBoundary = Object.freeze({
+  any_schema_create: false,
+  app_schema_create: false,
+  app_schema_usage: false,
+  authority_read_acl_grants: [
+    "private.current_sending_release_authority(uuid, text)=provena_worker:false",
+  ],
+  authority_read_forbidden_execute_count: 0,
+  authority_read_operator_execute: false,
+  authority_read_worker_execute: true,
+  direct_ledger_privilege_count: 0,
+  effect_admission_acl_grants: [
+    "private.admit_sending_release_effect(uuid, uuid, bigint, uuid, bigint, text, uuid)=provena_worker:false",
+  ],
+  effect_admission_forbidden_execute_count: 0,
+  effect_admission_operator_execute: false,
+  effect_admission_worker_execute: true,
+  explicit_set_membership_count: 1,
+  incoming_membership_count: 1,
+  operator_owned_function_count: 0,
+  operator_owned_ledger_count: 0,
+  outgoing_membership_count: 0,
+  platform_admin_membership_count: 0,
+  private_schema_create: false,
+  private_schema_usage: true,
+  role_bypass_rls: false,
+  role_can_login: false,
+  role_connection_limit: -1,
+  role_create_database: false,
+  role_create_role: false,
+  role_inherit: false,
+  role_replication: false,
+  role_superuser: false,
+  unexpected_incoming_membership_count: 0,
+  write_function_acl_grants: [
+    "private.authorize_sending_release(uuid, uuid, text, timestamp with time zone, timestamp with time zone, uuid, uuid)=provena_release_operator:false",
+    "private.record_sending_release_capability_evidence(uuid, text, text, text[], timestamp with time zone, timestamp with time zone, text, uuid, uuid)=provena_release_operator:false",
+    "private.revoke_sending_release_authorization(uuid, uuid, text, uuid, uuid)=provena_release_operator:false",
+  ],
+  write_function_forbidden_execute_count: 0,
+  write_function_operator_execute_count: 3,
+});
+
+function sendingReleaseOperatorClient(
+  overrides: Readonly<Record<string, unknown>> = {},
+): Client {
+  return {
+    query: async () => ({
+      rows: [{ ...validSendingReleaseOperatorBoundary, ...overrides }],
+    }),
+  } as unknown as Client;
+}
+
+test("accepts the exact hosted sending release operator boundary", async () => {
+  const queries: string[] = [];
+  const client = {
+    query: async (sql: string) => {
+      queries.push(sql);
+      return { rows: [validSendingReleaseOperatorBoundary] };
+    },
+  } as unknown as Client;
+
+  await assert.doesNotReject(() =>
+    verifySendingReleaseOperatorBoundary(client),
+  );
+  assert.equal(queries.length, 1);
+  assert.match(queries[0]!, /^select/u);
+  assert.doesNotMatch(queries[0]!, /\b(?:alter|create|grant)\s+role\b/iu);
+});
+
+test("accepts the additional Supabase platform-admin membership edge", async () => {
+  await assert.doesNotReject(() =>
+    verifySendingReleaseOperatorBoundary(
+      sendingReleaseOperatorClient({
+        incoming_membership_count: 2,
+        platform_admin_membership_count: 1,
+      }),
+    ),
+  );
+});
+
+test("rejects unsafe sending release operator attributes", async () => {
+  for (const overrides of [
+    { role_can_login: true },
+    { role_superuser: true },
+    { role_create_database: true },
+    { role_create_role: true },
+    { role_inherit: true },
+    { role_replication: true },
+    { role_bypass_rls: true },
+    { role_connection_limit: 0 },
+  ]) {
+    await assert.rejects(() =>
+      verifySendingReleaseOperatorBoundary(
+        sendingReleaseOperatorClient(overrides),
+      ),
+    );
+  }
+});
+
+test("rejects unexpected sending release operator memberships", async () => {
+  for (const overrides of [
+    { explicit_set_membership_count: 0, incoming_membership_count: 0 },
+    { incoming_membership_count: 2 },
+    { incoming_membership_count: 3, platform_admin_membership_count: 2 },
+    { incoming_membership_count: 2, platform_admin_membership_count: 0 },
+    { incoming_membership_count: 1, platform_admin_membership_count: 1 },
+    { unexpected_incoming_membership_count: 1 },
+    { outgoing_membership_count: 1 },
+  ]) {
+    await assert.rejects(() =>
+      verifySendingReleaseOperatorBoundary(
+        sendingReleaseOperatorClient(overrides),
+      ),
+    );
+  }
+});
+
+test("rejects excessive sending release operator schema or ledger access", async () => {
+  for (const overrides of [
+    { private_schema_usage: false },
+    { private_schema_create: true },
+    { app_schema_usage: true },
+    { app_schema_create: true },
+    { any_schema_create: true },
+    { direct_ledger_privilege_count: 1 },
+    { operator_owned_ledger_count: 1 },
+  ]) {
+    await assert.rejects(() =>
+      verifySendingReleaseOperatorBoundary(
+        sendingReleaseOperatorClient(overrides),
+      ),
+    );
+  }
+});
+
+test("rejects missing or excessive sending release operator function access", async () => {
+  const exact = validSendingReleaseOperatorBoundary.write_function_acl_grants;
+  for (const write_function_acl_grants of [
+    exact.slice(1),
+    [
+      ...exact,
+      "private.authorize_sending_release(uuid, uuid, text, timestamp with time zone, timestamp with time zone, uuid, uuid)=PUBLIC:false",
+    ],
+    [
+      ...exact,
+      "private.authorize_sending_release(uuid, uuid, text, timestamp with time zone, timestamp with time zone, uuid, uuid)=provena_web:false",
+    ],
+    [
+      ...exact,
+      "private.authorize_sending_release(uuid, uuid, text, timestamp with time zone, timestamp with time zone, uuid, uuid)=provena_worker:false",
+    ],
+    [
+      ...exact,
+      "private.authorize_sending_release(uuid, uuid, text, timestamp with time zone, timestamp with time zone, uuid, uuid)=unexpected_release_role:false",
+    ],
+  ]) {
+    await assert.rejects(() =>
+      verifySendingReleaseOperatorBoundary(
+        sendingReleaseOperatorClient({ write_function_acl_grants }),
+      ),
+    );
+  }
+  for (const overrides of [
+    { operator_owned_function_count: 1 },
+    { write_function_forbidden_execute_count: 1 },
+    { write_function_operator_execute_count: 2 },
+  ]) {
+    await assert.rejects(() =>
+      verifySendingReleaseOperatorBoundary(
+        sendingReleaseOperatorClient(overrides),
+      ),
+    );
+  }
+});
+
+test("requires the authority read function to remain worker-only", async () => {
+  for (const overrides of [
+    { authority_read_acl_grants: [] },
+    {
+      authority_read_acl_grants: [
+        ...validSendingReleaseOperatorBoundary.authority_read_acl_grants,
+        "private.current_sending_release_authority(uuid, text)=PUBLIC:false",
+      ],
+    },
+    { authority_read_forbidden_execute_count: 1 },
+    { authority_read_operator_execute: true },
+    { authority_read_worker_execute: false },
+  ]) {
+    await assert.rejects(() =>
+      verifySendingReleaseOperatorBoundary(
+        sendingReleaseOperatorClient(overrides),
+      ),
+    );
+  }
+});
+
+test("requires effect admission to remain worker-only", async () => {
+  for (const overrides of [
+    { effect_admission_acl_grants: [] },
+    {
+      effect_admission_acl_grants: [
+        ...validSendingReleaseOperatorBoundary.effect_admission_acl_grants,
+        "private.admit_sending_release_effect(uuid, uuid, bigint, uuid, bigint, text, uuid)=PUBLIC:false",
+      ],
+    },
+    { effect_admission_forbidden_execute_count: 1 },
+    { effect_admission_operator_execute: true },
+    { effect_admission_worker_execute: false },
+  ]) {
+    await assert.rejects(() =>
+      verifySendingReleaseOperatorBoundary(
+        sendingReleaseOperatorClient(overrides),
+      ),
+    );
+  }
 });
 
 function projectOutput(
@@ -1019,39 +1238,57 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260913160000",
   }),
   Object.freeze({
+    filename: "20260913160100_sending_release_capability_authority.sql",
+    name: "sending_release_capability_authority",
+    statements: Object.freeze(["select 159"]),
+    version: "20260913160100",
+  }),
+  Object.freeze({
+    filename: "20260913161000_sending_release_effect_admission.sql",
+    name: "sending_release_effect_admission",
+    statements: Object.freeze(["select 160"]),
+    version: "20260913161000",
+  }),
+  Object.freeze({
+    filename: "20260913170000_release_not_dispatched_successors.sql",
+    name: "release_not_dispatched_successors",
+    statements: Object.freeze(["select 161"]),
+    version: "20260913170000",
+  }),
+  Object.freeze({
     filename: "20260913180000_sourcing_run_route_policy_v2.sql",
     name: "sourcing_run_route_policy_v2",
-    statements: Object.freeze(["select 159"]),
+    statements: Object.freeze(["select 162"]),
     version: "20260913180000",
   }),
   Object.freeze({
     filename: "20260913180100_strategy_generation_ai_run_cost.sql",
     name: "strategy_generation_ai_run_cost",
-    statements: Object.freeze(["select 160"]),
+    statements: Object.freeze(["select 163"]),
     version: "20260913180100",
   }),
   Object.freeze({
     filename: "20260913180200_seed_strategy_generation_v15_prompts.sql",
     name: "seed_strategy_generation_v15_prompts",
-    statements: Object.freeze(["select 161"]),
+    statements: Object.freeze(["select 164"]),
     version: "20260913180200",
   }),
   Object.freeze({
     filename: "20260913190000_candidate_scoring_rerun_fixes.sql",
     name: "candidate_scoring_rerun_fixes",
-    statements: Object.freeze(["select 162"]),
+    statements: Object.freeze(["select 165"]),
     version: "20260913190000",
   }),
   Object.freeze({
     filename: "20260913190100_sourcing_results_stage_coverage.sql",
     name: "sourcing_results_stage_coverage",
-    statements: Object.freeze(["select 163"]),
+    statements: Object.freeze(["select 166"]),
     version: "20260913190100",
   }),
   Object.freeze({
     filename: "20260913200000_strategy_input_invalid_failure_cause.sql",
     name: "strategy_input_invalid_failure_cause",
-    statements: Object.freeze(["select 164"]),
+    statements: Object.freeze(["select 167"]),
     version: "20260913200000",
   }),
 ]);

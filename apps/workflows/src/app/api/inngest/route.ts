@@ -91,6 +91,10 @@ import { createStrategyAiPorts } from "../../../lib/strategy-ai";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import { createSendingDayControlRunner } from "../../../lib/sending-day-control";
 import {
+  createSendingReleaseEffectAdmission,
+  type SendingReleaseEffectAdmissionStore,
+} from "../../../lib/sending-release-admission";
+import {
   createSendingHistoryReadRuntime,
   createSendingProviderStateReadRuntime,
   createSendingWebhookRecoveryRuntime,
@@ -146,6 +150,14 @@ function createHandlers(config: WorkflowsConfig) {
   const sendingReleaseCampaign = createSendingReleaseCampaign(config, {
     fetchApi: fetch,
   });
+  const releaseAdmissionStore = database as typeof database &
+    Partial<SendingReleaseEffectAdmissionStore>;
+  const sendingReleaseAdmission = createSendingReleaseEffectAdmission(
+    config,
+    typeof releaseAdmissionStore.admitSendingReleaseEffect === "function"
+      ? (releaseAdmissionStore as SendingReleaseEffectAdmissionStore)
+      : null,
+  );
   const crustDiscovery = createWorkflowCrustCapabilityDiscovery(config, {
     fetchApi: fetch,
   });
@@ -158,6 +170,7 @@ function createHandlers(config: WorkflowsConfig) {
     fetchApi: fetch,
     sanitizer: campaignBodySanitizer,
     store: sendingDayAuthorizationStoreFor(database),
+    releaseAdmission: sendingReleaseAdmission,
   });
   const sendingWebhookRecovery = createSendingWebhookRecoveryRuntime(
     config,
@@ -312,6 +325,7 @@ function createHandlers(config: WorkflowsConfig) {
             store: sendingWebhookRecoveryStoreFor(database),
           },
           { provider: sendingProviderState, store: database },
+          sendingReleaseAdmission,
         ),
         createProvisionRoleSending(client, database, sendingInfrastructure),
         createLaunchCampaign(
@@ -319,14 +333,24 @@ function createHandlers(config: WorkflowsConfig) {
           database,
           sendingCampaign,
           campaignBodySanitizer,
+          undefined,
+          sendingReleaseAdmission,
         ),
         createReadyMailboxJoinSweep(client, database),
         createReleaseSends(
           client,
           sendingReleaseStoreFor(database),
           sendingReleaseCampaign,
+          undefined,
+          sendingReleaseAdmission,
         ),
-        createStopEnrollment(client, database, sendingEnrollmentControl),
+        createStopEnrollment(
+          client,
+          database,
+          sendingEnrollmentControl,
+          undefined,
+          sendingReleaseAdmission,
+        ),
         createProcessWebhookInbox(client, database),
         createRedactWebhookPayloads(client, database),
         createProviderCampaignControl(client, sendingDayControl),

@@ -82,6 +82,8 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
   "packages/config/src/workflows.ts",
   "packages/config/src/workflows-readiness.ts",
   "scripts/members/bootstrap.ts",
+  "scripts/outreach/admit-staging-ready-pool.ts",
+  "scripts/operators/sending-release-authority.ts",
 ]);
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
@@ -330,6 +332,18 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/local/verify-sending-release-authority-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-sending-release-effect-admission-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-staging-ready-pool-admission-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/local/verify-enrollment-control-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],
@@ -371,6 +385,14 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "platform"]),
   ],
   ["scripts/members/bootstrap.ts", new Set(["argv", "exitCode"])],
+  [
+    "scripts/outreach/admit-staging-ready-pool.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/operators/sending-release-authority.ts",
+    new Set(["argv", "exitCode"]),
+  ],
   [
     "scripts/members/local-members.ts",
     new Set(["argv", "exitCode", "getuid", "pid", "stdin", "stdout"]),
@@ -486,6 +508,31 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   ],
   [
     "scripts/members/bootstrap.ts",
+    new Set([
+      "DIRECT_URL",
+      "GITHUB_ACTIONS",
+      "GITHUB_EVENT_NAME",
+      "GITHUB_REF",
+      "GITHUB_REPOSITORY",
+      "PRODUCTION_SUPABASE_PROJECT_REF",
+      "PROVENA_GITHUB_ENVIRONMENT",
+      "STAGING_SUPABASE_PROJECT_REF",
+      "SUPABASE_PROJECT_REF",
+      "SUPABASE_REGION",
+    ]),
+  ],
+  [
+    "scripts/outreach/admit-staging-ready-pool.ts",
+    new Set([
+      "DIRECT_URL",
+      "PRODUCTION_SUPABASE_PROJECT_REF",
+      "STAGING_SUPABASE_PROJECT_REF",
+      "SUPABASE_PROJECT_REF",
+      "SUPABASE_REGION",
+    ]),
+  ],
+  [
+    "scripts/operators/sending-release-authority.ts",
     new Set([
       "DIRECT_URL",
       "GITHUB_ACTIONS",
