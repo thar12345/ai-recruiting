@@ -3034,7 +3034,6 @@ model sourcing_runs {
   sourcing_run_results                                                                           sourcing_run_results[]
   sourcing_run_retry_authorizations                                                              sourcing_run_retry_authorizations?
   sourcing_run_routes                                                                            sourcing_run_routes[]
-  strategy_pool_probes                                                                           strategy_pool_probes[]
   sourcing_run_terminal_actions                                                                  sourcing_run_terminal_actions[]
   company_brain_versions                                                                         company_brain_versions?                      @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   strategy_feedback_reviews_sourcing_runs_strategy_feedback_review_idTostrategy_feedback_reviews strategy_feedback_reviews?                   @relation("sourcing_runs_strategy_feedback_review_idTostrategy_feedback_reviews", fields: [strategy_feedback_review_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_runs_feedback_review_id_fkey")
@@ -3052,6 +3051,7 @@ model sourcing_runs {
   strategy_criterion_evidence_profiles                                                           strategy_criterion_evidence_profiles[]
   strategy_expansion_proposals                                                                   strategy_expansion_proposals[]
   strategy_feedback_reviews_strategy_feedback_reviews_after_sourcing_run_idTosourcing_runs       strategy_feedback_reviews[]                  @relation("strategy_feedback_reviews_after_sourcing_run_idTosourcing_runs")
+  strategy_pool_probes                                                                           strategy_pool_probes[]
 
   @@unique([id, role_id], map: "sourcing_runs_id_role_key")
   @@unique([id, role_id, strategy_version_id], map: "sourcing_runs_id_role_strategy_key")
