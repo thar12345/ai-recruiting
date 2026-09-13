@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 
-import { strategyGenerationMappingContractId } from "@provena/application";
+import {
+  strategyGenerationMappingContractId,
+  strategyPromptTemplateMaximumCodePoints,
+} from "@provena/application";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -306,20 +309,58 @@ describe("Strategy generation worker repository", () => {
       },
     },
   ])(
-    "rejects malformed or identifier-bearing private input %#",
+    "refuses malformed or identifier-bearing private input %# as a closed outcome",
     async (inputJson) => {
-      const error = new Error("sanitized unavailable");
       await expect(
         createStrategyGenerationRepository(
           vi.fn().mockResolvedValue([sensitiveLoadRow(inputJson)]),
-          () => error,
         ).loadStrategyGenerationInput({
           claimToken: ids.claim,
           jobId: ids.job,
         }),
-      ).rejects.toBe(error);
+      ).resolves.toEqual({ outcome: "input_invalid" });
     },
   );
+
+  it("loads a prompt template up to the shared bound and refuses one code point more", async () => {
+    const load = (template: string) =>
+      createStrategyGenerationRepository(
+        vi.fn().mockResolvedValue([
+          sensitiveLoadRow({
+            ...sensitiveInput,
+            prompt: { ...sensitiveInput.prompt, template },
+          }),
+        ]),
+      ).loadStrategyGenerationInput({ claimToken: ids.claim, jobId: ids.job });
+
+    // Generation v15 is 51,040 characters, over the former 50,000 bound.
+    await expect(load("r".repeat(51_040))).resolves.toMatchObject({
+      outcome: "loaded",
+    });
+    await expect(
+      load("😀".repeat(strategyPromptTemplateMaximumCodePoints)),
+    ).resolves.toMatchObject({ outcome: "loaded" });
+    await expect(
+      load("r".repeat(strategyPromptTemplateMaximumCodePoints + 1)),
+    ).resolves.toEqual({ outcome: "input_invalid" });
+    await expect(load(" Use only the supplied Brain facts.")).resolves.toEqual({
+      outcome: "input_invalid",
+    });
+  });
+
+  it("keeps a malformed load row a database error rather than an input refusal", async () => {
+    const error = new Error("sanitized unavailable");
+    await expect(
+      createStrategyGenerationRepository(
+        vi
+          .fn()
+          .mockResolvedValue([
+            { ...sensitiveLoadRow(sensitiveInput), extra: "unsafe" },
+          ]),
+        () => error,
+      ).loadStrategyGenerationInput({ claimToken: ids.claim, jobId: ids.job }),
+    ).rejects.toBe(error);
+  });
 
   it("accepts authoritative Unicode and Role evidence boundaries", async () => {
     const companyText = "😀".repeat(1_000);
@@ -396,7 +437,7 @@ describe("Strategy generation worker repository", () => {
     ).resolves.toMatchObject({ outcome: "loaded" });
   });
 
-  it("rejects Role evidence beyond its authoritative text bound", async () => {
+  it("refuses Role evidence beyond its authoritative text bound", async () => {
     const text = "r".repeat(5_001);
     const inputJson = {
       ...sensitiveInput,
@@ -415,7 +456,7 @@ describe("Strategy generation worker repository", () => {
       createStrategyGenerationRepository(
         vi.fn().mockResolvedValue([sensitiveLoadRow(inputJson)]),
       ).loadStrategyGenerationInput({ claimToken: ids.claim, jobId: ids.job }),
-    ).rejects.toThrow("Strategy generation database unavailable.");
+    ).resolves.toEqual({ outcome: "input_invalid" });
   });
 
   it("passes validated output and hashes through one completion function", async () => {

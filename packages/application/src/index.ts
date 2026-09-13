@@ -194,6 +194,10 @@ export {
   type StrategyConversationTurnSnapshot,
 } from "./strategy-agent.ts";
 export {
+  strategyPromptTemplateIsLoadable,
+  strategyPromptTemplateMaximumCodePoints,
+} from "./strategy-prompt-template.ts";
+export {
   normalizeStrategyGenerationProviderOutput,
   requestStrategyGeneration,
   retryStrategyGeneration,

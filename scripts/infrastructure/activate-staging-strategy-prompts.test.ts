@@ -35,6 +35,7 @@ test("activates only reviewed bytes and rolls back mismatches without accepting 
   const queries: string[] = [];
   let schema = MAX_SCHEMA_REVISION as string;
   let validHash = true;
+  let template = "Use only the supplied Brain facts.";
   Object.defineProperties(Client.prototype, {
     connect: { configurable: true, value: async () => undefined },
     end: { configurable: true, value: async () => undefined },
@@ -49,6 +50,7 @@ test("activates only reviewed bytes and rolls back mismatches without accepting 
             rows: reviewedLocalStrategyPrompts.map((prompt) => ({
               ...prompt,
               schemaJsonHash: prompt.schemaHash,
+              template,
               templateHash: validHash ? prompt.templateHash : "unexpected",
               lifecycle: "inactive",
             })),
@@ -74,6 +76,13 @@ test("activates only reviewed bytes and rolls back mismatches without accepting 
     assert.equal(queries.at(-1), "rollback");
     assert.ok(!queries.some((sql) => sql.includes("set activated_at")));
     validHash = true;
+    // Reviewed bytes the worker's input loader refuses are never activated.
+    template = "r".repeat(64_001);
+    queries.length = 0;
+    await assert.rejects(() => activateReviewedStagingPrompts(config));
+    assert.equal(queries.at(-1), "rollback");
+    assert.ok(!queries.some((sql) => sql.includes("set activated_at")));
+    template = "Use only the supplied Brain facts.";
     schema = "20260904040000";
     await assert.rejects(() => activateReviewedStagingPrompts(config));
     queries.length = 0;

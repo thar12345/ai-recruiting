@@ -515,6 +515,39 @@ describe("Strategy generation worker", () => {
     expect(JSON.stringify(result)).not.toContain("TypeScript");
   });
 
+  it("fails a claimed input the loader refuses with its closed cause and no provider call", async () => {
+    const database = store();
+    vi.mocked(database.loadStrategyGenerationInput).mockResolvedValue({
+      outcome: "input_invalid",
+    });
+    const generator = successfulGenerator();
+
+    const result = await runStrategyGeneration(database, generator, runCommand);
+
+    expect(result).toMatchObject({
+      jobId: ids.job,
+      outcome: "failed",
+      validationErrorCode: null,
+      versionId: null,
+    });
+    expect(generator.generate).not.toHaveBeenCalled();
+    expect(database.failStrategyGeneration).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        aiRunId: ids.aiRun,
+        claimToken: runCommand.claimToken,
+        errorCode: "strategy_input_invalid",
+        jobId: ids.job,
+        retryable: false,
+        usageMeasurementStatus: "unknown",
+        validationErrorCode: null,
+      }),
+    );
+    expect(strategyGenerationErrorIsRetryable("strategy_input_invalid")).toBe(
+      false,
+    );
+    expect(database.completeStrategyGeneration).not.toHaveBeenCalled();
+  });
+
   it("rejects an unknown evidence alias before completion", async () => {
     const database = store();
     const invalid = {
