@@ -82,6 +82,7 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
   "packages/config/src/workflows.ts",
   "packages/config/src/workflows-readiness.ts",
   "scripts/members/bootstrap.ts",
+  "scripts/outreach/admit-staging-ready-pool.ts",
   "scripts/operators/sending-release-authority.ts",
 ]);
 
@@ -369,6 +370,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   ["scripts/members/bootstrap.ts", new Set(["argv", "exitCode"])],
   [
+    "scripts/outreach/admit-staging-ready-pool.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/operators/sending-release-authority.ts",
     new Set(["argv", "exitCode"]),
   ],
@@ -495,6 +500,16 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
       "GITHUB_REPOSITORY",
       "PRODUCTION_SUPABASE_PROJECT_REF",
       "PROVENA_GITHUB_ENVIRONMENT",
+      "STAGING_SUPABASE_PROJECT_REF",
+      "SUPABASE_PROJECT_REF",
+      "SUPABASE_REGION",
+    ]),
+  ],
+  [
+    "scripts/outreach/admit-staging-ready-pool.ts",
+    new Set([
+      "DIRECT_URL",
+      "PRODUCTION_SUPABASE_PROJECT_REF",
       "STAGING_SUPABASE_PROJECT_REF",
       "SUPABASE_PROJECT_REF",
       "SUPABASE_REGION",

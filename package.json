@@ -12,6 +12,7 @@
     "build:test": "tsx scripts/test/run-provider-free.ts build-web",
     "build:workflows:test": "tsx scripts/test/run-provider-free.ts build-workflows",
     "members:bootstrap": "tsx scripts/members/bootstrap.ts",
+    "outreach:admit-staging-ready-pool": "tsx scripts/outreach/admit-staging-ready-pool.ts",
     "sending-release:authority": "tsx scripts/operators/sending-release-authority.ts",
     "local:members:configure": "tsx scripts/members/local-members.ts configure",
     "local:members:require-empty": "tsx scripts/members/local-members.ts require-empty",
