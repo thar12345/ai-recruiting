@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -61,6 +61,54 @@ const supportedState: StrategyExecutionPanelState = Object.freeze({
     exactVersionId: ids.version,
     expectedMissingCandidateEvidence: Object.freeze([]),
     outcome: "supported",
+  }),
+  status: "ready",
+});
+
+const proposedRepairState: StrategyExecutionPanelState = Object.freeze({
+  compatibility: Object.freeze({
+    base: Object.freeze({
+      expectedContentChecksum: "a".repeat(64),
+      expectedCurrentVersionId: ids.version,
+      expectedFiltersSchemaVersion: 1,
+      expectedMappingContractId:
+        "crust-person-search-2025-11-01.strategy-filters-v1",
+      expectedRootLockVersion: 7,
+      roleId: ids.role,
+    }),
+    changes: Object.freeze([
+      Object.freeze({
+        after:
+          "same current employment: title is VP Sales and description includes enterprise",
+        before:
+          "current title is VP Sales; current description includes enterprise",
+        block: "filters",
+      }),
+    ]),
+    outcome: "proposed",
+    proposalChecksum: "b".repeat(64),
+    warnings: Object.freeze([
+      Object.freeze({
+        code: "current_role_description_correlation_changed",
+        filterIds: Object.freeze(["current_description"]),
+      }),
+    ]),
+  }),
+  locationRuleCoverage: null,
+  readiness: Object.freeze({
+    blockers: Object.freeze([
+      Object.freeze({
+        code: "strategy_requires_compatibility_review",
+        field: "filters",
+        filterId: null,
+        path: "content.filters",
+        requestedValue: null,
+        suggestions: Object.freeze([]),
+      }),
+    ]),
+    exactVersionId: ids.version,
+    expectedMissingCandidateEvidence: Object.freeze([]),
+    outcome: "repair_required",
   }),
   status: "ready",
 });
@@ -574,55 +622,11 @@ describe("StrategyExecutionPanel", () => {
   });
 
   it("reviews a visible repair while the form remains identifier-only", () => {
-    const state: StrategyExecutionPanelState = Object.freeze({
-      compatibility: Object.freeze({
-        base: Object.freeze({
-          expectedContentChecksum: "a".repeat(64),
-          expectedCurrentVersionId: ids.version,
-          expectedFiltersSchemaVersion: 1,
-          expectedMappingContractId:
-            "crust-person-search-2025-11-01.strategy-filters-v1",
-          expectedRootLockVersion: 7,
-          roleId: ids.role,
-        }),
-        changes: Object.freeze([
-          Object.freeze({
-            after:
-              "same current employment: title is VP Sales and description includes enterprise",
-            before:
-              "current title is VP Sales; current description includes enterprise",
-            block: "filters",
-          }),
-        ]),
-        outcome: "proposed",
-        proposalChecksum: "b".repeat(64),
-        warnings: Object.freeze([
-          Object.freeze({
-            code: "current_role_description_correlation_changed",
-            filterIds: Object.freeze(["current_description"]),
-          }),
-        ]),
-      }),
-      locationRuleCoverage: null,
-      readiness: Object.freeze({
-        blockers: Object.freeze([
-          Object.freeze({
-            code: "strategy_requires_compatibility_review",
-            field: "filters",
-            filterId: null,
-            path: "content.filters",
-            requestedValue: null,
-            suggestions: Object.freeze([]),
-          }),
-        ]),
-        exactVersionId: ids.version,
-        expectedMissingCandidateEvidence: Object.freeze([]),
-        outcome: "repair_required",
-      }),
-      status: "ready",
-    });
     renderWithIntl(
-      <StrategyExecutionPanel idempotencyKey={ids.idempotency} state={state} />,
+      <StrategyExecutionPanel
+        idempotencyKey={ids.idempotency}
+        state={proposedRepairState}
+      />,
     );
 
     fireEvent.click(
@@ -677,6 +681,42 @@ describe("StrategyExecutionPanel", () => {
     expect(form?.querySelector('[name="warningAcknowledged"]')).toHaveValue(
       "true",
     );
+  });
+
+  it("refreshes after a confirmed repair because its action does not revalidate the route", async () => {
+    mocks.confirm.mockResolvedValue({
+      outcome: "created",
+      status: "success",
+      versionId: ids.version,
+      versionNumber: 2,
+    });
+    renderWithIntl(
+      <StrategyExecutionPanel
+        idempotencyKey={ids.idempotency}
+        state={proposedRepairState}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Review compatibility repair" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Review Filters V3 compatibility repair",
+    });
+    fireEvent.change(
+      within(dialog).getByLabelText("Reason for this compatibility repair"),
+      { target: { value: "Correlate current-role evidence" } },
+    );
+    fireEvent.click(
+      within(dialog).getByLabelText(
+        "I reviewed the correlation warning and acknowledge the changed meaning.",
+      ),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Append repaired version" }),
+    );
+
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce());
+    expect(mocks.confirm).toHaveBeenCalledOnce();
   });
 
   it("names manual-repair blockers and their exact paths", () => {

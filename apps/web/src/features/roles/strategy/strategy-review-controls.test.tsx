@@ -8,7 +8,7 @@ import {
   syntheticStrategyContent,
   syntheticStrategyGrounding,
 } from "@provena/testkit";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -1242,6 +1242,59 @@ describe("StrategyReviewControls", () => {
       ids.strategyVersion,
     );
     expect(hiddenValue(form!, "idempotencyKey")).toBe(ids.approvalKey);
+  });
+
+  it("refreshes after a saved edit because its action does not revalidate the route", async () => {
+    mocks.edit.mockResolvedValue({
+      outcome: "created",
+      status: "success",
+      versionId: ids.strategyVersion,
+      versionNumber: 4,
+    });
+    renderReview();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Edit Criteria — how the pool ranks",
+      }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Edit Criteria" });
+    fireEvent.change(within(dialog).getAllByLabelText("Readable label")[0]!, {
+      target: { value: "Pipeline builder" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Reason for this change"), {
+      target: { value: "Clarifies the ranking signal" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save new version" }),
+    );
+
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce());
+    expect(mocks.edit).toHaveBeenCalledOnce();
+  });
+
+  it("refreshes after approval because its action does not revalidate the route", async () => {
+    mocks.approve.mockResolvedValue({
+      outcome: "created",
+      status: "success",
+      versionId: ids.strategyVersion,
+      versionNumber: 3,
+    });
+    renderReview();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Approve Strategy v3" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Approve Strategy v3" });
+    fireEvent.click(
+      within(dialog).getByLabelText(
+        "I reviewed Filters and Criteria and approve exact Strategy v3.",
+      ),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Approve exact version" }),
+    );
+
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce());
+    expect(mocks.approve).toHaveBeenCalledOnce();
   });
 
   it("keeps approval copy separate from execution readiness", () => {
