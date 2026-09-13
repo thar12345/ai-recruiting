@@ -34,6 +34,7 @@ const route = Object.freeze({
   retrievalFitCounts: null,
   cohortPlan: null,
   cohort: null,
+  allocation: null,
 });
 
 const rankedProgress = Object.freeze({

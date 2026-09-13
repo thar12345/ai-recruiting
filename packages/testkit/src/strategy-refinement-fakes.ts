@@ -268,6 +268,10 @@ export function createStrategyGenerationRefinementStoreFake(
   const admittedProbes = new Map<string, string>();
   const completions: CompleteStrategyGenerationCommand[] = [];
   const records: RecordStrategyGenerationCandidateCommand[] = [];
+  const failures: Parameters<
+    StrategyGenerationRefinementStore["failStrategyGeneration"]
+  >[0][] = [];
+  const advances = new Map<number, { cycle: number; iteration: number }>();
   const routePools = new Map<
     string,
     Extract<
@@ -290,6 +294,10 @@ export function createStrategyGenerationRefinementStoreFake(
         cycle: positions.get(current.candidateId)!.refinementCycle,
         iteration: current.iteration,
       };
+    }
+    const advance = advances.get(job.attempt);
+    if (advance !== undefined) {
+      return { candidate: null, ...advance };
     }
     const previous = candidates.find(
       (candidate) =>
@@ -390,6 +398,7 @@ export function createStrategyGenerationRefinementStoreFake(
       };
     },
     failStrategyGeneration: async (command) => {
+      failures.push(command);
       if (!holds(command.claimToken)) {
         return { jobStatus: null, outcome: "claim_lost" };
       }
@@ -463,13 +472,20 @@ export function createStrategyGenerationRefinementStoreFake(
     advanceStrategyGenerationRefinement: async (command) => {
       if (!holds(command.claimToken)) return { outcome: "claim_lost" };
       const current = position();
-      if (current.candidate?.status !== "valid") {
+      if (
+        current.candidate?.status !== "valid" &&
+        current.candidate?.status !== "invalid"
+      ) {
         return { outcome: "not_valid" };
       }
       if (current.iteration >= 2 || job.attempt >= 6) {
         return { outcome: "limit_reached" };
       }
       const aiRunId = startAttempt();
+      advances.set(job.attempt, {
+        cycle: current.cycle,
+        iteration: current.iteration + 1,
+      });
       return {
         aiRunId,
         executionAttemptNumber: job.attempt,
@@ -583,12 +599,42 @@ export function createStrategyGenerationRefinementStoreFake(
       routePools.set(command.candidateId, routes);
       return { outcome: "recorded", routes };
     },
+    failStrategyGenerationAfterRefusals: async (command) => {
+      if (!holds(command.claimToken)) return { outcome: "claim_lost" };
+      const current = position();
+      const latest = current.candidate;
+      const record = [...records]
+        .reverse()
+        .find((item) => item.aiRunId === latest?.aiRunId);
+      if (
+        latest === null ||
+        record === undefined ||
+        record.errorCode === null ||
+        (latest.status !== "invalid" && latest.status !== "failed") ||
+        candidates.some(
+          (candidate) =>
+            candidate.status === "valid" &&
+            positions.get(candidate.candidateId)!.refinementCycle ===
+              current.cycle,
+        )
+      ) {
+        return { outcome: "not_refused" };
+      }
+      job.status = "failed";
+      job.claimToken = null;
+      return {
+        errorCode: record.errorCode,
+        outcome: "failed",
+        validationErrorCode: record.validationErrorCode,
+      };
+    },
   };
 
   return Object.freeze({
     aiRuns,
     candidates,
     completions,
+    failures,
     job,
     records,
     routePools,

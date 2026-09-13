@@ -616,6 +616,72 @@ describe("the six drafting failures", () => {
     expect(
       alert.queryByRole("button", { name: sequence.drafting.retry }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button", { name: sequence.redraft.all }),
+    ).toHaveLength(1);
+  });
+});
+
+describe("an editable stored sequence", () => {
+  it("withdraws Redraft all while the editor has unsaved changes", () => {
+    renderWithIntl(
+      <SequenceCard
+        preview={previewContext}
+        view={view({
+          dayOffsets: [0, 3, 7],
+          kind: "unreviewed",
+          stepCount: 3,
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: sequence.redraft.all }),
+    ).toBeVisible();
+    fireEvent.change(
+      screen.getByRole("textbox", { name: sequence.editor.subjectLabel }),
+      { target: { value: "Unsaved subject" } },
+    );
+    expect(
+      screen.queryByRole("button", { name: sequence.redraft.all }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("loads a newly current stored version after the route refreshes", () => {
+    const initial = view({
+      dayOffsets: [0, 3, 7],
+      kind: "unreviewed",
+      stepCount: 3,
+    });
+    const rendered = renderWithIntl(
+      <SequenceCard preview={previewContext} view={initial} />,
+    );
+
+    rendered.rerender(
+      <SequenceCard
+        preview={previewContext}
+        view={view(
+          { dayOffsets: [0, 4, 8], kind: "unreviewed", stepCount: 3 },
+          {
+            campaignLockVersion: "5",
+            currentVersionId: "77777777-7777-4777-8777-777777777777",
+            currentVersion: version({
+              id: "77777777-7777-4777-8777-777777777777",
+              steps: Object.freeze([
+                step(1, 0, "restored subject"),
+                step(2, 4, null),
+                step(3, 8, null),
+              ]),
+              versionNumber: 5,
+            }),
+          },
+        )}
+      />,
+    );
+
+    expect(
+      screen.getByRole("textbox", { name: sequence.editor.subjectLabel }),
+    ).toHaveValue("restored subject");
   });
 });
 

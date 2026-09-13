@@ -87,6 +87,9 @@ async function promptFreeGenerationInput(
       ...(input.poolEvidence === undefined
         ? {}
         : { poolEvidence: input.poolEvidence }),
+      ...(input.previousRefusal === undefined
+        ? {}
+        : { previousRefusal: input.previousRefusal }),
       role: input.role,
       roleBrain: input.roleBrain,
       schemaVersion: input.schemaVersion,

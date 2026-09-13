@@ -34,6 +34,7 @@ import {
   StrategyGenerationControls,
   type StrategyGenerationIntent,
 } from "@/features/roles/strategy/strategy-generation-controls";
+import { namedStrategyGenerationRefusalCode } from "@/features/roles/strategy/strategy-generation-refusal-reason";
 import { StrategyExecutionPanel } from "@/features/roles/strategy/strategy-execution-panel";
 import type { StrategyExecutionPanelState } from "@/features/roles/strategy/strategy-execution-state";
 import { StrategyReviewControls } from "@/features/roles/strategy/strategy-review-controls";
@@ -377,6 +378,23 @@ function StrategyProvenance({ workspace }: StrategyWorkspaceProps) {
 
 function LatestGeneration({ workspace }: StrategyWorkspaceProps) {
   const t = useTranslations("Product.Role.sourcing.strategy");
+  const refusalReason = (
+    refusal: Readonly<{
+      errorCode: string;
+      validationErrorCode: string | null;
+    }>,
+  ) => {
+    if (refusal.validationErrorCode === null)
+      return t("generationRefusals.provider", { code: refusal.errorCode });
+    const named = namedStrategyGenerationRefusalCode(
+      refusal.validationErrorCode,
+    );
+    return named === null
+      ? t("generationRefusals.validation", {
+          code: refusal.validationErrorCode,
+        })
+      : t(`generationRefusals.codes.${named}`);
+  };
   const format = useFormatter();
   const generation = workspace.latestGeneration;
   if (generation === null) return null;
@@ -448,6 +466,23 @@ function LatestGeneration({ workspace }: StrategyWorkspaceProps) {
           <DefinitionItem
             label={t("generation.errorCode")}
             value={<Identifier>{generation.errorCode}</Identifier>}
+          />
+        )}
+        {generation.refusals.length === 0 ? null : (
+          <DefinitionItem
+            label={t("generation.refusals")}
+            value={
+              <ul className="flex flex-col gap-1">
+                {generation.refusals.map((refusal) => (
+                  <li key={refusal.executionAttemptNumber}>
+                    {t("generation.refusalAttempt", {
+                      attempt: refusal.executionAttemptNumber,
+                      reason: refusalReason(refusal),
+                    })}
+                  </li>
+                ))}
+              </ul>
+            }
           />
         )}
       </dl>
