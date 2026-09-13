@@ -19,7 +19,7 @@ import {
   parseCrustCompanyEndpointGrants,
 } from "./account-contract.ts";
 import { DeadlineError, MalformedBodyError, readJson } from "./http.ts";
-import { readCrustMetadata } from "./metadata.ts";
+import { crustEnforcedCooldownMs, readCrustMetadata } from "./metadata.ts";
 
 export type CrustCapabilityDiscoveryOptions = Readonly<{
   apiKey: string | null;
@@ -139,7 +139,11 @@ export function createCrustCapabilityDiscovery(
             }),
           timeout,
         ]);
-        const metadata = readCrustMetadata(response.headers, jitterMs);
+        const observed = readCrustMetadata(response.headers, jitterMs);
+        const metadata = Object.freeze({
+          ...observed,
+          retryAfterMs: crustEnforcedCooldownMs(observed, response.status),
+        });
         receipts[receiptIndex] = Object.freeze({
           endpoint,
           httpStatus: response.status,

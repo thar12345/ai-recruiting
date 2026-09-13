@@ -6,9 +6,11 @@ import {
   type LoadStrategyGenerationCandidateResult,
   type RecordStrategyGenerationCandidateCommand,
   type RecordStrategyGenerationCandidateResult,
+  type RecordStrategyGenerationRoutePoolsResult,
   type StrategyGenerationCandidateStatus,
   type StrategyGenerationRefinementState,
   type StrategyGenerationRefinementStore,
+  type StrategyGenerationRoutePoolState,
   type SupersedeStrategyGenerationCandidatesResult,
 } from "@provena/application";
 
@@ -22,6 +24,7 @@ export type StrategyGenerationRefinementRepository = Pick<
   | "loadStrategyGenerationCandidate"
   | "loadStrategyGenerationRefinement"
   | "recordStrategyGenerationCandidate"
+  | "recordStrategyGenerationRoutePools"
   | "supersedeStrategyGenerationCandidates"
 >;
 
@@ -418,6 +421,65 @@ export function createStrategyGenerationRefinementRepository(
         outcome: "loaded" as const,
         routes: Object.freeze(routes),
       }) satisfies LoadStrategyCandidatePoolEvidenceResult;
+    },
+
+    async recordStrategyGenerationRoutePools(command) {
+      if (
+        command.routes.length < 1 ||
+        command.routes.length > 4 ||
+        command.routes.some(
+          (route) =>
+            !checksumPattern.test(route.requestHash) ||
+            (route.routeId !== null && !routeIdPattern.test(route.routeId)),
+        )
+      ) {
+        invalid();
+      }
+      const value = result(
+        await execute`select private.record_strategy_generation_route_pools(
+          ${requireUuid(command.jobId)}::uuid,
+          ${requireUuid(command.claimToken)}::uuid,
+          ${requireUuid(command.candidateId)}::uuid,
+          ${JSON.stringify(
+            command.routes.map((route) => ({
+              requestHash: route.requestHash,
+              routeId: route.routeId,
+            })),
+          )}::jsonb) as result`,
+      );
+      if (value.outcome !== "recorded") {
+        return closedOnly(value, ["claim_lost", "not_found"] as const);
+      }
+      if (
+        !exactKeys(value, ["outcome", "routes"]) ||
+        !Array.isArray(value.routes) ||
+        value.routes.length !== command.routes.length
+      ) {
+        invalid();
+      }
+      const routes = (value.routes as unknown[]).map((route, index) => {
+        if (
+          !isRecord(route) ||
+          !exactKeys(route, ["poolState", "routeId", "totalCount"]) ||
+          route.routeId !== command.routes[index]!.routeId ||
+          !(
+            (route.poolState === "measured" &&
+              count(route.totalCount, Number.MAX_SAFE_INTEGER) !== null) ||
+            (route.poolState === "unmeasured" && route.totalCount === null)
+          )
+        ) {
+          invalid();
+        }
+        return Object.freeze({
+          poolState: route.poolState as StrategyGenerationRoutePoolState,
+          routeId: route.routeId as string | null,
+          totalCount: route.totalCount as number | null,
+        });
+      });
+      return Object.freeze({
+        outcome: "recorded" as const,
+        routes: Object.freeze(routes),
+      }) satisfies RecordStrategyGenerationRoutePoolsResult;
     },
   });
 }

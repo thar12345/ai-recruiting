@@ -1,16 +1,30 @@
 "use client";
 
-import type { StrategyWorkspaceVersionSnapshot } from "@provena/application";
+import type {
+  StrategyWorkspaceGenerationRoutePoolsSnapshot,
+  StrategyWorkspaceVersionSnapshot,
+} from "@provena/application";
 import type { StrategyCompanyCohortRouteV3 } from "@provena/contracts/browser";
+import { TriangleAlertIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
+
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+
+type RoutePool =
+  StrategyWorkspaceGenerationRoutePoolsSnapshot["routes"][number];
 
 /**
  * The retrieval plan of an executable Filters V3 version: its named routes,
- * or the one whole-root route that content without routes runs as.
+ * or the one whole-root route that content without routes runs as, with the
+ * pool state generation recorded for each route of this exact version.
  */
 export function StrategyRoutesSummary({
+  routePools = null,
   version,
-}: Readonly<{ version: StrategyWorkspaceVersionSnapshot }>) {
+}: Readonly<{
+  routePools?: StrategyWorkspaceGenerationRoutePoolsSnapshot | null;
+  version: StrategyWorkspaceVersionSnapshot;
+}>) {
   const t = useTranslations("Product.Role.sourcing.strategy.routes");
   if (version.filtersSchemaVersion !== 3 || version.content === null) {
     return null;
@@ -20,12 +34,53 @@ export function StrategyRoutesSummary({
     filters.schemaVersion === 3 && filters.routes !== undefined
       ? filters.routes
       : null;
+  const pools =
+    routePools !== null && routePools.versionId === version.id
+      ? routePools.routes
+      : null;
+  const poolFor = (index: number, routeId: string | null): RoutePool | null => {
+    const pool = pools?.[index];
+    return pool !== undefined && pool.routeId === routeId ? pool : null;
+  };
+  // A company-first route's count is its person template before the Run
+  // resolves the cohort, so it is an upper bound rather than the route's pool.
+  const poolText = (pool: RoutePool | null, companyCohort = false) =>
+    pool === null ? null : pool.poolState === "unmeasured" ? (
+      <span className="type-caption" data-pool-state="unmeasured">
+        {t("pools.unmeasured")}
+      </span>
+    ) : (
+      <span
+        className="type-caption text-muted-foreground"
+        data-pool-state="measured"
+      >
+        {companyCohort
+          ? t("pools.cohortUpperBound", { count: pool.totalCount })
+          : t(`pools.${pool.band}`, { count: pool.totalCount })}
+      </span>
+    );
+  const unmeasuredCount =
+    pools?.filter((pool) => pool.poolState === "unmeasured").length ?? 0;
 
   return (
     <div className="flex flex-col gap-2" data-slot="strategy-routes">
       <h4 className="type-label text-muted-foreground">{t("title")}</h4>
+      {unmeasuredCount === 0 ? null : (
+        <Alert variant="warning">
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertTitle>
+            {t("pools.unmeasuredTitle", { count: unmeasuredCount })}
+          </AlertTitle>
+          <AlertDescription>
+            {t("pools.unmeasuredDescription")}
+          </AlertDescription>
+        </Alert>
+      )}
       {routes === null ? (
-        <p>{t("single")}</p>
+        <div className="flex flex-col gap-0.5">
+          <p>{t("single")}</p>
+          {poolText(poolFor(0, null))}
+        </div>
       ) : (
         <>
           <p className="type-caption text-muted-foreground">
@@ -57,6 +112,10 @@ export function StrategyRoutesSummary({
                         sort: t(`sorts.${route.sort}`),
                       })}
                 </span>
+                {poolText(
+                  poolFor(index, route.childId),
+                  route.kind === "company_cohort",
+                )}
                 {route.kind === "company_cohort" ? (
                   <StrategyCompanyCohortDetail route={route} />
                 ) : null}

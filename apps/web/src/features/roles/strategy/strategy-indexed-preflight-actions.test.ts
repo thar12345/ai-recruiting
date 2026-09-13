@@ -30,12 +30,19 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.require.mockResolvedValue({ id: id(1), authUserId: id(2) });
   mocks.random.mockReturnValue(id(5));
-  mocks.request.mockResolvedValue({ outcome: "complete", checkedCount: 1 });
+  mocks.request.mockResolvedValue({
+    outcome: "complete",
+    checkedCount: 1,
+    remainingCount: 0,
+    retryAfterSeconds: null,
+  });
 });
 it("derives the Member pair and sends identifiers only after authentication", async () => {
   expect(await checkStrategyIndexedValuesAction(null, form())).toEqual({
     outcome: "complete",
     checkedCount: 1,
+    remainingCount: 0,
+    retryAfterSeconds: null,
   });
   expect(mocks.request).toHaveBeenCalledWith({
     actorMemberId: id(1),
@@ -43,6 +50,21 @@ it("derives the Member pair and sends identifiers only after authentication", as
     roleId: id(3),
     strategyVersionId: id(4),
     correlationId: id(5),
+  });
+  expect(mocks.revalidate).toHaveBeenCalledWith(`/roles/${id(3)}/sourcing`);
+});
+it("returns cooldown progress and refreshes readiness so the next action continues", async () => {
+  mocks.request.mockResolvedValue({
+    outcome: "waiting",
+    checkedCount: 3,
+    remainingCount: 2,
+    retryAfterSeconds: 60,
+  });
+  expect(await checkStrategyIndexedValuesAction(null, form())).toEqual({
+    outcome: "waiting",
+    checkedCount: 3,
+    remainingCount: 2,
+    retryAfterSeconds: 60,
   });
   expect(mocks.revalidate).toHaveBeenCalledWith(`/roles/${id(3)}/sourcing`);
 });
@@ -54,8 +76,11 @@ it("unauthorized and malformed requests make no internal request", async () => {
   expect(mocks.request).not.toHaveBeenCalled();
   const invalid = form();
   invalid.set("roleId", "invalid");
-  expect((await checkStrategyIndexedValuesAction(null, invalid)).outcome).toBe(
-    "unavailable",
-  );
+  expect(await checkStrategyIndexedValuesAction(null, invalid)).toEqual({
+    outcome: "unavailable",
+    checkedCount: 0,
+    remainingCount: null,
+    retryAfterSeconds: null,
+  });
   expect(mocks.request).not.toHaveBeenCalled();
 });

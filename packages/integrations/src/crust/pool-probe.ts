@@ -69,6 +69,8 @@ export function createCrustStrategyPoolProbe(
           requestIdPattern.test(result.metadata.privateRequestId)
             ? result.metadata.privateRequestId
             : null,
+        // The shared Search transport already reports only an enforced
+        // cooldown: a spent, unreported or refused (429) rate window.
         retryAfterMs: result.metadata.retryAfterMs,
       });
       if (result.outcome === "accepted")

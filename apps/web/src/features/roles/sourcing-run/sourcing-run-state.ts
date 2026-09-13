@@ -16,6 +16,11 @@ export type SourcingRunRoutesView =
 export type SourcingRunControlView =
   | Readonly<{ status: "unavailable" }>
   | Readonly<{
+      /**
+       * The exact Strategy's company cohort Company Search ceiling, which a
+       * Run reserves beside its person Search: each company limit times 30.
+       */
+      cohortCompanySearchMilliCredits: number;
       exactStrategy: ExactSourcingStrategyIdentity;
       executionAvailable: boolean;
       scoringReservationMilliUsdPerCandidate: number | null;

@@ -262,8 +262,13 @@ select is(private.admit_strategy_indexed_preflight(pg_temp.a512_id(10),pg_temp.a
 select private.admit_strategy_indexed_preflight(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),pg_temp.a512_id(51),pg_temp.a512_id(212),pg_temp.a512_id(213)) as a515_indexed_call \gset
 select is(:'a515_indexed_call'::jsonb->>'outcome','admitted','the exact approved literal receives one durable free-call claim');
 select is(:'a515_indexed_call'::jsonb->>'requestedValue','public','the literal is reloaded from the immutable Strategy');
+select is((:'a515_indexed_call'::jsonb->>'remainingCount')::integer,1,'an admission counts the values still without a fresh check, itself included');
 select is(private.admit_strategy_indexed_preflight(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),pg_temp.a512_id(51),pg_temp.a512_id(214),pg_temp.a512_id(213))->>'outcome',
  'waiting','a live identical cache claim cannot be concurrently dispatched twice');
+select ok((select waiting->>'remainingCount'='1' and (waiting->>'retryAfterMs')::bigint between 1 and 15000
+ and waiting-'outcome'-'remainingCount'-'retryAfterMs'='{}'::jsonb
+ from (select private.admit_strategy_indexed_preflight(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),pg_temp.a512_id(51),pg_temp.a512_id(217),pg_temp.a512_id(213)) waiting) admission),
+ 'a waiting admission names the remaining values and when the live claim frees');
 select is((select last_endpoint from app.crust_token_rate_gate where singleton),'autocomplete','free autocomplete shares the global token gate');
 select is(private.settle_strategy_indexed_preflight((:'a515_indexed_call'::jsonb->>'checkId')::uuid,pg_temp.a512_id(999),
  '{"outcome":"answered","suggestions":["public"],"creditsUsedMilli":null,"retryAfterMs":null}'), 'stale','an unrelated claim cannot manufacture exact evidence');
@@ -273,6 +278,11 @@ select is(private.load_strategy_indexed_checks(pg_temp.a512_id(51))#>>'{0,status
 select ok(not private.strategy_indexed_checks_are_exact(pg_temp.a512_id(51)), 'a suggestion is not exact readiness');
 -- Expire only synthetic cache observations and test pacing without wall-clock waits.
 update app.strategy_indexed_value_checks set observed_at=pg_catalog.clock_timestamp()-interval '2 days',expires_at=pg_catalog.clock_timestamp()-interval '1 day';
+update app.sourcing_endpoint_call_gates set cooldown_until=pg_catalog.clock_timestamp()+interval '60 seconds' where endpoint='autocomplete';
+select ok((select waiting->>'outcome'='waiting' and waiting->>'remainingCount'='1'
+ and (waiting->>'retryAfterMs')::bigint between 50000 and 60000
+ from (select private.admit_strategy_indexed_preflight(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),pg_temp.a512_id(51),pg_temp.a512_id(218),pg_temp.a512_id(213)) waiting) admission),
+ 'a provider cooldown reports how long the autocomplete permit stays held');
 update app.sourcing_endpoint_call_gates set next_allowed_at=pg_catalog.transaction_timestamp(),cooldown_until=pg_catalog.transaction_timestamp() where endpoint='autocomplete';
 select private.admit_strategy_indexed_preflight(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),pg_temp.a512_id(51),pg_temp.a512_id(215),pg_temp.a512_id(213)) as a515_indexed_empty \gset
 select is(:'a515_indexed_empty'::jsonb->>'outcome','admitted','an expired observation can be refreshed');

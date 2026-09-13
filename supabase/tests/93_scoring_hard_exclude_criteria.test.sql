@@ -223,7 +223,7 @@ select is((select pg_catalog.array_agg(criterion_key order by criterion_key)
 
 select is(private.sourcing_scoring_criterion_evidence_json(pg_temp.p181_id(110)),
   '{
-    "classifierVersion":"strategy-criterion-evidence-v2",
+    "classifierVersion":"strategy-criterion-evidence-v3",
     "evidenceScope":"search",
     "criteria":[
       {"criterionId":"outbound_sales","evidenceKinds":["title"],

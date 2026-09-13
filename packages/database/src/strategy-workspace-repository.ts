@@ -7,6 +7,7 @@ import {
   type StrategyWorkspaceApprovalSnapshot,
   type StrategyWorkspaceBrainSnapshot,
   type StrategyWorkspaceCompanyBrainSnapshot,
+  type StrategyWorkspaceGenerationRoutePoolsSnapshot,
   type StrategyWorkspaceGenerationSnapshot,
   type StrategyWorkspacePortResult,
   type StrategyWorkspaceSnapshot,
@@ -61,6 +62,7 @@ const snapshotKeys = [
   "companyBrain",
   "currentVersion",
   "generationEligible",
+  "generationRoutePools",
   "latestApproval",
   "latestGeneration",
   "regenerationReason",
@@ -695,6 +697,73 @@ function mapCompanyBrain(
   });
 }
 
+const routeIdPattern = /^[a-z][a-z0-9_]{0,63}$/u;
+
+function poolBand(totalCount: number) {
+  return totalCount > 50_000
+    ? ("too_broad" as const)
+    : totalCount < 50
+      ? ("too_narrow" as const)
+      : ("within_range" as const);
+}
+
+function mapGenerationRoutePools(
+  value: unknown,
+): StrategyWorkspaceGenerationRoutePoolsSnapshot | null {
+  if (value === null) return null;
+  if (
+    !isRecord(value) ||
+    !exactKeys(value, ["routes", "versionId"]) ||
+    uuid(value.versionId) === null ||
+    !Array.isArray(value.routes) ||
+    value.routes.length < 1 ||
+    value.routes.length > 4
+  ) {
+    throw new Error("Invalid Strategy workspace route pools.");
+  }
+  const routes = value.routes.map((route) => {
+    if (
+      !isRecord(route) ||
+      !exactKeys(route, ["band", "poolState", "routeId", "totalCount"]) ||
+      (route.routeId !== null &&
+        (typeof route.routeId !== "string" ||
+          !routeIdPattern.test(route.routeId)))
+    ) {
+      throw new Error("Invalid Strategy workspace route pools.");
+    }
+    const routeId = route.routeId as string | null;
+    if (route.poolState === "unmeasured") {
+      if (route.totalCount !== null || route.band !== null) {
+        throw new Error("Invalid Strategy workspace route pools.");
+      }
+      return Object.freeze({
+        band: null,
+        poolState: "unmeasured" as const,
+        routeId,
+        totalCount: null,
+      });
+    }
+    const totalCount = integer(route.totalCount, 0, Number.MAX_SAFE_INTEGER);
+    if (
+      route.poolState !== "measured" ||
+      totalCount === null ||
+      route.band !== poolBand(totalCount)
+    ) {
+      throw new Error("Invalid Strategy workspace route pools.");
+    }
+    return Object.freeze({
+      band: poolBand(totalCount),
+      poolState: "measured" as const,
+      routeId,
+      totalCount,
+    });
+  });
+  return Object.freeze({
+    routes: Object.freeze(routes),
+    versionId: uuid(value.versionId)!,
+  });
+}
+
 function mapSnapshot(
   value: unknown,
   outcome: "not_started" | "ready" | "unavailable",
@@ -778,6 +847,15 @@ function mapSnapshot(
     throw new Error("Invalid Strategy workspace snapshot.");
   }
   const currentVersion = mapVersion(value.currentVersion);
+  const generationRoutePools = mapGenerationRoutePools(
+    value.generationRoutePools,
+  );
+  if (
+    generationRoutePools !== null &&
+    generationRoutePools.versionId !== currentVersion?.id
+  ) {
+    throw new Error("Invalid Strategy workspace route pools.");
+  }
   const latestApproval = mapApproval(value.latestApproval);
   const latestGeneration = mapGeneration(value.latestGeneration);
   const roleBrain = mapRoleBrain(value.roleBrain);
@@ -895,6 +973,7 @@ function mapSnapshot(
     companyBrain,
     currentVersion,
     generationEligible: value.generationEligible,
+    generationRoutePools,
     latestApproval,
     latestGeneration,
     regenerationReason,

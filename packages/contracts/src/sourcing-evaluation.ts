@@ -3,6 +3,7 @@ import {
   isStrategyCriterionEvidenceKinds,
   sourcingEvaluationInputMaximumUtf8Bytes,
   sourcingEvaluationInputSchemaVersionV2,
+  sourcingEvaluationProfessionalEvidenceMaximum,
   sourcingEvaluationSchemaVersion,
   strategyCriterionEvidenceKinds,
   tierForSourcingScore,
@@ -145,7 +146,7 @@ export const sourcingEvaluationInputV2Schema: z.ZodType<SourcingEvaluationInputV
         .max(20),
       professionalEvidence: z
         .array(sourcingEvaluationEvidenceFieldSchema)
-        .max(300),
+        .max(sourcingEvaluationProfessionalEvidenceMaximum),
       /** Ranked-route retrieval context; never professional evidence. */
       retrieval: z
         .object({ fit: z.enum(["strong", "possible", "weak"]).nullable() })
@@ -163,7 +164,7 @@ export const sourcingEvaluationInputSchema: z.ZodType<SourcingEvaluationInputV1>
       criteria: z.array(sourcingEvaluationRubricCriterionSchema).min(1).max(20),
       professionalEvidence: z
         .array(sourcingEvaluationEvidenceFieldSchema)
-        .max(300),
+        .max(sourcingEvaluationProfessionalEvidenceMaximum),
       schemaVersion: z.literal(sourcingEvaluationSchemaVersion),
       truncation: evaluationTruncationSchema,
     })

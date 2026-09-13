@@ -686,6 +686,8 @@ function mapProtectedRead(
 function databaseOutcome(settlement: CandidateScoringSettlement): string {
   if (settlement.outcome === "accepted") return "succeeded";
   switch (settlement.errorCode) {
+    case "input_too_large":
+      return "input_too_large";
     case "provider_not_configured":
       return "configuration_unavailable";
     case "provider_credits_exhausted":
@@ -739,6 +741,24 @@ export function createSourcingEvaluationRepository(
         ) as result`,
       );
       return mapLoadInput(value, input.correlationId);
+    },
+
+    async failSourcingEvaluationInputTooLarge(input) {
+      const value = databaseResult(
+        await execute`select private.fail_sourcing_candidate_evaluation_input_too_large(
+          ${input.workItemId}::uuid, ${input.expectedGeneration}::bigint,
+          ${input.expectedDeliveryOrdinal}::bigint,
+          ${input.correlationId}::uuid
+        ) as result`,
+      );
+      const outcome = closedOutcome(value, [
+        "failed",
+        "inactive",
+        "not_found",
+        "stale",
+        "suppressed",
+      ] as const);
+      return Object.freeze({ outcome });
     },
 
     async claimSourcingEvaluation(input) {

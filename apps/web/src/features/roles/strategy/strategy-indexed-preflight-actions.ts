@@ -21,7 +21,13 @@ export async function checkStrategyIndexedValuesAction(
     strategyVersionId: form.get("strategyVersionId"),
     correlationId: randomUUID(),
   });
-  if (!parsed.success) return { outcome: "unavailable", checkedCount: 0 };
+  if (!parsed.success)
+    return {
+      outcome: "unavailable",
+      checkedCount: 0,
+      remainingCount: null,
+      retryAfterSeconds: null,
+    };
   const result = await requestStrategyIndexedPreflight(parsed.data);
   revalidatePath(`/roles/${parsed.data.roleId}/sourcing`);
   return result;

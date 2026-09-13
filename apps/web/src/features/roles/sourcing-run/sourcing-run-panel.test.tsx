@@ -60,6 +60,7 @@ function state(
 ): SourcingRunPanelState {
   return Object.freeze({
     controls: Object.freeze({
+      cohortCompanySearchMilliCredits: 0,
       exactStrategy,
       executionAvailable: true,
       scoringReservationMilliUsdPerCandidate: 176,
@@ -280,6 +281,21 @@ describe("SourcingRunPanel", () => {
       screen.getByRole("dialog", { name: "Request this sourcing run?" }),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Request run" })).toBeEnabled();
+  });
+
+  it("includes the company cohort Company Search ceiling in the reservation", () => {
+    renderPanel(state({ cohortCompanySearchMilliCredits: 150 }));
+
+    const reservation =
+      "Search reservation: up to 9.15 Crust credits, including up to 0.15 for company cohort Searches.";
+    expect(screen.getByText(reservation)).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Review run request" }));
+    expect(
+      within(
+        screen.getByRole("dialog", { name: "Request this sourcing run?" }),
+      ).getByText(reservation),
+    ).toBeVisible();
   });
 
   it("offers an identifier-only pool-size estimate for the exact approved Strategy", () => {

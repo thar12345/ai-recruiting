@@ -90,8 +90,15 @@ describe("Crust exact indexed values", () => {
     });
   });
   it("never retries HTTP refusal or missing configuration", async () => {
-    const f = adapter({ error: "PRIVATE_ERROR" }, {}, 429);
-    expect((await f.provider.check(input)).outcome).toBe("unverified");
+    const f = adapter(
+      { error: "PRIVATE_ERROR" },
+      { "x-ratelimit-remaining": "12", "x-ratelimit-reset": "45" },
+      429,
+    );
+    expect(await f.provider.check(input)).toMatchObject({
+      outcome: "unverified",
+      retryAfterMs: 45_000,
+    });
     expect(f.fetchApi).toHaveBeenCalledTimes(1);
     await createCrustStrategyAutocomplete({
       apiKey: undefined,

@@ -29,6 +29,7 @@ export type CandidateScoringInvocationMetadata = Readonly<{
 }>;
 
 export type CandidateScoringErrorCode =
+  | "input_too_large"
   | "provider_authentication_failed"
   | "provider_credits_exhausted"
   | "provider_incomplete"
@@ -242,7 +243,29 @@ export type LoadSourcingEvaluationAttemptStateResult = Readonly<{
   outcome: "accepted" | "failed" | "claim_lost" | "unsettled" | "unavailable";
 }>;
 
+export type FailSourcingEvaluationInputTooLargeResult = Readonly<{
+  outcome:
+    | "failed"
+    | "inactive"
+    | "not_found"
+    | "stale"
+    | "suppressed"
+    | "unavailable";
+}>;
+
 export interface SourcingEvaluationStore {
+  /**
+   * Ends exact pending work whose bounded input still exceeds the request
+   * limit. It is fenced like a claim and never creates an attempt or AI run.
+   */
+  readonly failSourcingEvaluationInputTooLarge: (
+    input: Readonly<{
+      correlationId: string;
+      expectedDeliveryOrdinal: number;
+      expectedGeneration: number;
+      workItemId: string;
+    }>,
+  ) => Promise<FailSourcingEvaluationInputTooLargeResult>;
   readonly claimSourcingEvaluation: (
     input: Readonly<{
       claimToken: string;
@@ -686,13 +709,33 @@ export async function executeSourcingEvaluation(
       overhead,
     );
   }
-  if (!built.ok) return { outcome: "invalid_input" };
+  // A bounded input that still cannot fit is deterministic: retrying the same
+  // snapshot, rubric and prompt cannot fit it, so the exact work ends with its
+  // own closed code instead of staying pending or reading as configuration.
+  const failInputTooLarge =
+    async (): Promise<ExecuteSourcingEvaluationResult> => {
+      try {
+        const failed = await ports.store.failSourcingEvaluationInputTooLarge({
+          correlationId: command.correlationId,
+          expectedDeliveryOrdinal: command.expectedDeliveryOrdinal,
+          expectedGeneration: command.expectedGeneration,
+          workItemId: command.workItemId,
+        });
+        return { outcome: failed.outcome };
+      } catch {
+        return { outcome: "unavailable" };
+      }
+    };
+  if (!built.ok)
+    return built.error.code === "sourcing_scoring_input_too_large"
+      ? failInputTooLarge()
+      : { outcome: "invalid_input" };
   const completeInputBytes = built.value.completeEnvelopeUtf8ByteCount;
   if (
     completeInputBytes > sourcingEvaluationInputMaximumUtf8Bytes ||
     completeInputBytes > sourcingEvaluationInputTokenReservation
   )
-    return { outcome: "invalid_input" };
+    return failInputTooLarge();
 
   const manifest: SourcingEvaluationManifest = Object.freeze({
     criteriaSchemaVersion: loaded.input.criteriaSchemaVersion,

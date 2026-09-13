@@ -142,6 +142,7 @@ function workspace(
     }),
     currentVersion: version(),
     generationEligible: false,
+    generationRoutePools: null,
     latestApproval: null,
     regenerationReason: null,
     latestGeneration: generation(),

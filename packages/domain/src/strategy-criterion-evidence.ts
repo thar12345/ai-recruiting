@@ -1,20 +1,24 @@
 /**
  * Deterministic classification of which professional evidence could resolve a
  * Strategy criterion. It is pinned per Sourcing Run by the database, whose
- * `private.classify_strategy_criterion_evidence` (v1) and
- * `private.classify_strategy_criterion_evidence_v2` mirror these exact tables;
+ * `private.classify_strategy_criterion_evidence` (v1),
+ * `private.classify_strategy_criterion_evidence_v2` and
+ * `private.classify_strategy_criterion_evidence_v3` mirror these exact tables;
  * changing a keyword requires a new classifier version on both sides.
  */
 export const strategyCriterionEvidenceClassifierVersionV1 =
   "strategy-criterion-evidence-v1" as const;
 export const strategyCriterionEvidenceClassifierVersionV2 =
   "strategy-criterion-evidence-v2" as const;
+export const strategyCriterionEvidenceClassifierVersionV3 =
+  "strategy-criterion-evidence-v3" as const;
 /** New Runs pin this version; earlier Runs keep the version they pinned. */
 export const strategyCriterionEvidenceClassifierVersion =
-  strategyCriterionEvidenceClassifierVersionV2;
+  strategyCriterionEvidenceClassifierVersionV3;
 export const strategyCriterionEvidenceClassifierVersions = Object.freeze([
   strategyCriterionEvidenceClassifierVersionV1,
   strategyCriterionEvidenceClassifierVersionV2,
+  strategyCriterionEvidenceClassifierVersionV3,
 ] as const);
 
 export type StrategyCriterionEvidenceClassifierVersion =
@@ -294,6 +298,89 @@ export const strategyCriterionEvidenceKeywordsV2: Readonly<
   ]),
 });
 
+/**
+ * Version 3 keeps every v2 keyword and kind and adds phrasings that snapshot v2
+ * fields settle but v2 filed as prose: an employment's company_status
+ * ("company status"), its function_category ("job function", read with titles
+ * under the scorer's seniority and individual-contributor guidance), and
+ * tenure stated as time in a role or as years of professional experience,
+ * which employment dates and derived tenure settle.
+ */
+export const strategyCriterionEvidenceKeywordsV3: Readonly<
+  Record<StrategyCriterionEvidenceKind, readonly string[]>
+> = Object.freeze({
+  ...strategyCriterionEvidenceKeywordsV2,
+  company_status: Object.freeze([
+    "acquired",
+    "acquisition",
+    "bankrupt",
+    "bankruptcy",
+    "company status",
+    "defunct",
+    "employer status",
+    "laid off",
+    "layoff",
+    "layoffs",
+    "operating status",
+    "shut down",
+    "shutdown",
+  ]),
+  tenure: Object.freeze([
+    "job hopper",
+    "job hopping",
+    "months at",
+    "months in",
+    "recently joined",
+    "recently left",
+    "recently started",
+    "stayed",
+    "tenure",
+    "time at",
+    "years at",
+    "years experience",
+    "years in",
+    "years of experience as",
+    "years of professional experience",
+    "years of work experience",
+  ]),
+  title: Object.freeze([
+    "architect",
+    "ceo",
+    "cfo",
+    "chief",
+    "co founder",
+    "cofounder",
+    "coo",
+    "cto",
+    "developer",
+    "developers",
+    "director",
+    "directors",
+    "engineer",
+    "engineering function",
+    "engineering manager",
+    "engineers",
+    "executive",
+    "founder",
+    "founders",
+    "function category",
+    "functional area",
+    "head of",
+    "ic",
+    "individual contributor",
+    "job function",
+    "job functions",
+    "job title",
+    "management",
+    "manager",
+    "managers",
+    "title",
+    "titles",
+    "vice president",
+    "vp",
+  ]),
+});
+
 /** Lowercase ASCII only and collapse everything else, so SQL can mirror it exactly. */
 export function normalizeStrategyCriterionEvidenceText(value: string): string {
   return value
@@ -311,7 +398,9 @@ export function classifyStrategyCriterionEvidence(
   > =
     version === strategyCriterionEvidenceClassifierVersionV1
       ? strategyCriterionEvidenceKeywordsV1
-      : strategyCriterionEvidenceKeywordsV2;
+      : version === strategyCriterionEvidenceClassifierVersionV2
+        ? strategyCriterionEvidenceKeywordsV2
+        : strategyCriterionEvidenceKeywordsV3;
   const text = ` ${normalizeStrategyCriterionEvidenceText(
     `${criterion.label} ${criterion.description}`,
   )} `;
