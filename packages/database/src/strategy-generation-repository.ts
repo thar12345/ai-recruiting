@@ -5,6 +5,7 @@ import {
   parseStrategyCrustCapabilityContextV1,
   strategyGenerationErrorCodes,
   strategyGenerationMappingContractId,
+  strategyPromptTemplateIsLoadable,
   type ClaimStrategyGenerationResult,
   type CompleteStrategyGenerationCommand,
   type CompleteStrategyGenerationResult,
@@ -562,7 +563,9 @@ async function mapSensitiveInput(
     checksumPattern.test(value.prompt.schemaHash)
       ? value.prompt.schemaHash
       : null;
-  const template = boundedText(value.prompt.template, 50_000);
+  const template = strategyPromptTemplateIsLoadable(value.prompt.template)
+    ? value.prompt.template
+    : null;
   const strategyId = uuid(value.strategy.id);
   if (
     asOfDate === null ||
@@ -657,14 +660,20 @@ async function mapSensitiveLoad(
   }
   const row = rows[0]!;
   if (row.outcome === "loaded") {
-    return Object.freeze({
-      input: await mapSensitiveInput(
+    let input: ExactStrategyGenerationInput;
+    try {
+      input = await mapSensitiveInput(
         row.inputJson,
         row.capabilityContext,
         row.capabilityContextChecksum,
-      ),
-      outcome: "loaded",
-    });
+      );
+    } catch {
+      // Every retry would refuse the same claimed input, so it becomes a
+      // closed outcome the worker fails the claim with instead of an error
+      // that holds the lease until retries dead-letter the job.
+      return Object.freeze({ outcome: "input_invalid" });
+    }
+    return Object.freeze({ input, outcome: "loaded" });
   }
   if (
     (row.outcome !== "claim_lost" &&

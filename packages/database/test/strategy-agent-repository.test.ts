@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
   strategyAgentBusinessDataEnvelope,
   strategyGenerationMappingContractId,
+  strategyPromptTemplateMaximumCodePoints,
   type ExactStrategyAgentInput,
 } from "@provena/application";
 import {
@@ -856,7 +857,8 @@ describe("Strategy agent database repository", () => {
       },
       outcome: "loaded",
     });
-    const error = new Error("sanitized unavailable");
+    // Drift is refused as a closed outcome the worker fails the turn with,
+    // because every retry would refuse the same claimed input.
     await expect(
       createStrategyAgentRepository(
         vi.fn().mockResolvedValue([
@@ -875,9 +877,8 @@ describe("Strategy agent database repository", () => {
             outcome: "loaded",
           },
         ]),
-        () => error,
       ).loadStrategyAgentInput({ claimToken: ids.claim, jobId: ids.job }),
-    ).rejects.toBe(error);
+    ).resolves.toEqual({ outcome: "input_invalid" });
 
     await expect(
       createStrategyAgentRepository(
@@ -890,9 +891,27 @@ describe("Strategy agent database repository", () => {
             outcome: "loaded",
           },
         ]),
-        () => error,
       ).loadStrategyAgentInput({ claimToken: ids.claim, jobId: ids.job }),
-    ).rejects.toBe(error);
+    ).resolves.toEqual({ outcome: "input_invalid" });
+
+    const withTemplate = (template: string) =>
+      createStrategyAgentRepository(
+        vi.fn().mockResolvedValue([
+          {
+            capabilityContext: null,
+            capabilityContextChecksum: null,
+            inputEnvelopeChecksum,
+            inputJson: { ...input, prompt: { ...input.prompt, template } },
+            outcome: "loaded",
+          },
+        ]),
+      ).loadStrategyAgentInput({ claimToken: ids.claim, jobId: ids.job });
+    await expect(
+      withTemplate("r".repeat(strategyPromptTemplateMaximumCodePoints)),
+    ).resolves.toMatchObject({ outcome: "loaded" });
+    await expect(
+      withTemplate("r".repeat(strategyPromptTemplateMaximumCodePoints + 1)),
+    ).resolves.toEqual({ outcome: "input_invalid" });
   });
 
   it("maps claim, completion, failure, heartbeat, and dead-letter ABIs", async () => {
