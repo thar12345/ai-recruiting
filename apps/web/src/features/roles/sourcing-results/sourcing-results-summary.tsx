@@ -32,12 +32,21 @@ export function SourcingResultsSummaryCard({
             }),
     },
     {
-      key: "evidenceCoverage",
+      key: "stage1EvidenceCoverage",
       value:
-        summary.medianEvidenceCoverage === null
-          ? t("evidenceCoverageUnavailable")
+        summary.stage1MedianEvidenceCoverage === null
+          ? t("stage1EvidenceCoverageUnavailable")
           : t("percentValue", {
-              percent: Number(summary.medianEvidenceCoverage),
+              percent: Number(summary.stage1MedianEvidenceCoverage),
+            }),
+    },
+    {
+      key: "stage2EvidenceCoverage",
+      value:
+        summary.stage2MedianEvidenceCoverage === null
+          ? t("stage2EvidenceCoverageUnavailable")
+          : t("percentValue", {
+              percent: Number(summary.stage2MedianEvidenceCoverage),
             }),
     },
     {
@@ -136,6 +145,32 @@ export function SourcingResultsSummaryCard({
                         : t("routePoolEstimate", {
                             count: pool.estimatedTotalCount,
                           })}
+                    </span>
+                  )}
+                  {pool.release === null ? null : (
+                    <span
+                      className="w-full type-caption text-muted-foreground"
+                      data-route-release={pool.release.reason}
+                      data-zero-count-cause={
+                        pool.release.zeroCountCause ?? undefined
+                      }
+                    >
+                      {pool.release.zeroCountCause ===
+                      "cohort_pool_below_minimum"
+                        ? t("routePoolReleasedCohortBelowMinimum", {
+                            cohort: pool.release.cohortPoolTotal ?? 0,
+                          })
+                        : pool.release.zeroCountCause ===
+                            "template_excludes_cohort"
+                          ? t("routePoolReleasedTemplateExcludesCohort", {
+                              cohort: pool.release.cohortPoolTotal ?? 0,
+                              count: pool.release.personPoolTotal ?? 0,
+                            })
+                          : pool.release.reason === "released_empty_cohort"
+                            ? t("routePoolReleasedEmptyCohort")
+                            : t("routePoolReleasedEmptyPool", {
+                                count: pool.release.personPoolTotal ?? 0,
+                              })}
                     </span>
                   )}
                 </li>

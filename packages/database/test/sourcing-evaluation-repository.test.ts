@@ -424,6 +424,61 @@ describe("Sourcing evaluation repository", () => {
     );
   });
 
+  describe("Stage-2 claim limits", () => {
+    const stage2Claim = {
+      aiRunId: ids.aiRun,
+      attemptId: ids.attempt,
+      attemptNumber: 1,
+      claimExpiresAt: "2026-09-09T15:03:30.000Z",
+      maximumOutputTokens: 8_000,
+      model: "gpt-5.6-terra",
+      outcome: "claimed",
+      provider: "openai",
+      providerEffectKey: `v1|candidate_score|${ids.attempt}`,
+      requestTimeoutMilliseconds: 90_000,
+      sdkMaxRetries: 0,
+      storeResponses: false,
+      toolsEnabled: false,
+      workGeneration: 1,
+    };
+    const claimInput = (leaseSeconds: number) => ({
+      claimToken: ids.claim,
+      correlationId: ids.correlation,
+      estimatedInputTokens: 2_000,
+      expectedDeliveryOrdinal: 0,
+      expectedGeneration: 1,
+      inputManifest: manifest,
+      inputManifestChecksum: "c".repeat(64),
+      leaseSeconds,
+      workItemId: ids.work,
+    });
+
+    it("maps a reviewed Stage-2 cap and deadline claimed under its lease", async () => {
+      const execute = executor(stage2Claim);
+      await expect(
+        createSourcingEvaluationRepository(execute).claimSourcingEvaluation(
+          claimInput(210),
+        ),
+      ).resolves.toMatchObject({ outcome: "claimed" });
+      expect(execute.mock.calls[0]?.[6]).toBe(210);
+    });
+
+    it.each([
+      ["a lease that does not match its deadline", stage2Claim, 90],
+      [
+        "an unreviewed output cap",
+        { ...stage2Claim, maximumOutputTokens: 6_000 },
+        210,
+      ],
+    ])("refuses %s", async (_label, claimed, leaseSeconds) => {
+      await expect(
+        createSourcingEvaluationRepository(
+          executor(claimed),
+        ).claimSourcingEvaluation(claimInput(leaseSeconds)),
+      ).rejects.toThrow("Invalid Candidate-scoring claim result.");
+    });
+  });
+
   it("retains invalid structured output and measured usage during settlement", async () => {
     const execute = executor({ outcome: "failed" });
     await createSourcingEvaluationRepository(execute).settleSourcingEvaluation({
