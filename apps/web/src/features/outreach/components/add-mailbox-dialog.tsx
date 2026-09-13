@@ -142,10 +142,25 @@ export function AddMailboxDialog({
 }>) {
   const t = useTranslations("Product.Outreach.sending");
   const [open, setOpen] = useState(defaultOpen);
+  const fieldId = useId();
+  const feedbackId = useId();
+  const [draft, setDraft] = useState<MailboxDraft>(() => emptyMailboxDraft);
+  const [submittedDraft, setSubmittedDraft] = useState<MailboxDraft | null>(
+    null,
+  );
+  // One key for one successful intent. A refused attempt keeps its key so a
+  // retry cannot duplicate work; a recorded mailbox starts a fresh intent.
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
+    crypto.randomUUID(),
+  );
   const [state, action, pending] = useActionState(
     async (previous: SendingMutationState, formData: FormData) => {
+      setSubmittedDraft({ ...draft });
       const result = await addRoleSendingMailboxAction(previous, formData);
       if (result.status === "success") {
+        setDraft(emptyMailboxDraft);
+        setSubmittedDraft(null);
+        setIdempotencyKey(crypto.randomUUID());
         onAdded?.();
         setOpen(false);
       }
@@ -153,17 +168,16 @@ export function AddMailboxDialog({
     },
     idleSendingMutationState,
   );
-  const fieldId = useId();
-  const feedbackId = useId();
-  const [draft, setDraft] = useState<MailboxDraft>(() => emptyMailboxDraft);
-  // One key for the life of this dialog. Re-submitting after a failure reaches
-  // the same outbox row rather than ordering a second account.
-  const [idempotencyKey] = useState<string>(() => crypto.randomUUID());
 
   // An address another mailbox on the domain already holds is a refusal about
   // the address, so it lands on the address field as well as in the summary.
   function fieldIssue(field: InboxFieldName): string | null {
-    if (state.status !== "error") return null;
+    if (
+      state.status !== "error" ||
+      submittedDraft === null ||
+      draft[field] !== submittedDraft[field]
+    )
+      return null;
     if (field === "localPart") {
       if (state.code === "local-part-taken") {
         return t("addMailbox.fields.localPartTaken");

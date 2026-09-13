@@ -218,6 +218,8 @@ describe("the sequence editor", () => {
     });
     expect(body).toHaveTextContent("Step 1.");
     expect(body).toHaveAttribute("contenteditable", "true");
+    expect(body).toHaveAccessibleDescription(sequence.editor.bodyDescription);
+    expect(body).not.toHaveAttribute("aria-invalid");
   });
 
   // SC8. Three is the ceiling, and the reason is shown rather than left to a
@@ -286,6 +288,54 @@ describe("the sequence editor", () => {
     ).toBe(versionId);
   });
 
+  it("preserves dirty copy and its original lock when the route refreshes", () => {
+    const rendered = renderWithIntl(
+      <SequenceEditor preview={previewContext} view={view()} />,
+    );
+    const subject = within(stepCard(1)).getByLabelText(
+      sequence.editor.subjectLabel,
+    );
+    fireEvent.change(subject, { target: { value: "My unsaved subject" } });
+
+    rendered.rerender(
+      <SequenceEditor
+        preview={previewContext}
+        view={{
+          ...view(),
+          campaignLockVersion: "5",
+          currentVersionId: "77777777-7777-4777-8777-777777777777",
+        }}
+      />,
+    );
+
+    expect(subject).toHaveValue("My unsaved subject");
+    expect(
+      document.querySelector<HTMLInputElement>(
+        'input[name="currentVersionId"]',
+      ),
+    ).toHaveValue(versionId);
+    expect(
+      document.querySelector<HTMLInputElement>('input[name="lockVersion"]'),
+    ).toHaveValue("4");
+  });
+
+  it("adopts a lock-only refresh while the editor is clean", () => {
+    const rendered = renderWithIntl(
+      <SequenceEditor preview={previewContext} view={view()} />,
+    );
+
+    rendered.rerender(
+      <SequenceEditor
+        preview={previewContext}
+        view={{ ...view(), campaignLockVersion: "5" }}
+      />,
+    );
+
+    expect(
+      document.querySelector<HTMLInputElement>('input[name="lockVersion"]'),
+    ).toHaveValue("5");
+  });
+
   // `screens.md` C, refusal one.
   it("names the step and the token when a variable does not exist", async () => {
     renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
@@ -324,6 +374,16 @@ describe("the sequence editor", () => {
         }),
       ).toHaveFocus(),
     );
+    const body = within(stepCard(2)).getByRole("textbox", {
+      name: sequence.editor.bodyLabel,
+    });
+    expect(body).toHaveAttribute("aria-invalid", "true");
+    expect(body).toHaveAccessibleDescription(message);
+
+    body.textContent = "The corrected body.";
+    fireEvent.input(body);
+    await waitFor(() => expect(body).not.toHaveAttribute("aria-invalid"));
+    expect(within(stepCard(2)).queryByText(message)).not.toBeInTheDocument();
   });
 
   // Refusal two.
@@ -382,6 +442,14 @@ describe("the sequence editor", () => {
         within(stepCard(1)).getByLabelText(sequence.editor.subjectLabel),
       ).toHaveFocus(),
     );
+    const subject = within(stepCard(1)).getByLabelText(
+      sequence.editor.subjectLabel,
+    );
+    fireEvent.change(subject, { target: { value: "A corrected subject" } });
+    expect(subject).toHaveAttribute("aria-invalid", "false");
+    expect(
+      within(stepCard(1)).queryByText(/Step 1 needs a subject/u),
+    ).not.toBeInTheDocument();
   });
 
   // Refusal four. It names both steps, because a CPL cannot fix a collision
@@ -413,6 +481,12 @@ describe("the sequence editor", () => {
         within(stepCard(3)).getByLabelText(sequence.editor.dayLabel),
       ).toHaveFocus(),
     );
+    const day = within(stepCard(3)).getByLabelText(sequence.editor.dayLabel);
+    fireEvent.change(day, { target: { value: "8" } });
+    expect(day).toHaveAttribute("aria-invalid", "false");
+    expect(
+      within(stepCard(3)).queryByText(/the same as step 2/u),
+    ).not.toBeInTheDocument();
   });
 
   // Refusal five. SC12: it says who, and that nothing was overwritten.
@@ -895,6 +969,31 @@ describe("redrafting one step", () => {
         name: sequence.redraft.complaints.tooGeneric,
       }),
     ).toBeVisible();
+  });
+
+  it("starts another step with empty feedback after cancellation", () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+
+    fireEvent.click(
+      within(stepCard(2)).getByRole("button", { name: sequence.redraft.step }),
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: sequence.redraft.complaints.tooGeneric,
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: sequence.redraft.cancel }),
+    );
+    fireEvent.click(
+      within(stepCard(3)).getByRole("button", { name: sequence.redraft.step }),
+    );
+
+    expect(
+      screen.getByRole("checkbox", {
+        name: sequence.redraft.complaints.tooGeneric,
+      }),
+    ).not.toBeChecked();
   });
 
   it("withdraws the action while there are unsaved edits", () => {

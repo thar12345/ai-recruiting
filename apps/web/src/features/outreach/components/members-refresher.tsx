@@ -14,7 +14,7 @@ import { RefreshCwIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
-function overlayIsOpen(): boolean {
+export function outreachOverlayIsOpen(): boolean {
   return Array.from(
     document.querySelectorAll(
       '[role="dialog"], [role="alertdialog"], dialog[open]',
@@ -55,7 +55,7 @@ export function MembersRefreshProvider({
     const timer = window.setInterval(() => {
       if (
         document.visibilityState === "visible" &&
-        !overlayIsOpen() &&
+        !outreachOverlayIsOpen() &&
         document.querySelector('[data-members-mutation][aria-busy="true"]') ===
           null
       )

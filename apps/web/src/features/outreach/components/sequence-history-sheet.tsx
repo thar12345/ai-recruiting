@@ -330,10 +330,9 @@ export function SequenceHistorySheet({
   // CPL who came looking for an older version needs the copy of versions
   // nobody is editing.
   //
-  // The effect turns on `open` alone. Keying it on the state it sets would
-  // make the render it causes tear down the read it just started, and the
-  // sheet would wait on a promise whose result it had already agreed to
-  // discard.
+  // Campaign pointer and badge changes reload an already-open sheet. The
+  // loaded history state itself is deliberately not a dependency: its result
+  // must not tear down the read that produced it.
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -343,7 +342,14 @@ export function SequenceHistorySheet({
     return () => {
       cancelled = true;
     };
-  }, [open, view.roleId]);
+  }, [
+    open,
+    view.campaignLockVersion,
+    view.clientReviewedVersionId,
+    view.currentVersionId,
+    view.roleId,
+    view.summaryLine.kind,
+  ]);
 
   return (
     <Sheet
