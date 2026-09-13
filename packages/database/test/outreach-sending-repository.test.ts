@@ -787,6 +787,9 @@ describe("correcting a mailbox identity", () => {
   const identityCommand: UpdateSendingInboxIdentityCommand = Object.freeze({
     ...actor,
     correlationId,
+    expectedFirstName: "Sarah",
+    expectedLastName: "Chen",
+    expectedTitle: "Head of Talent",
     firstName: "Sarah",
     lastName: "Chen-Okafor",
     sendingInboxId: inboxId,
@@ -809,6 +812,9 @@ describe("correcting a mailbox identity", () => {
       authUserId,
       inboxId,
       "Sarah",
+      "Chen",
+      "Head of Talent",
+      "Sarah",
       "Chen-Okafor",
       "Head of Recruiting",
       correlationId,
@@ -818,6 +824,7 @@ describe("correcting a mailbox identity", () => {
   it.each([
     "actor_forbidden",
     "already_sent",
+    "identity_conflict",
     "inbox_not_found",
     "invalid_request",
   ] as const)("maps the %s refusal", async (outcome) => {

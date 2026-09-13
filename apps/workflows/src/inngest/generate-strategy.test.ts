@@ -618,26 +618,37 @@ describe("Strategy generation workflow", () => {
       ]);
     });
 
-    it("falls back to the earlier valid candidate after an invalid regeneration", async () => {
+    it("retries a refused regeneration from the valid candidate with the refusal's code", async () => {
       const generator = generatorReturning(
         routedStrategyGenerationOutput("Software Engineer", "Broad Engineer"),
+        { schemaVersion: 1 },
         { schemaVersion: 1 },
       );
       const { fake, result, steps } = await runRefinement(generator);
 
       expect(result.error).toBeUndefined();
       expect(result.result).toMatchObject({ outcome: "completed" });
-      expect(generator.generate).toHaveBeenCalledTimes(2);
+      expect(generator.generate).toHaveBeenCalledTimes(3);
       expect(steps).toEqual([
         "register-strategy-workflow-run",
         "create-strategy-claim-token",
         "generate-strategy-candidate-0",
         "probe-strategy-candidate-pools-0",
         "generate-strategy-candidate-1",
+        "generate-strategy-candidate-2",
         "complete-strategy-generation",
       ]);
+      const refusalCode = fake.records[1]!.validationErrorCode;
+      expect(refusalCode).toMatch(/^strategy_[a-z_]+$/u);
+      const retryInput = vi.mocked(generator.generate).mock.calls[2]![0];
+      expect(retryInput.previousRefusal).toEqual({
+        iteration: 1,
+        validationErrorCode: refusalCode,
+      });
+      expect(retryInput.poolEvidence).toMatchObject({ iteration: 2 });
       expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
         "accepted",
+        "invalid",
         "invalid",
       ]);
       expect(fake.records[1]).toMatchObject({
@@ -649,7 +660,69 @@ describe("Strategy generation workflow", () => {
       expect([...fake.aiRuns.values()].map((run) => run.status)).toEqual([
         "succeeded",
         "failed",
+        "failed",
       ]);
+    });
+
+    it("retries a refused first candidate afresh within the same budget", async () => {
+      const generator = generatorReturning(
+        { schemaVersion: 1 },
+        routedStrategyGenerationOutput(
+          "Software Engineer",
+          "Platform Engineer",
+        ),
+      );
+      const { fake, result, steps } = await runRefinement(generator);
+
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({ outcome: "completed" });
+      expect(generator.generate).toHaveBeenCalledTimes(2);
+      const retryInput = vi.mocked(generator.generate).mock.calls[1]![0];
+      expect(retryInput.poolEvidence).toBeUndefined();
+      expect(retryInput.previousRefusal).toEqual({
+        iteration: 0,
+        validationErrorCode: fake.records[0]!.validationErrorCode,
+      });
+      expect(fake.failures).toEqual([]);
+      expect(steps).toEqual([
+        "register-strategy-workflow-run",
+        "create-strategy-claim-token",
+        "generate-strategy-candidate-0",
+        "generate-strategy-candidate-1",
+        "probe-strategy-candidate-pools-1",
+        "complete-strategy-generation",
+      ]);
+      expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
+        "invalid",
+        "accepted",
+      ]);
+      expect(fake.completions[0]!.aiRunId).toBe(fake.candidates[1]!.aiRunId);
+    });
+
+    it("fails the job with the last refusal's closed codes when every call is refused", async () => {
+      const generator = generatorReturning(
+        { schemaVersion: 1 },
+        { schemaVersion: 1 },
+        { schemaVersion: 1 },
+      );
+      const { fake, result, steps } = await runRefinement(generator);
+
+      expect(result.error).toBeUndefined();
+      expect(generator.generate).toHaveBeenCalledTimes(3);
+      expect(result.result).toMatchObject({
+        outcome: "failed",
+        validationErrorCode: fake.records[2]!.validationErrorCode,
+        versionId: null,
+      });
+      expect(steps.at(-1)).toBe("fail-strategy-generation-after-refusals");
+      expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
+        "invalid",
+        "invalid",
+        "invalid",
+      ]);
+      expect(fake.job.status).toBe("failed");
+      expect(fake.completions).toEqual([]);
+      expect(fake.failures).toEqual([]);
     });
 
     function rankedRouteOutput(query: string) {
@@ -703,15 +776,19 @@ describe("Strategy generation workflow", () => {
 
       expect(result.error).toBeUndefined();
       expect(result.result).toMatchObject({ outcome: "completed" });
-      expect(generator.generate).toHaveBeenCalledTimes(2);
+      // The refused regeneration is retried once more from the valid
+      // candidate; the exhausted fake generator fails that retry.
+      expect(generator.generate).toHaveBeenCalledTimes(3);
       expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
         "accepted",
         "invalid",
+        "failed",
       ]);
       expect(fake.records[1]).toMatchObject({
         contentChecksum: null,
         output: null,
         status: "invalid",
+        validationErrorCode: "strategy_route_query_ungrounded",
       });
       expect(fake.completions[0]!.aiRunId).toBe(fake.candidates[0]!.aiRunId);
     });

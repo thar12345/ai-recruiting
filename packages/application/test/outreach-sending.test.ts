@@ -767,6 +767,9 @@ describe("correcting the person a mailbox sends as", () => {
   const command = Object.freeze({
     ...actor,
     correlationId: "44444444-4444-4444-8444-444444444444",
+    expectedFirstName: "Sarah",
+    expectedLastName: "Chen",
+    expectedTitle: "Head of Talent",
     firstName: "Sarah",
     lastName: "Chen",
     sendingInboxId: "11111111-1111-4111-8111-111111111111",
@@ -809,6 +812,7 @@ describe("correcting the person a mailbox sends as", () => {
     ["actor_forbidden", "outreach_forbidden", "forbidden"],
     ["inbox_not_found", "sending_inbox_not_found", "not_found"],
     ["already_sent", "sending_inbox_has_sent", "conflict"],
+    ["identity_conflict", "sending_inbox_identity_conflict", "conflict"],
     ["invalid_request", "invalid_order_request", "validation"],
   ] as const)("maps %s to %s", async (outcome, code, kind) => {
     const result = await updateSendingInboxIdentity(

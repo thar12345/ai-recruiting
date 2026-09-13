@@ -179,6 +179,7 @@ const workspace = Object.freeze({
     leaseExpiresAt: null,
     outboxEventId: ids.outbox,
     promptVersionId: ids.prompt,
+    refusals: [],
     retryEligible: false,
     startedAt: "2026-09-03T11:59:30.000Z",
     status: "succeeded",
@@ -584,12 +585,14 @@ describe("Strategy workspace repository", () => {
                   {
                     band: "too_broad",
                     poolState: "measured",
+                    refinement: null,
                     routeId: "new_york",
                     totalCount: 56_643,
                   },
                   {
                     band: null,
                     poolState: "unmeasured",
+                    refinement: null,
                     routeId: "connecticut",
                     totalCount: null,
                   },
@@ -613,9 +616,118 @@ describe("Strategy workspace repository", () => {
     });
   });
 
+  it("maps refused generation attempts and a route kept by a refused regeneration", async () => {
+    await expect(
+      createStrategyWorkspaceRepository(
+        vi.fn().mockResolvedValue([
+          {
+            outcome: "ready",
+            workspaceJson: {
+              ...workspace,
+              generationRoutePools: {
+                routes: [
+                  {
+                    band: "too_broad",
+                    poolState: "measured",
+                    refinement: {
+                      errorCode: "strategy_sources_invalid",
+                      outcome: "regeneration_refused",
+                      validationErrorCode:
+                        "strategy_anti_pattern_coverage_invalid",
+                    },
+                    routeId: "new_york",
+                    totalCount: 56_537,
+                  },
+                ],
+                versionId: ids.version,
+              },
+              latestGeneration: {
+                ...workspace.latestGeneration,
+                refusals: [
+                  {
+                    errorCode: "strategy_sources_invalid",
+                    executionAttemptNumber: 2,
+                    iteration: 1,
+                    validationErrorCode:
+                      "strategy_anti_pattern_coverage_invalid",
+                  },
+                ],
+              },
+            },
+          },
+        ]),
+      ).loadWorkspace(input),
+    ).resolves.toMatchObject({
+      workspace: {
+        generationRoutePools: {
+          routes: [
+            {
+              refinement: {
+                outcome: "regeneration_refused",
+                validationErrorCode: "strategy_anti_pattern_coverage_invalid",
+              },
+            },
+          ],
+        },
+        latestGeneration: {
+          refusals: [{ executionAttemptNumber: 2, iteration: 1 }],
+        },
+      },
+    });
+  });
+
+  it.each([
+    [
+      "a refusal without a closed code",
+      {
+        ...workspace,
+        latestGeneration: {
+          ...workspace.latestGeneration,
+          refusals: [
+            {
+              errorCode: "Not closed",
+              executionAttemptNumber: 1,
+              iteration: null,
+              validationErrorCode: null,
+            },
+          ],
+        },
+      },
+    ],
+    [
+      "a refused regeneration on a route inside the target",
+      {
+        ...workspace,
+        generationRoutePools: {
+          routes: [
+            {
+              band: "within_range",
+              poolState: "measured",
+              refinement: {
+                errorCode: "strategy_sources_invalid",
+                outcome: "regeneration_refused",
+                validationErrorCode: null,
+              },
+              routeId: "core",
+              totalCount: 900,
+            },
+          ],
+          versionId: ids.version,
+        },
+      },
+    ],
+  ])("rejects %s", async (_label, workspaceJson) => {
+    await expect(
+      createStrategyWorkspaceRepository(
+        vi.fn().mockResolvedValue([{ outcome: "ready", workspaceJson }]),
+      ).loadWorkspace(input),
+    ).rejects.toThrow();
+  });
+
   const measuredRoute = {
     band: "within_range",
     poolState: "measured",
+    refinement: null,
     routeId: "core",
     totalCount: 900,
   };
