@@ -656,7 +656,7 @@ export function analyzeCoverageCriteria(
 /**
  * The anti-pattern sourceKeys the production confirmation would keep on
  * hard_exclude or penalty criteria. Reported as an observation: confirmation
- * reattributes any byte change, including an ordinal, to the Member message.
+ * reattributes a content change, but not an ordinal alone, to the Member message.
  */
 export async function analyzeConfirmedCoverage(
   input: ExactStrategyAgentInput,

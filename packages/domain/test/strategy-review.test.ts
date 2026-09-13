@@ -654,6 +654,52 @@ describe("Strategy direct edit lineage", () => {
     ]);
   });
 
+  it("retains Criteria lineage when an inserted Criterion only renumbers them", async () => {
+    const base = scalarContent();
+    const edited: StrategyContentV1 = {
+      ...base,
+      criteria: {
+        ...base.criteria,
+        items: [
+          {
+            description: "Has closed enterprise deals.",
+            effect: "positive",
+            hardConstraintFilterIds: [],
+            id: "enterprise_deals",
+            label: "Enterprise deals",
+            magnitude: 2,
+            ordinal: 0,
+            weightLabel: "medium",
+          },
+          { ...base.criteria.items[0]!, ordinal: 1 },
+          { ...base.criteria.items[1]!, ordinal: 2 },
+        ],
+      },
+    };
+    const result = await deriveStrategyDirectEditGroundingV1({
+      baseContent: base,
+      baseGrounding: scalarGrounding(),
+      editedContent: edited,
+      reason: "Add enterprise evidence",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const sourcesFor = (itemKey: string) =>
+      result.value.entries.find((entry) => entry.itemKey === itemKey)?.sources;
+    const priorSources = scalarGrounding().entries[3]!.sources;
+    expect(sourcesFor("outbound_skill")).toEqual(priorSources);
+    expect(sourcesFor("avoid_ae")).toEqual(priorSources);
+    expect(sourcesFor("enterprise_deals")).toEqual([
+      {
+        contentChecksum: await checksumStrategyDirectEditReason(
+          "Add enterprise evidence",
+        ),
+        sourceKey: strategyDirectEditReasonSourceKey,
+        sourceKind: "human_reason",
+      },
+    ]);
+  });
+
   it("retains item lineage for a structural-only regrouping", async () => {
     const base = scalarContent();
     const edited: StrategyContentV1 = {
