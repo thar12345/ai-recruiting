@@ -1,3 +1,4 @@
+import { strategyPromptTemplateMaximumCodePoints } from "@provena/application";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -108,24 +109,51 @@ describe("Strategy expansion claim", () => {
       timeoutMilliseconds: 150000,
     });
 
-    // A claim without the pinned deadline is a contract failure, never a
-    // silently assumed limit.
+    // A claim without the pinned deadline, or with a template the loader
+    // refuses, fails its claim with a closed cause, never a silently assumed
+    // limit or an error that holds the lease.
     const [row] = await execute.mock.results[0]!.value;
-    const withoutDeadline = structuredClone(row) as {
-      result: { metadata: Record<string, unknown> };
-    };
-    delete withoutDeadline.result.metadata.timeoutMilliseconds;
-    execute.mockResolvedValueOnce([withoutDeadline] as never);
-    await expect(
-      createStrategyExpansionRepository(execute).claimStrategyExpansion({
+    const claimAgain = (claimed: unknown) => {
+      execute.mockResolvedValueOnce([claimed] as never);
+      return createStrategyExpansionRepository(execute).claimStrategyExpansion({
         claimToken: "00000000-0000-4000-8000-000000000201",
         correlationId: "00000000-0000-4000-8000-000000000207",
         leaseSeconds: 240,
         outboxEventId: "00000000-0000-4000-8000-000000000208",
         proposalId: "00000000-0000-4000-8000-000000000203",
         workflowRunId: "synthetic-run",
-      }),
-    ).rejects.toThrow();
+      });
+    };
+    const inputInvalid = {
+      claimToken: "00000000-0000-4000-8000-000000000201",
+      generation: 1,
+      outcome: "input_invalid",
+    };
+    const withoutDeadline = structuredClone(row) as {
+      result: { metadata: Record<string, unknown> };
+    };
+    delete withoutDeadline.result.metadata.timeoutMilliseconds;
+    await expect(claimAgain(withoutDeadline)).resolves.toEqual(inputInvalid);
+
+    const withTemplate = (template: string) => {
+      const claimed = structuredClone(row) as {
+        result: { metadata: Record<string, unknown> };
+      };
+      claimed.result.metadata.promptTemplate = template;
+      return claimAgain(claimed);
+    };
+    await expect(
+      withTemplate("r".repeat(strategyPromptTemplateMaximumCodePoints)),
+    ).resolves.toMatchObject({ outcome: "claimed" });
+    await expect(
+      withTemplate("r".repeat(strategyPromptTemplateMaximumCodePoints + 1)),
+    ).resolves.toEqual(inputInvalid);
+
+    const unclaimable = structuredClone(row) as {
+      result: Record<string, unknown>;
+    };
+    unclaimable.result.claimToken = "not-a-claim-token";
+    await expect(claimAgain(unclaimable)).rejects.toThrow();
   });
 });
 

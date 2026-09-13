@@ -9,6 +9,7 @@ import type {
 import {
   parseStrategyFeedbackReviewContent,
   parseStrategyFeedbackReviewWorkspace,
+  strategyPromptTemplateIsLoadable,
 } from "@provena/application";
 
 export type StrategyFeedbackReviewQueryExecutor = (
@@ -218,16 +219,29 @@ export function createStrategyFeedbackReviewRepository(
         value.outcome === "stale"
       )
         return Object.freeze({ outcome: value.outcome });
+      const claimToken = value.claimToken;
+      const generation = value.generation;
+      if (
+        value.outcome !== "claimed" ||
+        typeof claimToken !== "string" ||
+        !uuid.test(claimToken) ||
+        !Number.isSafeInteger(generation)
+      )
+        throw createError();
       const inputValue = record(value.input);
       const metadata = record(value.metadata);
       const baseContent = parseStrategyFeedbackReviewContent(
         inputValue?.baseContent,
       );
+      // The review is claimed now: an input every retry would refuse is
+      // settled with a closed cause instead of holding the lease until it
+      // expires as a possibly dispatched call.
+      const inputInvalid = Object.freeze({
+        claimToken,
+        generation: generation as number,
+        outcome: "input_invalid" as const,
+      });
       if (
-        value.outcome !== "claimed" ||
-        typeof value.claimToken !== "string" ||
-        !uuid.test(value.claimToken) ||
-        !Number.isSafeInteger(value.generation) ||
         inputValue === null ||
         metadata === null ||
         baseContent === null ||
@@ -238,48 +252,48 @@ export function createStrategyFeedbackReviewRepository(
         typeof inputValue.strategyVersionId !== "string" ||
         !Array.isArray(inputValue.feedbackInputs) ||
         typeof metadata.model !== "string" ||
-        typeof metadata.promptTemplate !== "string" ||
+        !strategyPromptTemplateIsLoadable(metadata.promptTemplate) ||
         typeof metadata.promptSchemaHash !== "string" ||
         !checksum.test(metadata.promptSchemaHash) ||
         !Number.isSafeInteger(metadata.maximumOutputTokens) ||
         !Number.isSafeInteger(metadata.timeoutMilliseconds)
       )
-        throw createError();
-      const feedbackInputs: StrategyFeedbackReviewAgentInput["feedbackInputs"] =
-        Object.freeze(
-          inputValue.feedbackInputs.map((candidate) => {
-            const item = record(candidate);
-            if (
-              item === null ||
-              typeof item.feedbackEventId !== "string" ||
-              !uuid.test(item.feedbackEventId) ||
-              (item.kind !== "client_pass" &&
-                item.kind !== "cpl_rejection" &&
-                item.kind !== "strategy_edit") ||
-              typeof item.occurredAt !== "string" ||
-              (item.reasonCode !== null &&
-                typeof item.reasonCode !== "string") ||
-              (item.reasonText !== null && typeof item.reasonText !== "string")
-            )
-              throw createError();
-            return Object.freeze({
-              feedbackEventId: item.feedbackEventId,
-              kind: item.kind as
-                "client_pass" | "cpl_rejection" | "strategy_edit",
-              occurredAt: item.occurredAt,
-              reasonCode: item.reasonCode as string | null,
-              reasonText: item.reasonText as string | null,
-              structuredFeedback: item.structuredFeedback,
-            });
+        return inputInvalid;
+      const feedbackInputs: StrategyFeedbackReviewAgentInput["feedbackInputs"][number][] =
+        [];
+      for (const candidate of inputValue.feedbackInputs) {
+        const item = record(candidate);
+        if (
+          item === null ||
+          typeof item.feedbackEventId !== "string" ||
+          !uuid.test(item.feedbackEventId) ||
+          (item.kind !== "client_pass" &&
+            item.kind !== "cpl_rejection" &&
+            item.kind !== "strategy_edit") ||
+          typeof item.occurredAt !== "string" ||
+          (item.reasonCode !== null && typeof item.reasonCode !== "string") ||
+          (item.reasonText !== null && typeof item.reasonText !== "string")
+        )
+          return inputInvalid;
+        feedbackInputs.push(
+          Object.freeze({
+            feedbackEventId: item.feedbackEventId,
+            kind: item.kind as
+              "client_pass" | "cpl_rejection" | "strategy_edit",
+            occurredAt: item.occurredAt,
+            reasonCode: item.reasonCode as string | null,
+            reasonText: item.reasonText as string | null,
+            structuredFeedback: item.structuredFeedback,
           }),
         );
+      }
       return Object.freeze({
-        claimToken: value.claimToken,
-        generation: value.generation as number,
+        claimToken,
+        generation: generation as number,
         input: Object.freeze({
           baseContent,
           completionRevisionId: inputValue.completionRevisionId,
-          feedbackInputs,
+          feedbackInputs: Object.freeze(feedbackInputs),
           reviewId: inputValue.reviewId,
           roleId: inputValue.roleId,
           sourcingRunId: inputValue.sourcingRunId,

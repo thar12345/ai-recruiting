@@ -565,20 +565,21 @@ async function replayRecordedCandidate(
       });
 }
 
-async function failFirstCandidate(
+/** Fail the job through the attempt `aiRunId` that is still processing. */
+async function failCandidateJob(
   store: StrategyGenerationRefinementStore,
   command: StrategyGenerationCandidateCommand,
-  claim: StrategyGenerationClaim,
+  aiRunId: string,
   failure: StrategyGenerationInvocationMetadata &
     Readonly<{ errorCode: StrategyGenerationErrorCode }>,
   validationErrorCode: StrategyGenerationValidationErrorCode | null,
 ): Promise<StrategyGenerationCandidateStepResult> {
   const failed = await store.failStrategyGeneration({
-    aiRunId: claim.aiRunId,
+    aiRunId,
     claimToken: command.claimToken,
     errorCode: failure.errorCode,
     inputTokenCount: failure.inputTokenCount,
-    jobId: claim.jobId,
+    jobId: command.jobId,
     outputTokenCount: failure.outputTokenCount,
     providerResponseId: failure.providerResponseId,
     retryable: strategyGenerationErrorIsRetryable(failure.errorCode),
@@ -780,6 +781,17 @@ export async function generateStrategyCandidate(
     claimToken: command.claimToken,
     jobId: command.jobId,
   });
+  // No call of this cycle can load the input either, so the job fails with
+  // the closed cause through the attempt that is processing now.
+  if (loaded.outcome === "input_invalid") {
+    return failCandidateJob(
+      store,
+      command,
+      aiRunId,
+      { ...unknownUsage, errorCode: "strategy_input_invalid" },
+      null,
+    );
+  }
   if (loaded.outcome !== "loaded") {
     return finished(loaded.outcome === "not_found" ? "not_found" : "stale");
   }
@@ -789,10 +801,10 @@ export async function generateStrategyCandidate(
   );
   if (inputFailure !== null) {
     return claim !== null
-      ? failFirstCandidate(
+      ? failCandidateJob(
           store,
           command,
-          claim,
+          claim.aiRunId,
           { ...unknownUsage, errorCode: "strategy_sources_invalid" },
           inputFailure,
         )
@@ -813,7 +825,7 @@ export async function generateStrategyCandidate(
   const generated = await invokeStrategyGenerator(ports.generator, input);
   if (generated.outcome === "failed") {
     return claim !== null
-      ? failFirstCandidate(store, command, claim, generated, null)
+      ? failCandidateJob(store, command, claim.aiRunId, generated, null)
       : rejectRegeneration(store, command, aiRunId, {
           ...generated,
           reason: "provider_failure",
@@ -891,10 +903,10 @@ export async function generateStrategyCandidate(
   if (recorded.outcome === "claim_lost") return finished("stale");
   // The database refused content the application accepted.
   return claim !== null
-    ? failFirstCandidate(
+    ? failCandidateJob(
         store,
         command,
-        claim,
+        claim.aiRunId,
         { ...generated, errorCode: "strategy_output_invalid" },
         "strategy_generation_envelope_invalid",
       )

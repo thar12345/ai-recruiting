@@ -91,6 +91,32 @@ describe("Strategy expansion worker", () => {
     expect(f.settle).not.toHaveBeenCalled();
   });
 
+  it("settles a claimed input the loader refuses instead of retrying the claim", async () => {
+    const f = fixture();
+    f.claim.mockResolvedValue({
+      claimToken: testUuid(6),
+      generation: 1,
+      outcome: "input_invalid",
+    });
+    f.settle.mockResolvedValue({ outcome: "failed" });
+    const result = await new InngestTestEngine({ function: f.fn }).execute({
+      events: [event],
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({
+      outcome: "failed",
+      proposalId: event.data.recordId,
+    });
+    expect(f.settle).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        errorCode: "input_invalid",
+        generation: 1,
+        output: null,
+      }),
+    );
+    expect(f.generate).not.toHaveBeenCalled();
+  });
+
   it("redacts private store failures behind a fixed error", async () => {
     const f = fixture();
     f.claim.mockRejectedValue(new Error("private Strategy and Brain sentinel"));
