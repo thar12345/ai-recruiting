@@ -7,12 +7,106 @@ import {
   strategyCriterionEvidenceClassifierVersion,
   strategyCriterionEvidenceClassifierVersionV1,
   strategyCriterionEvidenceClassifierVersionV2,
+  strategyCriterionEvidenceClassifierVersionV3,
+  strategyCriterionEvidenceClassifierVersionV4,
   strategyCriterionEvidenceClassifierVersions,
   strategyCriterionEvidenceKeywordsV1,
   strategyCriterionEvidenceKeywordsV2,
   strategyCriterionEvidenceKeywordsV3,
   strategyCriterionEvidenceKinds,
+  strategyCriterionStructuredLabelPhrasesV4,
+  strategyCriterionTitleFamilyHeadsV4,
+  strategyCriterionTitleFamilyModifiersV4,
 } from "../src/index.js";
+
+/**
+ * Parity vectors shared with
+ * supabase/tests/72_candidate_evidence_classifier_v4.test.sql.
+ */
+export const classifierV4Vectors = [
+  {
+    // The String AI Strategy v4 title criterion from generation prompt v13.
+    description:
+      "Current job title is a software, backend, platform, infrastructure, data or full stack engineer title.",
+    label: "Relevant current engineering title",
+    v3: ["prose", "title"],
+    v4: ["title"],
+  },
+  {
+    description:
+      "Current job title is a site reliability or machine learning engineer title.",
+    label: "Reliability or ML engineer title",
+    v3: ["prose", "title"],
+    v4: ["title"],
+  },
+  {
+    description: "Current job title is a production or quality engineer title.",
+    label: "Production or quality engineer title",
+    v3: ["prose", "title"],
+    v4: ["title"],
+  },
+  {
+    description:
+      "Current employer industry is Technology, Information and Internet.",
+    label: "Internet industry",
+    v3: ["industry", "prose"],
+    v4: ["industry"],
+  },
+  {
+    description: "Current employer industry is IT Services and IT Consulting.",
+    label: "Services industry",
+    v3: ["industry", "prose"],
+    v4: ["industry"],
+  },
+  {
+    description: "Current seniority level is Owner / Partner.",
+    label: "Partner-level seniority",
+    v3: ["prose", "seniority"],
+    v4: ["seniority"],
+  },
+  {
+    // A title run keeps every prose word outside it.
+    description: "Backend infrastructure engineers who build scalable systems.",
+    label: "Infrastructure builders",
+    v3: ["prose", "title"],
+    v4: ["prose", "title"],
+  },
+  {
+    // A technology is a skill, never a title-family modifier.
+    description: "Is an experienced Python developer.",
+    label: "Python developer",
+    v3: ["prose", "title"],
+    v4: ["prose", "title"],
+  },
+  {
+    // A modifier run that never reaches an engineer or developer head stays prose.
+    description: "Deep infrastructure and data platform work.",
+    label: "Infrastructure depth",
+    v3: ["prose"],
+    v4: ["prose"],
+  },
+  {
+    description:
+      "Experience with web crawling, browser automation, parsing, data extraction, developer tools, data infrastructure, search, integrations, workflow automation, or API products.",
+    label: "Web-data or adjacent product experience",
+    v3: ["prose", "title"],
+    v4: ["prose", "title"],
+  },
+  {
+    description:
+      "Evidence of hands-on individual-contributor work, sound technical decision-making, independent execution, and constructive support for nearby engineers.",
+    label: "Hands-on senior IC judgment",
+    v3: ["prose", "seniority", "title"],
+    v4: ["prose", "seniority", "title"],
+  },
+  {
+    description:
+      "Current job title is a software, backend, platform or data engineer title.",
+    label: "Software engineer title",
+    v3: ["title"],
+    v4: ["title"],
+  },
+] as const;
 
 describe("criterion evidence classification", () => {
   it.each([
@@ -91,13 +185,23 @@ describe("criterion evidence classification", () => {
 
   it("keeps the versioned keyword tables canonical for their SQL mirrors", () => {
     expect(strategyCriterionEvidenceClassifierVersion).toBe(
-      "strategy-criterion-evidence-v3",
+      "strategy-criterion-evidence-v4",
     );
     expect([...strategyCriterionEvidenceClassifierVersions]).toEqual([
       "strategy-criterion-evidence-v1",
       "strategy-criterion-evidence-v2",
       "strategy-criterion-evidence-v3",
+      "strategy-criterion-evidence-v4",
     ]);
+    for (const phrases of [
+      strategyCriterionTitleFamilyHeadsV4,
+      strategyCriterionTitleFamilyModifiersV4,
+      strategyCriterionStructuredLabelPhrasesV4,
+    ]) {
+      expect([...phrases]).toEqual([...new Set(phrases)].sort());
+      for (const phrase of phrases)
+        expect(normalizeStrategyCriterionEvidenceText(phrase)).toBe(phrase);
+    }
     // The v1 kinds stay alphabetical; relocation is appended so pinned v1
     // kind lists keep their canonical order.
     const v1Kinds = strategyCriterionEvidenceKinds.slice(0, -1);
@@ -359,15 +463,39 @@ describe("criterion evidence classification", () => {
     },
   );
 
+  it.each(classifierV4Vectors)(
+    "masks structured phrases before prose matching under v4: $label",
+    ({ description, label, v3, v4 }) => {
+      expect(
+        classifyStrategyCriterionEvidence(
+          { description, label },
+          strategyCriterionEvidenceClassifierVersionV3,
+        ).evidenceKinds,
+      ).toEqual(v3);
+      expect(
+        classifyStrategyCriterionEvidence(
+          { description, label },
+          strategyCriterionEvidenceClassifierVersionV4,
+        ),
+      ).toEqual({
+        evidenceKinds: v4,
+        resolvableOnSearch: !(v4 as readonly string[]).includes("prose"),
+      });
+    },
+  );
+
   it("still files a structured phrasing with a prose keyword as prose under v3", () => {
     // Industry and seniority labels that contain a prose keyword stay
     // unresolvable: v3 only adds keywords and never removes prose triggers.
     expect(
-      classifyStrategyCriterionEvidence({
-        label: "Internet industry",
-        description:
-          "Current employer industry is Technology, Information and Internet.",
-      }),
+      classifyStrategyCriterionEvidence(
+        {
+          label: "Internet industry",
+          description:
+            "Current employer industry is Technology, Information and Internet.",
+        },
+        strategyCriterionEvidenceClassifierVersionV3,
+      ),
     ).toEqual({
       evidenceKinds: ["industry", "prose"],
       resolvableOnSearch: false,

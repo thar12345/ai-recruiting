@@ -804,13 +804,17 @@ export function createSourcingEvaluationRepository(
           : (settlement.modelOutput ?? null);
       const errorCode =
         settlement.outcome === "failed" ? settlement.errorCode : null;
+      const failureSubCode =
+        settlement.outcome === "failed" ? settlement.failureSubCode : null;
+      const retried = settlement.providerRetry?.retriedFailureSubCode ?? null;
       const value = databaseResult(
         await execute`select private.settle_sourcing_candidate_evaluation(
           ${input.fence.attemptId}::uuid, ${input.fence.claimToken}::uuid,
           ${databaseOutcome(settlement)}::text,
           ${JSON.stringify(usageJson(settlement))}::jsonb,
           ${providerResponseId}::text, ${JSON.stringify(evaluation)}::jsonb,
-          ${errorCode}::text, ${null}::text
+          ${errorCode}::text, ${null}::text, ${failureSubCode}::text,
+          ${retried === null ? 0 : 1}::smallint, ${retried}::text
         ) as result`,
       );
       const outcome = closedOutcome(value, [

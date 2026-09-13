@@ -1,5 +1,6 @@
 import {
   canonicalStrategyJson,
+  isSingleSourcingSentence,
   isStrategyCriterionEvidenceKinds,
   sourcingEvaluationInputMaximumUtf8Bytes,
   sourcingEvaluationInputSchemaVersionV2,
@@ -35,10 +36,10 @@ const canonicalText = (maximum: number) =>
         !/[\p{Cc}\p{Cs}]/u.test(value),
       "Text must be trim-stable NFC without control or surrogate code points.",
     );
-const oneSentenceSchema = canonicalText(1_000).refine((value) => {
-  const terminals = [...value.matchAll(/[.!?](?=\s|$)/gu)];
-  return terminals.length === 1 && terminals[0]?.index === value.length - 1;
-}, "Expected exactly one complete sentence.");
+const oneSentenceSchema = canonicalText(1_000).refine(
+  isSingleSourcingSentence,
+  "Expected exactly one complete sentence.",
+);
 const unitFractionSchema = z.number().min(0).max(1).multipleOf(0.0001);
 const magnitudeSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]);
 const availabilitySchema = z.enum([

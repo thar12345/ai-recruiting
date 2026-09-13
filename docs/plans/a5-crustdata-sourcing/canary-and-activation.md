@@ -528,6 +528,32 @@ The newest share the observation day. Neither sits near an employment change.
   and that no result carries the retired `profile_updated_within_30d` chip. A
   Strategy prompt row that emits the recommended phrasings is a follow-up.
 
+## PRO-204 Stage-2 failure causes, retry and classifier v4
+
+The diagnosis and title-criterion audit are in
+[the PRO-204 evidence note](evidence/pro-204/stage-2-scoring-and-title-criterion.md).
+Nothing here is gated: the corrected validation rules, the failure sub-codes, the one
+in-attempt provider retry and classifier v4 take effect with revisions `20260913110000` and
+`20260913110100`, and no prompt, policy or gate was activated.
+
+- **No new activation.** Scorer prompt v5 and cost policy v5 read classifier v4 pins
+  unchanged, because v4 adds no kind. Runs created before `20260913110100` keep their v3
+  pins, and their scoring recomputes v3.
+- **Retry bound.** At most one extra request per attempt, only after a definite, unbilled
+  provider answer (HTTP 5xx or 409) or a connection that was never established, and only
+  while another 30-second deadline fits the 90-second claim lease. The attempt's 176
+  milli-USD reservation covers it, because the failed request reported no usage. Watch
+  `provider_retry_count` and `retried_failure_sub_code` on `app.sourcing_evaluation_attempts`
+  in the next acceptance run; a retry that fails again settles with the second cause.
+- **Unattributed Run 8 failures.** Run 8's two `provider_unavailable` attempts predate the
+  cause capture, so whether the retry would have covered them cannot be known. If later
+  failures read `provider_connection_lost`, they stay unretried by design; consider a fresh
+  connection per request rather than widening the retry.
+- **Coverage.** Stage-2 median coverage stays below 0.7 for the String AI rubric because its
+  prose criteria are rarely stated on enriched profiles. Closing that belongs to the Strategy
+  (fewer or merged prose criteria, PRO-203) or to more evidence (`A5_GITHUB_ENRICH_ENABLED`),
+  not to scoring.
+
 ## A5-21 Person Enrich and GitHub follow-ups
 
 ### Live shape verification (2026-09-12, PRO-171)

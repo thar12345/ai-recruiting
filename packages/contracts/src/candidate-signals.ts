@@ -162,8 +162,8 @@ export const sourcingRunResultsSummarySchema = z
      */
     aggregatePoolSize: count.nullable(),
     candidateCount: count,
-    /** Results whose accepted evaluation used enriched (Stage-2) evidence. */
-    enrichedCount: count,
+    /** Results with a loaded Person Enrich profile, scored or not. */
+    enrichedProfileCount: count,
     evaluatedCount: count,
     medianEvidenceCoverage: z
       .string()
@@ -180,12 +180,16 @@ export const sourcingRunResultsSummarySchema = z
         message: "Route pool ordinals must be contiguous from zero.",
       }),
     signalsComputedCount: count,
+    /** Results whose accepted evaluation is Stage 2, on enriched evidence. */
+    stage2ScoredCount: count,
   })
   .strict()
   .refine(
     (summary) =>
       summary.evaluatedCount <= summary.candidateCount &&
-      summary.enrichedCount <= summary.evaluatedCount &&
+      summary.enrichedProfileCount <= summary.candidateCount &&
+      summary.stage2ScoredCount <= summary.evaluatedCount &&
+      summary.stage2ScoredCount <= summary.enrichedProfileCount &&
       summary.signalsComputedCount <= summary.candidateCount &&
       summary.needsEnrichedEvidenceCount <= summary.evaluatedCount &&
       (summary.evaluatedCount === 0) ===
