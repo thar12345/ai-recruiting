@@ -152,6 +152,7 @@ values
   ('sourcing_search_replacement_authorizations'),
   ('sourcing_search_settlements'),
   ('sourcing_signal_probes'),
+  ('sourcing_strategy_ai_invocation_policies'),
   ('strategies'),
   ('strategy_agent_turns'),
   ('strategy_ai_submission_buckets'),
@@ -247,7 +248,8 @@ select is(
       'enrichment_policy',
       'sourcing_batch_runtime_policy',
       'sourcing_evaluation_call_permits',
-      'sourcing_scoring_cost_policies'
+      'sourcing_scoring_cost_policies',
+      'sourcing_strategy_ai_invocation_policies'
     )
       and not pg_catalog.has_table_privilege(
       'provena_backup',
@@ -270,7 +272,8 @@ select is(
       'enrichment_policy',
       'sourcing_batch_runtime_policy',
       'sourcing_evaluation_call_permits',
-      'sourcing_scoring_cost_policies'
+      'sourcing_scoring_cost_policies',
+      'sourcing_strategy_ai_invocation_policies'
     )
       and not exists (
       select 1
@@ -1690,6 +1693,7 @@ values
   ('sourcing_run_retry_authorizations'),
   ('sourcing_run_retry_items'),
   ('sourcing_run_terminal_actions'),
+  ('sourcing_strategy_ai_invocation_policies'),
   ('strategy_approvals'),
   ('strategy_content_sources'),
   ('strategy_conversations'),

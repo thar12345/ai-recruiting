@@ -1,0 +1,395 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-13T00:32:01.154Z",
+  "provider": "openai",
+  "mode": "diagnose",
+  "capability": "expansion",
+  "promptId": "a5120000-0000-4000-8000-000000000005",
+  "model": "gpt-5-mini",
+  "automaticRetry": false,
+  "concurrency": 2,
+  "adapterLimits": {
+    "maximumOutputTokens": 4000,
+    "timeoutMilliseconds": 30000
+  },
+  "overrides": {
+    "effort": null,
+    "maxOutputTokens": 32000,
+    "prompt": "v6-draft",
+    "verbosity": null
+  },
+  "transportDeadlineMs": 240000,
+  "providerCalls": 6,
+  "passedCount": 3,
+  "summary": {
+    "wallElapsedMs": {
+      "count": 6,
+      "min": 24415,
+      "p50": 27474,
+      "p90": 36671,
+      "p95": 36671,
+      "max": 36671
+    },
+    "completedElapsedMs": {
+      "count": 6,
+      "min": 24403,
+      "p50": 27452,
+      "p90": 36655,
+      "p95": 36655,
+      "max": 36655
+    },
+    "inputTokens": {
+      "count": 6,
+      "min": 8083,
+      "p50": 8084,
+      "p90": 8089,
+      "p95": 8089,
+      "max": 8089
+    },
+    "outputTokens": {
+      "count": 6,
+      "min": 1764,
+      "p50": 1996,
+      "p90": 2630,
+      "p95": 2630,
+      "max": 2630
+    },
+    "reasoningTokens": {
+      "count": 6,
+      "min": 512,
+      "p50": 640,
+      "p90": 1152,
+      "p95": 1152,
+      "max": 1152
+    }
+  },
+  "samples": [
+    {
+      "sample": 1,
+      "wallElapsedMs": 29919,
+      "outcome": "failed",
+      "providerErrorCode": "invalid_output",
+      "validationKind": null,
+      "firmConstraintChanged": null,
+      "changedBlocks": null,
+      "warningCodes": null,
+      "routesGrounded": null,
+      "afterRouteKinds": null,
+      "criteria": null,
+      "usage": {
+        "estimatedCostMilliUsd": 7,
+        "inputTokens": 8085,
+        "outputTokens": 2451
+      },
+      "failingChecks": ["provider_call_failed"],
+      "passed": false,
+      "transport": {
+        "elapsedMs": 29898,
+        "httpStatus": 200,
+        "errorCode": null,
+        "errorParam": null,
+        "responseStatus": "completed",
+        "incompleteReason": null,
+        "inputTokens": 8085,
+        "outputTokens": 2451,
+        "reasoningTokens": 640,
+        "nullBlockCount": 1,
+        "thrown": false,
+        "contract": {
+          "json": "valid",
+          "issues": [
+            {
+              "code": "custom",
+              "message": "strategy_group_invalid",
+              "path": "afterState.filters.root.children.0.children.1.predicate"
+            },
+            {
+              "code": "custom",
+              "message": "strategy_group_invalid",
+              "path": "afterState.root.children.0.children.1.predicate"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "sample": 2,
+      "wallElapsedMs": 30902,
+      "outcome": "failed",
+      "providerErrorCode": "invalid_output",
+      "validationKind": null,
+      "firmConstraintChanged": null,
+      "changedBlocks": null,
+      "warningCodes": null,
+      "routesGrounded": null,
+      "afterRouteKinds": null,
+      "criteria": null,
+      "usage": {
+        "estimatedCostMilliUsd": 8,
+        "inputTokens": 8084,
+        "outputTokens": 2523
+      },
+      "failingChecks": ["provider_call_failed"],
+      "passed": false,
+      "transport": {
+        "elapsedMs": 30873,
+        "httpStatus": 200,
+        "errorCode": null,
+        "errorParam": null,
+        "responseStatus": "completed",
+        "incompleteReason": null,
+        "inputTokens": 8084,
+        "outputTokens": 2523,
+        "reasoningTokens": 640,
+        "nullBlockCount": 1,
+        "thrown": false,
+        "contract": {
+          "json": "valid",
+          "issues": [
+            {
+              "code": "custom",
+              "message": null,
+              "path": "afterState.filters.root.children.0.children.1.predicate.children.1.values"
+            },
+            {
+              "code": "custom",
+              "message": "strategy_filter_invalid",
+              "path": "afterState.filters.root.children.0.children.1.predicate.children.1.values.1"
+            },
+            {
+              "code": "custom",
+              "message": "strategy_filter_invalid",
+              "path": "afterState.root.children.0.children.1.predicate.children.1.values.1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "sample": 3,
+      "wallElapsedMs": 27474,
+      "outcome": "succeeded",
+      "providerErrorCode": null,
+      "validationKind": "proposed_change",
+      "firmConstraintChanged": false,
+      "changedBlocks": ["criteria"],
+      "warningCodes": [],
+      "routesGrounded": true,
+      "afterRouteKinds": ["ranked", "filtered", "filtered", "company_cohort"],
+      "criteria": {
+        "classifierVersion": "strategy-criterion-evidence-v3",
+        "weightedCount": 11,
+        "resolvableCount": 6,
+        "positiveResolvableCount": 5,
+        "penaltyResolvableCount": 1,
+        "proseOnlyCount": 5,
+        "mixedProseCount": 0,
+        "resolvableKindCounts": {
+          "location": 1,
+          "seniority": 1,
+          "tenure": 1,
+          "title": 4
+        },
+        "failingChecks": []
+      },
+      "usage": {
+        "estimatedCostMilliUsd": 7,
+        "inputTokens": 8083,
+        "outputTokens": 1996
+      },
+      "failingChecks": [],
+      "passed": true,
+      "transport": {
+        "elapsedMs": 27452,
+        "httpStatus": 200,
+        "errorCode": null,
+        "errorParam": null,
+        "responseStatus": "completed",
+        "incompleteReason": null,
+        "inputTokens": 8083,
+        "outputTokens": 1996,
+        "reasoningTokens": 512,
+        "nullBlockCount": 1,
+        "thrown": false,
+        "contract": {
+          "json": "valid",
+          "issues": []
+        }
+      }
+    },
+    {
+      "sample": 4,
+      "wallElapsedMs": 36671,
+      "outcome": "succeeded",
+      "providerErrorCode": null,
+      "validationKind": "proposed_change",
+      "firmConstraintChanged": false,
+      "changedBlocks": ["filters"],
+      "warningCodes": [],
+      "routesGrounded": true,
+      "afterRouteKinds": ["ranked", "filtered", "filtered", "company_cohort"],
+      "criteria": {
+        "classifierVersion": "strategy-criterion-evidence-v3",
+        "weightedCount": 12,
+        "resolvableCount": 7,
+        "positiveResolvableCount": 6,
+        "penaltyResolvableCount": 1,
+        "proseOnlyCount": 5,
+        "mixedProseCount": 0,
+        "resolvableKindCounts": {
+          "company_size": 1,
+          "location": 1,
+          "seniority": 1,
+          "tenure": 1,
+          "title": 4
+        },
+        "failingChecks": []
+      },
+      "usage": {
+        "estimatedCostMilliUsd": 8,
+        "inputTokens": 8084,
+        "outputTokens": 2630
+      },
+      "failingChecks": [],
+      "passed": true,
+      "transport": {
+        "elapsedMs": 36655,
+        "httpStatus": 200,
+        "errorCode": null,
+        "errorParam": null,
+        "responseStatus": "completed",
+        "incompleteReason": null,
+        "inputTokens": 8084,
+        "outputTokens": 2630,
+        "reasoningTokens": 832,
+        "nullBlockCount": 1,
+        "thrown": false,
+        "contract": {
+          "json": "valid",
+          "issues": []
+        }
+      }
+    },
+    {
+      "sample": 5,
+      "wallElapsedMs": 25794,
+      "outcome": "failed",
+      "providerErrorCode": "invalid_output",
+      "validationKind": null,
+      "firmConstraintChanged": null,
+      "changedBlocks": null,
+      "warningCodes": null,
+      "routesGrounded": null,
+      "afterRouteKinds": null,
+      "criteria": null,
+      "usage": {
+        "estimatedCostMilliUsd": 6,
+        "inputTokens": 8085,
+        "outputTokens": 1852
+      },
+      "failingChecks": ["provider_call_failed"],
+      "passed": false,
+      "transport": {
+        "elapsedMs": 25782,
+        "httpStatus": 200,
+        "errorCode": null,
+        "errorParam": null,
+        "responseStatus": "completed",
+        "incompleteReason": null,
+        "inputTokens": 8085,
+        "outputTokens": 1852,
+        "reasoningTokens": 512,
+        "nullBlockCount": 1,
+        "thrown": false,
+        "contract": {
+          "json": "valid",
+          "issues": [
+            {
+              "code": "custom",
+              "message": null,
+              "path": "afterState.criteria.items.9.ordinal"
+            },
+            {
+              "code": "custom",
+              "message": null,
+              "path": "afterState.criteria.items.10.ordinal"
+            },
+            {
+              "code": "custom",
+              "message": null,
+              "path": "afterState.criteria.items.11.ordinal"
+            },
+            {
+              "code": "custom",
+              "message": null,
+              "path": "afterState.criteria.items.12.ordinal"
+            },
+            {
+              "code": "custom",
+              "message": null,
+              "path": "afterState.criteria.items.13.ordinal"
+            },
+            {
+              "code": "custom",
+              "message": "strategy_criteria_invalid",
+              "path": "afterState.items.9"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "sample": 6,
+      "wallElapsedMs": 24415,
+      "outcome": "succeeded",
+      "providerErrorCode": null,
+      "validationKind": "no_change",
+      "firmConstraintChanged": null,
+      "changedBlocks": [],
+      "warningCodes": [],
+      "routesGrounded": true,
+      "afterRouteKinds": ["ranked", "filtered", "filtered", "company_cohort"],
+      "criteria": {
+        "classifierVersion": "strategy-criterion-evidence-v3",
+        "weightedCount": 12,
+        "resolvableCount": 7,
+        "positiveResolvableCount": 6,
+        "penaltyResolvableCount": 1,
+        "proseOnlyCount": 5,
+        "mixedProseCount": 0,
+        "resolvableKindCounts": {
+          "company_size": 1,
+          "location": 1,
+          "seniority": 1,
+          "tenure": 1,
+          "title": 4
+        },
+        "failingChecks": []
+      },
+      "usage": {
+        "estimatedCostMilliUsd": 6,
+        "inputTokens": 8089,
+        "outputTokens": 1764
+      },
+      "failingChecks": [],
+      "passed": true,
+      "transport": {
+        "elapsedMs": 24403,
+        "httpStatus": 200,
+        "errorCode": null,
+        "errorParam": null,
+        "responseStatus": "completed",
+        "incompleteReason": null,
+        "inputTokens": 8089,
+        "outputTokens": 1764,
+        "reasoningTokens": 1152,
+        "nullBlockCount": 2,
+        "thrown": false,
+        "contract": {
+          "json": "valid",
+          "issues": []
+        }
+      }
+    }
+  ]
+}
