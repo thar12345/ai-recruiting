@@ -180,7 +180,7 @@ select is(
     (pg_temp.s20a_capabilities())[1:6], clock_timestamp(),
     clock_timestamp() + interval '10 days', 'sha256:' || pg_catalog.repeat('1', 64),
     pg_temp.s20a_id(11), pg_temp.s20a_id(101))->>'outcome',
-  'refused',
+  'refused'::text,
   'capability evidence refuses an incomplete capability set'
 );
 
@@ -190,7 +190,7 @@ select is(
     pg_temp.s20a_capabilities(),
     :'evidence_observed'::timestamptz, :'evidence_valid'::timestamptz,
     'sha256:' || pg_catalog.repeat('2', 64), pg_temp.s20a_id(11), pg_temp.s20a_id(102))->>'outcome',
-  'refused',
+  'refused'::text,
   'capability evidence refuses the wrong provider account'
 );
 
@@ -205,7 +205,7 @@ insert into s20a_results values(
 set local role provena_migrator;
 
 select is((select value->>'outcome' from s20a_results where name = 'evidence'),
-  'recorded', 'the exact reviewed capability set records evidence');
+  'recorded'::text, 'the exact reviewed capability set records evidence');
 select ok(
   (select capabilities = pg_temp.s20a_capabilities()
       and provider_workspace_key = 'workspace-a'
@@ -220,7 +220,7 @@ select is(
     pg_temp.s20a_capabilities(),
     :'evidence_observed'::timestamptz, :'evidence_valid'::timestamptz,
     'sha256:' || pg_catalog.repeat('a', 64), pg_temp.s20a_id(11), pg_temp.s20a_id(104))->>'outcome',
-  'replayed',
+  'replayed'::text,
   'the exact evidence digest and immutable fields replay the original row'
 );
 select is(
@@ -229,7 +229,7 @@ select is(
     pg_temp.s20a_capabilities(),
     :'evidence_observed'::timestamptz, :'evidence_valid'::timestamptz - interval '1 day',
     'sha256:' || pg_catalog.repeat('a', 64), pg_temp.s20a_id(11), pg_temp.s20a_id(105))->>'outcome',
-  'conflict',
+  'conflict'::text,
   'the evidence digest conflicts when immutable evidence fields change'
 );
 set local role provena_migrator;
@@ -251,7 +251,7 @@ insert into s20a_results values(
 );
 set local role provena_migrator;
 select is((select value->>'outcome' from s20a_results where name = 'authorization'),
-  'authorized', 'an active Member can authorize release against current exact evidence');
+  'authorized'::text, 'an active Member can authorize release against current exact evidence');
 set local role provena_release_operator;
 select is(
   private.authorize_sending_release(
@@ -259,7 +259,7 @@ select is(
     pg_temp.s20a_id(11), 'Approved after synthetic review.',
     :'authorization_from'::timestamptz, :'authorization_until'::timestamptz,
     pg_temp.s20a_id(201), pg_temp.s20a_id(203))->>'outcome',
-  'replayed',
+  'replayed'::text,
   'an exact authorization idempotency replay returns the original authorization'
 );
 select is(
@@ -268,7 +268,7 @@ select is(
     pg_temp.s20a_id(11), 'A conflicting reason.',
     :'authorization_from'::timestamptz, :'authorization_until'::timestamptz,
     pg_temp.s20a_id(201), pg_temp.s20a_id(204))->>'outcome',
-  'conflict',
+  'conflict'::text,
   'reuse of an authorization idempotency key with different intent conflicts'
 );
 select is(
@@ -277,7 +277,7 @@ select is(
     pg_temp.s20a_id(13), 'An inactive Member cannot approve release.',
     :'authorization_from'::timestamptz, :'authorization_until'::timestamptz,
     pg_temp.s20a_id(205), pg_temp.s20a_id(206))->>'outcome',
-  'refused',
+  'refused'::text,
   'an inactive Member cannot authorize sending release'
 );
 set local role provena_migrator;
@@ -308,9 +308,9 @@ select ok(
   'the worker projection contains no evidence payload, reason, actor, or correlation data'
 );
 select is((select value->>'outcome' from s20a_results where name = 'wrong-account'),
-  'unavailable', 'authority for one provider account cannot authorize another account');
+  'unavailable'::text, 'authority for one provider account cannot authorize another account');
 select is((select value->>'outcome' from s20a_results where name = 'wrong-credential'),
-  'unavailable', 'rotating the provider credential closes the prior authority');
+  'unavailable'::text, 'rotating the provider credential closes the prior authority');
 
 savepoint stale_provider_health;
 update app.provider_connections
@@ -434,14 +434,14 @@ insert into s20a_results values(
 );
 set local role provena_migrator;
 select is((select value->>'outcome' from s20a_results where name = 'revocation'),
-  'revoked', 'an active Member can revoke an existing authorization');
+  'revoked'::text, 'an active Member can revoke an existing authorization');
 set local role provena_release_operator;
 select is(
   private.revoke_sending_release_authorization(
     (select (value->>'authorizationId')::uuid from s20a_results where name = 'authorization'),
     pg_temp.s20a_id(12), 'Operator revoked release.',
     pg_temp.s20a_id(301), pg_temp.s20a_id(303))->>'outcome',
-  'replayed',
+  'replayed'::text,
   'an exact revocation replay returns the original revocation'
 );
 select is(
@@ -449,7 +449,7 @@ select is(
     (select (value->>'authorizationId')::uuid from s20a_results where name = 'authorization'),
     pg_temp.s20a_id(12), 'A conflicting revocation reason.',
     pg_temp.s20a_id(304), pg_temp.s20a_id(305))->>'outcome',
-  'conflict',
+  'conflict'::text,
   'a second revocation with different intent conflicts'
 );
 set local role provena_migrator;
@@ -461,7 +461,7 @@ insert into s20a_results values(
 set local role provena_migrator;
 
 select is((select value->>'outcome' from s20a_results where name = 'revoked'),
-  'unavailable', 'revocation immediately removes ordinary release authority');
+  'unavailable'::text, 'revocation immediately removes ordinary release authority');
 select ok(
   (select pg_catalog.count(*) = 1 from app.sending_release_authorization_revocations)
   and (select pg_catalog.count(*) = 1 from app.audit_events
