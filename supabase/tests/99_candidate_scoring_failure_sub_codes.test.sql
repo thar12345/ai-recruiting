@@ -12,7 +12,6 @@ returns uuid language sql immutable as $function$
 $function$;
 
 insert into auth.users(id) values(pg_temp.p204_id(1));
-grant provena_worker to postgres with inherit false,set true;
 set local role provena_migrator;
 
 select ok(exists(
@@ -220,9 +219,11 @@ insert into app.idempotency_records(
   now()+interval '30 days'
 from pg_catalog.generate_series(0,3) n;
 
+-- Worker execution is proven above; settle as the owner so the suite can also
+-- read the attempt rows it asserts on.
 reset role;
 set local session_replication_role=origin;
-set local role provena_worker;
+set local role provena_migrator;
 
 -- Closed input is refused before anything is written.
 select is(private.settle_sourcing_candidate_evaluation(
