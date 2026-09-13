@@ -492,12 +492,32 @@ select is((select content_checksum from app.ai_run_sources
 reset role;
 
 set local role provena_worker;
+savepoint pro_195_short_lease;
+select is(private.claim_strategy_expansion(
+  :'proposal_id'::uuid,:'outbox_id'::uuid,'a5-12-synthetic-workflow',
+  pg_temp.a512_id(86),89,pg_temp.a512_id(85)
+)->>'outcome','already_terminal',
+  'a lease that cannot outlive the pinned 30-second deadline plus a minute fails closed');
+reset role;
+set local role provena_migrator;
+select ok((select proposal.status='failed'
+    and run_row.error_code='configuration_unavailable'
+    and not run_row.input_manifest_json ? 'a5Invocation'
+  from app.strategy_expansion_proposals proposal
+  join app.ai_runs run_row on run_row.id=proposal.ai_run_id
+  where proposal.id=:'proposal_id'::uuid),
+  'the short-lease refusal settles before the paid-call reservation records a dispatch');
+rollback to savepoint pro_195_short_lease;
 select private.claim_strategy_expansion(
   :'proposal_id'::uuid,:'outbox_id'::uuid,'a5-12-synthetic-workflow',
   pg_temp.a512_id(86),120,pg_temp.a512_id(85)
 ) as claim_result \gset
 select is((:'claim_result'::jsonb)->>'outcome','claimed',
   'the worker claims the exact IDs-only event and reloads private inputs');
+select is((:'claim_result'::jsonb)#>>'{metadata,maximumOutputTokens}','4000',
+  'a claim under the v1 purpose policy carries its pinned output cap');
+select is((:'claim_result'::jsonb)#>>'{metadata,timeoutMilliseconds}','30000',
+  'a claim under the v1 purpose policy carries its reviewed 30-second deadline');
 select ok(not (:'claim_result'::jsonb)::text~
   '(email|phone|linkedin|person|transcript)',
   'the worker input contains aggregate and Strategy/Brain facts but no person/contact data');

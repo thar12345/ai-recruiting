@@ -1,4 +1,9 @@
-import type { SourcingStrategyAiUsage } from "./sourcing-strategy-ai-policy.ts";
+import {
+  sourcingStrategyAiInvocationIsReviewed,
+  strategyProposalClaimLeaseSeconds,
+  strategyProposalInvocationFitsClaim,
+  type SourcingStrategyAiUsage,
+} from "./sourcing-strategy-ai-policy.ts";
 import { strategyFeedbackReviewProposalRoutesAreGrounded } from "./strategy-proposal-route-grounding.ts";
 import {
   requestStrategyFeedbackReviewSchema,
@@ -204,11 +209,13 @@ export type StrategyFeedbackReviewClaimResult =
       claimToken: string;
       generation: number;
       input: StrategyFeedbackReviewAgentInput;
+      /** Limits pinned by the AI run's immutable cost policy. */
       metadata: Readonly<{
         maximumOutputTokens: number;
         model: string;
         promptSchemaHash: string;
         promptTemplate: string;
+        timeoutMilliseconds: number;
       }>;
       outcome: "claimed";
     }>
@@ -285,16 +292,29 @@ export async function generateStrategyFeedbackReview(
   const claim = await ports.store.claimStrategyFeedbackReview({
     claimToken: dependencies.claimToken(),
     correlationId: command.correlationId,
-    leaseSeconds: 120,
+    leaseSeconds: strategyProposalClaimLeaseSeconds,
     outboxEventId: command.outboxEventId,
     reviewId: command.reviewId,
     workflowRunId: command.workflowRunId,
   });
   if (claim.outcome !== "claimed") return claim;
-  const invocation = await ports.agent.generate(claim.input, {
-    ...claim.metadata,
-    timeoutMilliseconds: 30_000,
-  });
+  // A deadline the claim cannot outlive would let a result arrive after the
+  // lease, so it fails closed before any provider call.
+  if (
+    !sourcingStrategyAiInvocationIsReviewed(claim.metadata) ||
+    !strategyProposalInvocationFitsClaim(claim.metadata.timeoutMilliseconds)
+  ) {
+    return ports.store.settleStrategyFeedbackReview({
+      claimToken: claim.claimToken,
+      correlationId: command.correlationId,
+      errorCode: "configuration_unavailable",
+      generation: claim.generation,
+      output: null,
+      reviewId: command.reviewId,
+      usage: null,
+    });
+  }
+  const invocation = await ports.agent.generate(claim.input, claim.metadata);
   if (invocation.status === "failed") {
     return ports.store.settleStrategyFeedbackReview({
       claimToken: claim.claimToken,

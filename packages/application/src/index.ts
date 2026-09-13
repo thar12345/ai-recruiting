@@ -24,9 +24,15 @@ export {
   type RunLiveLocalOutreachEffectResult,
 } from "./live-local-outreach-execution.ts";
 export {
+  sourcingStrategyAiInvocationIsReviewed,
   sourcingStrategyAiPolicyV1,
+  sourcingStrategyAiPolicyV2,
   sourcingStrategyAiUsage,
   sourcingStrategyAiRequestIsBounded,
+  strategyProposalClaimLeaseSeconds,
+  strategyProposalInvocationFitsClaim,
+  strategyProposalSettlementMarginMilliseconds,
+  type SourcingStrategyAiInvocationLimits,
   type SourcingStrategyAiUsage,
 } from "./sourcing-strategy-ai-policy.ts";
 export {
