@@ -9,6 +9,9 @@ import {
   sourcingEvaluationInputTokenReservation,
   sourcingEvaluationOutputTokenMaximum,
   sourcingEvaluationProfessionalEvidenceMaximum,
+  sourcingScoringRequestLimits,
+  sourcingScoringRequestLimitsStage1,
+  sourcingScoringRequestLimitsStage2,
   tierForSourcingScore,
   tierForSourcingScoreV2,
   type SourcingEvaluationInput,
@@ -1331,6 +1334,35 @@ describe("A5 professional-only evaluation input", () => {
     );
     expect(sourcingEvaluationInputTokenReservation).toBe(64_000);
     expect(sourcingEvaluationOutputTokenMaximum).toBe(4_000);
+  });
+
+  it("accepts only the reviewed Stage-1 and Stage-2 output caps and deadlines", () => {
+    expect(sourcingScoringRequestLimits(4_000, 30_000)).toEqual({
+      claimLeaseSeconds: 90,
+      maximumOutputTokens: 4_000,
+      requestTimeoutMilliseconds: 30_000,
+    });
+    expect(sourcingScoringRequestLimits(8_000, 90_000)).toEqual({
+      claimLeaseSeconds: 210,
+      maximumOutputTokens: 8_000,
+      requestTimeoutMilliseconds: 90_000,
+    });
+    for (const [cap, deadline] of [
+      [8_000, 30_000],
+      [4_000, 90_000],
+      [8_000, 60_000],
+      ["8000", 90_000],
+      [null, null],
+    ] as const)
+      expect(sourcingScoringRequestLimits(cap, deadline)).toBeNull();
+    // Each lease holds the request and its one retry plus settlement.
+    for (const limits of [
+      sourcingScoringRequestLimitsStage1,
+      sourcingScoringRequestLimitsStage2,
+    ])
+      expect(limits.claimLeaseSeconds * 1_000).toBe(
+        limits.requestTimeoutMilliseconds * 2 + 30_000,
+      );
   });
 
   it("retains recent employment and marks bounded omissions and value truncation", () => {

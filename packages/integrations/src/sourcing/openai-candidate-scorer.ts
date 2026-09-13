@@ -20,6 +20,7 @@ import {
   sourcingEvaluationInputMaximumUtf8Bytes,
   sourcingEvaluationOutputTokenMaximum,
   sourcingEvaluationProfessionalEvidenceMaximum,
+  sourcingScoringRequestLimits,
   type SourcingEvaluationInput,
   type SourcingEvaluationModelOutput,
 } from "@provena/domain";
@@ -48,7 +49,7 @@ export type OpenAICandidateScoringResponseSender = Readonly<{
     options: Readonly<{
       maxRetries: 0;
       signal: AbortSignal;
-      timeout: 30_000;
+      timeout: number;
     }>,
   ) => Promise<Response>;
 }>;
@@ -159,7 +160,15 @@ function responseFailure(
     (response.incomplete_details !== null &&
       response.incomplete_details !== undefined)
   )
-    return failure("provider_incomplete", true, metadata);
+    return failure(
+      "provider_incomplete",
+      true,
+      metadata,
+      undefined,
+      response.incomplete_details?.reason === "max_output_tokens"
+        ? "provider_output_token_limit"
+        : undefined,
+    );
   if (response.status !== "completed")
     return failure("provider_unknown_failure", true, metadata);
   const disposition = outputDisposition(response);
@@ -231,7 +240,13 @@ function reviewRequest(
   )
     return "unreviewed";
   if (exceedsRequestBounds(request, parsedInput)) return "input_too_large";
-  return request.prompt.model === sourcingCandidateScoringModel &&
+  const limits = sourcingScoringRequestLimits(
+    request.limits.maximumOutputTokens,
+    request.limits.requestTimeoutMilliseconds,
+  );
+  return limits !== null &&
+    limits.claimLeaseSeconds === request.limits.claimLeaseSeconds &&
+    request.prompt.model === sourcingCandidateScoringModel &&
     request.prompt.schemaVersion === 1 &&
     request.prompt.template.length > 0 &&
     request.prompt.template ===
@@ -294,6 +309,7 @@ export function createOpenAICandidateScorerFromSender(
         return failure("input_too_large", false);
       if (review !== "reviewed")
         return failure("provider_not_configured", false);
+      const limits = request.limits;
       let response: Response;
       try {
         response = await sender.create(
@@ -301,7 +317,7 @@ export function createOpenAICandidateScorerFromSender(
             background: false,
             input: request.inputCanonicalJson,
             instructions: request.prompt.template,
-            max_output_tokens: candidateScoringOpenAIMaxOutputTokens,
+            max_output_tokens: limits.maximumOutputTokens,
             model: request.prompt.model,
             reasoning: { effort: "low" },
             store: false,
@@ -320,14 +336,21 @@ export function createOpenAICandidateScorerFromSender(
           },
           {
             maxRetries: 0,
-            signal: AbortSignal.timeout(timeoutMilliseconds),
-            timeout: timeoutMilliseconds,
+            signal: AbortSignal.timeout(limits.requestTimeoutMilliseconds),
+            timeout: limits.requestTimeoutMilliseconds,
           },
         );
       } catch (error) {
-        const cause = classifyOpenAIUnavailableCause(error);
+        const errorCode = classifyOpenAIThrownError(error).errorCode;
+        // The SDK raises a connection error only when fetch rejects before any
+        // response header, so a lost connection carries no usage or response
+        // id. An elapsed deadline follows dispatch and stays ambiguous.
+        const cause =
+          errorCode === "provider_timeout"
+            ? "provider_deadline_exceeded"
+            : classifyOpenAIUnavailableCause(error);
         return failure(
-          classifyOpenAIThrownError(error).errorCode,
+          errorCode,
           cause !== "provider_connection_not_established",
           unknownMetadata,
           undefined,
@@ -377,14 +400,23 @@ export function createOpenAICandidateScorerFromSender(
   });
 }
 
-/** Construct the production OpenAI client only at the server composition root. */
-export function createOpenAICandidateScorer(apiKey: string): CandidateScorer {
+/** The production Responses sender, with SDK retries disabled. */
+export function createOpenAICandidateScoringResponseSender(
+  apiKey: string,
+): OpenAICandidateScoringResponseSender {
   const client = new OpenAI({
     apiKey,
     maxRetries: 0,
     timeout: timeoutMilliseconds,
   });
-  return createOpenAICandidateScorerFromSender({
+  return Object.freeze({
     create: (body, options) => client.responses.create(body, options),
   });
+}
+
+/** Construct the production OpenAI client only at the server composition root. */
+export function createOpenAICandidateScorer(apiKey: string): CandidateScorer {
+  return createOpenAICandidateScorerFromSender(
+    createOpenAICandidateScoringResponseSender(apiKey),
+  );
 }
