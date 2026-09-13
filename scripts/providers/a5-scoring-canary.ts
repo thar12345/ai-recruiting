@@ -29,6 +29,7 @@ const v4Cases: readonly A5ScoringV4CanaryCase[] = [
 const v5Cases: readonly A5ScoringV5CanaryCase[] = [
   "scorer_v5_enriched_engineer",
   "scorer_v5_enriched_outside_boundary",
+  "scorer_v5_enriched_silent_summary",
   "scorer_v5_input_bounds",
   "scorer_v5_thin_github",
   "scorer_v5_thin_no_github",
