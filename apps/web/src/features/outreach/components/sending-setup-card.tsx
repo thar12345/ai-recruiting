@@ -57,6 +57,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AddMailboxDialog } from "@/features/outreach/components/add-mailbox-dialog";
 import { EditMailboxDialog } from "@/features/outreach/components/edit-mailbox-dialog";
 import type { MailboxDraft } from "@/features/outreach/components/mailbox-fields";
+import { outreachOverlayIsOpen } from "@/features/outreach/components/members-refresher";
 import { SetupSendingDialog } from "@/features/outreach/components/setup-sending-dialog";
 import { retireRoleSendingAction } from "@/features/outreach/sending-actions";
 import {
@@ -642,7 +643,8 @@ function SendingSetupRefresher({ state }: { state: OutreachSetupState }) {
     if (refreshInterval === null || automaticPaused) return;
 
     const refreshIfVisible = () => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible" || outreachOverlayIsOpen())
+        return;
       if (
         rapidlyRefreshing &&
         refreshCount.current >= maximumAutomaticSendingRefreshes

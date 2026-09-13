@@ -248,6 +248,32 @@ describe("SendingSetupCard", () => {
     expect(navigation.router.refresh).toHaveBeenCalledOnce();
   });
 
+  it("pauses background refreshes behind an open dialog or sheet", () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          domain: domain({ status: "warming" }),
+          state: "warming",
+          summaryLine: Object.freeze({ firstReadyAt: null, kind: "warming" }),
+        })}
+      />,
+    );
+    const overlay = document.createElement("div");
+    overlay.setAttribute("role", "dialog");
+    document.body.append(overlay);
+    onTestFinished(() => overlay.remove());
+
+    act(() => vi.advanceTimersByTime(20_000));
+    expect(navigation.router.refresh).not.toHaveBeenCalled();
+    overlay.remove();
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(navigation.router.refresh).toHaveBeenCalledOnce();
+  });
+
   it("slows automatic refreshes after reaching a stable state", () => {
     vi.useFakeTimers();
     onTestFinished(() => {
