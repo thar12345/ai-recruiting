@@ -1514,7 +1514,7 @@ Create the reusable infrastructure foundation in this order:
     all five relations; a later reviewed application/provider composition and
     exact grants are still required before any runtime can consume the ledger.
 
-48. the SND-20A sending-release authority revision `20260913160000`, adding
+48. the SND-20A sending-release authority revision `20260913160100`, adding
     three append-only, default-empty ledgers for exact provider capability
     evidence, release authorization and revocation. Evidence and authorization
     bind the provider connection/account, workspace, provider-credential SHA-256

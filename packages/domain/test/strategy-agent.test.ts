@@ -434,4 +434,89 @@ describe("Strategy agent domain", () => {
       }),
     ]);
   });
+
+  it("keeps the sources of a criterion whose only change is its position", async () => {
+    const leadership = Object.freeze({
+      description: "Has led a platform team.",
+      effect: "positive" as const,
+      hardConstraintFilterIds: Object.freeze([]),
+      id: "platform_leadership",
+      label: "Platform leadership",
+      magnitude: 2 as const,
+      ordinal: 0,
+      weightLabel: "medium" as const,
+    });
+    const typescriptDepth = content.criteria.items[0]!;
+    const base = Object.freeze({
+      ...content,
+      criteria: Object.freeze({
+        ...content.criteria,
+        items: Object.freeze([
+          leadership,
+          Object.freeze({ ...typescriptDepth, ordinal: 1 }),
+        ]),
+      }),
+    }) satisfies StrategyContentV1;
+    const leadershipSources = Object.freeze([
+      Object.freeze({
+        contentChecksum: "b".repeat(64),
+        sourceKey: "role_source_002",
+        sourceKind: "role_brain_item" as const,
+      }),
+    ]);
+    const baseGrounding = Object.freeze({
+      entries: Object.freeze([
+        grounding.entries[0]!,
+        Object.freeze({
+          block: "criteria" as const,
+          itemKey: "platform_leadership",
+          sources: leadershipSources,
+        }),
+        grounding.entries[1]!,
+      ]),
+      schemaVersion: 1 as const,
+    }) satisfies StrategyGroundingManifestV1;
+    const moved = (description: string) =>
+      Object.freeze({
+        ...content,
+        criteria: Object.freeze({
+          ...content.criteria,
+          items: Object.freeze([
+            Object.freeze({ ...typescriptDepth, description, ordinal: 0 }),
+          ]),
+        }),
+      }) satisfies StrategyContentV1;
+
+    const onlyMoved = await deriveStrategyAgentConfirmedGroundingV1({
+      baseContent: base,
+      baseGrounding,
+      editedContent: moved(typescriptDepth.description),
+      memberMessage: "Drop the platform leadership criterion.",
+    });
+    expect(onlyMoved.ok).toBe(true);
+    if (!onlyMoved.ok) return;
+    expect(onlyMoved.value.entries).toEqual(grounding.entries);
+
+    const movedAndChanged = await deriveStrategyAgentConfirmedGroundingV1({
+      baseContent: base,
+      baseGrounding,
+      editedContent: moved("Require exceptional TypeScript depth."),
+      memberMessage: "Drop leadership and raise the TypeScript bar.",
+    });
+    expect(movedAndChanged.ok).toBe(true);
+    if (!movedAndChanged.ok) return;
+    expect(
+      movedAndChanged.value.entries.find(
+        (entry) => entry.itemKey === "typescript_depth",
+      )?.sources,
+    ).toEqual([
+      expect.objectContaining({
+        contentChecksum: await checksumStrategyAgentMemberMessage(
+          "Drop leadership and raise the TypeScript bar.",
+        ),
+        sourceKey: strategyAgentMemberMessageSourceKey,
+        sourceKind: "member_message",
+      }),
+    ]);
+  });
 });

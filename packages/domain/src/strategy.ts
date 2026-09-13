@@ -3785,8 +3785,13 @@ function strategyContentItems(
       items.set(`filters\u0000${constraint.id}`, constraint);
     }
   }
+  // An ordinal is a Criterion's rank, so removing or inserting an earlier one
+  // renumbers it without changing it; lineage follows the id and content.
   for (const criterion of content.criteria.items) {
-    items.set(`criteria\u0000${criterion.id}`, criterion);
+    items.set(
+      `criteria\u0000${criterion.id}`,
+      criterionWithoutOrdinal(criterion),
+    );
   }
   return items;
 }

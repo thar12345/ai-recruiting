@@ -25,7 +25,7 @@ grant select, insert on s20a_results to provena_migrator, provena_worker,
   provena_release_operator;
 
 select ok(
-  exists(select 1 from app.schema_revisions where revision = '20260913160000'),
+  exists(select 1 from app.schema_revisions where revision = '20260913160100'),
   'SND-20A records its additive schema revision'
 );
 

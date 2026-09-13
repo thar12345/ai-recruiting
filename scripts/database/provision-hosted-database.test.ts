@@ -1231,15 +1231,22 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260913150200",
   }),
   Object.freeze({
-    filename: "20260913160000_sending_release_capability_authority.sql",
-    name: "sending_release_capability_authority",
+    filename:
+      "20260913160000_strategy_confirmation_provenance_ignores_ordinal.sql",
+    name: "strategy_confirmation_provenance_ignores_ordinal",
     statements: Object.freeze(["select 158"]),
     version: "20260913160000",
   }),
   Object.freeze({
+    filename: "20260913160100_sending_release_capability_authority.sql",
+    name: "sending_release_capability_authority",
+    statements: Object.freeze(["select 159"]),
+    version: "20260913160100",
+  }),
+  Object.freeze({
     filename: "20260913161000_sending_release_effect_admission.sql",
     name: "sending_release_effect_admission",
-    statements: Object.freeze(["select 159"]),
+    statements: Object.freeze(["select 160"]),
     version: "20260913161000",
   }),
 ]);
