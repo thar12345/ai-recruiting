@@ -373,6 +373,58 @@ describe("StrategyAgentPanel", () => {
   });
 
   it.each([
+    ["submitted", "Send message"],
+    ["retried", "Retry exact request"],
+    ["confirmed", "Confirm exact proposal"],
+    ["rejected", "Reject proposal"],
+  ] as const)(
+    "commits a %s mutation from its revalidating response without a second route refresh",
+    async (kind, buttonName) => {
+      const succeed = vi.fn<StrategyAgentMutationAction>(
+        async (_state, formData) => ({
+          actionKey: String(formData.get("idempotencyKey")),
+          kind,
+          status: "success" as const,
+        }),
+      );
+      const value =
+        kind === "retried"
+          ? conversation({
+              latestTurn: Object.freeze({
+                attemptNumber: 1,
+                errorCode: "provider_refused",
+                executionAttemptCount: 1,
+                jobId: ids.job,
+                retryEligible: true,
+                status: "failed",
+              }),
+              submitEligible: false,
+              unavailableReason: "retry_required",
+            })
+          : conversation();
+      renderPanel(value, {
+        confirmAction: kind === "confirmed" ? succeed : noAction,
+        rejectAction: kind === "rejected" ? succeed : noAction,
+        retryAction: kind === "retried" ? succeed : noAction,
+        submitAction: kind === "submitted" ? succeed : noAction,
+      });
+      if (kind === "submitted") {
+        fireEvent.change(
+          screen.getByRole("textbox", { name: "Message the Strategy agent" }),
+          { target: { value: "Explain the current Filters." } },
+        );
+      }
+
+      fireEvent.click(screen.getByRole("button", { name: buttonName }));
+      await waitFor(() => expect(succeed).toHaveBeenCalledOnce());
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: buttonName })).toBeDisabled(),
+      );
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
     ["rejected", "This proposal was rejected and did not change Strategy."],
     [
       "stale",
