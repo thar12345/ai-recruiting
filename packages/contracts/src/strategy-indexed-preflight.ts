@@ -50,6 +50,20 @@ export const strategyIndexedPreflightRequestSchema = z
 export type StrategyIndexedPreflightRequest = z.output<
   typeof strategyIndexedPreflightRequestSchema
 >;
+/**
+ * One explicit Member action checks at most five free values. A provider
+ * cooldown is waited out only while it ends inside the action budget; values
+ * left unchecked stay durable because a fresh check row is what marks a value
+ * done, so the next action continues with the remainder.
+ */
+export const strategyIndexedPreflightPolicyV1 = Object.freeze({
+  maximumCalls: 5,
+  spacingMilliseconds: 1_334,
+  actionBudgetMilliseconds: 150_000,
+  cooldownSlackMilliseconds: 500,
+  maximumWaits: 8,
+} as const);
+const remainingValues = z.number().int().min(0).max(2048);
 export const strategyIndexedPreflightResponseSchema = z
   .object({
     outcome: z.enum([
@@ -61,6 +75,10 @@ export const strategyIndexedPreflightResponseSchema = z
       "unavailable",
     ]),
     checkedCount: z.number().int().min(0).max(5),
+    /** Values still without a fresh check, when the action measured them. */
+    remainingCount: remainingValues.nullable(),
+    /** Whole seconds until the provider cooldown ends, when one stopped the action. */
+    retryAfterSeconds: z.number().int().min(1).max(86_401).nullable(),
   })
   .strict();
 export type StrategyIndexedPreflightResponse = z.output<
@@ -76,17 +94,21 @@ export const strategyIndexedPreflightAdmissionSchema = z.discriminatedUnion(
         claimToken: z.uuid(),
         field: strategyIndexedValueCheckSchema.shape.field,
         requestedValue: boundedLiteral,
+        /** Values without a fresh check, including this admitted one. */
+        remainingCount: remainingValues.min(1),
       })
       .strict(),
     z
       .object({
-        outcome: z.enum([
-          "waiting",
-          "complete",
-          "forbidden",
-          "stale",
-          "unavailable",
-        ]),
+        outcome: z.literal("waiting"),
+        remainingCount: remainingValues.min(1),
+        /** Time until the autocomplete permit, token gate or live claim frees. */
+        retryAfterMs: z.number().int().min(0).max(86_400_250),
+      })
+      .strict(),
+    z
+      .object({
+        outcome: z.enum(["complete", "forbidden", "stale", "unavailable"]),
       })
       .strict(),
   ],

@@ -328,7 +328,7 @@ insert into app.candidate_signal_evaluations(sourcing_run_result_id,sourcing_run
   profile_snapshot_id,signal_policy_id,policy_checksum,signals_schema_version,as_of_date_utc,
   signals_json,receptivity_score,signal_coverage_bp,inputs_json,correlation_id)
 select pg_temp.a521_id(3000+n),pg_temp.a521_id(40),pg_temp.a521_id(1000+n),pg_temp.a521_id(2000+n),
-  'candidate-signals-2026-09-11-v1','1d4ead807284324b2383855d8f97b0934cdfd0535e9c69c9dd5f0461d2b4025b',
+  'candidate-signals-2026-09-12-v2','72732dd96eee5c27c4fe0c98f2165969bcc185c6ecc9e4bcde6a0975572a8502',
   1,current_date,signals.value,40,private.candidate_signal_coverage_bp(signals.value),
   '{"schemaVersion":1,"employerFacts":"incomplete","companyEvents":"loaded","retrievalFlags":"incomplete"}',
   pg_temp.a521_id(60)

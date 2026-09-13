@@ -7,6 +7,7 @@ import {
   loadSourcingRunRetryQuote,
   loadSourcingRunRoutes,
   loadSourcingRunSummary,
+  strategyCompanyCohortRouteLimits,
   type LoadSourcingRunPreparationResult,
   type LoadSourcingRunProgressResult,
   type LoadSourcingRunRetryQuoteResult,
@@ -16,7 +17,11 @@ import {
   type SourcingRunSummary,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
-import { sourcingRunPolicyV1 } from "@provena/contracts";
+import {
+  sourcingRunPolicyV1,
+  strategyCompanyCohortPolicyV1,
+  strategyFiltersV3Schema,
+} from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import { redirect } from "next/navigation";
 
@@ -127,6 +132,25 @@ function lifecycleView(
   });
 }
 
+/**
+ * The Company Search ceiling a Run pins for the exact Strategy's company cohort
+ * routes (`Σ companyLimit × 30`), matching the database reservation.
+ */
+function cohortCompanySearchMilliCredits(content: unknown): number {
+  const filters =
+    typeof content === "object" && content !== null
+      ? (content as { filters?: unknown }).filters
+      : undefined;
+  const parsed = strategyFiltersV3Schema.safeParse(filters);
+  if (!parsed.success) return 0;
+  return strategyCompanyCohortRouteLimits(parsed.data).reduce(
+    (total, companyLimit) =>
+      total +
+      companyLimit * strategyCompanyCohortPolicyV1.milliCreditsPerCompany,
+    0,
+  );
+}
+
 function controlView(
   result: LoadSourcingRunPreparationResult,
 ): SourcingRunControlView {
@@ -134,6 +158,9 @@ function controlView(
     return Object.freeze({ status: "unavailable" as const });
   }
   return Object.freeze({
+    cohortCompanySearchMilliCredits: cohortCompanySearchMilliCredits(
+      result.preparation.strategy.content,
+    ),
     exactStrategy: result.preparation.strategy.identity,
     executionAvailable:
       result.preparation.executionPolicy.outcome === "available",

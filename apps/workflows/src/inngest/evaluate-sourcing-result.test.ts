@@ -41,6 +41,9 @@ function store(): SourcingResultEvaluationStore {
     claimSourcingEvaluation: vi.fn(async () => ({
       outcome: "not_found" as const,
     })),
+    failSourcingEvaluationInputTooLarge: vi.fn(async () => ({
+      outcome: "failed" as const,
+    })),
     loadSourcingEvaluationAttemptState: vi.fn(async () => ({
       outcome: "unsettled" as const,
     })),

@@ -181,6 +181,41 @@ Each remaining item needs its own task approval:
 1. **String AI ranked-route acceptance.** Locally activate generation v11 and agent v7 through `pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000013 a4000000-0000-4000-8000-000000000014 --confirm-reviewed-local`, set `A5_RANKED_ROUTE_ENABLED=1` in the local workflows process only, regenerate the String AI Strategy, request one 100-row Run and record per-route returned counts and fit tiers in the plan's acceptance log.
 2. **Hosted activation.** Release `20260912140000` to `20260912140200` in order; the web runtime requires `20260912140100` and the worker `20260912140200`. Keep `A5_RANKED_ROUTE_ENABLED` unset until item 1 passes.
 
+## PRO-184 route pool refinement and preflight pacing
+
+PRO-184 fixes two Phase 2 defects. Pool refinement now counts every route of a candidate, and the persisted version records each route's pool as measured or unmeasured. The indexed-value preflight now waits out a cooldown inside one Member action. Migration `20260912174000` ships the route pool table and the admission progress fields. No prompt, gate or hosted setting changed.
+
+**Live Crust verification (2026-09-12, `node --conditions=react-server --import tsx scripts/providers/a5-strategy-pacing-canary.ts`).** Four bounded, journaled packets spent 0.18 reported credits: two runs of three back-to-back `limit: 1` route probes through the reviewed probe adapter. The free balance went from 314.18 before the first probe to 314.00 after the last. Seven autocomplete calls were free. Every request is in the shared spend log. Evidence holds counts, closed tokens and numeric rate headers only: [route probes](evidence/pro-184/route-probes.json), [region autocomplete](evidence/pro-184/region-autocomplete.json), [route probes recheck](evidence/pro-184/route-probes-recheck.json) and [region autocomplete recheck](evidence/pro-184/region-autocomplete-recheck.json).
+
+| Question                              | Account evidence                                                                                                                                                                                       | Change made                                                                                                                                                                              |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Search pacing for back-to-back probes | Three probes sent with no gap all answered 200, with `x-ratelimit-limit` 30, `x-ratelimit-remaining` 29, 28 and 27, `x-ratelimit-reset` 60 or 59 and no `Retry-After`. Totals: 24,629, 6,147 and 1,808 | The probe adapter reports the reset as a cooldown only when the window is spent (remaining 0), unreported or refused (429). On the recheck the same probes reported no cooldown          |
+| Autocomplete pacing                   | Every answer carried `x-ratelimit-limit` 300, remaining 299 and reset 60, with no `Retry-After`. A call made inside that reported reset still answered 200 (remaining 298)                             | The same rule in the autocomplete adapter. Before it, the application waited out two 60 s resets and finished three region values in one action (122 s). After it, the action took 3.0 s |
+| What the wait budget must accommodate | Only a spent window or a 429 holds the shared permit, plus the reviewed 2 s Search and 1,334 ms autocomplete spacing                                                                                   | Refinement waits up to five backed-off waits and 130 s per route, and uses a reported cooldown as the next wait. Preflight waits up to 150 s per action                                  |
+
+PRO-187 moved every other sourcing Crust adapter to the same rule; see [PRO-187 Crust rate-window cooldown](#pro-187-crust-rate-window-cooldown). The Outreach-lane contact enrichment adapter still reads every reset as a cooldown.
+
+Each remaining item needs its own task approval:
+
+1. **String AI regeneration check.** With `A4_STRATEGY_POOL_PROBE_ENABLED=1` in the local workflows process only, regenerate the String AI Strategy. Confirm that every route is counted, that a route above 50,000 triggers regeneration, and that the Filters block shows each route's pool. Then check the three region values in one action.
+2. **Hosted activation.** Release `20260912174000`. The web and worker runtimes both require it: the workspace read returns `generationRoutePools`, and completion records route pools.
+
+## PRO-187 Crust rate-window cooldown
+
+Crust sends `x-ratelimit-reset` on every Search and autocomplete answer while requests remain, and it answers calls made inside that reset. PRO-184 stopped the pool probe and autocomplete adapters from reading it as a cooldown. PRO-187 applies the same rule to every other sourcing Crust adapter through one shared parser, `readCrustReceiptMetadata` and `crustEnforcedCooldownMs` in `packages/integrations/src/crust/metadata.ts`. The reset is a cooldown only when `x-ratelimit-remaining` is 0, missing or malformed, or the answer is a 429.
+
+The rule covers professional Search on indexed, ranked and company-cohort routes, candidate import lookup, the signal and pool probes, and Person Enrich (Stage 2, manual and the GitHub follow-up). It also covers employer-facts Company Search and Company Enrich, cohort Company Search, autocomplete and capability discovery. Settlement still persists whatever cooldown the adapter reports into the shared token and endpoint gates, so the SQL pacing functions needed no migration. Real 429s, paid-call fences, idempotency and `rate_wait` backoff are unchanged. No gate, prompt or hosted setting changed.
+
+**Live Crust verification (2026-09-12, `node --conditions=react-server --import tsx scripts/providers/a5-rate-window-canary.ts`).** One bounded, journaled packet sent two identical `limit: 1` Searches back to back through the reviewed professional Search adapter. It spent 0.06 reported credits: the free balance went from 314.00 before the first Search to 313.94 after the second. Every request is in the shared spend log. Evidence holds numeric rate headers, closed outcome tokens and counts only: [Search rate window](evidence/pro-187/search-rate-window.json).
+
+| Question                                   | Account evidence                                                                                                                                                                        | Change made                                                                                                                                                |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Back-to-back professional Search           | Both Searches answered 200 with no gap: `x-ratelimit-limit` 30, `x-ratelimit-remaining` 29 then 28, `x-ratelimit-reset` 60 then 59, no `Retry-After`, 30 milli-credits and one row each | The Search adapter reported no cooldown for either answer, so the second admission waits only for the reviewed 2 s Search spacing                          |
+| Account endpoints and capability discovery | `/account/endpoints` and `/account/credits` answered 200 with no rate headers, before and after                                                                                         | Discovery applies the same rule; with no reset reported it never waits between its two reads                                                               |
+| Headers not observed live                  | A spent window and a 429 were not provoked, to stay inside the spend cap                                                                                                                | Adapter and admission tests cover a spent window, a missing remaining count and a 429 for every adapter; each still holds the gates for the reported reset |
+
+**Follow-up for the Outreach lane.** `packages/integrations/src/outreach/crust/index.ts` (contact enrichment) and `packages/integrations/src/outreach/crust/account.ts` still read the reset with the raw `readCrustMetadata`. Contact enrichment reports every reset as `retryAfterMs`, and `private.release_enrichment_permit` holds `app.enrichment_call_gate` and `app.crust_token_rate_gate` for it, while the legacy account adapter waits for it before its credits read. Those adapters belong to the Outreach lane and are unchanged. Their owner should move them onto `crustEnforcedCooldownMs`.
+
 ## A5-24 company-first routes (require approval)
 
 A5-24 (PRO-174) adds `company_cohort` routes to Filters V3 and resolves each route's company cohort before its person Search. Migrations `20260912170000` to `20260912170200` ship source, local synthetic evidence and synthetic OpenAI canary evidence only; `A5_COMPANY_COHORT_ROUTE_ENABLED` stays unset everywhere.
@@ -209,8 +244,46 @@ Agent v8 has no live canary; its rebuild, schema and grounding refusal are cover
 Each remaining item needs its own task approval:
 
 1. **String AI cohort acceptance.** Locally activate generation v12 and agent v8 through `pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000015 a4000000-0000-4000-8000-000000000016 --confirm-reviewed-local`, set `A5_COMPANY_COHORT_ROUTE_ENABLED=1` with the Crust key after the shared probe has recorded a fresh `employerFactsAdmissionV1`, approve a Strategy with one cohort route, request one 100-row Run and record the cohort outcome, company count, the route's provider total and returned, ingested and cross-route duplicate counts in the plan's acceptance log.
-2. **Pool estimate.** A route estimate still counts a cohort route's person template, an upper bound before the cohort narrows it; decide whether generation refinement should exempt cohort routes before enabling the gate beside `A4_STRATEGY_POOL_PROBE_ENABLED`.
+2. **Pool estimate.** A route estimate still counts a cohort route's person template, an upper bound before the cohort narrows it. PRO-184 settles this for generation refinement: a too-broad cohort count never asks for a regeneration, a too-narrow one still does, and the Filters block labels the count as an upper bound.
 3. **Hosted activation.** Release `20260912170000` to `20260912170200` in order; the web runtime requires `20260912170100` and the worker `20260912170200`. Keep every A4/A5 gate and prompt unchanged until item 1 passes.
+
+## PRO-186 Search-resolvable criteria, stable cohort bounds and company-first proposals (require approval)
+
+PRO-186 seeds four inactive prompt rows in migration `20260912180000`. Generation v13 and agent v9 are chained from v12 and v8 with their unchanged company-first provider schemas and form their own reviewed activation set. Expansion v5 and feedback review v5 are chained from v4 with the company-first route schema, so an after-state can keep ranked and `company_cohort` routes. No prompt or gate was activated, no Crust request was made and nothing was persisted.
+
+| Prompt             | Id                                     | Template sha256                                                    | Schema hash                                                        |
+| ------------------ | -------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Generation v13     | `a4000000-0000-4000-8000-000000000017` | `6ac42eba097dcaf9bf9d64f727a421ed8172037c381e21d74b51eacf505e96e1` | `bf59b7c3359aa7c0c81161e726aed4a9071294d0f6cdc5ea0d0cafa2fa6a0dfc` |
+| Agent v9           | `a4000000-0000-4000-8000-000000000018` | `46d13babde426039cf8d20d61127fead7ed5fff1a58ae50e73bedae4e79db127` | `422cbab95596a8f479458b6ff2f415ac582d0762040e8729456dec1e8678a7a9` |
+| Expansion v5       | `a5120000-0000-4000-8000-000000000005` | `06c0cc6f2702527897143837ba7ed9534e7c86bdfba9e1d0ca6b2c24c3210d8f` | `388707b44c82190d9171c5560208425ab0fbff5b430d491e36ada9bacf377637` |
+| Feedback review v5 | `a5130000-0000-4000-8000-000000000005` | `8f83d97ad138e597ede9204084ff37ec94e29521753c6859a7c740ea4b166d31` | `8c441e9197f965a20b8b6b3a282719210cf2f9e686bb87ff20206faa9ea9c83b` |
+
+**Why.** The [PRO-185 audit](evidence/pro-185/criteria-resolvability-audit.md) found that the Strategy prompt wrote 12 of 13 String AI criteria as prose. v13 writes each structured fact a Brain item states as its own criterion in the audit's phrasings, keeps prose criteria separate and caps the block at 12 items. Every A5-24 regeneration also dropped the cohort route's acquisition bound, because pool evidence carried no company query. Regeneration pool evidence now carries each cohort route's `companyCohort`, and v13 returns it exactly unless that route is too narrow. v13 also sets a cohort bound only when a Brain item states it for every company the route targets.
+
+**Pool feedback after PRO-184.** A cohort route's count is its person template before the Run narrows it, so it is only an upper bound. PRO-184's refinement never regenerates for a too-broad cohort count and does regenerate for a too-narrow one. v13 matches that: a `too_broad` or `within_range` band never changes a cohort route, and a `too_narrow` band allows exactly one named change (broaden the child filters, raise `leftWithinMonths` toward 24, raise `companyLimit` or remove one bound).
+
+**OpenAI generation canary (2026-09-12, synthetic, no persistence).** `node --conditions=react-server --import tsx scripts/local/strategy-generation-v13-canary.ts --execute` makes at most two `gpt-5.6-terra` calls on A5-24's synthetic NYC senior-IC Role Brain and fictional competitor Company Brain: an initial generation and a regeneration whose pool evidence marks the first non-cohort route and the cohort route too broad and carries the measured hard constraints, route kinds and cohort. Beyond every v12 check, a case passes only with at least three weighted criteria resolvable on Search under classifier `strategy-criterion-evidence-v3`, including a location, a seniority and a title criterion, and a regeneration must keep every hard constraint and the cohort route's employment, recency and company query exactly. Evidence is in [`evidence/pro-186/`](evidence/pro-186/) as closed tokens, counts and usage; company names never leave the analysis.
+
+| Runs  | Template sha256 (prefix) | Outcome                                                                                                                                                                                                                                                                               |
+| ----- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1–4   | `47bb0924`               | Runs 2 and 3 passed; runs 1 and 4 refused as `strategy_employment_correlation_required` and `strategy_route_invalid`                                                                                                                                                                  |
+| 5     | `81e69ec6`               | Refused as `strategy_grounding_invalid`; the regeneration exceeded the 40-leaf limit                                                                                                                                                                                                  |
+| 6     | `3ee5a193`               | Refused as `strategy_employment_correlation_required`                                                                                                                                                                                                                                 |
+| 7–9   | `f42869bb`               | Runs 7 and 8 passed; run 9 refused as `strategy_employment_correlation_required`                                                                                                                                                                                                      |
+| 10–12 | `5d850cfa`               | Run 12 passed; runs 10 and 11 omitted the ranked route                                                                                                                                                                                                                                |
+| 13–24 | `6ac42eba` (final)       | Runs 13, 14, 16, 17, 19 and 21 to 24 passed, 21 to 24 consecutively; run 15's regeneration refused as `strategy_employment_correlation_required`, run 18's initial generation had no resolvable title criterion, and run 20's initial call ended in `provider_timeout` with no output |
+
+Each draft change named a failure: a smaller criteria block and self-checks for route shares, the leaf limit and grounding checksums, an explicit same-employment rule with an example, and a self-check that the ranked, relocation and cohort routes the earlier amendments require are still present. On the final template, 9 of 12 runs passed, the last four consecutively. Passing cases had 4 to 6 of 9 to 11 weighted criteria resolvable on Search (location, relocation, seniority, tenure and title kinds), against 1 of 13 for the String AI Strategy. All ten passing regenerations kept every hard constraint byte for byte and the cohort route's employment, recency and company query exactly, with no bound set. Completed calls used about 14.8k to 15.3k input and 6.4k to 8.6k output tokens.
+
+**OpenAI proposal canary (2026-09-12, synthetic, no persistence).** `node --conditions=react-server --import tsx scripts/local/strategy-proposal-v5-canary.ts --execute` makes one expansion and one feedback-review call through the production adapters (`gpt-5-mini`, 4,000 output tokens, 30-second deadline) on a synthetic Strategy with a filtered, a ranked and a company cohort route, a location boundary and a management exclusion. A case passes when the output matches the pinned schema, domain validation accepts it (including the firm-constraint warning rule), its ranked query words and cohort companies are grounded, and no ranked or cohort route is dropped or re-kinded. On the final v5 templates (runs 3 to 6), expansion passed 1 of 4 (a grounded criteria change that kept every route kind), timed out twice at the 30-second deadline and returned an invalid output once. Feedback review passed 3 of 4: two no-change results and one Filters and Criteria change with an acknowledged `firm_constraint_changed` warning; the fourth timed out. `--diagnose` drives the same adapters through a transport that records only elapsed time, status and contract issue paths. Its two runs on earlier drafts measured 19.8 and 23.6 seconds for expansion and 26.0 and 33.7 seconds for feedback review. They also found an unsorted `hardConstraintFilterIds` list and a missing firm-constraint warning, which the final v5 sentences on sorted ids and warnings address.
+
+**Release blocker: proposal latency.** The expansion and feedback-review adapters allow 30 seconds and 4,000 output tokens. The synthetic Strategy here is far smaller than a real one, yet successful calls took 20 to 34 seconds. A real Strategy's complete after-state is likely to time out or reach the output cap. Changing the deadline, output cap or purpose cost policy is its own reviewed change, and it must land before expansion or feedback review v5 is activated.
+
+Each remaining item needs its own task approval:
+
+1. **String AI v13 acceptance.** Locally activate generation v13 and agent v9 through `pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000017 a4000000-0000-4000-8000-000000000018 --confirm-reviewed-local`, regenerate the String AI Strategy with `A4_STRATEGY_POOL_PROBE_ENABLED=1` in the local workflows process only, classify its criteria under classifier v3, then request one Run and record the resolvable criterion count, Tier 1/2 counts and median coverage in the plan's acceptance log.
+2. **Proposal latency.** Decide the expansion and feedback-review deadline and output cap, rerun `strategy-proposal-v5-canary.ts`, and only then activate expansion and feedback review v5 through a hash-verified migration-owner transaction.
+3. **Hosted activation.** Release `20260912180000` after `20260912174000`. It changes no runtime minimum revision.
 
 ## A5-19 employer facts and company events
 
@@ -364,6 +437,59 @@ thresholds or inputs needs a reviewed successor policy row.
    Record the Run ID in the plan's acceptance log.
 2. Enable employer facts and the signal probe only after their own canaries
    above pass; a Run executed with either gate off never gains those signals.
+
+## PRO-185 profile-updated recency
+
+A bounded canary on 2026-09-12 cost 0.18 credits: two three-row Searches
+ordered by `metadata.updated_at` ascending and descending. Its redacted
+evidence is in
+[`evidence/pro-185/profile-updated-canary.md`](evidence/pro-185/profile-updated-canary.md).
+It shows that Search `metadata.updated_at` is the provider's refresh time for
+its cached record, not the person's own profile activity. The oldest values in
+a broad software-engineer pool are a three-day batch about nineteen months old.
+The newest share the observation day. Neither sits near an employment change.
+
+- **Signals.** Migration `20260912173200` retires
+  `candidate-signals-2026-09-11-v1` and activates
+  `candidate-signals-2026-09-12-v2`
+  (`72732dd96eee5c27c4fe0c98f2165969bcc185c6ecc9e4bcde6a0975572a8502`). The
+  only change is a `profile_updated_within_30d` weight of 0. The flag is still
+  computed and counts toward coverage, but no longer moves receptivity and is
+  not shown as a met chip. Evaluations pinned to v1 keep their scores.
+- **Retrieval (docs note only; no retrieval code changed).** The A5-16
+  `metadata.updated_at desc` Run order and the A5-22 `profile_updated` route
+  sort read most recently refreshed records first. That is a provider
+  freshness order, not a candidate-activity order, and it should not be
+  described as surfacing recently active people. The A5-20 recency leaf on
+  `metadata.updated_at` likewise bounds record freshness.
+  `basic_profile.last_updated` is documented as filterable only and was not
+  verified as an activity field.
+
+## PRO-185 scoring input bounds and classifier v3
+
+- **Near-limit scorer canary (OpenAI, synthetic input).** Case
+  `scorer_v5_input_bounds` (commit `a34a455f7000445c980ad8f304ebb3616bb7298e`,
+  checksum `d9d22318e707bfcbf63b9850a341845adad651235e8b7178db95309d12578327`)
+  sends inactive prompt v5 an enriched synthetic engineer with 7 current and 17
+  past roles and long descriptions. The domain bound omitted 8 past roles and
+  truncated 178 values, leaving 287 evidence fields and a 63,124-byte complete
+  envelope. One call succeeded under scoring policy 2 with no validation error
+  (Tier 1, score 96.9231, coverage 1.0000), 13,350 input and 1,661 output tokens,
+  47 milli-USD against the 176 milli-USD bound. Report:
+  [`evidence/pro-185/scorer-v5-input-bounds.json`](evidence/pro-185/scorer-v5-input-bounds.json).
+  An earlier attempt under case id `scorer_v5_near_limit` stays journaled as
+  `configuration_unavailable_keep_journal` with zero calls: the scorer module
+  was loaded without the `react-server` condition and failed before dispatch.
+- **Classifier v3.** New Runs pin `strategy-criterion-evidence-v3`; earlier
+  Runs keep their pin. v3 only adds keywords, so scorer prompt v5 and cost
+  policy v5 apply to Runs pinned by classifier v2 or v3. The audit and the
+  phrasings a Strategy prompt must produce are in
+  [`evidence/pro-185/criteria-resolvability-audit.md`](evidence/pro-185/criteria-resolvability-audit.md).
+- **Remaining.** A gated String AI acceptance Run (orchestrator-owned) should
+  confirm no scoring item fails as `input_too_large` or
+  `configuration_unavailable`, that the results summary lists three route pools,
+  and that no result carries the retired `profile_updated_within_30d` chip. A
+  Strategy prompt row that emits the recommended phrasings is a follow-up.
 
 ## A5-21 Person Enrich and GitHub follow-ups
 

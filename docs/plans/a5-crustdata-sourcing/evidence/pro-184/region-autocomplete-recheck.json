@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-12T20:02:01.790Z",
+  "caseId": "strategy_pacing_region_autocomplete_recheck",
+  "sourceSha": "98f69dcfd6cabe357417f33bd4920493418c1ebf",
+  "requestChecksum": "e81bb25a51e76650925e5b56662702a0a95bc841f840f66cf5a0132937c4b857",
+  "apiVersion": "2025-11-01",
+  "outcome": "operator_review_required",
+  "accountCreditsBefore": 314,
+  "accountCreditsAfter": 314,
+  "events": [
+    {
+      "kind": "admission",
+      "atMs": 1,
+      "outcome": "admitted",
+      "remainingCount": 3
+    },
+    {
+      "kind": "autocomplete",
+      "valueOrdinal": 1,
+      "atMs": 1,
+      "durationMs": 120,
+      "http": {
+        "status": 200,
+        "rateLimitLimit": 300,
+        "rateLimitRemaining": 299,
+        "rateLimitReset": 60,
+        "retryAfter": null
+      },
+      "outcome": "answered",
+      "suggestionCount": 1,
+      "exactValueSuggested": true,
+      "creditsUsedMilli": 0,
+      "adapterRetryAfterMs": null
+    },
+    {
+      "kind": "wait",
+      "atMs": 127,
+      "milliseconds": 1334
+    },
+    {
+      "kind": "admission",
+      "atMs": 1462,
+      "outcome": "admitted",
+      "remainingCount": 2
+    },
+    {
+      "kind": "autocomplete",
+      "valueOrdinal": 2,
+      "atMs": 1462,
+      "durationMs": 89,
+      "http": {
+        "status": 200,
+        "rateLimitLimit": 300,
+        "rateLimitRemaining": 298,
+        "rateLimitReset": 59,
+        "retryAfter": null
+      },
+      "outcome": "answered",
+      "suggestionCount": 1,
+      "exactValueSuggested": true,
+      "creditsUsedMilli": 0,
+      "adapterRetryAfterMs": null
+    },
+    {
+      "kind": "wait",
+      "atMs": 1551,
+      "milliseconds": 1334
+    },
+    {
+      "kind": "admission",
+      "atMs": 2887,
+      "outcome": "admitted",
+      "remainingCount": 1
+    },
+    {
+      "kind": "autocomplete",
+      "valueOrdinal": 3,
+      "atMs": 2887,
+      "durationMs": 95,
+      "http": {
+        "status": 200,
+        "rateLimitLimit": 300,
+        "rateLimitRemaining": 297,
+        "rateLimitReset": 57,
+        "retryAfter": null
+      },
+      "outcome": "answered",
+      "suggestionCount": 1,
+      "exactValueSuggested": true,
+      "creditsUsedMilli": 0,
+      "adapterRetryAfterMs": null
+    }
+  ],
+  "response": {
+    "outcome": "complete",
+    "checkedCount": 3,
+    "remainingCount": 0,
+    "retryAfterSeconds": null
+  },
+  "insideCooldownRecheck": null,
+  "exactValues": 3,
+  "elapsedMs": 2983
+}

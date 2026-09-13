@@ -585,6 +585,7 @@ export {
   candidateSignalOutcomeSchema,
   candidateSignalPolicyContentSchema,
   candidateSignalPolicyV1,
+  candidateSignalPolicyV2,
   candidateSignalProfileSchema,
   candidateSignalsJsonSchema,
   candidateSignalsSchemaVersion,
@@ -606,6 +607,7 @@ export {
 } from "./candidate-signals.ts";
 export {
   strategyAutocompleteFields,
+  strategyIndexedPreflightPolicyV1,
   strategyIndexedValueCheckSchema,
   strategyIndexedPreflightRequestSchema,
   strategyIndexedPreflightResponseSchema,

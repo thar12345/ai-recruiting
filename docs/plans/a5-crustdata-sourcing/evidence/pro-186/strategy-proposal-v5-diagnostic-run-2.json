@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-12T22:35:47.076Z",
+  "provider": "openai",
+  "automaticRetry": false,
+  "outcome": "under_test_failed",
+  "providerCalls": 2,
+  "cases": [
+    {
+      "case": "strategy_expansion",
+      "providerCalls": 1,
+      "outcome": "succeeded",
+      "providerErrorCode": null,
+      "validationKind": "proposed_change",
+      "firmConstraintChanged": false,
+      "changedBlocks": ["criteria"],
+      "warningCodes": [],
+      "sourceKinds": ["company_brain", "role_brain"],
+      "routesGrounded": true,
+      "routes": {
+        "afterRouteKinds": ["filtered", "ranked", "company_cohort"],
+        "cohortChangedFields": [],
+        "failingChecks": []
+      },
+      "criteria": {
+        "classifierVersion": "strategy-criterion-evidence-v3",
+        "weightedCount": 4,
+        "resolvableCount": 3,
+        "positiveResolvableCount": 3,
+        "penaltyResolvableCount": 0,
+        "proseOnlyCount": 1,
+        "mixedProseCount": 0,
+        "resolvableKindCounts": {
+          "location": 1,
+          "seniority": 1,
+          "title": 2
+        },
+        "failingChecks": []
+      },
+      "usage": {
+        "estimatedCostMilliUsd": 6,
+        "inputTokens": 6089,
+        "outputTokens": 2065
+      },
+      "failingChecks": [],
+      "passed": true
+    },
+    {
+      "case": "strategy_feedback_review",
+      "providerCalls": 1,
+      "outcome": "succeeded",
+      "providerErrorCode": null,
+      "validationKind": "invalid",
+      "firmConstraintChanged": null,
+      "changedBlocks": null,
+      "warningCodes": null,
+      "citedFeedbackCount": null,
+      "routesGrounded": null,
+      "routes": null,
+      "criteria": null,
+      "usage": {
+        "estimatedCostMilliUsd": 7,
+        "inputTokens": 6000,
+        "outputTokens": 2724
+      },
+      "failingChecks": ["proposal_firm_constraint_warning_required"],
+      "passed": false
+    }
+  ],
+  "mode": "diagnose",
+  "transportDeadlineMs": 180000,
+  "transport": {
+    "expansion": [
+      {
+        "elapsedMs": 23563,
+        "exceededProductionDeadline": false,
+        "httpStatus": 200,
+        "incompleteReason": null,
+        "responseStatus": "completed",
+        "thrown": false,
+        "contract": {
+          "json": "valid",
+          "issues": []
+        }
+      }
+    ],
+    "feedbackReview": [
+      {
+        "elapsedMs": 33746,
+        "exceededProductionDeadline": true,
+        "httpStatus": 200,
+        "incompleteReason": null,
+        "responseStatus": "completed",
+        "thrown": false,
+        "contract": {
+          "json": "valid",
+          "issues": []
+        }
+      }
+    ]
+  }
+}

@@ -8,11 +8,17 @@ import { bearerTokenMatches } from "../../../../lib/bearer-token";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 45;
+// The action budget waits out provider cooldowns for up to 150 seconds.
+export const maxDuration = 180;
 const headers = { "Cache-Control": "no-store" };
 const unavailable = () =>
   Response.json(
-    { outcome: "unavailable", checkedCount: 0 },
+    {
+      outcome: "unavailable",
+      checkedCount: 0,
+      remainingCount: null,
+      retryAfterSeconds: null,
+    },
     { status: 503, headers },
   );
 
@@ -72,6 +78,7 @@ export async function POST(request: Request) {
         fetchApi: fetch,
       }),
       newClaimToken: randomUUID,
+      now: () => performance.now(),
       wait: (milliseconds) =>
         new Promise((done) => setTimeout(done, milliseconds)),
     });

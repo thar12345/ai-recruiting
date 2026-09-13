@@ -384,10 +384,27 @@ function IndexedPreflightForm({
       <Button disabled={pending} variant="outline" type="submit">
         {pending ? t("checking") : t("check")}
       </Button>
-      <p className="type-caption text-muted-foreground">{t("bound")}</p>
-      {state === null ? null : (
+      <p className="type-caption text-muted-foreground">
+        {pending ? t("checkingPause") : t("bound")}
+      </p>
+      {state === null || pending ? null : (
         <p role="status" className="type-caption">
-          {t(`results.${state.outcome}`, { count: String(state.checkedCount) })}
+          {state.outcome === "waiting" &&
+          state.remainingCount !== null &&
+          state.retryAfterSeconds !== null
+            ? t("results.waitingProgress", {
+                count: state.checkedCount,
+                remaining: state.remainingCount,
+                seconds: state.retryAfterSeconds,
+              })
+            : state.outcome === "checked" && state.remainingCount !== null
+              ? t("results.checkedProgress", {
+                  count: state.checkedCount,
+                  remaining: state.remainingCount,
+                })
+              : t(`results.${state.outcome}`, {
+                  count: String(state.checkedCount),
+                })}
         </p>
       )}
     </form>

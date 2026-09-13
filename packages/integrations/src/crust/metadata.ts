@@ -36,3 +36,58 @@ export function readCrustMetadata(
 }
 
 export { readCrustMetadata as readContactEnrichmentMetadata };
+
+/**
+ * Crust sends `x-ratelimit-reset` on every answer while requests remain in the
+ * window, and answers calls made inside that reset (PRO-184 and PRO-187
+ * canaries: Search 29 of 30 and autocomplete 299 of 300, each with a
+ * 60-second reset). Settlement holds the shared token and endpoint gates for
+ * any reported cooldown, so the reset is one only when the remaining count
+ * shows the window spent, the count is missing or malformed, or the provider
+ * refused the call with 429.
+ */
+export function crustEnforcedCooldownMs(
+  observed: Readonly<{
+    rateRemaining: number | null;
+    retryAfterMs: number | null;
+  }>,
+  httpStatus: number,
+): number | null {
+  return httpStatus === 429 ||
+    observed.rateRemaining === null ||
+    observed.rateRemaining === 0
+    ? observed.retryAfterMs
+    : null;
+}
+
+export type CrustReceiptMetadata = Readonly<{
+  creditsUsedMilli: number | null;
+  privateRequestId: string | null;
+  rateRemaining: number | null;
+  retryAfterMs: number | null;
+}>;
+
+/**
+ * Receipt metadata for one sourcing Crust response: exact milli-credits, the
+ * private request ID and only the cooldown the shared gates must enforce.
+ */
+export function readCrustReceiptMetadata(
+  headers: Headers,
+  httpStatus: number,
+  jitterMs: number,
+): CrustReceiptMetadata {
+  const value = readCrustMetadata(headers, jitterMs);
+  const rawCredits = headers.get("x-credits-used");
+  let creditsUsedMilli: number | null = null;
+  if (rawCredits !== null && /^\d+(?:\.\d{1,3})?$/u.test(rawCredits)) {
+    const [whole = "0", fraction = ""] = rawCredits.split(".");
+    const parsed = Number(`${whole}${fraction.padEnd(3, "0")}`);
+    if (Number.isSafeInteger(parsed)) creditsUsedMilli = parsed;
+  }
+  return Object.freeze({
+    creditsUsedMilli,
+    privateRequestId: value.requestId,
+    rateRemaining: value.rateRemaining,
+    retryAfterMs: crustEnforcedCooldownMs(value, httpStatus),
+  });
+}

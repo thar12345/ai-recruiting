@@ -504,6 +504,9 @@ function databaseHandle(
     loadSourcingEvaluationInput: vi
       .fn()
       .mockResolvedValue({ outcome: "unavailable" }),
+    failSourcingEvaluationInputTooLarge: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
     claimSourcingEvaluation: vi
       .fn()
       .mockResolvedValue({ outcome: "unavailable" }),
@@ -537,6 +540,7 @@ function databaseHandle(
     supersedeStrategyGenerationCandidates: vi.fn(),
     admitStrategyCandidatePoolProbe: vi.fn(),
     loadStrategyCandidatePoolEvidence: vi.fn(),
+    recordStrategyGenerationRoutePools: vi.fn(),
     loadStrategyLocationRuleCoverage: vi.fn(),
     loadSourcingRunHardExclusions: vi.fn(),
     registerEmployerFactRequests: vi.fn(),

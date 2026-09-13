@@ -10,7 +10,7 @@ import {
   type StrategyAutocompleteObservation,
 } from "@provena/contracts";
 import { readJson } from "./http.ts";
-import { readCrustMetadata } from "./metadata.ts";
+import { crustEnforcedCooldownMs, readCrustMetadata } from "./metadata.ts";
 
 const responseSchema = z
   .object({
@@ -97,7 +97,7 @@ export function createCrustStrategyAutocomplete(
           ...metadata,
           creditsUsedMilli:
             milli !== null && Number.isSafeInteger(milli) ? milli : null,
-          retryAfterMs: observed.retryAfterMs,
+          retryAfterMs: crustEnforcedCooldownMs(observed, response.status),
         };
         if (
           !response.ok ||

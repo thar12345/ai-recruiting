@@ -235,6 +235,7 @@ export {
   type LoadStrategyGenerationCandidateResult,
   type RecordStrategyGenerationCandidateCommand,
   type RecordStrategyGenerationCandidateResult,
+  type RecordStrategyGenerationRoutePoolsResult,
   type StrategyCandidatePoolRoute,
   type StrategyCandidatePoolStepResult,
   type StrategyGenerationCandidate,
@@ -244,6 +245,7 @@ export {
   type StrategyGenerationRefinementErrorCode,
   type StrategyGenerationRefinementState,
   type StrategyGenerationRefinementStore,
+  type StrategyGenerationRoutePoolState,
   type SupersedeStrategyGenerationCandidatesResult,
 } from "./strategy-generation-refinement.ts";
 export { strategyRankedRoutesWithUngroundedQueries } from "./strategy-ranked-route-grounding.ts";
@@ -256,6 +258,7 @@ export {
   type StrategyWorkspaceApprovalSnapshot,
   type StrategyWorkspaceBrainSnapshot,
   type StrategyWorkspaceCompanyBrainSnapshot,
+  type StrategyWorkspaceGenerationRoutePoolsSnapshot,
   type StrategyWorkspaceGenerationSnapshot,
   type StrategyWorkspacePortResult,
   type StrategyWorkspaceSnapshot,
@@ -560,6 +563,10 @@ export {
   type CompileCompanyCohortSearchResult,
   type StrategyCompanyCohortGroundingItem,
 } from "./strategy-company-cohort.ts";
+export {
+  strategyExpansionProposalRoutesAreGrounded,
+  strategyFeedbackReviewProposalRoutesAreGrounded,
+} from "./strategy-proposal-route-grounding.ts";
 export {
   checksumStrategyCrustCapabilityContextV1,
   parseStrategyCrustCapabilityContextV1,

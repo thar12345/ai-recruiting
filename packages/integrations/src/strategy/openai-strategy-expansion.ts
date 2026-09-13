@@ -2,6 +2,7 @@ import {
   reviewedStrategyAfterStateSchema,
   strategyExpansionOpenAIJsonSchema,
   strategyExpansionOpenAIJsonSchemaV3,
+  strategyExpansionOpenAIJsonSchemaV3CohortRoutes,
   strategyExpansionOpenAIJsonSchemaV3Routes,
   withoutNullStrategyRoutesAt,
 } from "./openai-strategy-schemas.ts";
@@ -29,6 +30,8 @@ import {
   classifyOpenAIResponseError,
   classifyOpenAIThrownError,
 } from "../openai-provider-failure.ts";
+
+export { strategyExpansionOpenAIJsonSchemaV3CohortRoutes };
 
 export type OpenAIStrategyExpansionResponseSender = Readonly<{
   create: (
@@ -97,10 +100,14 @@ export function createOpenAIStrategyExpansionAgentFromSender(
         {
           v2: strategyExpansionOpenAIJsonSchema,
           v3: strategyExpansionOpenAIJsonSchemaV3,
+          v3CohortRoutes: strategyExpansionOpenAIJsonSchemaV3CohortRoutes,
           v3Routes: strategyExpansionOpenAIJsonSchemaV3Routes,
         },
       );
+      const usesCohortRoutes =
+        outputSchema === strategyExpansionOpenAIJsonSchemaV3CohortRoutes;
       const usesRoutes =
+        usesCohortRoutes ||
         outputSchema === strategyExpansionOpenAIJsonSchemaV3Routes;
       if (
         outputSchema === null ||
@@ -125,11 +132,13 @@ export function createOpenAIStrategyExpansionAgentFromSender(
             stream: false,
             text: {
               format: {
-                name: usesRoutes
-                  ? "strategy_expansion_filters_v3_routes"
-                  : outputSchema === strategyExpansionOpenAIJsonSchemaV3
-                    ? "strategy_expansion_filters_v3"
-                    : "strategy_expansion_v1",
+                name: usesCohortRoutes
+                  ? "strategy_expansion_filters_v3_cohort_routes"
+                  : usesRoutes
+                    ? "strategy_expansion_filters_v3_routes"
+                    : outputSchema === strategyExpansionOpenAIJsonSchemaV3
+                      ? "strategy_expansion_filters_v3"
+                      : "strategy_expansion_v1",
                 schema: outputSchema,
                 strict: true,
                 type: "json_schema",

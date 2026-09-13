@@ -5,6 +5,7 @@ vi.mock("server-only", () => ({}));
 import {
   strategyExpansionOpenAIJsonSchema,
   strategyExpansionOpenAIJsonSchemaV3,
+  strategyExpansionOpenAIJsonSchemaV3CohortRoutes,
   strategyExpansionOpenAIJsonSchemaV3Routes,
 } from "../../src/strategy/openai-strategy-schemas.ts";
 
@@ -18,6 +19,8 @@ const expansionSchemaHashV3 =
   "d93d97c5c2a209dc6ec14a23e3f732aa8630c5411d42df5669ab973a2958b582";
 const expansionSchemaHashV3Routes =
   "60dc7364cd43d53e7a69f664ce1375a7ef289ad7efc6946f4ed49c2afed5f0f5";
+const expansionSchemaHashV3CohortRoutes =
+  "388707b44c82190d9171c5560208425ab0fbff5b430d491e36ada9bacf377637";
 
 const baseContent = {
   criteria: {
@@ -282,6 +285,64 @@ describe("OpenAI Strategy expansion adapter", () => {
       });
       expect(create).not.toHaveBeenCalled();
     }
+  });
+
+  it("sends the company-first schema only for the pinned V5 prompt", async () => {
+    const inputV3 = {
+      ...input,
+      baseContent: {
+        ...baseContent,
+        filters: { ...baseContent.filters, schemaVersion: 3 as const },
+      },
+    };
+    const outputV3 = {
+      ...output,
+      afterState: {
+        ...output.afterState,
+        filters: { ...output.afterState.filters, schemaVersion: 3 as const },
+      },
+    };
+    const sender = {
+      create: vi.fn().mockResolvedValue(
+        openAIResponse({
+          ...outputV3,
+          afterState: {
+            ...outputV3.afterState,
+            filters: { ...outputV3.afterState.filters, routes: null },
+          },
+        }),
+      ),
+    };
+    await expect(
+      createOpenAIStrategyExpansionAgentFromSender(sender).generate(inputV3, {
+        maximumOutputTokens: 4_000,
+        model: "gpt-5-mini",
+        promptSchemaHash: expansionSchemaHashV3CohortRoutes,
+        promptTemplate: "Return one complete bounded after-state.",
+        timeoutMilliseconds: 30_000,
+      }),
+    ).resolves.toMatchObject({ output: outputV3, status: "succeeded" });
+    expect(sender.create.mock.calls[0]![0].text?.format).toEqual({
+      name: "strategy_expansion_filters_v3_cohort_routes",
+      schema: strategyExpansionOpenAIJsonSchemaV3CohortRoutes,
+      strict: true,
+      type: "json_schema",
+    });
+
+    const create = vi.fn();
+    await expect(
+      createOpenAIStrategyExpansionAgentFromSender({ create }).generate(input, {
+        maximumOutputTokens: 4_000,
+        model: "gpt-5-mini",
+        promptSchemaHash: expansionSchemaHashV3CohortRoutes,
+        promptTemplate: "Return one complete bounded after-state.",
+        timeoutMilliseconds: 30_000,
+      }),
+    ).resolves.toMatchObject({
+      errorCode: "configuration_unavailable",
+      status: "failed",
+    });
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("maps malformed output and provider detail to closed safe failures", async () => {

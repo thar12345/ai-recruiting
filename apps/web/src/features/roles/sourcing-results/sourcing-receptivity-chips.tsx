@@ -3,7 +3,7 @@ import { useTranslations } from "next-intl";
 
 import {
   candidateSignalFlagKeys,
-  candidateSignalPolicyV1,
+  reviewedCandidateSignalPolicy,
   type CandidateResultSignals,
 } from "@provena/contracts/browser";
 
@@ -25,17 +25,17 @@ function directionOf(weight: number | null): Direction {
 /**
  * Only met signals become chips. The sign comes from the reviewed policy the
  * signals were computed under; an unfamiliar policy shows no invented weight.
+ * A reviewed weight of zero retires a signal, so it stays counted as known but
+ * is never shown as a met chip.
  */
 export function SourcingReceptivityChips({
   signals,
 }: Readonly<{ signals: CandidateResultSignals }>) {
   const t = useTranslations("Product.Role.sourcing.surface.receptivity");
   const weights =
-    signals.policyId === candidateSignalPolicyV1.id
-      ? candidateSignalPolicyV1.content.weights
-      : null;
+    reviewedCandidateSignalPolicy(signals.policyId)?.content.weights ?? null;
   const met = candidateSignalFlagKeys.filter(
-    (key) => signals.flags[key] === "met",
+    (key) => signals.flags[key] === "met" && weights?.[key] !== 0,
   );
   const known = candidateSignalFlagKeys.filter(
     (key) => signals.flags[key] !== "unknown",

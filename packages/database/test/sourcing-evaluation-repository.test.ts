@@ -459,6 +459,72 @@ describe("Sourcing evaluation repository", () => {
     expect(execute.mock.calls[0]?.[6]).toBe('{"schemaVersion":1}');
   });
 
+  it("settles a pre-dispatch size refusal as input_too_large, not configuration", async () => {
+    const execute = executor({ outcome: "failed" });
+    await createSourcingEvaluationRepository(execute).settleSourcingEvaluation({
+      fence: {
+        aiRunId: ids.aiRun,
+        attemptId: ids.attempt,
+        claimToken: ids.claim,
+        expectedGeneration: 1,
+        providerEffectKey: `v1|candidate_score|${ids.attempt}`,
+        workItemId: ids.work,
+      },
+      settlement: {
+        dispatched: false,
+        errorCode: "input_too_large",
+        invocation: {
+          inputTokenCount: null,
+          outputTokenCount: null,
+          providerResponseId: null,
+          usageMeasurementStatus: "unknown",
+        },
+        outcome: "failed",
+      },
+    });
+    expect(execute.mock.calls[0]?.[3]).toBe("input_too_large");
+    expect(execute.mock.calls[0]?.[7]).toBe("input_too_large");
+  });
+
+  it("fails exact pending work before any claim when its input cannot fit", async () => {
+    const execute = executor({ outcome: "failed", workItemId: ids.work });
+    await expect(
+      createSourcingEvaluationRepository(
+        execute,
+      ).failSourcingEvaluationInputTooLarge({
+        correlationId: ids.correlation,
+        expectedDeliveryOrdinal: 3,
+        expectedGeneration: 1,
+        workItemId: ids.work,
+      }),
+    ).resolves.toEqual({ outcome: "failed" });
+    expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+      "private.fail_sourcing_candidate_evaluation_input_too_large",
+    );
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([
+      ids.work,
+      1,
+      3,
+      ids.correlation,
+    ]);
+  });
+
+  it.each(["inactive", "not_found", "stale", "suppressed"] as const)(
+    "returns the closed %s refusal from the pre-claim failure",
+    async (outcome) => {
+      await expect(
+        createSourcingEvaluationRepository(
+          executor({ outcome }),
+        ).failSourcingEvaluationInputTooLarge({
+          correlationId: ids.correlation,
+          expectedDeliveryOrdinal: 0,
+          expectedGeneration: 1,
+          workItemId: ids.work,
+        }),
+      ).resolves.toEqual({ outcome });
+    },
+  );
+
   it("re-reads accepted settlement state without exposing claim evidence", async () => {
     const execute = executor({
       candidateEvaluationId: ids.evaluation,
