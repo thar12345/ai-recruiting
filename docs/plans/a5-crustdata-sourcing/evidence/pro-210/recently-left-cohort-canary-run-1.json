@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-13T11:31:58.769Z",
+  "caseId": "recently_left_cohort_forms",
+  "requestChecksum": "52600116615bbbd85c4fedb15e642e11e1e6652b769a1f42221b1071ee4da4f6",
+  "apiVersion": "2025-11-01",
+  "estimatedMaximumMilliCredits": 480,
+  "outcome": "reserve_protected",
+  "reportedMilliCredits": 0,
+  "accountCreditsBefore": 139.65,
+  "accountCreditsAfter": 139.65,
+  "calls": []
+}

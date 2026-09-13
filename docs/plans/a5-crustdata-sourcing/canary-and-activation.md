@@ -348,6 +348,39 @@ Evidence is in [`evidence/pro-203/`](evidence/pro-203/) as closed tokens, counts
 
 **Follow-up (agent confirmation), fixed by PRO-207.** Confirming an agent proposal kept an item's sources only when its canonical JSON, including `ordinal`, was unchanged (`deriveStrategyHumanGroundingV1`). A proposal that removes positive criteria listed ahead of the hard_exclude and penalty criteria would therefore reattribute those criteria to the Member message, even though v10 keeps their ids, effects and source keys. No live run produced such a proposal. Revision `20260913160000` and `deriveStrategyHumanGroundingV1` now compare a criterion by its id and content without `ordinal`, for agent, direct-edit, expansion and feedback-review confirmation, so a criterion that only moved keeps its sources. Filter leaves carry no position, and stored versions were not rewritten.
 
+## PRO-210 route policy V2, cohort cause, past-role cohort requests and profile-stated criteria (require approval)
+
+PRO-210 adds migrations `20260913180000` (route policy V2, the cohort-only count and its cause, the past-role recently-left template), `20260913180100` (Strategy generation AI run cost) and `20260913180200` (inactive generation v15 and agent v11). Route policy V2 is the active policy row, so new Runs pin it. The cohort-only count needs no new gate: `A5_COMPANY_COHORT_ROUTE_ENABLED=1` plus the Crust key already selects the pool-probe adapter. No prompt or gate was activated.
+
+**Why.** In the PRO-206 re-run (Run 9), a recently-left cohort resolved six companies and its narrowed person pool counted 0, so its share was released with no cause recorded. Separately, four routes at the 25-row minimum were each planned at 25 rows for shares of 35, 30, 15 and 20.
+
+A route-count cap cannot fix the second defect: floor(100 / 25) is already the four-route maximum, and any share below 25 percent is pinned at 25 rows. A share is at least 10 percent and a batch at least 100 rows, so V2's 10-row minimum lets every valid share be planned by its share at every batch size. A ranked route's 100-row relevance window can still move a large batch off its shares, and both panels warn when it does.
+
+**Recently-left cohort requests.** The account refused `experience.employment_details.past.end_date` in A5-20, so the end date stays on the untensed path. Crustdata's published person-search reference says a plain `and` group over one nested employment array matches a single employment. That would bind `experience.employment_details.company_id` and `end_date`, and optionally a title, to the cohort job.
+
+That form is not verified on this account, so V2 does not send it. V2 keeps the verified `past.company_id` plus untensed `end_date` condition, which is not bound to the cohort employment. It rewrites every current-title include in the template (phrase, all words or set) to `experience.employment_details.past.title`; title exclusions keep their current-title fields.
+
+**Live Crust verification: blocked by the acceptance reserve (2026-09-13).** `node --conditions=react-server --import tsx scripts/providers/a5-recently-left-cohort-canary.ts --execute --source-sha 79e9500229a44522944f76c7cce2f186d2f5c15a --request-checksum 52600116615bbbd85c4fedb15e642e11e1e6652b769a1f42221b1071ee4da4f6` read the free balance first. It was 139.65 credits, below the 200-credit acceptance reserve, so the canary stopped as `reserve_protected` before any Company Search or Person Search count and spent nothing ([report](evidence/pro-210/recently-left-cohort-canary-run-1.json)).
+
+The reviewed packet is unchanged: one six-company Company Search on a synthetic web-data cohort, then ten `limit: 1` counts costing at most 0.48 credits in total. The counts compare:
+
+- the production cohort condition alone, and a past-scoped end date;
+- the untensed same-employment group, with and without a title;
+- the Run 9 template against the past-role template, with and without the current-title exclusions.
+
+Run it under a new journal case once the balance is above the reserve, before `A5_COMPANY_COHORT_ROUTE_ENABLED` is set anywhere. Switch to the bound form, in a new route policy, only if the same-employment counts prove the binding.
+
+| Prompt         | Id                                     | Template sha256                                                    | Schema hash                                                        |
+| -------------- | -------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Generation v15 | `a4000000-0000-4000-8000-000000000021` | `b3d9ede2732fadc91fa381a1c8ca21c2e73889469bee017cada9364cc244e4ef` | `bf59b7c3359aa7c0c81161e726aed4a9071294d0f6cdc5ea0d0cafa2fa6a0dfc` |
+| Agent v11      | `a4000000-0000-4000-8000-000000000022` | `fe2b1ec1f95293596713056ba1512179617f2ac84b629b3cf00aef35b30a7264` | `422cbab95596a8f479458b6ff2f415ac582d0762040e8729456dec1e8678a7a9` |
+
+**OpenAI agent canary (2026-09-13, synthetic, no persistence).** `node --conditions=react-server --import tsx scripts/local/strategy-agent-v11-canary.ts --execute` sends PRO-203's two Member messages plus a third that asks for a criterion for people who thrive owning a product end to end on a small team. A case passes when every v10 check passes and no positive criterion is added or rewritten without naming a fact a profile states.
+
+Run 1 used a draft whose "shorten Criteria" answer rewrote all five anti-pattern coverage criteria. The final amendment says it never rewrites an existing hard_exclude or penalty criterion. Runs 2, 3 and 4 of the final template then passed all three cases consecutively, at about 15k input and 1.1k to 2.0k output tokens per call. In each run the backend and small-team cases produced proposals that kept all five coverage criteria, and the shorten case produced a grounded explanation. Evidence is in [`evidence/pro-210/`](evidence/pro-210/).
+
+**Activation.** Activate v15 and v11 together with `pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000021 a4000000-0000-4000-8000-000000000022 --confirm-reviewed-local`. Generation v14 and agent v10 are the reviewed set `a4000000-0000-4000-8000-000000000019 a4000000-0000-4000-8000-000000000020`, so neither needs a manual transaction.
+
 ## A5-19 employer facts and company events
 
 ### Live shape verification (2026-09-11, PRO-175)

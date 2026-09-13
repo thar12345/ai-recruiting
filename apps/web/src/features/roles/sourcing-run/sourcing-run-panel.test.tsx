@@ -494,7 +494,10 @@ describe("SourcingRunPanel", () => {
           routes: Object.freeze([
             routeProgress(0, {
               allocation: {
+                cohortPoolTotal: null,
                 effectiveLimit: 90,
+                emptyPoolCause: null,
+                minimumLimit: 25,
                 personPoolTotal: null,
                 plannedLimit: 60,
                 reason: "received_share",
@@ -504,7 +507,10 @@ describe("SourcingRunPanel", () => {
             }),
             routeProgress(1, {
               allocation: {
+                cohortPoolTotal: null,
                 effectiveLimit: 0,
+                emptyPoolCause: null,
+                minimumLimit: 25,
                 personPoolTotal: 0,
                 plannedLimit: 30,
                 reason: "released_empty_pool",
@@ -555,6 +561,91 @@ describe("SourcingRunPanel", () => {
       "The matched companies had 0 people for this search, so this route's 30 profiles went to the other routes.",
     );
     expect(rows[2]).toHaveTextContent("Share moved to other routes");
+  });
+
+  it("says a released recently-left cohort's filters excluded the people its cohort counted", () => {
+    renderPanel(
+      Object.freeze({
+        ...stateWithRun("partially_completed"),
+        routes: Object.freeze({
+          routes: Object.freeze([
+            routeProgress(0, {
+              allocation: {
+                cohortPoolTotal: null,
+                effectiveLimit: 100,
+                emptyPoolCause: null,
+                minimumLimit: 10,
+                personPoolTotal: null,
+                plannedLimit: 70,
+                reason: "received_share",
+                routeOrdinal: 0,
+              },
+              requestedLimit: 70,
+              share: 70,
+            }),
+            routeProgress(1, {
+              allocation: {
+                cohortPoolTotal: 57,
+                effectiveLimit: 0,
+                emptyPoolCause: "template_excludes_cohort",
+                minimumLimit: 10,
+                personPoolTotal: 0,
+                plannedLimit: 30,
+                reason: "released_empty_pool",
+                routeOrdinal: 1,
+              },
+              childId: "competitor_alumni",
+              cohortPlan: {
+                companyLimit: 6,
+                employment: "recently_left",
+                leftWithinMonths: 12,
+              },
+              intent: "Recently left a competitor",
+              kind: "company_cohort",
+              requestedLimit: 30,
+              searchState: "released",
+              share: 30,
+            }),
+          ]),
+          status: "loaded" as const,
+        }),
+      }),
+    );
+
+    const rows = within(
+      screen.getByRole("table", { name: "Retrieval routes for this run" }),
+    ).getAllByRole("row");
+    expect(rows[2]).toHaveTextContent(
+      "57 people left the matched companies in the last 12 months, but this route's filters matched 0 of them, so its 30 profiles went to the other routes.",
+    );
+    expect(
+      screen.queryByText("Route limits don’t follow the shares"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("warns when a run's planned route limits do not follow its shares", () => {
+    renderPanel(
+      Object.freeze({
+        ...stateWithRun("partially_completed"),
+        routes: Object.freeze({
+          routes: Object.freeze(
+            [35, 30, 15, 20].map((share, ordinal) =>
+              routeProgress(ordinal, { requestedLimit: 25, share }),
+            ),
+          ),
+          status: "loaded" as const,
+        }),
+      }),
+    );
+
+    expect(
+      screen.getByText("Route limits don’t follow the shares"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "This run planned 25, 25, 25, and 25 profiles for shares of 35%, 30%, 15%, and 20%. The route minimum or a ranked route’s 100-profile cap moved them from the split by share alone, 35, 30, 15, and 20.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("renders a company-first route's plan and frozen cohort without provider identities", () => {

@@ -89,3 +89,31 @@ export function allocateStrategyRouteLimits(
     return Object.freeze(limits);
   }
 }
+
+/**
+ * Whether a batch's route limits follow the shares: the limits under the
+ * minimum and maximums equal the largest-remainder split of the batch by share
+ * alone. `limits` is null when the batch cannot be placed at all.
+ */
+export function strategyRouteSharesAreHonoured(
+  input: Parameters<typeof allocateStrategyRouteLimits>[0],
+): Readonly<{
+  honoured: boolean;
+  limits: readonly number[] | null;
+  proportional: readonly number[] | null;
+}> {
+  const limits = allocateStrategyRouteLimits(input);
+  const proportional = allocateStrategyRouteLimits({
+    batchSize: input.batchSize,
+    minimumLimit: 1,
+    shares: input.shares,
+  });
+  return Object.freeze({
+    honoured:
+      limits !== null &&
+      proportional !== null &&
+      limits.every((limit, index) => limit === proportional[index]),
+    limits,
+    proportional,
+  });
+}

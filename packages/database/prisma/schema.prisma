@@ -2871,33 +2871,33 @@ model slack_installations {
 }
 
 model sourcing_run_jobs {
-  job_run_id                                 String                 @id @db.Uuid
-  sourcing_run_id                            String                 @unique(map: "sourcing_run_jobs_run_key") @db.Uuid
-  role_id                                    String                 @db.Uuid
-  company_id                                 String                 @db.Uuid
-  strategy_id                                String                 @db.Uuid
-  strategy_version_id                        String                 @db.Uuid
-  strategy_approval_id                       String                 @db.Uuid
+  job_run_id                                 String                      @id @db.Uuid
+  sourcing_run_id                            String                      @unique(map: "sourcing_run_jobs_run_key") @db.Uuid
+  role_id                                    String                      @db.Uuid
+  company_id                                 String                      @db.Uuid
+  strategy_id                                String                      @db.Uuid
+  strategy_version_id                        String                      @db.Uuid
+  strategy_approval_id                       String                      @db.Uuid
   strategy_content_checksum                  String
   strategy_grounding_checksum                String
   strategy_root_lock_version                 BigInt
-  role_brain_id                              String                 @db.Uuid
-  role_brain_version_id                      String                 @db.Uuid
+  role_brain_id                              String                      @db.Uuid
+  role_brain_version_id                      String                      @db.Uuid
   role_brain_content_checksum                String
   role_brain_lock_version                    BigInt
-  company_brain_id                           String                 @db.Uuid
-  company_brain_version_id                   String                 @db.Uuid
+  company_brain_id                           String                      @db.Uuid
+  company_brain_version_id                   String                      @db.Uuid
   company_brain_content_checksum             String
   company_brain_lock_version                 BigInt
-  requester_member_id                        String                 @db.Uuid
-  initial_outbox_event_id                    String                 @db.Uuid
+  requester_member_id                        String                      @db.Uuid
+  initial_outbox_event_id                    String                      @db.Uuid
   request_schema_version                     Int
   sourcing_contract_version                  Int
   run_policy_version                         Int
   scoring_policy_version                     Int
   thresholds_version                         Int
   search_cost_policy_version                 Int
-  as_of_date_utc                             DateTime               @db.Date
+  as_of_date_utc                             DateTime                    @db.Date
   api_version                                String
   compiler_id                                String
   filters_schema_version                     Int
@@ -2924,31 +2924,34 @@ model sourcing_run_jobs {
   automatic_replacement_requests             Int
   member_replacement_requests_maximum        Int
   work_generation                            BigInt
-  created_at                                 DateTime               @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  created_at                                 DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   authorized_scoring_ceiling_milli_usd       BigInt
-  reserved_scoring_ceiling_milli_usd         BigInt                 @default(0)
-  employer_facts_maximum_milli_credits       BigInt                 @default(36000)
-  signal_probe_maximum_milli_credits         BigInt                 @default(30000)
-  stage_2_scoring_maximum_milli_usd          BigInt                 @default(10560)
-  stage_2_reserved_scoring_milli_usd         BigInt                 @default(0)
-  enrichment_maximum_milli_credits           BigInt                 @default(120000)
-  company_cohort_maximum_milli_credits       BigInt                 @default(0)
-  company_cohort_probe_maximum_milli_credits BigInt                 @default(0)
-  company_brains                             company_brains         @relation(fields: [company_brain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sourcing_run_jobs_company_brain_fkey")
-  company_brain_versions                     company_brain_versions @relation(fields: [company_brain_version_id, company_brain_id], references: [id, company_brain_id], onUpdate: NoAction, map: "sourcing_run_jobs_company_brain_version_fkey")
-  job_runs                                   job_runs               @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "sourcing_run_jobs_job_fkey")
-  outbox_events                              outbox_events          @relation(fields: [initial_outbox_event_id], references: [id], onUpdate: NoAction, map: "sourcing_run_jobs_outbox_fkey")
-  members                                    members                @relation(fields: [requester_member_id], references: [id], onUpdate: NoAction, map: "sourcing_run_jobs_requester_fkey")
-  role_brains                                role_brains            @relation(fields: [role_brain_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "sourcing_run_jobs_role_brain_fkey")
-  role_brain_versions                        role_brain_versions    @relation(fields: [role_brain_version_id, role_brain_id], references: [id, role_brain_id], onUpdate: NoAction, map: "sourcing_run_jobs_role_brain_version_fkey")
-  sourcing_runs                              sourcing_runs          @relation(fields: [sourcing_run_id, role_id, strategy_version_id], references: [id, role_id, strategy_version_id], onUpdate: NoAction, map: "sourcing_run_jobs_run_scope_fkey")
-  strategy_approvals                         strategy_approvals     @relation(fields: [strategy_approval_id, strategy_version_id, strategy_id, role_id, company_id, strategy_content_checksum], references: [id, strategy_version_id, strategy_id, role_id, company_id, strategy_content_checksum], onUpdate: NoAction, map: "sourcing_run_jobs_strategy_approval_fkey")
-  strategies                                 strategies             @relation(fields: [strategy_id, role_id, company_id], references: [id, role_id, company_id], onUpdate: NoAction, map: "sourcing_run_jobs_strategy_scope_fkey")
-  strategy_versions                          strategy_versions      @relation(fields: [strategy_version_id, strategy_id, role_id, company_id, strategy_content_checksum], references: [id, strategy_id, role_id, company_id, content_checksum], onUpdate: NoAction, map: "sourcing_run_jobs_strategy_version_fkey")
+  reserved_scoring_ceiling_milli_usd         BigInt                      @default(0)
+  employer_facts_maximum_milli_credits       BigInt                      @default(36000)
+  signal_probe_maximum_milli_credits         BigInt                      @default(30000)
+  stage_2_scoring_maximum_milli_usd          BigInt                      @default(10560)
+  stage_2_reserved_scoring_milli_usd         BigInt                      @default(0)
+  enrichment_maximum_milli_credits           BigInt                      @default(120000)
+  company_cohort_maximum_milli_credits       BigInt                      @default(0)
+  company_cohort_probe_maximum_milli_credits BigInt                      @default(0)
+  sourcing_run_route_policy_id               String                      @default("sourcing-run-routes-2026-09-12-v1")
+  company_brains                             company_brains              @relation(fields: [company_brain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sourcing_run_jobs_company_brain_fkey")
+  company_brain_versions                     company_brain_versions      @relation(fields: [company_brain_version_id, company_brain_id], references: [id, company_brain_id], onUpdate: NoAction, map: "sourcing_run_jobs_company_brain_version_fkey")
+  job_runs                                   job_runs                    @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "sourcing_run_jobs_job_fkey")
+  outbox_events                              outbox_events               @relation(fields: [initial_outbox_event_id], references: [id], onUpdate: NoAction, map: "sourcing_run_jobs_outbox_fkey")
+  members                                    members                     @relation(fields: [requester_member_id], references: [id], onUpdate: NoAction, map: "sourcing_run_jobs_requester_fkey")
+  role_brains                                role_brains                 @relation(fields: [role_brain_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "sourcing_run_jobs_role_brain_fkey")
+  role_brain_versions                        role_brain_versions         @relation(fields: [role_brain_version_id, role_brain_id], references: [id, role_brain_id], onUpdate: NoAction, map: "sourcing_run_jobs_role_brain_version_fkey")
+  sourcing_runs                              sourcing_runs               @relation(fields: [sourcing_run_id, role_id, strategy_version_id], references: [id, role_id, strategy_version_id], onUpdate: NoAction, map: "sourcing_run_jobs_run_scope_fkey")
+  sourcing_run_route_policies                sourcing_run_route_policies @relation(fields: [sourcing_run_route_policy_id], references: [id], onUpdate: NoAction)
+  strategy_approvals                         strategy_approvals          @relation(fields: [strategy_approval_id, strategy_version_id, strategy_id, role_id, company_id, strategy_content_checksum], references: [id, strategy_version_id, strategy_id, role_id, company_id, strategy_content_checksum], onUpdate: NoAction, map: "sourcing_run_jobs_strategy_approval_fkey")
+  strategies                                 strategies                  @relation(fields: [strategy_id, role_id, company_id], references: [id, role_id, company_id], onUpdate: NoAction, map: "sourcing_run_jobs_strategy_scope_fkey")
+  strategy_versions                          strategy_versions           @relation(fields: [strategy_version_id, strategy_id, role_id, company_id, strategy_content_checksum], references: [id, strategy_id, role_id, company_id, content_checksum], onUpdate: NoAction, map: "sourcing_run_jobs_strategy_version_fkey")
 
   @@unique([sourcing_run_id, role_id, strategy_version_id], map: "sourcing_run_jobs_run_scope_key")
   @@index([role_id, created_at(sort: Desc)], map: "sourcing_run_jobs_role_created_idx")
   @@index([strategy_id, strategy_version_id], map: "sourcing_run_jobs_strategy_idx")
+  @@index([sourcing_run_route_policy_id], map: "sourcing_run_jobs_route_policy_idx")
   @@schema("app")
 }
 
@@ -5170,41 +5173,43 @@ model strategy_criterion_evidence_profiles {
 }
 
 model strategy_pool_probes {
-  id                               String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  role_id                          String                           @db.Uuid
-  strategy_version_id              String?                          @db.Uuid
-  route_id                         String?
-  compiler_id                      String
-  mapping_contract_id              String
-  as_of_date                       DateTime                         @db.Date
-  filter_hash                      String
-  request_hash                     String
-  provider_connection_id           String                           @db.Uuid
-  requested_by_member_id           String                           @db.Uuid
-  status                           String
-  total_count                      BigInt?
-  credits_used_milli               BigInt?
-  error_code                       String?
-  claim_expires_at                 DateTime                         @db.Timestamptz(6)
-  observed_at                      DateTime?                        @db.Timestamptz(6)
-  expires_at                       DateTime?                        @db.Timestamptz(6)
-  correlation_id                   String                           @db.Uuid
-  created_at                       DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                       DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  strategy_generation_candidate_id String?                          @db.Uuid
-  sourcing_run_id                  String?                          @db.Uuid
-  sourcing_run_generation          BigInt?
-  sourcing_route_ordinal           Int?                             @db.SmallInt
-  sourcing_provider_attempts       sourcing_provider_attempts[]
-  sourcing_run_route_allocations   sourcing_run_route_allocations[]
-  provider_connections             provider_connections             @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction)
-  members                          members                          @relation(fields: [requested_by_member_id], references: [id], onUpdate: NoAction)
-  roles                            roles                            @relation(fields: [role_id], references: [id], onUpdate: NoAction)
-  sourcing_runs                    sourcing_runs?                   @relation(fields: [sourcing_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  strategy_generation_candidates   strategy_generation_candidates?  @relation(fields: [strategy_generation_candidate_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  strategy_versions                strategy_versions?               @relation(fields: [strategy_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  id                                                                                                       String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                                                                                                  String                           @db.Uuid
+  strategy_version_id                                                                                      String?                          @db.Uuid
+  route_id                                                                                                 String?
+  compiler_id                                                                                              String
+  mapping_contract_id                                                                                      String
+  as_of_date                                                                                               DateTime                         @db.Date
+  filter_hash                                                                                              String
+  request_hash                                                                                             String
+  provider_connection_id                                                                                   String                           @db.Uuid
+  requested_by_member_id                                                                                   String                           @db.Uuid
+  status                                                                                                   String
+  total_count                                                                                              BigInt?
+  credits_used_milli                                                                                       BigInt?
+  error_code                                                                                               String?
+  claim_expires_at                                                                                         DateTime                         @db.Timestamptz(6)
+  observed_at                                                                                              DateTime?                        @db.Timestamptz(6)
+  expires_at                                                                                               DateTime?                        @db.Timestamptz(6)
+  correlation_id                                                                                           String                           @db.Uuid
+  created_at                                                                                               DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                                               DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  strategy_generation_candidate_id                                                                         String?                          @db.Uuid
+  sourcing_run_id                                                                                          String?                          @db.Uuid
+  sourcing_run_generation                                                                                  BigInt?
+  sourcing_route_ordinal                                                                                   Int?                             @db.SmallInt
+  sourcing_probe_scope                                                                                     String                           @default("narrowed")
+  sourcing_provider_attempts                                                                               sourcing_provider_attempts[]
+  sourcing_run_route_allocations_sourcing_run_route_allocations_cohort_pool_probe_idTostrategy_pool_probes sourcing_run_route_allocations[] @relation("sourcing_run_route_allocations_cohort_pool_probe_idTostrategy_pool_probes")
+  sourcing_run_route_allocations                                                                           sourcing_run_route_allocations[]
+  provider_connections                                                                                     provider_connections             @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction)
+  members                                                                                                  members                          @relation(fields: [requested_by_member_id], references: [id], onUpdate: NoAction)
+  roles                                                                                                    roles                            @relation(fields: [role_id], references: [id], onUpdate: NoAction)
+  sourcing_runs                                                                                            sourcing_runs?                   @relation(fields: [sourcing_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  strategy_generation_candidates                                                                           strategy_generation_candidates?  @relation(fields: [strategy_generation_candidate_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  strategy_versions                                                                                        strategy_versions?               @relation(fields: [strategy_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
-  @@unique([sourcing_run_id, sourcing_run_generation, sourcing_route_ordinal], map: "strategy_pool_probes_sourcing_route_key", where: raw("(sourcing_run_id IS NOT NULL)"))
+  @@unique([sourcing_run_id, sourcing_run_generation, sourcing_route_ordinal, sourcing_probe_scope], map: "strategy_pool_probes_sourcing_route_key", where: raw("(sourcing_run_id IS NOT NULL)"))
   @@index([strategy_version_id, request_hash, status, observed_at(sort: Desc)], map: "strategy_pool_probes_cache_idx")
   @@index([provider_connection_id], map: "strategy_pool_probes_connection_idx")
   @@index([requested_by_member_id], map: "strategy_pool_probes_member_idx")
@@ -5317,21 +5322,27 @@ model strategy_generation_route_pools {
 }
 
 model sourcing_run_route_allocations {
-  sourcing_run_id        String                @db.Uuid
-  generation             BigInt
-  route_ordinal          Int                   @db.SmallInt
-  planned_limit          Int
-  effective_limit        Int
-  reason                 String
-  person_pool_total      BigInt?
-  strategy_pool_probe_id String?               @db.Uuid
-  correlation_id         String                @db.Uuid
-  created_at             DateTime              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  sourcing_run_routes    sourcing_run_routes   @relation(fields: [sourcing_run_id, route_ordinal], references: [sourcing_run_id, route_ordinal], onUpdate: NoAction, map: "sourcing_run_route_allocations_route_fkey")
-  strategy_pool_probes   strategy_pool_probes? @relation(fields: [strategy_pool_probe_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sourcing_run_id                                                                                String                @db.Uuid
+  generation                                                                                     BigInt
+  route_ordinal                                                                                  Int                   @db.SmallInt
+  planned_limit                                                                                  Int
+  effective_limit                                                                                Int
+  reason                                                                                         String
+  person_pool_total                                                                              BigInt?
+  strategy_pool_probe_id                                                                         String?               @db.Uuid
+  correlation_id                                                                                 String                @db.Uuid
+  created_at                                                                                     DateTime              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  minimum_limit                                                                                  Int                   @default(25)
+  cohort_pool_total                                                                              BigInt?
+  cohort_pool_probe_id                                                                           String?               @db.Uuid
+  empty_pool_cause                                                                               String?
+  strategy_pool_probes_sourcing_run_route_allocations_cohort_pool_probe_idTostrategy_pool_probes strategy_pool_probes? @relation("sourcing_run_route_allocations_cohort_pool_probe_idTostrategy_pool_probes", fields: [cohort_pool_probe_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sourcing_run_routes                                                                            sourcing_run_routes   @relation(fields: [sourcing_run_id, route_ordinal], references: [sourcing_run_id, route_ordinal], onUpdate: NoAction, map: "sourcing_run_route_allocations_route_fkey")
+  strategy_pool_probes                                                                           strategy_pool_probes? @relation(fields: [strategy_pool_probe_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@id([sourcing_run_id, generation, route_ordinal])
   @@index([strategy_pool_probe_id], map: "sourcing_run_route_allocations_probe_idx", where: raw("(strategy_pool_probe_id IS NOT NULL)"))
+  @@index([cohort_pool_probe_id], map: "sourcing_run_route_allocations_cohort_probe_idx", where: raw("(cohort_pool_probe_id IS NOT NULL)"))
   @@schema("app")
 }
 
@@ -5452,6 +5463,21 @@ model sourcing_enrichment_work_items {
   @@unique([sourcing_run_result_id, phase], map: "sourcing_enrichment_work_items_result_phase_key")
   @@index([attempt_id], map: "sourcing_enrichment_work_items_attempt_idx", where: raw("(attempt_id IS NOT NULL)"))
   @@index([sourcing_run_id, state, phase, selection_rank], map: "sourcing_enrichment_work_items_run_state_idx")
+  @@schema("app")
+}
+
+model sourcing_run_route_policies {
+  id                                   String              @id
+  schema_version                       Int
+  minimum_route_limit                  Int
+  cohort_probe_milli_credits_per_route BigInt
+  cohort_only_person_probe             Boolean
+  recently_left_title_scope            String
+  activated_at                         DateTime?           @db.Timestamptz(6)
+  retired_at                           DateTime?           @db.Timestamptz(6)
+  created_at                           DateTime            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sourcing_run_jobs                    sourcing_run_jobs[]
+
   @@schema("app")
 }
 

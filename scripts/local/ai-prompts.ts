@@ -179,6 +179,67 @@ export const reviewedSearchResolvableStrategyPrompts: readonly ReviewedPromptExp
     }),
   ]);
 
+/**
+ * Anti-pattern coverage and broad cohort template prompts (PRO-203) are their
+ * own reviewed activation set, so the String AI re-runs activate v14/v10 by id
+ * instead of a manual transaction.
+ */
+export const reviewedCoverageStrategyPrompts: readonly ReviewedPromptExpectation[] =
+  Object.freeze([
+    Object.freeze({
+      capability: "strategy_generation",
+      id: "a4000000-0000-4000-8000-000000000019",
+      model: "gpt-5.6-terra",
+      provider: "openai" as const,
+      schemaHash:
+        "bf59b7c3359aa7c0c81161e726aed4a9071294d0f6cdc5ea0d0cafa2fa6a0dfc",
+      templateHash:
+        "4c29887d4fd1e5017eea78f78bb25a63e7f02ecd46b5895186b5e2e564f94a2a",
+      version: 14,
+    }),
+    Object.freeze({
+      capability: "strategy_agent_response",
+      id: "a4000000-0000-4000-8000-000000000020",
+      model: "gpt-5.6-terra",
+      provider: "openai" as const,
+      schemaHash:
+        "422cbab95596a8f479458b6ff2f415ac582d0762040e8729456dec1e8678a7a9",
+      templateHash:
+        "677d3d3248982557f83bc757b9fb7036e977955fb544aeaae079ca6d31970a12",
+      version: 10,
+    }),
+  ]);
+
+/**
+ * Profile-stated criteria prompts (PRO-210) are their own reviewed activation
+ * set, so activating v15/v11 by id never changes v14/v10 behaviour.
+ */
+export const reviewedProfileStatedStrategyPrompts: readonly ReviewedPromptExpectation[] =
+  Object.freeze([
+    Object.freeze({
+      capability: "strategy_generation",
+      id: "a4000000-0000-4000-8000-000000000021",
+      model: "gpt-5.6-terra",
+      provider: "openai" as const,
+      schemaHash:
+        "bf59b7c3359aa7c0c81161e726aed4a9071294d0f6cdc5ea0d0cafa2fa6a0dfc",
+      templateHash:
+        "b3d9ede2732fadc91fa381a1c8ca21c2e73889469bee017cada9364cc244e4ef",
+      version: 15,
+    }),
+    Object.freeze({
+      capability: "strategy_agent_response",
+      id: "a4000000-0000-4000-8000-000000000022",
+      model: "gpt-5.6-terra",
+      provider: "openai" as const,
+      schemaHash:
+        "422cbab95596a8f479458b6ff2f415ac582d0762040e8729456dec1e8678a7a9",
+      templateHash:
+        "fe2b1ec1f95293596713056ba1512179617f2ac84b629b3cf00aef35b30a7264",
+      version: 11,
+    }),
+  ]);
+
 interface PromptDatabaseRow extends QueryResultRow {
   readonly capability: string;
   readonly id: string;
@@ -572,6 +633,8 @@ export function selectReviewedLocalPrompts(arguments_: readonly string[]): {
             ...reviewedRankedRouteStrategyPrompts,
             ...reviewedCompanyCohortRouteStrategyPrompts,
             ...reviewedSearchResolvableStrategyPrompts,
+            ...reviewedCoverageStrategyPrompts,
+            ...reviewedProfileStatedStrategyPrompts,
           ].find((prompt) => prompt.id === id),
         );
   if (
