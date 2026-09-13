@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-13T05:24:42.721Z",
+  "provider": "openai",
+  "automaticRetry": false,
+  "promptId": "a4000000-0000-4000-8000-000000000020",
+  "promptVersion": 10,
+  "model": "gpt-5.6-terra",
+  "templateHash": "677d3d3248982557f83bc757b9fb7036e977955fb544aeaae079ca6d31970a12",
+  "schemaHash": "422cbab95596a8f479458b6ff2f415ac582d0762040e8729456dec1e8678a7a9",
+  "previousTemplateHashMatched": true,
+  "templateHashMatched": true,
+  "schemaHashMatched": true,
+  "outcome": "under_test_passed",
+  "providerCalls": 2,
+  "cases": [
+    {
+      "case": "cohort_deeper_backend",
+      "providerCalls": 1,
+      "outcome": "completed",
+      "providerErrorCode": null,
+      "kind": "grounded_explanation",
+      "warningCode": null,
+      "changedBlocks": null,
+      "proposal": null,
+      "sourceDiagnosis": null,
+      "failingChecks": [],
+      "usage": {
+        "inputTokens": 14780,
+        "outputTokens": 411,
+        "status": "reported"
+      },
+      "passed": true
+    },
+    {
+      "case": "shorten_criteria",
+      "providerCalls": 1,
+      "outcome": "completed",
+      "providerErrorCode": null,
+      "kind": "grounded_explanation",
+      "warningCode": null,
+      "changedBlocks": null,
+      "proposal": null,
+      "sourceDiagnosis": null,
+      "failingChecks": [],
+      "usage": {
+        "inputTokens": 14775,
+        "outputTokens": 531,
+        "status": "reported"
+      },
+      "passed": true
+    }
+  ]
+}

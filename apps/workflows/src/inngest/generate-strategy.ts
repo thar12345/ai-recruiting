@@ -4,11 +4,13 @@ import { eventType, type Inngest } from "inngest";
 
 import {
   completeStrategyGenerationCandidate,
+  failStrategyGenerationAfterRefusals,
   generateStrategyCandidate,
   probeStrategyCandidatePools,
   runStrategyGeneration,
   strategyGenerationRefinementMaximumIterations,
   type StrategyCandidatePoolStepResult,
+  type StrategyGenerationCandidateCommand,
   type StrategyGenerationCandidateStepResult,
   type StrategyGenerationRefinementStore,
   type StrategyGenerationStore,
@@ -217,12 +219,15 @@ export function createGenerateStrategy(
       };
 
       let latestCandidateId: string | null = null;
+      let previousRefusal: StrategyGenerationCandidateCommand["previousRefusal"] =
+        null;
       for (
         let iteration = 0;
         iteration < strategyGenerationRefinementMaximumIterations;
         iteration += 1
       ) {
         const previousCandidateId: string | null = latestCandidateId;
+        const refusal = previousRefusal;
         const generated = (await step.run(
           `generate-strategy-candidate-${iteration}`,
           async () => {
@@ -238,6 +243,7 @@ export function createGenerateStrategy(
                   jobId,
                   outboxEventId: event.data.outboxEventId,
                   previousCandidateId,
+                  previousRefusal: refusal,
                   roleId: event.data.roleId,
                   workflowRunId: runId,
                 },
@@ -257,7 +263,24 @@ export function createGenerateStrategy(
           },
         )) as StrategyGenerationCandidateStepResult;
         if (generated.outcome === "finished") return generated.result;
+        // A refused output is retried within the same three-call budget, with
+        // its closed code when the step reported one; any other rejection
+        // ends refinement.
+        if (
+          generated.outcome === "rejected" &&
+          generated.reason === "invalid_output"
+        ) {
+          previousRefusal =
+            generated.validationErrorCode === null
+              ? null
+              : Object.freeze({
+                  iteration,
+                  validationErrorCode: generated.validationErrorCode,
+                });
+          continue;
+        }
         if (generated.outcome !== "candidate") break;
+        previousRefusal = null;
         latestCandidateId = generated.candidateId;
 
         // Every candidate is counted, the last one too: completion freezes the
@@ -324,7 +347,18 @@ export function createGenerateStrategy(
 
       const acceptedCandidateId = latestCandidateId;
       if (acceptedCandidateId === null) {
-        return inactiveResult(jobId, "already_terminal");
+        // Every model call of the cycle was refused: the job fails with the
+        // last refusal's closed codes instead of keeping no cause.
+        return step.run("fail-strategy-generation-after-refusals", async () => {
+          try {
+            return await failStrategyGenerationAfterRefusals(refinement.store, {
+              claimToken,
+              jobId,
+            });
+          } catch {
+            throw new Error("strategy_generation_refusal_failure_failed");
+          }
+        });
       }
       return step.run("complete-strategy-generation", async () => {
         try {

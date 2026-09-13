@@ -93,6 +93,12 @@ export type StrategyWorkspaceGenerationSnapshot = Readonly<{
   leaseExpiresAt: Date | null;
   outboxEventId: string;
   promptVersionId: string;
+  /**
+   * Every refused attempt of this job in attempt order, with its closed
+   * validation sub-code when validation refused it. Refinement retries carry
+   * their iteration.
+   */
+  refusals: readonly StrategyWorkspaceGenerationRefusal[];
   retryEligible: boolean;
   startedAt: Date | null;
   status:
@@ -106,22 +112,36 @@ export type StrategyWorkspaceGenerationSnapshot = Readonly<{
     "strategy_initial" | "strategy_manual_retry" | "strategy_regeneration";
 }>;
 
+export type StrategyWorkspaceGenerationRefusal = Readonly<{
+  errorCode: string;
+  executionAttemptNumber: number;
+  iteration: number | null;
+  validationErrorCode: string | null;
+}>;
+
 /**
  * The pool state generation recorded for each route of the current version:
  * a measured count with its band, or unmeasured when refinement could not
- * count the route before persisting.
+ * count the route before persisting. A measured route left out of range
+ * because a later regeneration was refused names that refusal.
  */
 export type StrategyWorkspaceGenerationRoutePoolsSnapshot = Readonly<{
   routes: readonly (
     | Readonly<{
         band: "too_broad" | "too_narrow" | "within_range";
         poolState: "measured";
+        refinement: Readonly<{
+          errorCode: string;
+          outcome: "regeneration_refused";
+          validationErrorCode: string | null;
+        }> | null;
         routeId: string | null;
         totalCount: number;
       }>
     | Readonly<{
         band: null;
         poolState: "unmeasured";
+        refinement: null;
         routeId: string | null;
         totalCount: null;
       }>

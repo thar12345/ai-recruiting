@@ -28,6 +28,7 @@ import {
   type StrategyBooleanGroupV1,
   type StrategyBooleanGroupV2,
   type StrategyBooleanGroupV3,
+  type StrategyCriterionV1,
   type StrategyEmploymentFilterLeafV1,
   type StrategyEmploymentFilterLeafV2,
   type StrategyEmploymentFilterLeafV3,
@@ -117,6 +118,15 @@ export type StrategyGenerationPoolEvidenceV1 = Readonly<{
    * keep them byte for byte instead of rebuilding them from the Brains.
    */
   hardConstraints?: readonly StrategyHardConstraintV3[];
+  /**
+   * The measured candidate's hard_exclude and penalty criteria with the
+   * source keys that ground them, so a regeneration keeps every anti-pattern
+   * covered while it changes routes. Absent when it had none.
+   */
+  coverageCriteria?: readonly Readonly<{
+    criterion: StrategyCriterionV1;
+    sourceKeys: readonly string[];
+  }>[];
   routes: readonly Readonly<{
     band: "too_broad" | "too_narrow" | "unavailable" | "within_range";
     intent: string | null;
@@ -144,6 +154,14 @@ type ExactStrategyGenerationInputBase = Readonly<{
   asOfDate: string;
   /** Present only on a pool-refinement regeneration. */
   poolEvidence?: StrategyGenerationPoolEvidenceV1;
+  /**
+   * Present only on a retry after a refused candidate of the same refinement
+   * cycle: the closed validation code that refused it.
+   */
+  previousRefusal?: Readonly<{
+    iteration: number;
+    validationErrorCode: StrategyGenerationValidationErrorCode;
+  }>;
   company: Readonly<{ id: string; name: string }>;
   companyBrain: Readonly<{
     coverage: Readonly<Record<CompanyBrainSection, CompanyBrainCoverage>>;
@@ -439,6 +457,8 @@ export interface StrategyGenerationStore {
         errorCode: StrategyGenerationErrorCode;
         jobId: string;
         retryable: boolean;
+        /** The closed sub-code a validation refusal keeps on the attempt. */
+        validationErrorCode: StrategyGenerationValidationErrorCode | null;
       }>,
   ) => Promise<
     Readonly<{
@@ -1467,6 +1487,7 @@ async function persistFailure(
     providerResponseId: failure.providerResponseId,
     retryable: strategyGenerationErrorIsRetryable(failure.errorCode),
     usageMeasurementStatus: failure.usageMeasurementStatus,
+    validationErrorCode,
   });
   if (failed.outcome === "claim_lost") {
     return safeRunResult(claim.jobId, "stale");

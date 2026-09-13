@@ -18,6 +18,7 @@ import {
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import {
+  companyCohortPersonProbeRunMilliCredits,
   sourcingRunPolicyV1,
   strategyCompanyCohortPolicyV1,
   strategyFiltersV3Schema,
@@ -133,8 +134,9 @@ function lifecycleView(
 }
 
 /**
- * The Company Search ceiling a Run pins for the exact Strategy's company cohort
- * routes (`Σ companyLimit × 30`), matching the database reservation.
+ * The company cohort ceilings a Run pins for the exact Strategy's company
+ * cohort routes, matching the database reservation: each route's Company
+ * Search (`companyLimit × 30`) and its narrowed person-pool count (30).
  */
 function cohortCompanySearchMilliCredits(content: unknown): number {
   const filters =
@@ -143,11 +145,14 @@ function cohortCompanySearchMilliCredits(content: unknown): number {
       : undefined;
   const parsed = strategyFiltersV3Schema.safeParse(filters);
   if (!parsed.success) return 0;
-  return strategyCompanyCohortRouteLimits(parsed.data).reduce(
-    (total, companyLimit) =>
-      total +
-      companyLimit * strategyCompanyCohortPolicyV1.milliCreditsPerCompany,
-    0,
+  const companyLimits = strategyCompanyCohortRouteLimits(parsed.data);
+  return (
+    companyLimits.reduce(
+      (total, companyLimit) =>
+        total +
+        companyLimit * strategyCompanyCohortPolicyV1.milliCreditsPerCompany,
+      0,
+    ) + companyCohortPersonProbeRunMilliCredits(companyLimits.length)
   );
 }
 
