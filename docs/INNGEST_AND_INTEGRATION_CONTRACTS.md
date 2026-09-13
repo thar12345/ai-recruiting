@@ -435,6 +435,14 @@ An exact definite retry revalidates the current control-owner and provider-
 effect claim fences, then replays the same immutable admission without creating
 new permission. Revocation blocks never-admitted effects; an ambiguous effect
 continues through readback rather than requesting another admission.
+A typed leads-add `not_dispatched` response takes a different, terminal path:
+the exact control, effect, batch and untouched enrollments settle together, the
+original ledger-day debit remains spent, and future obligations disappear.
+Only a still-eligible membership on a strictly later authorized day may create
+one lineage-linked successor batch. Its new batch UUID produces a new control,
+provider-effect key and fresh SND-20B admission decision; the failed predecessor
+is never reopened. A suppression winner remains blocked and its ordered Stop
+must settle before later add work can pass the provider-control lane.
 A prior-day active readback proves neither unattended expiry nor safe reopening,
 so renewal returns a named proof-required block and allocates no provider
 effect. Release remains separately gated, so registration is not by itself a

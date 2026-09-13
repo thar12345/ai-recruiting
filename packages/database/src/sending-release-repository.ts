@@ -86,6 +86,7 @@ export interface SendingReleaseDatabaseStore {
   readonly markLeadsAddDispatched: SendingReleaseStore["markLeadsAddDispatched"];
   readonly settleLeadsAddControl: SendingReleaseStore["settleLeadsAddControl"];
   readonly retryLeadsAddControl: SendingReleaseStore["retryLeadsAddControl"];
+  readonly settleNotDispatchedLeadsAdd: SendingReleaseStore["settleNotDispatchedLeadsAdd"];
   readonly settleTerminalLeadsAddFailure: SendingReleaseStore["settleTerminalLeadsAddFailure"];
   readonly settleLeadsAddBatch: SendingReleaseStore["settleLeadsAddBatch"];
   readonly settlePendingEnrollments: SendingReleaseStore["settlePendingEnrollments"];
@@ -1029,6 +1030,45 @@ export function createSendingReleaseRepository(
       };
     },
 
+    async settleNotDispatchedLeadsAdd(
+      command: Parameters<
+        SendingReleaseStore["settleNotDispatchedLeadsAdd"]
+      >[0],
+    ) {
+      if (
+        !isRecord(command) ||
+        !isUuid(command.requestId) ||
+        !isUuid(command.ownerToken) ||
+        !isUuid(command.effectToken) ||
+        !isUuid(command.releaseBatchId) ||
+        !Number.isSafeInteger(command.ownerGeneration) ||
+        !Number.isSafeInteger(command.effectGeneration)
+      )
+        throw createError("invalid_input");
+      const result = await runQuery(
+        createError,
+        () => execute`
+        select private.settle_release_not_dispatched(
+          ${command.requestId}::uuid,
+          ${command.ownerToken}::uuid,
+          ${command.ownerGeneration}::bigint,
+          ${command.effectToken}::uuid,
+          ${command.effectGeneration}::bigint,
+          ${command.releaseBatchId}::uuid
+        ) as "outcome"
+      `,
+      );
+      const row = optionalRow(createError, result);
+      if (row === null) throw createError("invalid_result");
+      return {
+        outcome: token<"settled" | "stale" | "missing">(
+          createError,
+          row.outcome,
+          settleOutcomes,
+        ),
+      };
+    },
+
     async settleTerminalLeadsAddFailure(
       command: Parameters<
         SendingReleaseStore["settleTerminalLeadsAddFailure"]
@@ -1142,6 +1182,8 @@ export function sendingReleaseStoreFor(
     markLeadsAddDispatched: (input) => store.markLeadsAddDispatched(input),
     settleLeadsAddControl: (command) => store.settleLeadsAddControl(command),
     retryLeadsAddControl: (command) => store.retryLeadsAddControl(command),
+    settleNotDispatchedLeadsAdd: (command) =>
+      store.settleNotDispatchedLeadsAdd(command),
     settleTerminalLeadsAddFailure: (command) =>
       store.settleTerminalLeadsAddFailure(command),
     settleLeadsAddBatch: (command) => store.settleLeadsAddBatch(command),

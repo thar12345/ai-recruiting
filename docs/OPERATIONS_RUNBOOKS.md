@@ -1299,6 +1299,33 @@ A5-18 computes receptivity signals deterministically inside
 5. Run a no-side-effect capability probe, then one synthetic idempotent action. Invoking `reconcile-provider-v1` (`inngest api invoke-function provena-workflows reconcile-provider-v1 --data '{}'`) is that probe: a run whose output shows `probed: 1` and the row back at `connected` confirms the key.
 6. Reconcile overlapping time windows before restoring normal concurrency. Effects the reconciler could not settle are `provider_failure` operator tasks with dedupe key `provider_effect:<effect>:<mailbox id>`; their claims stay held until a person resolves them.
 
+### Release batch proven not dispatched
+
+Use this path only when the provider adapter returns its typed
+`not_dispatched` result and therefore proves the exact leads-add request did not
+cross transport. A timeout, thrown error, missing response, partial response or
+unknown settlement is ambiguous and must remain on the reconciliation path.
+
+1. Confirm the stored control request, owner/effect generations, batch UUID,
+   provider campaign and mailbox are the exact claimed operation. Do not infer
+   safety from an empty provider listing.
+2. Let `release-sends-v1` invoke the protected terminal settlement. It fails the
+   batch and effect, marks unresolved members `not_dispatched`, and does not halt
+   the mailbox or disconnect the provider.
+3. Verify the batch is terminal and the original ledger day's `released_count`
+   and available capacity did not decrease. Never edit or decrement ledger rows
+   to recover capacity.
+4. Verify only still-eligible, unsuppressed memberships returned to the release
+   queue. A concurrent suppression or invalidated or changed contact must win
+   and must not be repaired manually.
+5. Do not retry the failed batch or its provider effect key. Same-day release is
+   intentionally refused. On a later authorized ledger day, the ordinary sweep
+   may create one new batch and enrollment with exact predecessor lineage while
+   retaining the original address ownership and failed history.
+6. If any provider lead, send, reply or contradictory dispatch evidence later
+   appears, stop release for that mailbox, preserve both histories, and open an
+   incident. Do not relabel the old result or merge enrollment rows.
+
 ### OpenAI safe failure classification
 
 Campaign-copy drafting uses the workflows-only `OPENAI_API_KEY`; follow the

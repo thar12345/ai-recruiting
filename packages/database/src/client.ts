@@ -2169,6 +2169,11 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return sendingRelease.retryLeadsAddControl(...arguments_);
     },
+    settleNotDispatchedLeadsAdd: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.settleNotDispatchedLeadsAdd(...arguments_);
+    },
     settleTerminalLeadsAddFailure: async (...arguments_) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();

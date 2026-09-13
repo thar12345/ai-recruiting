@@ -182,7 +182,7 @@ describe("runOrderedLeadsAdd", () => {
   });
 
   describe("crash matrix", () => {
-    it("provable failure before HTTP releases both fences for replay", async () => {
+    it("terminally settles a typed provider non-dispatch", async () => {
       const store = createFakeReleaseStore({
         batches: [batch({ batchId: "batch-one" })],
       });
@@ -207,7 +207,18 @@ describe("runOrderedLeadsAdd", () => {
         reason: "transport_failed_before_request",
       });
       expect(store.callsTo("markLeadsAddDispatched")).toHaveLength(0);
-      expect(store.callsTo("retryLeadsAddControl")).toHaveLength(1);
+      expect(store.callsTo("retryLeadsAddControl")).toHaveLength(0);
+      expect(store.callsTo("settleNotDispatchedLeadsAdd")).toHaveLength(1);
+      expect(store.callsTo("settleNotDispatchedLeadsAdd")[0]).toMatchObject({
+        batchId: "batch-one",
+        detail: {
+          requestId: command.controlRequestId,
+          ownerToken: "owner-token-one",
+          ownerGeneration: 7,
+          effectToken: "effect-token-one",
+          effectGeneration: 2,
+        },
+      });
       expect(store.settlements).toHaveLength(0);
     });
 
@@ -215,7 +226,7 @@ describe("runOrderedLeadsAdd", () => {
       "dispatch_boundary_invalid",
       "provider_deadline_expired_before_call",
     ])(
-      "releases both fences for typed pre-dispatch reason %s",
+      "terminally settles typed provider non-dispatch reason %s",
       async (reasonCode) => {
         const store = createFakeReleaseStore({
           batches: [batch({ batchId: "batch-one" })],
@@ -236,21 +247,18 @@ describe("runOrderedLeadsAdd", () => {
         });
         expect(provider.dispatchesTo("addLeads")).toHaveLength(0);
         expect(store.callsTo("markLeadsAddDispatched")).toHaveLength(0);
-        expect(store.callsTo("retryLeadsAddControl")).toHaveLength(1);
+        expect(store.callsTo("retryLeadsAddControl")).toHaveLength(0);
+        expect(store.callsTo("settleNotDispatchedLeadsAdd")).toHaveLength(1);
         expect(store.settlements).toHaveLength(0);
       },
     );
 
-    it("replays the immutable batch after a provable pre-dispatch failure", async () => {
+    it("does not reopen the immutable batch after provider non-dispatch", async () => {
       const store = createFakeReleaseStore({
         batches: [batch({ batchId: "batch-one" })],
       });
       const provider = createFakeSendingCampaign({
-        addLeads: [
-          { interrupt: "before_request" },
-          { interrupt: null, result: acceptedAdd(2) },
-        ],
-        listLeads: [{ interrupt: null, result: leadPage(bothLeads) }],
+        addLeads: [{ interrupt: "before_request" }],
       });
 
       expect(
@@ -260,18 +268,11 @@ describe("runOrderedLeadsAdd", () => {
           clock,
         ),
       ).toMatchObject({ outcome: "refused_before_dispatch" });
-      expect(
-        await runOrderedLeadsAdd(
-          { store: store.store, provider: provider.port },
-          command,
-          clock,
-        ),
-      ).toMatchObject({ outcome: "added", accepted: 2 });
-
-      expect(provider.callsTo("addLeads")).toHaveLength(2);
-      expect(provider.dispatchesTo("addLeads")).toHaveLength(1);
-      expect(store.callsTo("retryLeadsAddControl")).toHaveLength(1);
-      expect(store.callsTo("markLeadsAddDispatched")).toHaveLength(1);
+      expect(provider.callsTo("addLeads")).toHaveLength(1);
+      expect(provider.dispatchesTo("addLeads")).toHaveLength(0);
+      expect(store.callsTo("retryLeadsAddControl")).toHaveLength(0);
+      expect(store.callsTo("settleNotDispatchedLeadsAdd")).toHaveLength(1);
+      expect(store.callsTo("markLeadsAddDispatched")).toHaveLength(0);
     });
 
     it("does not enter transport when the durable dispatch marker is stale", async () => {
@@ -295,8 +296,36 @@ describe("runOrderedLeadsAdd", () => {
       });
       expect(provider.callsTo("addLeads")).toHaveLength(1);
       expect(provider.dispatchesTo("addLeads")).toHaveLength(0);
-      expect(store.callsTo("retryLeadsAddControl")).toHaveLength(1);
+      expect(store.callsTo("retryLeadsAddControl")).toHaveLength(0);
+      expect(store.callsTo("settleNotDispatchedLeadsAdd")).toHaveLength(1);
     });
+
+    it.each(["stale", "missing"] as const)(
+      "fails closed when typed non-dispatch settlement is %s",
+      async (outcome) => {
+        const store = createFakeReleaseStore({
+          batches: [batch({ batchId: "batch-one" })],
+          settleNotDispatched: [{ outcome }],
+        });
+        const provider = createFakeSendingCampaign({
+          addLeads: [{ interrupt: "before_request" }],
+        });
+
+        await expect(
+          runOrderedLeadsAdd(
+            { store: store.store, provider: provider.port },
+            command,
+            clock,
+          ),
+        ).resolves.toEqual({
+          outcome: "not_claimed",
+          batchId: "batch-one",
+          reason: `not_dispatched_settlement_${outcome}`,
+        });
+        expect(store.callsTo("retryLeadsAddControl")).toHaveLength(0);
+        expect(store.callsTo("settleNotDispatchedLeadsAdd")).toHaveLength(1);
+      },
+    );
 
     it("keeps an untyped boundary failure ambiguous rather than replaying", async () => {
       const store = createFakeReleaseStore({

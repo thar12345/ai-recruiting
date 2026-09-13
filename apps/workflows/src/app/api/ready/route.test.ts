@@ -448,6 +448,7 @@ function databaseHandle(
     markLeadsAddDispatched: vi.fn(),
     settleLeadsAddControl: vi.fn(),
     retryLeadsAddControl: vi.fn(),
+    settleNotDispatchedLeadsAdd: vi.fn(),
     settleTerminalLeadsAddFailure: vi.fn(),
     settleLeadsAddBatch: vi.fn(),
     settlePendingEnrollments: vi.fn(),

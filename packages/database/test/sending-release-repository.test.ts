@@ -300,6 +300,48 @@ describe("sending release repository", () => {
     ).resolves.toEqual({ outcome: "released" });
   });
 
+  it.each(["settled", "stale", "missing"] as const)(
+    "settles typed non-dispatch under the exact fences as %s",
+    async (outcome) => {
+      const { execute, store } = repository([{ outcome }]);
+
+      await expect(
+        store.settleNotDispatchedLeadsAdd({
+          requestId: batchId,
+          ownerToken: campaignId,
+          ownerGeneration: 2,
+          effectToken: connectionId,
+          effectGeneration: 3,
+          releaseBatchId: inboxId,
+        }),
+      ).resolves.toEqual({ outcome });
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(execute.mock.calls[0]?.slice(1)).toEqual([
+        batchId,
+        campaignId,
+        2,
+        connectionId,
+        3,
+        inboxId,
+      ]);
+    },
+  );
+
+  it("refuses an unknown typed non-dispatch settlement outcome", async () => {
+    const { store } = repository([{ outcome: "released" }]);
+
+    await expect(
+      store.settleNotDispatchedLeadsAdd({
+        requestId: batchId,
+        ownerToken: campaignId,
+        ownerGeneration: 2,
+        effectToken: connectionId,
+        effectGeneration: 3,
+        releaseBatchId: inboxId,
+      }),
+    ).rejects.toMatchObject({ code: "invalid_result" });
+  });
+
   it.each([
     "conflict",
     "invalid_request",

@@ -426,6 +426,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.send_release_not_dispatched_settlements",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sending_address_current_owners",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sending_address_ownership",
       "disposition": "exported"
     },

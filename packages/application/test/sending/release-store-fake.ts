@@ -46,6 +46,9 @@ export type FakeReleaseStoreOptions = Readonly<{
   retryLeadsAdd?: readonly Readonly<{
     outcome: "released" | "stale" | "missing" | "unavailable";
   }>[];
+  settleNotDispatched?: readonly Readonly<{
+    outcome: "settled" | "stale" | "missing";
+  }>[];
   markLeadsAdd?: readonly Readonly<{
     outcome: "marked" | "already_marked" | "stale";
   }>[];
@@ -258,6 +261,20 @@ export function createFakeReleaseStore(
       return (
         take("retryLeadsAdd", options.retryLeadsAdd) ?? {
           outcome: "released",
+        }
+      );
+    },
+    settleNotDispatchedLeadsAdd: async (command) => {
+      record("settleNotDispatchedLeadsAdd", command.releaseBatchId, {
+        requestId: command.requestId,
+        ownerToken: command.ownerToken,
+        ownerGeneration: command.ownerGeneration,
+        effectToken: command.effectToken,
+        effectGeneration: command.effectGeneration,
+      });
+      return (
+        take("settleNotDispatched", options.settleNotDispatched) ?? {
+          outcome: "settled",
         }
       );
     },

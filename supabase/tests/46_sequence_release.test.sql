@@ -5,7 +5,7 @@
 -- once to the runner and N times to a call-counting shim, and this suite's
 -- declared plan must not depend on which rule the reader applies.
 begin;
-select plan(159);
+select plan(194);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.m10(n integer) returns uuid language sql immutable as $fn$
@@ -463,8 +463,8 @@ select is(
         join pg_catalog.pg_attribute as attribute
           on attribute.attrelid = 'app.sending_address_ownership'::regclass
             and attribute.attname = wanted.name)),
-  1,
-  'one total unique key owns mailbox and address, with no predicate that would let a state release it');
+  0,
+  'ownership history no longer conflates immutable claims with the current-owner key');
 
 select ok(
   private.normalize_email('Person1+tag@Example.Test') = 'person1@example.test',
@@ -1986,6 +1986,278 @@ select is((select outcome from m10_long_gap_replay), 'replayed',
 select is((select batch_id from m10_long_gap_replay),
   (select batch_id from m10_long_gap_release),
   'exact replay returns the original frozen batch rather than claiming the address again');
+
+-- ---------------------------------------------------------------------------
+-- Proven non-dispatch: conservative debit and later-day successor
+-- ---------------------------------------------------------------------------
+
+-- Undo the deliberately fabricated terminal state immediately above so this
+-- whole untouched batch can exercise the protected settlement door.
+update app.sequence_enrollments
+set status = 'pending'::app.sequence_status, completed_at = null
+where release_batch_id = (select batch_id from m10_long_gap_release);
+update app.campaign_memberships
+set status = 'enrolled'::app.campaign_member_status, blocked_reason = null
+where id in (select membership_id from m10_long_gap);
+
+select outcome from private.enqueue_provider_campaign_control(
+  pg_temp.m10(4500), pg_temp.m10(4001), 'send_release_batch',
+  (select batch_id from m10_long_gap_release), 'leads_add',
+  (select request_hash from app.send_release_batches
+    where id = (select batch_id from m10_long_gap_release)), 1);
+
+create temporary table m10_not_dispatched_claim as
+select * from private.claim_provider_campaign_control(
+  pg_temp.m10(4500), pg_temp.m10(4501), pg_temp.m10(4502), 300);
+select is((select dispatch_started_at from app.provider_campaign_control_requests
+    where id = pg_temp.m10(4500)), null,
+  'the typed before-request path retains an exact claimed effect without a dispatch marker');
+
+create temporary table m10_suppression_race_result(
+  outcome text, suppression_id uuid) on commit drop;
+grant select, insert on m10_suppression_race_result to provena_web;
+set local role provena_web;
+insert into m10_suppression_race_result
+select outcome, suppression_id from private.apply_company_suppression(
+    pg_temp.m10(11), pg_temp.m10(1), pg_temp.m10(22), 'Long Gap 5',
+    'not_interested', 'manual',
+    pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+      'kind', 'email', 'rawValue', 'long-gap-5@example.test',
+      'normalizedValue', 'long-gap-5@example.test')),
+    now(), pg_temp.m10(4597));
+set local role provena_migrator;
+select is((select outcome from m10_suppression_race_result),
+  'created', 'a suppression may overtake an untouched claimed add before settlement');
+set local role provena_web;
+select is((select outcome from private.revoke_company_suppression(
+    pg_temp.m10(11), pg_temp.m10(1), pg_temp.m10(22),
+    (select suppression_id from m10_suppression_race_result),
+    'Synthetic non-dispatch revocation race', now(), pg_temp.m10(4596))),
+  'revoked', 'revocation leaves the durable suppression stop state intact');
+set local role provena_migrator;
+
+select is(private.settle_release_not_dispatched(
+    pg_temp.m10(4500), pg_temp.m10(4501),
+    (select owner_generation from m10_not_dispatched_claim), pg_temp.m10(4598),
+    (select effect_generation from m10_not_dispatched_claim),
+    (select batch_id from m10_long_gap_release)),
+  'stale', 'an unmarked claim cannot settle with a different effect fence');
+
+create temporary table m10_not_dispatched_result(outcome text) on commit drop;
+insert into m10_not_dispatched_result
+select private.settle_release_not_dispatched(
+  pg_temp.m10(4500), pg_temp.m10(4501),
+  (select owner_generation from m10_not_dispatched_claim), pg_temp.m10(4502),
+  (select effect_generation from m10_not_dispatched_claim),
+  (select batch_id from m10_long_gap_release));
+
+select is((select outcome from m10_not_dispatched_result), 'settled',
+  'typed not_dispatched settles the exact control, effect and batch');
+select is((select state || ':' || failure_code from app.send_release_batches
+    where id = (select batch_id from m10_long_gap_release)),
+  'failed:provider_not_dispatched', 'the exact batch is terminally failed by name');
+select is((select resolution || ':' || reason from app.provider_campaign_control_requests
+    where id = pg_temp.m10(4500)), 'not_dispatched:not_dispatched',
+  'the control preserves the typed non-dispatch resolution');
+select is((select response_json ->> 'errorCode' from app.idempotency_records
+    where scope = 'provider_effect:instantly'
+      and idempotency_key = 'v1|instantly_leads_add|'
+        || (select batch_id::text from m10_long_gap_release)),
+  'not_dispatched', 'the exact provider effect is terminal rather than retryable');
+select is((select released_count from app.mailbox_send_ledger
+    where sending_inbox_id = pg_temp.m10(63) and policy_day = date '2026-09-08'),
+  5, 'non-dispatch does not refund the original ledger debit');
+select is(private.sending_day_outstanding(pg_temp.m10(63), date '2026-09-16'), 0,
+  'terminal non-dispatch removes every projected future obligation');
+select is(private.sending_day_outstanding(pg_temp.m10(63), date '2026-09-08'), 5,
+  'terminal non-dispatch still consumes capacity on the exact original ledger day');
+select is((select pg_catalog.count(*)::integer from app.campaign_memberships
+    where id in (select membership_id from m10_long_gap)
+      and status = 'email_eligible'::app.campaign_member_status),
+  4, 'only the still-safe memberships return to the release queue');
+select is((select status::text || ':' || blocked_reason
+    from app.campaign_memberships
+    where id = (select membership_id from m10_long_gap where slot = 5)),
+  'blocked:suppressed', 'a suppression winner remains blocked rather than being requeued');
+select is((select status::text || ':' || stop_reason
+    from app.sequence_enrollments
+    where campaign_membership_id = (select membership_id from m10_long_gap where slot = 5)),
+  'stopping:suppressed', 'the existing provider-stop obligation remains authoritative');
+create temporary table m10_suppression_stop as
+select transition.id, transition.control_generation
+from app.enrollment_control_transitions as transition
+where transition.campaign_membership_id = (
+    select membership_id from m10_long_gap where slot = 5)
+  and transition.kind = 'stop' and transition.cause = 'suppression';
+grant select on m10_suppression_stop to provena_worker;
+set local role provena_worker;
+select is((select outcome from private.claim_enrollment_control_request(
+    (select id from m10_suppression_stop), 'm10-suppression-stop-worker',
+    pg_temp.m10(4580), pg_temp.m10(4581), 300)),
+  'claimed', 'the suppression stop drains before a later add can enter the lane');
+select is(private.mark_enrollment_control_request_dispatched(
+    (select id from m10_suppression_stop), pg_temp.m10(4580)),
+  'dispatched', 'the suppression stop records its exact provider boundary');
+select is((select outcome from private.record_enrollment_stopped(
+    (select id from m10_suppression_stop), pg_temp.m10(4580),
+    (select control_generation from m10_suppression_stop),
+    pg_catalog.jsonb_build_object(
+      'providerCampaignId', pg_temp.m10(4001), 'scope', 'lead',
+      'observedAt', pg_catalog.clock_timestamp(), 'leadInterestStatus', -1))),
+  'stopped', 'provider readback settles the suppression stop before successor work');
+set local role provena_migrator;
+select ok((select halted_at is null from app.sending_inboxes where id = pg_temp.m10(63))
+    and (select status = 'connected'::app.connection_status
+      from app.provider_connections where id = pg_temp.m10(51)),
+  'proven non-dispatch neither halts the inbox nor disconnects the provider');
+select is(private.settle_release_not_dispatched(
+    pg_temp.m10(4500), pg_temp.m10(4501),
+    (select owner_generation from m10_not_dispatched_claim), pg_temp.m10(4502),
+    (select effect_generation from m10_not_dispatched_claim),
+    (select batch_id from m10_long_gap_release)),
+  'settled', 'the exact settlement fence replays');
+select is(private.settle_release_not_dispatched(
+    pg_temp.m10(4500), pg_temp.m10(4599),
+    (select owner_generation from m10_not_dispatched_claim), pg_temp.m10(4502),
+    (select effect_generation from m10_not_dispatched_claim),
+    (select batch_id from m10_long_gap_release)),
+  'stale', 'a changed settlement fence cannot replay');
+
+update app.mailbox_send_ledger set total_allowance = 5
+where sending_inbox_id = pg_temp.m10(63) and policy_day = date '2026-09-08';
+update app.provider_campaigns set confirmed_daily_limit = 5
+where id = pg_temp.m10(4001);
+create temporary table m10_same_day_capacity as
+select * from private.release_members(
+  pg_temp.m10(63), pg_temp.m10(4001),
+  array[(select membership_id from m10_long_gap where slot = 6)],
+  pg_temp.m10(4508), 'same-day-capacity', pg_temp.m10(4509));
+select is((select outcome from m10_same_day_capacity), 'no_capacity',
+  'a second same-day release cannot reuse capacity spent by proven non-dispatch');
+
+update app.mailbox_send_ledger set total_allowance = 30
+where sending_inbox_id = pg_temp.m10(63) and policy_day = date '2026-09-08';
+update app.provider_campaigns set confirmed_daily_limit = 30
+where id = pg_temp.m10(4001);
+
+create temporary table m10_same_day_successor as
+select * from private.release_members(
+  pg_temp.m10(63), pg_temp.m10(4001),
+  array[(select membership_id from m10_long_gap where slot = 1)],
+  pg_temp.m10(4510), 'same-day-not-dispatched', pg_temp.m10(4511));
+select is((select outcome from m10_same_day_successor), 'nothing_released',
+  'the SQL admission fence refuses a successor on the debited ledger day');
+
+insert into app.mailbox_send_ledger(company_id, sending_inbox_id, policy_day,
+    policy_snapshot_json, send_time_zone, window_start_at, window_end_at,
+    total_allowance, ramp_day, sent_count)
+values(pg_temp.m10(22), pg_temp.m10(63), date '2026-09-09', pg_temp.m10_snapshot(),
+  'America/Chicago', now() - interval '1 hour', now() + interval '4 hours', 30, 7, 0);
+insert into app.provider_campaign_transitions(id, provider_campaign_id, campaign_id, role_id,
+    company_id, kind, step, state, desired_generation, request_hash, inputs_json,
+    ledger_day, settled_at)
+values(pg_temp.m10(4512), pg_temp.m10(4001), pg_temp.m10(73), pg_temp.m10(33),
+  pg_temp.m10(22), 'authorize_day', 'verify_day', 'done', 1,
+  pg_catalog.repeat('9', 64), '{"schemaVersion":1}', date '2026-09-09', now());
+update app.provider_campaigns
+set authorized_ledger_day = date '2026-09-09', authorized_transition_id = pg_temp.m10(4512),
+  confirmed_window_start_at = now() - interval '1 hour',
+  confirmed_window_end_at = now() + interval '4 hours', authorization_confirmed_at = now()
+where id = pg_temp.m10(4001);
+
+create temporary table m10_later_successor as
+select * from private.release_members(
+  pg_temp.m10(63), pg_temp.m10(4001),
+  array[(select membership_id from m10_long_gap where slot = 1)],
+  pg_temp.m10(4513), 'later-day-not-dispatched', pg_temp.m10(4514));
+select is((select outcome from m10_later_successor), 'released',
+  'a strictly later authorized day may create one new batch');
+select isnt((select batch_id from m10_later_successor),
+  (select batch_id from m10_long_gap_release),
+  'the successor uses a new batch UUID rather than reopening history');
+select is((select pg_catalog.count(*)::integer
+    from app.send_release_batch_members as successor
+    join app.send_release_batch_members as predecessor
+      on predecessor.id = successor.predecessor_batch_member_id
+    where successor.release_batch_id = (select batch_id from m10_later_successor)
+      and predecessor.release_batch_id = (select batch_id from m10_long_gap_release)),
+  1, 'the successor batch member names its exact causal predecessor');
+select is((select pg_catalog.count(*)::integer from app.sending_address_ownership
+    where sending_inbox_id = pg_temp.m10(63)
+      and normalized_email = (select 'long-gap-' || slot || '@example.test'
+        from m10_long_gap where slot = 1)),
+  2, 'both immutable ownership claims remain available for reply attribution');
+select is((select ownership.sequence_enrollment_id
+    from app.sending_address_current_owners as current_owner
+    join app.sending_address_ownership as ownership on ownership.id = current_owner.ownership_id
+    where current_owner.sending_inbox_id = pg_temp.m10(63)
+      and current_owner.normalized_email = 'long-gap-1@example.test'),
+  (select sequence_enrollment_id from app.send_release_batch_members
+    where release_batch_id = (select batch_id from m10_later_successor)),
+  'the current-owner pointer advances to the lineage-linked successor');
+select is((select released_count from app.mailbox_send_ledger
+    where sending_inbox_id = pg_temp.m10(63) and policy_day = date '2026-09-09'),
+  1, 'the successor spends only the later day while the earlier debit remains');
+
+create temporary table m10_successor_enqueue as
+select outcome from private.enqueue_provider_campaign_control(
+  pg_temp.m10(4520), pg_temp.m10(4001), 'send_release_batch',
+  (select batch_id from m10_later_successor), 'leads_add',
+  (select request_hash from app.send_release_batches
+    where id = (select batch_id from m10_later_successor)), 1);
+select is((select outcome from m10_successor_enqueue), 'enqueued',
+  'the successor add enters the ordered provider-control lane');
+create temporary table m10_successor_claim as
+select * from private.claim_provider_campaign_control(
+  pg_temp.m10(4520), pg_temp.m10(4521), pg_temp.m10(4522), 300);
+select is((select outcome from m10_successor_claim), 'claimed',
+  'the successor add claims its exact control and effect fences');
+select is(private.mark_release_control_dispatched(
+    pg_temp.m10(4520), pg_temp.m10(4521),
+    (select owner_generation from m10_successor_claim)),
+  'marked', 'the later-day successor records its real provider-call boundary');
+select is(private.settle_release_not_dispatched(
+    pg_temp.m10(4520), pg_temp.m10(4521),
+    (select owner_generation from m10_successor_claim), pg_temp.m10(4522),
+    (select effect_generation from m10_successor_claim),
+    (select batch_id from m10_later_successor)),
+  'stale', 'a dispatched add can never be rewritten as proven non-dispatch');
+
+create temporary table m10_successor_settlement as
+select * from private.settle_release_leads_add(
+  pg_temp.m10(4520), pg_temp.m10(4521),
+  (select owner_generation from m10_successor_claim), pg_temp.m10(4522),
+  (select effect_generation from m10_successor_claim),
+  'confirmed', 'readback', null,
+  (select batch_id from m10_later_successor), 'per_item_response', true,
+  pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+    'sequenceEnrollmentId', (select sequence_enrollment_id
+      from app.send_release_batch_members
+      where release_batch_id = (select batch_id from m10_later_successor)),
+    'outcome', 'accepted', 'providerLeadId', 'successor-lead-1',
+    'connectionId', pg_temp.m10(51),
+    'providerCampaignId', pg_temp.m10(4001),
+    'sendingInboxId', pg_temp.m10(63),
+    'normalizedEmail', 'long-gap-1@example.test')),
+  pg_temp.m10(4523));
+select is((select outcome from m10_successor_settlement), 'settled',
+  'the later-day successor can be accepted through the canonical fenced writer');
+select is((select provider_lead_id from app.sending_address_ownership
+    where sequence_enrollment_id = (select sequence_enrollment_id
+      from app.send_release_batch_members
+      where release_batch_id = (select batch_id from m10_later_successor))),
+  'successor-lead-1',
+  'acceptance attaches the provider lead only to the successor ownership history row');
+
+create temporary table m10_successor_webhook as
+select * from private.find_enrollment_for_webhook(
+  pg_temp.m10(51), 'ext-campaign-long-gap', 'long-gap-1@example.test', null);
+select is((select outcome || ':' || sequence_enrollment_id::text
+    from m10_successor_webhook),
+  'matched:' || (select sequence_enrollment_id::text
+    from app.send_release_batch_members
+    where release_batch_id = (select batch_id from m10_later_successor)),
+  'address-only reply webhook attribution follows the accepted current successor');
 
 select * from finish();
 rollback;

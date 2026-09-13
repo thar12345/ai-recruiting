@@ -1674,6 +1674,14 @@ An exact definite retry of the same immutable provider effect must revalidate
 its current control and effect claims and replay the original admission; it
 must not manufacture fresh permission. Revocation blocks effects that were
 never admitted, while ambiguous effects remain on their readback path.
+If the leads-add adapter instead proves the request never entered transport,
+the worker terminally settles that immutable control, effect, batch and its
+untouched enrollments as `not_dispatched`. Future obligations are removed while
+the original ledger-day debit remains spent. A still-eligible Member returns to
+the release queue, but only a strictly later authorized day may create the one
+lineage-linked successor batch, control, effect key and fresh SND-20B admission;
+the failed batch is never reopened. Suppression that won the race remains
+blocked and keeps its ordered stop obligation.
 Merging the checked code records no evidence or authorization, deploys nothing,
 activates no hosted gate or provider credential, authorizes no paid effect and
 sends no email. A committed revocation blocks future admissions; it does not

@@ -872,6 +872,12 @@ An exact definite retry of the same immutable provider effect revalidates the
 current control and effect claims and replays its original admission without
 creating fresh permission. Revocation blocks effects that were never admitted;
 ambiguous effects remain on readback.
+Typed provider `not_dispatched` after a leads-add attempt is terminal for that
+immutable batch and effect. The worker removes its future obligations, preserves
+the original-day debit, and requeues only memberships that remain eligible. A
+strictly later authorized day can create exactly one lineage-linked successor,
+whose new control and effect key require fresh SND-20B admission; suppression
+winners remain blocked and retain their ordered stop work.
 
 SND-20 controlled release is not complete. The checked implementation deploys
 nothing, activates no provider credential or hosted gate, records no evidence or

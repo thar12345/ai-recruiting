@@ -29,11 +29,13 @@ import { admitSendingReleaseEffect } from "../sending-release-effect-admission.t
  * typed `not_dispatched` outcome proves it never entered provider transport;
  * every throw or uncertain transport outcome settles ambiguous.
  *
- * A definite retryable provider rejection proves the mutation did not happen.
- * That one outcome releases this holder's control and effect fences together,
- * so the same immutable request can perform again. Ambiguous failures never
- * use that door. Every definite non-retryable refusal atomically settles the
- * batch and persists the operational gate that blocks fresh admission.
+ * A definite retryable provider rejection proves the mutation did not happen
+ * and releases this holder's control and effect fences together, so the same
+ * immutable request can perform again. A typed provider `not_dispatched`
+ * result instead terminally fails this batch under the exact fences. Ambiguous
+ * failures never use either door. Every definite non-retryable refusal
+ * atomically settles the batch and persists the operational gate that blocks
+ * fresh admission.
  */
 
 export type OrderedLeadsAddResult =
@@ -347,18 +349,19 @@ export async function runOrderedLeadsAdd(
       return { outcome: "ambiguous", batchId: batch.batchId, dispatched: true };
     }
     if (added.outcome === "not_dispatched") {
-      const released = await ports.store.retryLeadsAddControl({
+      const terminal = await ports.store.settleNotDispatchedLeadsAdd({
         requestId: command.controlRequestId,
         ownerToken: claim.ownerToken,
         ownerGeneration: claim.ownerGeneration,
         effectToken: claim.effectToken,
         effectGeneration: claim.effectGeneration,
+        releaseBatchId: batch.batchId,
       });
-      if (released.outcome !== "released")
+      if (terminal.outcome !== "settled")
         return {
           outcome: "not_claimed",
           batchId: batch.batchId,
-          reason: `pre_dispatch_release_${released.outcome}`,
+          reason: `not_dispatched_settlement_${terminal.outcome}`,
         };
       return {
         outcome: "refused_before_dispatch",

@@ -1213,6 +1213,13 @@ credential is neither persisted nor placed in an event or job input.
 An exact definite retry of the same immutable provider effect revalidates its
 current control and effect claims and replays the original admission rather
 than creating new permission; an ambiguous effect remains on readback. Merging
+the checked implementation also treats the adapter's typed `not_dispatched`
+answer as terminal for the exact leads-add control, effect and batch. It removes
+that batch's future obligations without refunding its original ledger-day
+debit, and only a still-eligible membership on a strictly later authorized day
+can create one lineage-linked successor with a new claim, effect key and fresh
+admission. The immutable failed batch is never retried, and a suppression-race
+winner remains blocked with its stop obligation intact. Merging
 the checked implementation writes no evidence or authorization, deploys
 nothing, activates no hosted gate or provider credential, authorizes no paid
 effect, makes no paid call and sends no email. Deployment/configuration,
