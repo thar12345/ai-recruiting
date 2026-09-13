@@ -1742,6 +1742,9 @@ model members {
   sending_domains                                                                           sending_domains[]
   sending_inboxes                                                                           sending_inboxes[]
   sending_policy                                                                            sending_policy[]
+  sending_release_authorization_revocations                                                 sending_release_authorization_revocations[]
+  sending_release_authorizations                                                            sending_release_authorizations[]
+  sending_release_capability_evidence                                                       sending_release_capability_evidence[]
   sourcing_enrichment_authorizations                                                        sourcing_enrichment_authorizations[]
   sourcing_evaluation_replacement_authorizations                                            sourcing_evaluation_replacement_authorizations[]
   sourcing_run_continuations                                                                sourcing_run_continuations[]
@@ -2195,6 +2198,8 @@ model provider_connections {
   sending_inboxes                                                                           sending_inboxes[]
   sending_observations                                                                      sending_observations[]
   sending_outbound_evidence_acknowledgements                                                sending_outbound_evidence_acknowledgements[]
+  sending_release_authorizations                                                            sending_release_authorizations[]
+  sending_release_capability_evidence                                                       sending_release_capability_evidence[]
   sequence_enrollments                                                                      sequence_enrollments[]
   slack_installations                                                                       slack_installations[]
   sourcing_provider_attempts                                                                sourcing_provider_attempts[]
@@ -3679,6 +3684,67 @@ model sending_policy {
   rate_minimum_sends       Int
   members                  members? @relation(fields: [updated_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_policy_member_fkey")
 
+  @@schema("app")
+}
+
+model sending_release_authorization_revocations {
+  id                             String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  authorization_id               String                         @unique @db.Uuid
+  revoked_by_member_id           String                         @db.Uuid
+  normalized_reason              String
+  idempotency_key                String                         @db.Uuid
+  correlation_id                 String                         @db.Uuid
+  revoked_at                     DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sending_release_authorizations sending_release_authorizations @relation(fields: [authorization_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_authorization_revocations_authorization_fkey")
+  members                        members                        @relation(fields: [revoked_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_authorization_revocations_member_fkey")
+
+  @@unique([revoked_by_member_id, idempotency_key], map: "sending_release_authorization_revocations_idempotency_key")
+  @@schema("app")
+}
+
+model sending_release_authorizations {
+  id                                        String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_connection_id                    String                                     @db.Uuid
+  provider_workspace_key                    String
+  capability_evidence_id                    String                                     @db.Uuid
+  authorized_by_member_id                   String                                     @db.Uuid
+  generation                                BigInt
+  normalized_reason                         String
+  idempotency_key                           String                                     @db.Uuid
+  correlation_id                            String                                     @db.Uuid
+  valid_from                                DateTime                                   @db.Timestamptz(6)
+  valid_until                               DateTime                                   @db.Timestamptz(6)
+  authorized_at                             DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  provider_connections                      provider_connections                       @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_authorizations_connection_fkey")
+  sending_release_capability_evidence       sending_release_capability_evidence        @relation(fields: [capability_evidence_id, provider_connection_id, provider_workspace_key], references: [id, provider_connection_id, provider_workspace_key], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_authorizations_evidence_fkey")
+  members                                   members                                    @relation(fields: [authorized_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_authorizations_member_fkey")
+  sending_release_authorization_revocations sending_release_authorization_revocations?
+
+  @@unique([authorized_by_member_id, idempotency_key], map: "sending_release_authorizations_idempotency_key")
+  @@unique([provider_connection_id, generation], map: "sending_release_authorizations_generation_key")
+  @@index([provider_connection_id, valid_until(sort: Desc), authorized_at(sort: Desc), id], map: "sending_release_authorizations_current_idx")
+  @@schema("app")
+}
+
+model sending_release_capability_evidence {
+  id                             String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_connection_id         String                           @db.Uuid
+  provider_workspace_key         String
+  provider_credential_sha256     String
+  capabilities                   String[]
+  observed_at                    DateTime                         @db.Timestamptz(6)
+  valid_until                    DateTime                         @db.Timestamptz(6)
+  evidence_sha256                String
+  recorded_by_member_id          String                           @db.Uuid
+  correlation_id                 String                           @db.Uuid
+  recorded_at                    DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  provider_connections           provider_connections             @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_capability_evidence_connection_fkey")
+  members                        members                          @relation(fields: [recorded_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_capability_evidence_member_fkey")
+  sending_release_authorizations sending_release_authorizations[]
+
+  @@unique([provider_connection_id, provider_workspace_key, provider_credential_sha256, evidence_sha256], map: "sending_release_capability_evidence_replay_key")
+  @@unique([id, provider_connection_id, provider_workspace_key], map: "sending_release_capability_evidence_scope_key")
+  @@index([provider_connection_id, valid_until(sort: Desc), recorded_at(sort: Desc), id], map: "sending_release_capability_evidence_current_idx")
   @@schema("app")
 }
 

@@ -110,11 +110,13 @@ this checked implementation.
 The provider-free SND-19 production-port journey carries one persisted Role and
 Campaign Membership through protected Publish, injected fake enrichment,
 inactive Launch preparation and the real current-day authorization loader. The
-checked capability evidence is deliberately absent, so the journey must end at
-`proof_unavailable` with no activation, lead add, sequence enrollment,
-enrollment control or sending observation. Existing webhook and control
-recovery integration cases use separate persisted synthetic fixtures and must
-not be described as continuation of that blocked Campaign.
+SND-20A capability-evidence, authorization and revocation ledgers are durable,
+append-only and default-empty. Because merging their substrate records no
+evidence or authorization, the journey must still end at `proof_unavailable`
+with no activation, lead add, sequence enrollment, enrollment control or
+sending observation. Existing webhook and control recovery integration cases
+use separate persisted synthetic fixtures and must not be described as
+continuation of that blocked Campaign.
 
 The protected Member Sending projection and controls are stored too. One
 page-scoped read returns a facet for every requested Campaign Membership and the
@@ -1651,6 +1653,23 @@ proof-required block and allocates no next-day provider effect. Release has
 separate gates; this runtime does not
 add leads or send email. Physical pacing, complaint and complete-history
 evidence remain release requirements.
+
+SND-20A adds the durable, default-empty sending capability-evidence,
+authorization and revocation ledgers plus the `sending-release:authority`
+operator CLI. The CLI connects with the owner `DIRECT_URL` and assumes the
+dedicated `NOLOGIN`/`NOINHERIT` `provena_release_operator` role for its three
+narrow commands; no operator login or operator credential is provisioned. An
+authority is bound to the exact provider account connection, workspace,
+provider-credential SHA-256 digest and evidence digest. The worker can read only
+a content-free current-authority result. Merging SND-20A creates no evidence or
+authorization, activates no hosted gate, performs no paid provider call and
+sends no email. SND-20 remains incomplete until SND-20B records a transactional
+effect admission fenced to the authority generation, derives the credential
+digest from the loaded provider credential, and the separately approved
+deployment/configuration, provider acceptance, authorization and real staging
+send are complete. A revocation can block future effect admissions only after
+that SND-20B boundary exists; it does not promise cancellation of an already
+admitted or in-flight provider effect.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

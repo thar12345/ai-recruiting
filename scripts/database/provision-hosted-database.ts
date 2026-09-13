@@ -119,6 +119,31 @@ interface RoleRow {
   readonly role_superuser: boolean;
 }
 
+interface SendingReleaseOperatorBoundaryRow {
+  readonly any_schema_create: boolean;
+  readonly app_schema_create: boolean;
+  readonly app_schema_usage: boolean;
+  readonly direct_function_grants: string[];
+  readonly direct_ledger_privilege_count: number;
+  readonly explicit_set_membership_count: number;
+  readonly incoming_membership_count: number;
+  readonly operator_owned_function_count: number;
+  readonly operator_owned_ledger_count: number;
+  readonly outgoing_membership_count: number;
+  readonly platform_admin_membership_count: number;
+  readonly private_schema_create: boolean;
+  readonly private_schema_usage: boolean;
+  readonly role_bypass_rls: boolean;
+  readonly role_can_login: boolean;
+  readonly role_connection_limit: number;
+  readonly role_create_database: boolean;
+  readonly role_create_role: boolean;
+  readonly role_inherit: boolean;
+  readonly role_replication: boolean;
+  readonly role_superuser: boolean;
+  readonly unexpected_incoming_membership_count: number;
+}
+
 interface SslEnforcementStatus {
   readonly appliedSuccessfully: boolean;
   readonly database: boolean;
@@ -651,6 +676,192 @@ async function verifyRole(
   }
 }
 
+const sendingReleaseOperatorFunctions = Object.freeze([
+  "private.authorize_sending_release(uuid, uuid, text, timestamp with time zone, timestamp with time zone, uuid, uuid)",
+  "private.record_sending_release_capability_evidence(uuid, text, text, text[], timestamp with time zone, timestamp with time zone, text, uuid, uuid)",
+  "private.revoke_sending_release_authorization(uuid, uuid, text, uuid, uuid)",
+]);
+
+export async function verifySendingReleaseOperatorBoundary(
+  client: Client,
+): Promise<void> {
+  const result = await client.query<SendingReleaseOperatorBoundaryRow>(
+    `select
+      operator.rolcanlogin as role_can_login,
+      operator.rolsuper as role_superuser,
+      operator.rolcreatedb as role_create_database,
+      operator.rolcreaterole as role_create_role,
+      operator.rolinherit as role_inherit,
+      operator.rolreplication as role_replication,
+      operator.rolbypassrls as role_bypass_rls,
+      operator.rolconnlimit as role_connection_limit,
+      (
+        select pg_catalog.count(*)::integer
+        from pg_catalog.pg_auth_members as membership
+        where membership.roleid = operator.oid
+      ) as incoming_membership_count,
+      (
+        select pg_catalog.count(*)::integer
+        from pg_catalog.pg_auth_members as membership
+        inner join pg_catalog.pg_roles as member
+          on member.oid = membership.member
+        where membership.roleid = operator.oid
+          and member.rolname = 'postgres'
+          and not membership.admin_option
+          and not membership.inherit_option
+          and membership.set_option
+      ) as explicit_set_membership_count,
+      (
+        select pg_catalog.count(*)::integer
+        from pg_catalog.pg_auth_members as membership
+        inner join pg_catalog.pg_roles as member
+          on member.oid = membership.member
+        where membership.roleid = operator.oid
+          and member.rolname = 'postgres'
+          and membership.admin_option
+          and not membership.inherit_option
+          and not membership.set_option
+      ) as platform_admin_membership_count,
+      (
+        select pg_catalog.count(*)::integer
+        from pg_catalog.pg_auth_members as membership
+        inner join pg_catalog.pg_roles as member
+          on member.oid = membership.member
+        where membership.roleid = operator.oid
+          and (
+            member.rolname <> 'postgres'
+            or membership.inherit_option
+            or not (
+              (
+                not membership.admin_option
+                and membership.set_option
+              )
+              or (
+                membership.admin_option
+                and not membership.set_option
+              )
+            )
+          )
+      ) as unexpected_incoming_membership_count,
+      (
+        select pg_catalog.count(*)::integer
+        from pg_catalog.pg_auth_members as membership
+        where membership.member = operator.oid
+      ) as outgoing_membership_count,
+      pg_catalog.has_schema_privilege(operator.oid, 'private', 'USAGE')
+        as private_schema_usage,
+      pg_catalog.has_schema_privilege(operator.oid, 'private', 'CREATE')
+        as private_schema_create,
+      pg_catalog.has_schema_privilege(operator.oid, 'app', 'USAGE')
+        as app_schema_usage,
+      pg_catalog.has_schema_privilege(operator.oid, 'app', 'CREATE')
+        as app_schema_create,
+      exists (
+        select 1
+        from pg_catalog.pg_namespace as namespace
+        where pg_catalog.has_schema_privilege(
+          operator.oid,
+          namespace.oid,
+          'CREATE'
+        )
+      ) as any_schema_create,
+      (
+        select pg_catalog.count(*)::integer
+        from pg_catalog.pg_class as relation
+        inner join pg_catalog.pg_namespace as namespace
+          on namespace.oid = relation.relnamespace
+        cross join lateral pg_catalog.aclexplode(
+          coalesce(
+            relation.relacl,
+            pg_catalog.acldefault('r', relation.relowner)
+          )
+        ) as privilege
+        where namespace.nspname = 'app'
+          and relation.relname = any(array[
+            'sending_release_capability_evidence',
+            'sending_release_authorizations',
+            'sending_release_authorization_revocations'
+          ]::text[])
+          and privilege.grantee = operator.oid
+      ) as direct_ledger_privilege_count,
+      (
+        select pg_catalog.count(*)::integer
+        from pg_catalog.pg_class as relation
+        inner join pg_catalog.pg_namespace as namespace
+          on namespace.oid = relation.relnamespace
+        where namespace.nspname = 'app'
+          and relation.relname = any(array[
+            'sending_release_capability_evidence',
+            'sending_release_authorizations',
+            'sending_release_authorization_revocations'
+          ]::text[])
+          and relation.relowner = operator.oid
+      ) as operator_owned_ledger_count,
+      coalesce((
+        select pg_catalog.array_agg(
+          namespace.nspname || '.' || function.proname || '(' ||
+            pg_catalog.oidvectortypes(function.proargtypes) || ')'
+          order by namespace.nspname, function.proname,
+            pg_catalog.oidvectortypes(function.proargtypes)
+        )
+        from pg_catalog.pg_proc as function
+        inner join pg_catalog.pg_namespace as namespace
+          on namespace.oid = function.pronamespace
+        cross join lateral pg_catalog.aclexplode(
+          coalesce(
+            function.proacl,
+            pg_catalog.acldefault('f', function.proowner)
+          )
+        ) as privilege
+        where privilege.grantee = operator.oid
+          and privilege.privilege_type = 'EXECUTE'
+      ), array[]::text[]) as direct_function_grants,
+      (
+        select pg_catalog.count(*)::integer
+        from pg_catalog.pg_proc as function
+        where function.proowner = operator.oid
+      ) as operator_owned_function_count
+    from pg_catalog.pg_roles as operator
+    where operator.rolname = 'provena_release_operator'`,
+  );
+  const row = result.rows[0];
+  if (
+    result.rows.length !== 1 ||
+    row === undefined ||
+    row.role_can_login ||
+    row.role_superuser ||
+    row.role_create_database ||
+    row.role_create_role ||
+    row.role_inherit ||
+    row.role_replication ||
+    row.role_bypass_rls ||
+    row.role_connection_limit !== -1 ||
+    row.explicit_set_membership_count !== 1 ||
+    (row.platform_admin_membership_count !== 0 &&
+      row.platform_admin_membership_count !== 1) ||
+    row.incoming_membership_count !==
+      row.explicit_set_membership_count + row.platform_admin_membership_count ||
+    row.unexpected_incoming_membership_count !== 0 ||
+    row.outgoing_membership_count !== 0 ||
+    !row.private_schema_usage ||
+    row.private_schema_create ||
+    row.app_schema_usage ||
+    row.app_schema_create ||
+    row.any_schema_create ||
+    row.direct_ledger_privilege_count !== 0 ||
+    row.operator_owned_ledger_count !== 0 ||
+    row.operator_owned_function_count !== 0 ||
+    row.direct_function_grants.length !==
+      sendingReleaseOperatorFunctions.length ||
+    row.direct_function_grants.some(
+      (signature, index) =>
+        signature !== sendingReleaseOperatorFunctions[index],
+    )
+  ) {
+    fail();
+  }
+}
+
 function hasSqlState(error: unknown, code: string): boolean {
   return (
     typeof error === "object" &&
@@ -761,6 +972,7 @@ export async function provisionAndVerifyHostedDatabase(
   try {
     await owner.connect();
     await verifyHostedMigrationState(owner, inventory);
+    await verifySendingReleaseOperatorBoundary(owner);
     await provisionRuntimeLogins(owner, config);
     for (const profile of runtimeProfiles(config)) {
       await verifyRole(owner, profile);

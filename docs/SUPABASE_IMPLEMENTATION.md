@@ -1514,6 +1514,23 @@ Create the reusable infrastructure foundation in this order:
     all five relations; a later reviewed application/provider composition and
     exact grants are still required before any runtime can consume the ledger.
 
+48. the SND-20A sending-release authority revision `20260913160000`, adding
+    three append-only, default-empty ledgers for exact provider capability
+    evidence, release authorization and revocation. Evidence and authorization
+    bind the provider connection/account, workspace, provider-credential SHA-256
+    digest and evidence digest. Three narrow write commands are executable only
+    by the dedicated `NOLOGIN`/`NOINHERIT` `provena_release_operator`, which the
+    owner connection assumes transaction-locally; no operator login or
+    credential is provisioned. The worker receives only a content-free
+    current-authority read. Applying this migration creates no evidence or
+    authorization, activates no hosted gate, performs no paid call and sends no
+    email. SND-20 remains incomplete: SND-20B must derive the digest from the
+    worker's loaded provider credential and record a generation-fenced effect
+    admission transactionally, followed by separately approved deployment and
+    configuration, provider acceptance, authorization and a real staging send.
+    Revocation can block future admissions once that boundary exists; it does
+    not cancel an already admitted or in-flight provider effect.
+
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
 Settings allowlist management are the first feature-owned activations over that

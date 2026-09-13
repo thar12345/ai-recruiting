@@ -650,6 +650,25 @@ service configuration, select or credential a Google provider, register the
 hosted hook, bootstrap a Member, or create Auth users. It also excludes Storage,
 Vault, seeds, backup-login access, and product data or browser behavior.
 
+SND-20A's hosted database verification also checks the dedicated
+`provena_release_operator` role, its exact membership and its three narrow
+command grants. The role is `NOLOGIN` and `NOINHERIT`; no operator login,
+password, connection URL or deployable secret is provisioned for it. The
+`sending-release:authority` CLI uses the existing owner `DIRECT_URL`, begins a
+transaction and assumes that role locally. Its records bind the exact provider
+connection/account, workspace, provider-credential SHA-256 digest and evidence
+digest. The migration leaves all three authority ledgers empty. Deploying it
+does not record evidence or authorization, enable a hosted/provider/release
+gate, perform a paid call or send email.
+
+SND-20B must make the worker derive the digest from its loaded provider
+credential and atomically admit provider effects against an authorization
+generation. Deployment/configuration, observed provider acceptance, explicit
+authorization and a bounded real staging send remain separate approved release
+actions after that implementation. A revocation can prevent future effect
+admissions once SND-20B exists; it cannot cancel an effect already admitted or
+in flight.
+
 The live `provena-web-staging` and `provena-workflows-staging` projects have no
 Git connection, use their separate app roots with source outside the root,
 Node.js 24, and `iad1`. Their production targets represent Provena staging.

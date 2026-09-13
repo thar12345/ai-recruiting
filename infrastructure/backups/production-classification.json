@@ -450,6 +450,18 @@
       "disposition": "migration-recreated"
     },
     {
+      "name": "app.sending_release_authorization_revocations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sending_release_authorizations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sending_release_capability_evidence",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sequence_enrollments",
       "disposition": "exported"
     },

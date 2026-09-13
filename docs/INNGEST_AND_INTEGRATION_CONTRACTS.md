@@ -417,10 +417,19 @@ discovery through its own `sending_day_renewal` integration cursor, leaving
 provider-observation freshness untouched. Pre-call and
 post-call checks fence generation, lifecycle, review, holds, connection and the
 exact policy window; stale or ambiguous evidence cannot project activation.
-Capability proof remains unavailable pending SND-20. A prior-day active
-readback proves neither unattended expiry nor safe reopening, so renewal returns
-a named proof-required block and allocates no provider effect. Release remains
-separately gated, so registration is not by itself a send path. The route builds the Instantly adapter from
+SND-20A supplies durable, default-empty capability-evidence, authorization and
+revocation ledgers. Its worker-only current-authority read is content-free and
+binds the exact provider connection/account, workspace and provider-credential
+digest to recorded evidence, but no runtime consumes it to admit an effect yet.
+A prior-day active readback proves neither unattended expiry nor safe reopening,
+so renewal returns a named proof-required block and allocates no provider
+effect. Release remains separately gated, so registration is not by itself a
+send path. Merging SND-20A records no evidence or authorization, activates no
+hosted gate, performs no paid call and sends no email. SND-20B must derive the
+digest from the worker's loaded provider credential and atomically record each
+effect admission against the current authorization generation. Only that future
+boundary lets a committed revocation prevent later admissions; it cannot cancel
+an effect already admitted or in flight. The route builds the Instantly adapter from
 `lib/sending-infrastructure.ts` once per request and hands the reconciler and
 provisioner `null` when `INSTANTLY_API_KEY` is absent. `pnpm test:integration`
 verifies that exact registry through the local Inngest server, invokes the

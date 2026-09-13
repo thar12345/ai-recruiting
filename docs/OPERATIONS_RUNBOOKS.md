@@ -1384,6 +1384,37 @@ generations are the hard limit. During rollback, pause the A2 dispatcher and
 generator before applying a compatible forward runtime because revision
 `20260904180000` advances the database runtime floor.
 
+### Sending release authority foundation
+
+SND-20A creates three durable, append-only and default-empty ledgers for exact
+provider capability evidence, release authorization and revocation. It also
+adds `pnpm sending-release:authority` with `record-capability`, `authorize` and
+`revoke` operations. Run it only with the reviewed environment's owner
+`DIRECT_URL`; the transaction assumes the dedicated non-login, non-inheriting
+`provena_release_operator` role. Do not create, store or distribute a login or
+credential for that role: its only intended member is `postgres`, with `SET`
+permitted and inheritance disabled.
+
+Capability evidence and authorization must identify the exact provider account
+connection and workspace and bind both the provider-credential SHA-256 digest
+and sanitized evidence digest. The operator inputs must contain no provider
+credential, raw candidate data or recipient PII. The worker read is
+content-free. Applying the migration or merging the code creates no evidence or
+authorization, enables no release/provider gate, performs no paid request and
+sends no email.
+
+This foundation does not complete SND-20. Before any real staging release,
+SND-20B must derive the credential digest directly from the provider credential
+loaded by the worker and transactionally admit each provider effect against the
+current authorization generation. Then the separately approved hosted
+deployment/configuration, provider acceptance evidence, explicit authorization
+and bounded real staging send must still be completed. Until that effect
+admission exists, revocation is durable intent and closes the authority read,
+but must not be described as immediately cancelling or reliably fencing an
+effect already admitted or in flight. Once SND-20B lands, a committed
+revocation blocks future effect admissions; provider stop/readback procedures
+remain responsible for effects already beyond that boundary.
+
 ### Contact Enrichment ledger recovery and release
 
 Revision `20260907053807` adds local protected enrichment work and raises the

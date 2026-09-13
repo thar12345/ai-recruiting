@@ -1174,7 +1174,8 @@ after its exact transition and current
 generation, lifecycle, review, hold, connection and day/window checks pass;
 settlement repeats those checks after HTTP and records stale or ambiguous
 observations as evidence-only. Provider cap/window/reset/expiry/reopening
-capability proof is still absent, so activation remains blocked pending SND-20.
+capability evidence has a durable SND-20A ledger but no evidence is recorded, so
+activation remains blocked pending the rest of SND-20.
 A prior-day active readback returns a named proof-required block and allocates
 no next-day provider effect. Release remains
 separately gated, and this does not send email.
@@ -1183,8 +1184,9 @@ The provider-free SND-19 production-port journey uses one persisted Role and
 Campaign Membership through the protected Publish command, injected fake
 enrichment provider, inactive Launch preparation and current-day authorization
 loader. The protected loader returns its content-free `blocked` outcome because
-durable provider capability evidence is absent; the pure domain contract tests
-pin the underlying refusal as `proof_unavailable`. The loader retains exactly
+the default-empty SND-20A ledgers contain no applicable evidence or
+authorization; the pure domain contract tests pin the underlying refusal as
+`proof_unavailable`. The loader retains exactly
 one pending current-day authorization intent across replay, but allocates no
 authorization control or provider effect. The journey asserts that no provider
 activation, lead add, sequence enrollment, enrollment control or sending
@@ -1192,6 +1194,22 @@ observation was created. The separate webhook and
 enrollment-control runtime cases prove downstream observation and recovery
 contracts against their own synthetic persisted fixtures; they are not evidence
 that this blocked Campaign crossed the SND-20 release gate.
+
+SND-20A provides append-only capability-evidence, authorization and revocation
+ledgers and the `pnpm sending-release:authority` operator CLI. The CLI uses the
+owner `DIRECT_URL` to assume the dedicated non-login
+`provena_release_operator`; Provena provisions neither an operator login nor a
+separate operator credential. Evidence and authority bind the exact provider
+connection/account, workspace, provider-credential SHA-256 digest and evidence
+digest. The worker-facing read discloses only a content-free authority outcome.
+Merging this foundation writes no evidence or authorization, activates no
+hosted gate, makes no paid call and sends no email. SND-20 is not complete:
+SND-20B must add generation-fenced transactional effect admission and derive
+the credential digest from the provider credential loaded by the worker, after
+which deployment/configuration, provider acceptance, explicit authorization
+and the real staging send remain separately controlled actions. Revocation will
+block future admissions through that SND-20B boundary; it cannot be described
+as immediately cancelling an already admitted or in-flight provider effect.
 
 | Route                              | Current surface                                                                                           |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------- |

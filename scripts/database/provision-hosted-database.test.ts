@@ -17,6 +17,7 @@ import {
   verifyHostedMigrationState,
   verifyHostedReleaseCompatibility,
   verifyHostedProject,
+  verifySendingReleaseOperatorBoundary,
   verifySslEnforcement,
 } from "./provision-hosted-database.js";
 
@@ -43,6 +44,148 @@ const config: HostedDatabaseProvisioningConfig = Object.freeze({
     password: "worker-secret",
     runtime: "worker",
   }),
+});
+
+const validSendingReleaseOperatorBoundary = Object.freeze({
+  any_schema_create: false,
+  app_schema_create: false,
+  app_schema_usage: false,
+  direct_function_grants: [
+    "private.authorize_sending_release(uuid, uuid, text, timestamp with time zone, timestamp with time zone, uuid, uuid)",
+    "private.record_sending_release_capability_evidence(uuid, text, text, text[], timestamp with time zone, timestamp with time zone, text, uuid, uuid)",
+    "private.revoke_sending_release_authorization(uuid, uuid, text, uuid, uuid)",
+  ],
+  direct_ledger_privilege_count: 0,
+  explicit_set_membership_count: 1,
+  incoming_membership_count: 1,
+  operator_owned_function_count: 0,
+  operator_owned_ledger_count: 0,
+  outgoing_membership_count: 0,
+  platform_admin_membership_count: 0,
+  private_schema_create: false,
+  private_schema_usage: true,
+  role_bypass_rls: false,
+  role_can_login: false,
+  role_connection_limit: -1,
+  role_create_database: false,
+  role_create_role: false,
+  role_inherit: false,
+  role_replication: false,
+  role_superuser: false,
+  unexpected_incoming_membership_count: 0,
+});
+
+function sendingReleaseOperatorClient(
+  overrides: Readonly<Record<string, unknown>> = {},
+): Client {
+  return {
+    query: async () => ({
+      rows: [{ ...validSendingReleaseOperatorBoundary, ...overrides }],
+    }),
+  } as unknown as Client;
+}
+
+test("accepts the exact hosted sending release operator boundary", async () => {
+  const queries: string[] = [];
+  const client = {
+    query: async (sql: string) => {
+      queries.push(sql);
+      return { rows: [validSendingReleaseOperatorBoundary] };
+    },
+  } as unknown as Client;
+
+  await assert.doesNotReject(() =>
+    verifySendingReleaseOperatorBoundary(client),
+  );
+  assert.equal(queries.length, 1);
+  assert.match(queries[0]!, /^select/u);
+  assert.doesNotMatch(queries[0]!, /\b(?:alter|create|grant)\s+role\b/iu);
+});
+
+test("accepts the additional Supabase platform-admin membership edge", async () => {
+  await assert.doesNotReject(() =>
+    verifySendingReleaseOperatorBoundary(
+      sendingReleaseOperatorClient({
+        incoming_membership_count: 2,
+        platform_admin_membership_count: 1,
+      }),
+    ),
+  );
+});
+
+test("rejects unsafe sending release operator attributes", async () => {
+  for (const overrides of [
+    { role_can_login: true },
+    { role_superuser: true },
+    { role_create_database: true },
+    { role_create_role: true },
+    { role_inherit: true },
+    { role_replication: true },
+    { role_bypass_rls: true },
+    { role_connection_limit: 0 },
+  ]) {
+    await assert.rejects(() =>
+      verifySendingReleaseOperatorBoundary(
+        sendingReleaseOperatorClient(overrides),
+      ),
+    );
+  }
+});
+
+test("rejects unexpected sending release operator memberships", async () => {
+  for (const overrides of [
+    { explicit_set_membership_count: 0, incoming_membership_count: 0 },
+    { incoming_membership_count: 2 },
+    { incoming_membership_count: 3, platform_admin_membership_count: 2 },
+    { incoming_membership_count: 2, platform_admin_membership_count: 0 },
+    { incoming_membership_count: 1, platform_admin_membership_count: 1 },
+    { unexpected_incoming_membership_count: 1 },
+    { outgoing_membership_count: 1 },
+  ]) {
+    await assert.rejects(() =>
+      verifySendingReleaseOperatorBoundary(
+        sendingReleaseOperatorClient(overrides),
+      ),
+    );
+  }
+});
+
+test("rejects excessive sending release operator schema or ledger access", async () => {
+  for (const overrides of [
+    { private_schema_usage: false },
+    { private_schema_create: true },
+    { app_schema_usage: true },
+    { app_schema_create: true },
+    { any_schema_create: true },
+    { direct_ledger_privilege_count: 1 },
+    { operator_owned_ledger_count: 1 },
+  ]) {
+    await assert.rejects(() =>
+      verifySendingReleaseOperatorBoundary(
+        sendingReleaseOperatorClient(overrides),
+      ),
+    );
+  }
+});
+
+test("rejects missing or excessive sending release operator function access", async () => {
+  const exact = validSendingReleaseOperatorBoundary.direct_function_grants;
+  for (const direct_function_grants of [
+    exact.slice(1),
+    [...exact, "private.current_sending_release_authority(uuid, text)"],
+    [...exact, "private.current_schema_state()"],
+  ]) {
+    await assert.rejects(() =>
+      verifySendingReleaseOperatorBoundary(
+        sendingReleaseOperatorClient({ direct_function_grants }),
+      ),
+    );
+  }
+  await assert.rejects(() =>
+    verifySendingReleaseOperatorBoundary(
+      sendingReleaseOperatorClient({ operator_owned_function_count: 1 }),
+    ),
+  );
 });
 
 function projectOutput(
@@ -986,6 +1129,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     name: "candidate_evidence_classifier_v4",
     statements: Object.freeze(["select 153"]),
     version: "20260913140100",
+  }),
+  Object.freeze({
+    filename: "20260913160000_sending_release_capability_authority.sql",
+    name: "sending_release_capability_authority",
+    statements: Object.freeze(["select 154"]),
+    version: "20260913160000",
   }),
 ]);
 
