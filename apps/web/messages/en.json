@@ -631,8 +631,10 @@
         "employerFacts": {
           "label": "Employer facts",
           "loaded": "Run {run, number}: employer facts loaded for {loaded, number} of {total, number} employers.",
-          "pending": "{count, number} still in progress.",
-          "unresolved": "{count, number} not found, skipped by budget or unavailable.",
+          "enrich": "Company Enrich loaded for {loaded, number} of {requested, number} employers.",
+          "pending": "{count, number} still in progress. Receptivity signals are computed once they finish.",
+          "failed": "{count, number} failed, stalled or left unknown.",
+          "unresolved": "{count, number} not found or skipped by budget.",
           "unavailable": "Employer facts are temporarily unavailable."
         },
         "importsLive": {
