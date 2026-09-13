@@ -397,6 +397,8 @@ export {
   unavailableCandidateScorer,
   type CandidateScorer,
   type CandidateScoringErrorCode,
+  type CandidateScoringFailureCause,
+  type CandidateScoringProviderRetry,
   type CandidateScoringInvocationMetadata,
   type CandidateScoringOutcome,
   type CandidateScoringPrompt,

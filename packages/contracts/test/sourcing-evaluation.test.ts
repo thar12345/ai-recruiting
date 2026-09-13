@@ -123,6 +123,18 @@ describe("A5 sourcing evaluation model contract", () => {
     expect(
       sourcingCriterionAssessmentSchema.safeParse({
         ...assessment(),
+        explanation: 'The title reads "Senior Software Engineer."',
+      }).success,
+    ).toBe(true);
+    expect(
+      sourcingCriterionAssessmentSchema.safeParse({
+        ...assessment(),
+        explanation: 'The title reads "Senior Engineer." It fits.',
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingCriterionAssessmentSchema.safeParse({
+        ...assessment(),
         criterionId: "changed-id",
       }).success,
     ).toBe(false);

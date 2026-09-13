@@ -7,6 +7,7 @@ import {
   evaluateSourcingAssessment,
 } from "@provena/domain";
 import { sourcingEvaluationModelOutputJsonSchema } from "@provena/contracts";
+import { APIConnectionError, APIError } from "openai";
 import type { Response } from "openai/resources/responses/responses";
 
 import {
@@ -360,12 +361,137 @@ describe("OpenAI candidate scorer", () => {
     ).resolves.toEqual({
       dispatched: true,
       errorCode: "sourcing_scoring_output_invalid",
+      failureCause: "sourcing_scoring_output_schema_invalid",
       inputTokenCount: 211,
       invalidOutput: { schemaVersion: 1 },
       outcome: "failed",
       outputTokenCount: 97,
       providerResponseId: "resp_candidate_scoring_synthetic",
       usageMeasurementStatus: "measured",
+    });
+  });
+
+  it("names why structured output is unreadable", async () => {
+    const notJson = response(acceptedOutput, {
+      output_text: "{not json",
+    } as Partial<Response>);
+    await expect(
+      createOpenAICandidateScorerFromSender({
+        create: vi.fn().mockResolvedValue(notJson),
+      }).score(request),
+    ).resolves.toMatchObject({
+      errorCode: "sourcing_scoring_output_invalid",
+      failureCause: "sourcing_scoring_output_not_json",
+    });
+    await expect(
+      createOpenAICandidateScorerFromSender({
+        create: vi.fn().mockResolvedValue(response({ schemaVersion: 1 })),
+      }).score(request),
+    ).resolves.toMatchObject({
+      failureCause: "sourcing_scoring_output_schema_invalid",
+    });
+    const twoMessages = response(acceptedOutput);
+    await expect(
+      createOpenAICandidateScorerFromSender({
+        create: vi.fn().mockResolvedValue({
+          ...twoMessages,
+          output: [...twoMessages.output, ...twoMessages.output],
+        }),
+      }).score(request),
+    ).resolves.toMatchObject({
+      failureCause: "sourcing_scoring_output_shape_invalid",
+    });
+  });
+
+  describe("provider-unavailable causes", () => {
+    const systemError = (code: string) =>
+      Object.assign(new TypeError("fetch failed"), {
+        cause: Object.assign(new Error("socket"), { code }),
+      });
+
+    it.each([
+      ["ECONNREFUSED", "provider_connection_not_established", false],
+      ["ENOTFOUND", "provider_connection_not_established", false],
+      ["UND_ERR_CONNECT_TIMEOUT", "provider_connection_not_established", false],
+      ["ECONNRESET", "provider_connection_lost", true],
+      ["UND_ERR_SOCKET", "provider_connection_lost", true],
+    ] as const)(
+      "classifies a %s connection error as %s",
+      async (code, failureCause, dispatched) => {
+        const sender = {
+          create: vi
+            .fn()
+            .mockRejectedValue(
+              new APIConnectionError({ cause: systemError(code) }),
+            ),
+        };
+        const result =
+          await createOpenAICandidateScorerFromSender(sender).score(request);
+        expect(result).toMatchObject({
+          dispatched,
+          errorCode: "provider_unavailable",
+          failureCause,
+          outcome: "failed",
+          usageMeasurementStatus: "unknown",
+        });
+        expect(JSON.stringify(result)).not.toContain("socket");
+      },
+    );
+
+    it("treats a connection error without a known cause as lost after dispatch", async () => {
+      const sender = {
+        create: vi.fn().mockRejectedValue(new APIConnectionError({})),
+      };
+      await expect(
+        createOpenAICandidateScorerFromSender(sender).score(request),
+      ).resolves.toMatchObject({
+        dispatched: true,
+        failureCause: "provider_connection_lost",
+      });
+    });
+
+    it("classifies a definite provider failure status", async () => {
+      const serverError = APIError.generate(
+        503,
+        { error: { code: "server_is_overloaded" } },
+        "overloaded",
+        new Headers(),
+      );
+      await expect(
+        createOpenAICandidateScorerFromSender({
+          create: vi.fn().mockRejectedValue(serverError),
+        }).score(request),
+      ).resolves.toMatchObject({
+        dispatched: true,
+        errorCode: "provider_unavailable",
+        failureCause: "provider_http_server_error",
+      });
+      const conflict = APIError.generate(
+        409,
+        undefined,
+        "conflict",
+        new Headers(),
+      );
+      await expect(
+        createOpenAICandidateScorerFromSender({
+          create: vi.fn().mockRejectedValue(conflict),
+        }).score(request),
+      ).resolves.toMatchObject({ failureCause: "provider_http_conflict" });
+    });
+
+    it("never marks a fulfilled server-error response as retryable", async () => {
+      const failed = response(acceptedOutput, {
+        error: { code: "server_error", message: "private detail" },
+        status: "failed",
+      } as Partial<Response>);
+      const result = await createOpenAICandidateScorerFromSender({
+        create: vi.fn().mockResolvedValue(failed),
+      }).score(request);
+      expect(result).toMatchObject({
+        errorCode: "provider_unavailable",
+        failureCause: "provider_response_server_error",
+      });
+      expect(JSON.stringify(result)).not.toContain("private detail");
     });
   });
 

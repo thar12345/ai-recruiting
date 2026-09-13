@@ -415,6 +415,98 @@ test("rebuilds inactive prompt v5 and makes every enriched criterion resolvable"
   );
 });
 
+test("accepts an unknown relocation finding that cites a present enriched summary", async () => {
+  const plan = v5Plan("scorer_v5_enriched_outside_boundary");
+  assert.ok(
+    plan.input.professionalEvidence.some(
+      (field) =>
+        field.fieldId === "basic_profile.profile_summary" &&
+        field.availability === "present",
+    ),
+  );
+  const output = v5Output(
+    plan,
+    {
+      senior_software_engineer_title: "matched",
+      production_software_ownership: "matched",
+    },
+    { production_software_ownership: "basic_profile.profile_summary" },
+  );
+  // Run 8's refused shape: unknown findings cite the present summary with a
+  // null value, as scorer prompts v3 and v4 instruct.
+  const nullSummary = {
+    fieldId: "basic_profile.profile_summary",
+    valueJson: null,
+  };
+  const runEightShape = {
+    ...output,
+    assessments: output.assessments.map((assessment) =>
+      assessment.outcome === "unknown"
+        ? { ...assessment, evidence: [nullSummary] }
+        : assessment,
+    ),
+    reason: { ...output.reason, evidence: [nullSummary] },
+  };
+  const report = await executeA5ScoringV5Canary(
+    plan,
+    {
+      sourceSha: "a".repeat(40),
+      expectedSourceSha: "a".repeat(40),
+      authorizedRequestChecksum: plan.requestChecksum,
+    },
+    v3Harness(runEightShape),
+  );
+  assert.equal(
+    "validationErrorCode" in report ? report.validationErrorCode : undefined,
+    null,
+  );
+  assert.equal("policyV2Accepted" in report && report.policyV2Accepted, true);
+  assert.equal(
+    "relocationCriterionOutcome" in report && report.relocationCriterionOutcome,
+    "unknown",
+  );
+});
+
+test("accepts unknown prose findings that cite a present summary silent on them", async () => {
+  const plan = v5Plan("scorer_v5_enriched_silent_summary");
+  const output = v5Output(
+    plan,
+    { senior_software_engineer_title: "matched" },
+    {},
+  );
+  const nullSummary = {
+    fieldId: "basic_profile.profile_summary",
+    valueJson: null,
+  };
+  const silentSummary = {
+    ...output,
+    assessments: output.assessments.map((assessment) =>
+      assessment.outcome === "unknown"
+        ? { ...assessment, evidence: [nullSummary] }
+        : assessment,
+    ),
+    reason: { ...output.reason, evidence: [nullSummary] },
+  };
+  const report = await executeA5ScoringV5Canary(
+    plan,
+    {
+      sourceSha: "a".repeat(40),
+      expectedSourceSha: "a".repeat(40),
+      authorizedRequestChecksum: plan.requestChecksum,
+    },
+    v3Harness(silentSummary),
+  );
+  assert.equal(
+    "validationErrorCode" in report ? report.validationErrorCode : undefined,
+    null,
+  );
+  assert.equal(
+    "enrichedEvidenceRule" in report && report.enrichedEvidenceRule,
+    true,
+  );
+  assert.equal(report.outcome, "operator_quality_review_required");
+});
+
 test("bounds the Phase 2 near-limit shape within the field cap and request limit", () => {
   const plan = v5Plan("scorer_v5_input_bounds");
   const bytes = (value: string) => Buffer.byteLength(value);

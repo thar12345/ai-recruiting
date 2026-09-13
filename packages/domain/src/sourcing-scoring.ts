@@ -217,6 +217,68 @@ export type SourcingScoringErrorCode =
   | "sourcing_scoring_rubric_invalid"
   | "sourcing_scoring_unresolvable_criterion_resolved";
 
+/**
+ * Closed causes persisted on a failed scoring attempt beside its outcome:
+ * the exact assessment validation refusal, the unreadable-output kind, the
+ * provider-unavailable cause, or a database refusal of output the
+ * application accepted.
+ */
+export const sourcingScoringFailureSubCodes = Object.freeze([
+  "sourcing_scoring_criterion_mismatch",
+  "sourcing_scoring_duplicate_evidence",
+  "sourcing_scoring_evidence_claim_invalid",
+  "sourcing_scoring_evidence_reference_invalid",
+  "sourcing_scoring_fraction_invalid",
+  "sourcing_scoring_input_invalid",
+  "sourcing_scoring_reason_invalid",
+  "sourcing_scoring_rubric_invalid",
+  "sourcing_scoring_unresolvable_criterion_resolved",
+  "sourcing_scoring_output_not_json",
+  "sourcing_scoring_output_schema_invalid",
+  "sourcing_scoring_output_shape_invalid",
+  "provider_connection_lost",
+  "provider_connection_not_established",
+  "provider_http_conflict",
+  "provider_http_server_error",
+  "provider_response_server_error",
+  "scorer_threw",
+  "database_validation_refused",
+] as const);
+
+export type SourcingScoringFailureSubCode =
+  (typeof sourcingScoringFailureSubCodes)[number];
+
+/**
+ * Provider-unavailable causes that are definite and unbilled: the provider
+ * answered with a failure status, or the connection was never established.
+ * Exactly these may be retried once inside the same paid-call fence; a lost
+ * connection after dispatch is ambiguous and never retried.
+ */
+export const sourcingScoringRetryableFailureSubCodes = Object.freeze([
+  "provider_connection_not_established",
+  "provider_http_conflict",
+  "provider_http_server_error",
+] as const satisfies readonly SourcingScoringFailureSubCode[]);
+
+export type SourcingScoringRetryableFailureSubCode =
+  (typeof sourcingScoringRetryableFailureSubCodes)[number];
+
+export function isSourcingScoringFailureSubCode(
+  value: unknown,
+): value is SourcingScoringFailureSubCode {
+  return sourcingScoringFailureSubCodes.includes(
+    value as SourcingScoringFailureSubCode,
+  );
+}
+
+export function isSourcingScoringRetryableFailureSubCode(
+  value: unknown,
+): value is SourcingScoringRetryableFailureSubCode {
+  return sourcingScoringRetryableFailureSubCodes.includes(
+    value as SourcingScoringRetryableFailureSubCode,
+  );
+}
+
 export type BuildSourcingEvaluationInputResult<
   T extends SourcingEvaluationInput = SourcingEvaluationInputV1,
 > =
@@ -990,10 +1052,24 @@ function roundedRatio(numerator: bigint, denominator: bigint): bigint {
   );
 }
 
+/**
+ * Exactly one sentence terminal, at the end. A terminal may be followed by
+ * closing quotation marks or brackets, so a sentence that ends by quoting an
+ * evidence value ("… Engineer.") is still one sentence. The contract schema
+ * and the database validation apply the same rule.
+ */
+export function isSingleSourcingSentence(value: string): boolean {
+  const terminals = [...value.matchAll(/[.!?]["'”’)\]]*(?=\s|$)/gu)];
+  const terminal = terminals[0];
+  return (
+    terminals.length === 1 &&
+    terminal !== undefined &&
+    terminal.index + terminal[0].length === value.length
+  );
+}
+
 function oneSentence(value: string): boolean {
-  if (!isCanonicalText(value, 1_000)) return false;
-  const terminals = [...value.matchAll(/[.!?](?=\s|$)/gu)];
-  return terminals.length === 1 && terminals[0]?.index === value.length - 1;
+  return isCanonicalText(value, 1_000) && isSingleSourcingSentence(value);
 }
 
 function includesCanonical(value: string, exact: string): boolean {
@@ -1331,11 +1407,13 @@ export function evaluateSourcingAssessment(
         )
           return invalid("sourcing_scoring_evidence_claim_invalid");
       } else if (assessment.outcome === "unknown") {
+        // Unknown contributes nothing to fit, so it may cite any supplied
+        // field, including present evidence that does not settle the
+        // criterion (an enriched summary silent on it). A cited value must
+        // still be the exact supplied value.
         if (
-          reference.valueJson !== null ||
-          (field.availability === "present" &&
-            !field.sourceTruncated &&
-            !field.inputTruncated)
+          reference.valueJson !== null &&
+          reference.valueJson !== field.valueJson
         )
           return invalid("sourcing_scoring_evidence_claim_invalid");
       }

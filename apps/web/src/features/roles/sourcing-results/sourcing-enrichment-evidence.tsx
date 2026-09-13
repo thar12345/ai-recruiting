@@ -23,6 +23,20 @@ function stateVariant(state: SourcingEnrichmentView["state"]): BadgeVariant {
   }
 }
 
+type Stage2FailureSubCode = NonNullable<
+  SourcingEnrichmentView["stage2FailureSubCode"]
+>;
+
+/** Closed sub-codes grouped into the causes a Member can act on. */
+function stage2FailureFamily(
+  code: Stage2FailureSubCode,
+): "database" | "evidence" | "output" | "provider" {
+  if (code === "database_validation_refused") return "database";
+  if (code.startsWith("sourcing_scoring_output_")) return "output";
+  if (code.startsWith("sourcing_scoring_")) return "evidence";
+  return "provider";
+}
+
 const explainedReasons = new Set<SourcingEnrichmentView["requestReason"]>([
   "not_latest",
   "policy_unavailable",
@@ -83,6 +97,18 @@ export function SourcingEnrichmentStatus({
       {requested ? (
         <p className="type-caption text-muted-foreground">
           {t(`stage2.${enrichment.stage2Status}`)}
+        </p>
+      ) : null}
+      {requested &&
+      enrichment.stage2Status === "failed" &&
+      enrichment.stage2FailureSubCode !== null ? (
+        <p
+          className="type-caption text-muted-foreground"
+          data-stage2-failure-sub-code={enrichment.stage2FailureSubCode}
+        >
+          {t(
+            `stage2Failure.${stage2FailureFamily(enrichment.stage2FailureSubCode)}`,
+          )}
         </p>
       ) : null}
       {explained ? (

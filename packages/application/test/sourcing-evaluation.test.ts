@@ -411,7 +411,7 @@ describe("executeSourcingEvaluation under scoring policy v2", () => {
 
     const unknownVersion = fixture();
     unknownVersion.load.mockResolvedValue({
-      input: policyV2Input("import", prose, "strategy-criterion-evidence-v4"),
+      input: policyV2Input("import", prose, "strategy-criterion-evidence-v5"),
       outcome: "ready",
     });
     await expect(unknownVersion.run()).resolves.toEqual({
@@ -513,6 +513,7 @@ describe("executeSourcingEvaluation", () => {
     expect(f.settle.mock.calls[0]![0].settlement).toEqual({
       dispatched: false,
       errorCode: "provider_not_configured",
+      failureSubCode: null,
       invocation: {
         inputTokenCount: null,
         outputTokenCount: null,
@@ -520,6 +521,7 @@ describe("executeSourcingEvaluation", () => {
         usageMeasurementStatus: "unknown",
       },
       outcome: "failed",
+      providerRetry: null,
     });
   });
 
@@ -559,6 +561,154 @@ describe("executeSourcingEvaluation", () => {
       errorCode: "sourcing_scoring_evidence_invalid",
       invocation: { inputTokenCount: 211, outputTokenCount: 97 },
       outcome: "failed",
+    });
+  });
+
+  it("persists the exact assessment refusal as the failure sub-code", async () => {
+    const f = fixture();
+    f.settle.mockResolvedValue({ outcome: "failed" });
+    f.score.mockResolvedValue({
+      ...succeeded,
+      output: {
+        ...modelOutput,
+        assessments: [
+          {
+            ...modelOutput.assessments[0]!,
+            evidence: [
+              { fieldId: "employment.current.0.title", valueJson: null },
+            ],
+          },
+        ],
+      },
+    });
+    await expect(f.run()).resolves.toEqual({ outcome: "failed" });
+    expect(f.settle.mock.calls[0]![0].settlement).toMatchObject({
+      errorCode: "sourcing_scoring_evidence_invalid",
+      failureSubCode: "sourcing_scoring_evidence_reference_invalid",
+      outcome: "failed",
+      providerRetry: null,
+    });
+  });
+
+  const unavailableOutcome = (
+    failureCause:
+      | "provider_connection_lost"
+      | "provider_connection_not_established"
+      | "provider_http_server_error",
+  ): CandidateScoringOutcome => ({
+    dispatched: failureCause !== "provider_connection_not_established",
+    errorCode: "provider_unavailable",
+    failureCause,
+    inputTokenCount: null,
+    outcome: "failed",
+    outputTokenCount: null,
+    providerResponseId: null,
+    usageMeasurementStatus: "unknown",
+  });
+
+  it("retries a definite unbilled provider failure once inside the same fence", async () => {
+    const f = fixture();
+    f.score
+      .mockResolvedValueOnce(unavailableOutcome("provider_http_server_error"))
+      .mockResolvedValueOnce(succeeded);
+    await expect(f.run()).resolves.toEqual({
+      evaluationId: ids.evaluation,
+      outcome: "accepted",
+    });
+    expect(f.claim).toHaveBeenCalledTimes(1);
+    expect(f.mark).toHaveBeenCalledTimes(1);
+    expect(f.score).toHaveBeenCalledTimes(2);
+    expect(f.score.mock.calls[1]![0]).toEqual(f.score.mock.calls[0]![0]);
+    expect(f.settle).toHaveBeenCalledTimes(1);
+    expect(f.settle.mock.calls[0]![0].settlement).toMatchObject({
+      invocation: { inputTokenCount: 211, outputTokenCount: 97 },
+      outcome: "accepted",
+      providerRetry: { retriedFailureSubCode: "provider_http_server_error" },
+    });
+  });
+
+  it("settles the second failure after its one retry and never calls a third time", async () => {
+    const f = fixture();
+    f.settle.mockResolvedValue({ outcome: "failed" });
+    f.score
+      .mockResolvedValueOnce(
+        unavailableOutcome("provider_connection_not_established"),
+      )
+      .mockResolvedValue(unavailableOutcome("provider_http_server_error"));
+    await expect(f.run()).resolves.toEqual({ outcome: "failed" });
+    expect(f.score).toHaveBeenCalledTimes(2);
+    expect(f.settle.mock.calls[0]![0].settlement).toMatchObject({
+      dispatched: true,
+      errorCode: "provider_unavailable",
+      failureSubCode: "provider_http_server_error",
+      outcome: "failed",
+      providerRetry: {
+        retriedFailureSubCode: "provider_connection_not_established",
+      },
+    });
+  });
+
+  it("never retries a connection lost after dispatch or a thrown scorer", async () => {
+    const lost = fixture();
+    lost.settle.mockResolvedValue({ outcome: "failed" });
+    lost.score.mockResolvedValue(
+      unavailableOutcome("provider_connection_lost"),
+    );
+    await expect(lost.run()).resolves.toEqual({ outcome: "failed" });
+    expect(lost.score).toHaveBeenCalledTimes(1);
+    expect(lost.settle.mock.calls[0]![0].settlement).toMatchObject({
+      failureSubCode: "provider_connection_lost",
+      providerRetry: null,
+    });
+
+    const thrown = fixture();
+    thrown.settle.mockResolvedValue({ outcome: "failed" });
+    thrown.score.mockRejectedValue(new Error("synthetic scorer defect"));
+    await expect(thrown.run()).resolves.toEqual({ outcome: "failed" });
+    expect(thrown.score).toHaveBeenCalledTimes(1);
+    expect(thrown.settle.mock.calls[0]![0].settlement).toMatchObject({
+      dispatched: true,
+      errorCode: "provider_unavailable",
+      failureSubCode: "scorer_threw",
+      providerRetry: null,
+    });
+  });
+
+  it("does not retry when the claim lease cannot hold another request deadline", async () => {
+    const f = fixture();
+    f.settle.mockResolvedValue({ outcome: "failed" });
+    f.score.mockResolvedValue(unavailableOutcome("provider_http_server_error"));
+    const times = [
+      new Date("2026-09-09T14:00:00.000Z"),
+      new Date("2026-09-09T14:01:31.000Z"),
+    ];
+    await executeSourcingEvaluation(
+      {
+        scorer: { configured: true, provider: "openai", score: f.score },
+        store: {
+          claimSourcingEvaluation: f.claim,
+          failSourcingEvaluationInputTooLarge: f.failTooLarge,
+          loadSourcingEvaluationAttemptState: f.state,
+          loadSourcingEvaluationInput: f.load,
+          markSourcingEvaluationCalling: f.mark,
+          settleSourcingEvaluation: f.settle,
+        },
+      },
+      {
+        correlationId: ids.correlation,
+        expectedDeliveryOrdinal: 0,
+        expectedGeneration: 1,
+        workItemId: ids.work,
+      },
+      {
+        claimToken: () => ids.claim,
+        now: () => times.shift() ?? new Date("2026-09-09T14:01:59.000Z"),
+      },
+    );
+    expect(f.score).toHaveBeenCalledTimes(1);
+    expect(f.settle.mock.calls[0]![0].settlement).toMatchObject({
+      failureSubCode: "provider_http_server_error",
+      providerRetry: null,
     });
   });
 
@@ -646,6 +796,7 @@ describe("executeSourcingEvaluation", () => {
     expect(f.settle.mock.calls[0]![0].settlement).toEqual({
       dispatched: false,
       errorCode: "input_too_large",
+      failureSubCode: null,
       invocation: {
         inputTokenCount: null,
         outputTokenCount: null,
@@ -653,6 +804,7 @@ describe("executeSourcingEvaluation", () => {
         usageMeasurementStatus: "unknown",
       },
       outcome: "failed",
+      providerRetry: null,
     });
     expect(f.failTooLarge).not.toHaveBeenCalled();
   });

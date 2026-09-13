@@ -150,7 +150,8 @@ describe("SourcingResultsSummaryCard", () => {
       <SourcingResultsSummaryCard
         summary={{
           candidateCount: 3,
-          enrichedCount: 0,
+          enrichedProfileCount: 0,
+          stage2ScoredCount: 0,
           evaluatedCount: 0,
           medianEvidenceCoverage: null,
           medianSignalCoverageBp: null,
@@ -171,10 +172,43 @@ describe("SourcingResultsSummaryCard", () => {
     expect(screen.getByText("Unavailable")).toBeVisible();
     expect(screen.getByText("No scored candidates yet")).toBeVisible();
     expect(screen.getByText("No signals computed yet")).toBeVisible();
-    expect(screen.getByText("0 of 3 candidates")).toBeVisible();
+    // Both the enriched-profile and the receptivity totals read 0 of 3.
+    expect(screen.getAllByText("0 of 3 candidates")).toHaveLength(2);
+    expect(screen.getByText("0 of 0 enriched profiles")).toBeVisible();
     expect(
       screen.getByText("No route pool is recorded for this Run."),
     ).toBeVisible();
+  });
+
+  it("reports enriched profiles and Stage-2 scored results separately", () => {
+    renderWithIntl(
+      <SourcingResultsSummaryCard
+        summary={{
+          aggregatePoolSize: null,
+          candidateCount: 68,
+          enrichedProfileCount: 60,
+          evaluatedCount: 68,
+          medianEvidenceCoverage: "0.5000",
+          medianSignalCoverageBp: 8333,
+          needsEnrichedEvidenceCount: 19,
+          quadrantCounts: {
+            strong_fit_less_likely: 21,
+            strong_fit_likely_to_move: 8,
+            unscored: 0,
+            weaker_fit_less_likely: 27,
+            weaker_fit_likely_to_move: 12,
+          },
+          routePools: [],
+          signalsComputedCount: 68,
+          stage2ScoredCount: 49,
+        }}
+      />,
+    );
+    expect(screen.getByText("Profiles enriched")).toBeVisible();
+    expect(screen.getByText("60 of 68 candidates")).toBeVisible();
+    expect(screen.getByText("Rescored on enriched evidence")).toBeVisible();
+    expect(screen.getByText("49 of 60 enriched profiles")).toBeVisible();
+    expect(screen.queryByText("49 of 68 scored candidates")).toBeNull();
   });
 
   it("lists each route's own pool beside a labelled combined figure", () => {
@@ -182,7 +216,8 @@ describe("SourcingResultsSummaryCard", () => {
       <SourcingResultsSummaryCard
         summary={{
           candidateCount: 3,
-          enrichedCount: 0,
+          enrichedProfileCount: 0,
+          stage2ScoredCount: 0,
           evaluatedCount: 2,
           medianEvidenceCoverage: "0.3500",
           medianSignalCoverageBp: 6111,
@@ -255,7 +290,8 @@ describe("SourcingResultsSummaryCard", () => {
       <SourcingResultsSummaryCard
         summary={{
           candidateCount: 1,
-          enrichedCount: 0,
+          enrichedProfileCount: 0,
+          stage2ScoredCount: 0,
           evaluatedCount: 0,
           medianEvidenceCoverage: null,
           medianSignalCoverageBp: null,
