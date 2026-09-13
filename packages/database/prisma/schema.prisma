@@ -3687,6 +3687,9 @@ model sending_policy {
   @@schema("app")
 }
 
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model sending_release_authorization_revocations {
   id                             String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   authorization_id               String                         @unique @db.Uuid
@@ -3695,13 +3698,16 @@ model sending_release_authorization_revocations {
   idempotency_key                String                         @db.Uuid
   correlation_id                 String                         @db.Uuid
   revoked_at                     DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  sending_release_authorizations sending_release_authorizations @relation(fields: [authorization_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_authorization_revocations_authorization_fkey")
-  members                        members                        @relation(fields: [revoked_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_authorization_revocations_member_fkey")
+  sending_release_authorizations sending_release_authorizations @relation(fields: [authorization_id], references: [id], onUpdate: NoAction, map: "sending_release_authorization_revocations_authorization_fkey")
+  members                        members                        @relation(fields: [revoked_by_member_id], references: [id], onUpdate: NoAction, map: "sending_release_authorization_revocations_member_fkey")
 
   @@unique([revoked_by_member_id, idempotency_key], map: "sending_release_authorization_revocations_idempotency_key")
   @@schema("app")
 }
 
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model sending_release_authorizations {
   id                                        String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   provider_connection_id                    String                                     @db.Uuid
@@ -3715,9 +3721,9 @@ model sending_release_authorizations {
   valid_from                                DateTime                                   @db.Timestamptz(6)
   valid_until                               DateTime                                   @db.Timestamptz(6)
   authorized_at                             DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  provider_connections                      provider_connections                       @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_authorizations_connection_fkey")
-  sending_release_capability_evidence       sending_release_capability_evidence        @relation(fields: [capability_evidence_id, provider_connection_id, provider_workspace_key], references: [id, provider_connection_id, provider_workspace_key], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_authorizations_evidence_fkey")
-  members                                   members                                    @relation(fields: [authorized_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_authorizations_member_fkey")
+  provider_connections                      provider_connections                       @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "sending_release_authorizations_connection_fkey")
+  sending_release_capability_evidence       sending_release_capability_evidence        @relation(fields: [capability_evidence_id, provider_connection_id, provider_workspace_key], references: [id, provider_connection_id, provider_workspace_key], onUpdate: NoAction, map: "sending_release_authorizations_evidence_fkey")
+  members                                   members                                    @relation(fields: [authorized_by_member_id], references: [id], onUpdate: NoAction, map: "sending_release_authorizations_member_fkey")
   sending_release_authorization_revocations sending_release_authorization_revocations?
 
   @@unique([authorized_by_member_id, idempotency_key], map: "sending_release_authorizations_idempotency_key")
@@ -3726,6 +3732,9 @@ model sending_release_authorizations {
   @@schema("app")
 }
 
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model sending_release_capability_evidence {
   id                             String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   provider_connection_id         String                           @db.Uuid
@@ -3738,8 +3747,8 @@ model sending_release_capability_evidence {
   recorded_by_member_id          String                           @db.Uuid
   correlation_id                 String                           @db.Uuid
   recorded_at                    DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  provider_connections           provider_connections             @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_capability_evidence_connection_fkey")
-  members                        members                          @relation(fields: [recorded_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_capability_evidence_member_fkey")
+  provider_connections           provider_connections             @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "sending_release_capability_evidence_connection_fkey")
+  members                        members                          @relation(fields: [recorded_by_member_id], references: [id], onUpdate: NoAction, map: "sending_release_capability_evidence_member_fkey")
   sending_release_authorizations sending_release_authorizations[]
 
   @@unique([provider_connection_id, provider_workspace_key, provider_credential_sha256, evidence_sha256], map: "sending_release_capability_evidence_replay_key")
