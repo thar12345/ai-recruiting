@@ -2,8 +2,9 @@
 -- Stage-1 and Stage-2 accepted evaluations together, and a released route had
 -- no count, so the aggregate pool was withheld. The summary now reports the
 -- median coverage of each evidence stage, and a released route carries its
--- release cause, the narrowed person pool when one was counted, a zero count
--- and an empty slot for the closed zero-count cause a later revision records.
+-- release cause, the narrowed person pool when one was counted, a zero count,
+-- and the cohort-only count and closed zero-count cause that revision
+-- 20260913180000 records on the allocation.
 -- Nothing here calls a provider.
 begin;
 set local lock_timeout = '5s';
@@ -69,13 +70,15 @@ begin
           then pg_catalog.jsonb_build_object(
             'reason',route_allocation.reason,
             'personPoolTotal',route_allocation.person_pool_total,
-            'zeroCountCause',null) end
+            'cohortPoolTotal',route_allocation.cohort_pool_total,
+            'zeroCountCause',route_allocation.empty_pool_cause) end
       ) order by route_row.ordinal),'[]'::jsonb)$new$),
     ($old$    ) route_receipt on true;$old$,
      $new$    ) route_receipt on true
     left join lateral (
       select allocation_row.effective_limit,allocation_row.reason,
-        allocation_row.person_pool_total
+        allocation_row.person_pool_total,allocation_row.cohort_pool_total,
+        allocation_row.empty_pool_cause
       from app.sourcing_run_jobs detail_row
       join app.sourcing_run_route_allocations allocation_row
         on allocation_row.sourcing_run_id=detail_row.sourcing_run_id

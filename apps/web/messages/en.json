@@ -926,6 +926,8 @@
             "share": "{share, number}%",
             "notRecorded": "Not recorded",
             "replacementAuthorized": "Replacement authorized",
+            "sharesNotFollowedTitle": "Route limits don’t follow the shares",
+            "sharesNotFollowed": "This run planned {planned} profiles for shares of {shares}. The route minimum or a ranked route’s 100-profile cap moved them from the split by share alone, {proportional}.",
             "searchStates": {
               "not_started": "Not started",
               "reserved": "Search reserved",
@@ -940,6 +942,10 @@
               "limitChanged": "{effective, number} (planned {planned, number})",
               "releasedEmptyCohort": "No company matched, so this route's {planned, number} profiles went to the other routes.",
               "releasedEmptyPool": "The matched companies had {count, plural, one {# person} other {# people}} for this search, so this route's {planned, number} profiles went to the other routes.",
+              "cohortBelowMinimumCurrent": "Only {cohort, plural, one {# person works} other {# people work}} at the matched companies, below the {minimum, number}-profile route minimum, so this route's {planned, number} profiles went to the other routes.",
+              "cohortBelowMinimumRecentlyLeft": "Only {cohort, plural, one {# person} other {# people}} left the matched companies in the last {months, plural, one {# month} other {# months}}, below the {minimum, number}-profile route minimum, so this route's {planned, number} profiles went to the other routes.",
+              "templateExcludesCohortCurrent": "{cohort, plural, one {# person works} other {# people work}} at the matched companies, but this route's filters matched {count, plural, one {# of them} other {# of them}}, so its {planned, number} profiles went to the other routes.",
+              "templateExcludesCohortRecentlyLeft": "{cohort, plural, one {# person} other {# people}} left the matched companies in the last {months, plural, one {# month} other {# months}}, but this route's filters matched {count, plural, one {# of them} other {# of them}}, so its {planned, number} profiles went to the other routes.",
               "trimmedToPool": "The matched companies had {count, plural, one {# person} other {# people}} for this search, so this route keeps {effective, number} profiles and gave {released, number} to the other routes.",
               "receivedShare": "Received {received, number} profiles from a company-first route that could not fill its share."
             },
@@ -1248,6 +1254,8 @@
             "routePoolUpperBound": "Person template before the company cohort: at most {count, number} (an upper bound)",
             "routePoolReleasedEmptyCohort": "Released: no company matched the cohort, so this route searched no one and its share went to the other routes.",
             "routePoolReleasedEmptyPool": "Released: the matched companies had {count, plural, one {# person} other {# people}} for this search, too few for a route, so its share went to the other routes.",
+            "routePoolReleasedCohortBelowMinimum": "Released: only {cohort, plural, one {# person matches} other {# people match}} the company cohort itself, too few for a route, so its share went to the other routes.",
+            "routePoolReleasedTemplateExcludesCohort": "Released: {cohort, plural, one {# person matches} other {# people match}} the company cohort, but this route's filters kept {count, plural, one {# of them} other {# of them}}, so its share went to the other routes.",
             "routePoolsNone": "No route pool is recorded for this Run.",
             "routeKinds": {
               "company_cohort": "Company cohort",
@@ -1644,6 +1652,8 @@
             "title": "Retrieval routes",
             "description": "A sourcing run divides its batch across these routes. Each route searches one Match any alternative under every hard exclusion.",
             "single": "This Strategy runs as one route: the whole Filters tree, with recently updated profiles first.",
+            "sharesNotFollowedTitle": "Some run sizes won’t follow these shares",
+            "sharesNotFollowed": "A {batch, number}-profile run would plan {limits} profiles for shares of {shares}, not the split by share alone, {proportional}, because each route gets at least {minimum, number} profiles and a ranked route at most 100.",
             "routeHeading": "Route {number, number} · {intent}",
             "detail": "Retrieves {child} · {sort} · {share, number}% of the batch",
             "rankedDetail": "Ranks {child} by relevance to “{query}” · {share, number}% of the batch, at most 100 people",

@@ -29,6 +29,7 @@ export function verifyA5CanarySource(
       | "routes"
       | "company-cohort"
       | "cohort-person-probe"
+      | "recently-left-cohort"
       | "strategy-pacing"
       | "rate-window"
       | "employer-facts-pacing";
@@ -47,6 +48,7 @@ export function verifyA5CanarySource(
         input.kind !== "routes" &&
         input.kind !== "company-cohort" &&
         input.kind !== "cohort-person-probe" &&
+        input.kind !== "recently-left-cohort" &&
         input.kind !== "strategy-pacing" &&
         input.kind !== "rate-window" &&
         input.kind !== "employer-facts-pacing")

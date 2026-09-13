@@ -328,9 +328,10 @@ describe("SourcingResultsSummaryCard", () => {
               kind: "company_cohort",
               ordinal: 1,
               release: {
+                cohortPoolTotal: 54,
                 personPoolTotal: 0,
                 reason: "released_empty_pool",
-                zeroCountCause: null,
+                zeroCountCause: "template_excludes_cohort",
               },
               totalCount: 0,
             },
@@ -352,9 +353,11 @@ describe("SourcingResultsSummaryCard", () => {
     const released = container.querySelector('[data-route-ordinal="1"]');
     expect(released).toHaveTextContent("0 matching profiles");
     expect(
-      container.querySelector('[data-route-release="released_empty_pool"]'),
+      container.querySelector(
+        '[data-route-release="released_empty_pool"][data-zero-count-cause="template_excludes_cohort"]',
+      ),
     ).toHaveTextContent(
-      "Released: the matched companies had 0 people for this search, too few for a route, so its share went to the other routes.",
+      "Released: 54 people match the company cohort, but this route's filters kept 0 of them, so its share went to the other routes.",
     );
     expect(
       screen.getByText("49,165 matching profiles across 2 routes"),

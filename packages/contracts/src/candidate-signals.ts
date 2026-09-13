@@ -16,6 +16,8 @@ import {
 } from "@provena/domain";
 import { z } from "zod";
 
+import { sourcingRunRouteEmptyPoolCauses } from "./strategy-company-cohort.ts";
+
 export {
   candidateQuadrants,
   candidateResultsSorts,
@@ -146,20 +148,23 @@ export const sourcingRunRouteReleaseReasons = [
 
 const sourcingRunRouteReleaseSchema = z
   .object({
+    /** The cohort condition's own count, present when it settled. */
+    cohortPoolTotal: count.nullable(),
     /** The narrowed person pool that was counted, or null when no company matched. */
     personPoolTotal: count.nullable(),
     reason: z.enum(sourcingRunRouteReleaseReasons),
-    /**
-     * The closed cause of a zero narrowed pool. No revision records one yet;
-     * PRO-210 persists it.
-     */
-    zeroCountCause: z.null(),
+    /** Why a counted cohort's narrowed pool was too small for a route. */
+    zeroCountCause: z.enum(sourcingRunRouteEmptyPoolCauses).nullable(),
   })
   .strict()
   .refine(
     (release) =>
       (release.reason === "released_empty_cohort") ===
-      (release.personPoolTotal === null),
+        (release.personPoolTotal === null) &&
+      (release.cohortPoolTotal === null) ===
+        (release.zeroCountCause === null) &&
+      (release.zeroCountCause === null ||
+        release.reason === "released_empty_pool"),
   );
 
 /** One retrieval route's own provider pool, from its selected receipt. */

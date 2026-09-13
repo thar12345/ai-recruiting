@@ -180,6 +180,7 @@ describe("candidate signal contracts", () => {
           kind: "company_cohort" as const,
           ordinal: 1,
           release: {
+            cohortPoolTotal: null,
             personPoolTotal: null,
             reason: "released_empty_cohort" as const,
             zeroCountCause: null,
@@ -205,26 +206,37 @@ describe("candidate signal contracts", () => {
     expect(sourcingRunResultsSummarySchema.safeParse(released).success).toBe(
       true,
     );
-    expect(
-      sourcingRunResultsSummarySchema.safeParse(
-        withCohort(
-          {
-            release: {
-              personPoolTotal: 12,
-              reason: "released_empty_pool",
-              zeroCountCause: null,
-            },
-            totalCount: 12,
+    for (const valid of [
+      withCohort(
+        {
+          release: {
+            cohortPoolTotal: null,
+            personPoolTotal: 12,
+            reason: "released_empty_pool",
+            zeroCountCause: null,
           },
-          17_947,
-        ),
-      ).success,
-    ).toBe(true);
+          totalCount: 12,
+        },
+        17_947,
+      ),
+      withCohort({
+        release: {
+          cohortPoolTotal: 54,
+          personPoolTotal: 0,
+          reason: "released_empty_pool",
+          zeroCountCause: "template_excludes_cohort",
+        },
+      }),
+    ])
+      expect(sourcingRunResultsSummarySchema.safeParse(valid).success).toBe(
+        true,
+      );
     for (const invalid of [
       withCohort({ totalCount: null }, null),
       withCohort({ totalCount: 5 }, 17_940),
       withCohort({
         release: {
+          cohortPoolTotal: null,
           personPoolTotal: 0,
           reason: "released_empty_cohort",
           zeroCountCause: null,
@@ -232,9 +244,26 @@ describe("candidate signal contracts", () => {
       }),
       withCohort({
         release: {
+          cohortPoolTotal: null,
           personPoolTotal: null,
           reason: "released_empty_cohort",
           zeroCountCause: "cohort_has_no_leavers",
+        },
+      }),
+      withCohort({
+        release: {
+          cohortPoolTotal: null,
+          personPoolTotal: 0,
+          reason: "released_empty_pool",
+          zeroCountCause: "template_excludes_cohort",
+        },
+      }),
+      withCohort({
+        release: {
+          cohortPoolTotal: 3,
+          personPoolTotal: null,
+          reason: "released_empty_cohort",
+          zeroCountCause: "cohort_pool_below_minimum",
         },
       }),
       { ...released, stage2ScoredCount: 0, enrichedProfileCount: 0 },

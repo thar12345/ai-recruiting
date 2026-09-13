@@ -16,10 +16,12 @@ describe("schema compatibility", () => {
   it("accepts sourcing repairs while preserving the current runtime floor", () => {
     expect(MAX_SCHEMA_REVISION).toBe("20260913190100");
     // The web reads per-stage evidence coverage and released route pools
-    // (PRO-211), after route allocations and generation refusals (PRO-203).
+    // (PRO-211), after a released cohort's cause and the pinned route minimum
+    // (PRO-210) and route allocations and generation refusals (PRO-203).
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260913190100");
     // The worker settles a retried lost connection and claims Stage-2 work
-    // under its own lease (PRO-211), after cohort person pools (PRO-203),
+    // under its own lease (PRO-211), after the scoped cohort-only person-pool
+    // count (PRO-210), cohort person pools and refused cycles (PRO-203),
     // scoring failure sub-codes (PRO-204) and employer-facts recovery (PRO-205).
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260913190000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");

@@ -9,7 +9,9 @@ import {
   manageReviewedLocalPrompts,
   planReviewedPromptLifecycle,
   reviewedCompanyCohortRouteStrategyPrompts,
+  reviewedCoverageStrategyPrompts,
   reviewedLocalStrategyPrompts,
+  reviewedProfileStatedStrategyPrompts,
   reviewedRankedRouteStrategyPrompts,
   reviewedRouteStrategyPrompts,
   reviewedSearchResolvableStrategyPrompts,
@@ -22,7 +24,7 @@ import {
 
 const expected = reviewedLocalStrategyPrompts[0]!;
 
-test("local activation pins the checked Filters V3, route-aware, ranked-route and company-first prompt definitions", async () => {
+test("local activation pins the checked Filters V3, route-aware, ranked-route, company-first, coverage and profile-stated prompt definitions", async () => {
   const migrations = await Promise.all(
     [
       "20260911160100_seed_strategy_filters_v3_prompts.sql",
@@ -30,6 +32,8 @@ test("local activation pins the checked Filters V3, route-aware, ranked-route an
       "20260912140200_seed_strategy_ranked_route_prompts.sql",
       "20260912170200_seed_strategy_company_cohort_prompts.sql",
       "20260912180000_seed_strategy_search_resolvable_prompts.sql",
+      "20260913150200_seed_strategy_generation_v14_prompts.sql",
+      "20260913180200_seed_strategy_generation_v15_prompts.sql",
     ].map((file) =>
       readFile(
         new URL(`../../supabase/migrations/${file}`, import.meta.url),
@@ -43,18 +47,20 @@ test("local activation pins the checked Filters V3, route-aware, ranked-route an
     .flatMap((migration) =>
       Array.from(
         migration.matchAll(
-          /prompt_id constant uuid := '([^']+)';\s*expected_prompt_hash constant text :=\s*'([a-f0-9]+)';\s*expected_schema_hash constant text :=\s*'([a-f0-9]+)';/gu,
+          /prompt_id constant uuid := '([^']+)';(?:\s*previous_id constant uuid := '[^']+';\s*previous_prompt_hash constant text :=\s*'[a-f0-9]+';)?\s*expected_prompt_hash constant text :=\s*'([a-f0-9]+)';\s*expected_schema_hash constant text :=\s*'([a-f0-9]+)';/gu,
         ),
       ),
     )
     .filter((definition) => definition[1]!.startsWith("a4000000-"));
-  assert.equal(definitions.length, 10);
+  assert.equal(definitions.length, 14);
   const reviewed = [
     ...reviewedLocalStrategyPrompts,
     ...reviewedRouteStrategyPrompts,
     ...reviewedRankedRouteStrategyPrompts,
     ...reviewedCompanyCohortRouteStrategyPrompts,
     ...reviewedSearchResolvableStrategyPrompts,
+    ...reviewedCoverageStrategyPrompts,
+    ...reviewedProfileStatedStrategyPrompts,
   ];
   assert.deepEqual(
     reviewed.map((prompt) => [
@@ -66,17 +72,19 @@ test("local activation pins the checked Filters V3, route-aware, ranked-route an
   );
   assert.deepEqual(
     reviewed.map((prompt) => prompt.version),
-    [9, 5, 10, 6, 11, 7, 12, 8, 13, 9],
+    [9, 5, 10, 6, 11, 7, 12, 8, 13, 9, 14, 10, 15, 11],
   );
   // The default set (staging activation and bare preview) must stay one
-  // prompt per capability; route-aware, ranked-route and company-first
-  // prompts are selected by id.
+  // prompt per capability; route-aware, ranked-route, company-first, coverage
+  // and profile-stated prompts are selected by id.
   for (const set of [
     reviewedLocalStrategyPrompts,
     reviewedRouteStrategyPrompts,
     reviewedRankedRouteStrategyPrompts,
     reviewedCompanyCohortRouteStrategyPrompts,
     reviewedSearchResolvableStrategyPrompts,
+    reviewedCoverageStrategyPrompts,
+    reviewedProfileStatedStrategyPrompts,
   ])
     assert.equal(
       new Set(set.map((prompt) => prompt.capability)).size,

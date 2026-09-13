@@ -197,10 +197,13 @@ cross join lateral (select pg_catalog.jsonb_build_object('schemaVersion',1,
       from pg_catalog.unnest(private.candidate_signal_flag_keys()) flag_key),
     'measures',pg_catalog.jsonb_build_object('company_tenure_months',null,
       'current_role_tenure_months',null)) value) signals;
--- Route 0 was released because its company cohort matched no company.
+-- Route 0 was released: its narrowed person pool counted 0 while the cohort
+-- condition alone counted 40, so the route template excludes the cohort.
 insert into app.sourcing_run_route_allocations(sourcing_run_id,generation,route_ordinal,
-  planned_limit,effective_limit,reason,person_pool_total,strategy_pool_probe_id,correlation_id)
-values(pg_temp.p211_id(40),1,0,100,0,'released_empty_cohort',null,null,pg_temp.p211_id(60));
+  planned_limit,effective_limit,reason,person_pool_total,strategy_pool_probe_id,
+  minimum_limit,cohort_pool_total,cohort_pool_probe_id,empty_pool_cause,correlation_id)
+values(pg_temp.p211_id(40),1,0,100,0,'released_empty_pool',0,pg_temp.p211_id(80),
+  25,40,pg_temp.p211_id(81),'template_excludes_cohort',pg_temp.p211_id(60));
 
 reset role;
 reset session_replication_role;
@@ -260,8 +263,8 @@ select is(:'p211_page'::jsonb#>>'{page,summary,stage2MedianEvidenceCoverage}','0
 select ok(not (:'p211_page'::jsonb#>'{page,summary}') ? 'medianEvidenceCoverage',
   'the summary no longer mixes stages in one median');
 select is(:'p211_page'::jsonb#>'{page,summary,routePools,0}',
-  '{"ordinal":0,"kind":"filtered","intent":null,"totalCount":0,"estimatedTotalCount":null,"release":{"reason":"released_empty_cohort","personPoolTotal":null,"zeroCountCause":null}}'::jsonb,
-  'a released route shows its release cause and a zero count');
+  '{"ordinal":0,"kind":"filtered","intent":null,"totalCount":0,"estimatedTotalCount":null,"release":{"reason":"released_empty_pool","personPoolTotal":0,"cohortPoolTotal":40,"zeroCountCause":"template_excludes_cohort"}}'::jsonb,
+  'a released route shows its release cause, its persisted zero-count cause and a zero count');
 select is(:'p211_page'::jsonb#>'{page,summary,aggregatePoolSize}','0'::jsonb,
   'the aggregate counts a released route as zero instead of withholding the sum');
 

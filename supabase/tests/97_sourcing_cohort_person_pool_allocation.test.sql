@@ -152,7 +152,9 @@ select ok(
   exists (
     select 1 from pg_catalog.pg_constraint constraint_row
     where constraint_row.conname = 'sourcing_run_jobs_company_cohort_probe_ceiling_check'
-      and pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%120%'
+      -- PRO-210 route policy V2 pins a cohort-only count beside each
+      -- narrowed count, so the four-route ceiling is 240 milli-credits.
+      and pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%240%'
   )
   and pg_catalog.strpos(pg_catalog.pg_get_functiondef(
     'private.protect_sourcing_run_job()'::regprocedure),

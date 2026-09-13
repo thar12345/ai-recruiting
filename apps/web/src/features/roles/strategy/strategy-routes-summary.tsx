@@ -4,7 +4,14 @@ import type {
   StrategyWorkspaceGenerationRoutePoolsSnapshot,
   StrategyWorkspaceVersionSnapshot,
 } from "@provena/application";
-import type { StrategyCompanyCohortRouteV3 } from "@provena/contracts/browser";
+import {
+  sourcingRunRoutePolicy,
+  type StrategyCompanyCohortRouteV3,
+} from "@provena/contracts/browser";
+import {
+  strategyRouteSharesAreHonoured,
+  type StrategyRouteV3,
+} from "@provena/domain";
 import { TriangleAlertIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 
@@ -13,6 +20,36 @@ import { namedStrategyGenerationRefusalCode } from "@/features/roles/strategy/st
 
 type RoutePool =
   StrategyWorkspaceGenerationRoutePoolsSnapshot["routes"][number];
+
+/** The smallest and largest batches a Member can request. */
+const routeShareCheckBatchSizes = Object.freeze([100, 500] as const);
+const rankedRouteRowMaximum = 100;
+
+/**
+ * The first requestable batch size at which the active route policy's minimum
+ * or a ranked route's relevance window moves these routes off their shares,
+ * with the limits it would plan and the split by share alone.
+ */
+function routeSharesNotFollowed(routes: readonly StrategyRouteV3[]) {
+  if (routes.length < 2) return null;
+  for (const batch of routeShareCheckBatchSizes) {
+    const split = strategyRouteSharesAreHonoured({
+      batchSize: batch,
+      maximumLimits: routes.map((route) =>
+        route.kind === "ranked" ? rankedRouteRowMaximum : null,
+      ),
+      minimumLimit: sourcingRunRoutePolicy.minimumRouteLimit,
+      shares: routes.map((route) => route.share),
+    });
+    if (!split.honoured && split.limits !== null && split.proportional !== null)
+      return Object.freeze({
+        batch,
+        limits: split.limits,
+        proportional: split.proportional,
+      });
+  }
+  return null;
+}
 
 /**
  * The retrieval plan of an executable Filters V3 version: its named routes,
@@ -116,6 +153,7 @@ export function StrategyRoutesSummary({
           <p className="type-caption text-muted-foreground">
             {t("description")}
           </p>
+          <StrategyRouteSharesWarning routes={routes} />
           <ol className="flex flex-col gap-2">
             {routes.map((route, index) => (
               <li
@@ -155,6 +193,39 @@ export function StrategyRoutesSummary({
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * Warns when a requestable run size would not plan these routes by their
+ * shares: the active route policy's minimum or a ranked route's 100-profile
+ * relevance window moves some limits off the split by share alone.
+ */
+function StrategyRouteSharesWarning({
+  routes,
+}: Readonly<{ routes: readonly StrategyRouteV3[] }>) {
+  const t = useTranslations("Product.Role.sourcing.strategy.routes");
+  const format = useFormatter();
+  const unfollowed = routeSharesNotFollowed(routes);
+  if (unfollowed === null) return null;
+  const list = (values: readonly number[]) =>
+    format.list(values.map((value) => format.number(value)));
+  return (
+    <Alert data-slot="strategy-route-shares" variant="warning">
+      <TriangleAlertIcon aria-hidden="true" />
+      <AlertTitle>{t("sharesNotFollowedTitle")}</AlertTitle>
+      <AlertDescription>
+        {t("sharesNotFollowed", {
+          batch: unfollowed.batch,
+          limits: list(unfollowed.limits),
+          minimum: sourcingRunRoutePolicy.minimumRouteLimit,
+          proportional: list(unfollowed.proportional),
+          shares: format.list(
+            routes.map((route) => `${format.number(route.share)}%`),
+          ),
+        })}
+      </AlertDescription>
+    </Alert>
   );
 }
 

@@ -1019,15 +1019,33 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260913160000",
   }),
   Object.freeze({
+    filename: "20260913180000_sourcing_run_route_policy_v2.sql",
+    name: "sourcing_run_route_policy_v2",
+    statements: Object.freeze(["select 159"]),
+    version: "20260913180000",
+  }),
+  Object.freeze({
+    filename: "20260913180100_strategy_generation_ai_run_cost.sql",
+    name: "strategy_generation_ai_run_cost",
+    statements: Object.freeze(["select 160"]),
+    version: "20260913180100",
+  }),
+  Object.freeze({
+    filename: "20260913180200_seed_strategy_generation_v15_prompts.sql",
+    name: "seed_strategy_generation_v15_prompts",
+    statements: Object.freeze(["select 161"]),
+    version: "20260913180200",
+  }),
+  Object.freeze({
     filename: "20260913190000_candidate_scoring_rerun_fixes.sql",
     name: "candidate_scoring_rerun_fixes",
-    statements: Object.freeze(["select 159"]),
+    statements: Object.freeze(["select 162"]),
     version: "20260913190000",
   }),
   Object.freeze({
     filename: "20260913190100_sourcing_results_stage_coverage.sql",
     name: "sourcing_results_stage_coverage",
-    statements: Object.freeze(["select 160"]),
+    statements: Object.freeze(["select 163"]),
     version: "20260913190100",
   }),
 ]);
