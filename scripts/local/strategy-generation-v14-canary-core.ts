@@ -66,7 +66,7 @@ export const strategyGenerationV14CanaryCase = Object.freeze({
     "4c29887d4fd1e5017eea78f78bb25a63e7f02ecd46b5895186b5e2e564f94a2a",
 } as const);
 
-const v14PromptFile = "20260913100200_seed_strategy_generation_v14_prompts.sql";
+const v14PromptFile = "20260913130200_seed_strategy_generation_v14_prompts.sql";
 
 function migrationPiece(file: string, tag: string): string {
   const parts = readFileSync(
@@ -297,16 +297,18 @@ export function diagnoseGrounding(
     isRecord(rawOutput.grounding) && Array.isArray(rawOutput.grounding.entries)
       ? rawOutput.grounding.entries.filter(isRecord)
       : [];
-  const entries = rawEntries.map((entry) => ({
-    ...entry,
-    sources: Array.isArray(entry.sources)
-      ? entry.sources.map((source) =>
-          isRecord(source) && typeof source.sourceKey === "string"
-            ? { ...source, ...evidence.get(source.sourceKey) }
-            : source,
-        )
-      : entry.sources,
-  }));
+  const entries: ReadonlyArray<Record<string, unknown>> = rawEntries.map(
+    (entry) => ({
+      ...entry,
+      sources: Array.isArray(entry.sources)
+        ? entry.sources.map((source) =>
+            isRecord(source) && typeof source.sourceKey === "string"
+              ? { ...source, ...evidence.get(source.sourceKey) }
+              : source,
+          )
+        : entry.sources,
+    }),
+  );
   const result = normalizeStrategyGroundingManifestV3(
     { ...(isRecord(rawOutput.grounding) ? rawOutput.grounding : {}), entries },
     content.value,

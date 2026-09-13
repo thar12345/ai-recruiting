@@ -1482,6 +1482,7 @@ describe("sourcing Run executor", () => {
       const professionalSearch = provider();
       const result = await new InngestTestEngine({
         function: cohortWorkflow(executionStore, professionalSearch, {
+          personPoolProbe: null,
           provider: cohortProvider(1),
           store: {
             admitCompanyCohortCall: vi.fn(async () => ({
@@ -1490,6 +1491,9 @@ describe("sourcing Run executor", () => {
             })),
             settleCompanyCohortCall: vi.fn(),
             refuseCompanyCohortRoute: vi.fn(),
+            admitCompanyCohortPersonProbe: vi.fn(),
+            settleStrategyPoolProbe: vi.fn(),
+            allocateSourcingRunRoutes: vi.fn(),
           },
         }),
       }).execute({ events: [event] });
