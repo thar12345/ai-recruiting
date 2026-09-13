@@ -1,0 +1,41 @@
+{
+  "caseId": "scorer_v5_stage2_measure_15c_s2",
+  "sourceSha": "30bd5617bc3045cf1a301245e83094b3bbd1d4aa",
+  "requestChecksum": "19faab8dc08cd321f1375ddb803384d179c259f677a0bfdf2be6c3eb1b28d4fc",
+  "model": "gpt-5.6-terra",
+  "promptId": "a5080000-0000-4000-8000-000000000005",
+  "promptTemplateChecksum": "004f0e089f0d8ff89e1f0aed2d0f9c90f2c3dc595cff99b0adbb5b648b675685",
+  "classifierVersion": "strategy-criterion-evidence-v4",
+  "criteriaCount": 15,
+  "measurementLimits": {
+    "maximumOutputTokens": 16000,
+    "requestTimeoutMilliseconds": 180000
+  },
+  "sourcePiiReachesScorer": false,
+  "observedAt": "2026-09-13T11:43:06.212Z",
+  "calls": 1,
+  "providerOutcome": "succeeded",
+  "errorCode": null,
+  "failureCause": null,
+  "responseStatus": "completed",
+  "incompleteReason": null,
+  "thrown": false,
+  "elapsedMs": 13560,
+  "inputTokenCount": 8216,
+  "outputTokenCount": 2201,
+  "reasoningTokenCount": 154,
+  "visibleOutputUtf8Bytes": 10149,
+  "actualMicroUsd": 42844,
+  "schemaAndGroundingAccepted": true,
+  "validationErrorCode": null,
+  "assessmentCount": 15,
+  "explanationUtf8BytesMaximum": 114,
+  "explanationUtf8BytesTotal": 1310,
+  "citedValueUtf8BytesTotal": 5366,
+  "fitsLimits": {
+    "outputTokens4000Deadline30s": true,
+    "outputTokens8000Deadline60s": true,
+    "outputTokens8000Deadline90s": true
+  },
+  "outcome": "measurement_recorded"
+}

@@ -689,6 +689,60 @@ in-attempt provider retry and classifier v4 take effect with revisions `20260913
   (fewer or merged prose criteria, PRO-203) or to more evidence (`A5_GITHUB_ENRICH_ENABLED`),
   not to scoring.
 
+## PRO-211 Stage-2 limits, lost-connection retry and summary per stage
+
+Revisions `20260913190000` and `20260913190100` take effect on migration; only cost policy
+v6 needs activation. The measurements are in
+[the PRO-211 evidence note](evidence/pro-211/stage-2-limits-measurement.md).
+
+- **Measurement (2026-09-13, OpenAI, synthetic).** Cases `scorer_v5_stage2_measure_15c_s1`
+  to `_s3` and `scorer_v5_stage2_measure_16c_s1` to `_s3` sent scorer prompt v5 a String
+  AI-sized enriched engineer (two current and five past roles with descriptions, a summary and
+  24 skills; about 8,200 input tokens) with 15 or 16 criteria, through the production adapter
+  with a measurement-only 16,000-token cap and 180-second deadline. All six were accepted by
+  schema and grounding validation: 2,178 to 2,607 output tokens (133 to 516 reasoning), 13.2
+  to 19.2 seconds, 43 to 48 milli-USD. Explanations were about 1.3 KB of 10.1 to 11.0 KB of
+  visible output and cited evidence values 5.3 to 5.9 KB.
+- **Decision.** Raise the Stage-2 limits instead of bounding explanations, which are too
+  small a share of the output to keep a long enriched profile under the cap. Run 9 reached
+  4,000 tokens in 24 to 27 seconds, so 8,000 tokens needs about 55 seconds; a 90-second
+  deadline leaves room for reasoning variance. Cost policy v6 prices Stage 2 at 224 milli-USD
+  per attempt and a Run's Stage-2 ceiling at 13,440 milli-USD. The 210-second claim lease holds
+  two 90-second requests plus settlement inside the 300-second Inngest route duration.
+- **Canary under the v6 Stage-2 limits (2026-09-13, OpenAI, synthetic).** Cases
+  `scorer_v5_stage2_limits_16c_s1` to `_s3` and `scorer_v5_stage2_limits_15c_s1` sent the same
+  String AI-sized request through the production adapter unmodified, with the reviewed 8,000
+  tokens and 90 seconds, from clean commit `b1862c9ebdd26b139d1aa996030181f8c328844b`. All four
+  consecutive attempts completed and were accepted by schema and grounding validation, with no
+  failure cause: 2,215 to 2,794 output tokens (168 to 516 reasoning), 16.6 to 22.0 seconds, 43
+  to 50 milli-USD, none near the cap or deadline. Redacted reports: `limits-*.json` in the
+  evidence directory.
+- **Retry bound.** A lost connection is retried only when the failed outcome has no usage and
+  no response id, once per attempt and only while another deadline of the attempt's stage fits
+  the lease. `provider_output_token_limit` and `provider_deadline_exceeded` are never retried.
+- **Activation order.**
+  1. Deploy the workflows and web builds with `20260913190000` and `20260913190100`. A worker
+     built earlier accepts only 4,000 tokens and 30 seconds, so it would refuse v6 Stage-2
+     work as unavailable.
+  2. Between Runs, in one migration-owner transaction, retire
+     `openai-gpt-5.6-terra-2026-09-12-v5` and activate `openai-gpt-5.6-terra-2026-09-13-v6`
+     (scorer prompt v5 stays active), then verify
+     `private.sourcing_scoring_policy_is_ready('openai-gpt-5.6-terra-2026-09-13-v6',2,1,100,17600)`.
+     A Run pinned to v5 cannot register Stage-2 work after v5 is retired.
+  3. In the next String AI acceptance run, check `provider_retry_count` for
+     `provider_connection_lost`, that no Stage-2 attempt ends with `provider_output_token_limit`
+     or `provider_deadline_exceeded`, and that a partially completed Run starts enrichment
+     without a Member action.
+- **Rollback.** Retire v6 and reactivate v5; Stage-2 work already pinned to v6 then reads
+  `configuration_unavailable` and the Run stays open for Retry missing or Close with failures.
+- **Partial completion.** A result whose Stage-1 attempt failed is never enriched
+  automatically. After Retry missing scores it, a Member can still request Enrich this
+  candidate once the Run completes.
+- **Released routes.** The results summary reads PRO-210's persisted cohort-only count and
+  closed cause from the route allocation, so a released cohort shows `cohort_pool_below_minimum`
+  or `template_excludes_cohort` in words. A route released before that count settled keeps a
+  null cause; nothing here needs activation.
+
 ## A5-21 Person Enrich and GitHub follow-ups
 
 ### Live shape verification (2026-09-12, PRO-171)

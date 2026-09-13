@@ -4781,45 +4781,49 @@ model sourcing_evaluation_work_items {
 }
 
 model sourcing_scoring_cost_policies {
-  id                                  String                           @id
-  version_number                      Int                              @unique(map: "sourcing_scoring_cost_policies_version_key")
-  prompt_version_id                   String                           @db.Uuid
-  prompt_schema_hash                  String
-  prompt_template_checksum            String
-  provider                            String                           @unique(map: "sourcing_scoring_cost_policies_one_active_idx", where: raw("((activated_at IS NOT NULL) AND (retired_at IS NULL))"))
-  model                               String
-  scoring_policy_version              Int
-  thresholds_version                  Int
-  profile_schema_version              Int
-  input_schema_version                Int
-  output_schema_version               Int
-  maximum_criteria                    Int
-  maximum_input_utf8_bytes            Int
-  maximum_input_tokens                Int
-  maximum_output_tokens               Int
-  request_timeout_milliseconds        Int
-  store_responses                     Boolean
-  tools_enabled                       Boolean
-  sdk_max_retries                     Int
-  request_settings_json               Json
-  request_settings_checksum           String
-  currency                            String
-  rate_unit                           String
-  input_rate_micro_usd_per_token      Int
-  output_rate_micro_usd_per_token     Int
-  rate_card_effective_on              DateTime                         @db.Date
-  rate_card_checked_on                DateTime                         @db.Date
-  rate_card_source_uri                String
-  rate_card_source_checksum           String
-  reserved_cost_micro_usd_per_attempt BigInt
-  reserved_cost_milli_usd_per_attempt BigInt
-  created_at                          DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  activated_at                        DateTime?                        @db.Timestamptz(6)
-  retired_at                          DateTime?                        @db.Timestamptz(6)
-  candidate_evaluations               candidate_evaluations[]
-  sourcing_evaluation_attempts        sourcing_evaluation_attempts[]
-  sourcing_evaluation_work_items      sourcing_evaluation_work_items[]
-  ai_prompt_versions                  ai_prompt_versions               @relation(fields: [prompt_version_id, prompt_schema_hash], references: [id, schema_hash], onUpdate: NoAction, map: "sourcing_scoring_cost_policies_prompt_fkey")
+  id                                          String                           @id
+  version_number                              Int                              @unique(map: "sourcing_scoring_cost_policies_version_key")
+  prompt_version_id                           String                           @db.Uuid
+  prompt_schema_hash                          String
+  prompt_template_checksum                    String
+  provider                                    String                           @unique(map: "sourcing_scoring_cost_policies_one_active_idx", where: raw("((activated_at IS NOT NULL) AND (retired_at IS NULL))"))
+  model                                       String
+  scoring_policy_version                      Int
+  thresholds_version                          Int
+  profile_schema_version                      Int
+  input_schema_version                        Int
+  output_schema_version                       Int
+  maximum_criteria                            Int
+  maximum_input_utf8_bytes                    Int
+  maximum_input_tokens                        Int
+  maximum_output_tokens                       Int
+  request_timeout_milliseconds                Int
+  store_responses                             Boolean
+  tools_enabled                               Boolean
+  sdk_max_retries                             Int
+  request_settings_json                       Json
+  request_settings_checksum                   String
+  currency                                    String
+  rate_unit                                   String
+  input_rate_micro_usd_per_token              Int
+  output_rate_micro_usd_per_token             Int
+  rate_card_effective_on                      DateTime                         @db.Date
+  rate_card_checked_on                        DateTime                         @db.Date
+  rate_card_source_uri                        String
+  rate_card_source_checksum                   String
+  reserved_cost_micro_usd_per_attempt         BigInt
+  reserved_cost_milli_usd_per_attempt         BigInt
+  created_at                                  DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  activated_at                                DateTime?                        @db.Timestamptz(6)
+  retired_at                                  DateTime?                        @db.Timestamptz(6)
+  stage_2_maximum_output_tokens               Int?
+  stage_2_request_timeout_milliseconds        Int?
+  stage_2_reserved_cost_micro_usd_per_attempt BigInt?
+  stage_2_reserved_cost_milli_usd_per_attempt BigInt?
+  candidate_evaluations                       candidate_evaluations[]
+  sourcing_evaluation_attempts                sourcing_evaluation_attempts[]
+  sourcing_evaluation_work_items              sourcing_evaluation_work_items[]
+  ai_prompt_versions                          ai_prompt_versions               @relation(fields: [prompt_version_id, prompt_schema_hash], references: [id, schema_hash], onUpdate: NoAction, map: "sourcing_scoring_cost_policies_prompt_fkey")
 
   @@unique([id, prompt_version_id], map: "sourcing_scoring_cost_policies_id_prompt_key")
   @@schema("app")
