@@ -64,12 +64,7 @@
       },
       "filters": {
         "routeCount": 4,
-        "routeShares": [
-          35,
-          25,
-          15,
-          25
-        ],
+        "routeShares": [35, 25, 15, 25],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
         "exclusionFamiliesComplete": {
@@ -94,9 +89,7 @@
       "outcome": "failed",
       "providerErrorCode": "strategy_output_invalid",
       "validationErrorCode": "strategy_grounding_invalid",
-      "failingChecks": [
-        "validation_refused"
-      ],
+      "failingChecks": ["validation_refused"],
       "warningCodes": [],
       "usage": {
         "inputTokens": 17557,

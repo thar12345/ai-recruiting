@@ -19,9 +19,7 @@
       "outcome": "failed",
       "providerErrorCode": "strategy_output_invalid",
       "validationErrorCode": "strategy_grounding_invalid",
-      "failingChecks": [
-        "validation_refused"
-      ],
+      "failingChecks": ["validation_refused"],
       "warningCodes": [],
       "usage": {
         "inputTokens": 16645,
@@ -115,11 +113,7 @@
       },
       "filters": {
         "routeCount": 3,
-        "routeShares": [
-          40,
-          30,
-          30
-        ],
+        "routeShares": [40, 30, 30],
         "rankedRouteCount": 1,
         "filteredRouteCount": 1,
         "exclusionFamiliesComplete": {
@@ -199,12 +193,7 @@
       },
       "filters": {
         "routeCount": 4,
-        "routeShares": [
-          35,
-          25,
-          20,
-          20
-        ],
+        "routeShares": [35, 25, 20, 20],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
         "exclusionFamiliesComplete": {
