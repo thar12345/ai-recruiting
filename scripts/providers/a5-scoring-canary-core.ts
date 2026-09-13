@@ -11,6 +11,8 @@ import {
   canonicalStrategyJson,
   classifyStrategyCriterionEvidence,
   evaluateSourcingAssessment,
+  sourcingScoringRequestLimitsStage1,
+  sourcingScoringRequestLimitsStage2,
   strategyCriterionEvidenceClassifierVersionV1,
   strategyCriterionEvidenceClassifierVersionV2,
   type StrategyCriterionEvidenceClassifierVersion,
@@ -128,8 +130,9 @@ export function a5ScoringCanaryPlan(scoringMigration: string) {
     outputUsdPerMillion: 12,
     costPolicyId: "openai-gpt-5.6-terra-2026-09-09-v1",
     promptTemplateChecksum: checksum(template),
+    // Retained attempts pinned this checksum before requests carried limits.
     requestChecksum: checksum(canonicalStrategyJson(request)),
-    request,
+    request: { ...request, limits: sourcingScoringRequestLimitsStage1 },
     input: built.value.input,
     sourcePiiReachesScorer: false,
   });
@@ -267,11 +270,15 @@ export type A5ScoringV5CanaryCase =
 /** A String AI-sized Stage-2 measurement: rubric size and retained sample. */
 export type A5ScoringStage2MeasureCase =
   `scorer_v5_stage2_measure_${"15c" | "16c"}_s${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
+/** The same String AI-sized request under the reviewed Stage-2 limits. */
+export type A5ScoringStage2LimitsCase =
+  `scorer_v5_stage2_limits_${"15c" | "16c"}_s${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 type A5ScoringPolicyV2CanaryCase =
   | A5ScoringV3CanaryCase
   | A5ScoringV4CanaryCase
   | A5ScoringV5CanaryCase
-  | A5ScoringStage2MeasureCase;
+  | A5ScoringStage2MeasureCase
+  | A5ScoringStage2LimitsCase;
 
 const promptV2TemplateChecksum =
   "a2a665159924499e5de53b65d9ed5458b30533f41991bb1253e90bfd167142d4";
@@ -864,8 +871,9 @@ function scoringPolicyV2CanaryPlan(
     classifierVersion: options.classifierVersion,
     scoringPolicyVersion: 2,
     promptTemplateChecksum: checksum(template),
+    // Retained attempts pinned this checksum before requests carried limits.
     requestChecksum: checksum(canonicalStrategyJson(request)),
-    request,
+    request: { ...request, limits: sourcingScoringRequestLimitsStage1 },
     input: built.value.input,
     sourcePiiReachesScorer: false,
   });
@@ -1362,40 +1370,69 @@ function stage2MeasureSnapshot(): SourcingProfessionalProfileSnapshotV2 {
   };
 }
 
+export const a5ScoringStage2LimitsCases: readonly A5ScoringStage2LimitsCase[] =
+  Object.freeze(
+    (["15c", "16c"] as const).flatMap((size) =>
+      stage2MeasureSamples.map(
+        (sample): A5ScoringStage2LimitsCase =>
+          `scorer_v5_stage2_limits_${size}_s${sample}`,
+      ),
+    ),
+  );
+
 /**
  * One String AI-sized Stage-2 request on scorer prompt v5 and classifier v4.
- * The measurement cap and deadline are generous so the natural output size and
- * latency are observed rather than cut at the reviewed limits.
+ * A measurement case observes natural output size and latency under a
+ * generous measurement-only cap and deadline; a limits case sends the same
+ * request under the reviewed Stage-2 limits of cost policy v6, unmodified.
  */
 export function a5ScoringStage2MeasurePlan(
-  caseId: A5ScoringStage2MeasureCase,
+  caseId: A5ScoringStage2MeasureCase | A5ScoringStage2LimitsCase,
   promptV2Migration: string,
   promptV3Migration: string,
   promptV4Migration: string,
   promptV5Migration: string,
 ) {
   const criteriaCount = caseId.includes("_16c_") ? 16 : 15;
+  const limitsCase = caseId.startsWith("scorer_v5_stage2_limits_");
+  const plan = scoringPolicyV2CanaryPlan({
+    caseId,
+    classifierVersion: "strategy-criterion-evidence-v4",
+    costPolicyId: limitsCase
+      ? "openai-gpt-5.6-terra-2026-09-13-v6"
+      : "openai-gpt-5.6-terra-2026-09-12-v5",
+    criteria: stage2MeasureCriteria(criteriaCount),
+    evidenceScope: "profile_enrich",
+    promptId: "a5080000-0000-4000-8000-000000000005",
+    snapshot: stage2MeasureSnapshot(),
+    template: a5ScoringPromptV5Template(
+      promptV2Migration,
+      promptV3Migration,
+      promptV4Migration,
+      promptV5Migration,
+    ),
+  });
+  const measurementLimits: Readonly<{
+    maximumOutputTokens: number;
+    requestTimeoutMilliseconds: number;
+  }> = limitsCase
+    ? {
+        maximumOutputTokens:
+          sourcingScoringRequestLimitsStage2.maximumOutputTokens,
+        requestTimeoutMilliseconds:
+          sourcingScoringRequestLimitsStage2.requestTimeoutMilliseconds,
+      }
+    : { maximumOutputTokens: 16_000, requestTimeoutMilliseconds: 180_000 };
   return Object.freeze({
-    ...scoringPolicyV2CanaryPlan({
-      caseId,
-      classifierVersion: "strategy-criterion-evidence-v4",
-      costPolicyId: "openai-gpt-5.6-terra-2026-09-12-v5",
-      criteria: stage2MeasureCriteria(criteriaCount),
-      evidenceScope: "profile_enrich",
-      promptId: "a5080000-0000-4000-8000-000000000005",
-      snapshot: stage2MeasureSnapshot(),
-      template: a5ScoringPromptV5Template(
-        promptV2Migration,
-        promptV3Migration,
-        promptV4Migration,
-        promptV5Migration,
-      ),
-    }),
+    ...plan,
     criteriaCount,
-    measurementLimits: Object.freeze({
-      maximumOutputTokens: 16_000,
-      requestTimeoutMilliseconds: 180_000,
-    }),
+    limitsCase,
+    maximumMilliUsd: limitsCase ? 224 : plan.maximumMilliUsd,
+    maximumOutputTokens: measurementLimits.maximumOutputTokens,
+    measurementLimits: Object.freeze(measurementLimits),
+    request: limitsCase
+      ? { ...plan.request, limits: sourcingScoringRequestLimitsStage2 }
+      : plan.request,
   });
 }
 

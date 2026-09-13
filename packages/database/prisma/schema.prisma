@@ -4813,6 +4813,10 @@ model sourcing_scoring_cost_policies {
   created_at                          DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   activated_at                        DateTime?                        @db.Timestamptz(6)
   retired_at                          DateTime?                        @db.Timestamptz(6)
+  stage_2_maximum_output_tokens               Int?
+  stage_2_request_timeout_milliseconds        Int?
+  stage_2_reserved_cost_micro_usd_per_attempt BigInt?
+  stage_2_reserved_cost_milli_usd_per_attempt BigInt?
   candidate_evaluations               candidate_evaluations[]
   sourcing_evaluation_attempts        sourcing_evaluation_attempts[]
   sourcing_evaluation_work_items      sourcing_evaluation_work_items[]

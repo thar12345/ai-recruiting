@@ -8,6 +8,7 @@ import { verifyA5CanarySource } from "./a5-canary-source.ts";
 import { loadA5SelectedWorkflowsCrustConfig } from "./a5-crustdata-probe.ts";
 import {
   a5ScoringCanaryPlan,
+  a5ScoringStage2LimitsCases,
   a5ScoringStage2MeasureCases,
   a5ScoringStage2MeasurePlan,
   a5ScoringV3CanaryPlan,
@@ -18,6 +19,7 @@ import {
   executeA5ScoringStage2Measure,
   executeA5ScoringV3Canary,
   observeA5Stage2Response,
+  type A5ScoringStage2LimitsCase,
   type A5ScoringStage2MeasureCase,
   type A5ScoringV3CanaryCase,
   type A5ScoringV4CanaryCase,
@@ -180,12 +182,13 @@ async function runA5ScoringV3CanaryCommand(
 /**
  * `--case scorer_v5_stage2_measure_*` sends one String AI-sized enriched
  * profile to scorer prompt v5 through the production adapter with a
- * measurement-only output cap and deadline, and reports output tokens,
- * reasoning tokens and latency. It never activates a prompt or reads product
- * data.
+ * measurement-only output cap and deadline; `--case scorer_v5_stage2_limits_*`
+ * sends the same request under the reviewed Stage-2 limits without any
+ * override. Both report output tokens, reasoning tokens and latency. Neither
+ * activates a prompt or reads product data.
  */
 async function runA5ScoringStage2MeasureCommand(
-  caseId: A5ScoringStage2MeasureCase,
+  caseId: A5ScoringStage2MeasureCase | A5ScoringStage2LimitsCase,
   args: readonly string[],
 ) {
   const plan = a5ScoringStage2MeasurePlan(
@@ -205,6 +208,7 @@ async function runA5ScoringStage2MeasureCommand(
           criteriaCount: plan.criteriaCount,
           completeEnvelopeUtf8ByteCount:
             plan.request.completeEnvelopeUtf8ByteCount,
+          limitsCase: plan.limitsCase,
           measurementLimits: plan.measurementLimits,
           requirements: [
             "exact_source_sha",
@@ -263,28 +267,32 @@ async function runA5ScoringStage2MeasureCommand(
           const limits = plan.measurementLimits;
           let observation: A5Stage2ResponseObservation | null = null;
           const scorer = createOpenAICandidateScorerFromSender({
-            create: async (body) => {
+            create: async (body, options) => {
               const startedAt = Date.now();
               try {
-                const response = await sender.create(
-                  { ...body, max_output_tokens: limits.maximumOutputTokens },
-                  {
-                    maxRetries: 0,
-                    signal: AbortSignal.timeout(
-                      limits.requestTimeoutMilliseconds,
-                    ),
-                    timeout: limits.requestTimeoutMilliseconds,
-                  },
-                );
+                // A limits case sends the adapter's request unchanged.
+                const response = plan.limitsCase
+                  ? await sender.create(body, options)
+                  : await sender.create(
+                      {
+                        ...body,
+                        max_output_tokens: limits.maximumOutputTokens,
+                      },
+                      {
+                        maxRetries: 0,
+                        signal: AbortSignal.timeout(
+                          limits.requestTimeoutMilliseconds,
+                        ),
+                        timeout: limits.requestTimeoutMilliseconds,
+                      },
+                    );
                 observation = observeA5Stage2Response(
                   response,
                   Date.now() - startedAt,
                 );
                 return response;
               } catch (error) {
-                observation = a5Stage2ThrownObservation(
-                  Date.now() - startedAt,
-                );
+                observation = a5Stage2ThrownObservation(Date.now() - startedAt);
                 throw error;
               }
             },
@@ -303,11 +311,11 @@ async function runA5ScoringStage2MeasureCommand(
 
 export async function runA5ScoringCanaryCommand(args: readonly string[]) {
   if (args[0] === "--case") {
-    const measureCase = a5ScoringStage2MeasureCases.find(
-      (item) => item === args[1],
-    );
-    if (measureCase !== undefined)
-      return runA5ScoringStage2MeasureCommand(measureCase, args.slice(2));
+    const stage2Case =
+      a5ScoringStage2MeasureCases.find((item) => item === args[1]) ??
+      a5ScoringStage2LimitsCases.find((item) => item === args[1]);
+    if (stage2Case !== undefined)
+      return runA5ScoringStage2MeasureCommand(stage2Case, args.slice(2));
     const caseId = [...v3Cases, ...v4Cases, ...v5Cases].find(
       (item) => item === args[1],
     );

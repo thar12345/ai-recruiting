@@ -27,6 +27,51 @@ export const sourcingEvaluationProfessionalEvidenceMaximum = 300 as const;
 export const sourcingEvaluationInputTokenReservation = 64_000 as const;
 export const sourcingEvaluationOutputTokenMaximum = 4_000 as const;
 
+/**
+ * The output-token cap and request deadline a scoring cost policy may pin for
+ * one evidence stage, with the claim lease that holds that deadline twice (the
+ * request and its one in-attempt retry) plus thirty seconds of settlement.
+ */
+export type SourcingScoringRequestLimits = Readonly<{
+  claimLeaseSeconds: number;
+  maximumOutputTokens: number;
+  requestTimeoutMilliseconds: number;
+}>;
+
+export const sourcingScoringRequestLimitsStage1 = Object.freeze({
+  claimLeaseSeconds: 90,
+  maximumOutputTokens: sourcingEvaluationOutputTokenMaximum,
+  requestTimeoutMilliseconds: 30_000,
+} as const satisfies SourcingScoringRequestLimits);
+
+/**
+ * Stage 2 scores an enriched profile whose cited evidence is several times
+ * longer. Measured String AI-sized requests produced up to 2,607 output tokens
+ * in 19 seconds, and Run 9 reached the 4,000-token cap in 24 to 27 seconds.
+ */
+export const sourcingScoringRequestLimitsStage2 = Object.freeze({
+  claimLeaseSeconds: 210,
+  maximumOutputTokens: 8_000,
+  requestTimeoutMilliseconds: 90_000,
+} as const satisfies SourcingScoringRequestLimits);
+
+/** The reviewed limits for an exact cap and deadline, or null. */
+export function sourcingScoringRequestLimits(
+  maximumOutputTokens: unknown,
+  requestTimeoutMilliseconds: unknown,
+): SourcingScoringRequestLimits | null {
+  for (const limits of [
+    sourcingScoringRequestLimitsStage1,
+    sourcingScoringRequestLimitsStage2,
+  ])
+    if (
+      limits.maximumOutputTokens === maximumOutputTokens &&
+      limits.requestTimeoutMilliseconds === requestTimeoutMilliseconds
+    )
+      return limits;
+  return null;
+}
+
 /** Policy v2 tier eligibility floors on rounded evidence coverage. */
 export const sourcingScoringCoverageFloorsV2 = Object.freeze({
   tier1Minimum: "0.5000",

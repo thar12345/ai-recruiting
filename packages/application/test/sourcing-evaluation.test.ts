@@ -63,6 +63,7 @@ const loadedInput: ExactSourcingEvaluationWorkInput = {
     inputTokenReservation: 64_000,
     outputTokenMaximum: 4_000,
     profileSchemaVersion: 1,
+    requestTimeoutMilliseconds: 30_000,
     scoringPolicyVersion: 1,
     thresholdsVersion: 1,
   },
@@ -737,6 +738,77 @@ describe("executeSourcingEvaluation", () => {
     expect(f.settle.mock.calls[0]![0].settlement).toMatchObject({
       failureSubCode: "provider_http_server_error",
       providerRetry: null,
+    });
+  });
+
+  const stage2Policy = {
+    ...loadedInput.policy,
+    outputTokenMaximum: 8_000,
+    requestTimeoutMilliseconds: 90_000,
+  };
+  const claimedWithLease = (leaseExpiresAt: string) =>
+    ({
+      attemptNumber: 1,
+      fence: {
+        aiRunId: ids.aiRun,
+        attemptId: ids.attempt,
+        claimToken: ids.claim,
+        expectedGeneration: 1,
+        providerEffectKey: `v1|candidate_score|${ids.attempt}`,
+        workItemId: ids.work,
+      },
+      leaseExpiresAt,
+      outcome: "claimed",
+    }) as const;
+
+  it("sends and leases the Stage-2 limits its loaded cost policy pins", async () => {
+    const f = fixture();
+    f.load.mockResolvedValue({
+      input: { ...loadedInput, policy: stage2Policy },
+      outcome: "ready",
+    });
+    f.claim.mockResolvedValue(claimedWithLease("2026-09-09T14:03:30.000Z"));
+    await expect(f.run()).resolves.toEqual({
+      evaluationId: ids.evaluation,
+      outcome: "accepted",
+    });
+    expect(f.claim.mock.calls[0]![0].leaseSeconds).toBe(210);
+    expect(f.score.mock.calls[0]![0].limits).toEqual({
+      claimLeaseSeconds: 210,
+      maximumOutputTokens: 8_000,
+      requestTimeoutMilliseconds: 90_000,
+    });
+  });
+
+  it("refuses an output cap and deadline no cost policy reviewed before any claim", async () => {
+    const f = fixture();
+    f.load.mockResolvedValue({
+      input: {
+        ...loadedInput,
+        policy: { ...stage2Policy, requestTimeoutMilliseconds: 60_000 },
+      },
+      outcome: "ready",
+    });
+    await expect(f.run()).resolves.toEqual({ outcome: "unavailable" });
+    expect(f.claim).not.toHaveBeenCalled();
+    expect(f.score).not.toHaveBeenCalled();
+  });
+
+  it("settles a Stage-2 claim whose lease cannot hold the deadline without calling", async () => {
+    const f = fixture();
+    f.settle.mockResolvedValue({ outcome: "failed" });
+    f.load.mockResolvedValue({
+      input: { ...loadedInput, policy: stage2Policy },
+      outcome: "ready",
+    });
+    f.claim.mockResolvedValue(claimedWithLease("2026-09-09T14:01:30.000Z"));
+    await expect(f.run()).resolves.toEqual({ outcome: "failed" });
+    expect(f.mark).not.toHaveBeenCalled();
+    expect(f.score).not.toHaveBeenCalled();
+    expect(f.settle.mock.calls[0]![0].settlement).toMatchObject({
+      dispatched: false,
+      errorCode: "provider_timeout",
+      outcome: "failed",
     });
   });
 

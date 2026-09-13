@@ -153,7 +153,8 @@ describe("SourcingResultsSummaryCard", () => {
           enrichedProfileCount: 0,
           stage2ScoredCount: 0,
           evaluatedCount: 0,
-          medianEvidenceCoverage: null,
+          stage1MedianEvidenceCoverage: null,
+          stage2MedianEvidenceCoverage: null,
           medianSignalCoverageBp: null,
           needsEnrichedEvidenceCount: 0,
           aggregatePoolSize: null,
@@ -170,7 +171,10 @@ describe("SourcingResultsSummaryCard", () => {
       />,
     );
     expect(screen.getByText("Unavailable")).toBeVisible();
-    expect(screen.getByText("No scored candidates yet")).toBeVisible();
+    expect(screen.getByText("No candidates scored yet")).toBeVisible();
+    expect(
+      screen.getByText("No candidates rescored on enriched evidence yet"),
+    ).toBeVisible();
     expect(screen.getByText("No signals computed yet")).toBeVisible();
     // Both the enriched-profile and the receptivity totals read 0 of 3.
     expect(screen.getAllByText("0 of 3 candidates")).toHaveLength(2);
@@ -188,7 +192,8 @@ describe("SourcingResultsSummaryCard", () => {
           candidateCount: 68,
           enrichedProfileCount: 60,
           evaluatedCount: 68,
-          medianEvidenceCoverage: "0.5000",
+          stage1MedianEvidenceCoverage: "0.5000",
+          stage2MedianEvidenceCoverage: "0.6786",
           medianSignalCoverageBp: 8333,
           needsEnrichedEvidenceCount: 19,
           quadrantCounts: {
@@ -219,7 +224,8 @@ describe("SourcingResultsSummaryCard", () => {
           enrichedProfileCount: 0,
           stage2ScoredCount: 0,
           evaluatedCount: 2,
-          medianEvidenceCoverage: "0.3500",
+          stage1MedianEvidenceCoverage: "0.3500",
+          stage2MedianEvidenceCoverage: null,
           medianSignalCoverageBp: 6111,
           needsEnrichedEvidenceCount: 1,
           aggregatePoolSize: 80_164,
@@ -229,6 +235,7 @@ describe("SourcingResultsSummaryCard", () => {
               intent: "New York engineers",
               kind: "ranked",
               ordinal: 0,
+              release: null,
               totalCount: 56_643,
             },
             {
@@ -236,6 +243,7 @@ describe("SourcingResultsSummaryCard", () => {
               intent: "New Jersey engineers",
               kind: "filtered",
               ordinal: 1,
+              release: null,
               totalCount: 17_935,
             },
             {
@@ -243,6 +251,7 @@ describe("SourcingResultsSummaryCard", () => {
               intent: "Recently left competitors",
               kind: "company_cohort",
               ordinal: 2,
+              release: null,
               totalCount: 5_586,
             },
           ],
@@ -285,6 +294,73 @@ describe("SourcingResultsSummaryCard", () => {
     expect(screen.getByText("1 of 2 scored candidates")).toBeVisible();
   });
 
+  it("reports coverage per evidence stage and names a released route's cause", () => {
+    const { container } = renderWithIntl(
+      <SourcingResultsSummaryCard
+        summary={{
+          aggregatePoolSize: 49_165,
+          candidateCount: 99,
+          enrichedProfileCount: 60,
+          evaluatedCount: 99,
+          stage1MedianEvidenceCoverage: "0.3000",
+          stage2MedianEvidenceCoverage: "0.5667",
+          medianSignalCoverageBp: 8333,
+          needsEnrichedEvidenceCount: 46,
+          quadrantCounts: {
+            strong_fit_less_likely: 23,
+            strong_fit_likely_to_move: 7,
+            unscored: 0,
+            weaker_fit_less_likely: 58,
+            weaker_fit_likely_to_move: 11,
+          },
+          routePools: [
+            {
+              estimatedTotalCount: 49_293,
+              intent: "Senior engineers in New York",
+              kind: "ranked",
+              ordinal: 0,
+              release: null,
+              totalCount: 49_165,
+            },
+            {
+              estimatedTotalCount: 49_293,
+              intent: "Recently left competitors",
+              kind: "company_cohort",
+              ordinal: 1,
+              release: {
+                personPoolTotal: 0,
+                reason: "released_empty_pool",
+                zeroCountCause: null,
+              },
+              totalCount: 0,
+            },
+          ],
+          signalsComputedCount: 99,
+          stage2ScoredCount: 53,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Median evidence coverage, Search profiles"),
+    ).toBeVisible();
+    expect(screen.getByText("30%")).toBeVisible();
+    expect(
+      screen.getByText("Median evidence coverage, enriched profiles"),
+    ).toBeVisible();
+    expect(screen.getByText("56.7%")).toBeVisible();
+    expect(screen.queryByText("Median evidence coverage")).toBeNull();
+    const released = container.querySelector('[data-route-ordinal="1"]');
+    expect(released).toHaveTextContent("0 matching profiles");
+    expect(
+      container.querySelector('[data-route-release="released_empty_pool"]'),
+    ).toHaveTextContent(
+      "Released: the matched companies had 0 people for this search, too few for a route, so its share went to the other routes.",
+    );
+    expect(
+      screen.getByText("49,165 matching profiles across 2 routes"),
+    ).toBeVisible();
+  });
+
   it("names an unreported route pool and withholds the combined figure", () => {
     renderWithIntl(
       <SourcingResultsSummaryCard
@@ -293,7 +369,8 @@ describe("SourcingResultsSummaryCard", () => {
           enrichedProfileCount: 0,
           stage2ScoredCount: 0,
           evaluatedCount: 0,
-          medianEvidenceCoverage: null,
+          stage1MedianEvidenceCoverage: null,
+          stage2MedianEvidenceCoverage: null,
           medianSignalCoverageBp: null,
           needsEnrichedEvidenceCount: 0,
           aggregatePoolSize: null,
@@ -303,6 +380,7 @@ describe("SourcingResultsSummaryCard", () => {
               intent: null,
               kind: "filtered",
               ordinal: 0,
+              release: null,
               totalCount: null,
             },
           ],

@@ -77,7 +77,8 @@ describe("candidate signal contracts", () => {
       enrichedProfileCount: 0,
       stage2ScoredCount: 0,
       evaluatedCount: 0,
-      medianEvidenceCoverage: null,
+      stage1MedianEvidenceCoverage: null,
+      stage2MedianEvidenceCoverage: null,
       medianSignalCoverageBp: null,
       needsEnrichedEvidenceCount: 0,
       quadrantCounts: {
@@ -92,6 +93,7 @@ describe("candidate signal contracts", () => {
           intent: "New York engineers",
           kind: "ranked" as const,
           ordinal: 0,
+          release: null,
           totalCount: 56_643,
           estimatedTotalCount: 56_717,
         },
@@ -99,6 +101,7 @@ describe("candidate signal contracts", () => {
           intent: "New Jersey engineers",
           kind: "filtered" as const,
           ordinal: 1,
+          release: null,
           totalCount: 17_935,
           estimatedTotalCount: null,
         },
@@ -145,6 +148,103 @@ describe("candidate signal contracts", () => {
     ).toBe(true);
   });
 
+  it("shows a released route's cause and count and a median per stage", () => {
+    const released = {
+      aggregatePoolSize: 17_935,
+      candidateCount: 2,
+      enrichedProfileCount: 1,
+      stage2ScoredCount: 1,
+      evaluatedCount: 2,
+      stage1MedianEvidenceCoverage: "0.3000",
+      stage2MedianEvidenceCoverage: "0.5667",
+      medianSignalCoverageBp: null,
+      needsEnrichedEvidenceCount: 0,
+      quadrantCounts: {
+        strong_fit_less_likely: 0,
+        strong_fit_likely_to_move: 0,
+        unscored: 2,
+        weaker_fit_less_likely: 0,
+        weaker_fit_likely_to_move: 0,
+      },
+      routePools: [
+        {
+          intent: "New Jersey engineers",
+          kind: "filtered" as const,
+          ordinal: 0,
+          release: null,
+          totalCount: 17_935,
+          estimatedTotalCount: null,
+        },
+        {
+          intent: "Recently left competitors",
+          kind: "company_cohort" as const,
+          ordinal: 1,
+          release: {
+            personPoolTotal: null,
+            reason: "released_empty_cohort" as const,
+            zeroCountCause: null,
+          },
+          totalCount: 0,
+          estimatedTotalCount: 49_293,
+        },
+      ],
+      signalsComputedCount: 0,
+    };
+    // The schema parses untrusted JSON, so overrides may be any shape.
+    const withCohort = (
+      cohort: Readonly<Record<string, unknown>>,
+      aggregatePoolSize: number | null = released.aggregatePoolSize,
+    ) => ({
+      ...released,
+      aggregatePoolSize,
+      routePools: [
+        released.routePools[0]!,
+        { ...released.routePools[1]!, ...cohort },
+      ],
+    });
+    expect(sourcingRunResultsSummarySchema.safeParse(released).success).toBe(
+      true,
+    );
+    expect(
+      sourcingRunResultsSummarySchema.safeParse(
+        withCohort(
+          {
+            release: {
+              personPoolTotal: 12,
+              reason: "released_empty_pool",
+              zeroCountCause: null,
+            },
+            totalCount: 12,
+          },
+          17_947,
+        ),
+      ).success,
+    ).toBe(true);
+    for (const invalid of [
+      withCohort({ totalCount: null }, null),
+      withCohort({ totalCount: 5 }, 17_940),
+      withCohort({
+        release: {
+          personPoolTotal: 0,
+          reason: "released_empty_cohort",
+          zeroCountCause: null,
+        },
+      }),
+      withCohort({
+        release: {
+          personPoolTotal: null,
+          reason: "released_empty_cohort",
+          zeroCountCause: "cohort_has_no_leavers",
+        },
+      }),
+      { ...released, stage2ScoredCount: 0, enrichedProfileCount: 0 },
+      { ...released, stage1MedianEvidenceCoverage: null },
+    ])
+      expect(sourcingRunResultsSummarySchema.safeParse(invalid).success).toBe(
+        false,
+      );
+  });
+
   it("reconciles the Run summary", () => {
     const summary = {
       aggregatePoolSize: null,
@@ -152,7 +252,8 @@ describe("candidate signal contracts", () => {
       enrichedProfileCount: 1,
       evaluatedCount: 2,
       stage2ScoredCount: 1,
-      medianEvidenceCoverage: "0.4500",
+      stage1MedianEvidenceCoverage: "0.4500",
+      stage2MedianEvidenceCoverage: "0.6500",
       medianSignalCoverageBp: 6111,
       needsEnrichedEvidenceCount: 1,
       routePools: [],

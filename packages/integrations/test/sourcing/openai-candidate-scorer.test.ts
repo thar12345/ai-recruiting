@@ -5,6 +5,8 @@ vi.mock("server-only", () => ({}));
 import {
   canonicalStrategyJson,
   evaluateSourcingAssessment,
+  sourcingScoringRequestLimitsStage1,
+  sourcingScoringRequestLimitsStage2,
 } from "@provena/domain";
 import { sourcingEvaluationModelOutputJsonSchema } from "@provena/contracts";
 import {
@@ -122,6 +124,7 @@ const request = {
         canonicalStrategyJson(evaluationInput),
     ).length + 200,
   inputCanonicalJson: canonicalStrategyJson(evaluationInput),
+  limits: sourcingScoringRequestLimitsStage1,
   prompt: {
     id: "00000000-0000-4000-8000-000000000001",
     model: "gpt-5.6-terra",
@@ -276,6 +279,48 @@ describe("OpenAI candidate scorer", () => {
         timeout: 30_000,
       },
     );
+  });
+
+  it("sends the Stage-2 output cap and deadline its request pins", async () => {
+    const sender = {
+      create: vi.fn().mockResolvedValue(response(acceptedOutput)),
+    };
+    await createOpenAICandidateScorerFromSender(sender).score({
+      ...request,
+      limits: sourcingScoringRequestLimitsStage2,
+    });
+    expect(sender.create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ max_output_tokens: 8_000 }),
+      {
+        maxRetries: 0,
+        signal: expect.any(AbortSignal),
+        timeout: 90_000,
+      },
+    );
+  });
+
+  it.each([
+    [
+      "an unreviewed output cap",
+      { ...sourcingScoringRequestLimitsStage2, maximumOutputTokens: 6_000 },
+    ],
+    [
+      "a lease that does not match its deadline",
+      { ...sourcingScoringRequestLimitsStage2, claimLeaseSeconds: 90 },
+    ],
+  ])("refuses %s before any provider call", async (_label, limits) => {
+    const sender = { create: vi.fn() };
+    await expect(
+      createOpenAICandidateScorerFromSender(sender).score({
+        ...request,
+        limits,
+      }),
+    ).resolves.toMatchObject({
+      dispatched: false,
+      errorCode: "provider_not_configured",
+      outcome: "failed",
+    });
+    expect(sender.create).not.toHaveBeenCalled();
   });
 
   it("dispatches an exact schema 2 input under scoring policy 2", async () => {
