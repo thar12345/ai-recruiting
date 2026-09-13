@@ -358,17 +358,32 @@ A route-count cap cannot fix the second defect: floor(100 / 25) is already the f
 
 **Recently-left cohort requests.** The account refused `experience.employment_details.past.end_date` in A5-20, so the end date stays on the untensed path. Crustdata's published person-search reference says a plain `and` group over one nested employment array matches a single employment. That would bind `experience.employment_details.company_id` and `end_date`, and optionally a title, to the cohort job.
 
-That form is not verified on this account, so V2 does not send it. V2 keeps the verified `past.company_id` plus untensed `end_date` condition, which is not bound to the cohort employment. It rewrites every current-title include in the template (phrase, all words or set) to `experience.employment_details.past.title`; title exclusions keep their current-title fields.
+V2 does not send that form. It keeps the verified `past.company_id` plus untensed `end_date` condition, which is not bound to the cohort employment. It rewrites every current-title include in the template (phrase, all words or set) to `experience.employment_details.past.title`; title exclusions keep their current-title fields. The PRO-213 counts below confirm that choice.
 
-**Live Crust verification: blocked by the acceptance reserve (2026-09-13).** `node --conditions=react-server --import tsx scripts/providers/a5-recently-left-cohort-canary.ts --execute --source-sha 79e9500229a44522944f76c7cce2f186d2f5c15a --request-checksum 52600116615bbbd85c4fedb15e642e11e1e6652b769a1f42221b1071ee4da4f6` read the free balance first. It was 139.65 credits, below the 200-credit acceptance reserve, so the canary stopped as `reserve_protected` before any Company Search or Person Search count and spent nothing ([report](evidence/pro-210/recently-left-cohort-canary-run-1.json)).
+**Live Crust verification, run 1: blocked by the acceptance reserve (2026-09-13).** `node --conditions=react-server --import tsx scripts/providers/a5-recently-left-cohort-canary.ts --execute --source-sha 79e9500229a44522944f76c7cce2f186d2f5c15a --request-checksum 52600116615bbbd85c4fedb15e642e11e1e6652b769a1f42221b1071ee4da4f6` read the free balance first. It was 139.65 credits, below the then 200-credit acceptance reserve, so the canary stopped as `reserve_protected` before any Company Search or Person Search count and spent nothing ([report](evidence/pro-210/recently-left-cohort-canary-run-1.json)).
 
-The reviewed packet is unchanged: one six-company Company Search on a synthetic web-data cohort, then ten `limit: 1` counts costing at most 0.48 credits in total. The counts compare:
+**Live Crust verification, PRO-213 (2026-09-13, bounded).** The epic brief then lowered the acceptance reserve to 95 credits. The canary now counts the exact requests a route policy V2 Run stores, under the new journal case `recently_left_cohort_live_shape`, with a 500 milli-credit ceiling. `node --conditions=react-server --import tsx scripts/providers/a5-recently-left-cohort-canary.ts --execute --source-sha 130cf9df2624efa3f636246c4381183d414bf1b3 --request-checksum 19ef5fc74b96ce430e12711b17c5efeb4cff44f32278c26fd1232b00d3210d95` spent 0.42 credits (balance 139.65 before, 139.23 after; [report](evidence/pro-213/recently-left-cohort-live-shape-run-1.json)). The six-domain synthetic web-data cohort resolved six companies for 0.18 credits. Ten `limit: 1` Person Search counts followed at 30 milli-credits each; the two zero totals were not billed.
 
-- the production cohort condition alone, and a past-scoped end date;
-- the untensed same-employment group, with and without a title;
-- the Run 9 template against the past-role template, with and without the current-title exclusions.
+| Count                             | Request                                                                                | Total |
+| --------------------------------- | -------------------------------------------------------------------------------------- | ----: |
+| `past_company_only`               | `past.company_id` in the cohort                                                        | 1,252 |
+| `production_cohort_condition`     | V2 cohort-only count: `past.company_id` and untensed `end_date` on or after 2025-09-13 |   388 |
+| `same_employment_condition`       | untensed `company_id` and `end_date` in one group                                      |   198 |
+| `split_employment_groups`         | the same two leaves in two outer groups                                                |   198 |
+| `same_employment_title_condition` | untensed company, end date and title in one group                                      |    11 |
+| `run9_template_us`                | V1 narrowed request: US boundary, current-title phrase, title exclusions, cohort       |     9 |
+| `compiled_v2_template_us`         | V2 narrowed request: the same template with the phrase on `past.title`                 |    20 |
+| `compiled_v2_template_nyc`        | V2 narrowed request inside New York, New Jersey and Connecticut                        |     0 |
+| `bound_title_template_us`         | US boundary, title exclusions, and company, end date and title in one untensed group   |     6 |
+| `bound_title_template_nyc`        | the bound form inside New York, New Jersey and Connecticut                             |     0 |
 
-Run it under a new journal case once the balance is above the reserve, before `A5_COMPANY_COHORT_ROUTE_ENABLED` is set anywhere. Switch to the bound form, in a new route policy, only if the same-employment counts prove the binding.
+What the counts show:
+
+- **The V2 past-role request returns people.** In a US boundary it counts 20 against 9 for the Run 9 current-title request, with the current-title exclusions still applied.
+- **The cohort cause is recorded correctly.** Inside the String AI boundary the V2 narrowed count is 0 while the cohort-only count is 388, which is at or above V2's 10-row minimum. `private.allocate_sourcing_run_routes` therefore records `template_excludes_cohort`: these cohort companies' people are outside that location, not missing from the cohort. `cohort_pool_below_minimum` needs a cohort-only count below 10.
+- **The end date cannot be bound to the cohort employment through the published form.** The untensed company and end date count 198 in one group and 198 in two, so the group does not correlate them. The untensed `company_id` also matches fewer people than `past.company_id` with the same recency (198 against 388), so it is not a past-employment match to bind. The bound title form counts fewer people than V2 as well (6 against 20 in the US).
+
+V2's cohort condition therefore stays, and no route policy or stored shape changes. Set `A5_COMPANY_COHORT_ROUTE_ENABLED` only with that limitation in mind: the recency bound can be met by any ended employment.
 
 | Prompt         | Id                                     | Template sha256                                                    | Schema hash                                                        |
 | -------------- | -------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
@@ -673,6 +688,60 @@ in-attempt provider retry and classifier v4 take effect with revisions `20260913
   prose criteria are rarely stated on enriched profiles. Closing that belongs to the Strategy
   (fewer or merged prose criteria, PRO-203) or to more evidence (`A5_GITHUB_ENRICH_ENABLED`),
   not to scoring.
+
+## PRO-211 Stage-2 limits, lost-connection retry and summary per stage
+
+Revisions `20260913190000` and `20260913190100` take effect on migration; only cost policy
+v6 needs activation. The measurements are in
+[the PRO-211 evidence note](evidence/pro-211/stage-2-limits-measurement.md).
+
+- **Measurement (2026-09-13, OpenAI, synthetic).** Cases `scorer_v5_stage2_measure_15c_s1`
+  to `_s3` and `scorer_v5_stage2_measure_16c_s1` to `_s3` sent scorer prompt v5 a String
+  AI-sized enriched engineer (two current and five past roles with descriptions, a summary and
+  24 skills; about 8,200 input tokens) with 15 or 16 criteria, through the production adapter
+  with a measurement-only 16,000-token cap and 180-second deadline. All six were accepted by
+  schema and grounding validation: 2,178 to 2,607 output tokens (133 to 516 reasoning), 13.2
+  to 19.2 seconds, 43 to 48 milli-USD. Explanations were about 1.3 KB of 10.1 to 11.0 KB of
+  visible output and cited evidence values 5.3 to 5.9 KB.
+- **Decision.** Raise the Stage-2 limits instead of bounding explanations, which are too
+  small a share of the output to keep a long enriched profile under the cap. Run 9 reached
+  4,000 tokens in 24 to 27 seconds, so 8,000 tokens needs about 55 seconds; a 90-second
+  deadline leaves room for reasoning variance. Cost policy v6 prices Stage 2 at 224 milli-USD
+  per attempt and a Run's Stage-2 ceiling at 13,440 milli-USD. The 210-second claim lease holds
+  two 90-second requests plus settlement inside the 300-second Inngest route duration.
+- **Canary under the v6 Stage-2 limits (2026-09-13, OpenAI, synthetic).** Cases
+  `scorer_v5_stage2_limits_16c_s1` to `_s3` and `scorer_v5_stage2_limits_15c_s1` sent the same
+  String AI-sized request through the production adapter unmodified, with the reviewed 8,000
+  tokens and 90 seconds, from clean commit `b1862c9ebdd26b139d1aa996030181f8c328844b`. All four
+  consecutive attempts completed and were accepted by schema and grounding validation, with no
+  failure cause: 2,215 to 2,794 output tokens (168 to 516 reasoning), 16.6 to 22.0 seconds, 43
+  to 50 milli-USD, none near the cap or deadline. Redacted reports: `limits-*.json` in the
+  evidence directory.
+- **Retry bound.** A lost connection is retried only when the failed outcome has no usage and
+  no response id, once per attempt and only while another deadline of the attempt's stage fits
+  the lease. `provider_output_token_limit` and `provider_deadline_exceeded` are never retried.
+- **Activation order.**
+  1. Deploy the workflows and web builds with `20260913190000` and `20260913190100`. A worker
+     built earlier accepts only 4,000 tokens and 30 seconds, so it would refuse v6 Stage-2
+     work as unavailable.
+  2. Between Runs, in one migration-owner transaction, retire
+     `openai-gpt-5.6-terra-2026-09-12-v5` and activate `openai-gpt-5.6-terra-2026-09-13-v6`
+     (scorer prompt v5 stays active), then verify
+     `private.sourcing_scoring_policy_is_ready('openai-gpt-5.6-terra-2026-09-13-v6',2,1,100,17600)`.
+     A Run pinned to v5 cannot register Stage-2 work after v5 is retired.
+  3. In the next String AI acceptance run, check `provider_retry_count` for
+     `provider_connection_lost`, that no Stage-2 attempt ends with `provider_output_token_limit`
+     or `provider_deadline_exceeded`, and that a partially completed Run starts enrichment
+     without a Member action.
+- **Rollback.** Retire v6 and reactivate v5; Stage-2 work already pinned to v6 then reads
+  `configuration_unavailable` and the Run stays open for Retry missing or Close with failures.
+- **Partial completion.** A result whose Stage-1 attempt failed is never enriched
+  automatically. After Retry missing scores it, a Member can still request Enrich this
+  candidate once the Run completes.
+- **Released routes.** The results summary reads PRO-210's persisted cohort-only count and
+  closed cause from the route allocation, so a released cohort shows `cohort_pool_below_minimum`
+  or `template_excludes_cohort` in words. A route released before that count settled keeps a
+  null cause; nothing here needs activation.
 
 ## A5-21 Person Enrich and GitHub follow-ups
 

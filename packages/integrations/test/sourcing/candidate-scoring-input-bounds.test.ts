@@ -147,6 +147,7 @@ const loadedInput: ExactSourcingEvaluationWorkInput = {
     inputTokenReservation: 64_000,
     outputTokenMaximum: 4_000,
     profileSchemaVersion: 2,
+    requestTimeoutMilliseconds: 30_000,
     scoringPolicyVersion: 2,
     thresholdsVersion: 1,
   },

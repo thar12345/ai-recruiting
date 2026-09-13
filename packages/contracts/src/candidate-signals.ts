@@ -16,6 +16,8 @@ import {
 } from "@provena/domain";
 import { z } from "zod";
 
+import { sourcingRunRouteEmptyPoolCauses } from "./strategy-company-cohort.ts";
+
 export {
   candidateQuadrants,
   candidateResultsSorts,
@@ -138,6 +140,33 @@ export const candidateResultSignalsSchema = z
   })
   .strict();
 
+/** Why a route allocation gave a route's whole share to the other routes. */
+export const sourcingRunRouteReleaseReasons = [
+  "released_empty_cohort",
+  "released_empty_pool",
+] as const;
+
+const sourcingRunRouteReleaseSchema = z
+  .object({
+    /** The cohort condition's own count, present when it settled. */
+    cohortPoolTotal: count.nullable(),
+    /** The narrowed person pool that was counted, or null when no company matched. */
+    personPoolTotal: count.nullable(),
+    reason: z.enum(sourcingRunRouteReleaseReasons),
+    /** Why a counted cohort's narrowed pool was too small for a route. */
+    zeroCountCause: z.enum(sourcingRunRouteEmptyPoolCauses).nullable(),
+  })
+  .strict()
+  .refine(
+    (release) =>
+      (release.reason === "released_empty_cohort") ===
+        (release.personPoolTotal === null) &&
+      (release.cohortPoolTotal === null) ===
+        (release.zeroCountCause === null) &&
+      (release.zeroCountCause === null ||
+        release.reason === "released_empty_pool"),
+  );
+
 /** One retrieval route's own provider pool, from its selected receipt. */
 export const sourcingRunRoutePoolSchema = z
   .object({
@@ -150,9 +179,19 @@ export const sourcingRunRoutePoolSchema = z
     intent: z.string().min(1).max(320).nullable(),
     kind: z.enum(strategyRouteKindsV3),
     ordinal: z.number().int().min(0),
+    /** A released route searched no one: it counts its narrowed pool, or zero. */
+    release: sourcingRunRouteReleaseSchema.nullable(),
     totalCount: count.nullable(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (pool) =>
+      pool.release === null ||
+      pool.totalCount === (pool.release.personPoolTotal ?? 0),
+    { message: "A released route counts its narrowed pool or zero." },
+  );
+
+const evidenceCoverageSchema = z.string().regex(/^(?:0\.\d{4}|1\.0000)$/u);
 
 export const sourcingRunResultsSummarySchema = z
   .object({
@@ -165,10 +204,6 @@ export const sourcingRunResultsSummarySchema = z
     /** Results with a loaded Person Enrich profile, scored or not. */
     enrichedProfileCount: count,
     evaluatedCount: count,
-    medianEvidenceCoverage: z
-      .string()
-      .regex(/^(?:0\.\d{4}|1\.0000)$/u)
-      .nullable(),
     medianSignalCoverageBp: z.number().int().min(0).max(10_000).nullable(),
     needsEnrichedEvidenceCount: count,
     quadrantCounts: exactKeyObject(candidateQuadrants, count),
@@ -180,6 +215,10 @@ export const sourcingRunResultsSummarySchema = z
         message: "Route pool ordinals must be contiguous from zero.",
       }),
     signalsComputedCount: count,
+    /** Median coverage of the Search-evidence evaluation of every scored result. */
+    stage1MedianEvidenceCoverage: evidenceCoverageSchema.nullable(),
+    /** Median coverage of the enriched-evidence evaluations only. */
+    stage2MedianEvidenceCoverage: evidenceCoverageSchema.nullable(),
     /** Results whose accepted evaluation is Stage 2, on enriched evidence. */
     stage2ScoredCount: count,
   })
@@ -193,7 +232,9 @@ export const sourcingRunResultsSummarySchema = z
       summary.signalsComputedCount <= summary.candidateCount &&
       summary.needsEnrichedEvidenceCount <= summary.evaluatedCount &&
       (summary.evaluatedCount === 0) ===
-        (summary.medianEvidenceCoverage === null) &&
+        (summary.stage1MedianEvidenceCoverage === null) &&
+      (summary.stage2ScoredCount === 0) ===
+        (summary.stage2MedianEvidenceCoverage === null) &&
       (summary.signalsComputedCount === 0) ===
         (summary.medianSignalCoverageBp === null),
   )
