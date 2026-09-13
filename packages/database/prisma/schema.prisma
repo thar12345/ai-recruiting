@@ -2200,6 +2200,7 @@ model provider_connections {
   sending_outbound_evidence_acknowledgements                                                sending_outbound_evidence_acknowledgements[]
   sending_release_authorizations                                                            sending_release_authorizations[]
   sending_release_capability_evidence                                                       sending_release_capability_evidence[]
+  sending_release_effect_admissions                                                         sending_release_effect_admissions[]
   sequence_enrollments                                                                      sequence_enrollments[]
   slack_installations                                                                       slack_installations[]
   sourcing_provider_attempts                                                                sourcing_provider_attempts[]
@@ -3725,7 +3726,9 @@ model sending_release_authorizations {
   provider_connections                      provider_connections                       @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "sending_release_authorizations_connection_fkey")
   sending_release_capability_evidence       sending_release_capability_evidence        @relation(fields: [capability_evidence_id, provider_connection_id, provider_workspace_key], references: [id, provider_connection_id, provider_workspace_key], onUpdate: NoAction, map: "sending_release_authorizations_evidence_fkey")
   members                                   members                                    @relation(fields: [authorized_by_member_id], references: [id], onUpdate: NoAction, map: "sending_release_authorizations_member_fkey")
+  sending_release_effect_admissions         sending_release_effect_admissions[]
 
+  @@unique([id, provider_connection_id, provider_workspace_key, capability_evidence_id, generation], map: "sending_release_authorizations_effect_scope_key")
   @@unique([provider_connection_id, generation], map: "sending_release_authorizations_generation_key")
   @@unique([authorized_by_member_id, idempotency_key], map: "sending_release_authorizations_idempotency_key")
   @@index([provider_connection_id, valid_until(sort: Desc), authorized_at(sort: Desc), id], map: "sending_release_authorizations_current_idx")
@@ -3736,24 +3739,57 @@ model sending_release_authorizations {
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model sending_release_capability_evidence {
-  id                             String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  provider_connection_id         String                           @db.Uuid
-  provider_workspace_key         String
-  provider_credential_sha256     String
-  capabilities                   String[]
-  observed_at                    DateTime                         @db.Timestamptz(6)
-  valid_until                    DateTime                         @db.Timestamptz(6)
-  evidence_sha256                String
-  recorded_by_member_id          String                           @db.Uuid
-  correlation_id                 String                           @db.Uuid
-  recorded_at                    DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  sending_release_authorizations sending_release_authorizations[]
-  provider_connections           provider_connections             @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "sending_release_capability_evidence_connection_fkey")
-  members                        members                          @relation(fields: [recorded_by_member_id], references: [id], onUpdate: NoAction, map: "sending_release_capability_evidence_member_fkey")
+  id                                String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_connection_id            String                              @db.Uuid
+  provider_workspace_key            String
+  provider_credential_sha256        String
+  capabilities                      String[]
+  observed_at                       DateTime                            @db.Timestamptz(6)
+  valid_until                       DateTime                            @db.Timestamptz(6)
+  evidence_sha256                   String
+  recorded_by_member_id             String                              @db.Uuid
+  correlation_id                    String                              @db.Uuid
+  recorded_at                       DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sending_release_authorizations    sending_release_authorizations[]
+  provider_connections              provider_connections                @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "sending_release_capability_evidence_connection_fkey")
+  members                           members                             @relation(fields: [recorded_by_member_id], references: [id], onUpdate: NoAction, map: "sending_release_capability_evidence_member_fkey")
+  sending_release_effect_admissions sending_release_effect_admissions[]
 
   @@unique([provider_connection_id, provider_workspace_key, provider_credential_sha256, evidence_sha256], map: "sending_release_capability_evidence_replay_key")
   @@unique([id, provider_connection_id, provider_workspace_key], map: "sending_release_capability_evidence_scope_key")
   @@index([provider_connection_id, valid_until(sort: Desc), recorded_at(sort: Desc), id], map: "sending_release_capability_evidence_current_idx")
+  @@schema("app")
+}
+
+model sending_release_effect_admissions {
+  id                                  String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  authorization_id                    String                              @db.Uuid
+  authorization_generation            BigInt
+  capability_evidence_id              String                              @db.Uuid
+  provider_connection_id              String                              @db.Uuid
+  provider_workspace_key              String
+  provider_credential_sha256          String
+  provider_campaign_id                String                              @db.Uuid
+  control_request_id                  String                              @unique @db.Uuid
+  owner_claim_token                   String                              @db.Uuid
+  owner_claim_generation              BigInt
+  subject_kind                        String
+  subject_id                          String                              @db.Uuid
+  effect_kind                         String
+  effect_scope                        String
+  effect_key                          String                              @unique
+  effect_claim_token                  String                              @db.Uuid
+  effect_claim_generation             BigInt
+  correlation_id                      String                              @db.Uuid
+  admitted_at                         DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sending_release_authorizations      sending_release_authorizations      @relation(fields: [authorization_id, provider_connection_id, provider_workspace_key, capability_evidence_id, authorization_generation], references: [id, provider_connection_id, provider_workspace_key, capability_evidence_id, generation], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_effect_admissions_authorization_fkey")
+  sending_release_capability_evidence sending_release_capability_evidence @relation(fields: [capability_evidence_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_effect_admissions_evidence_fkey")
+  provider_connections                provider_connections                @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_effect_admissions_connection_fkey")
+  provider_campaigns                  provider_campaigns                  @relation(fields: [provider_campaign_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_effect_admissions_campaign_fkey")
+  provider_campaign_control_requests  provider_campaign_control_requests  @relation(fields: [control_request_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_release_effect_admissions_control_fkey")
+
+  @@index([authorization_id, admitted_at, id], map: "sending_release_effect_admissions_authorization_idx")
+  @@index([provider_campaign_id, admitted_at, id], map: "sending_release_effect_admissions_campaign_idx")
   @@schema("app")
 }
 
@@ -4210,6 +4246,7 @@ model provider_campaigns {
   enrollment_control_transitions                                                                                                      enrollment_control_transitions[]
   provider_campaign_control_requests                                                                                                  provider_campaign_control_requests[]
   provider_campaign_serializations                                                                                                    provider_campaign_serializations[]
+  sending_release_effect_admissions                                                                                                   sending_release_effect_admissions[]
   provider_campaign_transitions_provider_campaign_transitions_provider_campaign_id_campaign_id_role_id_company_idToprovider_campaigns provider_campaign_transitions[]      @relation("provider_campaign_transitions_provider_campaign_id_campaign_id_role_id_company_idToprovider_campaigns")
   mailbox_send_ledger                                                                                                                 mailbox_send_ledger?                 @relation(fields: [sending_inbox_id, authorized_ledger_day], references: [sending_inbox_id, policy_day], onUpdate: NoAction, map: "provider_campaigns_authorized_day_fkey")
   provider_campaign_transitions_provider_campaigns_authorized_transition_id_idToprovider_campaign_transitions                         provider_campaign_transitions?       @relation("provider_campaigns_authorized_transition_id_idToprovider_campaign_transitions", fields: [authorized_transition_id, id], references: [id, provider_campaign_id], onUpdate: NoAction, map: "provider_campaigns_authorized_transition_fkey")
@@ -4316,6 +4353,7 @@ model provider_campaign_control_requests {
   enrollment_control_transitions                enrollment_control_transitions?
   provider_campaigns                            provider_campaigns                              @relation(fields: [provider_campaign_id], references: [id], onUpdate: NoAction)
   provider_campaign_control_settlement_receipts provider_campaign_control_settlement_receipts[]
+  sending_release_effect_admissions             sending_release_effect_admissions?
 
   @@unique([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_ordinal_key")
   @@index([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_lane_idx")

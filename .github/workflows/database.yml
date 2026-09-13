@@ -76,6 +76,9 @@ jobs:
       - name: Verify Sending release authority concurrency
         run: pnpm test:sending-release-authority-concurrency --confirm-disposable-local
 
+      - name: Verify Sending release effect admission concurrency
+        run: pnpm test:sending-release-effect-admission-concurrency --confirm-disposable-local
+
       - name: Verify local Outreach acceptance concurrency
         run: pnpm test:local-outreach-acceptance-concurrency
 

@@ -50,6 +50,7 @@
     "test:sending-launch-recovery": "tsx scripts/local/verify-sending-launch-recovery.ts",
     "test:enrollment-control-concurrency": "tsx scripts/local/verify-enrollment-control-concurrency.ts --database-port=54322",
     "test:sending-release-authority-concurrency": "tsx scripts/local/verify-sending-release-authority-concurrency.ts",
+    "test:sending-release-effect-admission-concurrency": "tsx scripts/local/verify-sending-release-effect-admission-concurrency.ts",
     "test:sending-observation-concurrency": "tsx scripts/local/verify-sending-observation-concurrency.ts --database-port=54322",
     "test:sourcing-run-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-sourcing-run-concurrency.ts",
     "test:sourcing-surface-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-sourcing-run-concurrency.ts --surface",

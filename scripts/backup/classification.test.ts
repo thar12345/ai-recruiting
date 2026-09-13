@@ -87,7 +87,7 @@ test("loads the checked production classification", () => {
       name: "app.strategy_ai_submission_policies",
     },
   ]);
-  assert.equal(exported.length, 167);
+  assert.equal(exported.length, 168);
   for (const name of [
     "app.candidate_import_jobs",
     "app.candidate_import_lookup_receipts",
@@ -107,6 +107,7 @@ test("loads the checked production classification", () => {
     "app.sending_release_authorization_revocations",
     "app.sending_release_authorizations",
     "app.sending_release_capability_evidence",
+    "app.sending_release_effect_admissions",
     "app.enrollment_control_transitions",
     "app.enrollment_holds",
     "app.local_outreach_acceptance_database_identity",

@@ -13,8 +13,8 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts the sending release authority schema while preserving runtime floors", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260913160000");
+  it("accepts the sending release effect-admission schema while preserving runtime floors", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260913161000");
     // The web reads split enrichment counts and the Stage-2 failure sub-code (PRO-204).
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260913140000");
     // The worker runs the employer-facts recovery scan (PRO-205) and settles

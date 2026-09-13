@@ -462,6 +462,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sending_release_effect_admissions",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sequence_enrollments",
       "disposition": "exported"
     },
