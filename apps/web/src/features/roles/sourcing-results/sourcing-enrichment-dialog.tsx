@@ -3,7 +3,6 @@
 import { useActionState, useEffect, useRef } from "react";
 
 import { AlertCircleIcon, ScanSearchIcon } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -60,7 +59,6 @@ export function SourcingEnrichmentDialog({
   result: SourcingSurfaceResultView;
 }>) {
   const t = useTranslations("Product.Role.sourcing.surface.enrichment.dialog");
-  const router = useRouter();
   const feedbackRef = useRef<HTMLDivElement>(null);
   const successHandledRef = useRef(false);
   const [state, action, pending] = useActionState(
@@ -69,14 +67,16 @@ export function SourcingEnrichmentDialog({
   );
   const request = result.enrichment?.request ?? null;
 
+  // requestCandidateEnrichmentAction revalidates the Sourcing route, so its
+  // response already commits the refreshed results. Refreshing again would
+  // render the page twice and hold the Member's next mutation behind it.
   useEffect(() => {
     if (state.status === "error") feedbackRef.current?.focus();
     if (state.status === "success" && !successHandledRef.current) {
       successHandledRef.current = true;
       onSuccess();
-      router.refresh();
     }
-  }, [onSuccess, router, state]);
+  }, [onSuccess, state]);
 
   if (request === null) return null;
 

@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 
 import {
@@ -38,6 +39,7 @@ export function CandidateImportPanel({
   workspace: CandidateImportWorkspace;
 }>) {
   const t = useTranslations("Product.Role.sourcing.importsLive");
+  const router = useRouter();
   const [state, action, pending] = useActionState(
     candidateImportAction,
     idleCandidateImportActionState,
@@ -45,6 +47,11 @@ export function CandidateImportPanel({
   const [source, setSource] = useState<"candidate_csv" | "linkedin_urls">(
     "candidate_csv",
   );
+  useEffect(() => {
+    // A queued commit does not revalidate, so its confirmation is not held
+    // behind the page render; this refresh brings in the new import and Run.
+    if (state.status === "queued") router.refresh();
+  }, [router, state]);
   return (
     <Card
       aria-labelledby="candidate-import-title"
