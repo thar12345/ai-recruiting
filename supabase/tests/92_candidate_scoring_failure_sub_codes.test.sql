@@ -16,7 +16,7 @@ set local role provena_migrator;
 
 select ok(exists(
   select 1 from app.schema_revisions
-  where revision='20260913110000' and minimum_runtime_revision='20260908022000'
+  where revision='20260913140000' and minimum_runtime_revision='20260908022000'
 ),'the failure sub-code revision preserves the runtime floor');
 
 select ok(

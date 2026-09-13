@@ -379,6 +379,39 @@ capability probe records from the same free inventory only when that endpoint
 is granted at the fixed call spacing with every read field enabled. The person
 Search proof no longer admits a company call.
 
+### PRO-205 stall fix, recovery and signal settlement (2026-09-13)
+
+The PRO-183 end-state Run stopped employer facts after 8 of 15 Company Enrich
+calls: the loop counted every admission wait against one twelve-wait budget,
+and 15 rpm spacing spends one wait per call. The loop now bounds consecutive
+waits (eight, reset when a call settles) inside 96 iterations, 36 settled calls
+and 1,200 seconds of sleep. A worker harness reproduces the stall with fifteen
+Enrich calls under 15 rpm pacing and passes only with the new bound.
+Revision `20260913120000` adds the worker-only
+`private.recover_sourcing_employer_facts` scan behind the five-minute
+`recover-sourcing-employer-facts-v1` cron. The cron re-enters ordinary fenced
+admission for idle Runs, turns expired calls into terminal `unknown` and closes
+requests with no progress for thirty minutes as `employer_facts_stalled`. The
+revision also makes `private.load_candidate_signal_inputs` refuse as
+`employer_facts_pending`. Signals are computed once, after every request is
+loaded, skipped or terminally failed. No evaluation is recomputed, and the
+automatic enrichment request still follows the signals. No gate changed.
+
+Live pacing check: `scripts/providers/a5-employer-facts-pacing-canary.ts`
+previews by default and needs the clean committed source SHA, the previewed
+request checksum and two public company IDs, which a free Company Identify
+supplied at 0 credits. On commit `4ebb3a820daf31e9d51c91c43eac791d585df307` it
+sent two Company Enrich calls back to back through the production adapter and
+use case. Both answered 200 within one second, with rate-window headers of limit
+15, remaining 14 then 13 and reset 60 then 59. The adapter reported no cooldown
+for either call, so the workflow's next admission waits only the fixed 4-second
+spacing and the resolution does not defer. It cost 4.00 credits (2.00 each,
+reconciled); the free balance went from 233.50 to 229.50. Redacted report:
+[company-enrich-pacing.json](evidence/pro-205/company-enrich-pacing.json).
+
+Release order: apply migration `20260913120000` before the workflows build,
+because `WORKER_MIN_SCHEMA_REVISION` is now `20260913120000`.
+
 ### Remaining before `A5_EMPLOYER_FACTS_ENABLED` is set anywhere
 
 1. Openings growth units. The observed openings growth values are non-integer
@@ -533,11 +566,11 @@ The newest share the observation day. Neither sits near an employment change.
 The diagnosis and title-criterion audit are in
 [the PRO-204 evidence note](evidence/pro-204/stage-2-scoring-and-title-criterion.md).
 Nothing here is gated: the corrected validation rules, the failure sub-codes, the one
-in-attempt provider retry and classifier v4 take effect with revisions `20260913110000` and
-`20260913110100`, and no prompt, policy or gate was activated.
+in-attempt provider retry and classifier v4 take effect with revisions `20260913140000` and
+`20260913140100`, and no prompt, policy or gate was activated.
 
 - **No new activation.** Scorer prompt v5 and cost policy v5 read classifier v4 pins
-  unchanged, because v4 adds no kind. Runs created before `20260913110100` keep their v3
+  unchanged, because v4 adds no kind. Runs created before `20260913140100` keep their v3
   pins, and their scoring recomputes v3.
 - **Retry bound.** At most one extra request per attempt, only after a definite, unbilled
   provider answer (HTTP 5xx or 409) or a connection that was never established, and only

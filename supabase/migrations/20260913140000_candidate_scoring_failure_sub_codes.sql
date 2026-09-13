@@ -11,7 +11,7 @@ set role provena_migrator;
 set search_path = '';
 
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20260913110000','20260908022000',null);
+values('20260913140000','20260908022000',null);
 
 -- Exact mirror of sourcingScoringFailureSubCodes in packages/domain.
 create function private.sourcing_scoring_failure_sub_code_is_valid(p_code text)

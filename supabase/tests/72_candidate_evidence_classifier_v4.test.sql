@@ -15,7 +15,7 @@ set local role provena_migrator;
 
 select ok(exists(
   select 1 from app.schema_revisions
-  where revision='20260913110100' and minimum_runtime_revision='20260908022000'
+  where revision='20260913140100' and minimum_runtime_revision='20260908022000'
 ),'PRO-204 classifier revision preserves the runtime floor');
 
 -- Parity vectors shared with packages/domain/test/strategy-criterion-evidence.test.ts.

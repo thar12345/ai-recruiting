@@ -53,6 +53,7 @@ export type ComputeCandidateSignalsChunkResult =
     }>
   | Readonly<{
       outcome:
+        | "employer_facts_pending"
         | "inactive"
         | "invalid_input"
         | "not_found"

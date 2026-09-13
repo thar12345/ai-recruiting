@@ -25,6 +25,32 @@ function sql(execute: ReturnType<typeof executor>) {
 }
 
 describe("employer facts repository", () => {
+  it("binds the worker recovery scan and parses its closed answer", async () => {
+    const answer = {
+      expiredCallingCount: 0,
+      outcome: "recovered",
+      runs: [],
+      schemaVersion: 1,
+      stalledCount: 0,
+    };
+    const execute = executor(answer);
+    await expect(
+      createEmployerFactsRepository(execute).recoverSourcingEmployerFacts({
+        correlationId,
+        maximumRuns: 3,
+      }),
+    ).resolves.toEqual(answer);
+    expect(sql(execute)).toEqual({
+      text: expect.stringContaining("private.recover_sourcing_employer_facts("),
+      values: [3, correlationId],
+    });
+    await expect(
+      createEmployerFactsRepository(
+        executor({ ...answer, outcome: "dispatched" }),
+      ).recoverSourcingEmployerFacts({ correlationId, maximumRuns: 3 }),
+    ).rejects.toThrow("Invalid employer facts recovery response.");
+  });
+
   it("binds the exact worker admission and parses its closed answer", async () => {
     const execute = executor({
       outcome: "wait",

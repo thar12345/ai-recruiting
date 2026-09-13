@@ -4,6 +4,7 @@ import {
   executeEmployerFactsCall,
   loadSourcingRunEmployerFactsSummary,
   parseAdmitEmployerFactCallResult,
+  parseRecoverSourcingEmployerFactsResult,
   registerEmployerFactRequests,
   unavailableEmployerFacts,
   type EmployerFactsPort,
@@ -313,6 +314,40 @@ describe("employer facts contracts", () => {
     expect(
       parseAdmitEmployerFactCallResult(calling("enrich", [101])).outcome,
     ).toBe("calling");
+  });
+
+  it("parses a bounded recovery scan and refuses a duplicated or oversized one", () => {
+    const run = {
+      companyId: "78000000-0000-4000-8000-000000000020",
+      correlationId,
+      generation: 1,
+      pendingCount: 0,
+      roleId: "78000000-0000-4000-8000-000000000030",
+      sourcingRunId: runId,
+    };
+    const scan = {
+      expiredCallingCount: 1,
+      outcome: "recovered",
+      runs: [run],
+      schemaVersion: 1,
+      stalledCount: 7,
+    };
+    expect(parseRecoverSourcingEmployerFactsResult(scan).runs).toEqual([run]);
+    expect(() =>
+      parseRecoverSourcingEmployerFactsResult({ ...scan, runs: [run, run] }),
+    ).toThrow("Invalid employer facts recovery response.");
+    expect(() =>
+      parseRecoverSourcingEmployerFactsResult({
+        ...scan,
+        runs: Array.from({ length: 4 }, (_, index) => ({
+          ...run,
+          sourcingRunId: `78000000-0000-4000-8000-00000000004${index}`,
+        })),
+      }),
+    ).toThrow("Invalid employer facts recovery response.");
+    expect(() =>
+      parseRecoverSourcingEmployerFactsResult({ ...scan, stalledCount: -1 }),
+    ).toThrow("Invalid employer facts recovery response.");
   });
 
   it("refuses a summary for a different Role", async () => {
