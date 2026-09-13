@@ -363,6 +363,49 @@ describe("Strategy agent workflow", () => {
     expect(result.error).toMatchObject({ message: "strategy_agent_retryable" });
   });
 
+  it("fails a claimed input the loader refuses with its cause instead of retrying", async () => {
+    const store = database();
+    vi.mocked(store.registerStrategyWorkflowRun).mockResolvedValue({
+      jobStatus: "processing",
+      outcome: "registered",
+      versionId: null,
+    });
+    vi.mocked(store.claimStrategyAgentTurn).mockResolvedValue({
+      claim: { aiRunId: ids.aiRun, executionAttemptNumber: 1, jobId: ids.job },
+      outcome: "claimed",
+    });
+    vi.mocked(store.loadStrategyAgentInput).mockResolvedValue({
+      outcome: "input_invalid",
+    });
+    vi.mocked(store.failStrategyAgentTurn).mockResolvedValue({
+      jobStatus: "failed",
+      outcome: "failed",
+    });
+    const strategyAgent = agent();
+    const fn = createRespondToStrategyMessage(
+      new Inngest({ id: "strategy-agent-input-invalid-test", isDev: true }),
+      store,
+      strategyAgent,
+      { claimToken: () => ids.claim },
+    );
+
+    const result = await new InngestTestEngine({ function: fn }).execute({
+      events: [event()],
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({ jobId: ids.job, outcome: "failed" });
+    expect(store.failStrategyAgentTurn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        aiRunId: ids.aiRun,
+        errorCode: "strategy_input_invalid",
+        jobId: ids.job,
+        retryable: false,
+      }),
+    );
+    expect(strategyAgent.respond).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["registration", "strategy_agent_registration_failed"],
     ["execution", "strategy_agent_execution_failed"],

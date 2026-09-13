@@ -220,6 +220,12 @@ export type StrategyFeedbackReviewClaimResult =
       outcome: "claimed";
     }>
   | Readonly<{
+      /** The review was claimed but its input failed the loader's validation. */
+      claimToken: string;
+      generation: number;
+      outcome: "input_invalid";
+    }>
+  | Readonly<{
       outcome: "already_terminal" | "claim_busy" | "not_found" | "stale";
     }>;
 
@@ -297,6 +303,17 @@ export async function generateStrategyFeedbackReview(
     reviewId: command.reviewId,
     workflowRunId: command.workflowRunId,
   });
+  if (claim.outcome === "input_invalid") {
+    return ports.store.settleStrategyFeedbackReview({
+      claimToken: claim.claimToken,
+      correlationId: command.correlationId,
+      errorCode: "input_invalid",
+      generation: claim.generation,
+      output: null,
+      reviewId: command.reviewId,
+      usage: null,
+    });
+  }
   if (claim.outcome !== "claimed") return claim;
   // A deadline the claim cannot outlive would let a result arrive after the
   // lease, so it fails closed before any provider call.
