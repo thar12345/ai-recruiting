@@ -84,6 +84,8 @@ describe("sending release admission composition", () => {
       controlRequestId: request.controlRequestId,
       expectedClaimToken: request.ownerToken,
       expectedClaimGeneration: request.ownerGeneration,
+      expectedEffectClaimToken: request.effectToken,
+      expectedEffectClaimGeneration: request.effectGeneration,
       providerCredentialSha256:
         "sha256:93883450e504b26a6f1f77ed4d957ba588646096e67f7267357a1f056b30d029",
       correlationId: request.correlationId,
@@ -114,6 +116,8 @@ describe("sending release admission composition", () => {
         controlRequestId: request.controlRequestId,
         expectedClaimToken: request.ownerToken,
         expectedClaimGeneration: request.ownerGeneration,
+        expectedEffectClaimToken: request.effectToken,
+        expectedEffectClaimGeneration: request.effectGeneration,
         providerCredentialSha256:
           "sha256:93883450e504b26a6f1f77ed4d957ba588646096e67f7267357a1f056b30d029",
         correlationId: request.correlationId,

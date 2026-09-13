@@ -661,13 +661,22 @@ digest. The migration leaves all three authority ledgers empty. Deploying it
 does not record evidence or authorization, enable a hosted/provider/release
 gate, perform a paid call or send email.
 
-SND-20B must make the worker derive the digest from its loaded provider
-credential and atomically admit provider effects against an authorization
-generation. Deployment/configuration, observed provider acceptance, explicit
-authorization and a bounded real staging send remain separate approved release
-actions after that implementation. A revocation can prevent future effect
-admissions once SND-20B exists; it cannot cancel an effect already admitted or
-in flight.
+SND-20B makes the workflows runtime derive the SHA-256 digest from its loaded
+provider credential and supplies only that digest to the worker-only,
+transactional effect-admission command. Provider-mutating Campaign activation,
+leads add/enrollment and individual lead Resume require admission bound to the
+exact current authority generation and unexpired evidence, live provider
+account connection/workspace, worker-derived credential digest, exact claimed
+control owner and exact claimed provider effect. Campaign
+create/update/configure, Pause/Stop, reads and reconciliation remain outside
+this gate. Default composition is unavailable, and no raw credential is
+persisted or carried in an event or job input. This checked implementation
+deploys nothing, activates no provider credential or hosted gate, records no
+release evidence or authorization, authorizes no paid effect and sends no email.
+Deployment/configuration, observed provider acceptance, explicit authorization
+and a bounded real staging send remain separate approved release actions. A
+committed revocation prevents a future admission; it cannot cancel an effect
+already admitted or in flight.
 
 The live `provena-web-staging` and `provena-workflows-staging` projects have no
 Git connection, use their separate app roots with source outside the root,

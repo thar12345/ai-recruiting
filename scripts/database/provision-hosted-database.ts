@@ -695,7 +695,7 @@ const sendingReleaseOperatorFunctions = Object.freeze([
 const sendingReleaseAuthorityReadFunction =
   "private.current_sending_release_authority(uuid, text)";
 const sendingReleaseEffectAdmissionFunction =
-  "private.admit_sending_release_effect(uuid, uuid, bigint, text, uuid)";
+  "private.admit_sending_release_effect(uuid, uuid, bigint, uuid, bigint, text, uuid)";
 
 export async function verifySendingReleaseOperatorBoundary(
   client: Client,
@@ -955,17 +955,17 @@ export async function verifySendingReleaseOperatorBoundary(
         ) as privilege
         left join pg_catalog.pg_roles as grantee on grantee.oid = privilege.grantee
         where function.oid =
-          'private.admit_sending_release_effect(uuid,uuid,bigint,text,uuid)'::pg_catalog.regprocedure::pg_catalog.oid
+          'private.admit_sending_release_effect(uuid,uuid,bigint,uuid,bigint,text,uuid)'::pg_catalog.regprocedure::pg_catalog.oid
           and privilege.privilege_type = 'EXECUTE'
       ), array[]::text[]) as effect_admission_acl_grants,
       pg_catalog.has_function_privilege(
         operator.oid,
-        'private.admit_sending_release_effect(uuid,uuid,bigint,text,uuid)'::pg_catalog.regprocedure::pg_catalog.oid,
+        'private.admit_sending_release_effect(uuid,uuid,bigint,uuid,bigint,text,uuid)'::pg_catalog.regprocedure::pg_catalog.oid,
         'EXECUTE'
       ) as effect_admission_operator_execute,
       pg_catalog.has_function_privilege(
         worker.oid,
-        'private.admit_sending_release_effect(uuid,uuid,bigint,text,uuid)'::pg_catalog.regprocedure::pg_catalog.oid,
+        'private.admit_sending_release_effect(uuid,uuid,bigint,uuid,bigint,text,uuid)'::pg_catalog.regprocedure::pg_catalog.oid,
         'EXECUTE'
       ) as effect_admission_worker_execute,
       (
@@ -978,7 +978,7 @@ export async function verifySendingReleaseOperatorBoundary(
         ]::text[])
           and pg_catalog.has_function_privilege(
             forbidden_role.oid,
-            'private.admit_sending_release_effect(uuid,uuid,bigint,text,uuid)'::pg_catalog.regprocedure::pg_catalog.oid,
+            'private.admit_sending_release_effect(uuid,uuid,bigint,uuid,bigint,text,uuid)'::pg_catalog.regprocedure::pg_catalog.oid,
             'EXECUTE'
           )
       ) as effect_admission_forbidden_execute_count,

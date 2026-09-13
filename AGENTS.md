@@ -1661,15 +1661,23 @@ dedicated `NOLOGIN`/`NOINHERIT` `provena_release_operator` role for its three
 narrow commands; no operator login or operator credential is provisioned. An
 authority is bound to the exact provider account connection, workspace,
 provider-credential SHA-256 digest and evidence digest. The worker can read only
-a content-free current-authority result. Merging SND-20A creates no evidence or
-authorization, activates no hosted gate, performs no paid provider call and
-sends no email. SND-20 remains incomplete until SND-20B records a transactional
-effect admission fenced to the authority generation, derives the credential
-digest from the loaded provider credential, and the separately approved
-deployment/configuration, provider acceptance, authorization and real staging
-send are complete. A revocation can block future effect admissions only after
-that SND-20B boundary exists; it does not promise cancellation of an already
-admitted or in-flight provider effect.
+a content-free current-authority result. SND-20B adds append-only, worker-only
+effect admission before provider-mutating Campaign activation, leads
+add/enrollment and individual lead Resume. It binds the exact current authority
+generation and unexpired evidence to the live provider account connection,
+workspace and worker-derived credential digest, and fences the exact claimed
+control owner and exact claimed provider effect. Campaign
+create/update/configure, Pause/Stop, reads and reconciliation remain ungated.
+Default composition is unavailable, and no raw provider credential persists or
+crosses an event or job input.
+An exact definite retry of the same immutable provider effect must revalidate
+its current control and effect claims and replay the original admission; it
+must not manufacture fresh permission. Revocation blocks effects that were
+never admitted, while ambiguous effects remain on their readback path.
+Merging the checked code records no evidence or authorization, deploys nothing,
+activates no hosted gate or provider credential, authorizes no paid effect and
+sends no email. A committed revocation blocks future admissions; it does not
+cancel an already admitted or in-flight provider effect.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

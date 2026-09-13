@@ -43,6 +43,8 @@ interface Fixture {
   readonly controlB: string;
   readonly claimA: string;
   readonly claimB: string;
+  readonly effectClaimA: string;
+  readonly effectClaimB: string;
   readonly correlations: readonly string[];
 }
 
@@ -57,6 +59,8 @@ function fixtureIds(): Fixture {
     controlB: randomUUID(),
     claimA: randomUUID(),
     claimB: randomUUID(),
+    effectClaimA: randomUUID(),
+    effectClaimB: randomUUID(),
     correlations: Array.from({ length: 8 }, () => randomUUID()),
   };
 }
@@ -115,7 +119,7 @@ async function requireTopology(owner: Client): Promise<void> {
       pg_catalog.current_setting('server_version_num')::integer as version,
       exists(select 1 from app.schema_revisions where revision='20260913161000')
         and pg_catalog.to_regprocedure(
-          'private.admit_sending_release_effect(uuid,uuid,bigint,text,uuid)'
+          'private.admit_sending_release_effect(uuid,uuid,bigint,uuid,bigint,text,uuid)'
         ) is not null as revision,
       (select pg_catalog.count(*)::text from app.provider_connections
        where provider='instantly' and scope_type='global' and scope_key='global')
@@ -196,7 +200,10 @@ async function createFixture(admin: Client, fixture: Fixture): Promise<void> {
        values('provider_effect:instantly',$1::text,$1::text,'processing',
          pg_catalog.clock_timestamp(),pg_catalog.clock_timestamp()+interval '30 days',
          $2::uuid,1)`,
-      [`v1|instantly_campaign_activate|${fixture.transitionA}`, randomUUID()],
+      [
+        `v1|instantly_campaign_activate|${fixture.transitionA}`,
+        fixture.effectClaimA,
+      ],
     );
     await admin.query("commit");
   } catch (caught) {
@@ -267,11 +274,13 @@ async function beginAdmission(
     readonly result: Record<string, unknown>;
   }>(
     `select private.admit_sending_release_effect(
-      $1::uuid,$2::uuid,$3::bigint,$4::text,$5::uuid) as result`,
+      $1::uuid,$2::uuid,$3::bigint,$4::uuid,$5::bigint,$6::text,$7::uuid) as result`,
     control === "A"
       ? [
           fixture.controlA,
           fixture.claimA,
+          1,
+          fixture.effectClaimA,
           1,
           credentialDigest,
           fixture.correlations[5],
@@ -280,6 +289,8 @@ async function beginAdmission(
           fixture.controlB,
           fixture.claimB,
           2,
+          fixture.effectClaimB,
+          1,
           credentialDigest,
           fixture.correlations[6],
         ],
@@ -359,7 +370,10 @@ async function prepareSecondControl(
        values('provider_effect:instantly',$1::text,$1::text,'processing',
          pg_catalog.clock_timestamp(),pg_catalog.clock_timestamp()+interval '30 days',
          $2::uuid,1)`,
-      [`v1|instantly_campaign_activate|${fixture.transitionB}`, randomUUID()],
+      [
+        `v1|instantly_campaign_activate|${fixture.transitionB}`,
+        fixture.effectClaimB,
+      ],
     );
     await admin.query("commit");
   } catch (caught) {

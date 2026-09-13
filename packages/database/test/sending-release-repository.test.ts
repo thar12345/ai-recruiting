@@ -15,6 +15,7 @@ const membershipA = "77777777-7777-4777-8777-777777777777";
 const membershipB = "88888888-8888-4888-8888-888888888888";
 const controlRequestId = "99999999-9999-4999-8999-999999999999";
 const claimToken = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const effectClaimToken = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const correlationId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const admissionId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const credentialSha256 = `sha256:${"d".repeat(64)}`;
@@ -56,6 +57,8 @@ describe("sending release repository", () => {
         controlRequestId,
         expectedClaimToken: claimToken,
         expectedClaimGeneration: 3,
+        expectedEffectClaimToken: effectClaimToken,
+        expectedEffectClaimGeneration: 4,
         providerCredentialSha256: credentialSha256,
         correlationId,
       }),
@@ -65,6 +68,8 @@ describe("sending release repository", () => {
       controlRequestId,
       claimToken,
       3,
+      effectClaimToken,
+      4,
       credentialSha256,
       correlationId,
     ]);
@@ -91,6 +96,8 @@ describe("sending release repository", () => {
           controlRequestId,
           expectedClaimToken: claimToken,
           expectedClaimGeneration: 3,
+          expectedEffectClaimToken: effectClaimToken,
+          expectedEffectClaimGeneration: 4,
           providerCredentialSha256: credentialSha256,
           correlationId,
         }),
@@ -106,6 +113,8 @@ describe("sending release repository", () => {
         controlRequestId,
         expectedClaimToken: claimToken,
         expectedClaimGeneration: 3,
+        expectedEffectClaimToken: effectClaimToken,
+        expectedEffectClaimGeneration: 4,
         providerCredentialSha256: credentialSha256,
         correlationId,
       }),

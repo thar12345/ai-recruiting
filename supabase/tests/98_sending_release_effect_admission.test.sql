@@ -1,6 +1,6 @@
 -- SND-20B exact effect admission. Synthetic rows only; no provider calls.
 begin;
-select plan(19);
+select plan(21);
 
 grant provena_worker, provena_backup to postgres with inherit false, set true;
 
@@ -33,12 +33,12 @@ select ok(pg_catalog.has_table_privilege('provena_backup',
     'app.sending_release_effect_admissions','INSERT,UPDATE,DELETE'),
   'backup has read-only admission-ledger access');
 select ok(pg_catalog.has_function_privilege('provena_worker',
-    'private.admit_sending_release_effect(uuid,uuid,bigint,text,uuid)','EXECUTE')
+    'private.admit_sending_release_effect(uuid,uuid,bigint,uuid,bigint,text,uuid)','EXECUTE')
   and not exists(select 1 from (values ('public'),('anon'),('authenticated'),
       ('service_role'),('authenticator'),('supabase_auth_admin'),('provena_migrator'),
       ('provena_web'),('provena_backup'),('provena_release_operator')) caller(name)
     where pg_catalog.has_function_privilege(caller.name,
-      'private.admit_sending_release_effect(uuid,uuid,bigint,text,uuid)','EXECUTE')),
+      'private.admit_sending_release_effect(uuid,uuid,bigint,uuid,bigint,text,uuid)','EXECUTE')),
   'only the worker can execute effect admission');
 
 set local role provena_migrator;
@@ -124,15 +124,36 @@ set local role provena_migrator;
 
 set local role provena_worker;
 insert into s20b_results values('activate',private.admit_sending_release_effect(
-  pg_temp.s20b(50),pg_temp.s20b(20),1,'sha256:'||repeat('b',64),pg_temp.s20b(60)));
+  pg_temp.s20b(50),pg_temp.s20b(20),1,pg_temp.s20b(80),1,
+  'sha256:'||repeat('b',64),pg_temp.s20b(60)));
 select is((select value->>'outcome' from s20b_results where name='activate'),'admitted',
   'campaign activation is admitted from its exact claimed control');
 select is(private.admit_sending_release_effect(pg_temp.s20b(50),pg_temp.s20b(20),1,
-    'sha256:'||repeat('b',64),pg_temp.s20b(63))->>'outcome','replayed',
+    pg_temp.s20b(80),1,'sha256:'||repeat('b',64),pg_temp.s20b(63))->>'outcome','replayed',
   'an exact claimed effect replays its one admission');
 select is(private.admit_sending_release_effect(pg_temp.s20b(50),pg_temp.s20b(20),1,
-    'sha256:'||repeat('c',64),pg_temp.s20b(64))->>'outcome','conflict',
+    pg_temp.s20b(80),1,'sha256:'||repeat('c',64),pg_temp.s20b(64))->>'outcome','conflict',
   'an admitted control cannot be rebound to another credential');
+select is(private.admit_sending_release_effect(pg_temp.s20b(50),pg_temp.s20b(20),1,
+    pg_temp.s20b(99),1,'sha256:'||repeat('b',64),pg_temp.s20b(64))->>'outcome',
+  'stale_control','a mismatched provider-effect claim cannot cross the boundary');
+set local role provena_migrator;
+reset role;
+set local session_replication_role = replica;
+set local role provena_migrator;
+update app.provider_campaign_control_requests set claim_token=pg_temp.s20b(27),
+  claim_generation=7 where id=pg_temp.s20b(50);
+update app.provider_campaigns set owner_claim_token=pg_temp.s20b(27),
+  owner_claim_generation=7 where id=pg_temp.s20b(10);
+update app.idempotency_records set claim_token=pg_temp.s20b(84),claim_generation=2
+where scope='provider_effect:instantly'
+  and idempotency_key='v1|instantly_campaign_activate|'||pg_temp.s20b(30);
+reset role;
+set local session_replication_role = origin;
+set local role provena_worker;
+select is(private.admit_sending_release_effect(pg_temp.s20b(50),pg_temp.s20b(27),7,
+    pg_temp.s20b(84),2,'sha256:'||repeat('b',64),pg_temp.s20b(64))->>'outcome',
+  'replayed','a definite retry replays prior admission under exact current claim fences');
 set local role provena_migrator;
 reset role;
 set local session_replication_role = replica;
@@ -144,7 +165,8 @@ reset role;
 set local session_replication_role = origin;
 set local role provena_worker;
 insert into s20b_results values('leads',private.admit_sending_release_effect(
-  pg_temp.s20b(51),pg_temp.s20b(21),2,'sha256:'||repeat('b',64),pg_temp.s20b(61)));
+  pg_temp.s20b(51),pg_temp.s20b(21),2,pg_temp.s20b(81),1,
+  'sha256:'||repeat('b',64),pg_temp.s20b(61)));
 select is((select value->>'outcome' from s20b_results where name='leads'),'admitted',
   'batch lead enrollment is admitted from its exact claimed control');
 set local role provena_migrator;
@@ -158,17 +180,18 @@ reset role;
 set local session_replication_role = origin;
 set local role provena_worker;
 insert into s20b_results values('resume',private.admit_sending_release_effect(
-  pg_temp.s20b(52),pg_temp.s20b(22),3,'sha256:'||repeat('b',64),pg_temp.s20b(62)));
+  pg_temp.s20b(52),pg_temp.s20b(22),3,pg_temp.s20b(82),1,
+  'sha256:'||repeat('b',64),pg_temp.s20b(62)));
 select is((select value->>'outcome' from s20b_results where name='resume'),'admitted',
   'individual lead resume is admitted from its exact claimed control');
 select is(private.admit_sending_release_effect(pg_temp.s20b(53),pg_temp.s20b(24),4,
-    'sha256:'||repeat('b',64),pg_temp.s20b(65))->>'outcome','operation_not_admitted',
+    pg_temp.s20b(84),1,'sha256:'||repeat('b',64),pg_temp.s20b(65))->>'outcome','operation_not_admitted',
   'campaign pause remains available without creating release admission');
 select is(private.admit_sending_release_effect(pg_temp.s20b(54),pg_temp.s20b(25),5,
-    'sha256:'||repeat('b',64),pg_temp.s20b(66))->>'outcome','stale_control',
+    pg_temp.s20b(85),1,'sha256:'||repeat('b',64),pg_temp.s20b(66))->>'outcome','stale_control',
   'an expired claim cannot cross the release boundary');
 select is(private.admit_sending_release_effect(pg_temp.s20b(52),pg_temp.s20b(99),3,
-    'sha256:'||repeat('b',64),pg_temp.s20b(67))->>'outcome','stale_control',
+    pg_temp.s20b(82),1,'sha256:'||repeat('b',64),pg_temp.s20b(67))->>'outcome','stale_control',
   'a mismatched claim token cannot cross the release boundary');
 set local role provena_migrator;
 
@@ -221,7 +244,7 @@ reset role;
 set local session_replication_role = origin;
 set local role provena_worker;
 select is(private.admit_sending_release_effect(pg_temp.s20b(55),pg_temp.s20b(26),6,
-    'sha256:'||repeat('b',64),pg_temp.s20b(72))->>'outcome','authorization_revoked',
+    pg_temp.s20b(83),1,'sha256:'||repeat('b',64),pg_temp.s20b(72))->>'outcome','authorization_revoked',
   'a revocation committed before admission closes the effect boundary');
 set local role provena_migrator;
 select is((select pg_catalog.count(*)::integer from app.sending_release_effect_admissions),3,

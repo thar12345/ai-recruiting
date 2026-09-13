@@ -1202,14 +1202,24 @@ owner `DIRECT_URL` to assume the dedicated non-login
 separate operator credential. Evidence and authority bind the exact provider
 connection/account, workspace, provider-credential SHA-256 digest and evidence
 digest. The worker-facing read discloses only a content-free authority outcome.
-Merging this foundation writes no evidence or authorization, activates no
-hosted gate, makes no paid call and sends no email. SND-20 is not complete:
-SND-20B must add generation-fenced transactional effect admission and derive
-the credential digest from the provider credential loaded by the worker, after
-which deployment/configuration, provider acceptance, explicit authorization
-and the real staging send remain separately controlled actions. Revocation will
-block future admissions through that SND-20B boundary; it cannot be described
-as immediately cancelling an already admitted or in-flight provider effect.
+SND-20B adds append-only, worker-only effect admission before provider-mutating
+Campaign activation, leads add/enrollment and individual lead Resume. It binds
+the exact current authority generation and unexpired evidence to the live
+provider account connection, workspace and worker-derived credential digest,
+and fences the exact claimed control owner and exact claimed provider effect.
+Campaign create/update/configure, Pause/Stop, reads and reconciliation remain
+outside this gate. Default composition is unavailable, and the raw provider
+credential is neither persisted nor placed in an event or job input.
+An exact definite retry of the same immutable provider effect revalidates its
+current control and effect claims and replays the original admission rather
+than creating new permission; an ambiguous effect remains on readback. Merging
+the checked implementation writes no evidence or authorization, deploys
+nothing, activates no hosted gate or provider credential, authorizes no paid
+effect, makes no paid call and sends no email. Deployment/configuration,
+observed provider acceptance, explicit authorization and the real staging send
+remain separately controlled actions. A committed revocation blocks future
+admissions; it does not cancel an already admitted or in-flight provider
+effect.
 
 | Route                              | Current surface                                                                                           |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------- |

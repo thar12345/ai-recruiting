@@ -1524,12 +1524,25 @@ Create the reusable infrastructure foundation in this order:
     credential is provisioned. The worker receives only a content-free
     current-authority read. Applying this migration creates no evidence or
     authorization, activates no hosted gate, performs no paid call and sends no
-    email. SND-20 remains incomplete: SND-20B must derive the digest from the
-    worker's loaded provider credential and record a generation-fenced effect
-    admission transactionally, followed by separately approved deployment and
-    configuration, provider acceptance, authorization and a real staging send.
-    Revocation can block future admissions once that boundary exists; it does
-    not cancel an already admitted or in-flight provider effect.
+    email.
+49. the SND-20B sending-release effect-admission revision `20260913161000`,
+    adding an append-only admission ledger and worker-only transactional command
+    for provider-mutating Campaign activation, leads add/enrollment and
+    individual lead Resume. Admission binds the exact current authorization
+    generation and unexpired capability evidence to the live provider account
+    connection, workspace and credential SHA-256 digest derived from the
+    provider credential loaded by workflows, and fences the exact claimed
+    control owner and exact claimed provider effect. Campaign
+    create/update/configure, Pause/Stop, reads and reconciliation do not use this
+    command. Default composition is unavailable and fails closed before any of
+    the three provider mutations; no raw provider credential is persisted or
+    passed through an event or job input. Applying the revision deploys no
+    runtime, activates no provider credential or hosted gate, records no
+    evidence or authorization, authorizes no paid effect and sends no email.
+    Hosted deployment/configuration, observed provider acceptance, explicit
+    authorization and the real staging send remain separately approved release
+    actions. A committed revocation blocks a future admission but does not
+    cancel an effect already admitted or in flight.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

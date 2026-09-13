@@ -58,7 +58,7 @@ const validSendingReleaseOperatorBoundary = Object.freeze({
   authority_read_worker_execute: true,
   direct_ledger_privilege_count: 0,
   effect_admission_acl_grants: [
-    "private.admit_sending_release_effect(uuid, uuid, bigint, text, uuid)=provena_worker:false",
+    "private.admit_sending_release_effect(uuid, uuid, bigint, uuid, bigint, text, uuid)=provena_worker:false",
   ],
   effect_admission_forbidden_execute_count: 0,
   effect_admission_operator_execute: false,
@@ -249,7 +249,7 @@ test("requires effect admission to remain worker-only", async () => {
     {
       effect_admission_acl_grants: [
         ...validSendingReleaseOperatorBoundary.effect_admission_acl_grants,
-        "private.admit_sending_release_effect(uuid, uuid, bigint, text, uuid)=PUBLIC:false",
+        "private.admit_sending_release_effect(uuid, uuid, bigint, uuid, bigint, text, uuid)=PUBLIC:false",
       ],
     },
     { effect_admission_forbidden_execute_count: 1 },

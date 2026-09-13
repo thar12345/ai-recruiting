@@ -11,6 +11,8 @@ export type SendingReleaseEffectAdmissionStoreRequest = Readonly<{
   controlRequestId: string;
   expectedClaimToken: string;
   expectedClaimGeneration: number;
+  expectedEffectClaimToken: string;
+  expectedEffectClaimGeneration: number;
   providerCredentialSha256: string;
   correlationId: string;
 }>;
@@ -72,6 +74,8 @@ export function createSendingReleaseEffectAdmission(
         controlRequestId: request.controlRequestId,
         expectedClaimToken: request.ownerToken,
         expectedClaimGeneration: request.ownerGeneration,
+        expectedEffectClaimToken: request.effectToken,
+        expectedEffectClaimGeneration: request.effectGeneration,
         providerCredentialSha256,
         correlationId: request.correlationId,
       }),

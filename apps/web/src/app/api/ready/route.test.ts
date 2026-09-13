@@ -54,6 +54,10 @@ function databaseHandle(
 ) {
   return {
     bindsPreparedRequestHash: true,
+    admit: vi.fn().mockResolvedValue({ outcome: "unavailable" }),
+    admitSendingReleaseEffect: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
     loadSendingLaunchEvent: vi.fn(),
     loadSendingLaunch: vi.fn(),
     recordSendingLaunchSerialization: vi.fn(),

@@ -43,6 +43,8 @@ type SendingReleaseEffectAdmissionStoreInput = Readonly<{
   controlRequestId: string;
   expectedClaimToken: string;
   expectedClaimGeneration: number;
+  expectedEffectClaimToken: string;
+  expectedEffectClaimGeneration: number;
   providerCredentialSha256: string;
   correlationId: string;
 }>;
@@ -330,6 +332,9 @@ export function createSendingReleaseRepository(
         !isUuid(input.expectedClaimToken) ||
         !Number.isSafeInteger(input.expectedClaimGeneration) ||
         input.expectedClaimGeneration < 1 ||
+        !isUuid(input.expectedEffectClaimToken) ||
+        !Number.isSafeInteger(input.expectedEffectClaimGeneration) ||
+        input.expectedEffectClaimGeneration < 1 ||
         !credentialHashPattern.test(input.providerCredentialSha256) ||
         !isUuid(input.correlationId)
       )
@@ -341,6 +346,8 @@ export function createSendingReleaseRepository(
             ${input.controlRequestId}::uuid,
             ${input.expectedClaimToken}::uuid,
             ${input.expectedClaimGeneration}::bigint,
+            ${input.expectedEffectClaimToken}::uuid,
+            ${input.expectedEffectClaimGeneration}::bigint,
             ${input.providerCredentialSha256}::text,
             ${input.correlationId}::uuid
           ) as result

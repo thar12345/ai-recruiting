@@ -1384,7 +1384,7 @@ generations are the hard limit. During rollback, pause the A2 dispatcher and
 generator before applying a compatible forward runtime because revision
 `20260904180000` advances the database runtime floor.
 
-### Sending release authority foundation
+### Sending release authority and effect admission
 
 SND-20A creates three durable, append-only and default-empty ledgers for exact
 provider capability evidence, release authorization and revocation. It also
@@ -1409,17 +1409,30 @@ content-free. Applying the migration or merging the code creates no evidence or
 authorization, enables no release/provider gate, performs no paid request and
 sends no email.
 
-This foundation does not complete SND-20. Before any real staging release,
-SND-20B must derive the credential digest directly from the provider credential
-loaded by the worker and transactionally admit each provider effect against the
-current authorization generation. Then the separately approved hosted
-deployment/configuration, provider acceptance evidence, explicit authorization
-and bounded real staging send must still be completed. Until that effect
-admission exists, revocation is durable intent and closes the authority read,
-but must not be described as immediately cancelling or reliably fencing an
-effect already admitted or in flight. Once SND-20B lands, a committed
-revocation blocks future effect admissions; provider stop/readback procedures
-remain responsible for effects already beyond that boundary.
+SND-20B adds append-only effect admission executable only by the worker. The
+workflows runtime derives a SHA-256 digest from its loaded provider credential;
+do not pass the raw credential through an event, job input, database command or
+operator procedure. Provider-mutating Campaign activation, leads add/enrollment
+and individual lead Resume must obtain admission against the exact current
+authority generation and unexpired evidence, live provider account
+connection/workspace/digest, exact claimed control owner and exact claimed
+provider effect immediately before dispatch. Campaign
+create/update/configure, Pause/Stop, reads and reconciliation deliberately
+remain outside this admission boundary. Default composition is unavailable and
+fails closed before any of the three provider mutations.
+For a definite retry of the same immutable provider effect, the command
+revalidates the current control and effect claims and replays the original
+admission. It does not create fresh permission. Keep ambiguous effects on the
+readback path; do not seek another admission while provider outcome is unknown.
+
+The checked implementation does not deploy itself, configure or activate a
+provider credential, record capability evidence or authorization, authorize a
+paid effect, make a paid call or send email. Before a real staging release, the
+separately approved hosted deployment/configuration, observed provider
+acceptance, explicit authorization and bounded real staging send must still be
+completed. A committed revocation blocks future effect admissions; provider
+stop/readback procedures remain responsible for an effect already admitted or
+in flight.
 
 ### Contact Enrichment ledger recovery and release
 

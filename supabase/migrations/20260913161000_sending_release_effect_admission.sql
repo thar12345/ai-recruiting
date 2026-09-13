@@ -192,6 +192,8 @@ create function private.admit_sending_release_effect(
   p_control_request_id uuid,
   p_expected_claim_token uuid,
   p_expected_claim_generation bigint,
+  p_expected_effect_claim_token uuid,
+  p_expected_effect_claim_generation bigint,
   p_provider_credential_sha256 text,
   p_correlation_id uuid
 )
@@ -211,6 +213,9 @@ declare
 begin
   if p_control_request_id is null or p_expected_claim_token is null
     or p_expected_claim_generation is null or p_expected_claim_generation < 1
+    or p_expected_effect_claim_token is null
+    or p_expected_effect_claim_generation is null
+    or p_expected_effect_claim_generation < 1
     or p_provider_credential_sha256 is null
     or p_provider_credential_sha256 !~ '^sha256:[a-f0-9]{64}$'
     or p_correlation_id is null then
@@ -280,17 +285,6 @@ begin
     return '{"schemaVersion":1,"outcome":"stale_control"}'::jsonb;
   end if;
 
-  select admission.* into existing
-  from app.sending_release_effect_admissions admission
-  where admission.control_request_id = control_row.id;
-  if existing.id is not null then
-    return pg_catalog.jsonb_build_object('schemaVersion',1,'outcome',
-      case when existing.owner_claim_token = p_expected_claim_token
-        and existing.owner_claim_generation = p_expected_claim_generation
-        and existing.provider_credential_sha256 = p_provider_credential_sha256
-      then 'replayed' else 'conflict' end,'admissionId',existing.id);
-  end if;
-
   select effect.* into effect_row
   from app.idempotency_records effect
   where effect.scope = 'provider_effect:instantly'
@@ -298,8 +292,26 @@ begin
   for share;
   if effect_row.id is null or effect_row.request_hash <> effect_key_value
     or effect_row.status <> 'processing' or effect_row.claim_token is null
-    or effect_row.claim_generation is null or effect_row.claim_generation < 1 then
+    or effect_row.claim_generation is null or effect_row.claim_generation < 1
+    or effect_row.claim_token is distinct from p_expected_effect_claim_token
+    or effect_row.claim_generation is distinct from p_expected_effect_claim_generation then
     return '{"schemaVersion":1,"outcome":"stale_control"}'::jsonb;
+  end if;
+
+  select admission.* into existing
+  from app.sending_release_effect_admissions admission
+  where admission.control_request_id = control_row.id;
+  if existing.id is not null then
+    return pg_catalog.jsonb_build_object('schemaVersion',1,'outcome',
+      case when existing.provider_campaign_id = provider_row.id
+        and existing.provider_connection_id = provider_row.provider_connection_id
+        and existing.subject_kind = control_row.subject_kind
+        and existing.subject_id = control_row.subject_id
+        and existing.effect_kind = effect_kind_value
+        and existing.effect_scope = 'provider_effect:instantly'
+        and existing.effect_key = effect_key_value
+        and existing.provider_credential_sha256 = p_provider_credential_sha256
+      then 'replayed' else 'conflict' end,'admissionId',existing.id);
   end if;
 
   -- This is the serialization point shared with revocation.
@@ -370,7 +382,7 @@ begin
     p_provider_credential_sha256,provider_row.id,control_row.id,
     p_expected_claim_token,p_expected_claim_generation,control_row.subject_kind,
     control_row.subject_id,effect_kind_value,'provider_effect:instantly',
-    effect_key_value,effect_row.claim_token,effect_row.claim_generation,
+    effect_key_value,p_expected_effect_claim_token,p_expected_effect_claim_generation,
     p_correlation_id,now_value);
   return pg_catalog.jsonb_build_object(
     'schemaVersion',1,'outcome','admitted','admissionId',created_id);
@@ -381,13 +393,13 @@ $function$;
 
 revoke all privileges on function
   private.reject_sending_release_effect_admission_mutation(),
-  private.admit_sending_release_effect(uuid,uuid,bigint,text,uuid),
+  private.admit_sending_release_effect(uuid,uuid,bigint,uuid,bigint,text,uuid),
   private.revoke_sending_release_authorization(uuid,uuid,text,uuid,uuid)
 from public, anon, authenticated, service_role, authenticator,
   supabase_auth_admin, provena_migrator, provena_web, provena_worker,
   provena_backup, provena_release_operator;
 grant execute on function
-  private.admit_sending_release_effect(uuid,uuid,bigint,text,uuid)
+  private.admit_sending_release_effect(uuid,uuid,bigint,uuid,bigint,text,uuid)
 to provena_worker;
 grant execute on function
   private.revoke_sending_release_authorization(uuid,uuid,text,uuid,uuid)
