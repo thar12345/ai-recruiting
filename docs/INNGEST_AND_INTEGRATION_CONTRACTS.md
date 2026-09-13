@@ -197,6 +197,25 @@ turns an expired possible dispatch into terminal `unknown`; transport retries
 never re-dispatch. Waits use `wait-employer-facts-{n}` sleeps between steps.
 Only counts and closed codes cross step boundaries.
 
+The resolution bounds consecutive waits, not all waits: eight waits with no
+settled call between them defer it, and a settled call resets that count and
+the shared backoff floors, so Company Enrich spacing at 15 rpm (one short wait
+per call) runs to completion. At most 96 iterations, 36 settled calls and 1,200
+seconds of sleep bound the whole resolution. A deferred resolution leaves its
+requests pending and the executor continues. `recover-sourcing-employer-facts-v1`
+(cron every five minutes, concurrency 1, eight retries) calls worker-only
+`private.recover_sourcing_employer_facts` for at most three Runs that have
+pending or calling requests for their current generation and are idle: no
+employer-facts attempt in five minutes, no live `calling` lease and no request
+update in two minutes. Under the admission lock order the scan turns expired
+`calling` attempts into terminal `unknown` and fails pending requests with no
+progress for thirty minutes as `employer_facts_stalled`. For each returned Run
+with pending requests the worker runs the same steps under a
+`recover-employer-facts-r{i}-` prefix: registration replays and each call
+re-enters ordinary admission, which keeps the paid-call fence and the Run's
+pinned 36,000 milli-credit ceiling. It then computes signals and offers the
+automatic enrichment request. Without the gate and key the cron does nothing.
+
 ### A5-18 signal probe
 
 Open-to-work (`professional_network.open_to_cards` contains `CAREER_INTEREST`)
@@ -272,7 +291,12 @@ not advance fails the step. An unavailable read or settlement throws for SDK
 retry, while `stale`, `inactive`, `not_found`, `policy_unavailable` and
 `invalid_input` end signal computation for that execution without failing the
 Run. Employer-fact inputs are requested only when the employer-facts runtime is
-composed. Steps return only counts, outcomes and a result-ID cursor; no profile,
+composed. While any requested employer fact of the Run generation is `pending`
+or `calling`, the read refuses as `employer_facts_pending`: signal computation
+stops without settling anything, the executor skips
+`request-sourcing-run-enrichment`, and `recover-sourcing-employer-facts-v1`
+computes the signals and offers that request once the facts settle. Signals are
+therefore computed once, from settled facts, and never recomputed. Steps return only counts, outcomes and a result-ID cursor; no profile,
 fact or flag crosses a step boundary, and no provider is called.
 
 ### A5-23 ranked routes

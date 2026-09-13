@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-13T04:18:23.879Z",
+  "caseId": "employer_facts_enrich_back_to_back",
+  "sourceSha": "4ebb3a820daf31e9d51c91c43eac791d585df307",
+  "requestChecksum": "f733c3ba554de96ba7a32ff6cc1c17d97add84cd1103acf764699327820806fa",
+  "apiVersion": "2025-11-01",
+  "outcome": "operator_review_required",
+  "accountCreditsBefore": 233.5,
+  "accountCreditsAfter": 229.5,
+  "accountHttpBefore": [
+    {
+      "status": 200,
+      "rateLimitLimit": null,
+      "rateLimitRemaining": null,
+      "rateLimitReset": null,
+      "retryAfter": null
+    },
+    {
+      "status": 200,
+      "rateLimitLimit": null,
+      "rateLimitRemaining": null,
+      "rateLimitReset": null,
+      "retryAfter": null
+    }
+  ],
+  "accountHttpAfter": [
+    {
+      "status": 200,
+      "rateLimitLimit": null,
+      "rateLimitRemaining": null,
+      "rateLimitReset": null,
+      "retryAfter": null
+    },
+    {
+      "status": 200,
+      "rateLimitLimit": null,
+      "rateLimitRemaining": null,
+      "rateLimitReset": null,
+      "retryAfter": null
+    }
+  ],
+  "calls": [
+    {
+      "id": "enrich_1",
+      "endpoint": "company_enrich_adapter",
+      "startedAfterMs": 0,
+      "gapAfterPreviousMs": null,
+      "durationMs": 542,
+      "http": {
+        "status": 200,
+        "rateLimitLimit": 15,
+        "rateLimitRemaining": 14,
+        "rateLimitReset": 60,
+        "retryAfter": null
+      },
+      "useCaseOutcome": "settled",
+      "providerOutcome": "accepted",
+      "providerErrorCode": null,
+      "observedCompanies": 1,
+      "creditsMilli": 2000,
+      "adapterRetryAfterMs": null
+    },
+    {
+      "id": "enrich_2",
+      "endpoint": "company_enrich_adapter",
+      "startedAfterMs": 542,
+      "gapAfterPreviousMs": 0,
+      "durationMs": 446,
+      "http": {
+        "status": 200,
+        "rateLimitLimit": 15,
+        "rateLimitRemaining": 13,
+        "rateLimitReset": 59,
+        "retryAfter": null
+      },
+      "useCaseOutcome": "settled",
+      "providerOutcome": "accepted",
+      "providerErrorCode": null,
+      "observedCompanies": 1,
+      "creditsMilli": 2000,
+      "adapterRetryAfterMs": null
+    }
+  ],
+  "spentMilli": 4000,
+  "backToBackWithoutCooldown": true,
+  "nextAdmissionWaitMs": 4000,
+  "resolvesWithoutDeferral": true
+}

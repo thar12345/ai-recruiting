@@ -217,6 +217,20 @@ describe("computeCandidateSignalsChunk", () => {
         command,
       ),
     ).resolves.toEqual({ outcome: "policy_unavailable" });
+    const pending = store({
+      outcome: "employer_facts_pending",
+      schemaVersion: 1,
+    });
+    await expect(
+      computeCandidateSignalsChunk(pending, command),
+    ).resolves.toEqual({ outcome: "employer_facts_pending" });
+    expect(pending.settleCandidateSignalEvaluations).not.toHaveBeenCalled();
+    expect(
+      parseLoadCandidateSignalInputsResult({
+        outcome: "employer_facts_pending",
+        schemaVersion: 1,
+      }).outcome,
+    ).toBe("employer_facts_pending");
     const refused = store();
     vi.mocked(refused.settleCandidateSignalEvaluations).mockResolvedValue({
       outcome: "stale",
