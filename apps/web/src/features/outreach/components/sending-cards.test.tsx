@@ -704,7 +704,7 @@ describe("SendingSetupCard", () => {
 
     const badge = badgeNamed("Provisioning");
     expect(badge).toBeVisible();
-    expect(badge.querySelector("svg")).not.toBeNull();
+    expect(badge.querySelector("svg")).toHaveClass("animate-spin");
     expect(descriptionText()).toBe("Provisioning · mailboxes being created");
     expect(
       screen.getByText(/provider accepted the order .*2026/iu),
