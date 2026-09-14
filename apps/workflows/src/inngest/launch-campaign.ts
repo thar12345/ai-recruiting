@@ -4,6 +4,7 @@ import {
   runSendingLaunch,
   type CampaignBodySanitizerPort,
   type SendingCampaignPort,
+  type SendingLaunchReadbackTelemetry,
   type SendingReleaseEffectAdmissionPort,
 } from "@provena/application";
 import { providerCampaignLaunchRequestedEnvelopeSchema } from "@provena/contracts";
@@ -21,7 +22,7 @@ export const providerCampaignLaunchRequestedEvent = eventType(
 
 type LaunchProvider = Pick<
   SendingCampaignPort,
-  "createCampaign" | "readCampaign" | "listCampaigns"
+  "createCampaign" | "updateCampaignSequence" | "readCampaign" | "listCampaigns"
 >;
 
 export async function deadLetterSendingLaunch(
@@ -41,6 +42,7 @@ export function createLaunchCampaign(
   sanitizer: CampaignBodySanitizerPort,
   now: () => Date = () => new Date(),
   releaseAdmission: SendingReleaseEffectAdmissionPort = unavailableSendingReleaseEffectAdmission,
+  readbackTelemetry?: SendingLaunchReadbackTelemetry,
 ) {
   return inngest.createFunction(
     {
@@ -112,7 +114,12 @@ export function createLaunchCampaign(
       };
       const run = (priorUnknownSettlement: unknown) =>
         runSendingLaunch(
-          { ...ports, provider, sanitizer },
+          {
+            ...ports,
+            provider,
+            sanitizer,
+            ...(readbackTelemetry === undefined ? {} : { readbackTelemetry }),
+          },
           {
             intent: input.intent,
             correlationId: envelope.correlationId,

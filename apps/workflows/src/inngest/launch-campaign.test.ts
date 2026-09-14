@@ -69,6 +69,7 @@ function database(): SendingLaunchDatabaseStore {
 }
 const provider = {
   createCampaign: vi.fn(),
+  updateCampaignSequence: vi.fn(),
   readCampaign: vi.fn(),
   listCampaigns: vi.fn(),
 };
@@ -117,6 +118,7 @@ describe("launch-campaign-v1", () => {
 
   it("registers the IDs-only event and persists confirmed inactive preparation", async () => {
     const db = database();
+    const readbackTelemetry = { recordMismatch: vi.fn() };
     vi.mocked(application.runSendingLaunch).mockResolvedValue({
       outcome: "settled",
       requestId: id(1),
@@ -131,6 +133,7 @@ describe("launch-campaign-v1", () => {
       sanitizer as never,
       undefined,
       releaseAdmission,
+      readbackTelemetry,
     );
     const result = await execute(fn);
     expect(result.error).toBeUndefined();
@@ -147,6 +150,10 @@ describe("launch-campaign-v1", () => {
     const launchPorts = vi.mocked(application.runSendingLaunch).mock
       .calls[0]?.[0];
     expect(launchPorts?.controls.admit).toBe(releaseAdmission.admit);
+    expect(launchPorts?.readbackTelemetry).toBe(readbackTelemetry);
+    expect(launchPorts?.provider.updateCampaignSequence).toBe(
+      provider.updateCampaignSequence,
+    );
     expect(provider).not.toHaveProperty("addLeads");
     expect(provider).not.toHaveProperty("activateCampaign");
   });

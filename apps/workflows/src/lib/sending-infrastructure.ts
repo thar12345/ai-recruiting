@@ -1,6 +1,7 @@
 import type {
   SendingCampaignPort,
   SendingInfrastructurePort,
+  SendingLaunchReadbackTelemetry,
 } from "@provena/application";
 import type { WorkflowsConfig } from "@provena/config/workflows";
 import {
@@ -20,7 +21,7 @@ export type SendingInfrastructureOptions = Readonly<{
 
 type InactiveSendingCampaignPort = Pick<
   SendingCampaignPort,
-  "createCampaign" | "readCampaign" | "listCampaigns"
+  "createCampaign" | "updateCampaignSequence" | "readCampaign" | "listCampaigns"
 >;
 
 type EnrollmentControlProvider = Pick<
@@ -38,6 +39,16 @@ export const instantlyTelemetry: InstantlyTelemetry = {
     workflowsLogger.info(event, "sending_infrastructure_call");
   },
 };
+
+export const sendingCampaignReadbackTelemetry: SendingLaunchReadbackTelemetry =
+  Object.freeze({
+    recordMismatch: (mismatchFields) => {
+      workflowsLogger.warn(
+        { mismatchFields },
+        "sending_campaign_readback_mismatch",
+      );
+    },
+  });
 
 /**
  * The composition root for the sending-infrastructure port. It is built per
@@ -90,6 +101,7 @@ export function createSendingCampaign(
   });
   return Object.freeze({
     createCampaign: adapter.createCampaign,
+    updateCampaignSequence: adapter.updateCampaignSequence,
     readCampaign: adapter.readCampaign,
     listCampaigns: adapter.listCampaigns,
   });

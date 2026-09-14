@@ -688,7 +688,10 @@ async function launchAndRelease(
     worker,
     provider as unknown as Pick<
       SendingCampaignPort,
-      "createCampaign" | "readCampaign" | "listCampaigns"
+      | "createCampaign"
+      | "updateCampaignSequence"
+      | "readCampaign"
+      | "listCampaigns"
     >,
     sanitizer,
     now,
