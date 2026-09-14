@@ -804,6 +804,31 @@ describe("uncertain create reconciliation", () => {
     ]);
   });
 
+  it("reconciliation-only recovery reads the provider without consulting mutable readiness or creating again", async () => {
+    const h = await harness();
+    h.reconcileOnly();
+    vi.mocked(h.controls.recheck).mockResolvedValue({
+      outcome: "blocked",
+      reason: "held",
+    });
+
+    expect(await h.run()).toMatchObject({
+      outcome: "settled",
+      resolution: "confirmed",
+    });
+    expect(h.events).toEqual([
+      "load",
+      "serialise",
+      "claim",
+      "list",
+      "read",
+      "settle",
+    ]);
+    expect(h.controls.recheck).not.toHaveBeenCalled();
+    expect(h.provider.createCampaign).not.toHaveBeenCalled();
+    expect(h.provider.updateCampaignSequence).not.toHaveBeenCalled();
+  });
+
   it("a lost create response requires unique full traversal then direct inactive ID read", async () => {
     const h = await harness();
     vi.mocked(h.provider.createCampaign).mockRejectedValue(
