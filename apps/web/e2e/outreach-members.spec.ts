@@ -4,8 +4,13 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
+  describeOutreachRscRequest,
+  type OutreachRscRequest,
+} from "./outreach-request";
+import {
   applySyntheticMemberSendingObservation,
   confirmSyntheticMemberReplyStop,
+  confirmSyntheticMemberSendingControl,
   createMembersFixture,
   makeMemberResumeRuntimeReady,
   readMembersDismissals,
@@ -377,6 +382,7 @@ test.describe("stored Outreach Members", () => {
     ]);
     await makeMemberResumeRuntimeReady(fixture.roleId);
 
+    await page.clock.install();
     await page.goto(`/roles/${fixture.roleId}/outreach`);
     await expect
       .poll(() =>
@@ -434,6 +440,65 @@ test.describe("stored Outreach Members", () => {
       page,
       testInfo,
       attachmentName: "snd19-real-route-member-controls-320-reduced-motion-axe",
+    });
+
+    // The UI mutations above write intent. Only the exact worker-owned,
+    // lead-scoped confirmations below allow the persisted final states.
+    await confirmSyntheticMemberSendingControl(
+      fixture.roleId,
+      fixture.membershipIds[0]!,
+      "stop",
+      "manual",
+    );
+    await confirmSyntheticMemberSendingControl(
+      fixture.roleId,
+      fixture.membershipIds[1]!,
+      "resume",
+      "mailbox_unusable",
+    );
+    await expect
+      .poll(() => readMemberSendingControlState(fixture.membershipIds[0]!))
+      .toEqual({ controlKind: "stop", status: "stopped" });
+    await expect
+      .poll(() => readMemberSendingControlState(fixture.membershipIds[1]!))
+      .toEqual({ controlKind: "resume", status: "active" });
+    await page.clock.runFor(60_000);
+    await expect(stopping.getByText("Stopped", { exact: true })).toBeVisible();
+    await expect(stopping).toContainText(
+      `Stopped by ${syntheticSession.member.displayName}`,
+    );
+    await expect(stopping.getByRole("button")).toHaveCount(0);
+    await expect(
+      resuming.getByText("In sequence", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      resuming.getByRole("button", { name: "Stop", exact: true }),
+    ).toBeVisible();
+    await expect(
+      resuming.getByRole("button", { name: "Resume", exact: true }),
+    ).toHaveCount(0);
+    await expect(card.getByText("1 stopped", { exact: true })).toBeVisible();
+    await expect(
+      card.getByText("1 in sequence", { exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(stopping.getByText("Stopped", { exact: true })).toBeVisible();
+    await expect(stopping).toContainText(
+      `Stopped by ${syntheticSession.member.displayName}`,
+    );
+    await expect(stopping.getByRole("button")).toHaveCount(0);
+    await expect(
+      resuming.getByText("In sequence", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      resuming.getByRole("button", { name: "Stop", exact: true }),
+    ).toBeVisible();
+    await expect(
+      resuming.getByRole("button", { name: "Resume", exact: true }),
+    ).toHaveCount(0);
+    await testInfo.attach("synthetic-worker-confirmed-member-stop-resume", {
+      body: await card.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
     });
 
     const halted = await createMembersFixture(
@@ -760,24 +825,31 @@ test.describe("stored Outreach Members", () => {
     await expect(
       page.getByText(sequence.editor.unsaved, { exact: true }),
     ).toBeVisible();
+    await expect(page.locator('[data-outreach-dirty="true"]')).toHaveCount(1);
     let refreshes = 0;
+    const requests: OutreachRscRequest[] = [];
     page.on("request", (request) => {
-      if (
-        request.headers().rsc === "1" &&
-        new URL(request.url()).pathname.endsWith(
-          `/roles/${fixture.roleId}/outreach`,
-        )
-      )
-        refreshes += 1;
+      const evidence = describeOutreachRscRequest(
+        {
+          headers: request.headers(),
+          method: request.method(),
+          url: request.url(),
+        },
+        `/roles/${fixture.roleId}/outreach`,
+      );
+      if (evidence === null) return;
+      if (requests.length < 20) requests.push(evidence);
+      if (evidence.kind === "refresh") refreshes += 1;
     });
     await page.clock.runFor(60_000);
-    expect(refreshes).toBe(0);
+    expect(refreshes, JSON.stringify(requests)).toBe(0);
     await expect(subject).toHaveValue("Unsaved synthetic subject");
     await expect(subject).toBeFocused();
     await toggle.click();
     await expect(subject).not.toBeVisible();
+    await expect(page.locator('[data-outreach-dirty="true"]')).toHaveCount(1);
     await page.clock.runFor(60_000);
-    expect(refreshes).toBe(0);
+    expect(refreshes, JSON.stringify(requests)).toBe(0);
     await toggle.click();
     await expect(subject).toHaveValue("Unsaved synthetic subject");
     await expect(page).toHaveURL(

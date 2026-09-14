@@ -422,20 +422,22 @@ export async function applySyntheticMemberSendingObservation(
 }
 
 /** Synthetic lead-scoped readback through the real claim/dispatch/settlement fence. */
-export async function confirmSyntheticMemberReplyStop(
+export async function confirmSyntheticMemberSendingControl(
   roleId: string,
   membershipId: string,
+  kind: "stop" | "resume",
+  cause: "manual" | "mailbox_unusable" | "reply",
 ): Promise<void> {
   await withMembersFixtureOwner(async (owner) => {
     const pending = await owner.query<{ id: string }>(
       `select id from app.enrollment_control_transitions
        where role_id=$1::uuid and campaign_membership_id=$2::uuid
-         and kind='stop' and cause='reply' and state='pending'`,
-      [roleId, membershipId],
+         and kind=$3::text and cause=$4::text and state='pending'`,
+      [roleId, membershipId, kind, cause],
     );
     const transitionId = pending.rows[0]?.id;
     if (transitionId === undefined || pending.rows.length !== 1)
-      throw new Error("Synthetic reply requires exactly one pending Stop");
+      throw new Error(`Synthetic ${kind} requires exactly one pending control`);
     const claimToken = randomUUID();
     await owner.query("set local role provena_worker");
     const claimed = await owner.query<{
@@ -450,29 +452,47 @@ export async function confirmSyntheticMemberReplyStop(
     );
     const claim = claimed.rows[0];
     if (claim?.outcome !== "claimed")
-      throw new Error("Synthetic reply Stop was not claimed");
+      throw new Error(`Synthetic ${kind} was not claimed`);
     const dispatched = await owner.query<{ outcome: string }>(
       `select private.mark_enrollment_control_request_dispatched(
          $1::uuid,$2::uuid) as outcome`,
       [transitionId, claimToken],
     );
     if (dispatched.rows[0]?.outcome !== "dispatched")
-      throw new Error("Synthetic reply Stop dispatch was not recorded");
-    const settled = await owner.query<{ outcome: string }>(
-      `select outcome from private.record_enrollment_stopped(
-         $1::uuid,$2::uuid,$3::bigint,pg_catalog.jsonb_build_object(
-           'providerCampaignId',$4::uuid,'scope','lead',
-           'observedAt',pg_catalog.clock_timestamp(),'leadInterestStatus',-1))`,
-      [
-        transitionId,
-        claimToken,
-        claim.control_generation,
-        claim.provider_campaign_id,
-      ],
-    );
-    if (settled.rows[0]?.outcome !== "stopped")
-      throw new Error("Synthetic reply Stop readback was not confirmed");
+      throw new Error(`Synthetic ${kind} dispatch was not recorded`);
+    const readback =
+      kind === "stop"
+        ? `select outcome from private.record_enrollment_stopped(
+             $1::uuid,$2::uuid,$3::bigint,pg_catalog.jsonb_build_object(
+               'providerCampaignId',$4::uuid,'scope','lead',
+               'observedAt',pg_catalog.clock_timestamp(),'leadInterestStatus',-1))`
+        : `select outcome from private.record_enrollment_resumed(
+             $1::uuid,$2::uuid,$3::bigint,pg_catalog.jsonb_build_object(
+               'providerCampaignId',$4::uuid,'scope','lead',
+               'observedAt',pg_catalog.clock_timestamp(),
+               'leadState','active','leadInterestStatus',null))`;
+    const settled = await owner.query<{ outcome: string }>(readback, [
+      transitionId,
+      claimToken,
+      claim.control_generation,
+      claim.provider_campaign_id,
+    ]);
+    if (settled.rows[0]?.outcome !== (kind === "stop" ? "stopped" : "resumed"))
+      throw new Error(`Synthetic ${kind} readback was not confirmed`);
   });
+}
+
+/** Reply tests use the same protected Stop settlement as a Member's manual Stop. */
+export async function confirmSyntheticMemberReplyStop(
+  roleId: string,
+  membershipId: string,
+): Promise<void> {
+  await confirmSyntheticMemberSendingControl(
+    roleId,
+    membershipId,
+    "stop",
+    "reply",
+  );
 }
 
 export async function seedMemberSendingEnrollments(
