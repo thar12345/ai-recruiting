@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 /**
  * The development fixture: one Warp role carried far enough that the outreach
  * half of the product can be built and demonstrated without waiting for the
- * sourcing half to exist. Names and copy follow the checked wireframes so the
- * seeded database and the drawn screens tell the same story.
+ * sourcing half to exist. Company and role facts are grounded in Warp's
+ * official site so generated outreach cannot inherit fictional product claims.
  *
  * This module is pure data. Identifiers are derived from stable labels, so a
  * reseed reproduces exactly the same rows and tests may reference them by
@@ -90,28 +90,28 @@ export const company = Object.freeze({
   brain: Object.freeze([
     Object.freeze({
       section: "what_they_do",
-      text: "Payments infrastructure for vertical SaaS; API-first, developer-led adoption.",
+      text: "AI-native employee management platform combining HRIS, payroll, onboarding, global payments, time tracking, tax compliance, benefits, and IT around one employee record.",
     }),
     Object.freeze({
       section: "stage_and_funding",
-      text: "Series B · $60M · led by Index (2025)",
+      text: "Venture-backed by Sound Ventures, Y Combinator, SV Angel, and prominent technology founders.",
     }),
     Object.freeze({
       section: "competitor",
-      text: "Stripe Connect, Finix, Rainforest",
+      text: "The alternative is a fragmented stack of separate payroll, HRIS, benefits, IT, and compliance tools.",
     }),
     Object.freeze({
       section: "talent_source",
-      text: "Hires from Brex, Mercury, Plaid; strong pull from fintech SDR and AE benches.",
+      text: "Team backgrounds include Ramp, Brex, Google, Dropbox, Apple, Stripe, Palantir, and Gusto.",
     }),
     Object.freeze({
       section: "selling_point",
-      text: "Category leader trajectory · equity upside · outbound built from scratch, not inherited.",
+      text: "One AI-native system automates payroll, compliance, HR, benefits, and IT work for ambitious companies.",
     }),
   ]),
   label: "company:warp",
   name: "Warp",
-  primaryDomain: "warp.example.invalid",
+  primaryDomain: "warp.co",
   slug: "warp",
   timeZone: "America/New_York",
 });
@@ -120,18 +120,23 @@ export const role = Object.freeze({
   hiringManagerEmail: "sarah@example.invalid",
   hiringManagerName: "Sarah Chen",
   jobDescription: [
-    "Warp is hiring a Senior SDR to own outbound end to end.",
-    "You will build the outbound motion rather than inherit it: sequencing,",
-    "list building, and the first conversations with technical buyers at",
-    "vertical SaaS companies. Reports to the founder.",
+    "Warp is hiring a full-time Sales Development Representative in New York.",
+    "The role generates qualified meetings through strategic outbound, builds",
+    "and iterates sequences for founders, identifies ICP patterns, experiments",
+    "with channels, keeps activity current in Attio, and builds repeatable",
+    "systems that can scale to more than ten SDRs. Candidates need at least one",
+    "year of excellence in a demanding role, strong communication, self-directed",
+    "learning, resourcefulness, urgency, and credibility with technical founders.",
+    "Warp works in office five days per week and publishes a $105K-$140K range.",
   ].join(" "),
-  jobDescriptionUrl: "https://warp.example.invalid/careers/senior-sdr",
+  jobDescriptionUrl:
+    "https://www.warp.co/careers/roles/8fa78ab4-b9bf-4856-995a-f0c930aefa2e",
   label: "role:warp-senior-sdr",
   schedulingUrl: "https://cal.example.invalid/sarah-chen/intro",
   slackChannelId: "C0WARPRECRUITING",
   slackChannelName: "warp-recruiting",
   timeZone: "America/New_York",
-  title: "Sr SDR",
+  title: "Sales Development Representative",
   weeklyApprovalTarget: 3,
 });
 
@@ -141,27 +146,21 @@ export const role = Object.freeze({
  */
 export const transcriptLines: readonly string[] = Object.freeze([
   "Hayk: Thanks for making time. Tell me about the seat.",
-  "Sarah: We need one senior SDR who can own outbound end to end.",
-  "Hayk: What does end to end mean here?",
-  "Sarah: List building, sequencing, the first calls. We have nothing built.",
-  "Hayk: So somebody who has done zero to one, not somebody inheriting a machine.",
-  "Sarah: Exactly. Ideally they did it at a Series A or B company.",
-  "Hayk: How many years in seat are you comfortable with?",
-  "Sarah: Somewhere between a year and a half and four. Past that they want AE.",
-  "Hayk: Outbound heavy, or is inbound fine?",
-  "Sarah: Outbound heavy. Inbound-only backgrounds do not translate here.",
-  "Hayk: Domain — does fintech matter?",
-  "Sarah: It helps. Fintech or adjacent. Not a hard requirement.",
-  "Hayk: Location?",
-  "Sarah: US remote. Eastern or Central preferred so we overlap.",
-  "Hayk: What is the pitch to a candidate?",
-  "Sarah: Path to a founding AE seat, top-decile OTE, and they are selling to",
-  "Sarah: developers with a brand that already has warmth in the market.",
-  "Hayk: Anything that is an automatic no?",
-  "Sarah: Yes. Please do not send me anyone who has already made it to AE.",
-  "Sarah: They never go back. Same for anyone clearly too senior for the band.",
-  "Hayk: Understood. Comp band?",
-  "Sarah: Let me come back to you on that one, I need to check with finance.",
+  "Sarah: We need an SDR to help build the outbound engine for our next stage of growth.",
+  "Hayk: What will they own?",
+  "Sarah: Strategic outbound, founder-focused sequences, ICP learning, channel experiments, and clean activity in Attio.",
+  "Hayk: Is this mainly an activity-volume role?",
+  "Sarah: No. They should document playbooks and build repeatable systems that can eventually support more than ten SDRs.",
+  "Hayk: What experience is required?",
+  "Sarah: At least one year of excellence in a demanding role. Startup and outbound-tool experience are useful but optional.",
+  "Hayk: What personal qualities matter most?",
+  "Sarah: Clear communication, self-directed learning, resourcefulness, urgency, resilience, and credibility with technical founders.",
+  "Hayk: Where is the role based?",
+  "Sarah: New York. The team works in office five days per week.",
+  "Hayk: What is the compensation range?",
+  "Sarah: The published range is $105K to $140K.",
+  "Hayk: What makes the opportunity compelling?",
+  "Sarah: They will own messaging, channels, ICP discovery, and the playbook, with paths into AE, sales leadership, or other growth roles.",
 ]);
 
 export type FixtureBrainItem = Readonly<{
@@ -172,94 +171,98 @@ export type FixtureBrainItem = Readonly<{
 }>;
 
 /**
- * The approved Role Brain. The comp band is deliberately absent: the call
- * never covered it, and an uncovered field stays visibly empty rather than
- * being guessed (V1-INT-19).
+ * The approved Role Brain mirrors the grounded synthetic intake above.
  */
 export const roleBrainItems: readonly FixtureBrainItem[] = Object.freeze([
   {
     evidenceLine: 8,
     section: "must_have",
     stableKey: "must-have-tenure",
-    text: "1.5–4 years in an SDR seat",
+    text: "At least one year of excellence in a demanding role",
+  },
+  {
+    evidenceLine: 4,
+    section: "must_have",
+    stableKey: "must-have-outbound",
+    text: "Can generate qualified meetings through strategic outbound",
   },
   {
     evidenceLine: 10,
     section: "must_have",
-    stableKey: "must-have-outbound",
-    text: "Outbound-heavy motion, not inbound",
-  },
-  {
-    evidenceLine: 6,
-    section: "must_have",
     stableKey: "must-have-early-stage",
-    text: "Early-stage experience, built the motion rather than inherited it",
+    text: "Clear communicator who can speak credibly with technical founders",
   },
   {
-    evidenceLine: 12,
+    evidenceLine: 8,
     section: "nice_to_have",
     stableKey: "nice-to-have-fintech",
-    text: "Fintech domain",
+    text: "Startup experience",
   },
   {
-    evidenceLine: null,
+    evidenceLine: 8,
     section: "nice_to_have",
     stableKey: "nice-to-have-promoted",
-    text: "Promoted within the SDR seat",
+    text: "Experience with outbound sales tools such as Lemlist or Attio",
   },
   {
-    evidenceLine: 19,
+    evidenceLine: 14,
+    section: "salary_band",
+    stableKey: "salary-band-published",
+    text: "$105K-$140K published range",
+  },
+  {
+    evidenceLine: 10,
     section: "anti_pattern",
     stableKey: "anti-pattern-already-ae",
-    text: "Already made it to AE",
+    text: "Needs a fully defined process rather than creating one",
   },
   {
-    evidenceLine: 20,
+    evidenceLine: 10,
     section: "anti_pattern",
     stableKey: "anti-pattern-too-senior",
-    text: "Too senior for the band",
+    text: "Cannot communicate credibly with technical founders",
   },
   {
-    evidenceLine: 6,
+    evidenceLine: 8,
     section: "target_company",
     stableKey: "target-company-series-ab",
-    text: "Series A/B fintech and devtools — Mercury, Ramp, Brex-adjacent",
+    text: "Demanding sales, banking, consulting, teaching, or startup environments",
   },
   {
     evidenceLine: 4,
     section: "target_background",
     stableKey: "target-background-zero-to-one",
-    text: "Built list, sequence, and first conversations from nothing",
+    text: "Built or improved outbound sequences, playbooks, and repeatable systems",
   },
   {
-    evidenceLine: 14,
+    evidenceLine: 12,
     section: "location_rule",
     stableKey: "location-us-remote",
-    text: "US remote, ET/CT preferred",
+    text: "New York, in office five days per week",
   },
   {
     evidenceLine: 2,
     section: "seniority",
     stableKey: "seniority-senior-ic",
-    text: "Senior IC",
+    text: "Individual-contributor SDR",
   },
   {
     evidenceLine: 16,
     section: "selling_point",
     stableKey: "selling-point-founding-ae",
-    text: "Path to a founding-AE seat",
+    text: "Ownership of messaging, channels, ICP discovery, and the outbound playbook",
   },
   {
     evidenceLine: 16,
     section: "selling_point",
     stableKey: "selling-point-ote",
-    text: "Top-decile OTE",
+    text: "Paths into account executive, sales leadership, or other growth roles",
   },
   {
-    evidenceLine: 17,
+    evidenceLine: 6,
     section: "selling_point",
     stableKey: "selling-point-warm-brand",
-    text: "Selling to developers with a warm brand",
+    text: "Build systems designed to support a future team of more than ten SDRs",
   },
 ]);
 
@@ -980,14 +983,14 @@ export const companyBrainVersion = Object.freeze({
       items: company.brain.map((item) => ({
         origin: "web_researched",
         section: item.section,
-        sourceUrls: ["https://warp.example.invalid/company"],
+        sourceUrls: ["https://www.warp.co/about"],
         stableKey: `${item.section}:primary`,
         text: item.text,
       })),
     }),
   ),
   number: 2,
-  sourceChecksum: checksum("https://warp.example.invalid/company"),
+  sourceChecksum: checksum("https://www.warp.co/about"),
 });
 
 /** Sections the Brain covers, so an uncovered field reads as deliberate. */
@@ -998,7 +1001,7 @@ export const roleBrainSectionCoverage: Readonly<
   location_rule: "covered",
   must_have: "covered",
   nice_to_have: "covered",
-  salary_band: "not_covered",
+  salary_band: "covered",
   selling_point: "covered",
   seniority: "covered",
   target_background: "covered",
