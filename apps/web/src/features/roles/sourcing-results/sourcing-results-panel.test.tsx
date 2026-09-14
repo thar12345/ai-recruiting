@@ -479,6 +479,52 @@ describe("SourcingResultsPanel", () => {
     expect(hidden("resultId")).toBe(ids.result);
   });
 
+  it("commits a successful enrichment request from its revalidating response without a second route refresh", async () => {
+    mocks.enrich.mockResolvedValue({
+      generation: 1,
+      outcome: "requested",
+      resultId: ids.result,
+      status: "success",
+    });
+    renderWithIntl(
+      <SourcingResultsPanel
+        idempotencyKeys={{ [ids.result]: ids.idempotency }}
+        state={state(
+          scoredResult({
+            enrichment: {
+              devPlatformState: null,
+              enrichedProfile: null,
+              generation: null,
+              request: {
+                generation: 1,
+                priceMilliCredits: 3_000,
+                scoringReservationMilliUsd: 176,
+              },
+              requestReason: "available",
+              source: null,
+              stage2FailureSubCode: null,
+              stage2Status: "not_registered",
+              state: "not_requested",
+            },
+          }),
+        )}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Enrich this candidate" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Enrich Alex Rivera?",
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Enrich and rescore" }),
+    );
+
+    await waitFor(() => expect(mocks.enrich).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
   it("labels a replacement request and withholds enrichment from suppressed results", () => {
     const replacement = {
       devPlatformState: null,
@@ -684,7 +730,7 @@ describe("SourcingResultsPanel", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("moves focus to the persistent heading when refresh removes a confirmed override", async () => {
+  it("moves focus to the persistent heading when the revalidated page removes a confirmed override", async () => {
     mocks.confirm.mockResolvedValue({
       outcome: "confirmed",
       resultId: ids.result,
@@ -704,7 +750,10 @@ describe("SourcingResultsPanel", () => {
       within(dialog).getByRole("button", { name: "Override and surface" }),
     );
 
-    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // The action revalidates the Sourcing route; its response carries the
+    // refreshed page, so the dialog must not ask for a second render.
+    expect(mocks.refresh).not.toHaveBeenCalled();
     rendered.rerender(
       <SourcingResultsPanel
         idempotencyKeys={{}}

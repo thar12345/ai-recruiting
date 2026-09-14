@@ -5,8 +5,8 @@ grant provena_worker to postgres with inherit false, set true;
 
 select is(
   (select revision from app.schema_revisions order by revision desc limit 1),
-  '20260913200000',
-  'the database head includes the composed Sending runtime through ordinary non-dispatch successor recovery, PRO-211 Stage-2 scoring limits, lost-connection retry, enrichment after partial completion and per-stage results coverage, and PRO-216 the Strategy input-invalid failure cause'
+  '20260914010000',
+  'the database head includes the composed Sending runtime through ordinary non-dispatch successor recovery, PRO-211 Stage-2 scoring limits, lost-connection retry, enrichment after partial completion and per-stage results coverage, PRO-216 the Strategy input-invalid failure cause, and PRO-217 the Stage-2 scoring reservation'
 );
 
 select is(

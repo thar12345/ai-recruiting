@@ -70,6 +70,14 @@ function assertCurrentWorkflowReadinessContract(source: string): void {
   assert.match(source, /[.]snd06InactiveCampaignEnabled \| type == "boolean"/u);
 }
 
+function assertCompatibleWebReadinessContract(source: string): void {
+  assert.match(
+    source,
+    /\] or\s+\(\(keys \| sort\) == \[\s+"minimumRuntimeSchemaRevision",\s+"runtimeMaximumSchemaRevision",\s+"runtimeMinimumSchemaRevision",\s+"schemaRevision",\s+"sendingReleaseEnabled",\s+"status"/u,
+  );
+  assert.match(source, /[.]sendingReleaseEnabled \| type == "boolean"/u);
+}
+
 function assertExpectedSendingGateValues(source: string): void {
   assert.match(
     source,
@@ -300,6 +308,21 @@ test("checks the workflow-only readiness gates across a compatible cutover", () 
       step(name, nextName),
       /contactEnrichmentEnabled|sendingReleaseEnabled/u,
     );
+  }
+});
+
+test("accepts the web sending gate across a compatible cutover", () => {
+  const preflight = step(
+    "Preflight serving web deployment compatibility",
+    "Preflight serving workflow deployment compatibility",
+  );
+  const afterMigration = step(
+    "Recheck serving web deployment after migration",
+    "Recheck serving workflow deployment after migration",
+  );
+
+  for (const source of [preflight, afterMigration]) {
+    assertCompatibleWebReadinessContract(source);
   }
 });
 
