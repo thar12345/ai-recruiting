@@ -9,7 +9,7 @@ on:
         default: false
         type: boolean
       empty_staging_contract_upgrade:
-        description: Upgrade the empty staging database across the reviewed worker contract; recover forward only
+        description: Apply an exact reviewed empty-staging contract transition; recover forward only
         required: true
         default: false
         type: boolean
