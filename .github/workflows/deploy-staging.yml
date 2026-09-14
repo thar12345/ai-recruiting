@@ -13,6 +13,11 @@ on:
         required: true
         default: false
         type: boolean
+      staging_contract_bridge:
+        description: Preserve non-empty staging through the exact reviewed maintenance bridge
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   actions: read
@@ -429,6 +434,242 @@ jobs:
           echo "id=${deployment_id}" >> "${GITHUB_OUTPUT}"
           echo "url=${deployment_url}" >> "${GITHUB_OUTPUT}"
 
+      - name: Prepare reviewed staging contract bridge
+        if: ${{ inputs.staging_contract_bridge }}
+        id: contract_bridge
+        env:
+          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          EMPTY_STAGING_UPGRADE: ${{ inputs.empty_staging_contract_upgrade }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          PREVIOUS_WEB_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
+          PREVIOUS_WORKFLOW_DEPLOYMENT_ID: ${{ steps.previous_workflows.outputs.id }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
+          TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+          VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID }}
+          VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
+          VERCEL_WORKFLOWS_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
+          WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+        run: |
+          test "${GITHUB_REF}" = "refs/heads/main"
+          test "${BOOTSTRAP_FOUNDATION}" = "false"
+          test "${EMPTY_STAGING_UPGRADE}" = "false"
+          test "${TARGET_SCHEMA_HEAD}" = "20260914010000"
+          test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20260908022000"
+          test -n "${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}"
+          test -n "${VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID}"
+
+          auth_file="${RUNNER_TEMP}/staging-contract-bridge-auth.json"
+          umask 077
+          curl --silent --show-error --fail \
+            --connect-timeout 10 --max-time 30 \
+            --header "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
+            --output "${auth_file}" \
+            "https://api.supabase.com/v1/projects/${SUPABASE_PROJECT_REF}/config/auth"
+          jq --exit-status '
+            .site_url == "https://provena-web-staging.vercel.app" and
+            .uri_allow_list == "https://provena-web-staging.vercel.app/auth/callback" and
+            .hook_before_user_created_enabled == true and
+            .hook_before_user_created_uri == "pg-functions://postgres/private/before_user_created" and
+            ([to_entries[] | select(.key | startswith("external_") and endswith("_enabled")) | .value] | all(. == false))
+          ' "${auth_file}" > /dev/null
+          rm "${auth_file}"
+
+          pnpm db:hosted:provision -- staging --verify-staging-contract-bridge
+
+          if [[ "${PREVIOUS_WEB_DEPLOYMENT_ID}" != "${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}" ]]; then
+            source_web_file="${RUNNER_TEMP}/staging-contract-bridge-source-web.json"
+            source_web_status="$(curl --silent --show-error \
+              --fail-with-body \
+              --connect-timeout 10 \
+              --max-time 30 \
+              --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+              --output "${source_web_file}" \
+              --write-out "%{http_code}" \
+              "${VERCEL_WEB_ORIGIN%/}/api/ready")"
+            test "${source_web_status}" = "200"
+            jq --exit-status '
+              .status == "ready" and
+              .schemaRevision == "20260906070000" and
+              .minimumRuntimeSchemaRevision == "20260904200000" and
+              .runtimeMinimumSchemaRevision == "20260906070000" and
+              .runtimeMaximumSchemaRevision == "20260906070000"
+            ' "${source_web_file}" > /dev/null
+          fi
+
+          if [[ "${PREVIOUS_WORKFLOW_DEPLOYMENT_ID}" != "${VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID}" ]]; then
+            source_workflow_file="${RUNNER_TEMP}/staging-contract-bridge-source-workflow.json"
+            source_workflow_status="$(curl --silent --show-error \
+              --fail-with-body \
+              --connect-timeout 10 \
+              --max-time 30 \
+              --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+              --output "${source_workflow_file}" \
+              --write-out "%{http_code}" \
+              "${VERCEL_WORKFLOWS_ORIGIN%/}/api/ready")"
+            test "${source_workflow_status}" = "200"
+            jq --exit-status '
+              .status == "ready" and
+              .schemaRevision == "20260906070000" and
+              .minimumRuntimeSchemaRevision == "20260904200000" and
+              .runtimeMinimumSchemaRevision == "20260904200000" and
+              .runtimeMaximumSchemaRevision == "20260906070000"
+            ' "${source_workflow_file}" > /dev/null
+          fi
+
+          export VERCEL_PROJECT_ID="${VERCEL_WORKFLOWS_PROJECT_ID}"
+          workflow_bridge_file="${RUNNER_TEMP}/staging-contract-bridge-workflow.json"
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID}" \
+            --json \
+            --token="${VERCEL_TOKEN}" > "${workflow_bridge_file}"
+          workflow_bridge_url="$(jq --exit-status --raw-output \
+            --arg id "${VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID}" '
+              select(
+                .id == $id and
+                .name == "provena-workflows-staging" and
+                .target == "production" and
+                .readyState == "READY" and
+                (.url | type == "string" and endswith(".vercel.app"))
+              ) | "https://" + .url
+            ' "${workflow_bridge_file}")"
+          workflow_health_file="${RUNNER_TEMP}/staging-contract-bridge-workflow-health.json"
+          workflow_health_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/health \
+            --deployment "${workflow_bridge_url}" \
+            -- \
+            --silent --show-error --fail-with-body \
+            --connect-timeout 10 --max-time 30 \
+            --output "${workflow_health_file}" --write-out "%{http_code}")"
+          test "${workflow_health_status}" = "200"
+          jq --exit-status '. == {"status":"ok"}' "${workflow_health_file}" > /dev/null
+          workflow_ready_file="${RUNNER_TEMP}/staging-contract-bridge-workflow-ready.json"
+          workflow_ready_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/ready \
+            --deployment "${workflow_bridge_url}" \
+            -- \
+            --silent --show-error \
+            --connect-timeout 10 --max-time 30 \
+            --output "${workflow_ready_file}" --write-out "%{http_code}")"
+          test "${workflow_ready_status}" = "503"
+          jq --exit-status '. == {"reason":"initializing","status":"unavailable"}' \
+            "${workflow_ready_file}" > /dev/null
+          workflow_registry_file="${RUNNER_TEMP}/staging-contract-bridge-workflow-registry.json"
+          workflow_registry_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/inngest \
+            --deployment "${workflow_bridge_url}" \
+            -- \
+            --silent --show-error \
+            --connect-timeout 10 --max-time 30 \
+            --output "${workflow_registry_file}" --write-out "%{http_code}")"
+          test "${workflow_registry_status}" = "503"
+          jq --exit-status '. == {"status":"unavailable"}' \
+            "${workflow_registry_file}" > /dev/null
+
+          export VERCEL_PROJECT_ID="${VERCEL_WEB_PROJECT_ID}"
+          web_bridge_file="${RUNNER_TEMP}/staging-contract-bridge-web.json"
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}" \
+            --json \
+            --token="${VERCEL_TOKEN}" > "${web_bridge_file}"
+          web_bridge_url="$(jq --exit-status --raw-output \
+            --arg id "${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}" '
+              select(
+                .id == $id and
+                .name == "provena-web-staging" and
+                .target == "production" and
+                .readyState == "READY" and
+                (.url | type == "string" and endswith(".vercel.app"))
+              ) | "https://" + .url
+            ' "${web_bridge_file}")"
+          web_health_file="${RUNNER_TEMP}/staging-contract-bridge-web-health.json"
+          web_health_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/health \
+            --deployment "${web_bridge_url}" \
+            -- \
+            --silent --show-error --fail-with-body \
+            --connect-timeout 10 --max-time 30 \
+            --output "${web_health_file}" --write-out "%{http_code}")"
+          test "${web_health_status}" = "200"
+          jq --exit-status '. == {"status":"ok"}' "${web_health_file}" > /dev/null
+
+          export VERCEL_PROJECT_ID="${VERCEL_WORKFLOWS_PROJECT_ID}"
+          if [[ "${PREVIOUS_WORKFLOW_DEPLOYMENT_ID}" != "${VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID}" ]]; then
+            pnpm dlx vercel@${VERCEL_CLI_VERSION} promote \
+              "${workflow_bridge_url}" --yes --token="${VERCEL_TOKEN}"
+          fi
+          export VERCEL_PROJECT_ID="${VERCEL_WEB_PROJECT_ID}"
+          if [[ "${PREVIOUS_WEB_DEPLOYMENT_ID}" != "${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}" ]]; then
+            pnpm dlx vercel@${VERCEL_CLI_VERSION} promote \
+              "${web_bridge_url}" --yes --token="${VERCEL_TOKEN}"
+          fi
+
+          for project in workflows web; do
+            if [[ "${project}" == "workflows" ]]; then
+              export VERCEL_PROJECT_ID="${VERCEL_WORKFLOWS_PROJECT_ID}"
+              bridge_id="${VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID}"
+              bridge_origin="${VERCEL_WORKFLOWS_ORIGIN%/}"
+            else
+              export VERCEL_PROJECT_ID="${VERCEL_WEB_PROJECT_ID}"
+              bridge_id="${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}"
+              bridge_origin="${VERCEL_WEB_ORIGIN%/}"
+            fi
+            canonical_file="${RUNNER_TEMP}/staging-contract-bridge-${project}-canonical.json"
+            canonical_ready=false
+            for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              if pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+                "${bridge_origin}" --json --token="${VERCEL_TOKEN}" > "${canonical_file}" && \
+                jq --exit-status --arg bridge_id "${bridge_id}" '
+                  .id == $bridge_id and .readyState == "READY"
+                ' "${canonical_file}" > /dev/null; then
+                canonical_ready=true
+                break
+              fi
+              if [[ "${attempt}" != "12" ]]; then sleep 5; fi
+            done
+            test "${canonical_ready}" = "true"
+          done
+
+          echo "web_id=${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}" >> "${GITHUB_OUTPUT}"
+          echo "web_url=${web_bridge_url}" >> "${GITHUB_OUTPUT}"
+          echo "workflow_id=${VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID}" >> "${GITHUB_OUTPUT}"
+          echo "workflow_url=${workflow_bridge_url}" >> "${GITHUB_OUTPUT}"
+
+      - name: Select staging serving deployments
+        id: serving
+        env:
+          CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge }}
+          BRIDGE_WEB_ID: ${{ steps.contract_bridge.outputs.web_id }}
+          BRIDGE_WEB_URL: ${{ steps.contract_bridge.outputs.web_url }}
+          BRIDGE_WORKFLOW_ID: ${{ steps.contract_bridge.outputs.workflow_id }}
+          BRIDGE_WORKFLOW_URL: ${{ steps.contract_bridge.outputs.workflow_url }}
+          PREVIOUS_WEB_ID: ${{ steps.previous.outputs.id }}
+          PREVIOUS_WEB_URL: ${{ steps.previous.outputs.url }}
+          PREVIOUS_WORKFLOW_ID: ${{ steps.previous_workflows.outputs.id }}
+          PREVIOUS_WORKFLOW_URL: ${{ steps.previous_workflows.outputs.url }}
+        run: |
+          if [[ "${CONTRACT_BRIDGE}" == "true" ]]; then
+            test -n "${BRIDGE_WEB_ID}"
+            test -n "${BRIDGE_WEB_URL}"
+            test -n "${BRIDGE_WORKFLOW_ID}"
+            test -n "${BRIDGE_WORKFLOW_URL}"
+            echo "web_id=${BRIDGE_WEB_ID}" >> "${GITHUB_OUTPUT}"
+            echo "web_url=${BRIDGE_WEB_URL}" >> "${GITHUB_OUTPUT}"
+            echo "workflow_id=${BRIDGE_WORKFLOW_ID}" >> "${GITHUB_OUTPUT}"
+            echo "workflow_url=${BRIDGE_WORKFLOW_URL}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "web_id=${PREVIOUS_WEB_ID}" >> "${GITHUB_OUTPUT}"
+            echo "web_url=${PREVIOUS_WEB_URL}" >> "${GITHUB_OUTPUT}"
+            echo "workflow_id=${PREVIOUS_WORKFLOW_ID}" >> "${GITHUB_OUTPUT}"
+            echo "workflow_url=${PREVIOUS_WORKFLOW_URL}" >> "${GITHUB_OUTPUT}"
+          fi
+
       - name: Verify empty staging contract upgrade
         if: ${{ inputs.empty_staging_contract_upgrade }}
         env:
@@ -469,10 +710,10 @@ jobs:
         id: previous_readiness
         env:
           BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID }}
-          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation }}
+          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation || inputs.staging_contract_bridge }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
-          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
-          PREVIOUS_DEPLOYMENT_URL: ${{ steps.previous.outputs.url }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.serving.outputs.web_id }}
+          PREVIOUS_DEPLOYMENT_URL: ${{ steps.serving.outputs.web_url }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
           TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
@@ -570,10 +811,10 @@ jobs:
         id: previous_workflows_readiness
         env:
           BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID }}
-          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation }}
+          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation || inputs.staging_contract_bridge }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
-          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous_workflows.outputs.id }}
-          PREVIOUS_DEPLOYMENT_URL: ${{ steps.previous_workflows.outputs.url }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.serving.outputs.workflow_id }}
+          PREVIOUS_DEPLOYMENT_URL: ${{ steps.serving.outputs.workflow_url }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
           TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
@@ -709,7 +950,7 @@ jobs:
         id: database
         env:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
-          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.serving.outputs.web_id }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
           SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
@@ -719,6 +960,7 @@ jobs:
           WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
           WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
           EMPTY_STAGING_UPGRADE: ${{ inputs.empty_staging_contract_upgrade }}
+          STAGING_CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge }}
         run: |
           canonical_origin="${VERCEL_WEB_ORIGIN%/}"
           deployment_file="${RUNNER_TEMP}/staging-web-before-database.json"
@@ -731,6 +973,8 @@ jobs:
           ' "${deployment_file}" > /dev/null
           if [[ "${EMPTY_STAGING_UPGRADE}" == "true" ]]; then
             pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade
+          elif [[ "${STAGING_CONTRACT_BRIDGE}" == "true" ]]; then
+            pnpm db:hosted:provision -- staging --apply-staging-contract-bridge
           else
             pnpm db:hosted:provision -- staging
           fi
@@ -740,7 +984,7 @@ jobs:
         env:
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           PREVIOUS_DEPLOYMENT_FORMAT: ${{ steps.previous_readiness.outputs.format }}
-          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.serving.outputs.web_id }}
           PREVIOUS_RUNTIME_MAXIMUM: ${{ steps.previous_readiness.outputs.runtime_maximum }}
           PREVIOUS_RUNTIME_MINIMUM: ${{ steps.previous_readiness.outputs.runtime_minimum }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
@@ -826,7 +1070,7 @@ jobs:
         env:
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           PREVIOUS_DEPLOYMENT_FORMAT: ${{ steps.previous_workflows_readiness.outputs.format }}
-          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous_workflows.outputs.id }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.serving.outputs.workflow_id }}
           PREVIOUS_RUNTIME_MAXIMUM: ${{ steps.previous_workflows_readiness.outputs.runtime_maximum }}
           PREVIOUS_RUNTIME_MINIMUM: ${{ steps.previous_workflows_readiness.outputs.runtime_minimum }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
@@ -1135,7 +1379,7 @@ jobs:
         id: workflows_candidate
         env:
           DEPLOYMENT_URL: ${{ steps.deploy_workflows.outputs.url }}
-          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous_workflows.outputs.id }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.serving.outputs.workflow_id }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -1696,7 +1940,7 @@ jobs:
         id: candidate
         env:
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
-          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.serving.outputs.web_id }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -1852,6 +2096,7 @@ jobs:
       - name: Record deployment evidence
         env:
           EMPTY_STAGING_UPGRADE: ${{ inputs.empty_staging_contract_upgrade }}
+          STAGING_CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge }}
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
           VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
           VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
@@ -1862,15 +2107,16 @@ jobs:
             echo
             echo "- Git SHA: \`${GITHUB_SHA}\`"
             echo "- Empty staging contract upgrade: ${EMPTY_STAGING_UPGRADE}"
+            echo "- Non-empty staging contract bridge: ${STAGING_CONTRACT_BRIDGE}"
             echo "- Database compatibility window: \`${{ steps.schema.outputs.minimum_runtime }}..${{ steps.schema.outputs.head }}\`"
-            echo "- Previous workflow deployment ID: \`${{ steps.previous_workflows.outputs.id }}\`"
+            echo "- Previous workflow deployment ID: \`${{ steps.serving.outputs.workflow_id }}\`"
             echo "- Previous workflow runtime range: \`${{ steps.previous_workflows_readiness.outputs.runtime_minimum }}..${{ steps.previous_workflows_readiness.outputs.runtime_maximum }}\`"
             echo "- Workflow candidate: ${WORKFLOW_DEPLOYMENT_URL}"
             echo "- Workflow candidate deployment ID: \`${{ steps.workflows_candidate.outputs.id }}\`"
             echo "- Canonical workflow deployment ID: \`${{ steps.workflows_canonical.outputs.id }}\`"
             echo "- Canonical workflow origin: ${VERCEL_WORKFLOWS_ORIGIN}"
             echo "- Workflow liveness, readiness, registry sync, and infrastructure canary: passed"
-            echo "- Previous web deployment ID: \`${{ steps.previous.outputs.id }}\`"
+            echo "- Previous web deployment ID: \`${{ steps.serving.outputs.web_id }}\`"
             echo "- Previous web runtime range: \`${{ steps.previous_readiness.outputs.runtime_minimum }}..${{ steps.previous_readiness.outputs.runtime_maximum }}\`"
             echo "- Web candidate: ${DEPLOYMENT_URL}"
             echo "- Web candidate deployment ID: \`${{ steps.candidate.outputs.id }}\`"
@@ -1893,17 +2139,28 @@ jobs:
             echo "All candidate readiness, registry, and canary checks remain required."
           } >> "${GITHUB_STEP_SUMMARY}"
 
+      - name: Record staging contract bridge recovery
+        if: ${{ failure() && inputs.staging_contract_bridge }}
+        run: |
+          {
+            echo "### Staging contract bridge requires forward recovery"
+            echo
+            echo "The canonical domains may be held by the database-independent bridge and the database may have advanced."
+            echo "Preserve every hosted row and applied migration; do not restore the incompatible September 7 applications after migration starts."
+            echo "Keep Auth providers disabled and rerun this exact main revision with the staging contract bridge input after correcting the failure."
+          } >> "${GITHUB_STEP_SUMMARY}"
+
       - name: Restore canonical deployments after failure
-        if: ${{ failure() && !inputs.empty_staging_contract_upgrade && steps.previous.outputs.id != '' && steps.previous_workflows.outputs.id != '' }}
+        if: ${{ failure() && !inputs.empty_staging_contract_upgrade && steps.serving.outputs.web_id != '' && steps.serving.outputs.workflow_id != '' }}
         env:
           INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
           INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
           INNGEST_SYNC_OUTCOME: ${{ steps.inngest_sync.outcome }}
-          PREVIOUS_WEB_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
-          PREVIOUS_WEB_DEPLOYMENT_URL: ${{ steps.previous.outputs.url }}
-          PREVIOUS_WORKFLOW_DEPLOYMENT_ID: ${{ steps.previous_workflows.outputs.id }}
+          PREVIOUS_WEB_DEPLOYMENT_ID: ${{ steps.serving.outputs.web_id }}
+          PREVIOUS_WEB_DEPLOYMENT_URL: ${{ steps.serving.outputs.web_url }}
+          PREVIOUS_WORKFLOW_DEPLOYMENT_ID: ${{ steps.serving.outputs.workflow_id }}
           PREVIOUS_WORKFLOW_FORMAT: ${{ steps.previous_workflows_readiness.outputs.format }}
-          PREVIOUS_WORKFLOW_DEPLOYMENT_URL: ${{ steps.previous_workflows.outputs.url }}
+          PREVIOUS_WORKFLOW_DEPLOYMENT_URL: ${{ steps.serving.outputs.workflow_url }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}

@@ -482,6 +482,12 @@ any promoted candidate and applied migration, and rerun the release after the
 failure is corrected. The ordinary rollback steps below apply to additive
 releases with compatible predecessors.
 
+For the exact September 14 non-empty staging transition, use the
+[non-empty staging contract bridge](../infrastructure/vercel/README.md#non-empty-staging-contract-bridge).
+It preserves the existing project and rows behind the recorded
+database-independent deployments; never reset staging to satisfy the empty
+upgrade check.
+
 1. Stop the release before the next deployable when a migration, readiness, sync, or smoke gate fails.
 2. Record Git SHA, schema revision, Vercel deployment IDs, and failing check.
 3. If migration did not apply, fix and rerun the protected release; do not deploy apps expecting it.

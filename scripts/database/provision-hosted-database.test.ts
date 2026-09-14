@@ -1631,7 +1631,86 @@ test("permits only reviewed exact empty-staging transitions", async () => {
   }
 });
 
-test("empty staging preview cannot mutate and production cannot select either exception", async () => {
+test("permits the reviewed non-empty staging contract bridge only", async () => {
+  const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
+  let floor = "20260904200000";
+  let revision = "20260906070000";
+  let queriedForEmptiness = false;
+  Object.defineProperties(Client.prototype, {
+    connect: { configurable: true, value: async () => undefined },
+    end: { configurable: true, value: async () => undefined },
+    query: {
+      configurable: true,
+      value: async (sql: string) => {
+        if (sql.includes("to_regclass"))
+          return {
+            rows: [
+              {
+                has_migration_ledger: true,
+                has_revision_table: true,
+                has_state_function: true,
+              },
+            ],
+          };
+        if (sql.includes("from auth.users")) {
+          queriedForEmptiness = true;
+          return { rows: [{ empty: false }] };
+        }
+        if (sql.includes("private.current_schema_state"))
+          return {
+            rows: [
+              {
+                current_revision: revision,
+                minimum_runtime_revision: floor,
+              },
+            ],
+          };
+        return { rows: [] };
+      },
+    },
+  });
+  try {
+    await assert.doesNotReject(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, true),
+    );
+    assert.equal(queriedForEmptiness, false);
+
+    revision = "20260906064416";
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, true),
+    );
+    revision = "20260907020840";
+    await assert.doesNotReject(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, true),
+    );
+    revision = "20260907085155";
+    floor = "20260907053807";
+    await assert.doesNotReject(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, true),
+    );
+    revision = "20260906070000";
+    floor = "20260904190000";
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, true),
+    );
+    floor = "20260904200000";
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(
+        { ...config, environment: "production" },
+        inventory,
+        false,
+        true,
+      ),
+    );
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, true, true),
+    );
+  } finally {
+    Object.defineProperties(Client.prototype, descriptors);
+  }
+});
+
+test("staging exception previews cannot mutate and production cannot select them", async () => {
   const calls: string[] = [];
   const dependencies = {
     loadConfig: () => config,
@@ -1651,10 +1730,12 @@ test("empty staging preview cannot mutate and production cannot select either ex
       received: HostedDatabaseProvisioningConfig,
       receivedInventory: readonly MigrationFile[],
       emptyStagingUpgrade?: boolean,
+      stagingContractBridge?: boolean,
     ) => {
       assert.equal(received, config);
       assert.equal(receivedInventory, inventory);
-      assert.equal(emptyStagingUpgrade, true);
+      assert.equal(emptyStagingUpgrade || stagingContractBridge, true);
+      assert.notEqual(emptyStagingUpgrade, stagingContractBridge);
     },
     waitForSsl: async () => {
       assert.fail("preview must not alter SSL");
@@ -1668,9 +1749,22 @@ test("empty staging preview cannot mutate and production cannot select either ex
     0,
   );
   assert.deepEqual(calls, ["projects list --output json"]);
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["staging", "--verify-staging-contract-bridge"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.deepEqual(calls, [
+    "projects list --output json",
+    "projects list --output json",
+  ]);
   for (const flag of [
     "--verify-empty-staging-upgrade",
     "--apply-empty-staging-upgrade",
+    "--verify-staging-contract-bridge",
+    "--apply-staging-contract-bridge",
   ]) {
     assert.equal(
       await runHostedDatabaseProvisioningCli(
@@ -1680,7 +1774,10 @@ test("empty staging preview cannot mutate and production cannot select either ex
       2,
     );
   }
-  assert.deepEqual(calls, ["projects list --output json"]);
+  assert.deepEqual(calls, [
+    "projects list --output json",
+    "projects list --output json",
+  ]);
 });
 
 test("runs the complete hosted staging provisioning sequence", async () => {
@@ -1889,9 +1986,9 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
   assert.equal(calls, 9);
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(2), [
-    "Usage: pnpm db:hosted:provision -- <staging|production>",
-    "Usage: pnpm db:hosted:provision -- <staging|production>",
-    "Usage: pnpm db:hosted:provision -- <staging|production>",
+    "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge]",
+    "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge]",
+    "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge]",
   ]);
 });
 

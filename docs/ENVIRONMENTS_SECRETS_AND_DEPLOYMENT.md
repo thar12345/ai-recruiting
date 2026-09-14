@@ -811,6 +811,14 @@ to prove the prior app can run against the expanded schema. Contract/drop
 migrations are separate releases after all old deployments and queued workflows
 no longer reference the old shape.
 
+The one reviewed September 14 non-empty staging bridge is the maintenance
+exception to that ordering. It keeps the existing Supabase project and every
+row, closes Auth, verifies and promotes the recorded database-independent
+deployments, applies only the checked forward migrations, and then promotes the
+current candidates. Its source and target head/floor pairs are exact; it is not
+a general production or bootstrap bypass and is forward-recovery only after the
+database starts advancing.
+
 ## External account prerequisites
 
 The code foundation and local stack need only Git, Node/pnpm, Docker, and the
