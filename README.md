@@ -460,6 +460,11 @@ inbound, outbound and attribution history processors together only when
 without both provider reads remain
 unavailable and it claims no history work. Its database-only step recovers due
 pending Triage handoffs through the existing durable retry-generation command.
+Webhook management additionally requires a canonical HTTPS worker origin.
+Local HTTP leaves that capability unavailable without blocking history polling
+or database-only recovery. A matched late reply is shown and counted as Replied
+in Members even when the historical sending execution remains completed or
+stopped; it does not reopen sending.
 The same reconciler now owns the bounded enrollment-control recovery sweep
 before history: it scans at most 25 durable Stop/Resume liabilities inside the
 shared run budget, and an immediate candidate failure cannot hide later rows.

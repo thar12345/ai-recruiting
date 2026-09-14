@@ -13,8 +13,8 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts sourcing repairs, Stage-2 reservation, and cold launch reconciliation", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260914050000");
+  it("accepts sourcing repairs, Stage-2 reservation, cold launch reconciliation, and late reply projection", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260914060000");
     // The web reads per-stage evidence coverage and released route pools
     // (PRO-211), after a released cohort's cause and the pinned route minimum
     // (PRO-210) and route allocations and generation refusals (PRO-203).

@@ -568,7 +568,11 @@ Candidate failures are isolated and remain recoverable; the older standalone
 recovery worker has been removed. The checked composition projects bounded mail reads, exact
 outbound-attribution processing, webhook list/read and delivery-log reads. It
 also composes webhook create/resume only when the API key, bearer secret and
-worker-owned origin are all configured. Initial create is a durable effect on
+canonical HTTPS worker-owned origin are all configured. Local HTTP keeps webhook
+management unavailable while history and database recovery continue. A matched
+late reply wins the Members reply display/count over historical no-response or
+stopped execution, without changing that execution status or reopening sending.
+Initial create is a durable effect on
 the provider connection and adopts one exact callback URL. Duplicate or deleted
 registrations raise operator work and never auto-recreate; a disabled
 registration can resume only from a completed exact operator task used as the

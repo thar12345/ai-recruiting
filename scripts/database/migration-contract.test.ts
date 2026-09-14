@@ -159,6 +159,7 @@ test("sending QA migrations restore the session before Supabase bookkeeping", as
     "20260914040000_complete_sequences_from_confirmed_sends.sql",
     "20260914045000_recover_exact_step_bounce_before_send.sql",
     "20260914050000_recover_missing_send_observations.sql",
+    "20260914060000_project_late_member_replies.sql",
   ]) {
     const statements = splitSupabaseSql(
       await readFile(

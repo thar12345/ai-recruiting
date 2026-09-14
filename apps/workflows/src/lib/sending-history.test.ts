@@ -36,6 +36,43 @@ const compositionDependencies = {
 };
 
 describe("SND-15 provider history composition", () => {
+  it.each([
+    "http://localhost:3001",
+    "http://127.0.0.1:3001",
+    "http://[::1]:3001",
+    "http://workflows.example.invalid",
+    "ftp://workflows.example.invalid",
+    "not-a-url",
+    "https://user:secret@workflows.example.invalid",
+    "https://workflows.example.invalid?token=secret",
+    "https://workflows.example.invalid#fragment",
+    "https://workflows.example.invalid/path",
+    "https://workflows.example.invalid/",
+    "https://workflows.example.invalid.",
+  ])(
+    "leaves webhook management unavailable for an unusable callback origin: %s",
+    (workflowsOrigin) => {
+      const fetchApi = vi.fn();
+      const config = {
+        instantlyApiKey: "synthetic-key",
+        instantlyProviderExecutionEnabled: true,
+        instantlyWebhookSecret: "synthetic-secret",
+        workflowsOrigin,
+      };
+      expect(createSendingWebhookRecoveryRuntime(config, fetchApi)).toBeNull();
+      expect(
+        createSendingProviderStateReadRuntime(config, fetchApi),
+      ).not.toBeNull();
+      expect(
+        createSendingHistoryReadRuntime(config, {
+          ...compositionDependencies,
+          fetchApi,
+        }),
+      ).not.toBeNull();
+      expect(fetchApi).not.toHaveBeenCalled();
+    },
+  );
+
   it("keeps provider reads and webhook management unavailable with a retained key while the global gate is off", () => {
     const fetchApi = vi.fn();
     const config = {

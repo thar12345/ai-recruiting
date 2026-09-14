@@ -1125,7 +1125,10 @@ observation command, protected reply store and inbound reducer. Complete-history
 mail processors and webhook subscription recovery are consumed by the same
 production reconcile route. Provider access stays
 default-off unless `INSTANTLY_API_KEY`, `INSTANTLY_WEBHOOK_SECRET`, and the
-canonical `WORKFLOWS_ORIGIN` are all configured. When configured, the scheduled
+canonical HTTPS `WORKFLOWS_ORIGIN` are all configured. Valid local HTTP app
+configuration leaves webhook management unavailable, rather than passing an
+invalid subscription scope into the worker and blocking independent history,
+reply-handoff and completion recovery. When configured, the scheduled
 reconciler exhausts a bounded workspace list before adopting one exact all-events
 URL and may create the first registration through the durable provider-effect
 store keyed by provider connection. Once identity is stored, a missing/deleted,

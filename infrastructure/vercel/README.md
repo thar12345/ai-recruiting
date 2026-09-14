@@ -220,7 +220,7 @@ reviewed transitions without resetting data or lowering a recorded floor.
 The first recorded exception advanced hosted head/floor
 `20260904040000`/`20260827114317` to head/floor
 `20260906070000`/`20260904200000`. The September 14 exception advances that
-exact hosted head/floor pair to head `20260914050000` and floor
+exact hosted head/floor pair to head `20260914060000` and floor
 `20260908022000`. A different source head, source floor, target head, or target
 floor is refused; a later contract advance does not inherit either
 authorization.
@@ -260,7 +260,7 @@ The September 14 staging database contains operator and business rows, so it
 must not use the empty-staging exception and must never be reset. The manual
 `staging_contract_bridge=true` input owns one exact maintenance transition from
 hosted head/floor `20260906070000`/`20260904200000` to
-`20260914050000`/`20260908022000`. It requires
+`20260914060000`/`20260908022000`. It requires
 `bootstrap_foundation=false`, `empty_staging_contract_upgrade=false`, closed
 Auth providers, and the recorded database-independent web and workflow
 deployment IDs. Production cannot select the mode.

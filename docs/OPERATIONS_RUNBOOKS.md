@@ -1476,7 +1476,7 @@ separate release authority and verified target. The historical empty-staging
 exception did not authorize this new floor. The separately reviewed September
 14 empty-staging transition pins hosted head/floor
 `20260906070000`/`20260904200000` and target head/floor
-`20260914050000`/`20260908022000`; it refuses any other source or target and
+`20260914060000`/`20260908022000`; it refuses any other source or target and
 remains conditional on the full empty-environment proof.
 The old runtime must fail readiness after the floor advances; a rollback needs
 a compatible forward runtime and preserved work/effect history, not a lowered

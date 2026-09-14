@@ -1,5 +1,5 @@
 begin;
-select plan(21);
+select plan(35);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -246,5 +246,87 @@ insert into app.enrollment_holds(sequence_enrollment_id,company_id,
 values(pg_temp.ob(1009),pg_temp.ob(20),pg_temp.ob(1005),'mailbox_unusable','system');
 select is(private.reconcile_sequence_completions(100),0,
   'an active enrollment with an independent hold is not completed');
+
+-- Real late reply capture preserves the historical completion disposition but
+-- must change the protected member outcome from "No response" to "Replied".
+create temporary table late_reply_results(outcome text, message_id uuid) on commit drop;
+create temporary table late_reply_facets(label text primary key,value jsonb) on commit drop;
+grant select,insert on late_reply_results,late_reply_facets to provena_worker,provena_web;
+create function pg_temp.capture_late_reply(p_slot integer)
+returns table(outcome text,message_id uuid) language plpgsql as $fn$
+declare slot_row record; observation_id uuid; resource_id text:='late-reply-'||p_slot;
+begin
+  select * into slot_row from pg_temp.ob_slot where slot=p_slot;
+  select observed.observation_id into observation_id
+  from private.record_sending_observation(
+    pg_temp.ob(30),'reply','reconcile',null,'email',resource_id,
+    now(),now(),pg_temp.sha(resource_id),slot_row.enrollment_id,null,pg_temp.ob(900),
+    p_observed_provider_campaign_external_id=>'provider-campaign-'||p_slot,
+    p_observed_mailbox_address=>slot_row.mailbox_address,
+    p_observed_lead_email=>slot_row.lead_email,
+    p_reply_external_message_id=>resource_id,
+    p_reply_body_text=>'Synthetic late reply',p_reply_content_unavailable=>false,
+    p_reply_address_differs=>false) observed;
+  return query select replied.outcome,replied.message_id from private.record_reply(
+    slot_row.enrollment_id,observation_id,pg_temp.ob(30),slot_row.provider_campaign_id,
+    slot_row.lead_email,slot_row.mailbox_address,null,resource_id,null,
+    'Synthetic late reply',false,null,now(),false,null,pg_temp.ob(900)) replied;
+end $fn$;
+-- The helper only composes worker-owned protected commands inside this rollback fixture.
+grant execute on function pg_temp.capture_late_reply(integer) to provena_worker;
+
+set local role provena_web;
+insert into late_reply_facets values('before',private.load_member_sending_facets(
+  pg_temp.ob(11),pg_temp.ob(1),pg_temp.ob(2002),array[pg_temp.ob(2005)]));
+set local role provena_worker;
+insert into late_reply_results select * from pg_temp.capture_late_reply(2);
+insert into late_reply_results select * from pg_temp.capture_late_reply(2);
+set local role provena_web;
+insert into late_reply_facets values('after',private.load_member_sending_facets(
+  pg_temp.ob(11),pg_temp.ob(1),pg_temp.ob(2002),array[pg_temp.ob(2005)]));
+select is(private.load_member_sending_facets(
+  pg_temp.ob(11),pg_temp.ob(999),pg_temp.ob(2002),array[pg_temp.ob(2005)])->>'outcome',
+  'actor_forbidden','late reply detail still requires the exact active actor pair');
+select is(private.load_member_sending_facets(
+  pg_temp.ob(11),pg_temp.ob(1),pg_temp.ob(1002),array[pg_temp.ob(2005)])->>'outcome',
+  'membership_not_found','late reply detail cannot cross the requested campaign scope');
+set local role provena_migrator;
+select is((select count(*)::integer from late_reply_results where outcome='recorded'),1,
+  'a real late reply is captured once after every send completed');
+select is((select count(*)::integer from late_reply_results where outcome='duplicate'),1,
+  'late reply replay reuses the durable reply fact');
+select is((select status::text from app.sequence_enrollments where id=pg_temp.ob(2009)),
+  'completed_no_response','late reply does not rewrite the historical execution disposition');
+select is((select completed_at from app.sequence_enrollments where id=pg_temp.ob(2009)),
+  now()-interval '2 days'+interval '2 hours','late reply preserves the actual final send completion time');
+select is((select value#>>'{members,0,summary,bucket}' from late_reply_facets where label='before'),
+  'no_response','the member is genuinely no response before the late reply');
+select is((select value#>>'{members,0,summary,bucket}' from late_reply_facets where label='after'),
+  'replied','the member summary counts the independently persisted late reply');
+select is((select value#>>'{members,0,enrollment,state}' from late_reply_facets where label='after'),
+  'completed_no_response','the facet retains the terminal execution history independently');
+select is((select (value#>>'{members,0,enrollment,reply,receivedAt}')::timestamptz
+  from late_reply_facets where label='after'),now(),'the facet carries the actual late reply time');
+select is((select value#>>'{members,0,enrollment,reply,handoffState}' from late_reply_facets where label='after'),
+  'pending','the late reply does not pretend Triage accepted the handoff');
+select is((select count(*)::integer from app.enrollment_control_transitions
+  where sequence_enrollment_id=pg_temp.ob(2009)),0,
+  'a reply to finished history cannot enqueue new sending or reopen a control');
+
+-- Unknown or unmatched reply identity cannot manufacture a replied outcome.
+update app.replies set match_status='unmatched'
+where message_id=(select message_id from late_reply_results limit 1);
+set local role provena_web;
+select is(private.load_member_sending_facets(
+  pg_temp.ob(11),pg_temp.ob(1),pg_temp.ob(2002),array[pg_temp.ob(2005)])#>>'{members,0,summary,bucket}',
+  'no_response','an unmatched reply is not attributed to the member by projection');
+set local role provena_migrator;
+update app.replies set match_status='manually_matched'
+where message_id=(select message_id from late_reply_results limit 1);
+set local role provena_web;
+select is(private.load_member_sending_facets(
+  pg_temp.ob(11),pg_temp.ob(1),pg_temp.ob(2002),array[pg_temp.ob(2005)])#>>'{members,0,summary,bucket}',
+  'replied','an explicitly matched late reply also reaches the member summary');
+reset role;
 select * from finish();
 rollback;

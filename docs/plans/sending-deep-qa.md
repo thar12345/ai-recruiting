@@ -80,10 +80,10 @@ not reset local state, start shared servers, or perform provider effects.
 | Toolchain              | Pinned Node 24.19.0 and pnpm 11.24.0; frozen install                                                                                            | Passed                                                                        |
 | Provider lead readback | Real `status_summary.lastStep.stepID = 0_0_0`                                                                                                   | Passed adapter regression and live readback                                   |
 | Recovery pagination    | 200 suppressed leads with 100-item provider page maximum                                                                                        | Passed regression                                                             |
-| Repository             | `pnpm check` on Node 24.19.0                                                                                                                    | Passed; 11,088 script/package tests, lint/types and both provider-free builds |
+| Repository             | `pnpm check` on Node 24.19.0                                                                                                                    | Passed; 11,106 script/package tests, lint/types and both provider-free builds |
 | Database               | Every `supabase/tests/*.test.sql` via `psql -v ON_ERROR_STOP=1` on owned clean `sending_final`                                                  | 137 suites / 5,611 assertions passed                                          |
 | Concurrency            | `pnpm exec tsx scripts/local/verify-reply-handoff-concurrency.ts --database-port=55522 --allow-alternate-local-port --confirm-disposable-local` | Passed actual two-session schedules                                           |
-| Browser/workflow CI    | Existing authenticated E2E plus new dirty-editor screenshot attachment                                                                          | Pending isolated GitHub checks                                                |
+| Browser/workflow CI    | Existing authenticated E2E plus dirty-editor, launched-preview and observation-driven Members screenshot attachments                            | Latest observation-driven browser run pending isolated GitHub checks          |
 
 ### Reproduced defects and remediation
 
@@ -121,6 +121,27 @@ not reset local state, start shared servers, or perform provider effects.
   disabled. Chrome verified three stored bodies and sender-dependent From and
   closing lines; 53 focused component tests passed and an authenticated
   synthetic browser regression captures this state.
+- The actual local Sending cron failed with `sending_subscription_invalid_scope`:
+  valid local HTTP app configuration was incorrectly selected for HTTPS-only
+  webhook management. Composition now leaves only that capability unavailable;
+  the actual local worker subsequently completed with 19 history pages committed.
+  Thirteen new failing cases reproduced the problem before the fix, including
+  the composed worker; 29 targeted tests and workflows typecheck passed afterward.
+- A matched reply arriving after final-send completion or a manual stop stayed
+  labelled/counting as no response/stopped. The UI projection and protected
+  summary now prefer the actual matched reply while preserving historical
+  execution state. Migration `20260914060000` changes only the read projection;
+  the expanded completion suite failed two assertions before it and passed
+  35/35 afterward, with the existing 129/129 member-facet assertions preserved.
+- A new authenticated Members regression drives real protected send, attribution
+  and reply reducers while the page stays open, then checks step progress,
+  completion, reply counts, polling, reload and a late reply. It uses synthetic
+  provider observations, not actual delivery. Browser execution is pending the
+  isolated CI stack; no active operator database is reset for this test.
+  Independent rollback-only execution of the three new helper bodies against
+  disposable PostgreSQL passed seeding, send attribution, completion, reply,
+  Stop claim/dispatch/confirmation and late-reply projection. It found a pending
+  Triage copy assertion error, corrected before browser execution.
 
 ### Database evidence
 
@@ -139,6 +160,10 @@ tests; no runtime privileges were widened to pass a test. The extended real
 two-session harness passed reply/Resume compensation, reply-first and send-first
 completion, ancestor ordering, skip-locked recovery and concurrent stable-resource
 replay with exactly one observation and delivery.
+After projection migration `20260914060000`, targeted suites 01, 02, 63, 65 and
+105 passed all 300 assertions. Its migration bookkeeping was completed and the
+test-only self-grant removed before the structure/privilege rerun; the earlier
+two failures correctly exposed those disposable-environment discrepancies.
 
 The earlier broad run reused concurrency fixtures and failed global-count
 assertions. Fresh-database reruns passed those sending assertions. The standard
@@ -169,6 +194,32 @@ This does not prove next-day follow-up delivery, long-term pacing, daily reset,
 expired-window enforcement, warmed-mailbox readiness, or the local product's
 webhook/recovery path. Runtime gates and capability proofs remain separate.
 
+### Accelerated follow-up canary, September 14
+
+A second independent test campaign used only the authorized sender and recipient,
+two wrapped/personalized sequence steps and a daily limit of two. This was a
+provider-only timing experiment: the private harness used the production copy
+serializer, then the pinned Instantly SDK's supported minute delay for the
+two-step sequence. It did not change Provena's day-offset contract or release
+gates. An unfiltered campaign lead inventory was exhausted before activation;
+exact sender, copy, tracking-off switches and the September 14-only window were
+verified. Existing campaigns and mailbox/account limits were not changed.
+
+- First send: 23:22:45 UTC, coordinate `0_0_0`.
+- Final follow-up: 23:23:46 UTC, coordinate `0_1_0`.
+- The production outbound-history adapter returned both distinct message
+  resources in the same thread, in sequence order.
+- Gmail displayed both in one conversation labelled Inbox. That one successful
+  placement does not establish generally repaired domain deliverability.
+- Instantly readback reported the lead completed with zero replies after the
+  final step. This is not evidence of the local Provena membership changing.
+- The campaign was paused with confirmed provider readback afterward. Both QA
+  campaigns are now paused; this test sent exactly two additional messages and
+  placed no domain or mailbox order.
+
+Actual next-day timing, timezone/carryover behavior and the seven ordinary
+release capabilities remain unproved; accelerated minutes cannot certify them.
+
 History recovery repairs prior staged resources when they are replayed, but does
 not rewind already-advanced cursors. Historical gaps older than the overlap need
 an explicit bounded backfill; the completion sweep only repairs rows whose
@@ -188,6 +239,13 @@ The page correctly distinguished a recorded launch from provider-confirmed
 sending. The first replacement command bypassed pnpm's executable shim and
 failed to resolve `@swc/helpers`; restarting through that existing shim repaired
 the development runtime without a dependency or product-code change.
+The tested read-only late-reply projection and its exact runner ledger were
+subsequently applied atomically at `20260914060000`, without rewriting any
+candidate state. The previously absent local Inngest development server was
+started after confirming no pending/processing outbox or job backlog. Once the
+HTTP-origin composition fix loaded, its real Sending reconciliation run
+completed; the callback capability remained explicitly incomplete while
+history polling and database recovery continued.
 
 Existing gates were preserved: worker provider execution, inactive-campaign
 creation and contact enrichment enabled; sending release disabled on both apps.

@@ -14,6 +14,7 @@ import type {
   SendingHistoryPageProcessor,
   SendingHistoryResourceKind,
   SendingWebhookRecoveryStore,
+  SendingProviderStateRecoveryStore,
 } from "@provena/application";
 
 import { inngestCheckpoints } from "../test/inngest-checkpoints";
@@ -24,7 +25,10 @@ import {
   type ReconcileSendingRecoveryDatabase,
   type ReconcileSendingWebhookPorts,
 } from "./reconcile-sending";
-import type { SendingWebhookRecoveryRuntime } from "../lib/sending-history";
+import {
+  createSendingWebhookRecoveryRuntime,
+  type SendingWebhookRecoveryRuntime,
+} from "../lib/sending-history";
 
 const now = new Date("2026-09-09T12:00:00.000Z");
 
@@ -77,6 +81,112 @@ function recoveryDatabase(
 }
 
 describe("reconcile-sending-v1", () => {
+  it("keeps history and database recovery running with the real local HTTP webhook composition", async () => {
+    const fetchApi = vi.fn();
+    const webhookRuntime = createSendingWebhookRecoveryRuntime(
+      {
+        instantlyApiKey: "synthetic-key",
+        instantlyProviderExecutionEnabled: true,
+        instantlyWebhookSecret: "synthetic-secret",
+        workflowsOrigin: "http://localhost:3001",
+      },
+      fetchApi,
+    );
+    const database: ReconcileSendingDatabase = {
+      claimNext: vi
+        .fn()
+        .mockResolvedValueOnce({
+          cursor: null,
+          cursorId: "11111111-1111-4111-8111-111111111111",
+          kind: "outbound",
+          previousCursors: [],
+          providerCampaignId: "22222222-2222-4222-8222-222222222222",
+          providerConnectionId: "33333333-3333-4333-8333-333333333333",
+          mailboxEmail: "synthetic@example.invalid",
+          scanLowerBound: new Date(now.valueOf() - 60_000),
+          scanUpperBound: now,
+          watermarkAt: null,
+        })
+        .mockResolvedValue(null),
+      settle: vi.fn().mockResolvedValue("settled"),
+    };
+    const processor: SendingHistoryPageProcessor = {
+      processPage: vi.fn().mockResolvedValue({
+        observationsPersisted: 1,
+        outcome: "committed",
+        pagination: "exhausted",
+        nextCursor: null,
+        watermarkAt: now,
+      }),
+    };
+    const recovery = recoveryDatabase([]);
+    const providerStateStore: SendingProviderStateRecoveryStore = {
+      reconcileSequenceCompletions: vi.fn(async () => 1),
+      listProviderCampaignRecoveryCandidates: vi.fn(async () => []),
+      listSuppressedLeadRecoveryCandidates: vi.fn(async () => []),
+      recordProviderCampaignRecovery: vi.fn(),
+      recordSuppressedLeadRecovery: vi.fn(),
+    };
+    const webhookStore: SendingWebhookRecoveryStore = {
+      adopt: vi.fn(),
+      completeResume: vi.fn(),
+      load: vi.fn(),
+      refreshLifecycle: vi.fn(),
+      listConnections: vi.fn(async () => [
+        {
+          providerConnectionId: "33333333-3333-4333-8333-333333333333",
+          publicId: "44444444-4444-4444-8444-444444444444",
+          resumeTransitionId: null,
+        },
+      ]),
+    };
+    const function_ = createReconcileSending(
+      new Inngest({ id: "reconcile-sending-http-test", isDev: true }),
+      database,
+      { attribution: processor, inbound: processor, outbound: processor },
+      recovery,
+      null,
+      null,
+      { now: () => now, token: () => "55555555-5555-4555-8555-555555555555" },
+      webhookRuntime,
+      {
+        alerts: { raise: vi.fn() },
+        idempotency: {
+          claim: vi.fn(),
+          complete: vi.fn(),
+          fail: vi.fn(),
+          markAmbiguous: vi.fn(),
+          release: vi.fn(),
+        },
+        store: webhookStore,
+      },
+      { provider: null, store: providerStateStore },
+    );
+    const result = await inngestCheckpoints({
+      function: function_,
+      events: [{ data: {}, name: "provena/sending.reconcile.requested.v1" }],
+    }).run();
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      pagesCommitted: 1,
+      observationsPersisted: 1,
+      resourcesClaimed: 1,
+    });
+    expect(recovery.recoverDue).toHaveBeenCalled();
+    expect(
+      providerStateStore.reconcileSequenceCompletions,
+    ).toHaveBeenCalledWith(100);
+    expect(processor.processPage).toHaveBeenCalledTimes(1);
+    expect(database.settle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorCode: null,
+        progress: expect.objectContaining({ watermarkAt: now }),
+      }),
+    );
+    expect(webhookStore.listConnections).not.toHaveBeenCalled();
+    expect(fetchApi).not.toHaveBeenCalled();
+  });
+
   it.each([
     { data: { cron: "*/5 * * * *" }, name: "inngest/scheduled.timer" },
     { data: {}, name: "provena/sending.reconcile.requested.v1" },

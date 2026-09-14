@@ -4,12 +4,15 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
+  applySyntheticMemberSendingObservation,
+  confirmSyntheticMemberReplyStop,
   createMembersFixture,
   makeMemberResumeRuntimeReady,
   readMembersDismissals,
   readMemberSendingControlState,
   seedMailboxHealthHalt,
   seedMemberSendingEnrollments,
+  seedMemberSendingObservationEvidence,
   settlePendingMembers,
 } from "./outreach-members-fixture";
 
@@ -475,6 +478,137 @@ test.describe("stored Outreach Members", () => {
       page,
       testInfo,
       attachmentName: "snd19-health-progress-320-reduced-motion-axe",
+    });
+  });
+
+  test("refreshes Members from real send, final-step and reply reducers and retains those states on reload", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const completedName = "Synthetic observation completion";
+    const repliedName = "Synthetic observation reply";
+    const fixture = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      [
+        { name: completedName, status: "enrolled" },
+        { name: repliedName, status: "enrolled" },
+      ],
+      { launched: true },
+    );
+    const completedId = fixture.membershipIds[0]!;
+    const repliedId = fixture.membershipIds[1]!;
+    await seedMemberSendingEnrollments(fixture.roleId, [
+      { membershipId: completedId, state: "active" },
+      { membershipId: repliedId, state: "active" },
+    ]);
+    await seedMemberSendingObservationEvidence(fixture.roleId);
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/outreach?context=observations`);
+    const card = page.getByRole("region", { name: members.title, exact: true });
+    const completed = card.getByRole("row").filter({ hasText: completedName });
+    const replied = card.getByRole("row").filter({ hasText: repliedName });
+    await expect(
+      card.getByText("2 in sequence", { exact: true }),
+    ).toBeVisible();
+    for (const row of [completed, replied]) {
+      await expect(row.getByText("In sequence", { exact: true })).toBeVisible();
+      await expect(row).toContainText("Step 1 of 2");
+    }
+
+    // No navigation or manual Refresh: the stable Sending card's 60-second
+    // refresh must load the actual reducers' new rows. The clock advances polling,
+    // not provider time or the database's sending schedule.
+    await applySyntheticMemberSendingObservation(
+      fixture.roleId,
+      completedId,
+      "first_send",
+    );
+    await applySyntheticMemberSendingObservation(
+      fixture.roleId,
+      repliedId,
+      "first_send",
+    );
+    await page.clock.runFor(60_000);
+    for (const row of [completed, replied]) {
+      await expect(row.getByText("In sequence", { exact: true })).toBeVisible();
+      await expect(row).toContainText("Step 2 of 2");
+    }
+    await expect(
+      card.getByText("2 in sequence", { exact: true }),
+    ).toBeVisible();
+
+    await applySyntheticMemberSendingObservation(
+      fixture.roleId,
+      completedId,
+      "final_send",
+    );
+    await applySyntheticMemberSendingObservation(
+      fixture.roleId,
+      repliedId,
+      "reply",
+    );
+    await page.clock.runFor(60_000);
+    await expect(completed).toContainText("Completed · no response");
+    await expect(replied.getByText("Stopping…", { exact: true })).toBeVisible();
+    await expect(replied.getByRole("button")).toHaveCount(0);
+    // A recorded reply is not proof that Instantly has stopped its remaining
+    // follow-up. Settle the queued Stop through its protected readback port.
+    await confirmSyntheticMemberReplyStop(fixture.roleId, repliedId);
+    await page.clock.runFor(60_000);
+    await expect(replied.getByText("Replied", { exact: true })).toBeVisible();
+    await expect(replied).toContainText(
+      englishMessages.Product.Outreach.sending.memberRows.reply.triagePending,
+    );
+    await expect(completed.getByRole("button")).toHaveCount(0);
+    await expect(replied.getByRole("button")).toHaveCount(0);
+    await expect(
+      card.getByText("1 no response", { exact: true }),
+    ).toBeVisible();
+    await expect(card.getByText("1 replied", { exact: true })).toBeVisible();
+    await expect(card.getByText("2 in sequence", { exact: true })).toHaveCount(
+      0,
+    );
+    await expect(page).toHaveURL(
+      `/roles/${fixture.roleId}/outreach?context=observations`,
+    );
+    await page.reload();
+    await expect(completed).toContainText("Completed · no response");
+    await expect(replied.getByText("Replied", { exact: true })).toBeVisible();
+    await expect(
+      card.getByText("1 no response", { exact: true }),
+    ).toBeVisible();
+    await expect(card.getByText("1 replied", { exact: true })).toBeVisible();
+    await testInfo.attach("synthetic-observation-driven-members", {
+      body: await card.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+
+    // A reply received after all outbound steps still changes the visible
+    // disposition; historical completion must not keep claiming no response.
+    await applySyntheticMemberSendingObservation(
+      fixture.roleId,
+      completedId,
+      "reply",
+    );
+    await page.clock.runFor(60_000);
+    await expect(completed.getByText("Replied", { exact: true })).toBeVisible();
+    await expect(completed).toContainText(
+      englishMessages.Product.Outreach.sending.memberRows.reply.triagePending,
+    );
+    await expect(completed.getByRole("button")).toHaveCount(0);
+    await expect(card.getByText("2 replied", { exact: true })).toBeVisible();
+    await expect(card.getByText("1 no response", { exact: true })).toHaveCount(
+      0,
+    );
+    await page.reload();
+    await expect(completed.getByText("Replied", { exact: true })).toBeVisible();
+    await expect(card.getByText("2 replied", { exact: true })).toBeVisible();
+    await expect(card.getByText("1 no response", { exact: true })).toHaveCount(
+      0,
+    );
+    await testInfo.attach("synthetic-late-reply-members", {
+      body: await card.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
     });
   });
 

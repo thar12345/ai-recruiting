@@ -194,7 +194,15 @@ export function projectSendingMember(
   )
     return { ...facts(row, noActions)!, kind: "stopping" };
 
-  if (state === "replied") {
+  // A reply can arrive after the final send or a manual stop. The reducer
+  // preserves that historical execution disposition; the member outcome must
+  // still show the independently persisted, matched reply.
+  const replyMatch = enrollment.reply?.matchStatus;
+  const hasCompletedMemberReply =
+    row.baseStatus === "completed" &&
+    replyMatch?.kind === "known" &&
+    ["matched", "manually_matched"].includes(replyMatch.value);
+  if (state === "replied" || hasCompletedMemberReply) {
     const handoff = enrollment.reply?.handoffState;
     return {
       ...facts(row, noActions)!,
