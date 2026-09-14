@@ -991,18 +991,19 @@ export const companyBrainVersion = Object.freeze({
 });
 
 /** Sections the Brain covers, so an uncovered field reads as deliberate. */
-export const roleBrainSectionCoverage: Readonly<Record<string, boolean>> =
-  Object.freeze({
-    anti_pattern: true,
-    location_rule: true,
-    must_have: true,
-    nice_to_have: true,
-    salary_band: false,
-    selling_point: true,
-    seniority: true,
-    target_background: true,
-    target_company: true,
-  });
+export const roleBrainSectionCoverage: Readonly<
+  Record<string, "covered" | "not_covered">
+> = Object.freeze({
+  anti_pattern: "covered",
+  location_rule: "covered",
+  must_have: "covered",
+  nice_to_have: "covered",
+  salary_band: "not_covered",
+  selling_point: "covered",
+  seniority: "covered",
+  target_background: "covered",
+  target_company: "covered",
+});
 
 /**
  * PRD V1-OUT-25 and V1-INT-15. A working Company has a suppression list, and
