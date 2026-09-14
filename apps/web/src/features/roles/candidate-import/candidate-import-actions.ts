@@ -204,7 +204,9 @@ export async function candidateImportAction(
       correlationId,
       outboxEventId: result.outboxEventId,
     });
-    revalidatePath(`/roles/${roleId}/sourcing`);
+    // No revalidatePath: it would render the whole Sourcing page into this
+    // response, and React holds the queued result until every panel has
+    // streamed. The import panel refreshes the route after showing it.
     return Object.freeze({
       importId: result.importId,
       runId: result.runId,

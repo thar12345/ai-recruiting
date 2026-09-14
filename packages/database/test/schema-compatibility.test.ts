@@ -13,19 +13,20 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts sourcing repairs, non-dispatch recovery, and the Strategy failure cause", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260913200000");
+  it("accepts sourcing repairs, non-dispatch recovery, and the Stage-2 scoring reservation", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260914010000");
     // The web reads per-stage evidence coverage and released route pools
     // (PRO-211), after a released cohort's cause and the pinned route minimum
     // (PRO-210) and route allocations and generation refusals (PRO-203).
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260913190100");
-    // The worker fails a claimed Strategy input its loader refuses with
-    // `strategy_input_invalid` (PRO-216), after it settles a retried lost
+    // The worker claims Stage-2 work whose attempt reserves the Stage-2 amount
+    // (PRO-217), after it fails a claimed Strategy input its loader refuses
+    // with `strategy_input_invalid` (PRO-216), settles a retried lost
     // connection and claims Stage-2 work under its own lease (PRO-211), the
     // scoped cohort-only person-pool count (PRO-210), cohort person pools and
     // refused cycles (PRO-203), scoring failure sub-codes (PRO-204) and
     // employer-facts recovery (PRO-205).
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260913200000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260914010000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
   });
   it.each([

@@ -247,6 +247,9 @@ describe("Candidate Import Server Action", () => {
       correlationId: expect.any(String),
       outboxEventId: ids.outbox,
     });
+    // Revalidating would hold the queued result behind a full Sourcing page
+    // render; the panel refreshes after showing it instead.
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
   it("removes an uncommitted preview artifact after a refused commit", async () => {
