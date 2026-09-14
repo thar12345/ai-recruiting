@@ -24,9 +24,12 @@ must be operator-controlled. No production candidate is an implicit fixture.
 
 - The original checkout is an older planning branch with pre-existing changes;
   remediation uses an isolated worktree and `fix/sending-deep-qa`.
-- The running local apps belong to another worktree. Its database and provider
-  state must be preserved. Shared fixed-port tests require exclusive ownership;
-  only processes started by this task may be stopped.
+- The operator explicitly approved replacing the two local app servers. They
+  now run from this QA worktree against the preserved local database, upgraded
+  atomically through `20260914050000` without a reset. Existing app configuration
+  was validated and forwarded privately; no credential values were logged or
+  persisted by the handoff. Fixed-port destructive tests still cannot use this
+  database because it contains active Members and operator data.
 - PR [472](https://github.com/provena-eng/provena-os/pull/472) owns the known
   ambiguous-launch recovery after warm-up drift. It merged during this audit;
   the QA branch fast-forwarded to that reviewed main revision.
@@ -77,7 +80,7 @@ not reset local state, start shared servers, or perform provider effects.
 | Toolchain              | Pinned Node 24.19.0 and pnpm 11.24.0; frozen install                                                                                            | Passed                                                                        |
 | Provider lead readback | Real `status_summary.lastStep.stepID = 0_0_0`                                                                                                   | Passed adapter regression and live readback                                   |
 | Recovery pagination    | 200 suppressed leads with 100-item provider page maximum                                                                                        | Passed regression                                                             |
-| Repository             | `pnpm check` on Node 24.19.0                                                                                                                    | Passed; 11,086 script/package tests, lint/types and both provider-free builds |
+| Repository             | `pnpm check` on Node 24.19.0                                                                                                                    | Passed; 11,088 script/package tests, lint/types and both provider-free builds |
 | Database               | Every `supabase/tests/*.test.sql` via `psql -v ON_ERROR_STOP=1` on owned clean `sending_final`                                                  | 137 suites / 5,611 assertions passed                                          |
 | Concurrency            | `pnpm exec tsx scripts/local/verify-reply-handoff-concurrency.ts --database-port=55522 --allow-alternate-local-port --confirm-disposable-local` | Passed actual two-session schedules                                           |
 | Browser/workflow CI    | Existing authenticated E2E plus new dirty-editor screenshot attachment                                                                          | Pending isolated GitHub checks                                                |
@@ -112,6 +115,12 @@ not reset local state, start shared servers, or perform provider effects.
   passed after restoring the role and search path before commit. A regression
   checks session cleanup across all four QA migrations; separate per-file psql
   sessions had hidden this boundary in the earlier local sweep.
+- Post-restart browser inspection found that launched campaigns retained only
+  step/day/subject rows and hid every body and the sender preview. The read-only
+  sequence now reuses the existing preview while keeping mutation controls
+  disabled. Chrome verified three stored bodies and sender-dependent From and
+  closing lines; 53 focused component tests passed and an authenticated
+  synthetic browser regression captures this state.
 
 ### Database evidence
 
@@ -167,6 +176,39 @@ confirmed, attributed step evidence already exists.
 Read-only local preflight found schema head `20260914020000`, zero send
 observations, zero unapplied history sends and zero active enrollments. No
 historical local send backfill was therefore needed by this observation.
+
+### Local cutover
+
+After explicit restart approval, the four forward migrations and their exact
+runner-ledger statements committed atomically in the existing local database.
+Both replacement servers returned authenticated HTTP 200 readiness at schema
+`20260914050000`. Chrome retained the operator's sign-in and loaded persisted
+Outreach identity, members, sequence metadata, health and provider progress.
+The page correctly distinguished a recorded launch from provider-confirmed
+sending. The first replacement command bypassed pnpm's executable shim and
+failed to resolve `@swc/helpers`; restarting through that existing shim repaired
+the development runtime without a dependency or product-code change.
+
+Existing gates were preserved: worker provider execution, inactive-campaign
+creation and contact enrichment enabled; sending release disabled on both apps.
+The latter keeps Launch/Pause/Resume controls unavailable. Existing queued
+members include recipients outside the authorized Gmail canary, so a global
+release switch is not an isolated one-recipient test. No release capability
+proof was fabricated, no live candidate state was rewritten for testing, and
+no additional provider canary was activated during cutover.
+
+The required release evidence covers all-step/carryover counting, time-zone
+counter resets, same-day counter preservation, autonomous window expiry,
+unfinished-position reopening, stale-control fencing and restart after seven
+zero-send calendar days. The single-send/reply canary does not fully establish
+any of these seven capabilities. Several require elapsed-day observations;
+normal release also requires genuine warmup age/health. The local acceptance
+ledger remains provider-inert (`operation_not_bound`), not a recipient-scoped
+release exception. A further live UI-to-worker test therefore requires genuine
+evidence and an exclusively authorized queue, or a separately reviewed bounded
+local-only canary implementation. Existing stored copy also contains a manual
+sender sign-off; the restored preview exposes its duplication with the composed
+closing, but this QA did not rewrite reviewed campaign content.
 
 ## Recovery and handoff
 

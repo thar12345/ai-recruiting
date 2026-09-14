@@ -47,6 +47,7 @@ import {
 } from "@/features/outreach/components/sequence-draft-controls";
 import { SequenceEditor } from "@/features/outreach/components/sequence-editor";
 import { SequenceHistorySheet } from "@/features/outreach/components/sequence-history-sheet";
+import { SequencePreview } from "@/features/outreach/components/sequence-preview";
 import type { CampaignPreviewContext } from "@/features/outreach/sequence-preview-model";
 import {
   toCampaignControlTarget,
@@ -518,6 +519,19 @@ export function SequenceCard({
                   </Button>
                 </div>
               </Empty>
+            ) : hasSteps && view.summaryLine.kind === "live" ? (
+              <SequencePreview
+                context={preview}
+                steps={version.steps.map((step) => ({
+                  body: step.body,
+                  dayOffset: step.dayOffset,
+                  key: step.id,
+                  position: step.position,
+                  renderable: step.body.length > 0,
+                  subject: version.steps[0]?.subject ?? "",
+                }))}
+                unsaved={false}
+              />
             ) : hasSteps ? (
               <ul className="flex list-none flex-col gap-2 p-0">
                 {version.steps.map((step) => (

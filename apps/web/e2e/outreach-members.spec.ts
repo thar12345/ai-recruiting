@@ -543,6 +543,62 @@ test.describe("stored Outreach Members", () => {
     expect(refreshes).toBe(0);
   });
 
+  test("keeps a launched sequence readable with its sender closing and threaded follow-up", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      [{ name: "Synthetic launched preview candidate", status: "enrolled" }],
+      { launched: true },
+    );
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    await page
+      .getByRole("button", { name: sequence.toggle, exact: true })
+      .click();
+    const preview = page.getByRole("region", {
+      name: sequence.preview.title,
+      exact: true,
+    });
+    await expect(preview).toBeVisible();
+    await expect(preview.getByRole("article")).toHaveCount(2);
+    await expect(
+      preview.getByRole("region", { name: "Step 1 message", exact: true }),
+    ).toHaveText("Someone else wrote this.");
+    await expect(
+      preview.getByRole("region", { name: "Step 2 message", exact: true }),
+    ).toHaveText("And this.");
+    await expect(preview.getByText("theirs", { exact: true })).toBeVisible();
+    await expect(
+      preview.getByText("Re: theirs", { exact: true }),
+    ).toBeVisible();
+    await preview
+      .getByRole("button", { name: "Priya Nair · Talent Partner", exact: true })
+      .click();
+    await expect(preview.getByText("Priya Nair", { exact: true })).toHaveCount(
+      2,
+    );
+    await expect(
+      preview.getByText(`Talent Partner @ ${fixture.companyName}`, {
+        exact: true,
+      }),
+    ).toHaveCount(2);
+    await expect(
+      page.getByRole("button", { name: sequence.history.open, exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("form", { name: sequence.editor.formLabel, exact: true }),
+    ).toHaveCount(0);
+    await expect(preview.getByRole("textbox")).toHaveCount(0);
+    await expect(preview.getByText(sequence.preview.unsavedMarker)).toHaveCount(
+      0,
+    );
+    await testInfo.attach("synthetic-launched-sequence-preview", {
+      body: await preview.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+  });
+
   test("pauses background refresh while editing a paused campaign and preserves unsaved copy", async ({
     page,
     syntheticSession,

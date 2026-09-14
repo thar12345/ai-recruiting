@@ -305,6 +305,84 @@ describe("the collapsed sequence line", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("keeps launched stored bodies, sender previews and thread subjects readable without editing", () => {
+    renderWithIntl(
+      <SequenceCard
+        preview={{
+          ...previewContext,
+          senders: [
+            ...previewContext.senders,
+            {
+              email: "mike@warpcareers.example",
+              firstName: "Mike",
+              id: "55555555-5555-4555-8555-555555555552",
+              lastName: "Delgado",
+              title: "Recruiting Lead",
+            },
+          ],
+        }}
+        view={view({
+          kind: "live",
+          launchedAt: "2026-09-04T09:00:00.000Z",
+          stepCount: 3,
+          versionNumber: 4,
+        })}
+      />,
+    );
+    expect(
+      screen.queryByRole("region", { name: sequence.preview.title }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: sequence.toggle }));
+
+    const preview = within(
+      screen.getByRole("region", { name: sequence.preview.title }),
+    );
+    const emails = preview.getAllByRole("article");
+    expect(emails).toHaveLength(3);
+    for (const [index, email] of emails.entries()) {
+      const contents = within(email);
+      expect(
+        contents.getByRole("region", { name: `Step ${index + 1} message` }),
+      ).toHaveTextContent(`Step ${index + 1}.`);
+      expect(
+        contents.getByText(index === 0 ? "quick one" : "Re: quick one", {
+          exact: true,
+        }),
+      ).toBeVisible();
+      expect(contents.getByText("Priya Nair", { exact: true })).toBeVisible();
+      expect(contents.getByText("Talent Partner @ Warp")).toBeVisible();
+      expect(contents.getByText(sequence.preview.closingLabel)).toBeVisible();
+    }
+
+    fireEvent.click(
+      preview.getByRole("button", { name: "Mike Delgado · Recruiting Lead" }),
+    );
+    for (const [index, email] of emails.entries()) {
+      const contents = within(email);
+      expect(
+        contents.getByRole("region", { name: `Step ${index + 1} message` }),
+      ).toHaveTextContent(`Step ${index + 1}.`);
+      expect(contents.getByText("Mike Delgado", { exact: true })).toBeVisible();
+      expect(contents.getByText("Recruiting Lead @ Warp")).toBeVisible();
+    }
+    expect(
+      screen.getByRole("button", { name: sequence.history.open }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: sequence.live.pause }),
+    ).toBeVisible();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("form", { name: sequence.editor.formLabel }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: sequence.review.checkboxLabel }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(sequence.preview.unsavedMarker),
+    ).not.toBeInTheDocument();
+  });
+
   // The paused card's resume carries the attestation, so the tick is not
   // offered beside it: it would be refused while the campaign is paused.
   it("offers a paused campaign the resume rather than the tick", () => {
