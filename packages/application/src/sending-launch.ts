@@ -415,7 +415,9 @@ export const inactiveCampaignMismatchFields = [
 export type InactiveCampaignMismatchField =
   (typeof inactiveCampaignMismatchFields)[number];
 export type SendingLaunchReadbackTelemetry = Readonly<{
-  recordMismatch(fields: readonly InactiveCampaignMismatchField[]): void;
+  recordMismatch(
+    fields: readonly InactiveCampaignMismatchField[],
+  ): void | Promise<void>;
 }>;
 
 /** Closed, value-free diagnostic for an inactive campaign readback. The
@@ -642,7 +644,9 @@ function createEffect(
       );
       if (mismatches.length > 0) {
         try {
-          telemetry?.recordMismatch(mismatches);
+          const recorded = telemetry?.recordMismatch(mismatches);
+          if (recorded !== undefined)
+            void Promise.resolve(recorded).catch(() => {});
         } catch {
           // Readback diagnostics must never change the fail-closed launch result.
         }

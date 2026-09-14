@@ -1,13 +1,31 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+const { info, warn } = vi.hoisted(() => ({ info: vi.fn(), warn: vi.fn() }));
+vi.mock("../observability", () => ({ workflowsLogger: { info, warn } }));
 
 import {
   createSendingCampaign,
   createSendingEnrollmentControl,
   createSendingInfrastructure,
   createSendingReleaseCampaign,
+  sendingCampaignReadbackTelemetry,
 } from "./sending-infrastructure";
+
+describe("campaign readback telemetry", () => {
+  it("records only the closed mismatch labels", () => {
+    sendingCampaignReadbackTelemetry.recordMismatch([
+      "dailyLimit",
+      "sequences",
+    ]);
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      { mismatchFields: ["dailyLimit", "sequences"] },
+      "sending_campaign_readback_mismatch",
+    );
+    expect(info).not.toHaveBeenCalled();
+  });
+});
 
 describe("Instantly provider execution boundary", () => {
   it("keeps order, simulation, reconciliation, warm-up, and lead control unavailable with a retained key while the global gate is off", () => {

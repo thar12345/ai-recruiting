@@ -626,6 +626,31 @@ describe("uncertain create reconciliation", () => {
     ).toEqual(["shape"]);
   });
 
+  it.each([
+    ["id", { id: id(91) }],
+    ["name", { name: "different" }],
+    ["status", { status: "active" }],
+    ["rawStatus", { rawStatus: 1 }],
+    ["mailboxEmails", { mailboxEmails: [] }],
+    ["dailyLimit", { dailyLimit: 9 }],
+    ["dailyMaxLeads", { dailyMaxLeads: null }],
+    ["day", { day: null }],
+    ["stopOnReply", { stopOnReply: false }],
+    ["openTracking", { openTracking: true }],
+    ["linkTracking", { linkTracking: true }],
+    ["unsubscribeHeader", { unsubscribeHeader: true }],
+    ["sequences", { sequences: null }],
+  ] as const)("reports the exact %s mismatch label", async (field, change) => {
+    const h = await harness();
+    expect(
+      inactiveCampaignReadbackMismatchFields(
+        { ...snapshot(h.frozen), ...change },
+        id(90),
+        h.frozen.createInput,
+      ),
+    ).toEqual([field]);
+  });
+
   it("emits mismatch labels without provider values and preserves ambiguity", async () => {
     const h = await harness();
     vi.mocked(h.provider.readCampaign).mockResolvedValue({
@@ -663,6 +688,22 @@ describe("uncertain create reconciliation", () => {
     ]);
   });
 
+  it("preserves ambiguity when an async diagnostic sink rejects", async () => {
+    const h = await harness();
+    h.recordReadbackMismatch.mockRejectedValue(
+      new Error("diagnostic unavailable"),
+    );
+    vi.mocked(h.provider.readCampaign).mockResolvedValue({
+      outcome: "accepted",
+      value: { ...snapshot(h.frozen), sequences: null },
+    });
+
+    expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+    expect(h.recordReadbackMismatch).toHaveBeenCalledExactlyOnceWith([
+      "sequences",
+    ]);
+  });
+
   it("a lost create response requires unique full traversal then direct inactive ID read", async () => {
     const h = await harness();
     vi.mocked(h.provider.createCampaign).mockRejectedValue(
@@ -683,6 +724,7 @@ describe("uncertain create reconciliation", () => {
       expect.any(Object),
     );
     expect(h.provider.createCampaign).toHaveBeenCalledTimes(1);
+    expect(h.recordReadbackMismatch).not.toHaveBeenCalled();
   });
   it("known mapping cannot be recreated even if the control store wrongly returns perform", async () => {
     const h = await harness();
@@ -708,6 +750,7 @@ describe("uncertain create reconciliation", () => {
     expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
     expect(h.provider.createCampaign).not.toHaveBeenCalled();
     expect(h.provider.listCampaigns).not.toHaveBeenCalled();
+    expect(h.recordReadbackMismatch).not.toHaveBeenCalled();
   });
   it("zero matches cannot prove safe absence after possible dispatch", async () => {
     const h = await harness();
