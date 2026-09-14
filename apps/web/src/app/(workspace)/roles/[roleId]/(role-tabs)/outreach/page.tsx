@@ -12,12 +12,20 @@ async function MembersSection({
   roleId,
   page,
   gate,
+  refreshSending,
 }: {
   roleId: string;
   page: number;
   gate: MembersGate;
+  refreshSending: boolean;
 }) {
-  return <MembersCard data={await loadMembersData(roleId, page)} gate={gate} />;
+  return (
+    <MembersCard
+      data={await loadMembersData(roleId, page)}
+      gate={gate}
+      refreshSending={refreshSending}
+    />
+  );
 }
 
 /**
@@ -52,6 +60,22 @@ export default async function RoleOutreachPage(
     throw new Error("Role workspace data is unavailable.");
   }
 
+  const refreshSending =
+    workspace.view.status === "archived"
+      ? campaignSending.status === "ready" &&
+        campaignSending.view.providerCampaigns.length > 0 &&
+        campaignSending.view.aggregateState !== "stopped"
+      : sending.status !== "ready" &&
+        ((campaignSending.status === "ready" &&
+          campaignSending.view.campaignStatus?.kind === "known" &&
+          ["launched", "paused"].includes(
+            campaignSending.view.campaignStatus.value,
+          )) ||
+          (sequence.status === "ready" &&
+            ["live", "paused_for_editing"].includes(
+              sequence.view.summaryLine.kind,
+            )));
+
   return (
     <OutreachScreen
       campaignControlsRuntimeAvailable={campaignReleaseRuntimeAvailable()}
@@ -69,6 +93,7 @@ export default async function RoleOutreachPage(
             roleId={roleId}
             page={parseMembersPage(searchParams.membersPage)}
             gate={toMembersGate(sequence)}
+            refreshSending={refreshSending}
           />
         </Suspense>
       }

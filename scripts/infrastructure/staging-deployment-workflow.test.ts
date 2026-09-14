@@ -508,7 +508,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   assert.match(bridge, /if: \$\{\{ inputs[.]staging_contract_bridge \}\}/u);
   assert.match(bridge, /test "\$\{BOOTSTRAP_FOUNDATION\}" = "false"/u);
   assert.match(bridge, /test "\$\{EMPTY_STAGING_UPGRADE\}" = "false"/u);
-  assert.match(bridge, /TARGET_SCHEMA_HEAD.*20260914020000/su);
+  assert.match(bridge, /TARGET_SCHEMA_HEAD.*20260914050000/su);
   assert.match(bridge, /TARGET_SCHEMA_MINIMUM_RUNTIME.*20260908022000/su);
   assert.match(
     bridge,

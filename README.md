@@ -270,6 +270,10 @@ mailbox-unusable enrollment and opens an explicit unavailable explanation becaus
 provider continuation from the next unsent step is not proven. The Role Outreach
 Launch card now mounts the campaign Pause/Resume controls and the mailbox-health
 Resume sends handoff.
+Background refresh pauses while copy is dirty or an interaction is in progress;
+collapsing a dirty editor preserves the unsaved sequence. Local launch is shown
+as recorded in Provena, not provider Live. Provider-state labels require current
+generation evidence, and archived Roles retain read-only stop progress.
 Its independently failing mailbox-health block shows actual-day allowance,
 ramp, release, send and carry-over truth, complete-or-unknown seven-day and
 all-time bounce evidence, both stored thresholds, explicit complaint
@@ -952,9 +956,13 @@ content identity and IDs-only process intent atomically. The global
 five-minute fenced claim and a one-minute recovery trigger. It records known
 facts as pending observations before invoking registered reducers. Send facts
 record actual outbound history, the first-send marker and the authorized-day
-ledger without reopening lifecycle. Per-lead completion requires attributed
-evidence for every sequence step plus an active, reply-free enrollment; repeated
-sends for one step cannot stand in for another. Unsupported facts remain pending
+ledger without reopening lifecycle. The final confirmed and attributed send
+completes an active, unheld, reply-free enrollment and its membership atomically,
+using the actual latest first-send time across every immutable sequence step.
+A per-lead completion callback corroborates rather than triggers that transition;
+repeated sends for one step cannot stand in for another. The five-minute
+reconciler recovers at most one hundred eligible older active rows without
+provider calls or a migration-time backfill. Unsupported facts remain pending
 for their feature-owned consumers. Matched replies are reduced to their durable
 message/reply/handoff and stop intent, and unmatched replies become operator-owned
 evidence. The worker finalizes informational and unknown events without mutation,
@@ -964,9 +972,13 @@ input, or an explicit unavailable state. Webhook and later reconcile observation
 share the same nullable provenance contract, so polling does not fabricate a
 webhook delivery. A reply match requires mailbox evidence; thread evidence is
 retained separately for SND-15 convergence. The exact outbound-history page
-adapter preserves provider-opaque cursors and surfaces fully lost callbacks as
-unobserved evidence, but does not record them or run on a schedule until the
-SND-15 durable-recovery owner lands. Its hard-bounce consumer preserves exact
+adapter preserves provider-opaque cursors. The five-minute history reconciler
+recovers fully missed sends from stable resource IDs through protected identity
+and send reducers. Possible cross-source duplicates remain unresolved until
+full-copy attribution; proximity alone never certifies duplicate physical mail.
+Distinct stable resources remain separate, while replaying one resource counts
+once. A bounce arriving first with an exact step allocates its message before
+recording delivery. Its hard-bounce consumer preserves exact
 provider/frozen-step attribution, retries ambiguity before finalization, and
 globally invalidates the attributable email address through Contact Enrichment.
 Selection/status mismatch retains that invalidation and raises deduplicated

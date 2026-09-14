@@ -121,13 +121,14 @@ export type ProcessEnrollmentControlResult = Readonly<{
 
 function leadState(
   lead: SendingLeadSnapshot | null,
-): EnrollmentControlReadback["leadState"] {
+): EnrollmentControlReadback["leadState"] | "unavailable" {
   if (lead === null) return "missing";
   if (lead.interestStatus === -1 || lead.status === "unsubscribed")
     return "stopped";
   if (lead.status === "completed") return "completed";
   if (lead.status === "paused") return "paused";
-  return "active";
+  if (lead.status === "active") return "active";
+  return "unavailable";
 }
 
 export type EnrollmentControlProvider = Pick<
@@ -222,6 +223,39 @@ export async function processEnrollmentControl(
 
   if (claim.claimMode === "perform") {
     if (claim.kind === "resume") {
+      // Reply delivery can lag the provider. Do not reopen a lead whose reply
+      // is already visible there while durable reply capture catches up.
+      const beforeResume = await readLead(ports.provider, claim, context);
+      if (
+        beforeResume === "unavailable" ||
+        beforeResume === null ||
+        beforeResume.status === "bounced" ||
+        beforeResume.status === "unsubscribed" ||
+        beforeResume.status === "unknown" ||
+        (beforeResume.status === "completed" &&
+          beforeResume.interestStatus !== -1) ||
+        (beforeResume?.replyCount ?? 0) > 0
+      ) {
+        const released = await ports.store.releaseEnrollmentControlClaim({
+          claimToken: command.claimToken,
+          transitionId: claim.transitionId,
+        });
+        return Object.freeze({
+          outcome:
+            released === "released" &&
+            beforeResume !== "unavailable" &&
+            (beforeResume?.replyCount ?? 0) > 0
+              ? "blocked"
+              : "retry",
+          reasonCode:
+            released !== "released"
+              ? "stale_claim"
+              : beforeResume !== "unavailable" &&
+                  (beforeResume?.replyCount ?? 0) > 0
+                ? "lead_reply_observed"
+                : "lead_read_unavailable",
+        });
+      }
       const admission = await admitSendingReleaseEffect(ports.store, {
         operation: "lead_resume",
         providerConnectionId: claim.providerConnectionId,
@@ -243,6 +277,19 @@ export async function processEnrollmentControl(
           outcome: released === "released" ? "blocked" : "retry",
           reasonCode:
             released === "released" ? admission.reason : "stale_claim",
+        });
+      }
+      if (ports.clock.now().getTime() >= context.deadline.getTime()) {
+        const released = await ports.store.releaseEnrollmentControlClaim({
+          claimToken: command.claimToken,
+          transitionId: claim.transitionId,
+        });
+        return Object.freeze({
+          outcome: "retry",
+          reasonCode:
+            released === "released"
+              ? "provider_deadline_expired_before_call"
+              : "stale_claim",
         });
       }
     }
@@ -304,16 +351,29 @@ export async function processEnrollmentControl(
   }
 
   const observed = await readLead(ports.provider, claim, context);
-  if (observed === "unavailable") {
+  const observedState =
+    observed === "unavailable" ? "unavailable" : leadState(observed);
+  const replyObserved =
+    claim.kind === "resume" &&
+    observed !== "unavailable" &&
+    (observed?.replyCount ?? 0) > 0;
+  if (
+    observed === "unavailable" ||
+    observedState === "unavailable" ||
+    replyObserved
+  ) {
+    const errorCode = replyObserved
+      ? "lead_reply_observed"
+      : "lead_read_unavailable";
     await ports.store.recordEnrollmentControlFailure({
       claimToken: command.claimToken,
-      errorCode: "lead_read_unavailable",
+      errorCode,
       permanent: false,
       transitionId: claim.transitionId,
     });
     return Object.freeze({
       outcome: "retry",
-      reasonCode: "lead_read_unavailable",
+      reasonCode: errorCode,
     });
   }
 
@@ -323,7 +383,7 @@ export async function processEnrollmentControl(
     kind: claim.kind,
     readback: {
       leadInterestStatus: observed?.interestStatus ?? null,
-      leadState: leadState(observed),
+      leadState: observedState,
       observedAt: ports.clock.now(),
       providerCampaignId: claim.providerCampaignId,
       scope: "lead",

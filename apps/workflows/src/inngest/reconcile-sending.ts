@@ -248,6 +248,7 @@ export function createReconcileSending(
                 campaignDrifts: 0,
                 campaignsExamined: 0,
                 campaignsMissing: 0,
+                sequencesCompleted: 0,
                 leadGroupsExamined: 0,
                 leadsExamined: 0,
                 retries: 0,

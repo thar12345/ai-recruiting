@@ -543,6 +543,64 @@ test.describe("stored Outreach Members", () => {
     expect(refreshes).toBe(0);
   });
 
+  test("pauses background refresh while editing a paused campaign and preserves unsaved copy", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      [{ name: "Synthetic paused candidate", status: "enrolled" }],
+      { launched: true, paused: true },
+    );
+    await page.clock.install();
+    await page.goto(
+      `/roles/${fixture.roleId}/outreach?context=sending-polling`,
+    );
+    const toggle = page.getByRole("button", {
+      name: sequence.toggle,
+      exact: true,
+    });
+    if ((await toggle.getAttribute("aria-expanded")) === "false")
+      await toggle.click();
+    const subject = page.getByRole("textbox", {
+      name: sequence.editor.subjectLabel,
+      exact: true,
+    });
+    await subject.fill("Unsaved synthetic subject");
+    await expect(
+      page.getByText(sequence.editor.unsaved, { exact: true }),
+    ).toBeVisible();
+    let refreshes = 0;
+    page.on("request", (request) => {
+      if (
+        request.headers().rsc === "1" &&
+        new URL(request.url()).pathname.endsWith(
+          `/roles/${fixture.roleId}/outreach`,
+        )
+      )
+        refreshes += 1;
+    });
+    await page.clock.runFor(60_000);
+    expect(refreshes).toBe(0);
+    await expect(subject).toHaveValue("Unsaved synthetic subject");
+    await expect(subject).toBeFocused();
+    await toggle.click();
+    await expect(subject).not.toBeVisible();
+    await page.clock.runFor(60_000);
+    expect(refreshes).toBe(0);
+    await toggle.click();
+    await expect(subject).toHaveValue("Unsaved synthetic subject");
+    await expect(page).toHaveURL(
+      `/roles/${fixture.roleId}/outreach?context=sending-polling`,
+    );
+    await testInfo.attach("synthetic-unsaved-sequence-after-reopening", {
+      body: await page
+        .getByRole("form", { name: sequence.editor.formLabel, exact: true })
+        .screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+  });
+
   test("keeps the Members table readable and contained at 320/768/1440px in both themes and enlarged text", async ({
     page,
     syntheticSession,

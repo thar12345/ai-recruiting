@@ -9,7 +9,9 @@ const portArg = process.argv.find((value) =>
 const port = Number(portArg?.slice("--database-port=".length));
 if (
   !Number.isInteger(port) ||
-  port !== 54_322 ||
+  port < 1_024 ||
+  port > 65_535 ||
+  (port !== 54_322 && !process.argv.includes("--allow-alternate-local-port")) ||
   !process.argv.includes("--confirm-disposable-local")
 ) {
   throw new Error(
@@ -54,6 +56,7 @@ async function main(): Promise<void> {
       "mapping",
       "providerCampaign",
       "enrollment",
+      "resumeTransition",
       "observation",
       "canonicalConversation",
       "raceMatchedObservation",
@@ -257,6 +260,29 @@ async function main(): Promise<void> {
       ],
     );
     await owner.query(
+      `insert into app.enrollment_control_transitions(id,sequence_enrollment_id,
+       provider_campaign_id,campaign_id,role_id,company_id,campaign_membership_id,
+       person_id,contact_method_id,kind,cause,control_generation,desired_target,
+       request_hash,actor_kind)
+       values($1,$2,$3,$4,$5,$6,$7,$8,$9,'resume','mailbox_unusable',1,'active',
+         repeat('b',64),'system')`,
+      [
+        reply.resumeTransition,
+        reply.enrollment,
+        reply.providerCampaign,
+        reply.campaign,
+        reply.role,
+        reply.company,
+        reply.membership,
+        reply.person,
+        reply.contact,
+      ],
+    );
+    await owner.query("select private.append_enrollment_control_event($1,$2)", [
+      reply.resumeTransition,
+      correlationId,
+    ]);
+    await owner.query(
       `insert into app.sending_observations(id,provider_connection_id,provider,kind,
        source,occurred_at,evidence_sha256,association_state,sequence_enrollment_id,
        application_state,correlation_id,observed_provider_campaign_external_id,
@@ -352,6 +378,276 @@ async function main(): Promise<void> {
       "2",
       "each handoff gets exactly one successor",
     );
+
+    // Final-send reduction and historical completion recovery share the reply
+    // writer's membership-before-enrollment order. All race effects roll back;
+    // only these synthetic source facts remain in this disposable database.
+    const completionExecutions = [randomUUID(), randomUUID()];
+    const completionObservations = [randomUUID(), randomUUID()];
+    const finalSendAt = new Date();
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    for (let position = 0; position < 2; position += 1) {
+      await owner.query(
+        `insert into app.sequence_step_executions(id,sequence_enrollment_id,
+          campaign_version_id,provider_connection_id,channel,candidacy_id,
+          campaign_step_id,status,scheduled_for,attempt_number)
+         values($1,$2,$3,$4,'email',$5,$6,'scheduled',$7,99)`,
+        [
+          completionExecutions[position],
+          reply.enrollment,
+          reply.version,
+          connectionId,
+          reply.candidacy,
+          position === 0 ? reply.stepA : reply.stepB,
+          finalSendAt,
+        ],
+      );
+      await owner.query(
+        `insert into app.sending_observations(id,provider_connection_id,provider,
+          kind,source,provider_resource_type,provider_resource_id,occurred_at,evidence_sha256,association_state,
+          sequence_enrollment_id,campaign_version_id,sequence_step_execution_id,
+          application_state,applied_at,correlation_id)
+         values($1,$2,'instantly','send','reconcile','email',$1::uuid::text,$3,
+          encode(sha256($1::uuid::text::bytea),'hex'),'attributed',$4,$5,$6,$7,
+          case when $7='applied' then $3::timestamptz end,$8)`,
+        [
+          completionObservations[position],
+          connectionId,
+          finalSendAt,
+          reply.enrollment,
+          reply.version,
+          completionExecutions[position],
+          position === 0 ? "applied" : "pending",
+          correlationId,
+        ],
+      );
+    }
+    await owner.query("commit");
+
+    const completionRace = async (
+      mode: "final-send" | "final-send-candidacy" | "recovery",
+    ) => {
+      await workerB.query("begin");
+      await workerB.query("set local role provena_migrator");
+      await workerB.query(
+        "select 1 from app.candidacies where id=$1 for update",
+        [reply.candidacy],
+      );
+      if (mode !== "final-send-candidacy") {
+        await workerB.query(
+          "select 1 from app.campaign_memberships where id=$1 for update",
+          [reply.membership],
+        );
+      }
+      await workerA.query("begin");
+      await workerA.query("set local role provena_worker");
+      const pendingCompletion = (
+        mode !== "recovery"
+          ? workerA.query<{ outcome: string }>(
+              `select outcome from private.record_send_confirmed(
+            $1,$2,$2::uuid::text,'Synthetic final send','Synthetic', $3,null,$4)`,
+              [
+                reply.enrollment,
+                completionObservations[1],
+                finalSendAt,
+                correlationId,
+              ],
+            )
+          : workerA.query<{ outcome: string }>(
+              "select private.reconcile_sequence_completions(100)::text as outcome",
+            )
+      ).then(
+        (result) => ({ result, error: null }),
+        (error: unknown) => ({ result: null, error }),
+      );
+      try {
+        if (mode !== "recovery") {
+          let blockedAtMembership = false;
+          for (let attempt = 0; attempt < 50; attempt += 1) {
+            const waiting = await owner.query<{ blocked: boolean }>(
+              "select $1::integer=any(pg_blocking_pids($2::integer)) as blocked",
+              [workerBPid, workerAPid],
+            );
+            if (waiting.rows[0]?.blocked) {
+              blockedAtMembership = true;
+              break;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          assert.ok(
+            blockedAtMembership,
+            `${mode} must wait for the reply ancestor lock`,
+          );
+        } else {
+          const recovered = await pendingCompletion;
+          assert.equal(recovered.error, null);
+          assert.equal(
+            recovered.result?.rows[0]?.outcome,
+            "0",
+            "recovery skips the reply-locked membership without locking its enrollment",
+          );
+        }
+        // NOWAIT turns the former deterministic deadlock into a fast regression
+        // failure; the actual reply reducer then runs while completion is live.
+        await workerB.query(
+          "select 1 from app.campaign_memberships where id=$1 for update nowait",
+          [reply.membership],
+        );
+        await workerB.query(
+          "select 1 from app.sequence_enrollments where id=$1 for update nowait",
+          [reply.enrollment],
+        );
+        const recordedReply = await workerB.query<{ outcome: string }>(
+          `select outcome from private.record_reply(
+            $1,$2,$3,$4,$5,$6,null,null,null,'Synthetic reply',false,null,$8,false,null,$7)`,
+          [
+            reply.enrollment,
+            reply.observation,
+            connectionId,
+            reply.providerCampaign,
+            leadEmail,
+            mailboxAddress,
+            correlationId,
+            replyOccurredAt,
+          ],
+        );
+        assert.equal(
+          recordedReply.rows[0]?.outcome,
+          "recorded",
+          `${mode} must not prevent the competing actual reply reducer`,
+        );
+      } finally {
+        await workerB.query("rollback");
+        const completed = await pendingCompletion;
+        const completionSnapshot =
+          completed.error === null && mode !== "recovery"
+            ? await workerA.query<{ status: string }>(
+                "select private.load_sequence_completion_snapshot($1)->>'status' as status",
+                [reply.enrollment],
+              )
+            : null;
+        await workerA.query("rollback");
+        assert.equal(
+          completed.error,
+          null,
+          `${mode} must settle without deadlock`,
+        );
+        if (mode !== "recovery") {
+          assert.equal(completed.result?.rows[0]?.outcome, "recorded");
+          assert.equal(
+            completionSnapshot?.rows[0]?.status,
+            "completed_no_response",
+            "the real final-step confirmation must complete after the competing reply rolls back",
+          );
+        }
+        process.stdout.write(`Completion checkpoint passed: ${mode}.\n`);
+      }
+    };
+    await completionRace("final-send");
+    await completionRace("final-send-candidacy");
+
+    // Reverse the schedule: let the send own its ancestor/enrollment locks,
+    // stop it just before message insertion, then start the actual reply.
+    const completionOwnerPid = (
+      await owner.query<{ pid: number }>("select pg_backend_pid() as pid")
+    ).rows[0]?.pid;
+    assert.ok(completionOwnerPid !== undefined);
+    const waitForCompletionBlock = async (blocker: number, blocked: number) => {
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        const state = await owner.query<{ blocked: boolean }>(
+          "select $1::integer=any(pg_blocking_pids($2::integer)) as blocked",
+          [blocker, blocked],
+        );
+        if (state.rows[0]?.blocked) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error(
+        "completion race did not reach its bounded lock checkpoint",
+      );
+    };
+    await owner.query("begin");
+    await owner.query(
+      `select pg_advisory_xact_lock(hashtextextended(
+        'sending-external-message:'||$1::text||':email:'||$2::text,0))`,
+      [connectionId, completionObservations[1]],
+    );
+    await workerA.query("begin");
+    await workerA.query("set local role provena_worker");
+    const sendFirst = workerA
+      .query<{ outcome: string }>(
+        `select outcome from private.record_send_confirmed(
+        $1,$2,$2::uuid::text,'Synthetic final send','Synthetic',$3,null,$4)`,
+        [
+          reply.enrollment,
+          completionObservations[1],
+          finalSendAt,
+          correlationId,
+        ],
+      )
+      .then(
+        (result) => ({ result, error: null }),
+        (error: unknown) => ({ result: null, error }),
+      );
+    await waitForCompletionBlock(completionOwnerPid, workerAPid);
+    await workerB.query("begin");
+    await workerB.query("set local role provena_worker");
+    const replySecond = workerB
+      .query<{ outcome: string }>(
+        `select outcome from private.record_reply(
+        $1,$2,$3,$4,$5,$6,null,null,null,'Synthetic reply',false,null,$8,false,null,$7)`,
+        [
+          reply.enrollment,
+          reply.observation,
+          connectionId,
+          reply.providerCampaign,
+          leadEmail,
+          mailboxAddress,
+          correlationId,
+          replyOccurredAt,
+        ],
+      )
+      .then(
+        (result) => ({ result, error: null }),
+        (error: unknown) => ({ result: null, error }),
+      );
+    try {
+      await waitForCompletionBlock(workerAPid, workerBPid);
+    } finally {
+      await owner.query("rollback");
+    }
+    const firstSent = await sendFirst;
+    const firstSentSnapshot =
+      firstSent.error === null
+        ? await workerA.query<{ status: string }>(
+            "select private.load_sequence_completion_snapshot($1)->>'status' as status",
+            [reply.enrollment],
+          )
+        : null;
+    await workerA.query("rollback");
+    const secondReplied = await replySecond;
+    await workerB.query("rollback");
+    assert.equal(
+      firstSent.error,
+      null,
+      "send-first order must not deadlock on reply-held ancestor foreign keys",
+    );
+    assert.equal(firstSent.result?.rows[0]?.outcome, "recorded");
+    assert.equal(firstSentSnapshot?.rows[0]?.status, "completed_no_response");
+    assert.equal(secondReplied.error, null);
+    assert.equal(secondReplied.result?.rows[0]?.outcome, "recorded");
+    process.stdout.write(
+      "Completion checkpoint passed: send-first ancestor ordering.\n",
+    );
+
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      "select private.mark_sending_observation_applied($1,$2)",
+      [completionObservations[1], finalSendAt],
+    );
+    await owner.query("commit");
+    await completionRace("recovery");
 
     const ownerPid = (
       await owner.query<{ pid: number }>("select pg_backend_pid() as pid")
@@ -466,6 +762,63 @@ async function main(): Promise<void> {
       "recorded",
       "the serialized reply must complete",
     );
+
+    await workerA.query("begin");
+    await workerA.query("set local role provena_worker");
+    const firstCompensation = await workerA.query<{ outcome: string }>(
+      `select outcome from private.claim_enrollment_control_request(
+        $1,'reply-resume-race-a',$2,$3,120)`,
+      [reply.resumeTransition, randomUUID(), randomUUID()],
+    );
+    assert.equal(firstCompensation.rows[0]?.outcome, "already_settled");
+    await workerB.query("begin");
+    await workerB.query("set local role provena_worker");
+    const secondCompensation = workerB
+      .query<{ outcome: string }>(
+        `select outcome from private.claim_enrollment_control_request(
+          $1,'reply-resume-race-b',$2,$3,120)`,
+        [reply.resumeTransition, randomUUID(), randomUUID()],
+      )
+      .then(
+        (result) => ({ error: null, result }),
+        (error: unknown) => ({ error, result: null }),
+      );
+    let compensationBlocked = false;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const waiting = await owner.query<{ blocked: boolean }>(
+        `select coalesce($1::integer=any(pg_blocking_pids($2::integer)),false) blocked`,
+        [workerAPid, workerBPid],
+      );
+      if (waiting.rows[0]?.blocked) {
+        compensationBlocked = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await workerA.query("commit");
+    const secondCompensated = await secondCompensation;
+    if (secondCompensated.error !== null) throw secondCompensated.error;
+    await workerB.query("commit");
+    assert.equal(
+      compensationBlocked,
+      true,
+      "competing reply recovery must wait on the provider owner lane",
+    );
+    assert.equal(secondCompensated.result?.rows[0]?.outcome, "already_settled");
+    const compensationState = await owner.query<{
+      status: string;
+      stop_count: string;
+    }>(
+      `select enrollment.status,(select count(*) from app.enrollment_control_transitions
+        where sequence_enrollment_id=enrollment.id and kind='stop' and cause='reply'
+          and outbox_event_id is not null) stop_count
+       from app.sequence_enrollments enrollment where enrollment.id=$1`,
+      [reply.enrollment],
+    );
+    assert.deepEqual(compensationState.rows[0], {
+      status: "replied",
+      stop_count: "1",
+    });
 
     const runExternalMessageWriterRace = async ({
       externalMessageId,
@@ -625,20 +978,21 @@ async function main(): Promise<void> {
        provider_resource_id,occurred_at,evidence_sha256,association_state,
        sequence_enrollment_id,application_state,correlation_id,
        observed_provider_campaign_external_id,observed_mailbox_address,
-       observed_lead_email,observed_provena_enrollment_id,reply_content_sha256)
+       observed_lead_email,observed_provena_enrollment_id,reply_content_sha256,
+       campaign_version_id,sequence_step_execution_id)
        values
        ($1,$5,'instantly','send','reconcile','email',$6,$8,repeat('1',64),
-        'attributed',$10,'pending',$11,$12,$13,$14,$10,null),
+        'attributed',$10,'pending',$11,$12,$13,$14,$10,null,null,null),
        ($2,$5,'instantly','unattributed_inbound','reconcile','email',$6,$8,
         repeat('2',64),'unresolved',null,'pending',$11,null,$13,null,null,
         private.reply_observation_content_sha256(
-          $6,$15,'Cross-writer reply',false,'Re: Cross-writer',$14,$13,$8,false)),
+          $6,$15,'Cross-writer reply',false,'Re: Cross-writer',$14,$13,$8,false),null,null),
        ($3,$5,'instantly','hard_bounce','reconcile','email',$7,$9,repeat('3',64),
-        'attributed',$10,'pending',$11,$12,$13,$14,$10,null),
+        'attributed',$10,'pending',$11,$12,$13,$14,$10,null,$17,$18),
        ($4,$5,'instantly','unattributed_inbound','reconcile','email',$7,$9,
         repeat('4',64),'unresolved',null,'pending',$11,null,$13,null,null,
         private.reply_observation_content_sha256(
-          $7,$16,'Cross-writer reply',false,'Re: Cross-writer',$14,$13,$9,false))`,
+          $7,$16,'Cross-writer reply',false,'Re: Cross-writer',$14,$13,$9,false),null,null)`,
       [
         reply.sendRaceObservation,
         reply.sendRaceUnmatchedObservation,
@@ -656,6 +1010,8 @@ async function main(): Promise<void> {
         leadEmail,
         sendRaceExternalThreadId,
         bounceRaceExternalThreadId,
+        reply.version,
+        reply.bounceRaceExecution,
       ],
     );
     await owner.query("commit");
@@ -810,8 +1166,55 @@ async function main(): Promise<void> {
     assert.equal(secondRace.rows[0]?.outcome, "observation_mismatch");
     await (firstRace.client === workerA ? workerB : workerA).query("commit");
 
+    const historyResourceId = randomUUID();
+    const historyOccurredAt = new Date(replyOccurredAt.valueOf() + 86_400_000);
+    const historyArgs = [
+      connectionId,
+      historyResourceId,
+      `synthetic-message-${historyResourceId}`,
+      providerCampaignExternalId,
+      mailboxAddress,
+      leadEmail,
+      historyOccurredAt,
+      new Date(historyOccurredAt.valueOf() + 5_000),
+      historyResourceId.replaceAll("-", "").repeat(2),
+      correlationId,
+    ];
+    const recoverHistorySql = `select outcome from private.recover_outbound_history_send(
+      $1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`;
+    await workerA.query("begin");
+    await workerA.query("set local role provena_worker");
+    assert.equal(
+      (await workerA.query<{ outcome: string }>(recoverHistorySql, historyArgs))
+        .rows[0]?.outcome,
+      "recorded",
+    );
+    await workerB.query("begin");
+    await workerB.query("set local role provena_worker");
+    const concurrentHistoryReplay = workerB.query<{ outcome: string }>(
+      recoverHistorySql,
+      historyArgs,
+    );
+    await waitForCompletionBlock(workerAPid, workerBPid);
+    await workerA.query("commit");
+    assert.equal((await concurrentHistoryReplay).rows[0]?.outcome, "duplicate");
+    await workerB.query("commit");
+    const recoveredSend = await owner.query<{
+      observations: number;
+      deliveries: number;
+    }>(
+      `select count(distinct observation.id)::int as observations,
+        count(delivery.id)::int as deliveries
+      from app.sending_observations observation
+      left join app.message_delivery_events delivery
+        on delivery.sending_observation_id=observation.id and delivery.status='sent'
+      where observation.provider_connection_id=$1 and observation.provider_resource_id=$2`,
+      [connectionId, historyResourceId],
+    );
+    assert.deepEqual(recoveredSend.rows[0], { observations: 1, deliveries: 1 });
+
     process.stdout.write(
-      "SND-14 reply handoff, thread-identity lock order, Person-first ordering, and cross-writer external-message identity race verification passed.\n",
+      "SND-14 reply handoff, final-send/recovery membership-first ordering, thread-identity lock order, Person-first ordering, reply/Resume compensation, cross-writer external-message identity, and concurrent missed-send replay verification passed.\n",
     );
   } finally {
     await Promise.allSettled([owner.end(), workerA.end(), workerB.end()]);

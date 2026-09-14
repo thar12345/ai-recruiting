@@ -367,6 +367,31 @@ describe("SendingSetupCard", () => {
     expect(navigation.router.refresh).toHaveBeenCalledTimes(2);
   });
 
+  it.each(["dirty", "mutation"] as const)(
+    "does not refresh behind %s sequence work",
+    (blocker) => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const rendered = renderWithIntl(
+        <>
+          <form
+            data-outreach-dirty={blocker === "dirty"}
+            data-outreach-mutation
+            aria-busy={blocker === "mutation"}
+          />
+          <SendingSetupCard view={view({ state: "live" })} />
+        </>,
+      );
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(navigation.router.refresh).not.toHaveBeenCalled();
+      rendered.rerender(<SendingSetupCard view={view({ state: "live" })} />);
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(navigation.router.refresh).toHaveBeenCalledOnce();
+    },
+  );
+
   it.each(["ready", "published", "live", "paused"] as const)(
     "refreshes the %s state when a hidden tab becomes visible",
     (state) => {
@@ -1246,9 +1271,8 @@ describe("LaunchCard", () => {
     ).toBeDisabled();
   });
 
-  // Nothing in this deployable records a release, a send or a delivery, so the
-  // launched card states the launch, states the stored allowance, and says the
-  // rest is not recorded rather than standing a zero in for it.
+  // Recording launch intent cannot substitute for provider evidence, and a
+  // setup mailbox cannot substitute for the mailbox mapped to that campaign.
   it("reports the launched campaign without claiming it has sent", () => {
     renderWithIntl(
       <LaunchCard
@@ -1258,10 +1282,10 @@ describe("LaunchCard", () => {
       />,
     );
 
-    expect(screen.getByText("The campaign is launched")).toBeVisible();
+    expect(screen.getByText("Launch recorded in Provena")).toBeVisible();
     expect(
       screen.getByText(
-        "Launched against sarah@warpcareers.com, whose daily allowance is 15 emails.",
+        "The mailboxes assigned to this campaign are listed in Sending progress. A recorded launch does not confirm that sending has started.",
       ),
     ).toBeVisible();
     expect(screen.getByText("Sending has not been confirmed")).toBeVisible();
@@ -1283,6 +1307,91 @@ describe("LaunchCard", () => {
     );
 
     expect(screen.getByRole("button", { name: "Pause to edit" })).toBeEnabled();
+  });
+
+  it("names the mapped provider mailbox without attributing launch to the setup's older mailbox", () => {
+    const base = pauseProgress("pausing");
+    const provider = {
+      ...base.providerCampaigns[0]!,
+      mailboxEmail: "actual-sender@synthetic.example",
+    };
+    renderWithIntl(
+      <LaunchCard
+        control={control()}
+        runtimeAvailable
+        view={view({ state: "live" })}
+        progress={{
+          ...base,
+          aggregateState: "launching",
+          providerCampaigns: [provider],
+          mailboxes: [{ kind: "provider", value: provider }],
+        }}
+      />,
+    );
+    expect(screen.getByText("actual-sender@synthetic.example")).toBeVisible();
+    expect(
+      screen.queryByText(/sarah@warpcareers.com/u),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps archived provider stop progress visible without recovery actions", () => {
+    const base = pauseProgress("waiting_for_evidence");
+    const provider = {
+      ...base.providerCampaigns[0]!,
+      mailboxHealthHalt: {
+        haltedAt: now.toISOString(),
+        reason: "bounce_rate" as const,
+        waitingCandidateCount: 1,
+      },
+    };
+    renderWithIntl(
+      <LaunchCard
+        roleArchived
+        runtimeAvailable
+        view={view({ state: "stopped" })}
+        progress={{
+          ...base,
+          campaignStatus: known("archived"),
+          providerCampaigns: [provider],
+          mailboxes: [{ kind: "provider", value: provider }],
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Waiting for provider stop confirmation"),
+    ).toBeVisible();
+    expect(screen.getAllByText("sarah@warpcareers.com")).toHaveLength(2);
+    expect(
+      screen.getByText("Pausing sending · Waiting for Instantly to confirm"),
+    ).toBeVisible();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("only confirms an archived provider stop from observed stop evidence", () => {
+    const base = pauseProgress("paused");
+    const provider = {
+      ...base.providerCampaigns[0]!,
+      launchState: known("stopped" as const),
+      observedState: known("stopped" as const),
+      desiredState: known("stopped" as const),
+    };
+    renderWithIntl(
+      <LaunchCard
+        roleArchived
+        view={view({ state: "stopped" })}
+        progress={{
+          ...base,
+          campaignStatus: known("archived"),
+          aggregateState: "stopped",
+          providerCampaigns: [provider],
+          mailboxes: [{ kind: "provider", value: provider }],
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Provider stop confirmed — role archived"),
+    ).toBeVisible();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("blocks pause while campaign execution is unavailable", () => {
@@ -1362,7 +1471,7 @@ describe("LaunchCard", () => {
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
     expect(
-      screen.queryByText("The campaign is launched"),
+      screen.queryByText("Launch recorded in Provena"),
     ).not.toBeInTheDocument();
   });
 
@@ -1424,7 +1533,7 @@ describe("LaunchCard", () => {
       />,
     );
 
-    expect(screen.getByText("Stopped — role archived")).toBeVisible();
+    expect(screen.getByText("Role archived")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Launch campaign" }),
     ).not.toBeInTheDocument();

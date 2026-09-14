@@ -5,12 +5,14 @@ import { useFormatter, useTranslations } from "next-intl";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import type { CampaignSendingStateView } from "../campaign-sending-state-view-model";
+import {
+  providerCampaignIsLive,
+  type CampaignSendingStateView,
+} from "../campaign-sending-state-view-model";
 import { ResumeMailboxSendsControl } from "./resume-mailbox-sends-control";
 
-function known(
-  value:
-    { kind: "known"; value: string } | { kind: "unknown"; raw: string } | null,
+function known<T extends string>(
+  value: { kind: "known"; value: T } | { kind: "unknown"; raw: string } | null,
 ) {
   return value?.kind === "known" ? value.value : null;
 }
@@ -20,9 +22,11 @@ function transitionBadgeVariant(state: string | null) {
 }
 
 export function CampaignSendingProgress({
+  readOnly = false,
   runtimeAvailable,
   view,
 }: Readonly<{
+  readOnly?: boolean;
   runtimeAvailable: boolean;
   view: CampaignSendingStateView;
 }>) {
@@ -63,15 +67,17 @@ export function CampaignSendingProgress({
                 className="flex flex-wrap items-center justify-between gap-2"
               >
                 <span>{provider.mailboxEmail}</span>
-                <ResumeMailboxSendsControl
-                  mailbox={provider.mailboxEmail}
-                  roleId={view.roleId}
-                  runtimeAvailable={runtimeAvailable}
-                  sendingInboxId={provider.sendingInboxId}
-                  waitingCandidateCount={
-                    provider.mailboxHealthHalt?.waitingCandidateCount ?? 0
-                  }
-                />
+                {!readOnly ? (
+                  <ResumeMailboxSendsControl
+                    mailbox={provider.mailboxEmail}
+                    roleId={view.roleId}
+                    runtimeAvailable={runtimeAvailable}
+                    sendingInboxId={provider.sendingInboxId}
+                    waitingCandidateCount={
+                      provider.mailboxHealthHalt?.waitingCandidateCount ?? 0
+                    }
+                  />
+                ) : null}
               </div>
             ))}
           </AlertDescription>
@@ -99,7 +105,9 @@ export function CampaignSendingProgress({
                   {mailbox.value.email}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {t("setup", { state: mailbox.value.warmupStatus })}
+                  {t("setup", {
+                    state: t(`setupStates.${mailbox.value.warmupStatus}`),
+                  })}
                 </p>
                 {mailbox.value.safeToSendAt ? (
                   <p className="text-xs text-muted-foreground">
@@ -119,6 +127,14 @@ export function CampaignSendingProgress({
             provider.latestTransition?.state ?? null,
           );
           const transitionStep = known(provider.latestTransition?.step ?? null);
+          const launchState = known(provider.launchState);
+          const hasCurrentStateEvidence =
+            launchState === "live"
+              ? providerCampaignIsLive(provider)
+              : launchState === "paused" || launchState === "stopped"
+                ? provider.currentEvidence.generation &&
+                  known(provider.observedState) === launchState
+                : true;
           return (
             <li key={provider.id} className="rounded-md border p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -126,21 +142,25 @@ export function CampaignSendingProgress({
                   {provider.mailboxEmail}
                 </p>
                 <Badge variant={transitionBadgeVariant(transitionState)}>
-                  {known(provider.launchState) ?? t("unknown")}
+                  {launchState === null
+                    ? t("unknown")
+                    : !hasCurrentStateEvidence
+                      ? t("waitingForConfirmation")
+                      : t(`launchStates.${launchState}`)}
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">
                 {transitionStep
                   ? t("transition", {
-                      step: transitionStep,
-                      state: transitionState ?? t("unknown"),
+                      step: t(`steps.${transitionStep}`),
+                      state:
+                        transitionState === null
+                          ? t("unknown")
+                          : t(`transitionStates.${transitionState}`),
                     })
-                  : t("generation", {
-                      desired: String(provider.desiredGeneration),
-                      observed: String(
-                        provider.observedGeneration ?? t("unknown"),
-                      ),
-                    })}
+                  : provider.currentEvidence.generation
+                    ? null
+                    : t("waitingForConfirmation")}
               </p>
               {provider.latestTransition?.failureCode ? (
                 <Alert variant="destructive" role="alert" className="mt-2">
@@ -156,7 +176,7 @@ export function CampaignSendingProgress({
                   {t("checkedAt", {
                     date: format.dateTime(
                       new Date(provider.lastReconciledAt),
-                      "shortDate",
+                      "shortDateTime",
                     ),
                   })}
                 </p>

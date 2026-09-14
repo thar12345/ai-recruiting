@@ -1742,6 +1742,15 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return sendingHistory.recordInboundObservation(...arguments_);
     },
+    reconcileSequenceCompletions: async (
+      ...arguments_: Parameters<
+        SendingProviderStateRecoveryStore["reconcileSequenceCompletions"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingProviderState.reconcileSequenceCompletions(...arguments_);
+    },
     listProviderCampaignRecoveryCandidates: async (
       ...arguments_: Parameters<
         SendingProviderStateRecoveryStore["listProviderCampaignRecoveryCandidates"]

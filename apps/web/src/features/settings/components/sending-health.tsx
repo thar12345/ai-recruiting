@@ -68,7 +68,14 @@ export function SendingHealth({
         <p className="text-sm text-muted-foreground">{t("todayUnavailable")}</p>
       ) : (
         <p className="text-sm">
-          <span>{t("today", health.today)}</span>
+          <span>
+            {t("today", {
+              allowance: health.today.allowance,
+              released: health.today.released,
+              sent: health.today.sent,
+              mailboxCount: health.today.mailboxCount,
+            })}
+          </span>
           {health.today.carriedOver > 0 ? (
             <span className="ms-1">
               {t("carriedOver", { count: health.today.carriedOver })}
@@ -111,7 +118,14 @@ export function SendingHealth({
               <h3 className="font-medium">{mailbox.email}</h3>
               {mailbox.today.kind === "measured" ? (
                 <p className="text-sm">
-                  <span>{t("mailboxToday", mailbox.today)}</span>
+                  <span>
+                    {t("mailboxToday", {
+                      allowance: mailbox.today.allowance,
+                      released: mailbox.today.released,
+                      sent: mailbox.today.sent,
+                      rampDay: mailbox.today.rampDay,
+                    })}
+                  </span>
                   {mailbox.today.carriedOver > 0 ? (
                     <span className="ms-1">
                       {t("carriedOver", {

@@ -480,6 +480,7 @@ function databaseHandle(
     recordSequenceCompleted: vi.fn(),
     settleAttribution: vi.fn(),
     listProviderCampaignRecoveryCandidates: vi.fn().mockResolvedValue([]),
+    reconcileSequenceCompletions: vi.fn().mockResolvedValue(0),
     recordProviderCampaignRecovery: vi.fn(),
     listSuppressedLeadRecoveryCandidates: vi.fn().mockResolvedValue([]),
     recordSuppressedLeadRecovery: vi.fn(),

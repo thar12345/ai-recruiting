@@ -210,9 +210,35 @@ describe("OutreachScreen", () => {
       sending: Object.freeze({ status: "unavailable" }),
     });
 
-    expect(screen.getByText("Stopped — role archived")).toBeVisible();
+    expect(screen.getByText("Role archived")).toBeVisible();
     expect(
       screen.queryByText("Launch gates could not be checked"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("retains independently loaded provider progress on an archived Role with unreadable setup", () => {
+    renderScreen({
+      roleStatus: "archived",
+      sending: { status: "unavailable" },
+      campaignSending: {
+        status: "ready",
+        view: {
+          roleId: "66666666-6666-4666-8666-666666666666",
+          campaignId: "33333333-3333-4333-8333-333333333333",
+          campaignStatus: { kind: "known", value: "archived" },
+          currentVersionId: null,
+          launchedVersionId: null,
+          observedAt: now.toISOString(),
+          aggregateState: "waiting_for_evidence",
+          providerCampaigns: [],
+          mailboxes: [],
+        },
+      },
+    });
+    expect(screen.getByText("Sending progress")).toBeVisible();
+    expect(screen.getByText("Provider state needs confirmation")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /Resume/u }),
     ).not.toBeInTheDocument();
   });
 });

@@ -67,7 +67,14 @@ export function MailboxHealth({
             <h4 className="font-medium wrap-anywhere">{mailbox.email}</h4>
             {mailbox.today.kind === "measured" ? (
               <p className="text-sm">
-                <span>{t("today", mailbox.today)}</span>
+                <span>
+                  {t("today", {
+                    allowance: mailbox.today.allowance,
+                    released: mailbox.today.released,
+                    sent: mailbox.today.sent,
+                    rampDay: mailbox.today.rampDay,
+                  })}
+                </span>
                 {mailbox.today.carriedOver > 0 ? (
                   <span className="ms-1">
                     {t("carriedOver", {

@@ -42,7 +42,7 @@ function known(
 ) {
   return value?.kind === "known" ? value.value : null;
 }
-function isLive(row: ProviderCampaignLaunchProgress) {
+export function providerCampaignIsLive(row: ProviderCampaignLaunchProgress) {
   return (
     known(row.launchState) === "live" &&
     known(row.desiredState) === "active" &&
@@ -104,7 +104,7 @@ export function aggregateCampaignSendingState(
       ? "stopped"
       : "pausing";
   }
-  const liveCount = rows.filter(isLive).length;
+  const liveCount = rows.filter(providerCampaignIsLive).length;
   if (liveCount === rows.length) return "live";
   if (liveCount > 0) return "partially_live";
   if (

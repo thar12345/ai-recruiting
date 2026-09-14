@@ -73,6 +73,102 @@ function view(): CampaignSendingStateView {
 }
 
 describe("CampaignSendingProgress", () => {
+  it("explains pending copy and sending configuration without exposing machine state labels", () => {
+    const initial = view();
+    const provider = {
+      ...initial.providerCampaigns[0]!,
+      mailboxHealthHalt: null,
+      launchState: known("created" as const),
+      latestTransition: {
+        ...initial.providerCampaigns[0]!.latestTransition!,
+        step: known("configure_day" as const),
+        state: known("pending" as const),
+      },
+    };
+    renderWithIntl(
+      <CampaignSendingProgress
+        view={{
+          ...initial,
+          aggregateState: "launching",
+          providerCampaigns: [provider],
+          mailboxes: [{ kind: "provider", value: provider }],
+        }}
+        runtimeAvailable={false}
+      />,
+    );
+    expect(
+      screen.getByText("Preparing today's sending limits · Waiting to start"),
+    ).toBeVisible();
+    expect(screen.getByText("Campaign created")).toBeVisible();
+    expect(screen.queryByText(/configure_day/u)).not.toBeInTheDocument();
+  });
+
+  it("does not call a mailbox Live when its stored authorization is stale", () => {
+    const initial = view();
+    const provider = {
+      ...initial.providerCampaigns[0]!,
+      mailboxHealthHalt: null,
+      launchState: known("live" as const),
+      desiredState: known("active" as const),
+      observedState: known("active" as const),
+      authorization: {
+        ...initial.providerCampaigns[0]!.authorization,
+        state: known("confirmed" as const),
+      },
+      currentEvidence: {
+        generation: true,
+        serializedVersion: true,
+        authorizationWindow: false,
+      },
+    };
+    renderWithIntl(
+      <CampaignSendingProgress
+        view={{
+          ...initial,
+          aggregateState: "launching",
+          providerCampaigns: [provider],
+          mailboxes: [{ kind: "provider", value: provider }],
+        }}
+        runtimeAvailable={false}
+      />,
+    );
+    expect(screen.getByText("Waiting for confirmation")).toBeVisible();
+    expect(screen.queryByText(/^live$/iu)).not.toBeInTheDocument();
+  });
+
+  it.each(["paused", "stopped"] as const)(
+    "does not confirm %s from an older provider generation",
+    (state) => {
+      const initial = view();
+      const provider = {
+        ...initial.providerCampaigns[0]!,
+        mailboxHealthHalt: null,
+        launchState: known(state),
+        desiredState: known(state),
+        observedState: known(state),
+        currentEvidence: {
+          ...initial.providerCampaigns[0]!.currentEvidence,
+          generation: false,
+        },
+      };
+      renderWithIntl(
+        <CampaignSendingProgress
+          view={{
+            ...initial,
+            aggregateState: "pausing",
+            providerCampaigns: [provider],
+            mailboxes: [{ kind: "provider", value: provider }],
+          }}
+          runtimeAvailable={false}
+        />,
+      );
+      expect(screen.getByText("Waiting for confirmation")).toBeVisible();
+      expect(
+        screen.queryByText(state === "paused" ? "Paused" : "Stopped"),
+      ).not.toBeInTheDocument();
+    },
+  );
+
   it("shows mailbox health halt truth and a keyboard-reachable disabled reason", () => {
     renderWithIntl(
       <CampaignSendingProgress view={view()} runtimeAvailable={false} />,

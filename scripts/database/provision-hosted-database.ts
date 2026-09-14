@@ -194,6 +194,12 @@ const reviewedEmptyStagingUpgrades = Object.freeze([
     toCurrent: "20260914020000",
     toMinimum: "20260908022000",
   }),
+  Object.freeze({
+    fromCurrent: "20260906070000",
+    fromMinimum: "20260904200000",
+    toCurrent: "20260914050000",
+    toMinimum: "20260908022000",
+  }),
 ]);
 
 // Non-empty staging contract bridges are separately reviewed maintenance
@@ -225,6 +231,19 @@ const reviewedStagingContractBridges = Object.freeze([
       "20260908022000",
     ]),
     toCurrent: "20260914020000",
+    toMinimum: "20260908022000",
+  }),
+  Object.freeze({
+    fromCurrent: "20260906070000",
+    fromMinimum: "20260904200000",
+    intermediateMinimums: Object.freeze([
+      "20260904200000",
+      "20260907053807",
+      "20260907221500",
+      "20260908021000",
+      "20260908022000",
+    ]),
+    toCurrent: "20260914050000",
     toMinimum: "20260908022000",
   }),
 ]);

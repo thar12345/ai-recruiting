@@ -90,16 +90,16 @@ function readRetryAfterSeconds(response: Response): number | null {
 /**
  * Run one SDK call and translate its failures into the executor's taxonomy.
  *
- * A `ResponseError` is a definite answer and becomes a `ProviderCallError`
- * classified from the status. A body that is not JSON, or that fails its
- * schema, is likewise definite. A `RequiredError` means the SDK refused to
- * send at all. Everything else — `FetchError` wrapping a timeout or abort, or
- * a socket failure — is rethrown untouched so the executor records the call
- * as ambiguous: the request may have been executed.
+ * Reads and simulations classify HTTP/schema failures as rejections. A paid
+ * order's 408, server error or malformed success cannot prove that it was not
+ * placed, so its durable owner must reconcile before another order. A
+ * `RequiredError` means the SDK refused to send at all. Transport failures
+ * remain ambiguous for the same reason.
  */
 export async function withProviderCall<T>(
   trace: InstantlyCallTrace,
   run: () => Promise<T>,
+  paidOrder = false,
 ): Promise<T> {
   try {
     const value = await run();
@@ -109,6 +109,8 @@ export async function withProviderCall<T>(
     if (error instanceof ResponseError) {
       const status = error.response.status;
       trace.statusBucket = bucketHttpStatus(status);
+      if (paidOrder && (status === 408 || status >= 500))
+        throw new Error("provider_mutation_unconfirmed");
       throw new ProviderCallError(
         `provider_http_${String(status)}`,
         classifyProviderHttpStatus(
@@ -121,10 +123,13 @@ export async function withProviderCall<T>(
       // Only `parseResponse` raises this inside a call, and the SDK reads a
       // body only after a 2xx status.
       trace.statusBucket = "http_2xx";
+      if (paidOrder && error.message === "provider_response_malformed")
+        throw new Error("provider_mutation_unconfirmed");
       throw error;
     }
     if (error instanceof SyntaxError) {
       trace.statusBucket = "http_2xx";
+      if (paidOrder) throw new Error("provider_mutation_unconfirmed");
       throw new ProviderCallError(
         "provider_response_malformed",
         malformedResponseDetails,
@@ -164,7 +169,11 @@ export function createInstantlyCallRunner(
     const outcome = await callProviderWithDeadline(
       context,
       async (signal) => {
-        const value = await withProviderCall(trace, () => run(signal, trace));
+        const value = await withProviderCall(
+          trace,
+          () => run(signal, trace),
+          method === "placeDomainOrder",
+        );
         captured = Object.freeze({ value });
       },
       () => Object.freeze({ externalId: null, outcome: "accepted" as const }),

@@ -563,6 +563,105 @@ describe("persisted Members card", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("refreshes active Sending while its setup read is unavailable and stops when that fallback is removed", () => {
+    vi.useFakeTimers();
+    const rendered = renderWithIntl(
+      <MembersCard
+        data={data({ pending: false, preLaunch: false })}
+        gate="open"
+        refreshSending
+      />,
+    );
+    advance();
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
+    rendered.rerender(
+      <MembersCard
+        data={data({ pending: false, preLaunch: false, campaignPaused: true })}
+        gate="review_needed"
+        refreshSending
+      />,
+    );
+    advance();
+    expect(mocks.router.refresh).toHaveBeenCalledTimes(2);
+    rendered.rerender(
+      <MembersCard
+        data={data({ pending: false, preLaunch: false, archived: true })}
+        gate="open"
+      />,
+    );
+    advance();
+    expect(mocks.router.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("pauses automatic refresh while the sequence has unsaved changes", () => {
+    vi.useFakeTimers();
+    renderWithIntl(<MembersCard data={data()} gate="open" />);
+    const editor = document.createElement("form");
+    editor.setAttribute("data-outreach-dirty", "true");
+    document.body.append(editor);
+    advance();
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    editor.setAttribute("data-outreach-dirty", "false");
+    advance();
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
+    editor.remove();
+  });
+
+  it("refreshes persisted campaign progress when its Members read is unavailable", () => {
+    vi.useFakeTimers();
+    renderWithIntl(
+      <MembersCard
+        data={{ status: "unavailable" }}
+        gate="unavailable"
+        refreshSending
+      />,
+    );
+    advance();
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("pauses automatic refresh during a Sending mutation", () => {
+    vi.useFakeTimers();
+    const rendered = renderWithIntl(
+      <>
+        <form data-outreach-mutation aria-busy="true" />
+        <MembersCard
+          data={data({ pending: false, preLaunch: false })}
+          gate="open"
+          refreshSending
+        />
+      </>,
+    );
+    advance();
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    rendered.rerender(
+      <MembersCard
+        data={data({ pending: false, preLaunch: false })}
+        gate="open"
+        refreshSending
+      />,
+    );
+    advance();
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("shows Role-wide unmatched replies even when there are no campaign members", () => {
+    renderWithIntl(
+      <MembersCard
+        data={data({
+          total: 0,
+          rows: [],
+          pending: false,
+          unmatchedReplies: 2,
+          summary: { kind: "empty", readyCount: 0 },
+        })}
+        gate="open"
+      />,
+    );
+    expect(screen.getByText(/2 email replies await a match/u)).toBeVisible();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
   it("does not poll a hidden page, hidden closed overlay, or active dismissal incorrectly", () => {
     vi.useFakeTimers();
     const visibility = vi

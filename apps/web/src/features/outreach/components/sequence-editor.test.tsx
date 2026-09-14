@@ -266,11 +266,19 @@ describe("the sequence editor", () => {
   it("marks the sequence unsaved as soon as anything is typed", () => {
     renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
     expect(screen.getByText(sequence.editor.saved)).toBeVisible();
+    expect(screen.getByRole("form")).toHaveAttribute(
+      "data-outreach-dirty",
+      "false",
+    );
     fireEvent.change(
       within(stepCard(1)).getByLabelText(sequence.editor.subjectLabel),
       { target: { value: "quick one, {first_name}" } },
     );
     expect(screen.getByText(sequence.editor.unsaved)).toBeVisible();
+    expect(screen.getByRole("form")).toHaveAttribute(
+      "data-outreach-dirty",
+      "true",
+    );
   });
 
   it("posts the campaign lock version back as the decimal string it arrived as", () => {

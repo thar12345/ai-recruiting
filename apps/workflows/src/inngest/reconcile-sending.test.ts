@@ -215,6 +215,7 @@ describe("reconcile-sending-v1", () => {
           readCampaign: vi.fn(),
         },
         store: {
+          reconcileSequenceCompletions: vi.fn(async () => 0),
           listProviderCampaignRecoveryCandidates: vi.fn(async () => {
             order.push("provider-state");
             return [];

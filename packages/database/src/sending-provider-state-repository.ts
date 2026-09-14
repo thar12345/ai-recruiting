@@ -65,6 +65,23 @@ export function createSendingProviderStateRepository(
     }
   };
   return Object.freeze({
+    async reconcileSequenceCompletions(requestedLimit: number) {
+      limit(requestedLimit, 100);
+      const row = one(
+        await query`
+        select private.reconcile_sequence_completions(
+          ${requestedLimit}::pg_catalog.int4
+        ) as "completedCount"
+      `,
+      );
+      if (
+        !Number.isInteger(row.completedCount) ||
+        (row.completedCount as number) < 0 ||
+        (row.completedCount as number) > requestedLimit
+      )
+        throw new Error("sending_provider_state_invalid_result");
+      return row.completedCount as number;
+    },
     async listProviderCampaignRecoveryCandidates(
       requestedLimit: Parameters<
         SendingProviderStateRecoveryStore["listProviderCampaignRecoveryCandidates"]

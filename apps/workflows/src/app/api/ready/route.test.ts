@@ -475,6 +475,7 @@ function databaseHandle(
     settle: vi.fn().mockResolvedValue("lease_lost"),
     commitPage: vi.fn(),
     recordInboundObservation: vi.fn(),
+    reconcileSequenceCompletions: vi.fn().mockResolvedValue(0),
     listProviderCampaignRecoveryCandidates: vi.fn().mockResolvedValue([]),
     recordProviderCampaignRecovery: vi.fn(),
     listSuppressedLeadRecoveryCandidates: vi.fn().mockResolvedValue([]),

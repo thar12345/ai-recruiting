@@ -65,8 +65,8 @@ import {
  * and any future register cannot phrase the same state differently.
  *
  * The expanded card is the editor once the Role Brain is approved, and read-only
- * otherwise. A launched campaign stays read-only whatever the Brain says -- it
- * is sending the version it launched -- and carries one action, which is to
+ * otherwise. A launched campaign stays read-only whatever the Brain says and
+ * carries one action, which is to
  * pause so the copy can change.
  *
  * The history sits in the expanded card rather than beside the collapsed line:
@@ -204,7 +204,7 @@ function SequenceStateBadge({
       );
     case "live":
       return (
-        <Badge variant="success">
+        <Badge variant="info">
           <SendIcon data-icon="inline-start" aria-hidden="true" />
           {t("statuses.live")}
         </Badge>
@@ -329,11 +329,7 @@ export function SequenceCard({
 
   return (
     <Collapsible className="group/sequence" defaultOpen={opensExpanded}>
-      {/*
-        A campaign that has gone dark says so in its border as well as in its
-        pill and its line, because the paused card is the one state where a
-        Role looks busy and is sending nothing.
-      */}
+      {/* The border marks the recorded pause; provider confirmation belongs to Sending progress. */}
       <Card className={paused ? "border-warning/40" : undefined} size="sm">
         <CardHeader>
           <CardTitle>{t("title")}</CardTitle>
@@ -358,7 +354,7 @@ export function SequenceCard({
           </CardAction>
         </CardHeader>
 
-        <CollapsibleContent>
+        <CollapsibleContent keepMounted={editorDirty}>
           <CardContent className="flex flex-col gap-4">
             {view.summaryLine.kind === "paused_for_editing" ? (
               <Alert variant="warning" role="status">

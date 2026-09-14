@@ -402,8 +402,12 @@ independently of page rows. The Outreach Members card reads that protected
 snapshot in its own loading/failure boundary, with 50-row pages, complete
 campaign totals and persisted batch/exclusion history. Per-Member batch dismissal
 survives reload and preserves that history. Pending rows refresh every twenty
-seconds while the tab is visible, with automatic refresh paused behind dialogs,
-sheets or a batch-dismissal write. Unavailable enrichment and sending detail
+seconds while the tab is visible; live sending also refreshes through the Sending
+card's existing poller, with a Members fallback if that card is unavailable.
+Automatic refresh pauses behind dialogs, sheets, mutations and unsaved sequence
+copy. Collapsing a dirty sequence preserves its editor. Local launch is labelled
+as recorded in Provena; provider Live, Paused and Stopped require matching current
+generation evidence. Archived Roles retain read-only stop progress. Unavailable enrichment and sending detail
 stays labelled unavailable; export history is stored truth. The campaign-wide
 HeyReach entry uses a protected whole-campaign count of current LinkedIn-only
 members with no export-row lineage, independently of the visible page; bounced
@@ -456,7 +460,11 @@ whose acknowledgement is scoped to the exact dispatch generation.
 handoff with one identifiers-only event, atomically. The processor composes the
 reply, unattributed-inbound, SND-12 send and per-lead-completion reducers and the
 hard-bounce reducer over worker-only database adapters. Matched replies stop
-applicable Sending work in the same transaction, while unmatched replies become
+applicable Sending work in the same transaction. A concurrent undispatched Resume
+is superseded; a possibly dispatched Resume remains reconciliation-only and
+settles into one compensating Stop without clearing reply or other-Role holds.
+Resume also refuses unsafe or replied provider lead readback before dispatch.
+Unmatched replies become
 ownerless conversations, messages and replies with durable pending Triage work,
 without guessing an owner. Reply content is canonical plain text, including
 sanitised HTML-only input, or an explicit unavailable state. For a hard bounce,
@@ -466,13 +474,22 @@ attributable hard bounce globally invalidates that contact method through the
 Contact Enrichment command; selection/status mismatch preserves that safety
 change and adds deduplicated operator evidence. It creates no suppression.
 A send records its outbound message, first-send fact and authorized-day ledger
-count without reopening lifecycle. Completion requires attributed send evidence
-for every actual step in the enrollment's immutable version and an active,
-reply-free enrollment; raw send count and campaign-level completion prove
-nothing. Exact outbound-history attribution has a scoped, opaque-cursor Instantly
-page adapter. It settles known provisional sends and surfaces rows with no durable
-observation without advancing them, but does not record fully lost callbacks; no
-polling worker is scheduled until SND-15 owns durable pagination and recovery.
+count without reopening lifecycle. The last confirmed and attributed send
+atomically completes an active, unheld, reply-free enrollment and its membership
+once every actual immutable-version step has evidence. Its completion time is
+the latest first-send time across those steps; a completion callback only
+corroborates. The five-minute reconciler also recovers up to one hundred eligible
+older rows through a worker-only, database-only command. Raw send count and
+campaign-level completion prove nothing. Exact outbound-history attribution has a scoped, opaque-cursor Instantly
+page adapter. The five-minute reconciler can also recover a fully missed send
+from stable provider-resource evidence through the same protected identity and
+send reducers. A nearby already-counted ID-less webhook keeps polling unresolved
+until full-copy attribution; a late ID-less webhook near a counted poll stays
+pending rather than being counted again or certified as a duplicate by timing.
+Distinct stable resource IDs remain distinct sends. The existing whole-page
+ambiguity guard and immutable-copy matching still own step attribution. An exact
+step bounce arriving before its send allocates the outbound message before
+recording delivery, and the later send adopts that message without undoing bounce.
 
 `POST /api/webhooks/instantly/[connectionPublicId]` is a live workflows route.
 It requires the configured static Instantly bearer, reads at most 64 KiB once,

@@ -721,44 +721,47 @@ describe("campaign-scoped lead contracts", () => {
       value: { items: [{ enrollmentId: null }] },
     });
   });
-  it("reads exact enrollment metadata and observed step/status evidence", async () => {
-    const h = harness(() =>
-      jsonResponse({
-        items: [
-          lead({
-            status_summary: {
-              lastStep: {
-                stepID: INBOX,
-                from: "campaign",
-                timestamp_executed: FROM,
+  it.each([INBOX, "0_0_0", "0_2_0"])(
+    "reads exact enrollment metadata and observed step/status evidence for %s",
+    async (stepId) => {
+      const h = harness(() =>
+        jsonResponse({
+          items: [
+            lead({
+              status_summary: {
+                lastStep: {
+                  stepID: stepId,
+                  from: "campaign",
+                  timestamp_executed: FROM,
+                },
               },
+            }),
+          ],
+        }),
+      );
+      expect(
+        await h.adapter.listLeads(
+          { ...PAGE, campaignId: CAMPAIGN, emails: [EMAIL] },
+          context(),
+        ),
+      ).toMatchObject({
+        outcome: "accepted",
+        value: {
+          items: [
+            {
+              enrollmentId: ENROLLMENT,
+              lastStep: { id: stepId, source: "campaign", executedAt: FROM },
             },
-          }),
-        ],
-      }),
-    );
-    expect(
-      await h.adapter.listLeads(
-        { ...PAGE, campaignId: CAMPAIGN, emails: [EMAIL] },
-        context(),
-      ),
-    ).toMatchObject({
-      outcome: "accepted",
-      value: {
-        items: [
-          {
-            enrollmentId: ENROLLMENT,
-            lastStep: { id: INBOX, source: "campaign", executedAt: FROM },
-          },
-        ],
-      },
-    });
-    expect(h.requests[0]?.body).toEqual({
-      campaign: CAMPAIGN,
-      contacts: [EMAIL],
-      limit: 10,
-    });
-  });
+          ],
+        },
+      });
+      expect(h.requests[0]?.body).toEqual({
+        campaign: CAMPAIGN,
+        contacts: [EMAIL],
+        limit: 10,
+      });
+    },
+  );
   it.each([
     ["stopLead", -1],
     ["resumeLead", null],

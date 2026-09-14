@@ -58,3 +58,10 @@ test("the Database workflow re-provisions after drift, after the recovery drill 
     /run: pnpm local:setup\s+- name: Install the acceptance browser\s+run: pnpm --filter @provena\/web exec playwright install --with-deps chromium\s+- name: Smoke-test the local workflow runtime\s+run: pnpm test:integration/u,
   );
 });
+
+test("the checked enrollment-control lane executes reply/Resume concurrency too", () => {
+  assert.equal(
+    packageJson.scripts["test:enrollment-control-concurrency"],
+    "tsx scripts/local/verify-enrollment-control-concurrency.ts --database-port=54322 && tsx scripts/local/verify-reply-handoff-concurrency.ts --database-port=54322 --confirm-disposable-local",
+  );
+});

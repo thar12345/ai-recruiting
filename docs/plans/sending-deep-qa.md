@@ -1,0 +1,170 @@
+# Sending deep QA and remediation
+
+| Field                    | Value                                                     |
+| ------------------------ | --------------------------------------------------------- |
+| Status                   | Active                                                    |
+| Owner                    | Codex, with provider, database/state, and UI audit agents |
+| Tracking                 | User-requested sending QA, 2026-09-14                     |
+| Target branch            | `main`                                                    |
+| Verified repository base | `df7561e1acb37fc4549e746b0044e698f77855f1`                |
+| Last verified            | 2026-09-14                                                |
+
+## Outcome
+
+Verify campaign creation and confirmation, exact sequence transfer, sending
+admission and execution, reply-driven stops, completion, independent holds,
+recovery, and truthful UI state. Fix reproducible defects and record separately
+what deterministic tests and actual provider observations establish.
+
+The user authorizes GitHub commits, pushes, PRs and merges, enabling relevant
+gates, Instantly testing, and necessary spend with a heads-up. Live recipients
+must be operator-controlled. No production candidate is an implicit fixture.
+
+## Current evidence and constraints
+
+- The original checkout is an older planning branch with pre-existing changes;
+  remediation uses an isolated worktree and `fix/sending-deep-qa`.
+- The running local apps belong to another worktree. Its database and provider
+  state must be preserved. Shared fixed-port tests require exclusive ownership;
+  only processes started by this task may be stopped.
+- PR [472](https://github.com/provena-eng/provena-os/pull/472) owns the known
+  ambiguous-launch recovery after warm-up drift. It merged during this audit;
+  the QA branch fast-forwarded to that reviewed main revision.
+- Provider capability evidence and release authority are separate from runtime
+  configuration. Enabling a flag does not establish an unobserved capability.
+- The separate Triage product remains unavailable; reply capture and stopping
+  are in scope, fabricated classification is not.
+
+## Sources and decisions
+
+The sending requirements, architecture, screens, PRD, accepted ADRs, and
+Outreach QA runbook define acceptance. Checked code, tests, migrations and dated
+provider observations establish current behavior. Historical plans do not prove
+current activation. The audit covers adjacent Publish, Contact Enrichment,
+auth, suppression and workflow seams where sending depends on them.
+
+## Delivery and resource ownership
+
+| Slice                   | Owner          | Scope                                                                        | Status |
+| ----------------------- | -------------- | ---------------------------------------------------------------------------- | ------ |
+| Provider contracts      | Provider agent | Instantly adapters, provider state recovery and regressions                  | Active |
+| Lifecycle safety        | State agent    | Reply/resume race, SQL migration, pgTAP and compatibility                    | Active |
+| UI truth                | UI agent       | Refresh, unmatched reply visibility, components and browser regressions      | Active |
+| Integration and live QA | Root           | Test environment, completion audit, provider observations, review and GitHub | Active |
+
+Root serializes all database, provider, gate and browser operations. Agents do
+not reset local state, start shared servers, or perform provider effects.
+
+## Acceptance criteria
+
+- [ ] Campaign create uncertainty reconciles without duplicate creation.
+- [x] Provider sequence and sender closing match reviewed immutable copy.
+- [ ] Release, allowance, schedule and pause/resume enforce current authority.
+- [ ] Confirmed sends update the exact enrollment and ledger once.
+- [ ] Replies stop applicable work, including concurrent Resume and late events.
+- [ ] Completion requires all actual immutable sequence steps and no reply.
+- [ ] Suppression and health holds survive retries and independent controls.
+- [ ] UI state converges after background work and preserves active edits.
+- [ ] Regression, repository, database and browser gates pass, with limitations
+      explicitly recorded.
+- [ ] Live delivery, follow-up and reply observations are recorded for an
+      operator-controlled test, including cleanup and any unproved behavior.
+
+## Validation evidence
+
+| Scope                  | Evidence                                                                                                                                        | Result                                                                        |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Toolchain              | Pinned Node 24.19.0 and pnpm 11.24.0; frozen install                                                                                            | Passed                                                                        |
+| Provider lead readback | Real `status_summary.lastStep.stepID = 0_0_0`                                                                                                   | Passed adapter regression and live readback                                   |
+| Recovery pagination    | 200 suppressed leads with 100-item provider page maximum                                                                                        | Passed regression                                                             |
+| Repository             | `pnpm check` on Node 24.19.0                                                                                                                    | Passed; 11,086 script/package tests, lint/types and both provider-free builds |
+| Database               | Every `supabase/tests/*.test.sql` via `psql -v ON_ERROR_STOP=1` on owned clean `sending_final`                                                  | 137 suites / 5,611 assertions passed                                          |
+| Concurrency            | `pnpm exec tsx scripts/local/verify-reply-handoff-concurrency.ts --database-port=55522 --allow-alternate-local-port --confirm-disposable-local` | Passed actual two-session schedules                                           |
+| Browser/workflow CI    | Existing authenticated E2E plus new dirty-editor screenshot attachment                                                                          | Pending isolated GitHub checks                                                |
+
+### Reproduced defects and remediation
+
+- Valid Instantly `0_0_0` step coordinates were rejected as non-UUIDs.
+- Suppressed-lead recovery requested 200 records against a 100-record API cap.
+- Resume could mutate a replied or unsafe provider lead, or mark an expired
+  preflight dispatched. Preflight and positive readback now fail closed.
+- Uncertain paid-order responses were treated as definite failures. They now
+  retain ambiguous intent for existing readback rather than risk duplicate orders.
+- A reply could lose its provider Stop behind concurrent Resume. Migration
+  `20260914030000` supersedes unsent Resume and compensates possible dispatch.
+- Final-send completion depended on a separate callback. Migration
+  `20260914040000` derives it from every actual step and provides bounded recovery.
+  Independent review also found an enrollment/membership lock inversion; an
+  actual two-session regression and canonical ancestor-order fix now pass.
+- Dirty sequence collapse lost copy, background refresh interrupted editing,
+  empty member pages hid unmatched replies, and local launch was labelled Live.
+  Component regressions and an authenticated browser regression cover the fixes.
+- Fully missed outbound webhooks were staged by history but not reduced into
+  send facts. Conservative recovery in `20260914050000` preserves ambiguous
+  cross-source events rather than counting them twice; temporal proximity alone
+  does not certify duplicate physical mail.
+- The stricter race fixture exposed an exact-step bounce-before-send null-message
+  failure. `20260914045000` allocates that outbound message before delivery and
+  preserves later send adoption and contact invalidation.
+
+### Database evidence
+
+Owned disposable PostgreSQL on loopback port 55522 preserves the operator's
+existing port-54322 database. A separate clean `sending_regression` database
+replays all checked migrations without product data. Sending suites 43–50,
+62 (sending), 63–69, 97/98 (sending), 104 and 105 passed on that clean database,
+including all 21 completion assertions. These are targeted pgTAP results, not
+the full hosted/local foundation gate. Auth/storage bootstrap ownership differs
+from managed Supabase and is not a proof of managed Storage behavior.
+
+The final sweep, after matching Supabase auth/storage ownership, RLS, extension
+access and migration bookkeeping, passed all 137 database suites / 5,611
+assertions. Concurrency-harness role self-grants were removed before privilege
+tests; no runtime privileges were widened to pass a test. The extended real
+two-session harness passed reply/Resume compensation, reply-first and send-first
+completion, ancestor ordering, skip-locked recovery and concurrent stable-resource
+replay with exactly one observation and delivery.
+
+The earlier broad run reused concurrency fixtures and failed global-count
+assertions. Fresh-database reruns passed those sending assertions. The standard
+foundation/browser commands cannot run safely against the operator's occupied,
+fixed-port stack; the isolated GitHub Database lane remains required.
+
+### Live operator canary, September 14
+
+One named synthetic campaign was created using the production sequence
+serializer and Instantly adapter, with durable test effects in disposable QA.
+This was a provider canary, not a UI-to-Provena-worker acceptance run.
+
+- Exact sender, two-step copy, personalisation and composed closing verified.
+- Daily cap one, September 14-only window, stop-on-reply enabled and all checked
+  tracking/unsubscribe switches disabled; readback matched.
+- Actual first send observed at 21:54:48 UTC, with provider coordinate `0_0_0`.
+  Gmail received the expected content in Spam. Inbox placement is not passed.
+- A routine reply from the authorized recipient was sent at 21:58 UTC.
+  Instantly then reported one reply and the lead terminal after step one.
+  The production inbound-history adapter also read that exact campaign reply
+  with thread and text at 21:58:58 UTC.
+- The canary was paused with confirmed readback after those observations. No
+  domain/mailbox purchase was made, and no follow-up day was authorized.
+- Gmail's authentication summary reported SPF NONE, DKIM PASS and DMARC FAIL;
+  public DNS returned no SPF or DMARC TXT policy. No DNS change was made.
+
+This does not prove next-day follow-up delivery, long-term pacing, daily reset,
+expired-window enforcement, warmed-mailbox readiness, or the local product's
+webhook/recovery path. Runtime gates and capability proofs remain separate.
+
+History recovery repairs prior staged resources when they are replayed, but does
+not rewind already-advanced cursors. Historical gaps older than the overlap need
+an explicit bounded backfill; the completion sweep only repairs rows whose
+confirmed, attributed step evidence already exists.
+Read-only local preflight found schema head `20260914020000`, zero send
+observations, zero unapplied history sends and zero active enrollments. No
+historical local send backfill was therefore needed by this observation.
+
+## Recovery and handoff
+
+Preserve existing operator data and unknown provider effects. Retain ambiguous
+intent for readback. Test-created provider resources must end paused with their
+remaining obligations accounted for. Record exact test commands, results,
+remaining gaps, external effects, and reviewed PR revisions before completion.

@@ -38,7 +38,9 @@ const lead = z.object({
   status_summary: z.object({
     lastStep: z
       .object({
-        stepID: providerId,
+        // This is an opaque sequence coordinate (observed as "0_0_0"),
+        // unlike the UUID identifiers on lead and campaign resources.
+        stepID: z.string().min(1).max(100),
         from: z.string().min(1).max(100),
         timestamp_executed: timestamp,
       })

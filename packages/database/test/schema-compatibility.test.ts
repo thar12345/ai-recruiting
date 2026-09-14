@@ -14,7 +14,7 @@ const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
   it("accepts sourcing repairs, Stage-2 reservation, and cold launch reconciliation", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260914020000");
+    expect(MAX_SCHEMA_REVISION).toBe("20260914050000");
     // The web reads per-stage evidence coverage and released route pools
     // (PRO-211), after a released cohort's cause and the pinned route minimum
     // (PRO-210) and route allocations and generation refusals (PRO-203).
@@ -27,7 +27,7 @@ describe("schema compatibility", () => {
     // scoped cohort-only person-pool count (PRO-210), cohort person pools and
     // refused cycles (PRO-203), scoring failure sub-codes (PRO-204) and
     // employer-facts recovery (PRO-205).
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260914020000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260914050000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
   });
   it.each([

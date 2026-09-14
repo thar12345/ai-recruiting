@@ -426,6 +426,33 @@ function mail(
 }
 
 describe("sending history page repository", () => {
+  it("reduces missed outbound sends atomically instead of only staging observations", async () => {
+    const execute = vi
+      .fn<SendingHistoryQueryExecutor>()
+      .mockResolvedValue([{ observationsPersisted: 1, outcomeGuard: 1 }]);
+    const repository = createSendingHistoryRepository(execute, async () => []);
+    await expect(
+      repository.commitPage({
+        claim: { ...claim, kind: "outbound" },
+        direction: "outbound",
+        observations: [mail({ direction: "outbound", providerStep: "0_0_0" })],
+        observedAt: now,
+      }),
+    ).resolves.toEqual({ observationsPersisted: 1 });
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(sqlText(execute.mock.calls[0])).toContain(
+      "private.recover_outbound_history_send",
+    );
+    expect(sqlText(execute.mock.calls[0])).not.toContain(
+      "private.record_sending_observation",
+    );
+    expect(JSON.parse(String(execute.mock.calls[0]?.[1]))[0]).toMatchObject({
+      id: mail().id,
+      providerStep: "0_0_0",
+      evidenceSha256: expect.stringMatching(/^[0-9a-f]{64}$/u),
+    });
+  });
+
   it("records a complete page through one atomic source-neutral statement", async () => {
     const execute = vi
       .fn<SendingHistoryQueryExecutor>()

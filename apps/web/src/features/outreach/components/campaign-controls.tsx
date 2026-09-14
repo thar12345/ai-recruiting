@@ -42,7 +42,12 @@ export function PauseCampaignForm({
 
   return (
     <div className="flex flex-col gap-3">
-      <form action={action} aria-describedby={feedbackId}>
+      <form
+        action={action}
+        aria-describedby={feedbackId}
+        aria-busy={pending}
+        data-outreach-mutation
+      >
         <input name="campaignId" type="hidden" value={control.campaignId} />
         <input name="lockVersion" type="hidden" value={control.lockVersion} />
         <input name="roleId" type="hidden" value={control.roleId} />
@@ -89,7 +94,12 @@ export function ResumeCampaignForm({
 
   return (
     <div className="flex flex-col gap-3">
-      <form action={action} aria-describedby={feedbackId}>
+      <form
+        action={action}
+        aria-describedby={feedbackId}
+        aria-busy={pending}
+        data-outreach-mutation
+      >
         <input name="campaignId" type="hidden" value={control.campaignId} />
         <input name="clientReviewed" type="hidden" value="false" />
         <input name="lockVersion" type="hidden" value={control.lockVersion} />

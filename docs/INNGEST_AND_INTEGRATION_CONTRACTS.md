@@ -20,6 +20,28 @@ absence holds instead of recreating, and an active suppressed lead receives a
 fresh fenced Stop. With no Instantly key all provider ports remain unavailable
 and it claims no history work.
 
+The same reconciler performs database-only final-send completion recovery in a
+bounded batch of one hundred, even when the provider port is unavailable.
+Completion requires confirmed, applied and attributed evidence for every exact
+immutable step, an active enrollment without holds or a recorded reply, and an
+eligible membership. Both lifecycle rows settle together at the actual final
+send time. Reply processing supersedes an undispatched Resume; a possibly
+dispatched Resume must reconcile and append a compensating Stop without clearing
+reply or independent holds. Paid domain/mailbox order timeouts, server errors and
+malformed success responses retain ambiguous intent for existing order readback
+rather than certifying rejection and risking a duplicate purchase.
+
+Outbound history commits stable resource evidence through a protected send
+recovery command, under the reply writer's canonical ancestor lock order.
+Historical ownership is revalidated after locking. Missing callbacks can thus
+update first-contact and actual-day accounting; attribution still requires
+the existing whole-page ambiguity guard and exact historical copy. A nearby
+already-counted ID-less webhook leaves history unresolved until attribution,
+and an ambiguous late ID-less callback near a counted poll remains pending.
+Different stable resource IDs are not collapsed by time proximity. Exact-step
+bounce-before-send creates its outbound message before recording the bounce;
+a later send adopts that row without clearing the bounce or safety invalidation.
+
 This document constrains future feature implementations. The separate workflow
 deployable, signed registry, local Inngest tooling, PII-free canary, generic
 outbox dispatcher, A2 Role Brain paths, A3 Company Brain generation path, and

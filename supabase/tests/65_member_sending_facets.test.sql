@@ -1,6 +1,6 @@
 -- SND-16/M13: protected Sending facets and confirmed-contact counts.
 begin;
-select plan(122);
+select plan(129);
 grant provena_web, provena_worker, provena_backup to postgres
   with inherit false, set true;
 
@@ -792,6 +792,79 @@ select ok((select status='active' and resumed_at is not null
   and not exists(select 1 from app.enrollment_holds
     where sequence_enrollment_id=pg_temp.m13(264) and cleared_at is null),
   'confirmed Resume activates the enrollment and leaves no causal hold');
+
+-- A reply on another Role arrives after Resume crossed its HTTP boundary.
+-- Keep the exact owner until readback, then compensate in that same lane.
+update app.sequence_enrollments set status='paused' where id=pg_temp.m13(264);
+insert into app.enrollment_holds(sequence_enrollment_id,company_id,
+  campaign_membership_id,cause,applied_by_actor_kind)
+values(pg_temp.m13(264),pg_temp.m13(121),pg_temp.m13(254),'mailbox_unusable','system');
+set local role provena_web;
+insert into m13_results values('reply-race-resume',private.resume_enrollment(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(131),pg_temp.m13(264),pg_temp.m13(5100)));
+set local role provena_worker;
+insert into m13_results select 'reply-race-claim',pg_catalog.to_jsonb(claimed)
+from private.claim_enrollment_control_request(
+  ((select value->>'transitionId' from m13_results where name='reply-race-resume')::uuid),
+  'reply-race',pg_temp.m13(5101),pg_temp.m13(5102),120) claimed;
+insert into m13_results values('reply-race-dispatched',pg_catalog.jsonb_build_object(
+  'outcome',private.mark_enrollment_control_request_dispatched(
+    ((select value->>'transitionId' from m13_results where name='reply-race-resume')::uuid),
+    pg_temp.m13(5101))));
+reset role; set local role provena_migrator;
+select is((select value->>'outcome' from m13_results where name='reply-race-dispatched'),
+  'dispatched','the raced Resume really acquired and crossed the dispatch fence');
+insert into app.enrollment_holds(sequence_enrollment_id,company_id,
+  campaign_membership_id,cause,applied_by_actor_kind,applied_by_provider_connection_id)
+values(pg_temp.m13(264),pg_temp.m13(121),pg_temp.m13(254),
+  'replied_on_other_role','provider',pg_temp.m13(141));
+update app.sequence_enrollments set status='stopping' where id=pg_temp.m13(264);
+set local role provena_worker;
+insert into m13_results select 'reply-race-stale',pg_catalog.to_jsonb(readback)
+from private.record_enrollment_resumed(
+  ((select value->>'transitionId' from m13_results where name='reply-race-resume')::uuid),
+  pg_temp.m13(5101),999,pg_catalog.jsonb_build_object(
+    'providerCampaignId',pg_temp.m13(192),'scope','lead',
+    'observedAt',pg_catalog.clock_timestamp()+interval '1 second',
+    'leadState','active','leadInterestStatus',null)) readback;
+reset role; set local role provena_migrator;
+select ok((select state='running' and claim_token=pg_temp.m13(5101)
+  from app.enrollment_control_transitions where id=(
+    select (value->>'transitionId')::uuid from m13_results where name='reply-race-resume')),
+  'stale-generation readback cannot retire the live Resume claim');
+set local role provena_worker;
+insert into m13_results select 'reply-race-readback',pg_catalog.to_jsonb(readback)
+from private.record_enrollment_resumed(
+  ((select value->>'transitionId' from m13_results where name='reply-race-resume')::uuid),
+  pg_temp.m13(5101),3,pg_catalog.jsonb_build_object(
+    'providerCampaignId',pg_temp.m13(192),'scope','lead',
+    'observedAt',pg_catalog.clock_timestamp()+interval '1 second',
+    'leadState','active','leadInterestStatus',null)) readback;
+reset role; set local role provena_migrator;
+select is((select state from app.enrollment_control_transitions where id=(
+  select (value->>'transitionId')::uuid from m13_results where name='reply-race-resume')),
+  'done','exact active readback settles the old Resume as evidence');
+select is((select count(*)::integer from app.enrollment_control_transitions
+  where sequence_enrollment_id=pg_temp.m13(264) and control_generation=4
+    and kind='stop' and cause='replied_on_other_role' and outbox_event_id is not null),1,
+  'readback atomically appends the reply Stop after the exact Resume');
+select is((select status::text from app.sequence_enrollments where id=pg_temp.m13(264)),
+  'stopping','provider Resume readback cannot expose a replied-on-other-Role member as active');
+select is((select count(*)::integer from app.enrollment_holds
+  where sequence_enrollment_id=pg_temp.m13(264) and cause='replied_on_other_role'
+    and cleared_at is null),1,'compensation preserves the independent reply hold');
+set local role provena_worker;
+insert into m13_results select 'reply-race-duplicate',pg_catalog.to_jsonb(readback)
+from private.record_enrollment_resumed(
+  ((select value->>'transitionId' from m13_results where name='reply-race-resume')::uuid),
+  pg_temp.m13(5101),3,pg_catalog.jsonb_build_object(
+    'providerCampaignId',pg_temp.m13(192),'scope','lead',
+    'observedAt',pg_catalog.clock_timestamp()+interval '1 second',
+    'leadState','active','leadInterestStatus',null)) readback;
+reset role; set local role provena_migrator;
+select is((select count(*)::integer from app.enrollment_control_transitions
+  where sequence_enrollment_id=pg_temp.m13(264) and control_generation>3),1,
+  'duplicate old Resume readback cannot append another Stop');
 
 insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id) values
   (pg_temp.m13(132),pg_temp.m13(121),'Senior SDR','active','UTC',pg_temp.m13(111));

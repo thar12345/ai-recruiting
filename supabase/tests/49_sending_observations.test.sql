@@ -6,7 +6,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(281);
+select plan(289);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -1954,10 +1954,10 @@ select is(
   'as the no-response disposition rather than a generic terminal state');
 
 select ok(
-  (select completed_at = (now() - interval '30 minutes')
+  (select completed_at = (now() - interval '1 day')
    from app.sequence_enrollments
    where id = (select enrollment_id from ob_slot where slot = 4)),
-  'stamped with the observation occurrence, not the moment the reducer happened to run');
+  'stamped with the final confirmed send occurrence, not the later completion callback');
 
 select is(
   (select status::text from app.campaign_memberships
@@ -1985,7 +1985,7 @@ select is((select outcome from ob_done where label = 'replay'), 'already_complet
   'a second completion is a replay, decided before any operand is re-read');
 
 select ok(
-  (select completed_at = (now() - interval '30 minutes')
+  (select completed_at = (now() - interval '1 day')
    from app.sequence_enrollments
    where id = (select enrollment_id from ob_slot where slot = 4)),
   'and does not restamp the completion with the replay time');
@@ -3511,6 +3511,69 @@ select ok(
   and not pg_temp.predicate_admits(
     'app.sending_observations_pending_idx', 'application_state', 'not_applicable'),
   'and still excludes both states that need no consumer');
+
+-- A reply cannot leave an older Resume as the only provider instruction.
+select pg_temp.ob_slot(20, pg_temp.ob(21), pg_temp.ob(9020), 'reply.race@example.test', 'race');
+select pg_temp.ob_slot(21, pg_temp.ob(21), pg_temp.ob(9020), 'reply.other@example.test', 'other');
+update app.sequence_enrollments set status='paused'
+where id in (pg_temp.ob(20009),pg_temp.ob(21009));
+insert into app.enrollment_control_transitions(
+  id,sequence_enrollment_id,provider_campaign_id,campaign_id,role_id,company_id,
+  campaign_membership_id,person_id,contact_method_id,kind,cause,control_generation,
+  desired_target,request_hash,actor_kind)
+select pg_temp.ob(9500+slot.slot),slot.enrollment_id,slot.provider_campaign_id,
+  slot.campaign_id,slot.role_id,pg_temp.ob(21),slot.membership_id,slot.person_id,
+  enrollment.contact_method_id,'resume','mailbox_unusable',1,'active',
+  pg_temp.sha('resume-race-'||slot.slot),'system'
+from ob_slot slot join app.sequence_enrollments enrollment on enrollment.id=slot.enrollment_id
+where slot.slot in (20,21);
+select private.append_enrollment_control_event(pg_temp.ob(9520),pg_temp.ob(900));
+select private.append_enrollment_control_event(pg_temp.ob(9521),pg_temp.ob(900));
+set local role provena_worker;
+insert into ob_obs
+select 'reply-resume-race',recorded.observation_id
+from private.record_sending_observation(pg_temp.ob(30),'reply','webhook',
+  (select inbox_row from ob_inbox where label='one'),'email','reply-resume-race',
+  now(),null,pg_temp.sha('reply-resume-race'),pg_temp.ob(20009),null,
+  pg_temp.ob(900),null,'provider-campaign-20','race@observation-20.example',
+  'reply.race@example.test',null,'reply-resume-race',null,'Reply race.',false,
+  'Re: Synthetic subject','reply.race@example.test',false) recorded;
+insert into ob_reply2
+select 'resume-race',result.outcome,result.queued_control_count,result.held_without_control_count
+from private.record_reply(pg_temp.ob(20009),
+  (select observation_id from ob_obs where label='reply-resume-race'),
+  pg_temp.ob(30),pg_temp.ob(20008),'reply.race@example.test','race@observation-20.example',
+  null,'reply-resume-race',null,'Reply race.',false,'Re: Synthetic subject',now(),false,
+  (select inbox_row from ob_inbox where label='one'),pg_temp.ob(900),
+  'reply.race@example.test') result;
+select is((select outcome from ob_reply2 where label='resume-race'),'recorded',
+  'reply commits while this enrollment and another Role have queued Resume');
+select * from private.claim_enrollment_control_request(
+  pg_temp.ob(9520),'reply-race',pg_temp.ob(9530),pg_temp.ob(9540),120);
+select * from private.claim_enrollment_control_request(
+  pg_temp.ob(9521),'reply-race-other',pg_temp.ob(9531),pg_temp.ob(9541),120);
+reset role; set local role provena_migrator;
+select is((select state from app.enrollment_control_transitions where id=pg_temp.ob(9520)),
+  'superseded','queued Resume on the replying enrollment is retired before dispatch');
+select is((select state from app.enrollment_control_transitions where id=pg_temp.ob(9521)),
+  'superseded','queued Resume on the other Role is retired before dispatch');
+select is((select count(*)::integer from app.enrollment_control_transitions
+  where sequence_enrollment_id=pg_temp.ob(20009) and kind='stop' and cause='reply'
+    and outbox_event_id is not null),1,'reply queues one dispatched-work-backed Stop');
+select is((select count(*)::integer from app.enrollment_control_transitions
+  where sequence_enrollment_id=pg_temp.ob(21009) and kind='stop' and cause='replied_on_other_role'
+    and outbox_event_id is not null),1,'other Role queues its own exact Stop');
+select is((select status::text from app.sequence_enrollments where id=pg_temp.ob(20009)),
+  'replied','reply disposition survives superseding the older Resume');
+select is((select status::text from app.sequence_enrollments where id=pg_temp.ob(21009)),
+  'stopping','other Role waits for physical Stop confirmation');
+set local role provena_worker;
+select * from private.claim_enrollment_control_request(
+  pg_temp.ob(9520),'reply-race',pg_temp.ob(9530),pg_temp.ob(9540),120);
+reset role; set local role provena_migrator;
+select is((select count(*)::integer from app.enrollment_control_transitions
+  where sequence_enrollment_id=pg_temp.ob(20009) and kind='stop'),1,
+  'recovery replay cannot append a second compensating Stop');
 
 select * from finish();
 rollback;

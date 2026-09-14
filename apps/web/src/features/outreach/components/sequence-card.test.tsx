@@ -1,4 +1,10 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 // The editor the card now renders reaches the Server Action module, which is
@@ -178,6 +184,32 @@ describe("the collapsed sequence line", () => {
     expect(screen.getByText(sequence.statuses.needsReview)).toBeVisible();
   });
 
+  it("preserves unsaved copy when the sequence disclosure is closed and reopened", async () => {
+    renderWithIntl(
+      <SequenceCard
+        preview={previewContext}
+        view={view({ kind: "unreviewed", dayOffsets: [0, 3, 7], stepCount: 3 })}
+      />,
+    );
+    const toggle = screen.getByRole("button", { name: sequence.toggle });
+    fireEvent.change(
+      screen.getByRole("textbox", { name: sequence.editor.subjectLabel }),
+      { target: { value: "Keep this unsaved subject" } },
+    );
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("textbox", { name: sequence.editor.subjectLabel }),
+      ).toBeNull(),
+    );
+    fireEvent.click(toggle);
+    expect(
+      await screen.findByRole("textbox", {
+        name: sequence.editor.subjectLabel,
+      }),
+    ).toHaveValue("Keep this unsaved subject");
+  });
+
   it("names the reviewer and the day they signed off", () => {
     renderWithIntl(
       <SequenceCard
@@ -213,7 +245,7 @@ describe("the collapsed sequence line", () => {
     ).toBeVisible();
   });
 
-  it("says since when a live campaign has been sending, and which version", () => {
+  it("states the recorded launch and version without claiming provider activation or sends", () => {
     renderWithIntl(
       <SequenceCard
         preview={previewContext}
@@ -226,9 +258,10 @@ describe("the collapsed sequence line", () => {
       />,
     );
     expect(
-      screen.getByText("3 steps · live since Sep 4, 2026 · v4"),
+      screen.getByText("3 steps · launch recorded Sep 4, 2026 · v4"),
     ).toBeVisible();
     expect(screen.getByText(sequence.statuses.live)).toBeVisible();
+    expect(screen.queryByText(/^live$/iu)).not.toBeInTheDocument();
   });
 
   // Campaign state changes before provider readback. The sequence card has no

@@ -1303,6 +1303,30 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 169"]),
     version: "20260914020000",
   }),
+  Object.freeze({
+    filename: "20260914030000_preserve_reply_stops_across_resume.sql",
+    name: "preserve_reply_stops_across_resume",
+    statements: Object.freeze(["select 170"]),
+    version: "20260914030000",
+  }),
+  Object.freeze({
+    filename: "20260914040000_complete_sequences_from_confirmed_sends.sql",
+    name: "complete_sequences_from_confirmed_sends",
+    statements: Object.freeze(["select 171"]),
+    version: "20260914040000",
+  }),
+  Object.freeze({
+    filename: "20260914045000_recover_exact_step_bounce_before_send.sql",
+    name: "recover_exact_step_bounce_before_send",
+    statements: Object.freeze(["select 172"]),
+    version: "20260914045000",
+  }),
+  Object.freeze({
+    filename: "20260914050000_recover_missing_send_observations.sql",
+    name: "recover_missing_send_observations",
+    statements: Object.freeze(["select 173"]),
+    version: "20260914050000",
+  }),
 ]);
 
 // A rebase can merge this inventory without a conflict and still leave it

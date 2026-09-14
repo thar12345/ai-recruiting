@@ -39,7 +39,11 @@ export interface SendingMailHistoryProvider {
 }
 
 export interface SendingMailHistoryStore {
-  /** Persist and deduplicate the complete page atomically before returning. */
+  /**
+   * Persist and deduplicate the complete page atomically before returning.
+   * Outbound pages also reduce matched stable-ID sends through the send fact
+   * writer. Uncertain webhook associations stay pending for full-copy attribution.
+   */
   readonly commitPage: (
     request: Readonly<{
       claim: SendingHistoryResourceClaim;
@@ -113,7 +117,8 @@ function validObservation(
 
 /**
  * Adapt one reviewed Instantly email-page capability to the fair reconciliation
- * contract. Outbound pages advance only after atomic observation persistence.
+ * contract. Outbound pages advance only after atomic observation reduction or
+ * durable unresolved staging; observation persistence alone is insufficient.
  * Inbound pages advance only after every item is applied or durably classified
  * unresolved; recording an observation by itself is deliberately insufficient.
  */
