@@ -446,6 +446,14 @@ closed staging target. It preserves migration history and requires forward
 recovery. Staging fixture tests belong to the exact-SHA Database CI run; hosted
 provisioning retains schema, history, runtime-role and connection verification.
 
+The separately reviewed
+[non-empty staging contract bridge](../infrastructure/vercel/README.md#non-empty-staging-contract-bridge)
+preserves the populated September 14 staging project. Its provisioner flags
+accept only the exact recorded source and target head/floor pair, skip the
+empty-row assertion, remain staging-only, and run only while the canonical apps
+are held by the recorded database-independent artifacts. This is not permission
+to reset data, lower a floor, or bypass production compatibility.
+
 ## Local `config.toml` and seeds
 
 Initialize once with the pinned CLI and commit the resulting `supabase/config.toml`. Configure:
