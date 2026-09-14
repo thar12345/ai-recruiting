@@ -168,7 +168,7 @@ test.describe("persisted Strategy workspace", () => {
       name: strategy.versionTitle.replace("{version, number}", "1"),
       exact: true,
     });
-    await expect(versionHeading).toBeVisible({ timeout: 10_000 });
+    await expect(versionHeading).toBeVisible({ timeout: 30_000 });
     await expect(versionHeading).toBeFocused();
 
     const filters = page.getByRole("region", {

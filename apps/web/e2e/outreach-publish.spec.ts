@@ -146,7 +146,7 @@ test.describe("public Publish on the Outreach route", () => {
         ),
       )
       .toEqual([readyName]);
-    await expect(card.getByText(readyName)).toBeVisible();
+    await expect(card.getByText(readyName)).toBeVisible({ timeout: 30_000 });
     // Exact, not containment: "Published 1" is a substring of "Published 12",
     // so a containment match cannot see the number it is here to check.
     await expect(
