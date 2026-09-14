@@ -61,6 +61,7 @@ interface HostedDatabaseProvisioningDependencies {
     config: HostedDatabaseProvisioningConfig,
     inventory: readonly MigrationFile[],
     emptyStagingUpgrade?: boolean,
+    stagingContractBridge?: boolean,
   ) => Promise<void>;
   readonly waitForSsl: (milliseconds: number) => Promise<void>;
 }
@@ -189,6 +190,26 @@ const reviewedEmptyStagingUpgrades = Object.freeze([
   }),
 ]);
 
+// Non-empty staging contract bridges are separately reviewed maintenance
+// transitions. They preserve every hosted row while database-independent
+// deployables hold the canonical domains. Keep this list exact and staging-only;
+// it is not permission to skip the normal serving-runtime compatibility check.
+const reviewedStagingContractBridges = Object.freeze([
+  Object.freeze({
+    fromCurrent: "20260906070000",
+    fromMinimum: "20260904200000",
+    intermediateMinimums: Object.freeze([
+      "20260904200000",
+      "20260907053807",
+      "20260907221500",
+      "20260908021000",
+      "20260908022000",
+    ]),
+    toCurrent: "20260914010000",
+    toMinimum: "20260908022000",
+  }),
+]);
+
 function isReviewedEmptyStagingUpgrade(
   fromCurrent: string | null,
   fromMinimum: string | null,
@@ -204,12 +225,37 @@ function isReviewedEmptyStagingUpgrade(
   );
 }
 
+function isReviewedStagingContractBridge(
+  fromCurrent: string | null,
+  fromMinimum: string | null,
+  toCurrent: string,
+  toMinimum: string,
+): boolean {
+  return reviewedStagingContractBridges.some(
+    (bridge) =>
+      fromCurrent !== null &&
+      fromMinimum !== null &&
+      bridge.fromCurrent <= fromCurrent &&
+      fromCurrent <= bridge.toCurrent &&
+      bridge.intermediateMinimums.includes(fromMinimum) &&
+      fromMinimum <= fromCurrent &&
+      bridge.toCurrent === toCurrent &&
+      bridge.toMinimum === toMinimum,
+  );
+}
+
 export async function verifyHostedReleaseCompatibility(
   config: HostedDatabaseProvisioningConfig,
   inventory: readonly MigrationFile[],
   emptyStagingUpgrade = false,
+  stagingContractBridge = false,
 ): Promise<void> {
-  if (emptyStagingUpgrade && config.environment !== "staging") fail();
+  if (
+    (emptyStagingUpgrade || stagingContractBridge) &&
+    config.environment !== "staging"
+  )
+    fail();
+  if (emptyStagingUpgrade && stagingContractBridge) fail();
   const versions = inventory.map(({ version }) => version);
   if (
     !versions.includes(MAX_SCHEMA_REVISION) ||
@@ -303,6 +349,15 @@ export async function verifyHostedReleaseCompatibility(
             !(
               emptyStagingUpgrade &&
               isReviewedEmptyStagingUpgrade(
+                row.current_revision,
+                row.minimum_runtime_revision,
+                MAX_SCHEMA_REVISION,
+                MINIMUM_RUNTIME_SCHEMA_REVISION,
+              )
+            ) &&
+            !(
+              stagingContractBridge &&
+              isReviewedStagingContractBridge(
                 row.current_revision,
                 row.minimum_runtime_revision,
                 MAX_SCHEMA_REVISION,
@@ -1285,17 +1340,21 @@ export async function runHostedDatabaseProvisioningCli(
   const emptyStagingUpgrade =
     mode === "--verify-empty-staging-upgrade" ||
     mode === "--apply-empty-staging-upgrade";
+  const stagingContractBridge =
+    mode === "--verify-staging-contract-bridge" ||
+    mode === "--apply-staging-contract-bridge";
+  const stagingException = emptyStagingUpgrade || stagingContractBridge;
   if (
     (normalized.length !== 1 &&
       !(
         normalized.length === 2 &&
-        emptyStagingUpgrade &&
+        stagingException &&
         environmentName === "staging"
       )) ||
     (environmentName !== "staging" && environmentName !== "production")
   ) {
     dependencies.stderr(
-      "Usage: pnpm db:hosted:provision -- <staging|production>",
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge]",
     );
     return 2;
   }
@@ -1317,10 +1376,17 @@ export async function runHostedDatabaseProvisioningCli(
       config,
       inventory,
       emptyStagingUpgrade,
+      stagingContractBridge,
     );
     if (mode === "--verify-empty-staging-upgrade") {
       dependencies.stdout(
         "Empty staging upgrade preflight passed; no database changes made.",
+      );
+      return 0;
+    }
+    if (mode === "--verify-staging-contract-bridge") {
+      dependencies.stdout(
+        "Staging contract bridge preflight passed; no database changes made.",
       );
       return 0;
     }
