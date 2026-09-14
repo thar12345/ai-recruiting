@@ -106,6 +106,12 @@ not reset local state, start shared servers, or perform provider effects.
 - The stricter race fixture exposed an exact-step bounce-before-send null-message
   failure. `20260914045000` allocates that outbound message before delivery and
   preserves later send adoption and contact invalidation.
+- Initial CI exposed a migration-session leak in `20260914050000`: the runner's
+  next migration-ledger write inherited `provena_migrator` and was denied. A
+  shared-connection disposable-database reproduction failed before the fix and
+  passed after restoring the role and search path before commit. A regression
+  checks session cleanup across all four QA migrations; separate per-file psql
+  sessions had hidden this boundary in the earlier local sweep.
 
 ### Database evidence
 

@@ -172,4 +172,6 @@ $replacement$;
   execute pg_catalog.replace(definition,needle,replacement);
 end $patch$;
 
+reset search_path;
+reset role;
 commit;
