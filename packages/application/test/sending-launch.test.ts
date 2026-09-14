@@ -236,10 +236,19 @@ async function harness(kind: "launch" | "join" = "launch", inbox = 6) {
   };
   const provider: Pick<
     SendingCampaignPort,
-    "createCampaign" | "readCampaign" | "listCampaigns"
+    | "createCampaign"
+    | "updateCampaignSequence"
+    | "readCampaign"
+    | "listCampaigns"
   > = {
     createCampaign: vi.fn<SendingCampaignPort["createCampaign"]>(async () => {
       events.push("create");
+      return { outcome: "accepted", value: snapshot(frozen) };
+    }),
+    updateCampaignSequence: vi.fn<
+      SendingCampaignPort["updateCampaignSequence"]
+    >(async () => {
+      events.push("update");
       return { outcome: "accepted", value: snapshot(frozen) };
     }),
     readCampaign: vi.fn<SendingCampaignPort["readCampaign"]>(async () => {
@@ -419,6 +428,7 @@ describe("Launch and later-ready join preparation", () => {
       "createCampaign",
       "listCampaigns",
       "readCampaign",
+      "updateCampaignSequence",
     ]);
   });
 });
@@ -670,6 +680,96 @@ describe("uncertain create reconciliation", () => {
     expect(JSON.stringify(h.recordReadbackMismatch.mock.calls)).not.toMatch(
       /example|hello|priya|sensitive/iu,
     );
+    expect(h.provider.updateCampaignSequence).not.toHaveBeenCalled();
+  });
+
+  it("reasserts the full safe switch set only for an otherwise exact draft, then confirms a fresh exact read", async () => {
+    const h = await harness();
+    vi.mocked(h.provider.readCampaign)
+      .mockResolvedValueOnce({
+        outcome: "accepted",
+        value: {
+          ...snapshot(h.frozen),
+          linkTracking: null,
+          unsubscribeHeader: null,
+        },
+      })
+      .mockResolvedValueOnce({
+        outcome: "accepted",
+        value: snapshot(h.frozen),
+      });
+
+    expect(await h.run()).toMatchObject({ resolution: "confirmed" });
+    expect(h.provider.updateCampaignSequence).toHaveBeenCalledExactlyOnceWith(
+      { campaignId: id(90), copy: h.frozen.createInput.copy },
+      expect.any(Object),
+    );
+    expect(h.provider.readCampaign).toHaveBeenCalledTimes(2);
+    expect(h.events).toEqual([
+      "load",
+      "serialise",
+      "claim",
+      "recheck",
+      "create",
+      "update",
+      "settle",
+    ]);
+    expect(h.recordReadbackMismatch).toHaveBeenCalledExactlyOnceWith([
+      "linkTracking",
+      "unsubscribeHeader",
+    ]);
+    expect(h.provider).not.toHaveProperty("activateCampaign");
+    expect(h.provider).not.toHaveProperty("addLeads");
+  });
+
+  it.each([
+    { linkTracking: null, unsubscribeHeader: null },
+    { linkTracking: true, unsubscribeHeader: true },
+  ])(
+    "keeps contrary or missing safe-switch readback ambiguous after reassertion: %j",
+    async (switches) => {
+      const h = await harness();
+      vi.mocked(h.provider.readCampaign).mockResolvedValue({
+        outcome: "accepted",
+        value: { ...snapshot(h.frozen), ...switches },
+      });
+
+      expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+      expect(h.provider.updateCampaignSequence).toHaveBeenCalledTimes(1);
+      expect(h.provider.readCampaign).toHaveBeenCalledTimes(2);
+      expect(h.provider.createCampaign).toHaveBeenCalledTimes(1);
+      expect(h.provider.listCampaigns).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not patch when any non-switch operand also mismatches", async () => {
+    const h = await harness();
+    vi.mocked(h.provider.readCampaign).mockResolvedValue({
+      outcome: "accepted",
+      value: {
+        ...snapshot(h.frozen),
+        status: "active",
+        rawStatus: 1,
+        linkTracking: null,
+      },
+    });
+
+    expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+    expect(h.provider.updateCampaignSequence).not.toHaveBeenCalled();
+    expect(h.provider.readCampaign).toHaveBeenCalledTimes(1);
+  });
+
+  it("never mutates a draft from a reconciliation-only claim", async () => {
+    const h = await harness();
+    h.reconcileOnly();
+    vi.mocked(h.provider.readCampaign).mockResolvedValue({
+      outcome: "accepted",
+      value: { ...snapshot(h.frozen), linkTracking: null },
+    });
+
+    expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+    expect(h.provider.createCampaign).not.toHaveBeenCalled();
+    expect(h.provider.updateCampaignSequence).not.toHaveBeenCalled();
   });
 
   it("preserves ambiguity when the diagnostic sink fails", async () => {

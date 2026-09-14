@@ -69,6 +69,7 @@ function database(): SendingLaunchDatabaseStore {
 }
 const provider = {
   createCampaign: vi.fn(),
+  updateCampaignSequence: vi.fn(),
   readCampaign: vi.fn(),
   listCampaigns: vi.fn(),
 };
@@ -150,6 +151,9 @@ describe("launch-campaign-v1", () => {
       .calls[0]?.[0];
     expect(launchPorts?.controls.admit).toBe(releaseAdmission.admit);
     expect(launchPorts?.readbackTelemetry).toBe(readbackTelemetry);
+    expect(launchPorts?.provider.updateCampaignSequence).toBe(
+      provider.updateCampaignSequence,
+    );
     expect(provider).not.toHaveProperty("addLeads");
     expect(provider).not.toHaveProperty("activateCampaign");
   });

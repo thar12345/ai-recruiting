@@ -21,7 +21,7 @@ export type SendingInfrastructureOptions = Readonly<{
 
 type InactiveSendingCampaignPort = Pick<
   SendingCampaignPort,
-  "createCampaign" | "readCampaign" | "listCampaigns"
+  "createCampaign" | "updateCampaignSequence" | "readCampaign" | "listCampaigns"
 >;
 
 type EnrollmentControlProvider = Pick<
@@ -101,6 +101,7 @@ export function createSendingCampaign(
   });
   return Object.freeze({
     createCampaign: adapter.createCampaign,
+    updateCampaignSequence: adapter.updateCampaignSequence,
     readCampaign: adapter.readCampaign,
     listCampaigns: adapter.listCampaigns,
   });

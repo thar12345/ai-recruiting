@@ -22,7 +22,7 @@ export const providerCampaignLaunchRequestedEvent = eventType(
 
 type LaunchProvider = Pick<
   SendingCampaignPort,
-  "createCampaign" | "readCampaign" | "listCampaigns"
+  "createCampaign" | "updateCampaignSequence" | "readCampaign" | "listCampaigns"
 >;
 
 export async function deadLetterSendingLaunch(

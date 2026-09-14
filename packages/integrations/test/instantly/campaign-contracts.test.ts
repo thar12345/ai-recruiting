@@ -274,7 +274,7 @@ describe("campaign contracts over the pinned SDK", () => {
     ).toMatchObject({ outcome: "rejected" });
     expect(h.requests).toHaveLength(0);
   });
-  it("updates only canonical sequence and safety switches", async () => {
+  it("reasserts only the canonical sequence and full safe-switch set", async () => {
     const h = harness(() => jsonResponse(campaign()));
     await h.adapter.updateCampaignSequence(
       { campaignId: CAMPAIGN, copy: COPY },

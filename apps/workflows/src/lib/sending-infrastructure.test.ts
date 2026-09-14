@@ -97,6 +97,7 @@ describe("SND-06 provider composition", () => {
       "createCampaign",
       "listCampaigns",
       "readCampaign",
+      "updateCampaignSequence",
     ]);
     expect(Object.isFrozen(adapter)).toBe(true);
     expect(adapter).not.toHaveProperty("provider");

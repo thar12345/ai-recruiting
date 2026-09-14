@@ -476,7 +476,7 @@ export function inactiveCampaignReadbackMismatchFields(
 
 type LaunchProvider = Pick<
   SendingCampaignPort,
-  "createCampaign" | "readCampaign" | "listCampaigns"
+  "createCampaign" | "updateCampaignSequence" | "readCampaign" | "listCampaigns"
 >;
 function createEffect(
   prepared: PreparedSendingLaunch,
@@ -486,6 +486,7 @@ function createEffect(
   telemetry?: SendingLaunchReadbackTelemetry,
 ): SendingControlEffect {
   const input = prepared.createInput;
+  let mayReassertCreatedDraft = false;
   return {
     intent: prepared.intent,
     perform: async (context) => {
@@ -495,6 +496,7 @@ function createEffect(
           outcome: "ambiguous",
           reasonCode: "campaign_already_identified",
         };
+      mayReassertCreatedDraft = true;
       const raw = record(
         await provider.createCampaign(input, {
           ...context,
@@ -650,7 +652,48 @@ function createEffect(
         } catch {
           // Readback diagnostics must never change the fail-closed launch result.
         }
-        return uncertain();
+        const safeSwitchFields: readonly InactiveCampaignMismatchField[] = [
+          "stopOnReply",
+          "openTracking",
+          "linkTracking",
+          "unsubscribeHeader",
+        ];
+        // Instantly may accept the create while retaining account defaults for
+        // one or more safety switches. Only an otherwise exact, inactive
+        // campaign is eligible for this bounded correction. Re-send the full
+        // safe switch set together with the frozen sequence, then require a
+        // fresh, literal readback; provider nulls and contrary booleans remain
+        // unknown rather than being normalized into the requested values.
+        if (
+          !mayReassertCreatedDraft ||
+          !mismatches.every((field) => safeSwitchFields.includes(field))
+        )
+          return uncertain();
+        if (!inTime()) return uncertain();
+        const updated = record(
+          await provider.updateCampaignSequence(
+            { campaignId: id, copy: input.copy },
+            readContext(),
+          ),
+        );
+        if (
+          !inTime() ||
+          updated?.outcome !== "accepted" ||
+          !exact(updated, ["outcome", "value"])
+        )
+          return uncertain();
+        const reread = record(await provider.readCampaign(id, readContext()));
+        if (
+          !inTime() ||
+          reread?.outcome !== "accepted" ||
+          !exact(reread, ["outcome", "value"])
+        )
+          return uncertain();
+        if (
+          inactiveCampaignReadbackMismatchFields(reread.value, id, input)
+            .length > 0
+        )
+          return uncertain();
       }
       return { state: "confirmed", externalId: id, observedAt: clock.now() };
     },
