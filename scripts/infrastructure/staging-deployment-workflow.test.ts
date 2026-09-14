@@ -516,6 +516,10 @@ test("bridges the exact non-empty staging contract with database-independent dep
   );
   assert.match(bridge, /[.]schemaRevision == "20260906070000"/u);
   assert.match(bridge, /[.]minimumRuntimeSchemaRevision == "20260904200000"/u);
+  assert.match(bridge, /[.]schemaRevision == \$head/u);
+  assert.match(bridge, /[.]runtimeMinimumSchemaRevision == \$runtime_minimum/u);
+  assert.match(bridge, /[.]meta[.]githubCommitRef == "main"/u);
+  assert.match(bridge, /518f431f34a632f41f5bb0c6bcaf91e47f31263f/u);
   assert.match(bridge, /all\([.] == false\)/u);
   assert.equal(
     bridge.match(/vercel@\$\{VERCEL_CLI_VERSION\} promote/gu)?.length,
@@ -866,8 +870,12 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
   assert.match(sync, /\.data[.]functionCount == 50/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /functions\?limit=45/u);
-  assert.match(sync, /\([.]data \| length\) == 45/u);
+  assert.match(sync, /functions\?limit=50/u);
+  assert.match(sync, /\([.]data \| length\) == 50/u);
+  assert.match(sync, /app_verified=false/u);
+  assert.match(sync, /test "\$\{app_verified\}" = true/u);
+  assert.match(sync, /functions_verified=false/u);
+  assert.match(sync, /test "\$\{functions_verified\}" = true/u);
   assert.match(sync, /"execute-provider-command-v1-failure"/u);
   assert.match(sync, /all\([.]data\[\]; [.]slug == [.]id\)/u);
   assert.match(
@@ -878,6 +886,11 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
     sync,
     /all\([.]data\[\]; \([.]isPaused \/\/ false\) == false\)/u,
   );
+  const expectedFunctionIds = sync.match(
+    /\(\[[.]data\[\][.]id\] \| sort\) == \[([\s\S]*?)\n\s+\] and/u,
+  )?.[1];
+  assert.ok(expectedFunctionIds);
+  assert.equal(expectedFunctionIds.match(/^\s+"/gmu)?.length, 50);
   assert.match(
     sync,
     /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-a4-strategy-outbox-v1",\s*"dispatch-a5-sourcing-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"enrich-sourcing-top-k-v1",\s*"enrich-sourcing-top-k-v1-failure",\s*"evaluate-sourcing-result-v1",\s*"evaluate-sourcing-result-v1-failure",\s*"execute-candidate-import-v1",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"generate-strategy-expansion-v1",\s*"generate-strategy-expansion-v1-failure",\s*"generate-strategy-feedback-review-v1",\s*"generate-strategy-feedback-review-v1-failure",\s*"generate-strategy-v1",\s*"generate-strategy-v1-failure",\s*"infrastructure-canary",\s*"ingest-company-events-v1",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-a5-sourcing-v1",\s*"recover-sourcing-employer-facts-v1",\s*"recover-sourcing-enrichment-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"respond-to-strategy-message-v1",\s*"respond-to-strategy-message-v1-failure",\s*"stop-enrollment-v1"\s*\]/u,
