@@ -1467,9 +1467,11 @@ Revision `20260907053807` adds local protected enrichment work and raises the
 worker minimum and database runtime floor. It does not activate Crust or
 register an enrichment worker. Hosted migration and activation require the
 separate release authority and verified target. The historical empty-staging
-exception in `provision-hosted-database` still permits only
-`20260827114317` → `20260904200000`; its flag cannot authorize this new floor.
-Prepare and review the M4-specific runtime transition before any hosted apply.
+exception did not authorize this new floor. The separately reviewed September
+14 empty-staging transition pins hosted head/floor
+`20260906070000`/`20260904200000` and target head/floor
+`20260914010000`/`20260908022000`; it refuses any other source or target and
+remains conditional on the full empty-environment proof.
 The old runtime must fail readiness after the floor advances; a rollback needs
 a compatible forward runtime and preserved work/effect history, not a lowered
 floor or deleted attempts.
