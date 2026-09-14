@@ -1057,6 +1057,10 @@ Company Brain, warmed sending infrastructure, and a Ready pool of approved
 candidates, plus a few carried further down the pipeline. It exists so outreach
 work can be built and demonstrated without waiting for the sourcing half of the
 product, and so the domain warm-up is not a prerequisite for local work.
+The Warp company and Sales Development Representative facts are grounded in
+[Warp's official site](https://www.warp.co/about) and
+[role listing](https://www.warp.co/careers/roles/8fa78ab4-b9bf-4856-995a-f0c930aefa2e);
+synthetic people and pipeline history remain reserved fixture data.
 
 Every seeded candidate is moved through `private.transition_candidate`, so the
 fixture cannot contain a history the product could not have produced. Row
