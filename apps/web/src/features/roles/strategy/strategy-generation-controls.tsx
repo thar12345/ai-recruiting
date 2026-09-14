@@ -8,6 +8,7 @@ import {
   useId,
   useRef,
   useState,
+  useTransition,
 } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -521,6 +522,9 @@ export function StrategyGenerationControls({
   const router = useRouter();
   const previousVersionId = useRef(currentVersionId);
   const focusAfterReload = useRef(false);
+  const pollingJobIdRef = useRef<string | null>(null);
+  const visiblePollsRef = useRef(0);
+  const [refreshing, startRefresh] = useTransition();
   const [pausedJobId, setPausedJobId] = useState<string | null>(null);
   const [formRevision, setFormRevision] = useState(0);
   const [rotatedIdempotency, setRotatedIdempotency] = useState<Readonly<{
@@ -556,18 +560,22 @@ export function StrategyGenerationControls({
 
   useEffect(() => {
     if (pollingJobId === null) return;
-    let visiblePolls = 0;
+    if (pollingJobIdRef.current !== pollingJobId) {
+      pollingJobIdRef.current = pollingJobId;
+      visiblePollsRef.current = 0;
+    }
 
     const poll = () => {
       if (
         document.visibilityState !== "visible" ||
-        visiblePolls >= maximumVisiblePolls
+        refreshing ||
+        visiblePollsRef.current >= maximumVisiblePolls
       ) {
         return;
       }
-      visiblePolls += 1;
-      router.refresh();
-      if (visiblePolls >= maximumVisiblePolls) {
+      visiblePollsRef.current += 1;
+      startRefresh(() => router.refresh());
+      if (visiblePollsRef.current >= maximumVisiblePolls) {
         clearInterval(timer);
         setPausedJobId(pollingJobId);
       }
@@ -582,7 +590,7 @@ export function StrategyGenerationControls({
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [pollingJobId, router]);
+  }, [pollingJobId, refreshing, router, startRefresh]);
 
   const reload = useCallback(() => {
     if (actionableFingerprint !== null) {

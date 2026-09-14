@@ -170,14 +170,38 @@ function fail(): never {
   throw new HostedDatabaseProvisioningError();
 }
 
-// This retired, exact transition is deliberately not extended when a new
-// worker floor lands. Typed parameters keep the historical comparison valid
-// while the current exported floor remains a string literal.
-function isLegacyEmptyStagingFloorUpgrade(
-  from: string | null,
-  to: string,
+// Empty-staging exceptions are release records, not a general permission to
+// skip runtime compatibility. Every entry pins the observed hosted head/floor
+// and the reviewed target head/floor; a later migration or floor advance must
+// add a separately reviewed tuple rather than inheriting an older approval.
+const reviewedEmptyStagingUpgrades = Object.freeze([
+  Object.freeze({
+    fromCurrent: "20260904040000",
+    fromMinimum: "20260827114317",
+    toCurrent: "20260906070000",
+    toMinimum: "20260904200000",
+  }),
+  Object.freeze({
+    fromCurrent: "20260906070000",
+    fromMinimum: "20260904200000",
+    toCurrent: "20260914010000",
+    toMinimum: "20260908022000",
+  }),
+]);
+
+function isReviewedEmptyStagingUpgrade(
+  fromCurrent: string | null,
+  fromMinimum: string | null,
+  toCurrent: string,
+  toMinimum: string,
 ): boolean {
-  return from === "20260827114317" && to === "20260904200000";
+  return reviewedEmptyStagingUpgrades.some(
+    (upgrade) =>
+      upgrade.fromCurrent === fromCurrent &&
+      upgrade.fromMinimum === fromMinimum &&
+      upgrade.toCurrent === toCurrent &&
+      upgrade.toMinimum === toMinimum,
+  );
 }
 
 export async function verifyHostedReleaseCompatibility(
@@ -278,8 +302,10 @@ export async function verifyHostedReleaseCompatibility(
           (row.minimum_runtime_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION &&
             !(
               emptyStagingUpgrade &&
-              isLegacyEmptyStagingFloorUpgrade(
+              isReviewedEmptyStagingUpgrade(
+                row.current_revision,
                 row.minimum_runtime_revision,
+                MAX_SCHEMA_REVISION,
                 MINIMUM_RUNTIME_SCHEMA_REVISION,
               )
             )) ||

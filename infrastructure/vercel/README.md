@@ -210,12 +210,19 @@ smoke paths remain separate capabilities.
 
 ### Empty staging contract upgrade
 
-The September 6 application requires minimum runtime `20260904200000`, while
-the September 3 staging deployments support only through `20260904040000`.
-The ordinary additive release deliberately refuses this transition. For an
-unused staging environment only, the manual
-`empty_staging_contract_upgrade=true` input supports this specific contract
-transition without resetting data or lowering a recorded floor.
+The ordinary additive release deliberately refuses a transition when the
+serving runtime's maximum is older than the target database runtime floor. For
+an unused staging environment only, the manual
+`empty_staging_contract_upgrade=true` input supports a closed list of exact,
+reviewed transitions without resetting data or lowering a recorded floor.
+
+The first recorded exception advanced hosted head/floor
+`20260904040000`/`20260827114317` to head/floor
+`20260906070000`/`20260904200000`. The September 14 exception advances that
+exact hosted head/floor pair to head `20260914010000` and floor
+`20260908022000`. A different source head, source floor, target head, or target
+floor is refused; a later contract advance does not inherit either
+authorization.
 
 Before dispatch, configure the exact staging Auth origin and callback and the
 checked Before User Created hook. Keep every Auth sign-in provider disabled.

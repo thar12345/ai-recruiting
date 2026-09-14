@@ -1539,11 +1539,11 @@ test("limits the migrator role to the protected migration-state read", async () 
   assert.equal(normalized.at(-1), "commit");
 });
 
-test("does not extend the retired empty-staging floor exception to M4", async () => {
+test("permits only reviewed exact empty-staging transitions", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let empty: unknown = true;
-  let floor = "20260827114317";
-  let revision = "20260904040000";
+  let floor = "20260904200000";
+  let revision = "20260906070000";
   const queries: string[] = [];
   Object.defineProperties(Client.prototype, {
     connect: { configurable: true, value: async () => undefined },
@@ -1580,9 +1580,11 @@ test("does not extend the retired empty-staging floor exception to M4", async ()
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory),
     );
-    // The historical exception permits only the old reviewed floor transition;
-    // M7 is a new worker contract and does not inherit that hosted approval,
-    // and neither does the M4 floor it replaced.
+    await assert.doesNotReject(() =>
+      verifyHostedReleaseCompatibility(config, inventory, true),
+    );
+    // A matching floor on a different hosted head is not the reviewed source.
+    revision = "20260906064416";
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
@@ -1606,6 +1608,7 @@ test("does not extend the retired empty-staging floor exception to M4", async ()
     }
     empty = true;
     floor = "20260904190000";
+    revision = "20260906070000";
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );

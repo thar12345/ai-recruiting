@@ -370,6 +370,30 @@ describe("StrategyGenerationControls", () => {
     expect(mocks.router.refresh).toHaveBeenCalledTimes(2);
   });
 
+  it("serializes slow polling refreshes before counting another attempt", async () => {
+    vi.useFakeTimers();
+    let complete: (() => void) | undefined;
+    mocks.router.refresh.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        complete = resolve;
+      }),
+    );
+    renderWithIntl(
+      controls({ intent: { jobId: ids.job, kind: "processing" } }),
+    );
+
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      complete?.();
+    });
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(mocks.router.refresh).toHaveBeenCalledTimes(2);
+  });
+
   it("focuses the version heading only when a new persisted version appears", () => {
     function View({
       currentVersionId,
