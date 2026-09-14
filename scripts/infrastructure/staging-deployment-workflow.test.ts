@@ -208,7 +208,7 @@ test("uses curl-compatible long option arguments", () => {
 
 test("keeps Vercel auth out of forwarded curl arguments", () => {
   const commands = vercelCurlCommands();
-  assert.equal(commands.length, 10);
+  assert.equal(commands.length, 14);
   for (const command of commands) {
     assert.match(command, /--deployment "[^"]+" \\/u);
     assert.match(command, /\n\s+-- \\/u);
@@ -439,7 +439,7 @@ test("migrates once before cutting over workflows and then web", () => {
   );
   assert.match(
     provision,
-    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade\n\s+else\n\s+pnpm db:hosted:provision -- staging\n\s+fi/u,
+    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade\n\s+elif \[\[ "\$\{STAGING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-staging-contract-bridge\n\s+else\n\s+pnpm db:hosted:provision -- staging\n\s+fi/u,
   );
 });
 
@@ -486,7 +486,7 @@ test("requires closed Auth and an empty database before the staging contract exc
   }
   assert.match(
     workflow,
-    /failure\(\) && !inputs[.]empty_staging_contract_upgrade && steps[.]previous[.]outputs[.]id/u,
+    /failure\(\) && !inputs[.]empty_staging_contract_upgrade && steps[.]serving[.]outputs[.]web_id/u,
   );
   const recovery = step(
     "Record empty staging upgrade recovery",
@@ -494,6 +494,70 @@ test("requires closed Auth and an empty database before the staging contract exc
   );
   assert.match(recovery, /requires forward recovery/u);
   assert.doesNotMatch(recovery, /vercel.*rollback/u);
+});
+
+test("bridges the exact non-empty staging contract with database-independent deployments", () => {
+  assert.match(
+    workflow,
+    /staging_contract_bridge:[\s\S]*?default: false\n\s+type: boolean/u,
+  );
+  const bridge = step(
+    "Prepare reviewed staging contract bridge",
+    "Select staging serving deployments",
+  );
+  assert.match(bridge, /if: \$\{\{ inputs[.]staging_contract_bridge \}\}/u);
+  assert.match(bridge, /test "\$\{BOOTSTRAP_FOUNDATION\}" = "false"/u);
+  assert.match(bridge, /test "\$\{EMPTY_STAGING_UPGRADE\}" = "false"/u);
+  assert.match(bridge, /TARGET_SCHEMA_HEAD.*20260914010000/su);
+  assert.match(bridge, /TARGET_SCHEMA_MINIMUM_RUNTIME.*20260908022000/su);
+  assert.match(
+    bridge,
+    /pnpm db:hosted:provision -- staging --verify-staging-contract-bridge/u,
+  );
+  assert.match(bridge, /[.]schemaRevision == "20260906070000"/u);
+  assert.match(bridge, /[.]minimumRuntimeSchemaRevision == "20260904200000"/u);
+  assert.match(bridge, /all\([.] == false\)/u);
+  assert.equal(
+    bridge.match(/vercel@\$\{VERCEL_CLI_VERSION\} promote/gu)?.length,
+    2,
+  );
+  assert.match(bridge, /VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID/u);
+  assert.match(bridge, /VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID/u);
+  assert.match(bridge, /[.]id == \$bridge_id and [.]readyState == "READY"/u);
+
+  const selection = step(
+    "Select staging serving deployments",
+    "Verify empty staging contract upgrade",
+  );
+  assert.match(
+    selection,
+    /CONTRACT_BRIDGE: \$\{\{ inputs[.]staging_contract_bridge \}\}/u,
+  );
+  assert.match(selection, /web_id=\$\{BRIDGE_WEB_ID\}/u);
+  assert.match(selection, /workflow_id=\$\{BRIDGE_WORKFLOW_ID\}/u);
+
+  for (const source of [
+    step(
+      "Preflight serving web deployment compatibility",
+      "Preflight serving workflow deployment compatibility",
+    ),
+    step(
+      "Preflight serving workflow deployment compatibility",
+      "Provision hosted database",
+    ),
+  ]) {
+    assert.match(
+      source,
+      /BOOTSTRAP_FOUNDATION: \$\{\{ inputs[.]bootstrap_foundation \|\| inputs[.]staging_contract_bridge \}\}/u,
+    );
+  }
+
+  const recovery = step(
+    "Record staging contract bridge recovery",
+    "Restore canonical deployments after failure",
+  );
+  assert.match(recovery, /requires forward recovery/u);
+  assert.match(recovery, /Preserve every hosted row and applied migration/u);
 });
 
 test("verifies staged production candidates before either canonical cutover", () => {

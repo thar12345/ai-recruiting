@@ -203,10 +203,11 @@ project domain to resolve to the same candidate ID and immutable URL—no clone
 or rebuild is accepted.
 
 The first credentialed staging bootstrap has been consumed. Every future
-staging dispatch must use `bootstrap_foundation=false` and prove normal
-authenticated readiness. Keep the release manual. Contract/drop migrations,
-production deployment, hosted telemetry/alerting verification, and product
-smoke paths remain separate capabilities.
+staging dispatch must use `bootstrap_foundation=false`; the separately reviewed
+non-empty contract bridge below reuses the recorded database-independent
+artifacts without reopening bootstrap authorization. Keep the release manual.
+Contract/drop migrations, production deployment, hosted telemetry/alerting
+verification, and product smoke paths remain separate capabilities.
 
 ### Empty staging contract upgrade
 
@@ -252,6 +253,36 @@ and runtime permissions/connections; it does not run fixture-writing pgTAP
 suites against shared staging. Those suites intentionally assert fresh seed
 state, which differs from an environment with activated prompts and admitted
 operators. Production provisioning is unchanged by this staging exception.
+
+### Non-empty staging contract bridge
+
+The September 14 staging database contains operator and business rows, so it
+must not use the empty-staging exception and must never be reset. The manual
+`staging_contract_bridge=true` input owns one exact maintenance transition from
+hosted head/floor `20260906070000`/`20260904200000` to
+`20260914010000`/`20260908022000`. It requires
+`bootstrap_foundation=false`, `empty_staging_contract_upgrade=false`, closed
+Auth providers, and the recorded database-independent web and workflow
+deployment IDs. Production cannot select the mode.
+
+Before changing traffic, the workflow builds both current candidates, verifies
+the exact hosted source contract without checking for emptiness, and proves the
+two retained bridge artifacts expose only their recorded liveness behavior.
+It then promotes the workflow bridge followed by the web bridge, which pauses
+database-dependent application and worker behavior while preserving every
+hosted row. Only after both canonical domains resolve to those exact deployment
+IDs does `--apply-staging-contract-bridge` apply the forward migration history.
+The ordinary candidate readiness, workflow registry, canary, and final web
+cutover checks still follow.
+
+The bridge is forward-recovery only once migration starts. On failure, retain
+the database-independent canonical deployment or a verified compatible current
+candidate, preserve all migrations and data, keep Auth closed, correct the
+failure, and rerun the exact `main` revision with the bridge input. The
+provisioner accepts only checked migration revisions and the finite compatibility
+floors encountered inside this one transition, so an interrupted migration can
+resume without broadening the initial source authorization. Do not route the
+September 7 applications back to an advanced database.
 
 When both staging Strategy gates are `1`, the empty upgrade also requires an
 OpenAI key and activates the reviewed generation v5 and agent v2 prompts after
