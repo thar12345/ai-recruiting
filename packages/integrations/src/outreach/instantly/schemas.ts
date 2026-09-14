@@ -98,7 +98,12 @@ export type OrderedAccountRow = z.infer<
 >["items"][number];
 
 export const accountSchema = z.looseObject({
-  daily_limit: z.number().int(),
+  daily_limit: z
+    .number()
+    .int()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
   email: z.string(),
   enable_slow_ramp: z.boolean().nullable().optional(),
   first_name: z.string(),

@@ -49,7 +49,7 @@ export type ObservedMailboxIdentity = Readonly<{
 export type ObservedMailbox = ObservedMailboxIdentity &
   Readonly<{
     accountStatus: ObservedMailboxAccountStatus;
-    dailyLimit: number;
+    dailyLimit: number | null;
     setupPending: boolean;
     slowRampEnabled: boolean | null;
     warmupStartedAt: Date | null;

@@ -28,6 +28,8 @@ function toMailboxObservation(
 ): MailboxObservation {
   return Object.freeze({
     accountStatus: mapAccountStatus(account.status, tally),
+    // A newly provisioned managed account can warm before Instantly reports a
+    // campaign sending limit, so preserve that absence as unknown.
     dailyLimit: account.daily_limit,
     email: account.email,
     firstName: account.first_name,

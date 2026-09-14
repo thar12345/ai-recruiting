@@ -132,6 +132,29 @@ describe("readMailboxes", () => {
     });
   });
 
+  it.each([null, undefined])(
+    "normalizes an unreported managed-account daily limit (%s)",
+    async (dailyLimit) => {
+      const harness = createHarness(() =>
+        jsonResponse(
+          fixtureWith("account-warming-documented.json", {
+            daily_limit: dailyLimit,
+          }),
+        ),
+      );
+
+      const outcome = await harness.adapter.readMailboxes(
+        { emails: [EMAIL] },
+        context(),
+      );
+
+      expect(outcome).toEqual({
+        outcome: "accepted",
+        value: [expect.objectContaining({ dailyLimit: null })],
+      });
+    },
+  );
+
   it("folds an undocumented warmup_status to paused and counts it", async () => {
     const harness = createHarness(() =>
       jsonResponse(

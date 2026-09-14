@@ -172,7 +172,8 @@ export type MailboxWarmupStatus =
  */
 export type MailboxObservation = Readonly<{
   accountStatus: MailboxAccountStatus;
-  dailyLimit: number;
+  /** Null while the provider has not reported a sending limit. */
+  dailyLimit: number | null;
   email: string;
   firstName: string;
   lastName: string;
