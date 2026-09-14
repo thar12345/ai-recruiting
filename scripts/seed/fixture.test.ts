@@ -142,15 +142,15 @@ test("addresses stay inside the reserved test domain", () => {
 });
 
 test("the Role Brain leaves the uncovered comp band visibly empty", () => {
-  assert.equal(roleBrainSectionCoverage.salary_band, false);
+  assert.equal(roleBrainSectionCoverage.salary_band, "not_covered");
   assert.ok(
     !roleBrainItems.some((item) => item.section === "salary_band"),
     "a salary band item was invented for a field the call never covered",
   );
-  for (const [section, covered] of Object.entries(roleBrainSectionCoverage)) {
+  for (const [section, coverage] of Object.entries(roleBrainSectionCoverage)) {
     assert.equal(
       roleBrainItems.some((item) => item.section === section),
-      covered,
+      coverage === "covered",
       `${section} coverage disagrees with the items present`,
     );
   }

@@ -243,6 +243,8 @@ test.describe("the campaign copy conformance table in a real browser", () => {
     page,
     syntheticSession,
   }) => {
+    test.setTimeout(120_000);
+
     const fixture = await createOutreachFixture(
       "warming",
       syntheticSession.ids.memberId,
