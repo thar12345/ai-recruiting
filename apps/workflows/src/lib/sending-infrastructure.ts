@@ -1,6 +1,7 @@
 import type {
   SendingCampaignPort,
   SendingInfrastructurePort,
+  SendingLaunchReadbackTelemetry,
 } from "@provena/application";
 import type { WorkflowsConfig } from "@provena/config/workflows";
 import {
@@ -38,6 +39,16 @@ export const instantlyTelemetry: InstantlyTelemetry = {
     workflowsLogger.info(event, "sending_infrastructure_call");
   },
 };
+
+export const sendingCampaignReadbackTelemetry: SendingLaunchReadbackTelemetry =
+  Object.freeze({
+    recordMismatch: (mismatchFields) => {
+      workflowsLogger.warn(
+        { mismatchFields },
+        "sending_campaign_readback_mismatch",
+      );
+    },
+  });
 
 /**
  * The composition root for the sending-infrastructure port. It is built per

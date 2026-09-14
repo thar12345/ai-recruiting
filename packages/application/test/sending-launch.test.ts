@@ -5,6 +5,7 @@ import {
   type SendingControlFence,
 } from "@provena/domain";
 import {
+  inactiveCampaignReadbackMismatchFields,
   prepareSendingLaunchInput,
   runSendingLaunch,
   type CampaignBodySanitizerPort,
@@ -257,14 +258,22 @@ async function harness(kind: "launch" | "join" = "launch", inbox = 6) {
       };
     }),
   };
+  const recordReadbackMismatch = vi.fn();
   const clock = { now: () => new Date(time) };
-  const ports = { launch, controls, provider, sanitizer };
+  const ports = {
+    launch,
+    controls,
+    provider,
+    sanitizer,
+    readbackTelemetry: { recordMismatch: recordReadbackMismatch },
+  };
   return {
     frozen,
     intent,
     launch,
     controls,
     provider,
+    recordReadbackMismatch,
     events,
     clock,
     ports,
@@ -578,6 +587,82 @@ describe("immutable source and control association", () => {
 });
 
 describe("uncertain create reconciliation", () => {
+  it("reports only closed field labels for a readback diagnostic", async () => {
+    const h = await harness();
+    expect(
+      inactiveCampaignReadbackMismatchFields(
+        snapshot(h.frozen),
+        id(90),
+        h.frozen.createInput,
+      ),
+    ).toEqual([]);
+
+    const mismatches = inactiveCampaignReadbackMismatchFields(
+      {
+        ...snapshot(h.frozen),
+        name: "sensitive provider name",
+        dailyLimit: 9,
+        stopOnReply: false,
+        sequences: null,
+      },
+      id(90),
+      h.frozen.createInput,
+    );
+    expect(mismatches).toEqual([
+      "name",
+      "dailyLimit",
+      "stopOnReply",
+      "sequences",
+    ]);
+    expect(JSON.stringify(mismatches)).not.toMatch(
+      /sensitive|provider name|example|hello/iu,
+    );
+    expect(
+      inactiveCampaignReadbackMismatchFields(
+        { ...snapshot(h.frozen), extra: true },
+        id(90),
+        h.frozen.createInput,
+      ),
+    ).toEqual(["shape"]);
+  });
+
+  it("emits mismatch labels without provider values and preserves ambiguity", async () => {
+    const h = await harness();
+    vi.mocked(h.provider.readCampaign).mockResolvedValue({
+      outcome: "accepted",
+      value: {
+        ...snapshot(h.frozen),
+        dailyLimit: 9,
+        sequences: null,
+      },
+    });
+
+    expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+    expect(h.recordReadbackMismatch).toHaveBeenCalledExactlyOnceWith([
+      "dailyLimit",
+      "sequences",
+    ]);
+    expect(JSON.stringify(h.recordReadbackMismatch.mock.calls)).not.toMatch(
+      /example|hello|priya|sensitive/iu,
+    );
+  });
+
+  it("preserves ambiguity when the diagnostic sink fails", async () => {
+    const h = await harness();
+    h.recordReadbackMismatch.mockImplementation(() => {
+      throw new Error("diagnostic unavailable");
+    });
+    vi.mocked(h.provider.readCampaign).mockResolvedValue({
+      outcome: "accepted",
+      value: { ...snapshot(h.frozen), sequences: null },
+    });
+
+    expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+    expect(h.recordReadbackMismatch).toHaveBeenCalledExactlyOnceWith([
+      "sequences",
+    ]);
+  });
+
   it("a lost create response requires unique full traversal then direct inactive ID read", async () => {
     const h = await harness();
     vi.mocked(h.provider.createCampaign).mockRejectedValue(
