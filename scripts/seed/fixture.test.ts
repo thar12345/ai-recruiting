@@ -141,11 +141,15 @@ test("addresses stay inside the reserved test domain", () => {
   assert.ok(cplMember.email.endsWith("@example.invalid"));
 });
 
-test("the Role Brain leaves the uncovered comp band visibly empty", () => {
-  assert.equal(roleBrainSectionCoverage.salary_band, "not_covered");
+test("the Role Brain includes the published compensation range", () => {
+  assert.equal(roleBrainSectionCoverage.salary_band, "covered");
   assert.ok(
-    !roleBrainItems.some((item) => item.section === "salary_band"),
-    "a salary band item was invented for a field the call never covered",
+    roleBrainItems.some(
+      (item) =>
+        item.section === "salary_band" &&
+        item.text === "$105K-$140K published range",
+    ),
+    "the published salary range is absent",
   );
   for (const [section, coverage] of Object.entries(roleBrainSectionCoverage)) {
     assert.equal(
