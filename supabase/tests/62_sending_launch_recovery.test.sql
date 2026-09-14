@@ -1,7 +1,7 @@
 -- SND-06 blocking-review recovery: frozen launch input and fenced finalization.
 -- Synthetic fixtures only. No provider is contacted and nothing sends.
 begin;
-select plan(35);
+select plan(39);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.s6(n integer) returns uuid language sql immutable as $fn$
@@ -90,6 +90,18 @@ select is((select id from app.provider_campaign_control_requests
 select is((select value->>'outcome' from s6_results where name='serialized'),'recorded',
   'copy, sender, day policy and safety serialization are pinned before create');
 
+update app.sending_inboxes set warmup_status='not_started',warmup_started_at=null,
+  warmup_health_score=null where id=pg_temp.s6(61);
+set local role provena_worker;
+insert into s6_results select 'cold-before-effect',private.load_sending_launch_event(
+  pg_temp.s6(101),(value->>'correlationId')::uuid) from s6_results where name='event';
+set local role provena_migrator;
+select is((select (value->>'outcome')||':'||(value->>'reason') from s6_results
+  where name='cold-before-effect'),'blocked:held',
+  'serialization alone cannot bypass current readiness before a provider effect exists');
+update app.sending_inboxes set warmup_status='ready',warmup_started_at=now()-interval '500 hours',
+  warmup_health_score=99 where id=pg_temp.s6(61);
+
 update app.sending_inboxes set first_name='Corrected',title='Changed title' where id=pg_temp.s6(61);
 update app.sending_policy set inbox_daily_send_cap=15,window_start_minute=540 where id;
 set local role provena_worker;
@@ -175,6 +187,12 @@ insert into s6_results select 'ambiguous-settled',private.settle_sending_launch_
 insert into s6_results select 'dead-letter-ambiguous',private.fail_sending_launch(
   pg_temp.s6(101),'retries_exhausted');
 set local role provena_migrator;
+update app.sending_inboxes set warmup_status='not_started',warmup_started_at=null,
+  warmup_health_score=null where id=pg_temp.s6(61);
+set local role provena_worker;
+insert into s6_results select 'cold-recovery-load',private.load_sending_launch_event(
+  pg_temp.s6(101),(value->>'correlationId')::uuid) from s6_results where name='event';
+set local role provena_migrator;
 update app.idempotency_records set started_at=started_at-interval '121 seconds'
 where scope='provider_effect:instantly'
   and idempotency_key='v1|instantly_campaign_create|'||pg_temp.s6(101)::text;
@@ -204,6 +222,13 @@ select is((select value->>'outcome' from s6_results where name='ambiguous-settle
   'an unknown provider create records ambiguous evidence and returns the control to its queue');
 select is((select value->>'outcome' from s6_results where name='dead-letter-ambiguous'),
   'recovery_required','retry exhaustion cannot fail a queued control with an ambiguous provider effect');
+select is((select value->>'outcome' from s6_results where name='cold-recovery-load'),'loaded',
+  'a durable possible create remains loadable for read-only reconciliation after warm-up truthfully drifts');
+select is((select value->'source' from s6_results where name='cold-recovery-load'),
+  (select value->'source' from s6_results where name='loaded'),
+  'cold recovery returns only the immutable source pinned before the provider attempt');
+select is((select value->>'mode' from s6_results where name='reconcile-claim'),'reconcile',
+  'the existing provider-effect liability can only be claimed for readback reconciliation');
 select is((select value->>'outcome' from s6_results where name='settled'),'settled',
   'confirmed create evidence settles before projection');
 select is((select value->>'outcome' from s6_results where name='dead-letter-settled'),

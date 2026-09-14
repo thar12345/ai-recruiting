@@ -91,7 +91,11 @@ locks and rechecks the active Role, current warming-or-ready owned domain,
 ready mailbox, campaign generation and the exact healthy global Instantly
 connection. An unknown create settlement is retained as a durable fence and is
 reconciled before a later retry can reject changed launch admission or mark the
-transition failed.
+transition failed. An exact durable ambiguous create remains loadable from its
+immutable serialization if a later provider observation truthfully downgrades
+mailbox warm-up; that path claims reconciliation-only and cannot create or
+mutate a provider campaign, while every perform claim still requires the full
+immediate readiness recheck.
 
 `release-sends-v1` is now the sole checked lead-push worker. Every thirty
 minutes in the stored weekday window it recovers all unfinished batches before

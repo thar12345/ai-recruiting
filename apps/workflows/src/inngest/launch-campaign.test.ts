@@ -193,6 +193,40 @@ describe("launch-campaign-v1", () => {
     expect(application.runSendingLaunch).toHaveBeenCalledOnce();
   });
 
+  it("resumes when the protected loader exposes an existing create for reconciliation", async () => {
+    const db = database();
+    vi.mocked(db.loadSendingLaunchEvent)
+      .mockResolvedValueOnce({ outcome: "blocked", reason: "held" })
+      .mockResolvedValueOnce({ outcome: "loaded", intent });
+    vi.mocked(application.runSendingLaunch).mockResolvedValue({
+      outcome: "settled",
+      requestId: id(1),
+      resolution: "confirmed",
+      projection: "current",
+      replayed: false,
+    });
+    const fn = createLaunchCampaign(
+      new Inngest({ id: "test" }),
+      db,
+      provider,
+      sanitizer as never,
+    );
+
+    const held = await execute(fn);
+    expect(held.error).toMatchObject({
+      message: "sending_launch_load_retry",
+      name: "RetryAfterError",
+    });
+    expect(application.runSendingLaunch).not.toHaveBeenCalled();
+
+    const recovered = await execute(fn);
+    expect(recovered.error).toBeUndefined();
+    expect(recovered.result).toEqual({ outcome: "prepared" });
+    expect(application.runSendingLaunch).toHaveBeenCalledOnce();
+    expect(db.finalizeSendingLaunch).toHaveBeenCalledOnce();
+    expect(provider.createCampaign).not.toHaveBeenCalled();
+  });
+
   it("persists a copy-policy refusal without finalizing or retrying", async () => {
     const db = database();
     vi.mocked(application.runSendingLaunch).mockResolvedValue({

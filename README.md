@@ -224,7 +224,10 @@ transaction locks and rechecks the active Role, current warming-or-ready owned d
 ready mailbox, exact campaign generation and a healthy global Instantly
 connection. If creation may have committed, its exact settlement fence crosses
 durable workflow retries and is reconciled before changed admission can fail
-the transition or permit another create. `release-sends-v1` is the sole checked
+the transition or permit another create. A matching durable ambiguous-create
+effect can reload its immutable serialization after later warm-up drift, but
+only through reconciliation mode; without that exact liability the current
+readiness gate still holds the work. `release-sends-v1` is the sole checked
 lead-push worker: it recovers unfinished batches before fresh demand, uses the
 database-authored request hash and a durable dispatch fence, and admits
 permanent or unauthorized provider failure atomically. It composes the provider
