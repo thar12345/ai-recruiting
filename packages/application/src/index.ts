@@ -1813,8 +1813,12 @@ export {
   type ExecuteSendingControlResult,
 } from "./sending-controls.ts";
 export {
+  inactiveCampaignMismatchFields,
+  inactiveCampaignReadbackMismatchFields,
   prepareSendingLaunchInput,
   runSendingLaunch,
+  type InactiveCampaignMismatchField,
+  type SendingLaunchReadbackTelemetry,
   type SendingLaunchSource,
   type SendingLaunchIdentity,
   type PreparedSendingLaunch,

@@ -86,6 +86,7 @@ import {
   createSendingEnrollmentControl,
   createSendingReleaseCampaign,
   instantlyTelemetry,
+  sendingCampaignReadbackTelemetry,
 } from "../../../lib/sending-infrastructure";
 import { createStrategyAiPorts } from "../../../lib/strategy-ai";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
@@ -335,6 +336,7 @@ function createHandlers(config: WorkflowsConfig) {
           campaignBodySanitizer,
           undefined,
           sendingReleaseAdmission,
+          sendingCampaignReadbackTelemetry,
         ),
         createReadyMailboxJoinSweep(client, database),
         createReleaseSends(

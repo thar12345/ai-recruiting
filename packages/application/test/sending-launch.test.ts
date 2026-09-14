@@ -5,6 +5,7 @@ import {
   type SendingControlFence,
 } from "@provena/domain";
 import {
+  inactiveCampaignReadbackMismatchFields,
   prepareSendingLaunchInput,
   runSendingLaunch,
   type CampaignBodySanitizerPort,
@@ -235,10 +236,19 @@ async function harness(kind: "launch" | "join" = "launch", inbox = 6) {
   };
   const provider: Pick<
     SendingCampaignPort,
-    "createCampaign" | "readCampaign" | "listCampaigns"
+    | "createCampaign"
+    | "updateCampaignSequence"
+    | "readCampaign"
+    | "listCampaigns"
   > = {
     createCampaign: vi.fn<SendingCampaignPort["createCampaign"]>(async () => {
       events.push("create");
+      return { outcome: "accepted", value: snapshot(frozen) };
+    }),
+    updateCampaignSequence: vi.fn<
+      SendingCampaignPort["updateCampaignSequence"]
+    >(async () => {
+      events.push("update");
       return { outcome: "accepted", value: snapshot(frozen) };
     }),
     readCampaign: vi.fn<SendingCampaignPort["readCampaign"]>(async () => {
@@ -257,14 +267,22 @@ async function harness(kind: "launch" | "join" = "launch", inbox = 6) {
       };
     }),
   };
+  const recordReadbackMismatch = vi.fn();
   const clock = { now: () => new Date(time) };
-  const ports = { launch, controls, provider, sanitizer };
+  const ports = {
+    launch,
+    controls,
+    provider,
+    sanitizer,
+    readbackTelemetry: { recordMismatch: recordReadbackMismatch },
+  };
   return {
     frozen,
     intent,
     launch,
     controls,
     provider,
+    recordReadbackMismatch,
     events,
     clock,
     ports,
@@ -410,6 +428,7 @@ describe("Launch and later-ready join preparation", () => {
       "createCampaign",
       "listCampaigns",
       "readCampaign",
+      "updateCampaignSequence",
     ]);
   });
 });
@@ -578,6 +597,213 @@ describe("immutable source and control association", () => {
 });
 
 describe("uncertain create reconciliation", () => {
+  it("reports only closed field labels for a readback diagnostic", async () => {
+    const h = await harness();
+    expect(
+      inactiveCampaignReadbackMismatchFields(
+        snapshot(h.frozen),
+        id(90),
+        h.frozen.createInput,
+      ),
+    ).toEqual([]);
+
+    const mismatches = inactiveCampaignReadbackMismatchFields(
+      {
+        ...snapshot(h.frozen),
+        name: "sensitive provider name",
+        dailyLimit: 9,
+        stopOnReply: false,
+        sequences: null,
+      },
+      id(90),
+      h.frozen.createInput,
+    );
+    expect(mismatches).toEqual([
+      "name",
+      "dailyLimit",
+      "stopOnReply",
+      "sequences",
+    ]);
+    expect(JSON.stringify(mismatches)).not.toMatch(
+      /sensitive|provider name|example|hello/iu,
+    );
+    expect(
+      inactiveCampaignReadbackMismatchFields(
+        { ...snapshot(h.frozen), extra: true },
+        id(90),
+        h.frozen.createInput,
+      ),
+    ).toEqual(["shape"]);
+  });
+
+  it.each([
+    ["id", { id: id(91) }],
+    ["name", { name: "different" }],
+    ["status", { status: "active" }],
+    ["rawStatus", { rawStatus: 1 }],
+    ["mailboxEmails", { mailboxEmails: [] }],
+    ["dailyLimit", { dailyLimit: 9 }],
+    ["dailyMaxLeads", { dailyMaxLeads: null }],
+    ["day", { day: null }],
+    ["stopOnReply", { stopOnReply: false }],
+    ["openTracking", { openTracking: true }],
+    ["linkTracking", { linkTracking: true }],
+    ["unsubscribeHeader", { unsubscribeHeader: true }],
+    ["sequences", { sequences: null }],
+  ] as const)("reports the exact %s mismatch label", async (field, change) => {
+    const h = await harness();
+    expect(
+      inactiveCampaignReadbackMismatchFields(
+        { ...snapshot(h.frozen), ...change },
+        id(90),
+        h.frozen.createInput,
+      ),
+    ).toEqual([field]);
+  });
+
+  it("emits mismatch labels without provider values and preserves ambiguity", async () => {
+    const h = await harness();
+    vi.mocked(h.provider.readCampaign).mockResolvedValue({
+      outcome: "accepted",
+      value: {
+        ...snapshot(h.frozen),
+        dailyLimit: 9,
+        sequences: null,
+      },
+    });
+
+    expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+    expect(h.recordReadbackMismatch).toHaveBeenCalledExactlyOnceWith([
+      "dailyLimit",
+      "sequences",
+    ]);
+    expect(JSON.stringify(h.recordReadbackMismatch.mock.calls)).not.toMatch(
+      /example|hello|priya|sensitive/iu,
+    );
+    expect(h.provider.updateCampaignSequence).not.toHaveBeenCalled();
+  });
+
+  it("reasserts the full safe switch set only for an otherwise exact draft, then confirms a fresh exact read", async () => {
+    const h = await harness();
+    vi.mocked(h.provider.readCampaign)
+      .mockResolvedValueOnce({
+        outcome: "accepted",
+        value: {
+          ...snapshot(h.frozen),
+          linkTracking: null,
+          unsubscribeHeader: null,
+        },
+      })
+      .mockResolvedValueOnce({
+        outcome: "accepted",
+        value: snapshot(h.frozen),
+      });
+
+    expect(await h.run()).toMatchObject({ resolution: "confirmed" });
+    expect(h.provider.updateCampaignSequence).toHaveBeenCalledExactlyOnceWith(
+      { campaignId: id(90), copy: h.frozen.createInput.copy },
+      expect.any(Object),
+    );
+    expect(h.provider.readCampaign).toHaveBeenCalledTimes(2);
+    expect(h.events).toEqual([
+      "load",
+      "serialise",
+      "claim",
+      "recheck",
+      "create",
+      "update",
+      "settle",
+    ]);
+    expect(h.recordReadbackMismatch).toHaveBeenCalledExactlyOnceWith([
+      "linkTracking",
+      "unsubscribeHeader",
+    ]);
+    expect(h.provider).not.toHaveProperty("activateCampaign");
+    expect(h.provider).not.toHaveProperty("addLeads");
+  });
+
+  it.each([
+    { linkTracking: null, unsubscribeHeader: null },
+    { linkTracking: true, unsubscribeHeader: true },
+  ])(
+    "keeps contrary or missing safe-switch readback ambiguous after reassertion: %j",
+    async (switches) => {
+      const h = await harness();
+      vi.mocked(h.provider.readCampaign).mockResolvedValue({
+        outcome: "accepted",
+        value: { ...snapshot(h.frozen), ...switches },
+      });
+
+      expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+      expect(h.provider.updateCampaignSequence).toHaveBeenCalledTimes(1);
+      expect(h.provider.readCampaign).toHaveBeenCalledTimes(2);
+      expect(h.provider.createCampaign).toHaveBeenCalledTimes(1);
+      expect(h.provider.listCampaigns).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not patch when any non-switch operand also mismatches", async () => {
+    const h = await harness();
+    vi.mocked(h.provider.readCampaign).mockResolvedValue({
+      outcome: "accepted",
+      value: {
+        ...snapshot(h.frozen),
+        status: "active",
+        rawStatus: 1,
+        linkTracking: null,
+      },
+    });
+
+    expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+    expect(h.provider.updateCampaignSequence).not.toHaveBeenCalled();
+    expect(h.provider.readCampaign).toHaveBeenCalledTimes(1);
+  });
+
+  it("never mutates a draft from a reconciliation-only claim", async () => {
+    const h = await harness();
+    h.reconcileOnly();
+    vi.mocked(h.provider.readCampaign).mockResolvedValue({
+      outcome: "accepted",
+      value: { ...snapshot(h.frozen), linkTracking: null },
+    });
+
+    expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+    expect(h.provider.createCampaign).not.toHaveBeenCalled();
+    expect(h.provider.updateCampaignSequence).not.toHaveBeenCalled();
+  });
+
+  it("preserves ambiguity when the diagnostic sink fails", async () => {
+    const h = await harness();
+    h.recordReadbackMismatch.mockImplementation(() => {
+      throw new Error("diagnostic unavailable");
+    });
+    vi.mocked(h.provider.readCampaign).mockResolvedValue({
+      outcome: "accepted",
+      value: { ...snapshot(h.frozen), sequences: null },
+    });
+
+    expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+    expect(h.recordReadbackMismatch).toHaveBeenCalledExactlyOnceWith([
+      "sequences",
+    ]);
+  });
+
+  it("preserves ambiguity when an async diagnostic sink rejects", async () => {
+    const h = await harness();
+    h.recordReadbackMismatch.mockRejectedValue(
+      new Error("diagnostic unavailable"),
+    );
+    vi.mocked(h.provider.readCampaign).mockResolvedValue({
+      outcome: "accepted",
+      value: { ...snapshot(h.frozen), sequences: null },
+    });
+
+    expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+    expect(h.recordReadbackMismatch).toHaveBeenCalledExactlyOnceWith([
+      "sequences",
+    ]);
+  });
+
   it("a lost create response requires unique full traversal then direct inactive ID read", async () => {
     const h = await harness();
     vi.mocked(h.provider.createCampaign).mockRejectedValue(
@@ -598,6 +824,7 @@ describe("uncertain create reconciliation", () => {
       expect.any(Object),
     );
     expect(h.provider.createCampaign).toHaveBeenCalledTimes(1);
+    expect(h.recordReadbackMismatch).not.toHaveBeenCalled();
   });
   it("known mapping cannot be recreated even if the control store wrongly returns perform", async () => {
     const h = await harness();
@@ -623,6 +850,7 @@ describe("uncertain create reconciliation", () => {
     expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
     expect(h.provider.createCampaign).not.toHaveBeenCalled();
     expect(h.provider.listCampaigns).not.toHaveBeenCalled();
+    expect(h.recordReadbackMismatch).not.toHaveBeenCalled();
   });
   it("zero matches cannot prove safe absence after possible dispatch", async () => {
     const h = await harness();

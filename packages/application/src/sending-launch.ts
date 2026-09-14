@@ -396,15 +396,42 @@ function sameValue(left: unknown, right: unknown): boolean {
     Object.keys(a).every((key) => sameValue(a[key], b[key]))
   );
 }
-function inactiveMatches(
+export const inactiveCampaignMismatchFields = [
+  "shape",
+  "id",
+  "name",
+  "status",
+  "rawStatus",
+  "mailboxEmails",
+  "dailyLimit",
+  "dailyMaxLeads",
+  "day",
+  "stopOnReply",
+  "openTracking",
+  "linkTracking",
+  "unsubscribeHeader",
+  "sequences",
+] as const;
+export type InactiveCampaignMismatchField =
+  (typeof inactiveCampaignMismatchFields)[number];
+export type SendingLaunchReadbackTelemetry = Readonly<{
+  recordMismatch(
+    fields: readonly InactiveCampaignMismatchField[],
+  ): void | Promise<void>;
+}>;
+
+/** Closed, value-free diagnostic for an inactive campaign readback. The
+ * returned labels are safe to record; the provider snapshot and expected copy
+ * must remain inside the sensitive worker step that performed the comparison. */
+export function inactiveCampaignReadbackMismatchFields(
   raw: unknown,
   id: string,
   input: CreateInput,
-): boolean {
+): readonly InactiveCampaignMismatchField[] {
   const item = record(raw);
-  return (
-    item !== null &&
-    exact(item, [
+  if (
+    item === null ||
+    !exact(item, [
       "id",
       "name",
       "status",
@@ -418,37 +445,48 @@ function inactiveMatches(
       "linkTracking",
       "unsubscribeHeader",
       "sequences",
-    ]) &&
-    item.id === id &&
-    item.name === input.name &&
-    item.status === "draft" &&
-    item.rawStatus === 0 &&
-    Array.isArray(item.mailboxEmails) &&
-    item.mailboxEmails.length === 1 &&
-    typeof item.mailboxEmails[0] === "string" &&
-    item.mailboxEmails[0].toLowerCase() === input.mailboxEmail.toLowerCase() &&
-    item.dailyLimit === input.day.totalDailyLimit &&
-    item.dailyMaxLeads === 30 &&
-    sameValue(item.day, input.day) &&
-    item.stopOnReply === true &&
-    item.openTracking === false &&
-    item.linkTracking === false &&
-    item.unsubscribeHeader === false &&
-    sameValue(item.sequences, input.copy.sequences)
-  );
+    ])
+  )
+    return ["shape"];
+
+  const mismatches: InactiveCampaignMismatchField[] = [];
+  if (item.id !== id) mismatches.push("id");
+  if (item.name !== input.name) mismatches.push("name");
+  if (item.status !== "draft") mismatches.push("status");
+  if (item.rawStatus !== 0) mismatches.push("rawStatus");
+  if (
+    !Array.isArray(item.mailboxEmails) ||
+    item.mailboxEmails.length !== 1 ||
+    typeof item.mailboxEmails[0] !== "string" ||
+    item.mailboxEmails[0].toLowerCase() !== input.mailboxEmail.toLowerCase()
+  )
+    mismatches.push("mailboxEmails");
+  if (item.dailyLimit !== input.day.totalDailyLimit)
+    mismatches.push("dailyLimit");
+  if (item.dailyMaxLeads !== 30) mismatches.push("dailyMaxLeads");
+  if (!sameValue(item.day, input.day)) mismatches.push("day");
+  if (item.stopOnReply !== true) mismatches.push("stopOnReply");
+  if (item.openTracking !== false) mismatches.push("openTracking");
+  if (item.linkTracking !== false) mismatches.push("linkTracking");
+  if (item.unsubscribeHeader !== false) mismatches.push("unsubscribeHeader");
+  if (!sameValue(item.sequences, input.copy.sequences))
+    mismatches.push("sequences");
+  return mismatches;
 }
 
 type LaunchProvider = Pick<
   SendingCampaignPort,
-  "createCampaign" | "readCampaign" | "listCampaigns"
+  "createCampaign" | "updateCampaignSequence" | "readCampaign" | "listCampaigns"
 >;
 function createEffect(
   prepared: PreparedSendingLaunch,
   externalId: string | null,
   provider: LaunchProvider,
   clock: Readonly<{ now(): Date }>,
+  telemetry?: SendingLaunchReadbackTelemetry,
 ): SendingControlEffect {
   const input = prepared.createInput;
+  let mayReassertCreatedDraft = false;
   return {
     intent: prepared.intent,
     perform: async (context) => {
@@ -458,6 +496,7 @@ function createEffect(
           outcome: "ambiguous",
           reasonCode: "campaign_already_identified",
         };
+      mayReassertCreatedDraft = true;
       const raw = record(
         await provider.createCampaign(input, {
           ...context,
@@ -594,12 +633,69 @@ function createEffect(
       }
       if (!inTime()) return uncertain();
       const result = record(await provider.readCampaign(id, readContext()));
-      return inTime() &&
-        result?.outcome === "accepted" &&
-        exact(result, ["outcome", "value"]) &&
-        inactiveMatches(result.value, id, input)
-        ? { state: "confirmed", externalId: id, observedAt: clock.now() }
-        : uncertain();
+      if (
+        !inTime() ||
+        result?.outcome !== "accepted" ||
+        !exact(result, ["outcome", "value"])
+      )
+        return uncertain();
+      const mismatches = inactiveCampaignReadbackMismatchFields(
+        result.value,
+        id,
+        input,
+      );
+      if (mismatches.length > 0) {
+        try {
+          const recorded = telemetry?.recordMismatch(mismatches);
+          if (recorded !== undefined)
+            void Promise.resolve(recorded).catch(() => {});
+        } catch {
+          // Readback diagnostics must never change the fail-closed launch result.
+        }
+        const safeSwitchFields: readonly InactiveCampaignMismatchField[] = [
+          "stopOnReply",
+          "openTracking",
+          "linkTracking",
+          "unsubscribeHeader",
+        ];
+        // Instantly may accept the create while retaining account defaults for
+        // one or more safety switches. Only an otherwise exact, inactive
+        // campaign is eligible for this bounded correction. Re-send the full
+        // safe switch set together with the frozen sequence, then require a
+        // fresh, literal readback; provider nulls and contrary booleans remain
+        // unknown rather than being normalized into the requested values.
+        if (
+          !mayReassertCreatedDraft ||
+          !mismatches.every((field) => safeSwitchFields.includes(field))
+        )
+          return uncertain();
+        if (!inTime()) return uncertain();
+        const updated = record(
+          await provider.updateCampaignSequence(
+            { campaignId: id, copy: input.copy },
+            readContext(),
+          ),
+        );
+        if (
+          !inTime() ||
+          updated?.outcome !== "accepted" ||
+          !exact(updated, ["outcome", "value"])
+        )
+          return uncertain();
+        const reread = record(await provider.readCampaign(id, readContext()));
+        if (
+          !inTime() ||
+          reread?.outcome !== "accepted" ||
+          !exact(reread, ["outcome", "value"])
+        )
+          return uncertain();
+        if (
+          inactiveCampaignReadbackMismatchFields(reread.value, id, input)
+            .length > 0
+        )
+          return uncertain();
+      }
+      return { state: "confirmed", externalId: id, observedAt: clock.now() };
     },
   };
 }
@@ -615,6 +711,7 @@ export async function runSendingLaunch(
     controls: SendingControlStore;
     provider: LaunchProvider;
     sanitizer: CampaignBodySanitizerPort;
+    readbackTelemetry?: SendingLaunchReadbackTelemetry;
   }>,
   rawInput: unknown,
   clock: Readonly<{ now(): Date }>,
@@ -710,6 +807,7 @@ export async function runSendingLaunch(
           loaded.externalId,
           ports.provider,
           clock,
+          ports.readbackTelemetry,
         ),
       },
       input,

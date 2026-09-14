@@ -242,7 +242,10 @@ function immediateProvider(externalId: string) {
     creates = 0;
   const provider: Pick<
     SendingCampaignPort,
-    "createCampaign" | "readCampaign" | "listCampaigns"
+    | "createCampaign"
+    | "updateCampaignSequence"
+    | "readCampaign"
+    | "listCampaigns"
   > = {
     async createCampaign(input) {
       creates++;
@@ -262,6 +265,11 @@ function immediateProvider(externalId: string) {
         sequences: input.copy.sequences,
       };
       return { outcome: "accepted", value: snapshot };
+    },
+    async updateCampaignSequence() {
+      return snapshot === null
+        ? { outcome: "ambiguous", reasonCode: "synthetic_not_observed" }
+        : { outcome: "accepted", value: snapshot };
     },
     async readCampaign() {
       return snapshot === null
@@ -293,7 +301,10 @@ function fakeProvider(externalId: string) {
     createRelease = barrier();
   const provider: Pick<
     SendingCampaignPort,
-    "createCampaign" | "readCampaign" | "listCampaigns"
+    | "createCampaign"
+    | "updateCampaignSequence"
+    | "readCampaign"
+    | "listCampaigns"
   > = {
     async createCampaign(input) {
       creates++;
@@ -315,6 +326,11 @@ function fakeProvider(externalId: string) {
         sequences: input.copy.sequences,
       };
       return { outcome: "accepted", value: snapshot };
+    },
+    async updateCampaignSequence() {
+      return snapshot === null
+        ? { outcome: "ambiguous", reasonCode: "synthetic_not_observed" }
+        : { outcome: "accepted", value: snapshot };
     },
     async readCampaign() {
       return snapshot === null
