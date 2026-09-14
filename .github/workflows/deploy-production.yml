@@ -504,13 +504,24 @@ jobs:
                 maximum: .schemaRevision,
                 minimum: .schemaRevision
               }
-              elif (keys | sort) == [
-                "minimumRuntimeSchemaRevision",
-                "runtimeMaximumSchemaRevision",
-                "runtimeMinimumSchemaRevision",
-                "schemaRevision",
-                "status"
-              ] and
+              elif (
+                (keys | sort) == [
+                  "minimumRuntimeSchemaRevision",
+                  "runtimeMaximumSchemaRevision",
+                  "runtimeMinimumSchemaRevision",
+                  "schemaRevision",
+                  "status"
+                ] or
+                ((keys | sort) == [
+                  "minimumRuntimeSchemaRevision",
+                  "runtimeMaximumSchemaRevision",
+                  "runtimeMinimumSchemaRevision",
+                  "schemaRevision",
+                  "sendingReleaseEnabled",
+                  "status"
+                ] and
+                  (.sendingReleaseEnabled | type == "boolean"))
+              ) and
                 .status == "ready" and
                 ([
                   .minimumRuntimeSchemaRevision,
@@ -837,13 +848,24 @@ jobs:
               --arg head "${TARGET_SCHEMA_HEAD}" \
               --arg runtime_maximum "${PREVIOUS_RUNTIME_MAXIMUM}" \
               --arg runtime_minimum "${PREVIOUS_RUNTIME_MINIMUM}" '
-              (keys | sort) == [
-                "minimumRuntimeSchemaRevision",
-                "runtimeMaximumSchemaRevision",
-                "runtimeMinimumSchemaRevision",
-                "schemaRevision",
-                "status"
-              ] and
+              (
+                (keys | sort) == [
+                  "minimumRuntimeSchemaRevision",
+                  "runtimeMaximumSchemaRevision",
+                  "runtimeMinimumSchemaRevision",
+                  "schemaRevision",
+                  "status"
+                ] or
+                ((keys | sort) == [
+                  "minimumRuntimeSchemaRevision",
+                  "runtimeMaximumSchemaRevision",
+                  "runtimeMinimumSchemaRevision",
+                  "schemaRevision",
+                  "sendingReleaseEnabled",
+                  "status"
+                ] and
+                  (.sendingReleaseEnabled | type == "boolean"))
+              ) and
               .status == "ready" and
               .minimumRuntimeSchemaRevision == $floor and
               .runtimeMaximumSchemaRevision == $runtime_maximum and

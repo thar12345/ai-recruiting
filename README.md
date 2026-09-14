@@ -908,7 +908,10 @@ cut at the output cap and an elapsed deadline store their own closed sub-codes
 and are not retried. Automatic top-K enrichment now starts for a partially
 completed Crust Run over its succeeded Stage-1 results. Inactive cost policy v6
 keeps the Stage-1 limits and pins 8,000 output tokens and 90 seconds for Stage
-2, sized from String AI-sized synthetic measurements. The results summary
+2, sized from String AI-sized synthetic measurements. PRO-217 makes a Stage-2
+work item and its attempt reserve that Stage-2 amount (224 milli-USD under v6)
+instead of refusing every Stage-2 claim, and repairs pending Stage-2 work that
+was registered with the Stage-1 amount. The results summary
 reports median evidence coverage per stage and shows a released route with its
 cause and a zero count.
 

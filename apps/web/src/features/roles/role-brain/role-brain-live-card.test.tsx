@@ -1,24 +1,45 @@
-import { fireEvent, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithIntl } from "@/test/render-with-intl";
 
+const mocks = vi.hoisted(() => ({
+  applyDiff: vi.fn(),
+  approve: vi.fn(),
+  decideDiff: vi.fn(),
+  edit: vi.fn(),
+  generate: vi.fn(),
+  refresh: vi.fn(),
+  requestDiff: vi.fn(),
+  retryDiff: vi.fn(),
+}));
+
 vi.mock("@/features/roles/role-brain/generation-actions", () => ({
-  requestRoleBrainGenerationAction: vi.fn(),
+  requestRoleBrainGenerationAction: mocks.generate,
 }));
 vi.mock("@/features/roles/role-brain/diff-actions", () => ({
-  applyRoleBrainDiffAction: vi.fn(),
-  decideRoleBrainDiffAction: vi.fn(),
-  requestRoleBrainDiffAction: vi.fn(),
-  retryRoleBrainDiffAction: vi.fn(),
+  applyRoleBrainDiffAction: mocks.applyDiff,
+  decideRoleBrainDiffAction: mocks.decideDiff,
+  requestRoleBrainDiffAction: mocks.requestDiff,
+  retryRoleBrainDiffAction: mocks.retryDiff,
 }));
 vi.mock("@/features/roles/role-brain/review-actions", () => ({
-  approveRoleBrainAction: vi.fn(),
-  editRoleBrainAction: vi.fn(),
+  approveRoleBrainAction: mocks.approve,
+  editRoleBrainAction: mocks.edit,
 }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn() }),
+  useRouter: () => ({ refresh: mocks.refresh }),
 }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
 import {
   RoleBrainLiveCard,
@@ -515,5 +536,266 @@ describe("RoleBrainLiveCard", () => {
     expect(
       screen.queryByRole("button", { name: "Retry weekly comparison" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("RoleBrainLiveCard successful actions", () => {
+  const roleId = "33333333-3333-4333-8333-333333333333";
+  const versionId = "44444444-4444-4444-8444-444444444444";
+  const weeklyTranscriptId = "99999999-9999-4999-8999-999999999999";
+  const currentVersion = Object.freeze({
+    coverage,
+    createdAt: "2026-09-02T12:00:00.000Z",
+    id: versionId,
+    items: [
+      {
+        createdByMemberId: null,
+        displayText: "Distributed systems experience",
+        evidence: [
+          {
+            lineId: "55555555-5555-4555-8555-555555555555",
+            lineNumber: 3,
+            speakerLabel: "Hiring manager",
+            text: "They need distributed systems experience.",
+          },
+        ],
+        evidenceExemptionReason: null,
+        id: "66666666-6666-4666-8666-666666666666",
+        ordinal: 0,
+        originKind: "ai_extracted" as const,
+        parentItemId: null,
+        section: "must_have" as const,
+        stableKey: "must_have:1",
+      },
+    ],
+    source: "ai" as const,
+    versionNumber: 1,
+  });
+
+  function reviewableChangeSet(decision: "accepted" | "pending") {
+    return {
+      appliedVersionId: null,
+      baseVersionId: versionId,
+      changeSetId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      createdAt: "2026-09-03T12:00:00.000Z",
+      errorCode: null,
+      lockVersion: 3,
+      proposals: [
+        {
+          beforeDisplayText: "TypeScript",
+          decision,
+          evidence: [
+            {
+              lineId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+              lineNumber: 4,
+              speakerLabel: "Hiring manager",
+              text: "Distributed systems are now required.",
+            },
+          ],
+          operation: "change" as const,
+          ordinal: 0,
+          proposalId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          proposedDisplayText: "TypeScript and distributed systems",
+          section: "must_have" as const,
+          targetStableKey: "must_have:1",
+        },
+      ],
+      status: "reviewable" as const,
+      transcriptId: weeklyTranscriptId,
+    };
+  }
+
+  function renderCard(
+    roleBrain: Partial<RoleBrainLiveView>,
+    latestTranscriptId: string = weeklyTranscriptId,
+  ) {
+    return renderWithIntl(
+      <RoleBrainLiveCard
+        diffIdempotencyKey="88888888-8888-4888-8888-888888888888"
+        generationIdempotencyKey="11111111-1111-4111-8111-111111111111"
+        latestTranscriptId={latestTranscriptId}
+        reviewIdempotencyKey="77777777-7777-4777-8777-777777777777"
+        roleId={roleId}
+        roleBrain={{
+          currentVersion,
+          diff: emptyDiff,
+          generation: null,
+          latestApprovedVersionId: null,
+          lockVersion: 1,
+          ...roleBrain,
+        }}
+      />,
+    );
+  }
+
+  async function submit(button: HTMLElement) {
+    await act(async () => {
+      fireEvent.click(button);
+    });
+  }
+
+  it("commits a queued extraction from its revalidating response without a second route refresh", async () => {
+    mocks.generate.mockResolvedValue({
+      jobId: "12121212-1212-4212-8212-121212121212",
+      status: "success",
+    });
+    renderCard({
+      currentVersion: null,
+      diff: {
+        ...emptyDiff,
+        brainLockVersion: 0,
+        currentVersionId: null,
+        currentVersionTranscriptId: null,
+      },
+      lockVersion: 0,
+    });
+
+    await submit(screen.getByRole("button", { name: "Extract Role Brain" }));
+
+    expect(mocks.generate).toHaveBeenCalledOnce();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Extract Role Brain" }),
+      ).toBeEnabled(),
+    );
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it("commits a saved section edit from its revalidating response without a second route refresh", async () => {
+    mocks.edit.mockResolvedValue({
+      status: "success",
+      versionId,
+      versionNumber: 2,
+    });
+    renderCard({});
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Must-haves" }));
+    const editor = screen.getByRole("dialog", { name: "Edit Must-haves" });
+    fireEvent.change(within(editor).getByLabelText("Value 1"), {
+      target: { value: "Distributed data systems experience" },
+    });
+    await submit(within(editor).getByRole("button", { name: "Save" }));
+
+    expect(mocks.edit).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it("commits an approval from its revalidating response without a second route refresh", async () => {
+    mocks.approve.mockResolvedValue({
+      status: "success",
+      versionId,
+      versionNumber: 1,
+    });
+    renderCard({});
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve Role Brain" }));
+    const approval = screen.getByRole("dialog", {
+      name: "Approve this Role Brain?",
+    });
+    await submit(
+      within(approval).getByRole("button", { name: "Approve Role Brain" }),
+    );
+
+    expect(mocks.approve).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      action: mocks.requestDiff,
+      button: "Compare weekly transcript",
+      diff: {
+        ...emptyDiff,
+        recovery: {
+          action: "fresh_obsolete_base" as const,
+          attemptNumber: null,
+          latestTranscriptId: weeklyTranscriptId,
+          retryChangeSetId: null,
+        },
+      },
+      kind: "weekly comparison request",
+      result: { action: "requested", status: "success" },
+    },
+    {
+      action: mocks.retryDiff,
+      button: "Retry weekly comparison",
+      diff: {
+        ...emptyDiff,
+        latestChangeSet: {
+          ...reviewableChangeSet("pending"),
+          errorCode: "provider_rate_limited",
+          proposals: [],
+          status: "failed" as const,
+        },
+        recovery: {
+          action: "retry_exact" as const,
+          attemptNumber: 1,
+          latestTranscriptId: weeklyTranscriptId,
+          retryChangeSetId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        },
+      },
+      kind: "weekly comparison retry",
+      result: { action: "retried", status: "success" },
+    },
+    {
+      action: mocks.decideDiff,
+      button: "Accept",
+      diff: { ...emptyDiff, latestChangeSet: reviewableChangeSet("pending") },
+      kind: "proposal decision",
+      result: { action: "decided", status: "success" },
+    },
+    {
+      action: mocks.applyDiff,
+      button: "Apply reviewed changes",
+      diff: { ...emptyDiff, latestChangeSet: reviewableChangeSet("accepted") },
+      kind: "reviewed change application",
+      result: { action: "applied", status: "success" },
+    },
+  ])(
+    "commits a $kind from its revalidating response without a second route refresh",
+    async ({ action, button, diff, result }) => {
+      action.mockResolvedValue(result);
+      renderCard({ diff, latestApprovedVersionId: versionId });
+
+      await submit(screen.getByRole("button", { name: button }));
+
+      expect(action).toHaveBeenCalledOnce();
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: button })).toBeEnabled(),
+      );
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps refreshing while extraction runs in the background", () => {
+    vi.useFakeTimers();
+    try {
+      renderCard({
+        currentVersion: null,
+        diff: {
+          ...emptyDiff,
+          brainLockVersion: 0,
+          currentVersionId: null,
+          currentVersionTranscriptId: null,
+        },
+        generation: {
+          createdAt: "2026-09-02T12:00:00.000Z",
+          errorCode: null,
+          jobId: "12121212-1212-4212-8212-121212121212",
+          status: "processing",
+          transcriptId: weeklyTranscriptId,
+        },
+        lockVersion: 0,
+      });
+
+      act(() => {
+        vi.advanceTimersByTime(2_000);
+      });
+      expect(mocks.refresh).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
