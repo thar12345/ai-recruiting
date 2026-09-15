@@ -4199,6 +4199,7 @@
         "reassign": {
           "trigger": "Reassign",
           "title": "Move {name} to another mailbox",
+          "currentSender": "Current mailbox: {mailbox} ({sender}).",
           "received": "{name} has received {received, number} of {total, number} emails from {mailbox} ({sender}).",
           "mailboxLegend": "Mailbox that will send the next email",
           "mailboxOption": "{mailbox} · {sender} · {sent, number} of {allowance, number} today",

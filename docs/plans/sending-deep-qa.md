@@ -15,7 +15,7 @@ For the current restart checkpoint, safe environments, approvals and unfinished
 work, read [the concise QA handoff](sending-qa-handoff.md). The dated evidence
 below is cumulative history, not a claim that every later revision passed it.
 
-Latest CI checkpoint: pushed `8c14dda6` failed both Application run
+Historical CI checkpoint: pushed `8c14dda6` failed both Application run
 `34940228919` and Database run `34940228954` during local infrastructure setup,
 after successful migration/seed replay through80000. Browser tests did not run.
 The new sequence-plan tables were missing from the exhaustive backup manifest;
@@ -32,7 +32,7 @@ passes145 suites/5962 assertions, and `pnpm check` passes11,216 script/package
 tests, lint/types and both provider-free builds. No merge or operator upgrade has occurred. See
 the restart guide for exact artifacts and the latest disposition.
 
-Current pushed7a8c6791 Database CI passed setup, SQL and preceding concurrency
+Historical7a8c6791 Database CI passed setup, SQL and preceding concurrency
 checks, then caught Prisma field-order drift. A fresh template0 replay of all183
 committed migrations reproduced it: `anchor_policy_day` precedes the plan's
 timestamps, but the checked projection placed it last. Earlier introspection
@@ -42,7 +42,17 @@ history; no migration, validator or runtime behavior changes. Exact fresh
 two-seed introspection, pinned validate/format and38 focused checks pass.
 The new full repository check also passes11,216 script/package tests, lint/types
 and both builds. These are the relevant validation, not the earlier
-incremental-schema comparisons; fresh exact-head CI remains required.
+incremental-schema comparisons. The correction was pushed as e2ac5fc3, whose
+Database34943997033 passed completely, including backup and workflow acceptance.
+Application34943997027 passed repository checks but production browser tests
+finished199 passed/1 failed: the Members first-send assertion expected the next
+unsent position rather than70000's last proven position. The SS31 design example
+pairs “step2 of3” with “next: step3”, confirming the projection's interpretation.
+Later browser lanes were not reached. The UI follow-up corrects that oracle and
+checks progress after reload without weakening completion/reply assertions.
+It also fixes the reachable unavailable Reassign dialog's stale position-minus-one
+“received” claim, using only known sender/mailbox facts when a true count is not
+available. See the restart guide for verification and the next pushed checkpoint.
 
 Verify campaign creation and confirmation, exact sequence transfer, sending
 admission and execution, reply-driven stops, completion, independent holds,

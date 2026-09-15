@@ -124,8 +124,6 @@ function MemberSendingActions({
           candidateName={member.fullName}
           currentMailbox={sending.mailbox!}
           currentSenderName={sending.senderName!}
-          deliveredSteps={Math.max(0, sending.stepPosition! - 1)}
-          totalSteps={sending.stepCount!}
           mode="unavailable"
         />
       ) : null}

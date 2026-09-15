@@ -319,6 +319,7 @@ test.describe("stored Outreach Members", () => {
     await expect(dialog).toContainText(
       englishMessages.Product.Outreach.sending.reassign.capabilityUnavailable,
     );
+    await expect(dialog).not.toContainText(/has received|\d+ of \d+ emails/u);
     await expect(dialog.getByRole("radio")).toHaveCount(0);
     await expect(
       dialog.getByRole("button", { name: "Move and resume" }),
@@ -580,8 +581,8 @@ test.describe("stored Outreach Members", () => {
       await expect(row).toContainText("Step 1 of 2");
     }
 
-    // No navigation or manual Refresh: the stable Sending card's 60-second
-    // refresh must load the actual reducers' new rows. The clock advances polling,
+    // No navigation or manual Refresh: advancing the stable Sending card's
+    // polling must load the actual reducers' new rows. The clock advances polling,
     // not provider time or the database's sending schedule.
     await applySyntheticMemberSendingObservation(
       fixture.roleId,
@@ -594,9 +595,30 @@ test.describe("stored Outreach Members", () => {
       "first_send",
     );
     await page.clock.runFor(60_000);
+    // SS31 describes the last proven logical slot, not the next unsent one:
+    // “step 2 of 3” accompanies “next: step 3”. Only step 1 was confirmed here.
+    // The pre-send display also clamps to 1; neither state proves final send.
     for (const row of [completed, replied]) {
       await expect(row.getByText("In sequence", { exact: true })).toBeVisible();
-      await expect(row).toContainText("Step 2 of 2");
+      await expect(row).toContainText("Step 1 of 2");
+      await expect(row).not.toContainText("Step 2 of 2");
+      await expect(row).not.toContainText("Completed · no response");
+      await expect(
+        row.getByRole("button", { name: "Stop", exact: true }),
+      ).toBeVisible();
+    }
+    await expect(
+      card.getByText("2 in sequence", { exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    for (const row of [completed, replied]) {
+      await expect(row.getByText("In sequence", { exact: true })).toBeVisible();
+      await expect(row).toContainText("Step 1 of 2");
+      await expect(row).not.toContainText("Step 2 of 2");
+      await expect(row).not.toContainText("Completed · no response");
+      await expect(
+        row.getByRole("button", { name: "Stop", exact: true }),
+      ).toBeVisible();
     }
     await expect(
       card.getByText("2 in sequence", { exact: true }),
@@ -614,6 +636,11 @@ test.describe("stored Outreach Members", () => {
     );
     await page.clock.runFor(60_000);
     await expect(completed).toContainText("Completed · no response");
+    await expect(
+      completed.getByText("In sequence", { exact: true }),
+    ).toHaveCount(0);
+    await expect(completed).not.toContainText("Step 1 of 2");
+    await expect(completed.getByRole("button")).toHaveCount(0);
     await expect(replied.getByText("Stopping…", { exact: true })).toBeVisible();
     await expect(replied.getByRole("button")).toHaveCount(0);
     // A recorded reply is not proof that Instantly has stopped its remaining
@@ -638,6 +665,11 @@ test.describe("stored Outreach Members", () => {
     );
     await page.reload();
     await expect(completed).toContainText("Completed · no response");
+    await expect(
+      completed.getByText("In sequence", { exact: true }),
+    ).toHaveCount(0);
+    await expect(completed).not.toContainText("Step 1 of 2");
+    await expect(completed.getByRole("button")).toHaveCount(0);
     await expect(replied.getByText("Replied", { exact: true })).toBeVisible();
     await expect(
       card.getByText("1 no response", { exact: true }),

@@ -5,32 +5,62 @@ restart record; [the detailed audit](sending-deep-qa.md) retains earlier evidenc
 
 ## Immediate next action
 
-**Latest pushed checkpoint: `7a8c679117a45800d4f31a6e10066fca5564cf80`.**
-All fixes through90000 are committed and immutable. Fresh current-head checks:
-[Application/browser34942135152](https://github.com/provena-eng/provena-os/actions/runs/34942135152)
-and [Database34942135186](https://github.com/provena-eng/provena-os/actions/runs/34942135186).
-Database34942135186 **failed at `db:drift` with `failure: prisma`** after passing
-setup, all SQL and the preceding concurrency tests. Application34942135152
-passed setup and is still running; watch session27131. State agent is diagnosing
-the exact canonical two-seed app/Auth enrichment/sanitization comparison against
-owned QA, without weakening its strict operator-port guard. Root reproduced the
-exact pinned validate/format preflight: both pass and leave checked schema
-unchanged; workspace cleanup passes. No projection fix is yet identified or
-made. Exact local two-pass seeded app/Auth introspection, sanitization and
-comparison also pass on owned90000. State agent is replaying all183 committed
-migrations from template0 in NEW owned55522 database
-`sending_prisma_fresh_qa_20260915`, using the checked managed-catalog recovery
-bootstrap, to test fresh-history parity (not a clone of `sending_final`). Verify
-its actual state before reuse. No existing database or role grants are changed.
-Later Database recovery/workflow checks were skipped, not passed.
+**Latest pushed checkpoint: `e2ac5fc3159319ad17f3e9cb988be544cb5d9f03`.**
+The single-field Prisma correction is pushed; all migrations through90000 are
+committed and immutable. Fresh current-head checks:
+[Application/browser34943997027](https://github.com/provena-eng/provena-os/actions/runs/34943997027)
+and [Database34943997033](https://github.com/provena-eng/provena-os/actions/runs/34943997033).
+**Database34943997033 completed successfully** on this exact head: clean setup,
+runtime/Auth/worker/prompt checks, all SQL, preceding concurrency tests, drift,
+backup recovery, full workflow acceptance and enrollment-control concurrency.
+**Application34943997027 failed:** repository checks passed; production browser
+tests finished with199 passed and1 failed. `outreach-members.spec.ts:599` expects
+`Step 2 of 2` after only the first confirmed send, but70000 deliberately projects
+the last proven position (`Step 1 of 2`), not the next unsent position. All three
+attempts failed identically. UI agent confirmed the design contract: SS31 pairs
+“step2 of3” with “next: step3”. The correction retains first-send progress at1,
+explicitly excludes premature completion, and adds reload checks. Do not loosen
+the final-send/reply assertions.
+Development, Publish and Sending-release browser lanes were not reached on this
+head. Do not count them as green. No merge or operator migration/restart.
+
+Latest remote refresh: PR OPEN/MERGEABLE, no unresolved review threads, and no
+missing commits from fetched main. These are observations, not merge approval
+or a substitute for fresh exact-head checks after the browser correction.
+
+The same review found a reachable UI defect: the unavailable Reassign dialog
+derives “received” count from `stepPosition - 1`. With the corrected projection,
+this invents zero received after one send, and position alone cannot distinguish
+zero sends from one. UI agent is removing quantified claims from unavailable
+mode, retaining known sender/mailbox facts and the explicit capability refusal,
+with regression tests. The six-file correction is now complete and focused
+checks pass37 tests, types, lint and formatting;15 Members browser cases are
+discovered, not executed locally. Full `pnpm check` passed11,218 script/package
+tests, lint/types and both provider-free builds; session3244 is complete,
+log `/private/tmp/provena-sending-member-progress-check-20260915.log`.
+This follow-up is ready to push with this handoff; query the actual Git/PR head
+after resuming and require both new exact-head CI workflows. The preceding
+e2ac5fc3 Database success remains historical evidence after another push.
+Do not add a fabricated count or enable reassignment.
+
+Exact local browser tests are not safe against the operator stack: the checked
+synthetic Auth/fixture helpers hardpin54321/54322. Merely changing a database URL
+to55522 does not isolate them. Use current-head CI for the complete authenticated
+suite; the55522 reducer/reader journeys are separate evidence, not browser proof.
+
+## Historical CI repairs already completed
+
+Database34942135186 failed at Prisma drift after passing setup, all SQL and
+preceding concurrency tests. This was fixed in e2ac5fc3 and is verified by the
+fully green Database34943997033 run above. Do not rerun that old diagnosis.
 **Cause reproduced at07:48UTC:** the fresh183-migration database places
 `sequence_send_plans.anchor_policy_day` before `created_at`/`superseded_at`, as
 committed50000 CREATE TABLE specifies. The incremental `sending_final` appended
 that column during development, so its physical order—and earlier two local
 introspection results—matched the wrong checked Prisma order. Both fresh seeded
-pulls are stable; the sole mismatch is this field order. State agent is moving
-that one field in the Prisma projection and verifying it. No migration,
-sanitizer, validator, database data or runtime behavior needs changing.
+pulls were stable; the sole mismatch was this field order. The correction moved
+that one field in the Prisma projection. No migration, sanitizer, validator,
+database data or runtime behavior changed.
 Use `sending_prisma_fresh_qa_20260915` for clean-history Prisma evidence;
 `sending_final` remains the SQL regression/ledger fixture, not proof of exact
 fresh physical column order. Preserve both and do not rewrite committed50000.
@@ -39,14 +69,10 @@ comparisons, pinned validate/format and38 focused tests pass. Full `pnpm check`
 also passes11,216 script/package tests, lint/types and both provider-free builds;
 session40700 is complete, log
 `/private/tmp/provena-sending-prisma-order-check-20260915.log`. Existing projection
-unit tests already reject field-order drift. Inspect current `git log`/PR head
-and wait for the new exact-head CI after this correction is pushed; do not
-attribute7a8c6791's old runs to it. The90000 SQL/restore results remain valid;
-no SQL changed. State agent is frozen again.
-PR is OPEN/MERGEABLE and the latest
-unresolved-thread query was empty. No merge or operator upgrade. The preceding
-failed runs and how they were repaired are recorded below. Any later dirty
-handoff edits are bookkeeping, not missing product code.
+unit tests already reject field-order drift. The90000 SQL/restore results remain
+valid; no SQL changed. State agent is frozen again. Read the immediate next
+action above for current blockers. Any later dirty handoff edits are bookkeeping,
+not missing product code.
 
 Both checks for pushed `8c14dda6` **failed during local infrastructure setup**:
 Database run `34940228954`, Application run `34940228919`. All migrations through
@@ -105,8 +131,8 @@ disabled user triggers. Completed at07:27UTC. Private artifacts in worktree
 `sending-plan-restore-seed.log`. Do not commit them. Nonempty actual archive
 verification is manual; checked SQL115 supplies recurring graph/negative
 regression coverage. The existing canonical CI backup fixture remains empty for
-these new tables. Provider/UI agents are frozen. State agent has resumed only
-the new Prisma-drift diagnosis described above.
+these new tables. That restoration task is complete; current agent work is
+listed in the resume checklist.
 
 The final full SQL sweep passed **145 suites /5962 assertions**, zero failures,
 on owned `sending_final`; results
@@ -120,9 +146,8 @@ was injected; no actual email/provider call. Log:
 `/private/tmp/provena-edited-followup-90000-20260915.log`.
 Owned `sending_browser_bridge_qa` now has the full90000 migration applied;
 its runner ledger has not yet been extended to90000. Use `sending_final` for
-canonical-ledger evidence, not the bridge. Fresh Database CI has passed the
-previously failing setup and reached worker-access checks; Application CI is
-still progressing. Query GitHub for the current status.
+canonical-ledger evidence, not the bridge. The subsequent full Database CI is
+green; Application's current blocker is documented at the top of this guide.
 
 Existing private restart helper `test-results/local-server-cutover.mts` is
 historical reference only: its pinned PIDs, previous worktree and migration list
@@ -132,6 +157,31 @@ any restart. Preserve private configuration without printing values, force no
 gate open, and take/verify a new local backup before the separately approved
 non-reset migration. The worker may currently fail schema readiness because the
 operator database still ends at14060000. No repair has been applied there.
+
+New private helper `test-results/sending-local-update.mts` currently supports
+**inspect only**, not cutover. Its read-only inspection passed: exact web/workflow
+process+working-directory identity, valid privately reconstructed configuration,
+both release gates false, workflow Instantly key present, both operator revision
+ledgers14060000. Web readiness200; workflows503 while below its current70000
+minimum. Environment files are still in
+`/private/tmp/provena-sending-not-dispatched-successor/apps/{web,workflows}/.env.local`,
+overridden by captured current launcher environments, not in the QA worktree.
+Current child PIDs72961/72962, launcher PIDs72947/72948. Values were neither
+printed nor persisted; no backup, migration, restart or provider request yet.
+The helper refuses changed identity or target/gate mismatch. Verify again before
+any authorized cutover; do not assume these PIDs remain valid indefinitely.
+An additional read-only count found0 pending/processing Sending order outbox
+events,0 failed/dead-lettered order events and1 succeeded order event. No
+payloads/addresses/IDs were read. Recheck pending paid intent before restart;
+this count is not blanket authorization for a new order.
+
+Chrome preflight also passed: reused the existing `browser` binding, created
+`sendingLocalTab`, and loaded `http://127.0.0.1:3000/roles`. Existing operator
+sign-in survives and the persisted Roles page renders. No login assistance was
+needed, and no UI mutation occurred. This is entry/auth verification, not a
+claim that local Sending state transitions are verified before the pending
+database update. Reuse the browser/tab binding; if the tab closes, obtain a
+fresh tab from the same browser without reselecting or reading browser storage.
 
 ## Working copy and authority
 
@@ -236,8 +286,10 @@ mask a stale UI projection again.
   2→3 steps, 3→2 steps, and day-seven rescheduling. They retain original history,
   use edited follow-up bodies with original thread subject, and complete at the
   correct current final step. All three passed again on final migrations at
-  2026-09-15 06:36 UTC. **New browser cases have not executed yet.**
-- Two independent Prisma introspections matched. Projection tests: 29 passed.
+  2026-09-15 06:36 UTC and again on90000. New Sending-release browser cases
+  have not executed successfully on the current head; see the blocker above.
+- Initial incremental Prisma pulls matched but missed clean-history field order.
+  The later fresh replay and green Database CI supersede that limited evidence.
 - Canonical Sending admission concurrency harness passed on owned port55523.
 - A genuine reply/day-settlement deadlock was reproduced, repaired and passed
   in both orders. The checked canonical reply-handoff harness passed on owned
@@ -272,7 +324,7 @@ mask a stale UI projection again.
   attempted position2 retained and future position3 released. No migration or
   ledger change is needed. Artifact directory:
   `/private/tmp/provena-plan-sql-20260915.pnX4iC`.
-- **Final full SQL suite passed:143 suites /5909 assertions**, after correcting
+- **Earlier full SQL suite passed:143 suites /5909 assertions**, after correcting
   that obsolete test filter and adding explicit physical reservation checks.
   Final evidence: `/private/tmp/provena-plan-sql-20260915.SagKLG/summary.json`
   plus all per-suite TAP files. No migration changed for the test correction.
@@ -282,8 +334,8 @@ mask a stale UI projection again.
   production200/dev1/Publish12 passed; Sending6 passed and two lost-Pause
   readback browser cases failed. `expectPendingResume` could not find the pending
   description; normal-case retries also found0 Live badges instead of2 after
-  worker confirmation. UI agent is diagnosing actual artifacts before changing
-  code or expectations. Log: `/private/tmp/provena-ci-34932840259-failed.log`.
+  worker confirmation. These led to80000 and the compound-response test
+  correction above. Log: `/private/tmp/provena-ci-34932840259-failed.log`.
   Neither old run proves this batch, and the PR is still not merge-ready.
 
 ## Environments — do not confuse these
@@ -311,20 +363,23 @@ mask a stale UI projection again.
 
 ## Resume checklist
 
-Current CI is for pushed7a8c6791; use the two latest run links at the top of this
-file. The8c14 runs failed at setup and are historical evidence only. Freshly
+Current checkpoint and CI are at the top of this file. The8c14 and7a8c runs
+are historical evidence only. Freshly
 query GitHub when resuming; do not trust an old watcher or badge.
 
 1. Read repository/nested instructions and this audit. Inspect `git status`;
-   preserve later handoff bookkeeping. All agents finished and are frozen:
+   preserve later handoff bookkeeping. Check current agent status before reuse:
    state owns the final90000/115 fix, provider owns the actual archive proof,
-   UI owns the previously pushed compound-action synchronization correction.
+   UI has completed the six-file correction and scoped verification; state has
+   completed the operator cutover review read-only. Both are frozen again.
+   No agent may change the operator database while browser CI is red.
    All migrations through90000 are committed and immutable.
 2. Full SQL sweep is green; preserve its final evidence. If SQL changes, use
    `/private/tmp/provena-run-plan-sql-sweep.sh` to run every checked SQL suite on
    owned `sending_final` and retain TAP failures as well as process exit codes.
    Do not mutate that DB during a sweep. No test process is currently running.
-3. Watch and inspect fresh exact-head browser CI; the follow-up is pushed. The
+3. Finish the current progress-oracle diagnosis, verify the correction, then push
+   one checkpoint and inspect fresh exact-head browser CI. The
    reproduced day-authorization defect is fixed; compound action tests now await
    full responses before retaining the same state assertions. Member Resume,
    canonical concurrency and fresh three-story DI checks passed. Full repository
@@ -341,11 +396,41 @@ query GitHub when resuming; do not trust an old watcher or badge.
    Wait for **current-head** Application/browser and Database CI, inspect
    comments, and fix any actual failures with a new verified batch. Do not
    restart passing CI just to commit interim handoff status.
-6. Only after green verification/review, merge if warranted. Then perform the
+6. Only after green verification/review, assess current merge instructions. Perform the
    approved backup-first local migration/restart, without resetting and with
    live release disabled. Verify the actual local UI and Members convergence.
 7. Update this file after each milestone. Record exact revision, tests, local
    schema, gates, remaining limitations and resource cleanup before stopping.
+
+## Safe operator cutover — still not performed
+
+The ignored `test-results/sending-local-update.mts` supports **inspect only**.
+The historical `local-server-cutover.mts` has stale PIDs/head/file lists, no
+backup, and nonfatal readiness failures; do not execute it unchanged.
+
+After exact-head CI/review passes:
+
+1. Revalidate pinned processes, configuration, release=false, exact old schema
+   and ledger14060000, all nine committed migration sources and existing prefix.
+2. Capture private configuration in memory and quiesce only the verified owned
+   apps. Take a mode0600 full PostgreSQL custom archive including Auth and ledger;
+   preserve private configuration and Storage bytes separately. Do not print
+   secrets or product rows. Verify archive readability/checksum and restore into
+   a new disposable database, comparing data digests/counts and rehearsing upgrade.
+   Current production backup command is unsuitable unchanged: it requires the
+   latest schema and its recovery intentionally clears Auth bindings.
+3. Apply10000–90000 plus exact canonical statement-array ledger inserts in one
+   outer transaction, using `splitSupabaseSql`, rechecking old head inside it and
+   retaining migration role/timeout semantics. No reset, seed or provisioning.
+4. SQL rollback permits restarting the prior apps. Successful commit requires
+   compatible new code; never restart an old max14060000 runtime against90000.
+   Post-commit failure needs forward repair or separately approved restoration.
+5. Require authenticated readiness success from both apps, schema/max90000,
+   expected code identity and preserved release=false. Treat readiness timeout
+   as failure. Verify ledger/data preservation and authenticated UI/reload.
+
+This plan was independently reviewed read-only. No backup, upgrade or restart
+has happened. Do not run `pnpm local:setup` against the operator stack.
 
 ## What cannot yet be called proven
 
