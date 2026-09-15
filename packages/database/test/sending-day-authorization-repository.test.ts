@@ -14,6 +14,42 @@ const sanitizer = {
 };
 
 describe("sending day authorization repository", () => {
+  it.each([undefined, `sha256:${"a".repeat(64)}`])(
+    "keeps credential scope outside application identity: %s",
+    async (digest) => {
+      const execute = vi.fn<SendingDayAuthorizationQueryExecutor>(async () => [
+        { value: { outcome: "blocked" } },
+      ]);
+      const store = createSendingDayAuthorizationRepository(execute, sanitizer);
+      const request = Object.freeze({
+        providerCampaignId: id(1),
+        requestOutboxId: id(2),
+        caller: "resume" as const,
+        correlationId: id(3),
+      });
+      await expect(
+        store.loadNextSendingDayControl(request, digest),
+      ).resolves.toEqual({
+        outcome: "blocked",
+        request,
+      });
+      const call = execute.mock.calls[0]!;
+      expect(call[0].join("?")).toContain(
+        digest === undefined
+          ? "private.load_sending_day_control_candidate("
+          : "private.load_authorized_sending_day_control_candidate(",
+      );
+      expect(call.slice(1, 5)).toEqual([
+        request.providerCampaignId,
+        request.requestOutboxId,
+        request.caller,
+        request.correlationId,
+      ]);
+      expect(call).toHaveLength(digest === undefined ? 6 : 7);
+      if (digest !== undefined) expect(call.at(-1)).toBe(digest);
+    },
+  );
+
   it.each(["configure_day", "activate", "pause"] as const)(
     "preserves the %s settlement proof through the real worker bridge and SQL adapter",
     async (operation) => {

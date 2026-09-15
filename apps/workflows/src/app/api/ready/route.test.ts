@@ -150,6 +150,10 @@ function databaseHandle(
     }),
     loadSendingLaunchEvent: vi.fn(),
     loadSendingLaunch: vi.fn(),
+    listSendingDayControlRecovery: vi.fn().mockResolvedValue([]),
+    loadSendingDayControlRecovery: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
     recordSendingLaunchSerialization: vi.fn(),
     claimSendingLaunchControl: vi.fn(),
     recheckSendingLaunchControl: vi.fn(),

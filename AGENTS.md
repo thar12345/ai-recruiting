@@ -126,6 +126,30 @@ sending observation. Existing webhook and control recovery integration cases
 use separate persisted synthetic fixtures and must not be described as
 continuation of that blocked Campaign.
 
+The workflow's scoped day-control loader now reloads exact account/credential-
+bound SND-20 authority; the unbound loader and empty-ledger composition remain
+default-deny. Rapid Resume and current-day reopening confirm an owned safety
+Pause before changing an active provider campaign. Intermediate Pause leaves the
+overall command pending; activation preserves the configured authorization
+identity, and prior-day events cannot pause today's live campaign. Day-control
+enqueue pins its private original source, including Pause identity. Bounded
+recovery resolves superseded or expired-day possibly dispatched controls by provider reads
+only, retaining original fences and evidence-only settlement. Historical Pause
+work without recoverable original source requires operator attention. None of
+this records provider proof or enables release; activation still requires the
+separate fresh effect-admission check.
+That admission validates the claimed Activate control and current configured
+day/copy, preserving immutable transition steps and completed inactive Launch
+history. It rechecks window eligibility after authorization lock waits; an
+old command step alone is not execution-phase evidence.
+The same reconciler fairly discovers original pending Launch/Pause/Resume intent
+and re-drives at most one eligible command per sweep through the gated runner,
+using the existing soft-budget admission policy for reply/history work. Slow
+database work can exceed that estimate; uncertain effects are not abandoned.
+Daily renewal cannot overtake a pending
+edited Resume. Failed or ambiguous interactive commands are not reopened;
+discovery is not authority to execute them.
+
 The protected Member Sending projection and controls are stored too. One
 page-scoped read returns a facet for every requested Campaign Membership and the
 Role-wide unmatched-reply count independently of whether that page is empty. It

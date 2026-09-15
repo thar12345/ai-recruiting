@@ -16,9 +16,12 @@ admission and execution, reply-driven stops, completion, independent holds,
 recovery, and truthful UI state. Fix reproducible defects and record separately
 what deterministic tests and actual provider observations establish.
 
-The user authorizes GitHub commits, pushes, PRs and merges, enabling relevant
+The user authorizes GitHub commits, pushes and PRs, enabling relevant
 gates, Instantly testing, and necessary spend with a heads-up. Live recipients
 must be operator-controlled. No production candidate is an implicit fixture.
+The user's latest 2026-09-15 instruction permits merging after verification.
+This supersedes the earlier temporary no-merge instruction; it does not enable
+provider release or establish capability evidence.
 
 ## Current evidence and constraints
 
@@ -345,14 +348,10 @@ normal release also requires genuine warmup age/health. The local acceptance
 ledger remains provider-inert (`operation_not_bound`), not a recipient-scoped
 release exception. A further live UI-to-worker test therefore requires genuine
 evidence and an exclusively authorized queue, or a separately reviewed bounded
-local-only canary implementation. Code tracing additionally confirmed the
-unfinished SND-20 integration: the production day-control loader hardcodes an
-empty capability snapshot and unconditionally refuses prior-day active reopening,
-rather than reading applicable authority. Genuine evidence and enabled flags
-alone therefore will not complete normal release. The active Outreach plan
-explicitly leaves controlled release incomplete; this is unfinished integration,
-not a regression in a previously live sending path. QA does not bypass it.
-Rapid Pause/edit/Resume remains unresolved: Resume supersedes an unconfirmed
+local-only canary implementation. Code tracing confirmed the prior
+unfinished SND-20 integration: the production day-control loader hardcoded an
+empty capability snapshot and refused prior-day active reopening.
+Rapid Pause/edit/Resume was also unresolved: Resume supersedes an unconfirmed
 Pause generation, but the real loader selects an update directly and an active
 provider observation supplies unavailable inactivity evidence. A rollback-only
 synthetic same-day/prior-authorization/edited-copy fixture reproduced this SQL
@@ -361,8 +360,81 @@ same Resume replay returned an update candidate with unavailable inactivity and
 no unresolved control. No capability ledger or provider was touched. The checked
 application refuses that inactivity evidence even if the separate empty-capability
 gate were wired. Its fake-store four-control Resume test does not prove the SQL
-loader can first perform a safety pause. This needs a real-loader controlled-
-release implementation and regression before enabling the path.
+loader can first perform a safety pause.
+
+The 2026-09-15 follow-up implements the missing integration in additive
+migrations `20260915010000`–`20260915040000`: current Resume/day-opening safety
+Pause, correct authorization identity on activation replay, immutable original
+control input and read-only stale-effect recovery, and scoped current authority
+projection. The legacy unbound loader remains default-deny; no synthetic proof
+is installed in the operator environment. Initial safety ordering regressions
+failed ten of eighteen assertions before the fix; the expanded 37-assertion
+rollback suite and 108 application day tests pass. The whole-Role UI/production
+worker bridge, recovery/authority suites and exact new-head full CI are still
+being verified. These code changes do not establish live provider capabilities,
+warmup readiness or a deploy/merge. The prior baseline `d5892c95` passed all
+219 browser cases, 137 database suites/5,634 assertions, and repository gates;
+new changes require new-head evidence.
+The local follow-up `pnpm check` passed 11,201 script/package tests, deterministic
+Prisma generation, formatting, lint/boundary checks, type checks and both
+production builds. GitHub's newer `main` subsequently advanced by two staging
+enrichment configuration commits; integration and exact-head CI are still
+required before merging this QA batch. No hosted deployment was invoked.
+Migration `20260915040000` additionally discovers eligible current interactive
+commands using their exact persisted envelopes and a durable fair cursor, while
+preventing day renewal from skipping a pending edited Resume. Its rollback suite
+passes 38 assertions, including failed/ambiguous exclusion and created Launch
+handoffs. Eight pre-fix assertions reproduced first-call authorization visibility
+and terminal-transition races. Locked checks now refuse terminal intent before
+effects, retain late results as evidence only, and preserve unresolved descendant
+day controls for recovery without treating resolved ambiguous history as pending.
+The provider-free production bridge also exposed an activation-admission mismatch:
+the immutable original transition step was mistaken for the current operation.
+Admission now requires the exact claimed activate control, protected original
+lifecycle, configured current day/copy and unchanged account-bound authority and
+effect fences. It preserves immutable steps and completed Launch history;
+activation-only lock ordering and a fresh post-lock window check protect issuance
+and expiry races. The worker-only admission ACL remains unchanged.
+The user has explicitly approved guarded automatic replay wiring. The
+existing reconciliation worker now discovers at most one current command per
+sweep, reloads its original envelope/kind, and uses the existing gated control
+runner. Its HTTP admission estimate plans time for reply/history recovery,
+including a fresh budget check after database discovery/loading. This is the
+existing soft budget, not a hard deadline: slow database/settlement calls can
+overrun it and defer history to a later sweep. An uncertain in-flight effect is
+never abandoned to meet a timer. Discovery itself invokes no provider
+and creates no release proof. Seventeen reconciliation tests pass, including
+slow discovery/loading and unavailable transport. Before the final lifecycle
+and first-invocation visibility regressions were added, all 141 SQL suites passed
+5,751 assertions in the empty disposable database; those later changes require
+a fresh run. Real two-session claim/settlement races in a separate synthetic
+clone passed in both lock orderings, without deadlocks or current-state
+projection from historical evidence. No operator database or provider capability
+ledger was changed.
+The subsequent production-worker bridge exposed another composition mismatch:
+confirmed copy/day configuration reached activation, but release admission
+required an immutable transition's original `step` to be `activate`. A Resume
+retains `update`, and the inactive Launch/Join history is already `done`. The
+follow-up therefore preserves that history, validates the exact owned Activate
+control as execution-phase evidence, and rechecks current configured-day and
+release authority under parent-first locks. Its expanded admission regressions
+and the final same-Role worker/UI journeys are still being verified; the earlier
+green SQL run is not evidence for this later delta.
+The post-activation rollback sweep passed all 141 suites / 5,781 assertions,
+including 24 real-day admission cases and 38 lifecycle cases. The same-role
+production-worker quick journey and normal lost-Pause readback journey passed;
+the latter honored the real 120-second lease. Canonical admission concurrency
+fixtures were upgraded to real day prerequisites without changing topology
+guards; their actual fixed-database runtime remains pending isolated CI.
+
+Follow-on acceptance review found that resumed-copy planning and send
+attribution still need verification beyond a successful activation. Requirements
+V1-OUT-78/95 and E4/E5/E6 require nonterminal members' remaining steps to target
+the resumed version, including added/removed steps and offsets, while actual
+sent copy can legitimately span versions. Current attribution/completion paths
+still key on the enrollment's frozen release version. A bounded reproduction
+and forward-plan design review are underway; no sent history or operator
+enrollment has been rewritten to test this gap.
 Existing stored copy also contains a manual
 sender sign-off; the restored preview exposes its duplication with the composed
 closing, but this QA did not rewrite reviewed campaign content.

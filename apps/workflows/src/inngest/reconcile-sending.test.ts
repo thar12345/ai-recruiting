@@ -2,6 +2,7 @@
 
 import { Inngest } from "inngest";
 import { describe, expect, it, vi } from "vitest";
+import type { ProviderCampaignControlRunner } from "./provider-campaign-control";
 
 vi.mock("server-only", () => ({}));
 vi.mock("../observability", () => ({
@@ -81,6 +82,147 @@ function recoveryDatabase(
 }
 
 describe("reconcile-sending-v1", () => {
+  it.each([
+    "complete",
+    "mismatched",
+    "budget",
+    "slow-discovery",
+    "slow-load",
+    "unavailable",
+  ] as const)(
+    "recovers the exact already-requested interactive command with safe bounds: %s",
+    async (mode) => {
+      let clock = now.valueOf();
+      const envelope = {
+        schemaVersion: 1 as const,
+        recordId: "00000000-0000-4000-8000-000000000001",
+        outboxEventId: "00000000-0000-4000-8000-000000000002",
+        correlationId: "00000000-0000-4000-8000-000000000003",
+        companyId: "00000000-0000-4000-8000-000000000004",
+        roleId: "00000000-0000-4000-8000-000000000005",
+        candidacyId: null,
+        causationId: null,
+      };
+      const discover = vi.fn(async () => {
+        if (mode === "slow-discovery") clock += 2_000;
+        return [{ transitionKind: "resume" as const, envelope }];
+      });
+      const execute = vi.fn<ProviderCampaignControlRunner["execute"]>(
+        async () => {
+          if (mode === "unavailable")
+            throw new Error("private transport error");
+          return {
+            command: "resume",
+            outcome: "complete",
+            controlsVisited: 2,
+            failureCode: null,
+          };
+        },
+      );
+      const loadTransition = vi.fn<
+        ProviderCampaignControlRunner["loadTransition"]
+      >(async () => {
+        if (mode === "slow-load") clock += 2_000;
+        return {
+          outcome: "ready",
+          transitionKind: mode === "mismatched" ? "pause" : "resume",
+        };
+      });
+      const handoffs = recoveryDatabase([]);
+      const function_ = createReconcileSending(
+        new Inngest({ id: "interactive-command-reconcile-test", isDev: true }),
+        { claimNext: vi.fn(async () => null), settle: vi.fn() },
+        null,
+        handoffs,
+        null,
+        null,
+        { now: () => new Date(clock), token: () => "token-1" },
+        null,
+        null,
+        null,
+        undefined,
+        {
+          recover: async () => {
+            if (mode === "budget") clock += 40_000;
+            if (mode === "slow-discovery" || mode === "slow-load")
+              clock += 29_000;
+            return {
+              visited: 0,
+              resolved: 0,
+              retired: 0,
+              operatorRequired: 0,
+              unavailable: 0,
+            };
+          },
+        },
+        {
+          store: { listPendingSendingDayCommands: discover },
+          runner: {
+            execute,
+            loadTransition,
+            renew: vi.fn(),
+            recordExhausted: vi.fn(),
+          },
+        },
+      );
+      const result = await inngestCheckpoints({
+        function: function_,
+        events: [{ data: {}, name: "provena/sending.reconcile.requested.v1" }],
+      }).run();
+      expect(result.error).toBeUndefined();
+      expect(handoffs.recoverDue).toHaveBeenCalledOnce();
+      if (mode === "budget") expect(discover).not.toHaveBeenCalled();
+      else expect(discover).toHaveBeenCalledExactlyOnceWith(1);
+      if (mode === "complete" || mode === "unavailable") {
+        expect(execute).toHaveBeenCalledExactlyOnceWith({
+          attempt: 1,
+          command: "resume",
+          transitionKind: "resume",
+          envelope,
+          priorUnknownSettlement: null,
+        });
+      } else expect(execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([false, true])(
+    "runs bounded day recovery independently of provider history (failure=%s)",
+    async (fails) => {
+      const handoffs = recoveryDatabase([]);
+      const recover = vi.fn(async () => {
+        if (fails) throw new Error("private driver failure");
+        return {
+          visited: 1,
+          resolved: 1,
+          retired: 0,
+          operatorRequired: 0,
+          unavailable: 0,
+        };
+      });
+      const function_ = createReconcileSending(
+        new Inngest({ id: "day-control-reconcile-test", isDev: true }),
+        { claimNext: vi.fn(async () => null), settle: vi.fn() },
+        null,
+        handoffs,
+        null,
+        null,
+        { now: () => now, token: () => "token-1" },
+        null,
+        null,
+        null,
+        undefined,
+        { recover },
+      );
+      const result = await inngestCheckpoints({
+        function: function_,
+        events: [{ data: {}, name: "provena/sending.reconcile.requested.v1" }],
+      }).run();
+      expect(result.error).toBeUndefined();
+      expect(recover).toHaveBeenCalledExactlyOnceWith(null, 5);
+      expect(handoffs.recoverDue).toHaveBeenCalledOnce();
+    },
+  );
+
   it("keeps history and database recovery running with the real local HTTP webhook composition", async () => {
     const fetchApi = vi.fn();
     const webhookRuntime = createSendingWebhookRecoveryRuntime(

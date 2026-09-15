@@ -13,21 +13,15 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts sourcing repairs, Stage-2 reservation, cold launch reconciliation, and late reply projection", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260914060000");
+  it("accepts sending safety pauses, historical control recovery and account-bound day authority", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260915040000");
     // The web reads per-stage evidence coverage and released route pools
     // (PRO-211), after a released cohort's cause and the pinned route minimum
     // (PRO-210) and route allocations and generation refusals (PRO-203).
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260913190100");
-    // The worker can reload an exact ambiguous campaign create for read-only
-    // reconciliation after warm-up drift, after it claims Stage-2 work whose
-    // attempt reserves the Stage-2 amount (PRO-217) and fails Strategy input
-    // with `strategy_input_invalid` (PRO-216), settles a retried lost
-    // connection and claims Stage-2 work under its own lease (PRO-211), the
-    // scoped cohort-only person-pool count (PRO-210), cohort person pools and
-    // refused cycles (PRO-203), scoring failure sub-codes (PRO-204) and
-    // employer-facts recovery (PRO-205).
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260914050000");
+    // Workflow composition requires account-bound day-control loading and
+    // immutable historical control recovery, not merely the original ports.
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260915040000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
   });
   it.each([
@@ -71,11 +65,11 @@ describe("schema compatibility", () => {
     });
   });
 
-  it("requires the fenced Candidate-scoring store for the worker runtime", () => {
+  it("requires current sending day authority and recovery doors for the worker runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {
-          currentRevision: "20260907051537",
+          currentRevision: "20260915020000",
           minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
         },
         WORKER_MIN_SCHEMA_REVISION,

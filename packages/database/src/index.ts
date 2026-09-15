@@ -260,6 +260,15 @@ export {
   type PauseSendingDayControlRequest,
 } from "./sending-day-authorization-repository.ts";
 export {
+  createSendingDayControlRecoveryRepository,
+  type SendingDayControlRecoveryStore,
+} from "./sending-day-control-recovery-repository.ts";
+export {
+  createPendingSendingDayCommandsRepository,
+  type PendingSendingDayCommandsStore,
+  type PendingSendingDayCommand,
+} from "./sending-pending-day-commands-repository.ts";
+export {
   createDatabase,
   RuntimeDatabaseError,
   type CreateDatabaseOptions,

@@ -1,6 +1,6 @@
 -- SND-20B exact effect admission. Synthetic rows only; no provider calls.
 begin;
-select plan(21);
+select plan(24);
 
 grant provena_worker, provena_backup to postgres with inherit false, set true;
 
@@ -60,17 +60,94 @@ insert into s20b_results select 'authorization',private.authorize_sending_releas
   clock_timestamp()+interval '2 days',pg_temp.s20b(4),pg_temp.s20b(5));
 set local role provena_migrator;
 
--- Foreign keys are irrelevant to this focused command test. The rows below
--- retain every check constraint and exactly model already-claimed runtime work.
+-- Activation must cross the real day recheck and configured-day proof, not a
+-- synthetic transition.step='activate' with missing campaign parents.
+insert into app.companies(id,name,slug,time_zone,created_by_member_id)
+values(pg_temp.s20b(13),'Admission Company','admission-company','UTC',pg_temp.s20b(1));
+insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id)
+values(pg_temp.s20b(12),pg_temp.s20b(13),'Admission Role','active','UTC',pg_temp.s20b(1));
+insert into app.sending_domains(id,company_id,role_id,domain_name,status,ordered_at,
+  provisioning_started_at,provider_connection_id,created_by_member_id)
+values(pg_temp.s20b(90),pg_temp.s20b(13),pg_temp.s20b(12),'admission.example','warming',
+  now()-interval '30 days',now()-interval '29 days',pg_temp.s20b(2),pg_temp.s20b(1));
+insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email,
+  first_name,last_name,title,warmup_status,warmup_enabled,warmup_started_at,
+  warmup_health_score,provider_connection_id,provider_reported_daily_cap)
+values(pg_temp.s20b(14),pg_temp.s20b(90),pg_temp.s20b(13),'sender',
+  'sender@admission.example','Synthetic','Sender','Recruiter','ready',true,
+  now()-interval '28 days',99,pg_temp.s20b(2),30);
+insert into app.campaigns(id,company_id,role_id,created_by_member_id)
+values(pg_temp.s20b(11),pg_temp.s20b(13),pg_temp.s20b(12),pg_temp.s20b(1));
+insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,
+  created_by_member_id,origin,content_hash)
+values(pg_temp.s20b(15),pg_temp.s20b(11),pg_temp.s20b(13),1,1,pg_temp.s20b(1),
+  'cpl_edited',repeat('1',64));
+insert into app.campaign_steps(campaign_version_id,position,day_offset,subject_template,
+  body_template,template_variables_json) values
+  (pg_temp.s20b(15),1,0,'Synthetic subject','<p>Synthetic copy.</p>','[]'),
+  (pg_temp.s20b(15),2,3,null,'<p>Synthetic follow-up.</p>','[]');
+update app.campaigns set status='launched',current_version_id=pg_temp.s20b(15),
+  launched_version_id=pg_temp.s20b(15),launched_at=now(),
+  client_reviewed_version_id=pg_temp.s20b(15),client_reviewed_by_member_id=pg_temp.s20b(1),
+  client_reviewed_at=now() where id=pg_temp.s20b(11);
+update app.sending_policy set send_time_zone='UTC',send_weekdays='{1,2,3,4,5,6,7}',
+  window_start_minute=0,window_end_minute=1439 where id;
+insert into app.provider_object_mappings(id,provider_connection_id,object_type,
+  internal_type,internal_id,external_id,metadata_json,first_seen_at,last_synced_at)
+values(pg_temp.s20b(91),pg_temp.s20b(2),'campaign','provider_campaign',pg_temp.s20b(10),
+  pg_temp.s20b(92)::text,'{}',now(),now());
+insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inbox_id,
+  provider_connection_id,provider_mapping_id,launch_state,desired_state,desired_generation,
+  serialized_version_id,serialized_at)
+values(pg_temp.s20b(10),pg_temp.s20b(11),pg_temp.s20b(12),pg_temp.s20b(13),
+  pg_temp.s20b(14),pg_temp.s20b(2),pg_temp.s20b(91),'created','active',1,
+  pg_temp.s20b(15),now());
+select private.ensure_mailbox_send_ledger(pg_temp.s20b(10),clock_timestamp());
+insert into s20b_results select 'day-subject',to_jsonb(requested)
+from private.request_provider_campaign_day_authorization(pg_temp.s20b(10),current_date,1) requested;
+insert into app.provider_campaign_serializations(provider_campaign_id,campaign_id,
+  transition_id,source_version_id,payload_hash,prepared_request_hash,pinned_source_json,
+  step_mapping_json,desired_generation)
+select pg_temp.s20b(10),pg_temp.s20b(11),(value->>'transition_id')::uuid,
+  pg_temp.s20b(15),repeat('b',64),repeat('c',64),'{}','[]',1
+from s20b_results where name='day-subject';
+insert into s20b_results select 'day-readback',jsonb_build_object(
+  'externalId',pg_temp.s20b(92)::text,'sourceVersionId',pg_temp.s20b(15),
+  'payloadSha256',repeat('b',64),'authorization',jsonb_build_object(
+    'providerCampaignId',pg_temp.s20b(10),'generation',1,'totalAllowance',total_allowance,
+    'window',jsonb_build_object('policyDay',policy_day,
+      'opensAt',floor(extract(epoch from window_start_at)*1000)::bigint,
+      'closesAt',floor(extract(epoch from window_end_at)*1000)::bigint)))
+from app.mailbox_send_ledger where sending_inbox_id=pg_temp.s20b(14);
+set local role provena_worker;
+select private.enqueue_provider_campaign_control(pg_temp.s20b(56),pg_temp.s20b(10),
+  'provider_campaign_transition',(value->>'transition_id')::uuid,'configure_day',repeat('c',64),1)
+from s20b_results where name='day-subject';
+insert into s20b_results select 'day-claim',to_jsonb(claimed)
+from private.claim_provider_campaign_control(pg_temp.s20b(56),pg_temp.s20b(93),pg_temp.s20b(94),120) claimed;
+insert into s20b_results select 'day-settled',private.settle_sending_day_control(pg_temp.s20b(56),
+  (value->>'owner_token')::uuid,(value->>'owner_generation')::bigint,
+  (value->>'effect_token')::uuid,(value->>'effect_generation')::bigint,
+  'confirmed','readback',pg_temp.s20b(92)::text,
+  (select value from s20b_results where name='day-readback'))
+from s20b_results where name='day-claim';
+select is((select value->>'projection' from s20b_results where name='day-settled'),
+  'current','activation fixture obtains configured-day proof through actual claimed settlement');
+insert into s20b_results select 'day-candidate',private.load_sending_day_control_candidate(
+  pg_temp.s20b(10),(value->>'transition_id')::uuid,'daily_opening',pg_temp.s20b(95),pg_temp.s20b(96))
+from s20b_results where name='day-subject';
+select is((select value->>'operation' from s20b_results where name='day-candidate'),
+  'activate','the production day loader selects activation only after confirmed configuration');
+set local role provena_migrator;
+
+-- Other admission lanes retain their focused synthetic already-claimed work;
+-- no missing foreign-key parent is used by the activation recheck.
 reset role;
 set local session_replication_role = replica;
 set local role provena_migrator;
-insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inbox_id,
-  provider_connection_id,launch_state,desired_state,desired_generation,
-  owner_claim_token,owner_claim_generation,owner_lease_expires_at,next_control_ordinal)
-values(pg_temp.s20b(10),pg_temp.s20b(11),pg_temp.s20b(12),pg_temp.s20b(13),
-  pg_temp.s20b(14),pg_temp.s20b(2),'queued','active',1,pg_temp.s20b(20),1,
-  clock_timestamp()+interval '10 minutes',6);
+update app.provider_campaigns set owner_claim_token=pg_temp.s20b(20),owner_claim_generation=1,
+  owner_lease_expires_at=clock_timestamp()+interval '10 minutes',next_control_ordinal=7
+where id=pg_temp.s20b(10);
 insert into app.provider_campaign_transitions(id,provider_campaign_id,campaign_id,role_id,
   company_id,kind,step,state,desired_generation,request_hash,inputs_json)
 values(pg_temp.s20b(30),pg_temp.s20b(10),pg_temp.s20b(11),pg_temp.s20b(12),
@@ -97,15 +174,15 @@ insert into app.provider_campaign_control_requests(id,provider_campaign_id,contr
   subject_kind,subject_id,operation,request_hash,desired_generation,claim_token,
   claim_generation,lease_expires_at,state)
 values
-  (pg_temp.s20b(50),pg_temp.s20b(10),1,'provider_campaign_transition',pg_temp.s20b(30),
+  (pg_temp.s20b(50),pg_temp.s20b(10),2,'provider_campaign_transition',pg_temp.s20b(30),
     'activate',repeat('4',64),1,pg_temp.s20b(20),1,clock_timestamp()+interval '10 minutes','claimed'),
-  (pg_temp.s20b(51),pg_temp.s20b(10),2,'send_release_batch',pg_temp.s20b(31),
+  (pg_temp.s20b(51),pg_temp.s20b(10),3,'send_release_batch',pg_temp.s20b(31),
     'leads_add',repeat('5',64),1,pg_temp.s20b(21),2,clock_timestamp()+interval '10 minutes','claimed'),
-  (pg_temp.s20b(52),pg_temp.s20b(10),3,'enrollment_control_transition',pg_temp.s20b(32),
+  (pg_temp.s20b(52),pg_temp.s20b(10),4,'enrollment_control_transition',pg_temp.s20b(32),
     'lead_resume',repeat('6',64),1,pg_temp.s20b(22),3,clock_timestamp()+interval '10 minutes','claimed'),
-  (pg_temp.s20b(53),pg_temp.s20b(10),4,'provider_campaign_transition',pg_temp.s20b(30),
+  (pg_temp.s20b(53),pg_temp.s20b(10),5,'provider_campaign_transition',pg_temp.s20b(30),
     'pause',repeat('7',64),1,pg_temp.s20b(24),4,clock_timestamp()+interval '10 minutes','claimed'),
-  (pg_temp.s20b(54),pg_temp.s20b(10),5,'provider_campaign_transition',pg_temp.s20b(30),
+  (pg_temp.s20b(54),pg_temp.s20b(10),6,'provider_campaign_transition',pg_temp.s20b(30),
     'activate',repeat('8',64),1,pg_temp.s20b(25),5,clock_timestamp()-interval '1 minute','claimed');
 insert into app.idempotency_records(scope,idempotency_key,request_hash,status,
   started_at,expires_at,claim_token,claim_generation) values
@@ -123,6 +200,9 @@ set local session_replication_role = origin;
 set local role provena_migrator;
 
 set local role provena_worker;
+select is(private.recheck_sending_day_control(pg_temp.s20b(50),pg_temp.s20b(20),1,
+    pg_temp.s20b(80),1)#>>'{dayControl,status}','eligible',
+  'the exact activation claim crosses the real protected current-day recheck');
 insert into s20b_results values('activate',private.admit_sending_release_effect(
   pg_temp.s20b(50),pg_temp.s20b(20),1,pg_temp.s20b(80),1,
   'sha256:'||repeat('b',64),pg_temp.s20b(60)));
@@ -230,7 +310,7 @@ values(pg_temp.s20b(33),pg_temp.s20b(10),pg_temp.s20b(11),pg_temp.s20b(12),
 insert into app.provider_campaign_control_requests(id,provider_campaign_id,control_ordinal,
   subject_kind,subject_id,operation,request_hash,desired_generation,claim_token,
   claim_generation,lease_expires_at,state)
-values(pg_temp.s20b(55),pg_temp.s20b(10),6,'provider_campaign_transition',pg_temp.s20b(33),
+values(pg_temp.s20b(55),pg_temp.s20b(10),7,'provider_campaign_transition',pg_temp.s20b(33),
   'activate',repeat('a',64),1,pg_temp.s20b(26),6,clock_timestamp()+interval '10 minutes','claimed');
 insert into app.idempotency_records(scope,idempotency_key,request_hash,status,
   started_at,expires_at,claim_token,claim_generation)

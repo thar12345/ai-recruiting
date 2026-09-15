@@ -38,7 +38,11 @@ export type PauseSendingDayControlLoad =
     }>;
 
 export interface SendingDayAuthorizationDatabaseStore {
-  loadNextSendingDayControl: SendingDayAuthorizationStore["loadNext"];
+  /** Credential binding is worker configuration, never part of the event/request. */
+  loadNextSendingDayControl(
+    request: SendingDayAuthorizationRequest,
+    providerCredentialSha256?: string,
+  ): ReturnType<SendingDayAuthorizationStore["loadNext"]>;
   settleSendingDayControl: SendingDayAuthorizationStore["settle"];
   claimSendingDayControl: SendingControlStore["claim"];
   recheckSendingDayControl: SendingControlStore["recheck"];
@@ -205,13 +209,19 @@ export function createSendingDayAuthorizationRepository(
   sanitizer: CampaignBodySanitizerPort,
 ): SendingDayAuthorizationDatabaseStore {
   const store: SendingDayAuthorizationDatabaseStore = {
-    async loadNextSendingDayControl(request: SendingDayAuthorizationRequest) {
+    async loadNextSendingDayControl(request, providerCredentialSha256) {
       for (let attempt = 0; attempt < 2; attempt++) {
         const candidateId = crypto.randomUUID();
         const loaded = resultValue(
-          await execute`select private.load_sending_day_control_candidate(
+          providerCredentialSha256 === undefined
+            ? await execute`select private.load_sending_day_control_candidate(
             ${request.providerCampaignId}::uuid,${request.requestOutboxId}::uuid,
             ${request.caller},${request.correlationId}::uuid,${candidateId}::uuid
+          ) as value`
+            : await execute`select private.load_authorized_sending_day_control_candidate(
+            ${request.providerCampaignId}::uuid,${request.requestOutboxId}::uuid,
+            ${request.caller},${request.correlationId}::uuid,${candidateId}::uuid,
+            ${providerCredentialSha256}::text
           ) as value`,
         );
         if (
@@ -228,9 +238,9 @@ export function createSendingDayAuthorizationRepository(
           verifiedCapabilities?: unknown;
         } | null;
         const caller = String(request.caller);
-        // M12 deliberately projects an exact empty capability-proof set until
-        // SND-20 installs durable provider evidence. Preserve that default-off
-        // boundary before preparing or allocating a provider control. The
+        // Only the scoped protected loader can project current, account-bound
+        // release evidence. Preserve the default-off boundary before preparing
+        // or allocating a provider control. The
         // first call may retain its replay-safe authorize_day intent in SQL;
         // every later delivery must still converge on the same public block.
         if (

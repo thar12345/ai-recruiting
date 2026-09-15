@@ -501,6 +501,40 @@ describe("one day-authorization entrance", () => {
     expect(h.provider.pauseCampaign).toHaveBeenCalledOnce();
     expect(vi.mocked(h.days.settle).mock.calls[0]?.[0].readback).toBeNull();
   });
+  it("pauses an active prior-day campaign before ordinary daily configuration and activation", async () => {
+    const h = await harness({
+      caller: "daily_opening",
+      operations: ["pause", "configure_day", "activate"],
+    });
+    h.setState({ status: "active", rawStatus: 1 });
+    h.setSpent(12);
+    expect(await h.run()).toEqual({ outcome: "complete" });
+    expect(
+      h.events.filter((value) =>
+        ["pause", "configure", "activate"].includes(value),
+      ),
+    ).toEqual(["pause", "configure", "activate"]);
+    expect(h.getSpent()).toBe(12);
+    expect(await h.run()).toEqual({ outcome: "complete" });
+    expect(h.provider.pauseCampaign).toHaveBeenCalledOnce();
+  });
+  it("an unproved Resume can pause but cannot update copy or activate afterward", async () => {
+    const h = await harness({
+      caller: "resume",
+      operations: ["pause", "update", "configure_day", "activate"],
+    });
+    h.setState({ status: "active", rawStatus: 1 });
+    h.setSafety({ verifiedCapabilities: [] });
+    expect(await h.run()).toMatchObject({
+      outcome: "control_result",
+      result: { outcome: "blocked" },
+    });
+    expect(h.provider.pauseCampaign).toHaveBeenCalledOnce();
+    expect(h.provider.updateCampaignSequence).not.toHaveBeenCalled();
+    expect(h.provider.configureCampaignDay).not.toHaveBeenCalled();
+    expect(h.provider.activateCampaign).not.toHaveBeenCalled();
+    expect(h.getState()).toMatchObject({ status: "paused", rawStatus: 2 });
+  });
   it("before opening configures today while activation stays closed", async () => {
     const h = await harness();
     h.setTime(Date.parse("2026-09-14T12:00:00Z"));

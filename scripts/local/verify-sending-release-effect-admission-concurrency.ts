@@ -41,6 +41,13 @@ interface Fixture {
   readonly memberId: string;
   readonly connectionId: string;
   readonly campaignId: string;
+  readonly productCampaignId: string;
+  readonly companyId: string;
+  readonly roleId: string;
+  readonly inboxId: string;
+  readonly domainId: string;
+  readonly versionId: string;
+  readonly externalId: string;
   readonly transitionA: string;
   readonly transitionB: string;
   readonly transitionC: string;
@@ -65,6 +72,13 @@ function fixtureIds(): Fixture {
     memberId: randomUUID(),
     connectionId: randomUUID(),
     campaignId: randomUUID(),
+    productCampaignId: randomUUID(),
+    companyId: randomUUID(),
+    roleId: randomUUID(),
+    inboxId: randomUUID(),
+    domainId: randomUUID(),
+    versionId: randomUUID(),
+    externalId: randomUUID(),
     transitionA: randomUUID(),
     transitionB: randomUUID(),
     transitionC: randomUUID(),
@@ -137,7 +151,7 @@ async function requireTopology(owner: Client): Promise<void> {
     readonly version: number;
   }>(`select
       pg_catalog.current_setting('server_version_num')::integer as version,
-      exists(select 1 from app.schema_revisions where revision='20260913161000')
+      exists(select 1 from app.schema_revisions where revision='20260915040000')
         and pg_catalog.to_regprocedure(
           'private.admit_sending_release_effect(uuid,uuid,bigint,uuid,bigint,text,uuid)'
         ) is not null as revision,
@@ -175,21 +189,99 @@ async function createFixture(admin: Client, fixture: Fixture): Promise<void> {
       [fixture.connectionId, fixture.memberId],
     );
     await admin.query(
+      `insert into app.companies(id,name,slug,time_zone,created_by_member_id)
+       values($1,'Synthetic admission company',$2,'UTC',$3)`,
+      [fixture.companyId, `snd20b-${fixture.companyId}`, fixture.memberId],
+    );
+    await admin.query(
+      `insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id)
+       values($1,$2,'Synthetic admission role','active','UTC',$3)`,
+      [fixture.roleId, fixture.companyId, fixture.memberId],
+    );
+    await admin.query(
+      `insert into app.sending_domains(id,company_id,role_id,domain_name,status,
+        ordered_at,provisioning_started_at,provider_connection_id,created_by_member_id)
+       values($1,$2,$3,$4,'warming',now()-interval '30 days',now()-interval '29 days',$5,$6)`,
+      [
+        fixture.domainId,
+        fixture.companyId,
+        fixture.roleId,
+        `snd20b-${fixture.domainId}.example.invalid`,
+        fixture.connectionId,
+        fixture.memberId,
+      ],
+    );
+    await admin.query(
+      `insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email,
+        first_name,last_name,title,warmup_status,warmup_enabled,warmup_started_at,
+        warmup_health_score,provider_connection_id,provider_reported_daily_cap)
+       values($1,$2,$3,'sender',$4,'Synthetic','Sender','Recruiter','ready',true,
+        now()-interval '28 days',99,$5,30)`,
+      [
+        fixture.inboxId,
+        fixture.domainId,
+        fixture.companyId,
+        `sender@snd20b-${fixture.domainId}.example.invalid`,
+        fixture.connectionId,
+      ],
+    );
+    await admin.query(
+      `insert into app.campaigns(id,company_id,role_id,created_by_member_id)
+       values($1,$2,$3,$4)`,
+      [
+        fixture.productCampaignId,
+        fixture.companyId,
+        fixture.roleId,
+        fixture.memberId,
+      ],
+    );
+    await admin.query(
+      `insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,
+        created_by_member_id,origin,content_hash) values($1,$2,$3,1,1,$4,'cpl_edited',repeat('a',64))`,
+      [
+        fixture.versionId,
+        fixture.productCampaignId,
+        fixture.companyId,
+        fixture.memberId,
+      ],
+    );
+    await admin.query(
+      `insert into app.campaign_steps(campaign_version_id,position,day_offset,subject_template,
+        body_template,template_variables_json) values
+        ($1,1,0,'Synthetic subject','<p>Synthetic copy.</p>','[]'),
+        ($1,2,3,null,'<p>Synthetic follow-up.</p>','[]')`,
+      [fixture.versionId],
+    );
+    await admin.query(
+      `update app.campaigns set status='launched',current_version_id=$2,launched_version_id=$2,
+        launched_at=now(),client_reviewed_version_id=$2,client_reviewed_by_member_id=$3,
+        client_reviewed_at=now() where id=$1`,
+      [fixture.productCampaignId, fixture.versionId, fixture.memberId],
+    );
+    await admin.query(
       `insert into app.provider_campaigns(id,campaign_id,role_id,company_id,
          sending_inbox_id,provider_connection_id,launch_state,desired_state,
-         owner_claim_token,owner_claim_generation,owner_lease_expires_at,
-         next_control_ordinal)
-       values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,'queued',
-         'active',$7::uuid,1,pg_catalog.clock_timestamp()+interval '10 minutes',3)`,
+         serialized_version_id,serialized_at)
+       values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,'created',
+         'active',$7::uuid,now())`,
       [
         fixture.campaignId,
-        randomUUID(),
-        randomUUID(),
-        randomUUID(),
-        randomUUID(),
+        fixture.productCampaignId,
+        fixture.roleId,
+        fixture.companyId,
+        fixture.inboxId,
         fixture.connectionId,
-        fixture.claimA,
+        fixture.versionId,
       ],
+    );
+    await prepareConfiguredDay(admin, fixture);
+    await admin.query("set local session_replication_role=replica");
+    await admin.query("set local role provena_migrator");
+    await admin.query(
+      `update app.provider_campaigns set owner_claim_token=$2,
+      owner_claim_generation=1,owner_lease_expires_at=clock_timestamp()+interval '10 minutes',
+      next_control_ordinal=6 where id=$1`,
+      [fixture.campaignId, fixture.claimA],
     );
     await admin.query(
       `insert into app.provider_campaign_transitions(id,provider_campaign_id,
@@ -204,7 +296,7 @@ async function createFixture(admin: Client, fixture: Fixture): Promise<void> {
       `insert into app.provider_campaign_control_requests(id,provider_campaign_id,
          control_ordinal,subject_kind,subject_id,operation,request_hash,
          desired_generation,claim_token,claim_generation,lease_expires_at,state)
-       values($1::uuid,$2::uuid,1,'provider_campaign_transition',$3::uuid,
+       values($1::uuid,$2::uuid,2,'provider_campaign_transition',$3::uuid,
          'activate',pg_catalog.repeat('2',64),1,$4::uuid,1,
          pg_catalog.clock_timestamp()+interval '10 minutes','claimed')`,
       [
@@ -230,6 +322,108 @@ async function createFixture(admin: Client, fixture: Fixture): Promise<void> {
     await admin.query("rollback").catch(() => undefined);
     throw caught;
   }
+}
+
+/** Real protected day settlement; only its provider readback is synthetic. */
+async function prepareConfiguredDay(
+  admin: Client,
+  fixture: Fixture,
+): Promise<void> {
+  await admin.query("reset role");
+  await admin.query("set local session_replication_role=origin");
+  await admin.query("set local role provena_migrator");
+  const mappingId = randomUUID();
+  await admin.query(
+    `insert into app.provider_object_mappings(id,provider_connection_id,
+    object_type,internal_type,internal_id,external_id,metadata_json,first_seen_at,last_synced_at)
+    values($1,$2,'campaign','provider_campaign',$3,$4,'{}',now(),now())`,
+    [mappingId, fixture.connectionId, fixture.campaignId, fixture.externalId],
+  );
+  await admin.query(
+    "update app.provider_campaigns set provider_mapping_id=$2 where id=$1",
+    [fixture.campaignId, mappingId],
+  );
+  await admin.query(
+    "select private.ensure_mailbox_send_ledger($1,clock_timestamp())",
+    [fixture.campaignId],
+  );
+  // This race fixture needs an open window regardless of the wall-clock weekday.
+  // Scope synthetic bounds to this inbox; never change shared sending policy.
+  await admin.query(
+    `update app.mailbox_send_ledger set
+    window_start_at=date_trunc('milliseconds',clock_timestamp()-interval '1 hour'),
+    window_end_at=date_trunc('milliseconds',clock_timestamp()+interval '1 hour'),
+    total_allowance=10 where sending_inbox_id=$1`,
+    [fixture.inboxId],
+  );
+  const day = await admin.query<{ transition_id: string }>(
+    `select requested.transition_id from private.request_provider_campaign_day_authorization(
+      $1,(clock_timestamp() at time zone (select send_time_zone from app.sending_policy where id))::date,1) requested`,
+    [fixture.campaignId],
+  );
+  const transitionId = day.rows[0]?.transition_id;
+  if (typeof transitionId !== "string") throw new Error();
+  await admin.query(
+    `insert into app.provider_campaign_serializations(provider_campaign_id,
+    campaign_id,transition_id,source_version_id,payload_hash,prepared_request_hash,
+    pinned_source_json,step_mapping_json,desired_generation)
+    values($1,$2,$3,$4,repeat('b',64),repeat('c',64),'{}','[]',1)`,
+    [
+      fixture.campaignId,
+      fixture.productCampaignId,
+      transitionId,
+      fixture.versionId,
+    ],
+  );
+  const proof = await admin.query<{ proof: Record<string, unknown> }>(
+    `select jsonb_build_object(
+    'externalId',$2::text,'sourceVersionId',$3::uuid,'payloadSha256',repeat('b',64),
+    'authorization',jsonb_build_object('providerCampaignId',$4::uuid,'generation',1,
+      'totalAllowance',total_allowance,'window',jsonb_build_object('policyDay',policy_day,
+      'opensAt',floor(extract(epoch from window_start_at)*1000)::bigint,
+      'closesAt',floor(extract(epoch from window_end_at)*1000)::bigint))) as proof
+    from app.mailbox_send_ledger where sending_inbox_id=$1`,
+    [
+      fixture.inboxId,
+      fixture.externalId,
+      fixture.versionId,
+      fixture.campaignId,
+    ],
+  );
+  const requestId = randomUUID();
+  await admin.query("set local role provena_worker");
+  await admin.query(
+    `select private.enqueue_provider_campaign_control($1,$2,
+    'provider_campaign_transition',$3,'configure_day',repeat('c',64),1)`,
+    [requestId, fixture.campaignId, transitionId],
+  );
+  const claimed = await admin.query<{
+    owner_token: string;
+    owner_generation: string;
+    effect_token: string;
+    effect_generation: string;
+    outcome: string;
+  }>("select * from private.claim_provider_campaign_control($1,$2,$3,120)", [
+    requestId,
+    randomUUID(),
+    randomUUID(),
+  ]);
+  const claim = claimed.rows[0];
+  if (claim?.outcome !== "claimed") throw new Error();
+  const settled = await admin.query<{ result: { projection?: string } }>(
+    `select private.settle_sending_day_control($1,$2,$3,$4,$5,'confirmed','readback',$6,$7::jsonb) as result`,
+    [
+      requestId,
+      claim.owner_token,
+      claim.owner_generation,
+      claim.effect_token,
+      claim.effect_generation,
+      fixture.externalId,
+      JSON.stringify(proof.rows[0]?.proof),
+    ],
+  );
+  if (settled.rows[0]?.result.projection !== "current") throw new Error();
+  await admin.query("reset role");
 }
 
 async function recordEvidence(
@@ -416,7 +610,7 @@ async function prepareSecondControl(
       `insert into app.provider_campaign_control_requests(id,provider_campaign_id,
          control_ordinal,subject_kind,subject_id,operation,request_hash,
          desired_generation,claim_token,claim_generation,lease_expires_at,state)
-       values($1::uuid,$2::uuid,2,'provider_campaign_transition',$3::uuid,
+       values($1::uuid,$2::uuid,3,'provider_campaign_transition',$3::uuid,
          'activate',pg_catalog.repeat('4',64),1,$4::uuid,2,
          pg_catalog.clock_timestamp()+interval '10 minutes','claimed')`,
       [
@@ -456,7 +650,7 @@ async function prepareAdditionalControl(
           control: fixture.controlC,
           effectClaim: fixture.effectClaimC,
           generation: 3,
-          ordinal: 3,
+          ordinal: 4,
           transition: fixture.transitionC,
         }
       : {
@@ -464,7 +658,7 @@ async function prepareAdditionalControl(
           control: fixture.controlD,
           effectClaim: fixture.effectClaimD,
           generation: 4,
-          ordinal: 4,
+          ordinal: 5,
           transition: fixture.transitionD,
         };
   await admin.query("begin");
@@ -570,6 +764,11 @@ async function cleanup(admin: Client, fixture: Fixture): Promise<void> {
     [fixture.connectionId],
   );
   await admin.query(
+    `delete from app.provider_campaign_control_settlement_receipts where request_id in
+      (select id from app.provider_campaign_control_requests where provider_campaign_id=$1::uuid)`,
+    [fixture.campaignId],
+  );
+  await admin.query(
     "delete from app.provider_campaign_control_requests where provider_campaign_id=$1::uuid",
     [fixture.campaignId],
   );
@@ -586,11 +785,49 @@ async function cleanup(admin: Client, fixture: Fixture): Promise<void> {
     ],
   );
   await admin.query(
+    `delete from app.idempotency_records where scope='provider_effect:instantly'
+      and idempotency_key in(select private.sending_control_effect_key('configure_day',id)
+        from app.provider_campaign_transitions where provider_campaign_id=$1 and kind='authorize_day')`,
+    [fixture.campaignId],
+  );
+  await admin.query(
+    "delete from app.provider_campaign_serializations where provider_campaign_id=$1",
+    [fixture.campaignId],
+  );
+  await admin.query(
+    "delete from app.mailbox_send_ledger where sending_inbox_id=$1",
+    [fixture.inboxId],
+  );
+  await admin.query(
     "delete from app.provider_campaign_transitions where provider_campaign_id=$1::uuid",
     [fixture.campaignId],
   );
   await admin.query("delete from app.provider_campaigns where id=$1::uuid", [
     fixture.campaignId,
+  ]);
+  await admin.query(
+    "delete from app.provider_object_mappings where provider_connection_id=$1",
+    [fixture.connectionId],
+  );
+  await admin.query(
+    "delete from app.campaign_steps where campaign_version_id=$1",
+    [fixture.versionId],
+  );
+  await admin.query("delete from app.campaign_versions where campaign_id=$1", [
+    fixture.productCampaignId,
+  ]);
+  await admin.query("delete from app.campaigns where id=$1", [
+    fixture.productCampaignId,
+  ]);
+  await admin.query("delete from app.sending_inboxes where id=$1", [
+    fixture.inboxId,
+  ]);
+  await admin.query("delete from app.sending_domains where id=$1", [
+    fixture.domainId,
+  ]);
+  await admin.query("delete from app.roles where id=$1", [fixture.roleId]);
+  await admin.query("delete from app.companies where id=$1", [
+    fixture.companyId,
   ]);
   await admin.query("delete from app.provider_connections where id=$1::uuid", [
     fixture.connectionId,
@@ -743,7 +980,9 @@ export async function verifySendingReleaseEffectAdmissionConcurrency(
     );
     await revocationA.query("commit");
     if (
-      (await blockedConnectionAdmission) !== "provider_connection_unavailable"
+      // The activation-specific protected recheck now detects this invalidation
+      // before release-authority lookup; it must still refuse any admission.
+      (await blockedConnectionAdmission) !== "stale_control"
     )
       throw new Error();
     await admissionB.query("commit");

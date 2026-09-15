@@ -11,6 +11,14 @@ grant provena_web, provena_worker to postgres with inherit false, set true;
 create function pg_temp.m9(n integer) returns uuid language sql immutable as $fn$
   select ('45000000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
 $fn$;
+-- The successful day must still be open to configuration when this suite runs.
+-- Keep the historical unmeasured/closed-day negative fixtures unchanged.
+create function pg_temp.m9_day() returns date language sql stable as $fn$
+  select pg_catalog.date_trunc('week',pg_catalog.transaction_timestamp() at time zone 'America/Chicago')::date + 8;
+$fn$;
+create function pg_temp.m9_window(p_hour integer) returns timestamptz language sql stable as $fn$
+  select (pg_temp.m9_day()+pg_catalog.make_interval(hours=>p_hour)) at time zone 'America/Chicago';
+$fn$;
 create function pg_temp.sha(seed text) returns text language sql immutable as $fn$
   select pg_catalog.encode(extensions.digest(seed, 'sha256'), 'hex');
 $fn$;
@@ -75,9 +83,9 @@ insert into app.mailbox_send_ledger(company_id, sending_inbox_id, policy_day,
     policy_snapshot_json, send_time_zone, window_start_at, window_end_at,
     total_allowance, ramp_day, sent_count)
 values
-  (pg_temp.m9(21), pg_temp.m9(61), date '2026-09-08', pg_temp.m9_snapshot(),
-    'America/Chicago', timestamptz '2026-09-08 13:00:00+00',
-    timestamptz '2026-09-08 21:00:00+00', 10, 1, 3),
+  (pg_temp.m9(21), pg_temp.m9(61), pg_temp.m9_day(), pg_temp.m9_snapshot(),
+    'America/Chicago', pg_temp.m9_window(8),
+    pg_temp.m9_window(16), 10, 1, 3),
   (pg_temp.m9(21), pg_temp.m9(61), date '2026-09-09', pg_temp.m9_snapshot(),
     'America/Chicago', timestamptz '2026-09-09 13:00:00+00',
     timestamptz '2026-09-09 21:00:00+00', 10, 1, null),
@@ -320,7 +328,7 @@ select is((select authorization_state from app.provider_campaigns where campaign
 -- partial row is the shape a coalesce-to-zero bug would produce.
 select throws_ok($$
   update app.provider_campaigns
-  set authorization_state = 'confirmed', authorized_ledger_day = date '2026-09-08'
+  set authorization_state = 'confirmed', authorized_ledger_day = pg_temp.m9_day()
   where campaign_id = '45000000-0000-4000-8000-000000000071'
 $$, '23514', null,
   'authorization cannot read confirmed while its window, limit and transition are unknown');
@@ -334,7 +342,7 @@ $$, '23514', null,
 
 select lives_ok($$
   update app.provider_campaigns
-  set authorization_state = 'waiting_window', authorized_ledger_day = date '2026-09-08'
+  set authorization_state = 'waiting_window', authorized_ledger_day = pg_temp.m9_day()
   where campaign_id = '45000000-0000-4000-8000-000000000071'
 $$, 'waiting_window is reachable without full evidence, so a closed window is distinguishable from a verified one');
 
@@ -669,12 +677,12 @@ insert into m9_results
 select 'day-request', pg_catalog.to_jsonb(requested)
 from app.provider_campaigns as provider_row
 cross join lateral private.request_provider_campaign_day_authorization(
-  provider_row.id, date '2026-09-08', provider_row.desired_generation) as requested;
+  provider_row.id, pg_temp.m9_day(), provider_row.desired_generation) as requested;
 insert into m9_results
 select 'day-request-replay', pg_catalog.to_jsonb(requested)
 from app.provider_campaigns as provider_row
 cross join lateral private.request_provider_campaign_day_authorization(
-  provider_row.id, date '2026-09-08', provider_row.desired_generation) as requested;
+  provider_row.id, pg_temp.m9_day(), provider_row.desired_generation) as requested;
 insert into m9_results
 select 'day-request-absent', pg_catalog.to_jsonb(requested)
 from app.provider_campaigns as provider_row
@@ -803,14 +811,14 @@ from m9_results as ids where ids.name = 'day-ids';
 insert into m9_results
 select 'day-mismatch', pg_catalog.to_jsonb(private.record_provider_campaign_day_authorization(
   (ids.value->>'transitionId')::uuid, (ids.value->>'ownerToken')::uuid,
-  (ids.value->>'ownerGeneration')::bigint, date '2026-09-08', 30,
-  timestamptz '2026-09-08 13:00:00+00', timestamptz '2026-09-08 21:00:00+00'))
+  (ids.value->>'ownerGeneration')::bigint, pg_temp.m9_day(), 30,
+  pg_temp.m9_window(8), pg_temp.m9_window(16)))
 from m9_results as ids where ids.name = 'day-ids';
 insert into m9_results
 select 'day-confirmed', pg_catalog.to_jsonb(private.record_provider_campaign_day_authorization(
   (ids.value->>'transitionId')::uuid, (ids.value->>'ownerToken')::uuid,
-  (ids.value->>'ownerGeneration')::bigint, date '2026-09-08', 10,
-  timestamptz '2026-09-08 13:00:00+00', timestamptz '2026-09-08 21:00:00+00'))
+  (ids.value->>'ownerGeneration')::bigint, pg_temp.m9_day(), 10,
+  pg_temp.m9_window(8), pg_temp.m9_window(16)))
 from m9_results as ids where ids.name = 'day-ids';
 set local role provena_migrator;
 

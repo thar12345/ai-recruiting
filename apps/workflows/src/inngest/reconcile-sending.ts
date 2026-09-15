@@ -31,6 +31,9 @@ import {
   unavailableSendingReleaseEffectAdmission,
 } from "../lib/sending-release-admission";
 import type { SendingWebhookRecoveryRuntime } from "../lib/sending-history";
+import type { SendingDayControlRecovery } from "../lib/sending-day-control-recovery";
+import type { PendingSendingDayCommandsStore } from "@provena/database";
+import type { ProviderCampaignControlRunner } from "./provider-campaign-control";
 
 const reconcileRequestedTrigger = Object.freeze({
   event: "provena/sending.reconcile.requested.v1",
@@ -44,6 +47,14 @@ const pageSize = 100;
 const controlRecoveryScanLimit = 25;
 const historyReserveMilliseconds = 20_000;
 const controlAttemptMaximumMilliseconds = 30_000;
+// HTTP admission estimate: 30s recovery plus four 30s controls. Database
+// latency is additional; like the existing reconciler budget, this is not an
+// in-flight cancellation deadline. Never abandon a possibly dispatched effect.
+const interactiveCommandEstimatedMilliseconds = 150_000;
+export type ReconcileSendingDayCommands = Readonly<{
+  store: PendingSendingDayCommandsStore;
+  runner: ProviderCampaignControlRunner;
+}>;
 
 export type ReconcileSendingDatabase = SendingHistoryCursorStore;
 export type ReconcileSendingWebhookPorts = Readonly<{
@@ -108,6 +119,8 @@ export function createReconcileSending(
   webhookPorts: ReconcileSendingWebhookPorts | null = null,
   providerStateRuntime: ReconcileSendingProviderStateRuntime | null = null,
   releaseAdmission: SendingReleaseEffectAdmissionPort = unavailableSendingReleaseEffectAdmission,
+  dayControlRecovery: SendingDayControlRecovery | null = null,
+  dayCommands: ReconcileSendingDayCommands | null = null,
 ) {
   const applicationControlDatabase =
     controlDatabase === null
@@ -231,6 +244,99 @@ export function createReconcileSending(
           return { candidates, operatorRequired, processed, retries };
         },
       );
+      const dayControls = await step.run(
+        "recover-superseded-day-controls",
+        async () => {
+          if (
+            dayControlRecovery === null ||
+            dependencies.now().valueOf() + controlAttemptMaximumMilliseconds >
+              runStartedAt + runBudgetMilliseconds - historyReserveMilliseconds
+          )
+            return {
+              visited: 0,
+              resolved: 0,
+              retired: 0,
+              operatorRequired: 0,
+              unavailable: 0,
+            };
+          try {
+            return await dayControlRecovery.recover(null, 5);
+          } catch {
+            // A failed recovery scan must not hide replies or starve history.
+            return {
+              visited: 0,
+              resolved: 0,
+              retired: 0,
+              operatorRequired: 0,
+              unavailable: 1,
+            };
+          }
+        },
+      );
+      const interactive = await step.run(
+        "recover-current-campaign-commands",
+        async () => {
+          const counts = {
+            visited: 0,
+            completed: 0,
+            pending: 0,
+            unavailable: 0,
+          };
+          if (
+            dayCommands === null ||
+            dependencies.now().valueOf() +
+              interactiveCommandEstimatedMilliseconds >
+              runStartedAt + runBudgetMilliseconds - historyReserveMilliseconds
+          )
+            return counts;
+          try {
+            // The protected selector rotates a durable cursor so a slow
+            // campaign cannot monopolize every subsequent sweep.
+            const commands =
+              await dayCommands.store.listPendingSendingDayCommands(1);
+            for (const command of commands) {
+              counts.visited++;
+              const loaded = await dayCommands.runner.loadTransition(
+                command.envelope,
+              );
+              if (
+                loaded.outcome !== "ready" ||
+                loaded.transitionKind !== command.transitionKind
+              ) {
+                counts.unavailable++;
+                continue;
+              }
+              // Discovery and loading can consume the remaining margin too.
+              // Leave this durable command for the next sweep if the remaining
+              // admission estimate no longer leaves history's planned reserve.
+              if (
+                dependencies.now().valueOf() +
+                  interactiveCommandEstimatedMilliseconds >
+                runStartedAt +
+                  runBudgetMilliseconds -
+                  historyReserveMilliseconds
+              ) {
+                counts.pending++;
+                break;
+              }
+              const result = await dayCommands.runner.execute({
+                attempt: 1,
+                command: command.transitionKind,
+                transitionKind: command.transitionKind,
+                envelope: command.envelope,
+                priorUnknownSettlement: null,
+              });
+              // Unknown settlement remains durable queue/receipt work, not a new
+              // command or a reason to mark the current transition done here.
+              if (result.outcome === "complete") counts.completed++;
+              else counts.pending++;
+            }
+          } catch {
+            counts.unavailable++;
+          }
+          return counts;
+        },
+      );
       const replyHandoffs = await step.run(
         "recover-pending-reply-handoffs",
         async (): Promise<RecoverReplyHandoffsResult> =>
@@ -309,6 +415,15 @@ export function createReconcileSending(
             control_operator_required_count: controls.operatorRequired,
             control_processed_count: controls.processed,
             control_retry_count: controls.retries,
+            day_control_visited_count: dayControls.visited,
+            day_control_resolved_count: dayControls.resolved,
+            day_control_retired_count: dayControls.retired,
+            day_control_operator_required_count: dayControls.operatorRequired,
+            day_control_unavailable_count: dayControls.unavailable,
+            interactive_command_visited_count: interactive.visited,
+            interactive_command_completed_count: interactive.completed,
+            interactive_command_pending_count: interactive.pending,
+            interactive_command_unavailable_count: interactive.unavailable,
             provider_campaign_drift_count: providerState.campaignDrifts,
             provider_campaign_examined_count: providerState.campaignsExamined,
             provider_campaign_missing_count: providerState.campaignsMissing,

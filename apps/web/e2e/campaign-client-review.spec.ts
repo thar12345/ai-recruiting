@@ -10,6 +10,11 @@ import {
   readSequenceVersions,
 } from "./outreach-fixture";
 import { sequenceCard } from "./outreach-page";
+import { startSyntheticCampaignControlWorker } from "./campaign-control-worker-fixture";
+import {
+  createMembersFixture,
+  seedMemberSendingEnrollments,
+} from "./outreach-members-fixture";
 
 const sequence = englishMessages.Product.Outreach.sequence;
 const launch = englishMessages.Product.Outreach.sending.launch;
@@ -406,4 +411,186 @@ test.describe("client-reviewing a sequence, and pausing to edit it", () => {
       versionsBeforeConfirm,
     );
   });
+
+  for (const rapidResume of [false, true]) {
+    test(`confirms the same campaign through the production worker after ${rapidResume ? "rapid Resume over lost Pause readback" : "lost Pause readback recovery"}`, async ({
+      page,
+      syntheticSession,
+    }, testInfo) => {
+      // Ambiguous provider effects retain their real 120-second database lease.
+      // Browser clock advances polling only; it must not bypass that fence.
+      testInfo.setTimeout(240_000);
+      const memberName = "Synthetic worker campaign member";
+      const fixture = await createMembersFixture(
+        syntheticSession.ids.memberId,
+        [{ name: memberName, status: "enrolled" }],
+        { launched: true },
+      );
+      await seedMemberSendingEnrollments(fixture.roleId, [
+        { membershipId: fixture.membershipIds[0]!, state: "active" },
+      ]);
+      const worker = await startSyntheticCampaignControlWorker(
+        fixture.roleId,
+        syntheticSession.ids.memberId,
+      );
+      try {
+        await page.clock.install();
+        await page.goto(`/roles/${fixture.roleId}/outreach`);
+        const members = page.getByRole("region", {
+          name: englishMessages.Product.Outreach.members.title,
+          exact: true,
+        });
+        const memberRow = members.getByRole("row", {
+          name: new RegExp(memberName, "u"),
+        });
+        await page
+          .getByRole("button", { name: sequence.toggle, exact: true })
+          .click();
+        await sequenceCard(page)
+          .getByRole("button", { name: sequence.live.pause, exact: true })
+          .click();
+        await expectPendingPause(page);
+        await expect(memberRow).toContainText(
+          "Paused with the campaign. Continues when the Role campaign resumes.",
+        );
+        const lost = await worker.run("pause", true);
+        expect(lost.result.outcome).toBe("retry");
+        expect(lost.calls.filter((call) => call === "pause")).toHaveLength(1);
+        const immediate = await worker.run("pause");
+        expect(immediate.result.outcome).toBe("retry");
+        expect(immediate.calls).toEqual(lost.calls);
+        await page.clock.runFor(60_000);
+        await expectPendingPause(page);
+        if (!rapidResume) {
+          await expect
+            .poll(() => worker.recoveryReady(), {
+              timeout: 150_000,
+              intervals: [1000, 5000],
+            })
+            .toBe(true);
+          const recovered = await worker.run("pause");
+          expect(recovered.result.outcome).toBe("complete");
+          expect(
+            recovered.calls.filter((call) => call === "pause"),
+          ).toHaveLength(1);
+          await page.clock.runFor(60_000);
+          await expect(
+            page.getByText(launch.paused.confirmedTitle, { exact: true }),
+          ).toBeVisible();
+          await page.reload();
+          await expect(
+            page.getByText(launch.paused.confirmedTitle, { exact: true }),
+          ).toBeVisible();
+        }
+        const proposed =
+          "Hi {first_name}, the same campaign has reviewed worker-confirmed copy.";
+        await stepCard(sequenceEditor(page), 1)
+          .getByRole("textbox", { name: editor.bodyLabel })
+          .fill(proposed);
+        await sequenceEditor(page)
+          .getByRole("button", {
+            name: sequence.resume.saveAndResume,
+            exact: true,
+          })
+          .click();
+        const dialog = page.getByRole("dialog", {
+          name: retick.title,
+          exact: true,
+        });
+        await expect(dialog).toContainText("reviewed worker-confirmed copy");
+        await dialog
+          .getByRole("button", { name: retick.resumeConfirm, exact: true })
+          .click();
+        await expectPendingResume(page);
+        if (rapidResume) {
+          await expect
+            .poll(() => worker.recoveryReady(), {
+              timeout: 150_000,
+              intervals: [1000, 5000],
+            })
+            .toBe(true);
+          const stale = await worker.recover();
+          expect(stale.result).toEqual({
+            visited: 1,
+            resolved: 1,
+            retired: 0,
+            operatorRequired: 0,
+            unavailable: 0,
+          });
+          expect(stale.calls.filter((call) => call === "pause")).toHaveLength(
+            1,
+          );
+        }
+        let resumed = await worker.run("resume");
+        // A production delivery visits at most four controls. Continue through
+        // one real subsequent delivery when that bounded pass asks for retry.
+        if (resumed.result.outcome === "retry")
+          resumed = await worker.run("resume");
+        expect(resumed.result.outcome).toBe("complete");
+        expect(
+          resumed.calls.filter((call) => call === "activate"),
+        ).toHaveLength(1);
+        const replayed = await worker.run("resume");
+        expect(replayed.result.outcome).toBe("complete");
+        expect(replayed.calls).toEqual(resumed.calls);
+        const providerCopy = await worker.copy();
+        expect(providerCopy).toHaveLength(2);
+        expect(providerCopy[0]?.subject).toBe(
+          (await readCurrentSequenceSteps(fixture.roleId))[0]?.subject,
+        );
+        expect(providerCopy[0]?.body).toContain(
+          "the same campaign has reviewed worker-confirmed copy.",
+        );
+        expect(providerCopy[1]?.subject).toBe("");
+        for (const step of providerCopy)
+          expect(step.body).toContain(
+            `<p>Priya Nair<br />Talent Partner @ ${fixture.companyName}</p>`,
+          );
+        await page.clock.runFor(60_000);
+        const sendingProgress = page.getByRole("region", {
+          name: progress.title,
+          exact: true,
+        });
+        await expect(
+          sendingProgress.getByText(progress.states.live, { exact: true }),
+        ).toHaveCount(2);
+        const footprint = await readCampaignControlFootprint(fixture.roleId);
+        expect(footprint.providers).toHaveLength(1);
+        expect(footprint.providers[0]).toMatchObject({
+          desiredGeneration: 3,
+          observedGeneration: 3,
+          desiredState: "active",
+          observedState: "active",
+          serializedVersionId: footprint.currentVersionId,
+        });
+        expect(footprint.clientReviewedVersionId).toBe(
+          footprint.currentVersionId,
+        );
+        expect(footprint.launchedVersionId).toBe(footprint.currentVersionId);
+        await expect(
+          members.getByRole("row", { name: new RegExp(memberName, "u") }),
+        ).toContainText("In sequence");
+        await expect(memberRow).not.toContainText("Paused with the campaign.");
+        await page.reload();
+        await expect(
+          sendingProgress.getByText(progress.states.live, { exact: true }),
+        ).toHaveCount(2);
+        await expect(
+          members.getByRole("row", { name: new RegExp(memberName, "u") }),
+        ).toContainText("In sequence");
+        expect(await readCampaignControlFootprint(fixture.roleId)).toEqual(
+          footprint,
+        );
+        await testInfo.attach(
+          `synthetic-production-worker-${rapidResume ? "rapid-resume" : "readback-recovery"}`,
+          {
+            body: await sendingProgress.screenshot({ animations: "disabled" }),
+            contentType: "image/png",
+          },
+        );
+      } finally {
+        await worker.dispose();
+      }
+    });
+  }
 });

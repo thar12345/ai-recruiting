@@ -1262,18 +1262,50 @@ settlement repeats those checks after HTTP and records stale or ambiguous
 observations as evidence-only. Provider cap/window/reset/expiry/reopening
 capability evidence has a durable SND-20A ledger but no evidence is recorded, so
 activation remains blocked pending the rest of SND-20.
-The day-control loader still supplies an empty capability snapshot; wiring
-current release authority into that loader and the prior-day reopening decision
-is unfinished. Recording genuine evidence alone therefore cannot unblock it.
-A prior-day active readback returns a named proof-required block and allocates
-no next-day provider effect. Release remains
-separately gated, and this does not send email.
+The workflow-bound day-control loader now projects current release authority
+for the exact provider connection and configured credential, while legacy
+unbound callers retain an empty capability snapshot. Missing, expired, revoked,
+wrong-workspace or wrong-credential evidence remains default-deny; activation
+still has its separate fenced effect-admission check. Rapid edited Resume and
+current-day reopening confirm a current-generation Pause before updating copy
+or the window of a still-active provider campaign. Intermediate Pause does not
+complete Resume, and activation preserves the configured day-authorization
+identity so replay cannot reconfigure a finished request. An old day's event
+cannot pause today's live campaign. No expiry/Completed status alone is treated
+as proof of inactive configuration.
+Activation admission uses the exact claimed Activate control as execution-phase
+evidence, not an immutable command's original `step`. It repeats protected day
+readiness and configured-day/copy checks, preserves completed inactive Launch
+history, and rechecks the window after authorization lock waits. Authority and
+effect fences remain required; command history is never rewritten to pass a gate.
+
+Day-control enqueue now preserves an immutable private input snapshot, including
+Pause's mailbox identity. Before current controls, and in the bounded Sending
+reconciler, superseded or expired-day possibly dispatched controls are reconciled read-only
+under their original identities and fences. Confirmed stale results settle as
+evidence only, never current authorization. Untouched work can retire; historical
+Pause work without its original source remains operator-required. This code
+records no real provider capability evidence and enables no release gate.
+
+Protected interactive-command discovery retains the original persisted envelope
+for eligible current Pause/Resume/Resume-sends work and created Launch/Join
+handoffs. A durable cursor rotates blocked work fairly; daily renewal waits for
+these interactive commands so it cannot configure a day before an edited Resume
+updates copy. Failed or ambiguous operator-visible transitions are not reopened.
+The reconciler re-drives at most one eligible command through the existing gated
+runner per sweep, checking its remaining budget after discovery and loading.
+The HTTP-based admission estimate plans time for reply/history work; slow
+database calls can overrun it, and an in-flight effect is never abandoned to
+enforce a deadline. Discovery alone does not execute a
+provider operation or establish release authority. First-day authorization is
+created and then read in separate database statements so a fresh command does
+not depend on a second delivery to see its own authorization.
 
 The provider-free SND-19 production-port journey uses one persisted Role and
 Campaign Membership through the protected Publish command, injected fake
 enrichment provider, inactive Launch preparation and current-day authorization
-loader. The protected loader returns its content-free `blocked` outcome because
-its capability snapshot remains empty pending the SND-20 integration;
+loader. This default-deny journey returns its content-free `blocked` outcome
+because it supplies neither account-bound evidence nor a release authorization;
 the pure domain contract tests pin the underlying refusal as
 `proof_unavailable`. The loader retains exactly
 one pending current-day authorization intent across replay, but allocates no

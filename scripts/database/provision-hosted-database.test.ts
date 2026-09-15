@@ -1333,6 +1333,30 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 174"]),
     version: "20260914060000",
   }),
+  Object.freeze({
+    filename: "20260915010000_sending_resume_safety_pause.sql",
+    name: "sending_resume_safety_pause",
+    statements: Object.freeze(["select 175"]),
+    version: "20260915010000",
+  }),
+  Object.freeze({
+    filename: "20260915020000_reconcile_superseded_day_controls.sql",
+    name: "reconcile_superseded_day_controls",
+    statements: Object.freeze(["select 176"]),
+    version: "20260915020000",
+  }),
+  Object.freeze({
+    filename: "20260915030000_bind_sending_day_release_authority.sql",
+    name: "bind_sending_day_release_authority",
+    statements: Object.freeze(["select 177"]),
+    version: "20260915030000",
+  }),
+  Object.freeze({
+    filename: "20260915040000_recover_pending_sending_commands.sql",
+    name: "recover_pending_sending_commands",
+    statements: Object.freeze(["select 178"]),
+    version: "20260915040000",
+  }),
 ]);
 
 // A rebase can merge this inventory without a conflict and still leave it
@@ -1575,7 +1599,7 @@ test("limits the migrator role to the protected migration-state read", async () 
   assert.equal(normalized.at(-1), "commit");
 });
 
-test("permits only reviewed exact empty-staging transitions", async () => {
+test("does not extend historical empty-staging approval to a newer target head", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let empty: unknown = true;
   let floor = "20260904200000";
@@ -1616,7 +1640,7 @@ test("permits only reviewed exact empty-staging transitions", async () => {
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory),
     );
-    await assert.doesNotReject(() =>
+    await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
     // A matching floor on a different hosted head is not the reviewed source.
@@ -1667,7 +1691,7 @@ test("permits only reviewed exact empty-staging transitions", async () => {
   }
 });
 
-test("permits the reviewed non-empty staging contract bridge only", async () => {
+test("does not extend the historical staging contract bridge to a newer target head", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let floor = "20260904200000";
   let revision = "20260906070000";
@@ -1706,7 +1730,7 @@ test("permits the reviewed non-empty staging contract bridge only", async () => 
     },
   });
   try {
-    await assert.doesNotReject(() =>
+    await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
     assert.equal(queriedForEmptiness, false);
@@ -1716,11 +1740,18 @@ test("permits the reviewed non-empty staging contract bridge only", async () => 
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
     revision = "20260907020840";
-    await assert.doesNotReject(() =>
+    await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
     revision = "20260907085155";
     floor = "20260907053807";
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, true),
+    );
+    // The normal additive path remains compatible without expanding an
+    // explicitly reviewed old-floor exception to this build's new head.
+    revision = "20260908024000";
+    floor = "20260908022000";
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
