@@ -80,7 +80,7 @@ not reset local state, start shared servers, or perform provider effects.
 | Toolchain              | Pinned Node 24.19.0 and pnpm 11.24.0; frozen install                                                                                            | Passed                                                                        |
 | Provider lead readback | Real `status_summary.lastStep.stepID = 0_0_0`                                                                                                   | Passed adapter regression and live readback                                   |
 | Recovery pagination    | 200 suppressed leads with 100-item provider page maximum                                                                                        | Passed regression                                                             |
-| Repository             | `pnpm check` on Node 24.19.0                                                                                                                    | Passed; 11,114 script/package tests, lint/types and both provider-free builds |
+| Repository             | `pnpm check` on Node 24.19.0                                                                                                                    | Passed; 11,122 script/package tests, lint/types and both provider-free builds |
 | Database               | Every `supabase/tests/*.test.sql` via `psql -v ON_ERROR_STOP=1` on owned clean `sending_final`                                                  | 137 suites / 5,611 assertions passed                                          |
 | Concurrency            | `pnpm exec tsx scripts/local/verify-reply-handoff-concurrency.ts --database-port=55522 --allow-alternate-local-port --confirm-disposable-local` | Passed actual two-session schedules                                           |
 | Browser/workflow CI    | Existing authenticated E2E plus dirty-editor, launched-preview and observation-driven Members screenshot attachments                            | Latest observation-driven browser run pending isolated GitHub checks          |
@@ -156,6 +156,23 @@ not reset local state, start shared servers, or perform provider effects.
   with actor/no actions, or In sequence with Stop restored, through automatic
   refresh and reload. The generalized helper's exact bodies passed independent
   rollback-only execution for manual Stop, mailbox Resume and reply Stop.
+- Exact-head `eb80b45f` Database CI passed all 137 suites / 5,625 assertions,
+  workflow runtime, drift/recovery and concurrency checks. Its production
+  browser run passed 199 tests (including dirty-copy preservation) and skipped
+  four, but the two new Members scenarios failed before their worker mutations:
+  the fixture owner's `SET ROLE provena_worker` is correctly forbidden in the
+  canonical CI stack. The earlier rollback-only audit did not reproduce that
+  login boundary. Both helpers now commit their owner-only scope read, then use
+  the existing restricted worker login for protected commands, without new
+  grants or altered guards. Exact helper bodies passed manual Stop/Resume,
+  first/final sends, reply Stop, late reply and facets with actual restricted
+  runtime logins in a separately owned `sending_worker_fixture_qa` database;
+  the old owner role switch was independently confirmed denied. Browser rerun
+  remains required. Retained prior-run screenshots were visually inspected for
+  desktop light/dark Members, stacked mobile rows and the launched copy preview.
+  Eight unit regressions also verify actual helper connection ordering, restricted
+  worker-only commands, transaction rollback and cleanup; the full `pnpm check`
+  passed 11,122 tests after the connection repair.
 
 ### Database evidence
 

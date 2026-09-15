@@ -10,6 +10,7 @@ import type { CampaignMembershipStatus } from "@provena/domain";
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
+import { localWorkerDatabaseUrl } from "../../../scripts/local/environment.js";
 import {
   appendConcurrentSequenceVersion,
   createOutreachFixture,
@@ -75,6 +76,33 @@ async function withMembersFixtureAdmin<T>(
     throw new Error("Synthetic Members restoration failed", { cause: error });
   } finally {
     await admin.end().catch(() => undefined);
+  }
+}
+
+/** Use the real runtime login: the fixture owner may not assume worker roles. */
+async function withMembersFixtureWorker<T>(
+  operation: (client: Client) => Promise<T>,
+): Promise<T> {
+  const worker = new Client({
+    application_name: "provena_e2e_members_worker",
+    connectionString: localWorkerDatabaseUrl,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+  try {
+    await worker.connect();
+    await worker.query("begin");
+    const result = await operation(worker);
+    await worker.query("commit");
+    return result;
+  } catch (error) {
+    await worker.query("rollback").catch(() => undefined);
+    throw new Error(
+      `Synthetic Members worker failed${error instanceof Error ? `: ${error.message}` : ""}`,
+      { cause: error },
+    );
+  } finally {
+    await worker.end().catch(() => undefined);
   }
 }
 
@@ -295,7 +323,7 @@ export async function applySyntheticMemberSendingObservation(
   membershipId: string,
   event: "first_send" | "final_send" | "reply",
 ): Promise<void> {
-  await withMembersFixtureOwner(async (owner) => {
+  const row = await withMembersFixtureOwner(async (owner) => {
     const scope = await owner.query<{
       enrollment_id: string;
       version_id: string;
@@ -327,6 +355,9 @@ export async function applySyntheticMemberSendingObservation(
     const row = scope.rows[0];
     if (row === undefined || scope.rows.length !== 1)
       throw new Error("Synthetic observation requires exactly one execution");
+    return row;
+  });
+  await withMembersFixtureWorker(async (worker) => {
     const correlationId = randomUUID();
     const externalId = `synthetic-${event}-${row.execution_id}`;
     const evidenceHash = createHash("sha256").update(externalId).digest("hex");
@@ -336,8 +367,7 @@ export async function applySyntheticMemberSendingObservation(
         : row.occurred_at;
     const body = "Synthetic observation copy.";
     const subject = "Synthetic observation subject";
-    await owner.query("set local role provena_worker");
-    const recorded = await owner.query<{ observation_id: string }>(
+    const recorded = await worker.query<{ observation_id: string }>(
       `select observation_id from private.record_sending_observation(
          $1::uuid,$2::text,'reconcile',null,'email',$3::text,$4::timestamptz,
          $4::timestamptz,$5::text,$6::uuid,null,$7::uuid,null,
@@ -365,7 +395,7 @@ export async function applySyntheticMemberSendingObservation(
     if (observationId === undefined)
       throw new Error("Synthetic observation was not recorded");
     if (event === "reply") {
-      const reply = await owner.query<{ outcome: string }>(
+      const reply = await worker.query<{ outcome: string }>(
         `select outcome from private.record_reply(
            $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::text,$1::uuid,
            $7::text,null,$8::text,false,$9::text,$10::timestamptz,false,null,$11::uuid,$5::text)`,
@@ -387,7 +417,7 @@ export async function applySyntheticMemberSendingObservation(
         throw new Error("Synthetic reply was not applied");
       return;
     }
-    const sent = await owner.query<{ outcome: string; message_id: string }>(
+    const sent = await worker.query<{ outcome: string; message_id: string }>(
       `select outcome,message_id from private.record_send_confirmed(
          $1::uuid,$2::uuid,$3::text,$4::text,$5::text,$6::timestamptz,null,$7::uuid)`,
       [
@@ -403,7 +433,7 @@ export async function applySyntheticMemberSendingObservation(
     const messageId = sent.rows[0]?.message_id;
     if (sent.rows[0]?.outcome !== "recorded" || messageId === undefined)
       throw new Error("Synthetic send was not applied");
-    const attributed = await owner.query<{ outcome: string }>(
+    const attributed = await worker.query<{ outcome: string }>(
       `select outcome from private.settle_sending_observation_attribution(
          $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::text,$7::text,now())`,
       [
@@ -428,7 +458,7 @@ export async function confirmSyntheticMemberSendingControl(
   kind: "stop" | "resume",
   cause: "manual" | "mailbox_unusable" | "reply",
 ): Promise<void> {
-  await withMembersFixtureOwner(async (owner) => {
+  const transitionId = await withMembersFixtureOwner(async (owner) => {
     const pending = await owner.query<{ id: string }>(
       `select id from app.enrollment_control_transitions
        where role_id=$1::uuid and campaign_membership_id=$2::uuid
@@ -438,9 +468,11 @@ export async function confirmSyntheticMemberSendingControl(
     const transitionId = pending.rows[0]?.id;
     if (transitionId === undefined || pending.rows.length !== 1)
       throw new Error(`Synthetic ${kind} requires exactly one pending control`);
+    return transitionId;
+  });
+  await withMembersFixtureWorker(async (worker) => {
     const claimToken = randomUUID();
-    await owner.query("set local role provena_worker");
-    const claimed = await owner.query<{
+    const claimed = await worker.query<{
       outcome: string;
       control_generation: string;
       provider_campaign_id: string;
@@ -453,7 +485,7 @@ export async function confirmSyntheticMemberSendingControl(
     const claim = claimed.rows[0];
     if (claim?.outcome !== "claimed")
       throw new Error(`Synthetic ${kind} was not claimed`);
-    const dispatched = await owner.query<{ outcome: string }>(
+    const dispatched = await worker.query<{ outcome: string }>(
       `select private.mark_enrollment_control_request_dispatched(
          $1::uuid,$2::uuid) as outcome`,
       [transitionId, claimToken],
@@ -471,7 +503,7 @@ export async function confirmSyntheticMemberSendingControl(
                'providerCampaignId',$4::uuid,'scope','lead',
                'observedAt',pg_catalog.clock_timestamp(),
                'leadState','active','leadInterestStatus',null))`;
-    const settled = await owner.query<{ outcome: string }>(readback, [
+    const settled = await worker.query<{ outcome: string }>(readback, [
       transitionId,
       claimToken,
       claim.control_generation,
