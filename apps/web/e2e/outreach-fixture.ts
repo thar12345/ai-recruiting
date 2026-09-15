@@ -194,6 +194,86 @@ export async function readCampaignLaunchFootprint(
   );
 }
 
+export type CampaignControlFootprint = Readonly<{
+  status: string;
+  currentVersionId: string;
+  launchedVersionId: string | null;
+  clientReviewedVersionId: string | null;
+  providerEffects: number;
+  outboundMessages: number;
+  controlRequests: number;
+  controlOutboxEvents: number;
+  providers: readonly Readonly<{
+    id: string;
+    desiredGeneration: number;
+    observedGeneration: number | null;
+    desiredState: string;
+    observedState: string;
+    serializedVersionId: string | null;
+  }>[];
+  transitions: readonly Readonly<{
+    kind: string;
+    state: string;
+    step: string;
+    generation: number;
+  }>[];
+}>;
+
+/** Separate persisted campaign intent from unchanged provider observations. */
+export async function readCampaignControlFootprint(
+  roleId: string,
+): Promise<CampaignControlFootprint> {
+  return withOwnerClient(
+    "provena_browser_campaign_control_footprint",
+    async (owner) => {
+      await owner.query("begin transaction read only");
+      try {
+        await owner.query("set local role provena_migrator");
+        const result = await owner.query<CampaignControlFootprint>(
+          `select campaign.status::text as status,
+          campaign.current_version_id as "currentVersionId",
+          campaign.launched_version_id as "launchedVersionId",
+          campaign.client_reviewed_version_id as "clientReviewedVersionId",
+          (select count(*)::integer from app.idempotency_records
+            where scope='provider_effect:instantly') as "providerEffects",
+          (select count(*)::integer from app.messages
+            where role_id=$1::uuid and direction='outbound') as "outboundMessages",
+          (select count(*)::integer from app.provider_campaign_control_requests request
+            join app.provider_campaigns provider on provider.id=request.provider_campaign_id
+            where provider.role_id=$1::uuid) as "controlRequests",
+          (select count(*)::integer from app.outbox_events event
+            join app.provider_campaign_transitions transition on transition.id=event.aggregate_id
+            where transition.role_id=$1::uuid and transition.kind in ('pause','resume')
+              and event.event_type='provena/provider-command.execute.requested.v1')
+            as "controlOutboxEvents",
+          (select coalesce(jsonb_agg(jsonb_build_object(
+              'id',provider.id,'desiredGeneration',provider.desired_generation,
+              'observedGeneration',provider.observed_generation,
+              'desiredState',provider.desired_state,'observedState',provider.observed_state,
+              'serializedVersionId',provider.serialized_version_id) order by provider.id),'[]'::jsonb)
+            from app.provider_campaigns provider
+            where provider.role_id=$1::uuid and provider.retired_at is null) as providers,
+          (select coalesce(jsonb_agg(jsonb_build_object(
+              'kind',transition.kind,'state',transition.state,'step',transition.step,
+              'generation',transition.desired_generation)
+              order by transition.desired_generation,transition.created_at,transition.id),'[]'::jsonb)
+            from app.provider_campaign_transitions transition
+            where transition.role_id=$1::uuid) as transitions
+         from app.campaigns campaign where campaign.role_id=$1::uuid`,
+          [roleId],
+        );
+        const row = result.rows[0];
+        if (row === undefined) throw new Error("Synthetic campaign missing");
+        await owner.query("commit");
+        return Object.freeze(row);
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
 const fixtureFailureMessage = "Synthetic outreach fixture setup failed.";
 const missingPolicyMessage =
   "app.sending_policy holds no row, so the readiness gate has no threshold.";

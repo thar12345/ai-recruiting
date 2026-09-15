@@ -80,7 +80,7 @@ not reset local state, start shared servers, or perform provider effects.
 | Toolchain              | Pinned Node 24.19.0 and pnpm 11.24.0; frozen install                                                                                            | Passed                                                                                   |
 | Provider lead readback | Real `status_summary.lastStep.stepID = 0_0_0`                                                                                                   | Passed adapter regression and live readback                                              |
 | Recovery pagination    | 200 suppressed leads with 100-item provider page maximum                                                                                        | Passed regression                                                                        |
-| Repository             | `pnpm check` on Node 24.19.0                                                                                                                    | Passed; 11,123 script/package tests, lint/types and both provider-free builds            |
+| Repository             | `pnpm check` on Node 24.19.0                                                                                                                    | Passed; 11,128 script/package tests, lint/types and both provider-free builds            |
 | Database               | Every `supabase/tests/*.test.sql` via `psql -v ON_ERROR_STOP=1` on owned clean `sending_final`                                                  | 137 suites / 5,611 assertions passed                                                     |
 | Concurrency            | `pnpm exec tsx scripts/local/verify-reply-handoff-concurrency.ts --database-port=55522 --allow-alternate-local-port --confirm-disposable-local` | Passed actual two-session schedules                                                      |
 | Browser/workflow CI    | Existing authenticated E2E plus dirty-editor, launched-preview and observation-driven Members screenshot attachments                            | Members transitions passed on ca13204d; full browser gate awaits Publish baseline repair |
@@ -187,6 +187,42 @@ not reset local state, start shared servers, or perform provider effects.
   The nine fixture regressions, web types/lint and a read-only check against the
   three retained effects in owned PostgreSQL passed; the full `pnpm check`
   passed 11,123 tests and both builds after this baseline correction.
+- Continued campaign-level QA found four Pause/Resume browser cases permanently
+  skipped by a client fallback constant. The existing provider-free,
+  release-enabled browser lane now collects all six launch/client-review/reflow
+  cases; the default production lane excludes those files to avoid duplication.
+  New assertions cover pending pause/resume after reload, canceled confirmation
+  writing nothing, concurrent-save refusal, exact reviewed/current/launched
+  version pointers, and unchanged provider observations, effects and sends.
+  Actual restricted web commands and the exact read-only footprint helper passed
+  against owned disposable PostgreSQL: Pause and Resume append one intent each,
+  advance desired generations, and leave provider observation unchanged. This
+  is stored-intent evidence, not provider-confirmed campaign execution. Browser
+  execution remains pending the next isolated CI run.
+- Three rendered-component assertions reproduced misleading Pause/Resume success
+  messages that claimed nothing was sending or the edited version was already
+  going out. Success and review-dialog copy now explicitly describe requests
+  awaiting Instantly confirmation. All 65 focused component/action/browser-lane
+  contract tests passed after the correction; no provider gate was enabled in
+  the operator environment.
+- Campaign-control worker review found an inverted database bridge: the typed
+  sending-day settlement discarded verified readback by replacing it with null,
+  while the generic Pause settlement omitted the required nullable argument.
+  The current SQL correctly refuses confirmed configuration/activation without
+  that proof, preventing authorization from advancing. The bridge now preserves
+  sending-day proof and supplies explicit null only for generic controls. Three
+  real-bridge/SQL-serialization regressions failed before this correction.
+  All 11 repository tests, 175 application control/day tests and 32 workflow
+  control tests passed afterward. SQL suite 63 now passes 54 assertions,
+  including genuinely claimed configuration/activation refusing null readback
+  without consuming claims, then settling the same claims with exact evidence;
+  activation records Live, a done transition and one current receipt. Existing
+  non-dispatch, expiry and stale-generation cases remain. The SQL suite ran
+  transactionally and rolled back on owned `sending_final` at schema600.
+  No capability proof is created and no provider or release gate changes.
+  The full `pnpm check` passed 11,128 tests and both builds after the bridge and
+  campaign-control coverage changes. Exact-head browser/Database CI is still
+  required before this revision is handed off.
 
 ### Database evidence
 
@@ -309,7 +345,22 @@ normal release also requires genuine warmup age/health. The local acceptance
 ledger remains provider-inert (`operation_not_bound`), not a recipient-scoped
 release exception. A further live UI-to-worker test therefore requires genuine
 evidence and an exclusively authorized queue, or a separately reviewed bounded
-local-only canary implementation. Existing stored copy also contains a manual
+local-only canary implementation. Code tracing additionally confirmed the
+unfinished SND-20 integration: the production day-control loader hardcodes an
+empty capability snapshot and unconditionally refuses prior-day active reopening,
+rather than reading applicable authority. Genuine evidence and enabled flags
+alone therefore will not complete normal release. The active Outreach plan
+explicitly leaves controlled release incomplete; this is unfinished integration,
+not a regression in a previously live sending path. QA does not bypass it.
+Source tracing also leaves rapid Pause/edit/Resume unresolved: Resume supersedes
+an unconfirmed Pause generation, but the real loader selects an update directly
+and an active provider observation supplies unavailable inactivity evidence. The
+application refuses that update; its fake-store four-control Resume test does
+not prove the SQL loader can first perform a safety pause. A rollback-only check
+of the existing synthetic Role blocked earlier at missing expiry evidence, so
+the edited/same-day update stall is not yet an end-to-end reproduced outcome.
+This needs a real-loader controlled-release case before enabling the path.
+Existing stored copy also contains a manual
 sender sign-off; the restored preview exposes its duplication with the composed
 closing, but this QA did not rewrite reviewed campaign content.
 

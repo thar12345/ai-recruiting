@@ -3819,8 +3819,8 @@
             "refusedTitle": "That was not recorded",
             "reviewed": "Recorded against this version. The launch gate for client review is open.",
             "withdrawn": "The client review was withdrawn, so nothing can launch until someone reviews this version.",
-            "paused": "Paused. Nothing is sending until you resume.",
-            "resumed": "Resumed. This version is the one going out.",
+            "paused": "Pause requested. Sending may continue until Instantly confirms the pause.",
+            "resumed": "Resume requested. Check Sending progress for Instantly confirmation.",
             "campaign-archived": "This campaign is archived, so there is nothing left to review.",
             "campaign-live": "This campaign is live or paused, so the review is fixed to the version that launched. Pause it and resume to change what is signed off.",
             "client-review-required": "Nobody has reviewed this version with the client, so it cannot go live. Use Save, mark reviewed & resume.",
@@ -3840,7 +3840,7 @@
           "runtimeUnavailable": "Resuming is unavailable until the sending runtime is deployed. You can still save this copy without resuming.",
           "feedback": {
             "refusedTitle": "This campaign was not resumed",
-            "resumed": "Saved as version {version, number} and resumed. Nothing was lost; this version is the one going out."
+            "resumed": "Saved as version {version, number}. Resume requested; check Sending progress for Instantly confirmation."
           }
         },
         "retick": {
@@ -3849,10 +3849,10 @@
           "guidance": "A spelling fix is not usually worth another call; a changed claim is.",
           "confirm": "Mark as client reviewed",
           "confirmPending": "Recording…",
-          "resumeDescription": "Here is what changed since the version the client last saw. Confirming saves this copy, marks it as client reviewed and resumes the campaign.",
+          "resumeDescription": "Here is what changed since the version the client last saw. Confirming saves this copy, marks it as client reviewed and requests that the campaign resume.",
           "resumeConfirm": "Save, mark reviewed & resume",
           "resumePending": "Saving and resuming…",
-          "resumeGuidance": "Candidates mid-sequence will receive this from their next email.",
+          "resumeGuidance": "Resuming requests an update at Instantly. Check Sending progress before treating this copy as active.",
           "proposedUnavailable": "Some edited copy could not be previewed. Saving will validate it before the campaign can resume.",
           "cancel": "Cancel",
           "close": "Close the review dialog",

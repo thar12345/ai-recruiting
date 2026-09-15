@@ -245,6 +245,12 @@ can append durable control intent. Missing, blank, malformed or unreadable web
 configuration leaves the controls disabled and direct Server Action posts
 fail closed. That admission does not select a provider adapter: the workflows
 deployment must independently satisfy the release and narrower Instantly gates.
+Pause/Resume success messages describe recorded requests, not confirmed provider
+state; the reviewed-resume dialog directs Members to Sending progress before
+treating edited copy as active at Instantly.
+The worker's sending-day settlement carries verified provider readback into the
+protected database command; configuration and activation cannot advance without
+that exact evidence.
 Authenticated `/api/ready` reports the resolved web
 `sendingReleaseEnabled` boolean, and the staging release checks that it matches
 the reviewed GitHub variable both before and after cutover. The checked
@@ -1256,6 +1262,9 @@ settlement repeats those checks after HTTP and records stale or ambiguous
 observations as evidence-only. Provider cap/window/reset/expiry/reopening
 capability evidence has a durable SND-20A ledger but no evidence is recorded, so
 activation remains blocked pending the rest of SND-20.
+The day-control loader still supplies an empty capability snapshot; wiring
+current release authority into that loader and the prior-day reopening decision
+is unfinished. Recording genuine evidence alone therefore cannot unblock it.
 A prior-day active readback returns a named proof-required block and allocates
 no next-day provider effect. Release remains
 separately gated, and this does not send email.
@@ -1264,8 +1273,8 @@ The provider-free SND-19 production-port journey uses one persisted Role and
 Campaign Membership through the protected Publish command, injected fake
 enrichment provider, inactive Launch preparation and current-day authorization
 loader. The protected loader returns its content-free `blocked` outcome because
-the default-empty SND-20A ledgers contain no applicable evidence or
-authorization; the pure domain contract tests pin the underlying refusal as
+its capability snapshot remains empty pending the SND-20 integration;
+the pure domain contract tests pin the underlying refusal as
 `proof_unavailable`. The loader retains exactly
 one pending current-day authorization intent across replay, but allocates no
 authorization control or provider effect. The journey asserts that no provider

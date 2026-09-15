@@ -648,7 +648,7 @@ describe("the paused card's resume", () => {
     expect(formData.get("clientReviewed")).toBe("true");
     await waitFor(() =>
       expect(within(editorForm()).getByRole("status")).toHaveTextContent(
-        "Saved as version 5 and resumed.",
+        "Saved as version 5. Resume requested; check Sending progress for Instantly confirmation.",
       ),
     );
   });

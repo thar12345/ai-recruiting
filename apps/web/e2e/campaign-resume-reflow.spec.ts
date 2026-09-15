@@ -1,22 +1,18 @@
 import { expect } from "@playwright/test";
 
 import messages from "../messages/en.json";
-import { campaignReleaseRuntimeAvailable } from "../src/features/outreach/campaign-runtime-availability";
 import { test } from "./authenticated-test";
 import { createOutreachFixture } from "./outreach-fixture";
 import { sequenceCard } from "./outreach-page";
 
 const sequence = messages.Product.Outreach.sequence;
+const launch = messages.Product.Outreach.sending.launch;
 
 for (const colorScheme of ["light", "dark"] as const) {
   test(`keeps reviewed copy and both confirmation choices readable in ${colorScheme}`, async ({
     page,
     syntheticSession,
   }, testInfo) => {
-    test.skip(
-      !campaignReleaseRuntimeAvailable,
-      "Campaign release runtime is intentionally unavailable.",
-    );
     const fixture = await createOutreachFixture(
       "live",
       syntheticSession.ids.memberId,
@@ -30,6 +26,13 @@ for (const colorScheme of ["light", "dark"] as const) {
     await sequenceCard(page)
       .getByRole("button", { name: sequence.live.pause, exact: true })
       .click();
+    await expect(
+      page.getByText(launch.paused.pendingTitle, { exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByText(launch.paused.pendingDescription, { exact: true }),
+    ).toBeVisible();
     const editor = page.getByRole("form", {
       name: sequence.editor.formLabel,
       exact: true,
