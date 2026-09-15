@@ -5,7 +5,6 @@ import { Building2Icon, CircleAlertIcon } from "lucide-react";
 
 import { PageHeader } from "@/components/product/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -23,15 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { CompaniesPageState } from "@/features/companies/companies-page-data";
-
-function companyInitials(name: string): string {
-  return name
-    .split(/\s+/u)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toLocaleUpperCase())
-    .join("");
-}
+import { CompanyAvatar } from "@/features/companies/components/company-avatar";
 
 export function CompaniesScreen({ state }: { state: CompaniesPageState }) {
   const t = useTranslations("Product.Companies");
@@ -68,11 +59,10 @@ export function CompaniesScreen({ state }: { state: CompaniesPageState }) {
                     <TableRow key={company.companyId}>
                       <TableCell>
                         <div className="flex items-center gap-3">
-                          <Avatar>
-                            <AvatarFallback>
-                              {companyInitials(company.name)}
-                            </AvatarFallback>
-                          </Avatar>
+                          <CompanyAvatar
+                            name={company.name}
+                            primaryDomain={company.primaryDomain}
+                          />
                           <Link
                             href={`/companies/${company.slug}` as Route}
                             className="font-medium hover:underline hover:underline-offset-4"

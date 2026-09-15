@@ -4,8 +4,8 @@ import { useTranslations } from "next-intl";
 
 import { PageHeader } from "@/components/product/page-header";
 import { PageState } from "@/components/page-state";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { CompanyAvatar } from "@/features/companies/components/company-avatar";
 
 export type CompanyLivePageProps = Readonly<{
   brain: ReactNode;
@@ -13,17 +13,6 @@ export type CompanyLivePageProps = Readonly<{
   operations: ReactNode;
   roles: ReactNode;
 }>;
-
-export function companyInitials(name: string): string {
-  const words = name.trim().split(/\s+/u).filter(Boolean);
-  return (
-    words
-      .slice(0, 2)
-      .map((word) => Array.from(word)[0] ?? "")
-      .join("")
-      .toLocaleUpperCase() || "?"
-  );
-}
 
 export function CompanyLivePage({
   brain,
@@ -37,9 +26,10 @@ export function CompanyLivePage({
       <PageHeader
         title={
           <span className="flex items-center gap-3">
-            <Avatar>
-              <AvatarFallback>{companyInitials(identity.name)}</AvatarFallback>
-            </Avatar>
+            <CompanyAvatar
+              name={identity.name}
+              primaryDomain={identity.primaryDomain}
+            />
             <span>{identity.name}</span>
             <Badge variant="success">{t(`status.${identity.status}`)}</Badge>
           </span>

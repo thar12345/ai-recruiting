@@ -97,22 +97,23 @@ values
   );
 
 insert into app.companies (
-  id, name, slug, status, time_zone, created_by_member_id, archived_at
+  id, name, slug, status, time_zone, primary_domain,
+  created_by_member_id, archived_at
 )
 values
   (
     '00000000-0000-4000-8000-000000002221', 'Read Company',
-    'read-company', 'active', 'UTC',
+    'read-company', 'active', 'UTC', 'read-company.example',
     '00000000-0000-4000-8000-000000002211', null
   ),
   (
     '00000000-0000-4000-8000-000000002222', 'Rootless Company',
-    'rootless-company', 'active', 'UTC',
+    'rootless-company', 'active', 'UTC', null,
     '00000000-0000-4000-8000-000000002211', null
   ),
   (
     '00000000-0000-4000-8000-000000002223', 'Archived Company',
-    'archived-company-a3', 'archived', 'UTC',
+    'archived-company-a3', 'archived', 'UTC', null,
     '00000000-0000-4000-8000-000000002211',
     '2026-09-01 00:00:00+00'
   );
@@ -190,14 +191,15 @@ values
 
 select is(
   (
-    select loaded.outcome || ':' || loaded.company_name || ':' || loaded.company_status
+    select loaded.outcome || ':' || loaded.company_name || ':'
+      || loaded.company_status || ':' || loaded.primary_domain
     from private.load_company_identity(
       '00000000-0000-4000-8000-000000002211',
       '00000000-0000-4000-8000-000000002201', 'read-company'
     ) as loaded
   ),
-  'loaded:Read Company:active',
-  'identity returns only persisted active Company truth'
+  'loaded:Read Company:active:read-company.example',
+  'identity returns persisted active Company truth and its primary domain'
 );
 
 select is(
