@@ -352,14 +352,17 @@ rather than reading applicable authority. Genuine evidence and enabled flags
 alone therefore will not complete normal release. The active Outreach plan
 explicitly leaves controlled release incomplete; this is unfinished integration,
 not a regression in a previously live sending path. QA does not bypass it.
-Source tracing also leaves rapid Pause/edit/Resume unresolved: Resume supersedes
-an unconfirmed Pause generation, but the real loader selects an update directly
-and an active provider observation supplies unavailable inactivity evidence. The
-application refuses that update; its fake-store four-control Resume test does
-not prove the SQL loader can first perform a safety pause. A rollback-only check
-of the existing synthetic Role blocked earlier at missing expiry evidence, so
-the edited/same-day update stall is not yet an end-to-end reproduced outcome.
-This needs a real-loader controlled-release case before enabling the path.
+Rapid Pause/edit/Resume remains unresolved: Resume supersedes an unconfirmed
+Pause generation, but the real loader selects an update directly and an active
+provider observation supplies unavailable inactivity evidence. A rollback-only
+synthetic same-day/prior-authorization/edited-copy fixture reproduced this SQL
+path: old Pause blocked; Resume first staged its day intent and blocked; the
+same Resume replay returned an update candidate with unavailable inactivity and
+no unresolved control. No capability ledger or provider was touched. The checked
+application refuses that inactivity evidence even if the separate empty-capability
+gate were wired. Its fake-store four-control Resume test does not prove the SQL
+loader can first perform a safety pause. This needs a real-loader controlled-
+release implementation and regression before enabling the path.
 Existing stored copy also contains a manual
 sender sign-off; the restored preview exposes its duplication with the composed
 closing, but this QA did not rewrite reviewed campaign content.
