@@ -139,11 +139,8 @@ export function SourcingEnrichmentDialog({
             >
               <AlertCircleIcon aria-hidden="true" />
               <AlertTitle>{t("failureTitle")}</AlertTitle>
-              <AlertDescription className="flex flex-col gap-1">
-                <span>{t(`errors.${errorKey(state.code)}`)}</span>
-                <span className="font-mono type-caption break-all">
-                  {t("correlation", { id: state.correlationId })}
-                </span>
+              <AlertDescription>
+                {t(`errors.${errorKey(state.code)}`)}
               </AlertDescription>
             </Alert>
           ) : null}

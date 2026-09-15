@@ -38,6 +38,19 @@ import type {
 } from "./strategy-feedback-review-contract";
 import { idleStrategyFeedbackReviewActionState } from "./strategy-feedback-review-state";
 
+const feedbackSourceMessageKeys = Object.freeze({
+  client_pass: "clientPass",
+  cpl_rejection: "cplRejection",
+  strategy_edit: "strategyEdit",
+} as const);
+
+const diffKindMessageKeys = Object.freeze({
+  added: "added",
+  changed: "changed",
+  removed: "removed",
+  unchanged: "unchanged",
+} as const);
+
 function safeSourceHref(value: string | null) {
   if (value === null) return null;
   try {
@@ -64,9 +77,7 @@ function ActionResult({
           : "text-sm text-success"
       }
     >
-      {state.status === "error"
-        ? t("actionError", { code: state.code })
-        : t("actionSuccess", { code: state.code })}
+      {state.status === "error" ? t("actionError") : t("actionSuccess")}
     </p>
   );
 }
@@ -85,7 +96,9 @@ function InputSource({
       <p className="font-medium">{input.label}</p>
       <p className="mt-1 text-muted-foreground">{input.reason}</p>
       <p className="mt-1 type-caption text-muted-foreground">
-        {t("sourceKind", { kind: input.kind })}
+        {t("sourceKind", {
+          kind: t(`sourceKinds.${feedbackSourceMessageKeys[input.kind]}`),
+        })}
       </p>
       {href === null ? null : (
         <a
@@ -151,12 +164,14 @@ function Diff({ review }: Readonly<{ review: StrategyFeedbackReviewView }>) {
       <ul className="mt-2 divide-y rounded-md border">
         {review.diffLines.map((line, index) => (
           <li className="p-3 text-sm" key={`${line.path}:${index}`}>
-            <p className="font-medium">{line.path}</p>
+            <p className="font-medium">
+              {t("diffItem", { number: index + 1 })}
+            </p>
             <p className="mt-1 text-muted-foreground">
               {t("diffLine", {
                 after: line.after ?? t("emptyValue"),
                 before: line.before ?? t("emptyValue"),
-                kind: line.kind,
+                kind: t(`diffKinds.${diffKindMessageKeys[line.kind]}`),
               })}
             </p>
             <p className="mt-1 type-caption text-muted-foreground">
@@ -402,11 +417,7 @@ function ReviewCard({
         <Alert variant="warning">
           <CircleAlertIcon aria-hidden="true" />
           <AlertTitle>{t("failedTitle")}</AlertTitle>
-          <AlertDescription>
-            {t("failure", {
-              code: review.failureCode ?? t("failureUnknown"),
-            })}
-          </AlertDescription>
+          <AlertDescription>{t("failure")}</AlertDescription>
         </Alert>
       ) : null}
       {review.status === "generating" ? (

@@ -198,13 +198,12 @@ describe("StrategyPanel", () => {
     expect(criteria).toHaveTextContent("Exclude current AEs");
     expect(filters.parentElement).toHaveClass("lg:grid-cols-2");
 
-    expect(screen.getAllByText(ids.roleBrainVersion)).toHaveLength(2);
-    expect(screen.getAllByText(ids.companyBrainVersion)).toHaveLength(2);
-    expect(screen.getByText("synthetic-provider")).toBeInTheDocument();
-    expect(screen.getByText("synthetic-model")).toBeInTheDocument();
-    expect(
-      screen.getByText("418 input · 233 output tokens"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Role Brain approval")).toBeInTheDocument();
+    expect(screen.getByText("Company Brain coverage")).toBeInTheDocument();
+    expect(screen.queryByText(ids.roleBrainVersion)).not.toBeInTheDocument();
+    expect(screen.queryByText(ids.companyBrainVersion)).not.toBeInTheDocument();
+    expect(screen.queryByText("synthetic-provider")).not.toBeInTheDocument();
+    expect(screen.queryByText("synthetic-model")).not.toBeInTheDocument();
     expect(screen.getByText("7 evidence references")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Edit Filters — who is in the pool" }),
@@ -447,10 +446,10 @@ describe("StrategyPanel", () => {
       "Attempt 1: a Role Brain anti-pattern wasn’t covered by a penalty or exclusion criterion",
     );
     expect(refusals).toHaveTextContent(
-      "Attempt 2: the output failed validation (strategy_filter_conflict)",
+      "Attempt 2: the output did not pass validation",
     );
     expect(refusals).toHaveTextContent(
-      "Attempt 3: the model call didn’t complete (provider_refused)",
+      "Attempt 3: the model call did not complete",
     );
   });
 
@@ -542,8 +541,8 @@ describe("StrategyPanel", () => {
       }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("publication_attempts_exhausted"),
-    ).toBeInTheDocument();
+      screen.queryByText("publication_attempts_exhausted"),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Retry generation" }),
     ).not.toBeInTheDocument();
@@ -615,7 +614,7 @@ describe("StrategyPanel", () => {
     expect(status).toHaveAttribute("aria-busy", "true");
     expect(
       within(status).getByText(
-        "Persisted Filters, Criteria, generation state, and provenance for this Role.",
+        "Review the readable Filters, Criteria, and generation status for this Role.",
       ),
     ).toBeInTheDocument();
     const skeletons = container.querySelectorAll('[data-slot="skeleton"]');
