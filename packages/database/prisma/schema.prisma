@@ -2843,9 +2843,9 @@ model sequence_send_plans {
   serialization_id                   String                             @db.Uuid
   control_request_id                 String                             @db.Uuid
   policy_snapshot_json               Json
+  anchor_policy_day                  DateTime                           @db.Date
   created_at                         DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   superseded_at                      DateTime?                          @db.Timestamptz(6)
-  anchor_policy_day                  DateTime                           @db.Date
   sequence_send_plan_steps           sequence_send_plan_steps[]
   campaign_versions                  campaign_versions                  @relation(fields: [campaign_version_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   provider_campaign_control_requests provider_campaign_control_requests @relation(fields: [control_request_id], references: [id], onDelete: NoAction, onUpdate: NoAction)

@@ -32,6 +32,18 @@ passes145 suites/5962 assertions, and `pnpm check` passes11,216 script/package
 tests, lint/types and both provider-free builds. No merge or operator upgrade has occurred. See
 the restart guide for exact artifacts and the latest disposition.
 
+Current pushed7a8c6791 Database CI passed setup, SQL and preceding concurrency
+checks, then caught Prisma field-order drift. A fresh template0 replay of all183
+committed migrations reproduced it: `anchor_policy_day` precedes the plan's
+timestamps, but the checked projection placed it last. Earlier introspection
+used an incremental QA database where that column had been appended, masking
+the mismatch. The correction moves one Prisma field to match clean migration
+history; no migration, validator or runtime behavior changes. Exact fresh
+two-seed introspection, pinned validate/format and38 focused checks pass.
+The new full repository check also passes11,216 script/package tests, lint/types
+and both builds. These are the relevant validation, not the earlier
+incremental-schema comparisons; fresh exact-head CI remains required.
+
 Verify campaign creation and confirmation, exact sequence transfer, sending
 admission and execution, reply-driven stops, completion, independent holds,
 recovery, and truthful UI state. Fix reproducible defects and record separately
