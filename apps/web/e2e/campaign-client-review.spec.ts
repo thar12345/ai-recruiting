@@ -369,9 +369,10 @@ test.describe("client-reviewing a sequence, and pausing to edit it", () => {
     await expect(pausedAlert).toBeVisible();
     expect(await readCampaignControlFootprint(fixture.roleId)).toEqual(paused);
     await resume.press("Enter");
-    await dialog
-      .getByRole("button", { name: retick.resumeConfirm, exact: true })
-      .click();
+    await confirmCompoundResume(
+      page,
+      dialog.getByRole("button", { name: retick.resumeConfirm, exact: true }),
+    );
 
     // The read-only card confirms the stored save and resume request only.
     // No provider worker runs in this suite to update or activate its copy.
