@@ -2,6 +2,11 @@ import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 import type { CampaignMembershipStatus } from "@provena/domain";
+import {
+  parseCampaignSendingState,
+  type CampaignSendingState,
+  type CampaignSendingStateQuery,
+} from "@provena/application";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
 
@@ -218,6 +223,30 @@ export type CampaignControlFootprint = Readonly<{
     generation: number;
   }>[];
 }>;
+
+/** Exercise the same protected read and parser as the page, not table truth alone. */
+export async function readCampaignSendingProgress(
+  query: CampaignSendingStateQuery,
+): Promise<CampaignSendingState> {
+  return withOwnerClient("provena_browser_campaign_progress", async (owner) => {
+    await owner.query("begin transaction read only");
+    try {
+      await owner.query("set local role provena_migrator");
+      const result = await owner.query<{ value: unknown }>(
+        "select private.load_campaign_sending_state($1::uuid,$2::uuid,$3::uuid) as value",
+        [query.actorMemberId, query.actorAuthUserId, query.roleId],
+      );
+      const state = parseCampaignSendingState(result.rows[0]?.value, query);
+      if (state.kind !== "available")
+        throw new Error("Synthetic campaign progress unavailable");
+      await owner.query("commit");
+      return state.value;
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      fail(error);
+    }
+  });
+}
 
 /** Separate persisted campaign intent from unchanged provider observations. */
 export async function readCampaignControlFootprint(

@@ -1,4 +1,10 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import {
+  expect,
+  type Locator,
+  type Page,
+  type Request,
+  type Response,
+} from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
@@ -6,6 +12,7 @@ import { test } from "./authenticated-test";
 import {
   createOutreachFixture,
   readCampaignControlFootprint,
+  readCampaignSendingProgress,
   readCurrentSequenceSteps,
   readSequenceVersions,
 } from "./outreach-fixture";
@@ -19,6 +26,112 @@ import {
 const sequence = englishMessages.Product.Outreach.sequence;
 const launch = englishMessages.Product.Outreach.sending.launch;
 const progress = englishMessages.Product.Outreach.sending.progress;
+
+/**
+ * Dirty Save + Resume is two serial Server Actions, each with a streamed page
+ * response. Wait for both requests, not merely the modal closing after Save.
+ * The UI assertions retain their normal deadline after the requests finish.
+ * Metadata deliberately excludes URLs, headers, bodies and action identifiers.
+ */
+async function confirmCompoundResume(
+  page: Page,
+  confirmation: Locator,
+): Promise<void> {
+  const pathname = new URL(page.url()).pathname;
+  const startedAt = Date.now();
+  const requests = new Map<
+    Request,
+    {
+      phase: "requested" | "headers" | "complete" | "failed";
+      method: string;
+      status: number | null;
+      durationMs: number;
+    }
+  >();
+  let resolveCompletion: () => void;
+  let rejectCompletion: (error: Error) => void;
+  const completion = new Promise<void>((resolve, reject) => {
+    resolveCompletion = resolve;
+    rejectCompletion = reject;
+  });
+  const timer = setTimeout(() => {
+    rejectCompletion(
+      new Error("Compound campaign Server Actions did not finish within 30s"),
+    );
+  }, 30_000);
+  function onRequest(request: Request): void {
+    if (
+      request.method() !== "POST" ||
+      new URL(request.url()).pathname !== pathname ||
+      request.headers()["next-action"] === undefined
+    )
+      return;
+    requests.set(request, {
+      phase: "requested",
+      method: request.method(),
+      status: null,
+      durationMs: Date.now() - startedAt,
+    });
+  }
+  function onResponse(response: Response): void {
+    const metadata = requests.get(response.request());
+    if (metadata === undefined) return;
+    metadata.phase = "headers";
+    metadata.status = response.status();
+    void response.finished().then(
+      (error) => {
+        metadata.phase = error === null ? "complete" : "failed";
+        metadata.durationMs = Date.now() - startedAt;
+        if (error !== null) {
+          rejectCompletion(new Error("Compound campaign response failed"));
+          return;
+        }
+        if (
+          requests.size >= 2 &&
+          Array.from(requests.values()).every(
+            (value) => value.phase === "complete",
+          )
+        )
+          resolveCompletion();
+      },
+      () => {
+        metadata.phase = "failed";
+        metadata.durationMs = Date.now() - startedAt;
+        rejectCompletion(new Error("Compound campaign response failed"));
+      },
+    );
+  }
+  function onRequestFailed(request: Request): void {
+    const metadata = requests.get(request);
+    if (metadata === undefined) return;
+    metadata.phase = "failed";
+    metadata.durationMs = Date.now() - startedAt;
+    rejectCompletion(new Error("Compound campaign request failed"));
+  }
+  page.on("request", onRequest);
+  page.on("response", onResponse);
+  page.on("requestfailed", onRequestFailed);
+  try {
+    await Promise.all([completion, confirmation.click()]);
+    expect(Array.from(requests.values())).toHaveLength(2);
+    expect(Array.from(requests.values(), (value) => value.status)).toEqual([
+      200, 200,
+    ]);
+  } finally {
+    clearTimeout(timer);
+    page.off("request", onRequest);
+    page.off("response", onResponse);
+    page.off("requestfailed", onRequestFailed);
+    for (const metadata of requests.values()) {
+      if (metadata.phase !== "complete" && metadata.phase !== "failed")
+        metadata.durationMs = Date.now() - startedAt;
+    }
+    await test.info().attach("synthetic-compound-action-phases", {
+      contentType: "application/json",
+      body: Buffer.from(JSON.stringify(Array.from(requests.values()))),
+    });
+  }
+}
 
 /**
  * PRD V1-OUT-28 and V1-OUT-12, against real rows.
@@ -498,9 +611,13 @@ test.describe("client-reviewing a sequence, and pausing to edit it", () => {
           exact: true,
         });
         await expect(dialog).toContainText("reviewed worker-confirmed copy");
-        await dialog
-          .getByRole("button", { name: retick.resumeConfirm, exact: true })
-          .click();
+        await confirmCompoundResume(
+          page,
+          dialog.getByRole("button", {
+            name: retick.resumeConfirm,
+            exact: true,
+          }),
+        );
         await expectPendingResume(page);
         if (rapidResume) {
           await expect
@@ -533,6 +650,21 @@ test.describe("client-reviewing a sequence, and pausing to edit it", () => {
         const replayed = await worker.run("resume");
         expect(replayed.result.outcome).toBe("complete");
         expect(replayed.calls).toEqual(resumed.calls);
+        const confirmedProgress = await readCampaignSendingProgress({
+          actorMemberId: syntheticSession.ids.memberId,
+          actorAuthUserId: syntheticSession.ids.authUserId,
+          roleId: fixture.roleId,
+        });
+        expect(confirmedProgress.providerCampaigns).toHaveLength(1);
+        expect(confirmedProgress.providerCampaigns[0]).toMatchObject({
+          launchState: { kind: "known", value: "live" },
+          currentEvidence: {
+            generation: true,
+            serializedVersion: true,
+            authorizationWindow: true,
+          },
+          authorization: { state: { kind: "known", value: "confirmed" } },
+        });
         const providerCopy = await worker.copy();
         expect(providerCopy).toHaveLength(2);
         expect(providerCopy[0]?.subject).toBe(
@@ -724,9 +856,13 @@ test.describe("client-reviewing a sequence, and pausing to edit it", () => {
         await expect(dialog).toContainText(
           "Reviewed replacement second message.",
         );
-        await dialog
-          .getByRole("button", { name: retick.resumeConfirm, exact: true })
-          .click();
+        await confirmCompoundResume(
+          page,
+          dialog.getByRole("button", {
+            name: retick.resumeConfirm,
+            exact: true,
+          }),
+        );
         await expectPendingResume(page);
         let resumed = await worker.run("resume");
         if (resumed.result.outcome === "retry")
@@ -735,6 +871,21 @@ test.describe("client-reviewing a sequence, and pausing to edit it", () => {
         const replayed = await worker.run("resume");
         expect(replayed.result.outcome).toBe("complete");
         expect(replayed.calls).toEqual(resumed.calls);
+        const confirmedProgress = await readCampaignSendingProgress({
+          actorMemberId: syntheticSession.ids.memberId,
+          actorAuthUserId: syntheticSession.ids.authUserId,
+          roleId: fixture.roleId,
+        });
+        expect(confirmedProgress.providerCampaigns).toHaveLength(1);
+        expect(confirmedProgress.providerCampaigns[0]).toMatchObject({
+          launchState: { kind: "known", value: "live" },
+          currentEvidence: {
+            generation: true,
+            serializedVersion: true,
+            authorizationWindow: true,
+          },
+          authorization: { state: { kind: "known", value: "confirmed" } },
+        });
         const revised = await worker.historySnapshot();
         expect(revised.originalVersionId).toBe(original.originalVersionId);
         expect(revised.membershipVersionId).toBe(original.membershipVersionId);

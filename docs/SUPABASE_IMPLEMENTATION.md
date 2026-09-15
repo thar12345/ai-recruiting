@@ -1574,6 +1574,17 @@ Create the reusable infrastructure foundation in this order:
     additive deployment path. Applying these revisions neither backfills
     operator enrollments nor records capability evidence or enables release.
 
+52. the Sending day-authorization completion revision `20260915080000`
+    finalizes the exact configured-day transition after confirmed current
+    activation, including activation owned by an interactive Resume. Matching
+    configuration and activation settlement receipts, provider mapping, copy,
+    generation, ledger day and open window are required. A migration-time repair
+    uses the same private helper for eligible already-confirmed records; it
+    creates no provider intent and leaves expired, superseded or incomplete
+    evidence untouched. The status reader retains its completed-authorization
+    fence. No new worker API is introduced, so worker minimum stays
+    `20260915070000` and global runtime floor stays `20260908022000`.
+
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
 Settings allowlist management are the first feature-owned activations over that

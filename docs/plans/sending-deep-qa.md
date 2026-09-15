@@ -445,7 +445,7 @@ and changed offsets retained old estimates. Requirements V1-OUT-78/95 and
 E4/E5/E6 already require these remaining steps to follow reviewed resumed copy;
 the enrollment's original version is historical identity, not the mutable plan.
 
-Uncommitted migrations50000–70000 now separate immutable release/sent history
+Checkpointed migrations50000–70000 now separate immutable release/sent history
 from revisioned remaining plans and physical-slot fulfillment. Scope/FK guards
 retain campaign, enrollment, provider and candidacy ownership. Completion uses
 current required positions; identical copy can leave its exact version unknown
@@ -497,8 +497,31 @@ retry attempts. Restoring per-execution liabilities and narrowing supersession
 and fulfillment to the actual plan pointers passes suite46's199 assertions and
 suite112's74 assertions. A separate review identified Member Resume eligibility
 still comparing frozen enrollment copy with current launched copy after edited
-Resume; that exact-current-plan correction and final full sweep are ongoing.
-PR473 remains not merge-ready until these and the exact new-head gates pass.
+Resume. Its exact-current-plan correction passed the protected request, actual
+worker claim/dispatch/readback and health/stale-plan negatives; suite112 reached85.
+The final full SQL sweep passed143 suites/5909 assertions, and all three fresh
+worker journeys passed again. These fixes are checkpointed in `59f11211`.
+
+Old-head Application CI34932840259 completed with production200, development1,
+Publish12 and Sending6 browser tests passing, but two lost-Pause/readback Sending
+cases failing. Their pending/confirmed UI assertions need artifact-driven
+diagnosis; passing the command/worker path alone does not close those failures.
+The Live mismatch was then reproduced through the actual protected reader:
+confirmed Resume left its separate day-authorization subject pending.
+Forward revision80000 completes that subject only with exact immutable intent,
+configuration/activation receipts and a current matching window. Narrow repair
+uses the same proof for existing eligible records; the reader's fence stays
+unchanged. Independent review, actual worker/UI-reader journeys, canonical
+concurrency and the final144-suite/5947-assertion SQL sweep passed.
+
+The paused intermediate screen is reproducible with two slow, valid Server
+Actions in an isolated pinned-Next app; no action-queue deadlock was established.
+The worker-backed browser cases now await both full responses under a bounded
+request deadline, retaining the exact UI assertions and attaching only redacted
+phase/status/duration metadata. The checked synchronizer passed fast, clock,
+in-flight-refresh, slow, refusal and aborted-request diagnostics;93 focused UI
+tests and lint/types passed. This does not prove the original CI timing cause.
+PR473 remains not merge-ready until the exact new-head browser/Database gates pass.
 Existing stored copy also contains a manual
 sender sign-off; the restored preview exposes its duplication with the composed
 closing, but this QA did not rewrite reviewed campaign content.

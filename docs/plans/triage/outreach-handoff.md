@@ -2,7 +2,7 @@
 
 **Status:** Active planning context, not an approved Triage architecture.<br>
 **Last verified:** 2026-09-15.<br>
-**Verified baseline:** `fix/sending-deep-qa` at `ad887d93ca3629c2ca3db3f6d896ac405489863e`, plus explicitly identified uncommitted QA work below. Exact-head CI and the newer remaining-plan fixes are not yet all green.<br>
+**Verified baseline:** local QA checkpoint `59f11211f108e8a6564c118e10b333b0ecadfcd0` on `fix/sending-deep-qa`. Remaining-plan SQL and full repository checks passed; browser CI remediation and exact new-head CI remain outstanding. This checkpoint is not merged or applied to the operator database.<br>
 **Sending QA PR:** [#473](https://github.com/provena-eng/provena-os/pull/473). The user permits merging after verification; check the PR for its actual merge state.
 
 This is the starting context for a new Triage planning session. It summarizes
@@ -96,7 +96,7 @@ Key storage includes `campaign_versions`, `campaign_steps`,
 Consult the migrations and [Prisma projection](../../../packages/database/prisma/schema.prisma)
 for exact columns, constraints and ownership.
 
-The uncommitted remaining-plan follow-up adds `sequence_send_plans`,
+The checkpointed remaining-plan follow-up adds `sequence_send_plans`,
 `sequence_send_plan_steps` and `sequence_slot_fulfillments`. A Member's
 current remaining sequence can span versions; the original publication and
 release version never become a mutable record of all sent copy. A physical
