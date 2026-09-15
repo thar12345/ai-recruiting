@@ -150,6 +150,17 @@ Daily renewal cannot overtake a pending
 edited Resume. Failed or ambiguous interactive commands are not reopened;
 discovery is not authority to execute them.
 
+Confirmed current provider copy updates append per-enrollment remaining-step
+plans. Initial publication and release versions, original serializations and
+sent executions are never repointed. A new plan changes only nonterminal
+members' remaining positions and reservations, including added/removed steps
+and calendar-day offsets. Exact actual-body attribution searches authorized
+historical copy; separately proven physical-slot fulfillment can complete the
+current plan even when identical copy leaves its precise version unknown.
+The Member projection counts current-plan positions and proven sends, not
+historical execution rows or the next unsent step. No migration backfills
+operator enrollments or authorizes provider release.
+
 The protected Member Sending projection and controls are stored too. One
 page-scoped read returns a facet for every requested Campaign Membership and the
 Role-wide unmatched-reply count independently of whether that page is empty. It

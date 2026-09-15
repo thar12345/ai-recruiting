@@ -262,7 +262,7 @@ async function createFixture(admin: Client, fixture: Fixture): Promise<void> {
       `insert into app.provider_campaigns(id,campaign_id,role_id,company_id,
          sending_inbox_id,provider_connection_id,launch_state,desired_state,
          serialized_version_id,serialized_at)
-       values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,'created',
+       values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,'queued',
          'active',$7::uuid,now())`,
       [
         fixture.campaignId,
@@ -340,7 +340,7 @@ async function prepareConfiguredDay(
     [mappingId, fixture.connectionId, fixture.campaignId, fixture.externalId],
   );
   await admin.query(
-    "update app.provider_campaigns set provider_mapping_id=$2 where id=$1",
+    "update app.provider_campaigns set provider_mapping_id=$2,launch_state='created' where id=$1",
     [fixture.campaignId, mappingId],
   );
   await admin.query(

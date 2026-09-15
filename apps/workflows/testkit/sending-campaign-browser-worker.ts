@@ -19,6 +19,7 @@ import {
 } from "../src/lib/sending-day-control.js";
 import { createSendingDayControlRecovery } from "../src/lib/sending-day-control-recovery.js";
 import { createSendingReleaseEffectAdmission } from "../src/lib/sending-release-admission.js";
+import { createSyntheticCampaignHistoryFixture } from "./sending-campaign-history-fixture.js";
 
 const credential = "synthetic-browser-day-credential";
 const syntheticCapabilities = [
@@ -133,7 +134,11 @@ export class SyntheticCampaignTransport {
 export async function createSyntheticCampaignControlBridge(
   roleId: string,
   memberId: string,
-  { owner, worker }: Readonly<{ owner: Client; worker: Database }>,
+  {
+    owner,
+    worker,
+    historyWorker,
+  }: Readonly<{ owner: Client; worker: Database; historyWorker?: Client }>,
 ) {
   let previous: GlobalSnapshot | null = null;
   let policy: PolicySnapshot | null = null;
@@ -193,7 +198,7 @@ export async function createSyntheticCampaignControlBridge(
       await owner.query("rollback").catch(() => undefined);
       throw error;
     } finally {
-      await Promise.all([worker.close(), owner.end()]);
+      await Promise.all([worker.close(), owner.end(), historyWorker?.end()]);
     }
   }
 
@@ -335,6 +340,9 @@ export async function createSyntheticCampaignControlBridge(
       sanitizer: campaignBodySanitizer,
     });
     const attempts = new Map<string, number>();
+    let history: Awaited<
+      ReturnType<typeof createSyntheticCampaignHistoryFixture>
+    > | null = null;
     let pauseTransitionId: string | null = null;
     const runner = createSendingDayControlRunner({
       config,
@@ -346,6 +354,33 @@ export async function createSyntheticCampaignControlBridge(
     });
     return {
       dispose,
+      async prepareHistory() {
+        assert.equal(history, null);
+        assert.ok(
+          historyWorker,
+          "History requires an actual restricted worker connection",
+        );
+        history = await createSyntheticCampaignHistoryFixture({
+          owner,
+          worker,
+          historyWorker,
+          roleId,
+          providerId: scope.provider_id,
+          externalId,
+          connectionId: connectionId!,
+          campaign: transport.campaign,
+        });
+      },
+      async historySnapshot() {
+        assert.ok(history);
+        return history.snapshot();
+      },
+      async send(position: number) {
+        assert.ok(history);
+        const step = this.copy()[position - 1];
+        assert.ok(step);
+        return history.send(position, step);
+      },
       copy(): SyntheticCampaignCopy {
         const sequences = transport.campaign.sequences;
         assert.ok(Array.isArray(sequences));
@@ -430,9 +465,25 @@ async function createBridge(roleId: string, memberId: string) {
     campaignBodySanitizer,
     runtime: "worker",
   });
+  const historyWorker = new Client({
+    connectionString: localWorkerDatabaseUrl,
+    application_name: "provena_e2e_campaign_history_worker",
+    query_timeout: 15_000,
+  });
+  try {
+    await historyWorker.connect();
+  } catch (error) {
+    await Promise.all([
+      owner.end(),
+      worker.close(),
+      historyWorker.end().catch(() => undefined),
+    ]);
+    throw error;
+  }
   return createSyntheticCampaignControlBridge(roleId, memberId, {
     owner,
     worker,
+    historyWorker,
   });
 }
 
@@ -452,12 +503,31 @@ if (
         memberId: string;
         command: "pause" | "resume";
         loseReadback: boolean;
+        position: number;
       };
       try {
         if (value.kind === "prepare") {
           assert.equal(bridge, null);
           bridge = await createBridge(value.roleId, value.memberId);
           process.send?.({ id: value.id, ok: true });
+        } else if (value.kind === "prepare-history") {
+          assert.ok(bridge);
+          await bridge.prepareHistory();
+          process.send?.({ id: value.id, ok: true });
+        } else if (value.kind === "history-snapshot") {
+          assert.ok(bridge);
+          process.send?.({
+            id: value.id,
+            ok: true,
+            snapshot: await bridge.historySnapshot(),
+          });
+        } else if (value.kind === "send") {
+          assert.ok(bridge);
+          process.send?.({
+            id: value.id,
+            ok: true,
+            sent: await bridge.send(value.position),
+          });
         } else if (value.kind === "run") {
           assert.ok(bridge);
           process.send?.({

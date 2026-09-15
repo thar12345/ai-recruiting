@@ -246,6 +246,7 @@ model campaign_steps {
   ai_runs                  ai_runs?                   @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   campaign_versions        campaign_versions          @relation(fields: [campaign_version_id], references: [id], onUpdate: NoAction)
   feedback_events          feedback_events[]
+  sequence_send_plan_steps sequence_send_plan_steps[]
   sequence_step_executions sequence_step_executions[]
 
   @@unique([id, campaign_version_id], map: "campaign_steps_id_version_key")
@@ -293,6 +294,7 @@ model campaign_versions {
   provider_campaign_serializations                                                                  provider_campaign_serializations[]
   provider_campaigns                                                                                provider_campaigns[]
   send_release_batches                                                                              send_release_batches[]
+  sequence_send_plans                                                                               sequence_send_plans[]
 
   @@unique([campaign_id, version_number], map: "campaign_versions_campaign_version_key")
   @@unique([id, campaign_id, company_id], map: "campaign_versions_id_campaign_company_key")
@@ -2778,7 +2780,7 @@ model sequence_enrollments {
   send_release_batch_members                                                                                                        send_release_batch_members[]
   sending_address_ownership                                                                                                         sending_address_ownership?
   sending_observations                                                                                                              sending_observations[]
-  campaign_memberships_sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships campaign_memberships             @relation("sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships", fields: [campaign_membership_id, campaign_version_id, candidacy_id, person_id], references: [id, campaign_version_id, candidacy_id, person_id], onUpdate: NoAction, map: "sequence_enrollments_campaign_membership_id_fkey")
+  campaign_memberships_sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships campaign_memberships             @relation("sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships", fields: [campaign_membership_id, candidacy_id, person_id], references: [id, candidacy_id, person_id], onUpdate: NoAction, map: "sequence_enrollments_campaign_membership_id_fkey")
   companies                                                                                                                         companies?                       @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   contact_methods                                                                                                                   contact_methods?                 @relation(fields: [contact_method_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "sequence_enrollments_contact_method_id_fkey")
   sending_inboxes                                                                                                                   sending_inboxes?                 @relation(fields: [sending_inbox_id, company_id], references: [id, company_id], onDelete: Restrict, onUpdate: NoAction, map: "sequence_enrollments_inbox_company_fkey")
@@ -2787,10 +2789,13 @@ model sequence_enrollments {
   sequence_enrollments                                                                                                              sequence_enrollments?            @relation("sequence_enrollmentsTosequence_enrollments", fields: [reassigned_from_enrollment_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   other_sequence_enrollments                                                                                                        sequence_enrollments[]           @relation("sequence_enrollmentsTosequence_enrollments")
   send_release_batches                                                                                                              send_release_batches?            @relation(fields: [release_batch_id, sending_inbox_id], references: [id, sending_inbox_id], onDelete: Restrict, onUpdate: NoAction, map: "sequence_enrollments_release_batch_fkey")
+  sequence_send_plans                                                                                                               sequence_send_plans[]
+  sequence_slot_fulfillments                                                                                                        sequence_slot_fulfillments[]
   sequence_step_executions                                                                                                          sequence_step_executions[]
 
   @@unique([provider_connection_id, idempotency_key], map: "sequence_enrollments_connection_idempotency_key")
   @@unique([id, campaign_version_id, provider_connection_id, channel, candidacy_id], map: "sequence_enrollments_id_execution_scope_key")
+  @@unique([id, provider_connection_id, channel, candidacy_id], map: "sequence_enrollments_execution_identity_key")
   @@unique([campaign_membership_id, channel], map: "sequence_enrollments_one_active_idx", where: raw("(status = ANY (ARRAY['pending'::app.sequence_status, 'active'::app.sequence_status, 'stopping'::app.sequence_status, 'paused'::app.sequence_status]))"))
   @@index([sending_inbox_id, status], map: "sequence_enrollments_inbox_status_idx", where: raw("(status = ANY (ARRAY['pending'::app.sequence_status, 'active'::app.sequence_status, 'stopping'::app.sequence_status, 'paused'::app.sequence_status]))"))
   @@index([release_batch_id], map: "sequence_enrollments_release_batch_idx")
@@ -2817,8 +2822,9 @@ model sequence_step_executions {
   error_code                  String?
   created_at                  DateTime                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   send_execution_reservations send_execution_reservations?
+  sequence_send_plan_steps    sequence_send_plan_steps[]
   campaign_steps              campaign_steps               @relation(fields: [campaign_step_id, campaign_version_id], references: [id, campaign_version_id], onUpdate: NoAction, map: "sequence_step_executions_campaign_step_id_fkey")
-  sequence_enrollments        sequence_enrollments         @relation(fields: [sequence_enrollment_id, campaign_version_id, provider_connection_id, channel, candidacy_id], references: [id, campaign_version_id, provider_connection_id, channel, candidacy_id], onUpdate: NoAction, map: "sequence_step_executions_enrollment_id_fkey")
+  sequence_enrollments        sequence_enrollments         @relation(fields: [sequence_enrollment_id, provider_connection_id, channel, candidacy_id], references: [id, provider_connection_id, channel, candidacy_id], onUpdate: NoAction, map: "sequence_step_executions_enrollment_id_fkey")
   messages                    messages?                    @relation(fields: [message_id, provider_connection_id, channel, candidacy_id], references: [id, provider_connection_id, channel, candidacy_id], onUpdate: NoAction, map: "sequence_step_executions_message_id_fkey")
   provider_object_mappings    provider_object_mappings?    @relation(fields: [provider_mapping_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "sequence_step_executions_provider_mapping_id_fkey")
 
@@ -2826,6 +2832,55 @@ model sequence_step_executions {
   @@unique([message_id, provider_connection_id, channel, candidacy_id], map: "sequence_step_executions_message_key")
   @@index([sequence_enrollment_id, campaign_step_id], map: "sequence_step_executions_enrollment_step_idx")
   @@index([status, scheduled_for], map: "sequence_step_executions_status_scheduled_idx")
+  @@schema("app")
+}
+
+model sequence_send_plans {
+  id                                 String                             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sequence_enrollment_id             String                             @unique(map: "sequence_send_plans_current_key", where: raw("(superseded_at IS NULL)")) @db.Uuid
+  provider_campaign_id               String                             @db.Uuid
+  campaign_version_id                String                             @db.Uuid
+  serialization_id                   String                             @db.Uuid
+  control_request_id                 String                             @db.Uuid
+  policy_snapshot_json               Json
+  created_at                         DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  superseded_at                      DateTime?                          @db.Timestamptz(6)
+  anchor_policy_day                  DateTime                           @db.Date
+  sequence_send_plan_steps           sequence_send_plan_steps[]
+  campaign_versions                  campaign_versions                  @relation(fields: [campaign_version_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  provider_campaign_control_requests provider_campaign_control_requests @relation(fields: [control_request_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  provider_campaigns                 provider_campaigns                 @relation(fields: [provider_campaign_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sequence_enrollments               sequence_enrollments               @relation(fields: [sequence_enrollment_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  provider_campaign_serializations   provider_campaign_serializations   @relation(fields: [serialization_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([sequence_enrollment_id, control_request_id])
+  @@schema("app")
+}
+
+model sequence_send_plan_steps {
+  plan_id                    String                    @db.Uuid
+  provider_position          Int
+  campaign_step_id           String                    @db.Uuid
+  sequence_step_execution_id String?                   @db.Uuid
+  campaign_steps             campaign_steps            @relation(fields: [campaign_step_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sequence_send_plans        sequence_send_plans       @relation(fields: [plan_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sequence_step_executions   sequence_step_executions? @relation(fields: [sequence_step_execution_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([plan_id, provider_position])
+  @@schema("app")
+}
+
+model sequence_slot_fulfillments {
+  observation_id          String               @id @db.Uuid
+  sequence_enrollment_id  String               @db.Uuid
+  provider_position       Int
+  candidate_execution_ids String[]             @db.Uuid
+  occurred_at             DateTime             @db.Timestamptz(6)
+  created_at              DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sending_observations    sending_observations @relation(fields: [observation_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sequence_enrollments    sequence_enrollments @relation(fields: [sequence_enrollment_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([sequence_enrollment_id, provider_position], map: "sequence_slot_fulfillments_enrollment_idx")
   @@schema("app")
 }
 
@@ -3605,37 +3660,38 @@ model person_highlights {
 }
 
 model sending_observations {
-  id                                     String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  provider_connection_id                 String                   @db.Uuid
+  id                                     String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_connection_id                 String                      @db.Uuid
   provider                               String
   kind                                   String
   source                                 String
-  webhook_inbox_id                       String?                  @db.Uuid
+  webhook_inbox_id                       String?                     @db.Uuid
   provider_resource_type                 String?
   provider_resource_id                   String?
   provider_step_ordinal                  Int?
   observed_provider_campaign_external_id String?
   observed_mailbox_address               String?
   observed_lead_email                    String?
-  observed_provena_enrollment_id         String?                  @db.Uuid
-  occurred_at                            DateTime                 @db.Timestamptz(6)
-  resource_created_at                    DateTime?                @db.Timestamptz(6)
-  received_at                            DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  observed_provena_enrollment_id         String?                     @db.Uuid
+  occurred_at                            DateTime                    @db.Timestamptz(6)
+  resource_created_at                    DateTime?                   @db.Timestamptz(6)
+  received_at                            DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   evidence_sha256                        String
   reply_content_sha256                   String?
-  association_state                      String                   @default("unresolved")
-  sequence_enrollment_id                 String?                  @db.Uuid
-  campaign_version_id                    String?                  @db.Uuid
-  sequence_step_execution_id             String?                  @db.Uuid
+  association_state                      String                      @default("unresolved")
+  sequence_enrollment_id                 String?                     @db.Uuid
+  campaign_version_id                    String?                     @db.Uuid
+  sequence_step_execution_id             String?                     @db.Uuid
   conflict_reason                        String?
   application_state                      String
-  applied_at                             DateTime?                @db.Timestamptz(6)
-  correlation_id                         String                   @db.Uuid
+  applied_at                             DateTime?                   @db.Timestamptz(6)
+  correlation_id                         String                      @db.Uuid
   message_delivery_events                message_delivery_events?
   replies                                replies?
-  provider_connections                   provider_connections     @relation(fields: [provider_connection_id, provider], references: [id, provider], onUpdate: NoAction, map: "sending_observations_connection_fkey")
-  sequence_enrollments                   sequence_enrollments?    @relation(fields: [sequence_enrollment_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_observations_enrollment_fkey")
-  webhook_inbox                          webhook_inbox?           @relation(fields: [webhook_inbox_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "sending_observations_inbox_fkey")
+  provider_connections                   provider_connections        @relation(fields: [provider_connection_id, provider], references: [id, provider], onUpdate: NoAction, map: "sending_observations_connection_fkey")
+  sequence_enrollments                   sequence_enrollments?       @relation(fields: [sequence_enrollment_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_observations_enrollment_fkey")
+  webhook_inbox                          webhook_inbox?              @relation(fields: [webhook_inbox_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "sending_observations_inbox_fkey")
+  sequence_slot_fulfillments             sequence_slot_fulfillments?
 
   @@unique([provider_connection_id, evidence_sha256], map: "sending_observations_evidence_key")
   @@index([sequence_enrollment_id, occurred_at, id], map: "sending_observations_enrollment_idx", where: raw("(sequence_enrollment_id IS NOT NULL)"))
@@ -4270,6 +4326,7 @@ model provider_campaigns {
   send_release_batches_send_release_batches_provider_campaign_id_sending_inbox_idToprovider_campaigns                                 send_release_batches[]               @relation("send_release_batches_provider_campaign_id_sending_inbox_idToprovider_campaigns")
   sending_address_ownership                                                                                                           sending_address_ownership[]
   sending_release_effect_admissions                                                                                                   sending_release_effect_admissions[]
+  sequence_send_plans                                                                                                                 sequence_send_plans[]
 
   @@unique([authorized_transition_id, id], map: "provider_campaigns_authorized_transition_key")
   @@unique([id, campaign_id], map: "provider_campaigns_id_campaign_key")
@@ -4329,6 +4386,7 @@ model provider_campaign_serializations {
   provider_campaign_transitions provider_campaign_transitions @relation(fields: [transition_id, provider_campaign_id], references: [id, provider_campaign_id], onUpdate: NoAction, map: "provider_campaign_serializations_transition_fkey")
   campaign_versions             campaign_versions             @relation(fields: [source_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "provider_campaign_serializations_version_fkey")
   send_release_batches          send_release_batches[]
+  sequence_send_plans           sequence_send_plans[]
 
   @@unique([transition_id, provider_campaign_id], map: "provider_campaign_serializations_transition_scope_key")
   @@index([provider_campaign_id, requested_at(sort: Desc), id], map: "provider_campaign_serializations_campaign_idx")
@@ -4368,6 +4426,7 @@ model provider_campaign_control_requests {
   provider_campaign_control_settlement_receipts provider_campaign_control_settlement_receipts[]
   send_release_not_dispatched_settlements       send_release_not_dispatched_settlements?
   sending_release_effect_admissions             sending_release_effect_admissions?
+  sequence_send_plans                           sequence_send_plans[]
 
   @@unique([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_ordinal_key")
   @@index([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_lane_idx")

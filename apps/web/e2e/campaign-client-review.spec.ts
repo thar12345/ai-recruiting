@@ -593,4 +593,242 @@ test.describe("client-reviewing a sequence, and pausing to edit it", () => {
       }
     });
   }
+
+  for (const scenario of [
+    { name: "adds a final step", initialCount: 2, finalCount: 3, secondDay: 4 },
+    {
+      name: "removes the old final step",
+      initialCount: 3,
+      finalCount: 2,
+      secondDay: 4,
+    },
+    {
+      name: "moves the remaining follow-up to day seven",
+      initialCount: 2,
+      finalCount: 2,
+      secondDay: 7,
+    },
+  ] as const) {
+    test(`preserves sent history and replans the same Member when Resume ${scenario.name}`, async ({
+      page,
+      syntheticSession,
+    }, testInfo) => {
+      const memberName = "Synthetic edited follow-up member";
+      const originalSteps = [
+        {
+          body: "<p>Original first message for {first_name}.</p>",
+          dayOffset: 0,
+          subject: "Synthetic sequence",
+        },
+        {
+          body: "<p>Original second message.</p>",
+          dayOffset: 4,
+          subject: null,
+        },
+        ...(scenario.initialCount === 3
+          ? [
+              {
+                body: "<p>Original final message.</p>",
+                dayOffset: 8,
+                subject: null,
+              },
+            ]
+          : []),
+      ];
+      const fixture = await createMembersFixture(
+        syntheticSession.ids.memberId,
+        [{ name: memberName, status: "enrolled" }],
+        { launched: true, sequenceSteps: originalSteps },
+      );
+      await seedMemberSendingEnrollments(fixture.roleId, [
+        { membershipId: fixture.membershipIds[0]!, state: "active" },
+      ]);
+      const worker = await startSyntheticCampaignControlWorker(
+        fixture.roleId,
+        syntheticSession.ids.memberId,
+      );
+      try {
+        await worker.prepareHistory();
+        const original = await worker.historySnapshot();
+        const firstSend = await worker.send(1);
+        await page.clock.install();
+        await page.goto(`/roles/${fixture.roleId}/outreach`);
+        const members = page.getByRole("region", {
+          name: englishMessages.Product.Outreach.members.title,
+          exact: true,
+        });
+        const row = members.getByRole("row", {
+          name: new RegExp(memberName, "u"),
+        });
+        await expect(row).toContainText(
+          `Step 1 of ${String(scenario.initialCount)}`,
+        );
+        const firstHistory = (await worker.historySnapshot()).messages;
+        expect(firstHistory).toHaveLength(1);
+        expect(firstHistory[0]).toMatchObject({
+          versionId: original.originalVersionId,
+          body: firstSend.body,
+          subject: firstSend.subject,
+        });
+        await page
+          .getByRole("button", { name: sequence.toggle, exact: true })
+          .click();
+        await sequenceCard(page)
+          .getByRole("button", { name: sequence.live.pause, exact: true })
+          .click();
+        await expectPendingPause(page);
+        expect((await worker.run("pause")).result.outcome).toBe("complete");
+        await page.clock.runFor(60_000);
+        await expect(
+          page.getByText(launch.paused.confirmedTitle, { exact: true }),
+        ).toBeVisible();
+        await stepCard(sequenceEditor(page), 1)
+          .getByRole("textbox", { name: editor.bodyLabel })
+          .fill(
+            "Edited first message, which must never replace the message already sent.",
+          );
+        await stepCard(sequenceEditor(page), 1)
+          .getByLabel(editor.subjectLabel)
+          .fill("Edited subject for future enrollments");
+        await stepCard(sequenceEditor(page), 2)
+          .getByRole("textbox", { name: editor.bodyLabel })
+          .fill("Reviewed replacement second message.");
+        await stepCard(sequenceEditor(page), 2)
+          .getByLabel(editor.dayLabel)
+          .fill(String(scenario.secondDay));
+        if (scenario.finalCount === 3) {
+          await sequenceEditor(page)
+            .getByRole("button", { name: editor.addStep, exact: true })
+            .click();
+          await stepCard(sequenceEditor(page), 3)
+            .getByRole("textbox", { name: editor.bodyLabel })
+            .fill("Reviewed additional final message.");
+          await stepCard(sequenceEditor(page), 3)
+            .getByLabel(editor.dayLabel)
+            .fill("8");
+        } else if (scenario.initialCount === 3) {
+          await stepCard(sequenceEditor(page), 3)
+            .getByRole("button", { name: editor.removeStep, exact: true })
+            .click();
+        }
+        await sequenceEditor(page)
+          .getByRole("button", {
+            name: sequence.resume.saveAndResume,
+            exact: true,
+          })
+          .click();
+        const dialog = page.getByRole("dialog", {
+          name: retick.title,
+          exact: true,
+        });
+        await expect(dialog).toContainText(
+          "Reviewed replacement second message.",
+        );
+        await dialog
+          .getByRole("button", { name: retick.resumeConfirm, exact: true })
+          .click();
+        await expectPendingResume(page);
+        let resumed = await worker.run("resume");
+        if (resumed.result.outcome === "retry")
+          resumed = await worker.run("resume");
+        expect(resumed.result.outcome).toBe("complete");
+        const replayed = await worker.run("resume");
+        expect(replayed.result.outcome).toBe("complete");
+        expect(replayed.calls).toEqual(resumed.calls);
+        const revised = await worker.historySnapshot();
+        expect(revised.originalVersionId).toBe(original.originalVersionId);
+        expect(revised.membershipVersionId).toBe(original.membershipVersionId);
+        expect(revised.currentVersionId).not.toBe(original.currentVersionId);
+        expect(revised.messages).toEqual(firstHistory);
+        expect(revised.enrollmentStatus).toBe("active");
+        expect(revised.steps).toHaveLength(scenario.finalCount);
+        expect(revised.steps.map((step) => step.versionId)).toEqual(
+          Array.from(
+            { length: scenario.finalCount },
+            () => revised.currentVersionId,
+          ),
+        );
+        expect(revised.steps[0]?.sentAt).not.toBeNull();
+        expect(revised.steps[0]?.scheduledFor).toBeNull();
+        expect(revised.steps[1]?.dayOffset).toBe(scenario.secondDay);
+        // The frozen fixture policy permits every day from midnight. Offsets
+        // are calendar days from the proven first-send day, not exact elapsed
+        // hours after that message or a fresh clock starting at Resume.
+        expect(revised.firstSentPolicyDay).not.toBeNull();
+        const expectedDay = new Date(
+          `${revised.firstSentPolicyDay!}T00:00:00.000Z`,
+        );
+        expectedDay.setUTCDate(expectedDay.getUTCDate() + scenario.secondDay);
+        expect(revised.steps[1]?.scheduledPolicyDay).toBe(
+          expectedDay.toISOString().slice(0, 10),
+        );
+        expect(revised.steps[1]?.scheduledLocalTime).toBe("00:00");
+        if (scenario.secondDay === 7)
+          expect(revised.steps[1]?.scheduledPolicyDay).not.toBe(
+            original.steps[1]?.scheduledPolicyDay,
+          );
+        const copy = await worker.copy();
+        expect(copy).toHaveLength(scenario.finalCount);
+        expect(copy[1]?.body).toContain("Reviewed replacement second message.");
+        for (const step of copy)
+          expect(step.body).toContain(
+            `<p>Priya Nair<br />Talent Partner @ ${fixture.companyName}</p>`,
+          );
+        await page.clock.runFor(60_000);
+        await expect(row).toContainText(
+          `Step 1 of ${String(scenario.finalCount)}`,
+        );
+        await page.reload();
+        await expect(row).toContainText(
+          `Step 1 of ${String(scenario.finalCount)}`,
+        );
+        // These are synthetic physical-send observations, not a claim that a
+        // real transport waited four/seven days. The projection above checks
+        // the real future due date against the already-proven first send.
+        const secondSend = await worker.send(2);
+        expect(secondSend.subject).toBe(`Re: ${firstSend.subject}`);
+        await page.clock.runFor(60_000);
+        const afterSecond = await worker.historySnapshot();
+        expect(afterSecond.messages[0]).toEqual(firstHistory[0]);
+        expect(afterSecond.messages[1]).toMatchObject({
+          versionId: revised.currentVersionId,
+          body: secondSend.body,
+          subject: secondSend.subject,
+        });
+        if (scenario.finalCount === 3) {
+          expect(afterSecond.enrollmentStatus).toBe("active");
+          expect(afterSecond.membershipStatus).toBe("enrolled");
+          await expect(row).toContainText("Step 2 of 3");
+          await expect(row).not.toContainText("Completed · no response");
+          await page.reload();
+          await expect(row).toContainText("Step 2 of 3");
+          const finalSend = await worker.send(3);
+          expect((await worker.historySnapshot()).messages[2]).toMatchObject({
+            versionId: revised.currentVersionId,
+            body: finalSend.body,
+            subject: finalSend.subject,
+          });
+          await page.clock.runFor(60_000);
+        }
+        const completed = await worker.historySnapshot();
+        expect(completed.enrollmentStatus).toBe("completed_no_response");
+        expect(completed.membershipStatus).toBe("completed");
+        expect(completed.messages).toHaveLength(scenario.finalCount);
+        expect(completed.messages[0]).toEqual(firstHistory[0]);
+        await expect(row).toContainText("Completed · no response");
+        await page.reload();
+        await expect(row).toContainText("Completed · no response");
+        expect(await worker.historySnapshot()).toEqual(completed);
+        await testInfo.attach(
+          `synthetic-edited-follow-ups-${String(scenario.initialCount)}-${String(scenario.finalCount)}-day-${String(scenario.secondDay)}`,
+          {
+            body: await members.screenshot({ animations: "disabled" }),
+            contentType: "image/png",
+          },
+        );
+      } finally {
+        await worker.dispose();
+      }
+    });
+  }
 });

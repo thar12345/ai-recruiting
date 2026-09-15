@@ -257,6 +257,14 @@ the reviewed GitHub variable both before and after cutover. The checked
 production release does not yet forward that web variable; adding and verifying
 it there remains an explicit production release prerequisite.
 
+Reviewed Resume appends a remaining-step plan after exact provider update
+confirmation. Original publication, release and sent-copy history remain
+immutable; added, removed and rescheduled future steps change only the current
+plan. Physical send-slot fulfillment is separate from exact historical copy
+attribution, so identical copy across versions need not invent a version or
+strand completion. Member progress reads this plan and proven positions.
+These paths still require the independent provider/release gates and authority.
+
 SND-16 adds the protected Member Sending handoff consumed by Publish. Its
 page-scoped reader returns one facet per requested Campaign Membership and a
 Role-wide unmatched-reply count even for an empty page. A non-terminal

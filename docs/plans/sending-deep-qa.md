@@ -6,10 +6,14 @@
 | Owner                    | Codex, with provider, database/state, and UI audit agents |
 | Tracking                 | User-requested sending QA, 2026-09-14                     |
 | Target branch            | `main`                                                    |
-| Verified repository base | `df7561e1acb37fc4549e746b0044e698f77855f1`                |
-| Last verified            | 2026-09-14                                                |
+| Verified repository base | `e37f3063bfc295424b0064fb9940854758ac416e`                |
+| Last verified            | 2026-09-15                                                |
 
 ## Outcome
+
+For the current restart checkpoint, safe environments, approvals and unfinished
+work, read [the concise QA handoff](sending-qa-handoff.md). The dated evidence
+below is cumulative history, not a claim that every later revision passed it.
 
 Verify campaign creation and confirmation, exact sequence transfer, sending
 admission and execution, reply-driven stops, completion, independent holds,
@@ -29,7 +33,7 @@ provider release or establish capability evidence.
   remediation uses an isolated worktree and `fix/sending-deep-qa`.
 - The operator explicitly approved replacing the two local app servers. They
   now run from this QA worktree against the preserved local database, upgraded
-  atomically through `20260914050000` without a reset. Existing app configuration
+  atomically through `20260914060000` without a reset. Existing app configuration
   was validated and forwarded privately; no credential values were logged or
   persisted by the handoff. Fixed-port destructive tests still cannot use this
   database because it contains active Members and operator data.
@@ -68,7 +72,7 @@ not reset local state, start shared servers, or perform provider effects.
 - [ ] Release, allowance, schedule and pause/resume enforce current authority.
 - [ ] Confirmed sends update the exact enrollment and ledger once.
 - [ ] Replies stop applicable work, including concurrent Resume and late events.
-- [ ] Completion requires all actual immutable sequence steps and no reply.
+- [ ] Completion requires proven sends for the current remaining plan and no reply.
 - [ ] Suppression and health holds survive retries and independent controls.
 - [ ] UI state converges after background work and preserves active edits.
 - [ ] Regression, repository, database and browser gates pass, with limitations
@@ -377,9 +381,14 @@ warmup readiness or a deploy/merge. The prior baseline `d5892c95` passed all
 new changes require new-head evidence.
 The local follow-up `pnpm check` passed 11,201 script/package tests, deterministic
 Prisma generation, formatting, lint/boundary checks, type checks and both
-production builds. GitHub's newer `main` subsequently advanced by two staging
-enrichment configuration commits; integration and exact-head CI are still
-required before merging this QA batch. No hosted deployment was invoked.
+production builds. The batch was committed as `85bf3d45`; merge commit
+`ad887d93` includes fetched main `e37f3063` and is pushed to PR473.
+Exact-head application CI remains in progress. Database CI passed its contract
+suite but failed at the admission concurrency fixture's mapping-state check.
+That fixture marked a campaign created before assigning its required mapping;
+the uncommitted two-line correction now passes the exact concurrency harness on
+a fresh, empty, loopback-only PostgreSQL17 container. Its topology guards are
+unchanged. No PR merge or hosted deployment was invoked.
 Migration `20260915040000` additionally discovers eligible current interactive
 commands using their exact persisted envelopes and a durable fair cursor, while
 preventing day renewal from skipping a pending edited Resume. Its rollback suite
@@ -425,16 +434,71 @@ including 24 real-day admission cases and 38 lifecycle cases. The same-role
 production-worker quick journey and normal lost-Pause readback journey passed;
 the latter honored the real 120-second lease. Canonical admission concurrency
 fixtures were upgraded to real day prerequisites without changing topology
-guards; their actual fixed-database runtime remains pending isolated CI.
+guards. After the mapping-order correction described above, the exact harness
+passed against an independently created disposable database on port55523.
 
-Follow-on acceptance review found that resumed-copy planning and send
-attribution still need verification beyond a successful activation. Requirements
-V1-OUT-78/95 and E4/E5/E6 require nonterminal members' remaining steps to target
-the resumed version, including added/removed steps and offsets, while actual
-sent copy can legitimately span versions. Current attribution/completion paths
-still key on the enrollment's frozen release version. A bounded reproduction
-and forward-plan design review are underway; no sent history or operator
-enrollment has been rewritten to test this gap.
+### Remaining-plan and real outbound-evidence follow-up
+
+Rollback reproductions confirmed that body-only edits retained old copy
+attribution, 2→3 edits completed too early, 3→2 edits waited for removed steps,
+and changed offsets retained old estimates. Requirements V1-OUT-78/95 and
+E4/E5/E6 already require these remaining steps to follow reviewed resumed copy;
+the enrollment's original version is historical identity, not the mutable plan.
+
+Uncommitted migrations50000–70000 now separate immutable release/sent history
+from revisioned remaining plans and physical-slot fulfillment. Scope/FK guards
+retain campaign, enrollment, provider and candidacy ownership. Completion uses
+current required positions; identical copy can leave its exact version unknown
+while full body/position evidence proves one physical slot. Calendar-day
+projections anchor to the first proven send when known and adjust to policy
+windows, including a delayed first-send refinement. Confirmed terminal Stop
+releases future estimates; pending Stop retains liability, and a bounced
+attempt's debit is not silently refunded.
+
+The actual database suite112 initially passed68 assertions, including11 protected web
+Member reads: added/removed totals, last proven position, duplicate evidence,
+mixed-version completion and immutable historical copy. Existing Member
+suite65 passed129 assertions. Two independently seeded read-only Prisma pulls
+match the reviewed projection on the isolated clone; the explicit partial-index
+many-side correction has29 passing parser tests. These are not substitutes for
+the final full migration, browser and CI gates.
+
+A readonly recheck of the already authorized two-email provider canary
+confirmed two additional attribution defects: both outbound API records were
+HTML-only, and the follow-up carried `Re: <original actual subject>`, not the
+blank subject deliberately serialized to preserve threading. Returned HTML
+equaled the immutable wire body for those two observations. The outbound
+adapter now retains available raw HTML without conversion; inbound
+normalization is unchanged. Follow-up attribution uses proven first-send
+subject lineage rather than a newly edited first-step subject. The
+[provider's threading documentation](https://help.instantly.ai/en/articles/7914807-keep-email-sequences-in-the-same-thread)
+supports blank-input subject inheritance; the exact API shape/equality was
+observed only on these bounded canaries, not asserted universally.
+No new emails, orders, or paid calls were made for this readonly check.
+
+Suite113 passed41 tests, and existing observation/history/completion suites
+49/64/105/106/107 passed433 assertions. Further tests now cover first and
+follow-up observations arriving on the same history page, before the first
+acknowledgment exists. The same-Role UI worker fixtures use the real Instantly
+adapter with synthetic HTML-only API responses. All three real-command/worker
+stories passed, including2→3,3→2 and day-seven rescheduling. This establishes
+the database/worker path with an injected provider, not execution of the new
+browser cases or ordinary elapsed-day behavior at Instantly.
+
+An actual two-session reply-versus-day-settlement audit reproduced a
+PostgreSQL deadlock that could abort reply processing. Its forward lock-mode
+repair and both-order checked canonical concurrency verification passed, while
+health and desired-state writes remain fenced. The subsequent full repository
+check passed11,216 script/package tests and both provider-free builds.
+
+The full SQL sweep then caught a real physical-capacity regression in the new
+planning logic: grouping by logical position erased independently reserved
+retry attempts. Restoring per-execution liabilities and narrowing supersession
+and fulfillment to the actual plan pointers passes suite46's199 assertions and
+suite112's74 assertions. A separate review identified Member Resume eligibility
+still comparing frozen enrollment copy with current launched copy after edited
+Resume; that exact-current-plan correction and final full sweep are ongoing.
+PR473 remains not merge-ready until these and the exact new-head gates pass.
 Existing stored copy also contains a manual
 sender sign-off; the restored preview exposes its duplication with the composed
 closing, but this QA did not rewrite reviewed campaign content.

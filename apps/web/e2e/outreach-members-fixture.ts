@@ -115,6 +115,7 @@ export async function createMembersFixture(
     reviewed?: boolean;
     brainApproved?: boolean;
     sequence?: boolean;
+    sequenceSteps?: Parameters<typeof appendConcurrentSequenceVersion>[2];
     launched?: boolean;
     paused?: boolean;
     excludedName?: string;
@@ -136,7 +137,11 @@ export async function createMembersFixture(
     },
   );
   if (options.sequence !== false) {
-    await appendConcurrentSequenceVersion(fixture.roleId, memberId);
+    await appendConcurrentSequenceVersion(
+      fixture.roleId,
+      memberId,
+      options.sequenceSteps,
+    );
     if (options.reviewed !== false && options.brainApproved !== false)
       await markSequenceClientReviewed(fixture.roleId, memberId);
   }

@@ -13,6 +13,7 @@ const prismaIdentifierStart = /^\p{L}$/u;
 const prismaIdentifierContinuation = /^(?:\p{L}|[0-9_])$/u;
 const prismaSpaceSeparator = /^\p{Zs}$/u;
 const inferredManyRelationCorrections = Object.freeze([
+  ["sequence_enrollments", "sequence_send_plans", "sequence_send_plans"],
   [
     "candidate_import_row_revisions",
     "candidate_import_profile_references",

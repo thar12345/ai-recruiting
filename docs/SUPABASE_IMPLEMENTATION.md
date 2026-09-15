@@ -1561,6 +1561,19 @@ Create the reusable infrastructure foundation in this order:
     authorized day; its new batch UUID requires a fresh control, effect claim
     and SND-20B admission. It adds no hosted composition and calls no provider.
 
+51. the Sending remaining-plan revisions `20260915050000`–`20260915070000`
+    add `sequence_send_plans`, `sequence_send_plan_steps` and
+    `sequence_slot_fulfillments`. A confirmed current provider update appends
+    scoped planning history without repointing original publication, enrollment
+    or sent-copy identity. New tables are RLS/default-deny, have backup-only
+    SELECT policies, and are included in the Prisma query projection. Protected
+    helpers retain actual-send accounting separately from exact copy/version
+    attribution; the existing Member read projects the current plan.
+    The new worker requires revision `20260915070000`; the database's global
+    compatible-runtime floor remains `20260908022000`, preserving the normal
+    additive deployment path. Applying these revisions neither backfills
+    operator enrollments nor records capability evidence or enables release.
+
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
 Settings allowlist management are the first feature-owned activations over that

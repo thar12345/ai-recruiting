@@ -995,6 +995,11 @@ export function createSendingWebhookRepository(
         executionId === null ||
         campaignVersionId === null ||
         messageId === null ||
+        (input.providerStep !== undefined &&
+          (typeof input.providerStep !== "string" ||
+            input.providerStep.trim() !== input.providerStep ||
+            input.providerStep.length < 1 ||
+            input.providerStep.length > 100)) ||
         !date(input.now) ||
         input.externalMessageId.trim() === "" ||
         input.externalMessageId !== input.externalMessageId.trim() ||
@@ -1017,7 +1022,8 @@ export function createSendingWebhookRepository(
           ${input.externalMessageId}::pg_catalog.text,
           ${input.sentBodyText}::pg_catalog.text,
           ${input.subject}::pg_catalog.text,
-          ${input.now}::pg_catalog.timestamptz
+          ${input.now}::pg_catalog.timestamptz,
+          ${input.providerStep ?? null}::pg_catalog.text
         ) as settled
       `,
       );

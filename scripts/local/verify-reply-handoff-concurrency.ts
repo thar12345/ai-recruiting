@@ -66,6 +66,8 @@ async function main(): Promise<void> {
       "bounceRaceObservation",
       "bounceRaceUnmatchedObservation",
       "bounceRaceExecution",
+      "dayTransition",
+      "dayRequest",
     ].map((key) => [key, randomUUID()]),
   ) as Readonly<Record<string, string>>;
   const leadEmail = `reply-${reply.person}@example.test`;
@@ -302,6 +304,40 @@ async function main(): Promise<void> {
         leadEmail,
       ],
     );
+    // A settled callback still takes the real day-control parent/connection
+    // locks before rejecting its stale fences. No provider operation is queued.
+    await owner.query(
+      `insert into app.provider_campaign_transitions(id,provider_campaign_id,
+       campaign_id,role_id,company_id,kind,step,state,desired_generation,request_hash,inputs_json)
+       values($1,$2,$3,$4,$5,'resume','update','pending',1,repeat('d',64),'{}')`,
+      [
+        reply.dayTransition,
+        reply.providerCampaign,
+        reply.campaign,
+        reply.role,
+        reply.company,
+      ],
+    );
+    await owner.query(
+      `insert into app.provider_campaign_control_requests(id,provider_campaign_id,
+       control_ordinal,subject_kind,subject_id,operation,request_hash,
+       desired_generation,state,resolution,projection,external_id,reason,settled_at)
+       select $1,$2,coalesce(max(control_ordinal),0)+1,
+       'provider_campaign_transition',$3,'update',repeat('d',64),
+       1,'settled','confirmed','current',$4,'readback',now()
+       from app.provider_campaign_control_requests where provider_campaign_id=$2`,
+      [
+        reply.dayRequest,
+        reply.providerCampaign,
+        reply.dayTransition,
+        providerCampaignExternalId,
+      ],
+    );
+    await owner.query(
+      `update app.provider_campaigns set next_control_ordinal=(select max(control_ordinal)+1
+       from app.provider_campaign_control_requests where provider_campaign_id=$1) where id=$1`,
+      [reply.providerCampaign],
+    );
     await owner.query(
       `insert into app.conversations(id,channel,provider_connection_id,
        external_thread_id,status)
@@ -350,6 +386,131 @@ async function main(): Promise<void> {
       );
     }
     await owner.query("commit");
+
+    const waitForDayBlock = async (blocker: number, waiter: number) => {
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const waiting = await owner.query<{ blocked: boolean }>(
+          "select $1::integer=any(pg_blocking_pids($2::integer)) as blocked",
+          [blocker, waiter],
+        );
+        if (waiting.rows[0]?.blocked) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      assert.fail(
+        "day-control race did not reach its actual row-lock checkpoint",
+      );
+    };
+    const dayCallback = (worker: Client) =>
+      worker.query<{ value: { outcome: string } }>(
+        `select private.settle_sending_day_control($1,$2,1,$3,1,
+        'confirmed','readback',$4,null) as value`,
+        [
+          reply.dayRequest,
+          randomUUID(),
+          randomUUID(),
+          providerCampaignExternalId,
+        ],
+      );
+    const dayReply = (worker: Client) =>
+      worker.query<{ outcome: string }>(
+        `select outcome from private.record_reply($1,$2,$3,$4,$5,$6,null,
+        null,null,'Synthetic reply',false,null,$7,false,null,$8)`,
+        [
+          reply.enrollment,
+          reply.observation,
+          connectionId,
+          reply.providerCampaign,
+          leadEmail,
+          mailboxAddress,
+          replyOccurredAt,
+          correlationId,
+        ],
+      );
+    // Regression for campaign -> connection vs connection -> campaign. This
+    // exact interleaving deadlocked before the connection identity lock became
+    // KEY SHARE. A stale callback deliberately exercises the same locks without
+    // claiming a provider effect or changing copy, authorization, or plan state.
+    await workerA.query("begin");
+    await workerA.query("set local role provena_migrator");
+    await workerA.query("select 1 from app.campaigns where id=$1 for update", [
+      reply.campaign,
+    ]);
+    await workerB.query("begin");
+    await workerB.query("set local role provena_worker");
+    const blockedDayReply = dayReply(workerB).then(
+      (result) => ({ result, error: null }),
+      (error: unknown) => ({ result: null, error }),
+    );
+    try {
+      await waitForDayBlock(workerAPid, workerBPid);
+      assert.equal(
+        (await dayCallback(workerA)).rows[0]?.value.outcome,
+        "stale",
+      );
+    } finally {
+      await workerA.query("rollback");
+      const replyResult = await blockedDayReply;
+      await workerB.query("rollback");
+      assert.equal(replyResult.error, null);
+      assert.equal(replyResult.result?.rows[0]?.outcome, "recorded");
+    }
+
+    // Reverse order: an actual reply owns its locks until rollback. Day-control
+    // settlement must wait, then preserve its stale-fence refusal.
+    await workerB.query("begin");
+    await workerB.query("set local role provena_worker");
+    assert.equal((await dayReply(workerB)).rows[0]?.outcome, "recorded");
+    await workerA.query("begin");
+    await workerA.query("set local role provena_worker");
+    const blockedDayCallback = dayCallback(workerA).then(
+      (result) => ({ result, error: null }),
+      (error: unknown) => ({ result: null, error }),
+    );
+    try {
+      await waitForDayBlock(workerBPid, workerAPid);
+    } finally {
+      await workerB.query("rollback");
+      const callbackResult = await blockedDayCallback;
+      await workerA.query("rollback");
+      assert.equal(callbackResult.error, null);
+      assert.equal(callbackResult.result?.rows[0]?.value.outcome, "stale");
+    }
+
+    // NO KEY UPDATE still fences mutable provider health and desired state;
+    // allowing reply/FK identity reads must not permit those writes to race a
+    // protected day-control decision. Every mutation below rolls back.
+    for (const mutation of [
+      {
+        sql: "update app.provider_connections set status='disconnected' where id=$1",
+        id: connectionId,
+      },
+      {
+        sql: "update app.provider_campaigns set desired_generation=desired_generation+1 where id=$1",
+        id: reply.providerCampaign,
+      },
+    ]) {
+      await workerA.query("begin");
+      await workerA.query("set local role provena_worker");
+      assert.equal(
+        (await dayCallback(workerA)).rows[0]?.value.outcome,
+        "stale",
+      );
+      await workerB.query("begin");
+      await workerB.query("set local role provena_migrator");
+      const blockedMutation = workerB.query(mutation.sql, [mutation.id]).then(
+        (result) => ({ result, error: null }),
+        (error: unknown) => ({ result: null, error }),
+      );
+      try {
+        await waitForDayBlock(workerAPid, workerBPid);
+      } finally {
+        await workerA.query("rollback");
+        const mutationResult = await blockedMutation;
+        await workerB.query("rollback");
+        assert.equal(mutationResult.error, null);
+        assert.equal(mutationResult.result?.rowCount, 1);
+      }
+    }
 
     const recover = async (worker: Client) => {
       await worker.query("begin");
@@ -1214,7 +1375,7 @@ async function main(): Promise<void> {
     assert.deepEqual(recoveredSend.rows[0], { observations: 1, deliveries: 1 });
 
     process.stdout.write(
-      "SND-14 reply handoff, final-send/recovery membership-first ordering, thread-identity lock order, Person-first ordering, reply/Resume compensation, cross-writer external-message identity, and concurrent missed-send replay verification passed.\n",
+      "SND-14 reply handoff, reply/day-control ordering and health/desired-state fencing, final-send/recovery membership-first ordering, thread-identity lock order, Person-first ordering, reply/Resume compensation, cross-writer external-message identity, and concurrent missed-send replay verification passed.\n",
     );
   } finally {
     await Promise.allSettled([owner.end(), workerA.end(), workerB.end()]);

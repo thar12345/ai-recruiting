@@ -1191,15 +1191,19 @@ export async function readCurrentSequenceSteps(
 export async function appendConcurrentSequenceVersion(
   roleId: string,
   memberId: string,
-): Promise<void> {
-  const steps = [
+  steps: readonly Readonly<{
+    body: string;
+    dayOffset: number;
+    subject: string | null;
+  }>[] = [
     {
       body: "<p>Someone else wrote this.</p>",
       dayOffset: 0,
       subject: "theirs",
     },
     { body: "<p>And this.</p>", dayOffset: 4, subject: null },
-  ];
+  ],
+): Promise<void> {
   await withOwnerClient("provena_e2e_sequence_concurrent", async (owner) => {
     await owner.query("begin");
     try {

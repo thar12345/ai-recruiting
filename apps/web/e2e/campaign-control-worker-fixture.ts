@@ -5,6 +5,7 @@ import { providerFreeTestEnvironment } from "@provena/config/provider-free-test"
 import type { ProviderCampaignControlSummary } from "../../workflows/src/inngest/provider-campaign-control";
 import type { SendingDayControlRecoverySummary } from "../../workflows/src/lib/sending-day-control-recovery";
 import type { SyntheticCampaignCopy } from "../../workflows/testkit/sending-campaign-browser-worker";
+import type { SyntheticCampaignHistorySnapshot } from "../../workflows/testkit/sending-campaign-history-fixture";
 
 export type SyntheticCampaignWorkerResult = Readonly<{
   result: ProviderCampaignControlSummary;
@@ -107,6 +108,23 @@ export async function startSyntheticCampaignControlWorker(
   }
   return {
     dispose,
+    async prepareHistory(): Promise<void> {
+      await request({ kind: "prepare-history" });
+    },
+    async historySnapshot(): Promise<SyntheticCampaignHistorySnapshot> {
+      const result = (await request({ kind: "history-snapshot" })) as {
+        snapshot: SyntheticCampaignHistorySnapshot;
+      };
+      return result.snapshot;
+    },
+    async send(
+      position: number,
+    ): Promise<{ occurredAt: string; body: string; subject: string }> {
+      const result = (await request({ kind: "send", position })) as {
+        sent: { occurredAt: string; body: string; subject: string };
+      };
+      return result.sent;
+    },
     async copy(): Promise<SyntheticCampaignCopy> {
       const result = (await request({ kind: "copy" })) as {
         copy: SyntheticCampaignCopy;

@@ -2,7 +2,7 @@
 
 **Status:** Active planning context, not an approved Triage architecture.<br>
 **Last verified:** 2026-09-15.<br>
-**Verified baseline:** `fix/sending-deep-qa` at `d5892c95563689a3c2a37959c4d27ba3ec3eaa0e`, plus explicitly identified uncommitted QA work below.<br>
+**Verified baseline:** `fix/sending-deep-qa` at `ad887d93ca3629c2ca3db3f6d896ac405489863e`, plus explicitly identified uncommitted QA work below. Exact-head CI and the newer remaining-plan fixes are not yet all green.<br>
 **Sending QA PR:** [#473](https://github.com/provena-eng/provena-os/pull/473). The user permits merging after verification; check the PR for its actual merge state.
 
 This is the starting context for a new Triage planning session. It summarizes
@@ -17,7 +17,7 @@ Start the planning session in a fresh worktree from current `origin/main`,
 then bring this handoff with you. On 2026-09-15 the original workspace was
 still on the older `docs/outreach-publishing-and-sending-plans` branch; it
 must not be mistaken for current product code. The Sending QA worktree included
-remote main `df7561e1`, but its additional fixes were still unmerged.
+remote main `e37f3063`, but its additional fixes were still unmerged.
 
 Read this file, then the relevant sections of:
 
@@ -90,11 +90,25 @@ their provenance. Do not reconstruct earlier sent text from today's sequence
 editor or today's contact address.
 
 Key storage includes `campaign_versions`, `campaign_steps`,
-`campaign_memberships`, `sequence_enrollments`, `step_executions`,
+`campaign_memberships`, `sequence_enrollments`, `sequence_step_executions`,
 `provider_campaigns`, `provider_campaign_serializations`, `messages`,
 `message_delivery_events`, `conversations`, and `enrollment_conversations`.
 Consult the migrations and [Prisma projection](../../../packages/database/prisma/schema.prisma)
 for exact columns, constraints and ownership.
+
+The uncommitted remaining-plan follow-up adds `sequence_send_plans`,
+`sequence_send_plan_steps` and `sequence_slot_fulfillments`. A Member's
+current remaining sequence can span versions; the original publication and
+release version never become a mutable record of all sent copy. A physical
+slot may be proven complete while identical historical bodies leave exact
+copy-version attribution unresolved. Triage must preserve that uncertainty.
+
+Do not infer content format from a field ending in `Text`. Instantly's
+observed outbound history was HTML-only, and Sending preserves its exact
+HTML for copy attribution. Inbound reply normalization remains a separate
+plain-text/unavailable contract. Render neither raw provider markup nor stored
+outbound evidence as trusted HTML. Follow-ups inherit the original sent
+thread subject even if the first-step template subject is edited later.
 
 ## 3. How an inbound reply reaches Triage's boundary
 
@@ -325,6 +339,20 @@ test; successful API sending does not imply inbox placement.
 - Reachable read-only recovery of older ambiguous provider controls, preserving
   their original identity and blocking conflicting newer effects.
 - Same-Role UI → real database → production worker → fake provider → UI tests.
+
+The control/recovery follow-up is now committed at `ad887d93`; its exact-head CI
+is running, so it is not a replacement for the fully verified baseline above.
+Actual restricted-command/worker tests passed normal and rapid lost-response
+Pause/edit/Resume with real two-minute leases and no duplicate provider calls.
+
+A subsequent acceptance check found that existing enrollment-version joins
+misattribute edited sends and fail to replan added/removed steps or offsets.
+The next repair is introducing a current remaining-step plan while preserving
+original publication/release history and actual per-send evidence. Triage must
+not infer what was sent from an enrollment's original version, a current
+campaign pointer, or a provider ordinal alone. Proven delivery/slot completion
+and exact copy-version attribution are distinct facts; identical copy across
+versions can leave the latter unresolved without inventing precision.
 
 These changes touch shared controls/read models and are not yet fully verified.
 Recheck their final commits and CI before depending on them. Do not declare

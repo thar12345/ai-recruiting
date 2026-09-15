@@ -101,6 +101,189 @@ function run(
 }
 
 describe("outbound attribution recovery contract", () => {
+  it.each([
+    { ambiguousFirst: false, failedUpgrade: false },
+    { ambiguousFirst: true, failedUpgrade: false },
+    { ambiguousFirst: false, failedUpgrade: true },
+  ])(
+    "rechecks one fetched page without replaying completed resources: %j",
+    async ({ ambiguousFirst, failedUpgrade }) => {
+      const rows = [0, 1, 2].map((index) =>
+        evidence({
+          providerResourceId: `resource-${index}`,
+          externalMessageId: `message-${index}`,
+          providerStep: `0_${index}_0`,
+          bodyText: `<p>Step ${index}</p>`,
+          subject: index === 0 ? "Original" : "Re: Original",
+          occurredAt: new Date(occurredAt.valueOf() + index * 3_600_000),
+          createdAt: new Date(occurredAt.valueOf() + index * 3_600_000 + 2000),
+        }),
+      );
+      let firstProved = false;
+      const listOutbound = vi.fn(async () => ({
+        items: [...rows].reverse(),
+        nextCursor: null,
+        pagination: "exhausted" as const,
+      }));
+      const listRelevant = vi.fn(async () =>
+        rows.map((row, index): ProvisionalEvidenceLookup => {
+          // Deliberately retain a stale first-send candidate after its durable
+          // acknowledgement: the local retry must not settle or acknowledge
+          // that already completed resource a second time.
+          const candidate = {
+            bodyText: row.bodyText!,
+            campaignVersionId: "version-1",
+            messageId: `local-${index}`,
+            providerStep: row.providerStep!,
+            sequenceStepExecutionId: `execution-${index}`,
+            subject: row.subject,
+          };
+          return {
+            state: "candidate",
+            providerResourceId: row.providerResourceId,
+            observation: observation({
+              observationId: `observation-${index}`,
+              occurredAt: row.occurredAt,
+              attributionCandidates:
+                index > 0 && !firstProved
+                  ? []
+                  : index === 0 && ambiguousFirst
+                    ? [
+                        candidate,
+                        {
+                          ...candidate,
+                          campaignVersionId: "version-2",
+                          sequenceStepExecutionId: "other-first",
+                        },
+                      ]
+                    : [candidate],
+            }),
+          };
+        }),
+      );
+      const settleAttribution = vi.fn(async () => ({
+        outcome: "settled" as const,
+      }));
+      const result = await settleOutboundAttribution(
+        {
+          history: { listOutbound },
+          provisional: { listRelevant },
+          store: { settleAttribution } as unknown as SendingFactStore,
+          evidence: {
+            acknowledgeEvidence: async (request) => {
+              if (
+                failedUpgrade &&
+                request.evidence.providerResourceId === "resource-2" &&
+                request.disposition === "attributed"
+              )
+                return { outcome: "failed" };
+              if (
+                request.disposition === "attributed" ||
+                request.reasonCode === "execution_evidence_ambiguous"
+              ) {
+                if (request.evidence.providerResourceId === "resource-0")
+                  firstProved = true;
+              }
+              return { outcome: "acknowledged" };
+            },
+          },
+        },
+        {
+          createdFrom: new Date("2026-09-01T00:00:00Z"),
+          createdThrough: now,
+          cursor: null,
+          pageSize: 50,
+          previousCursors: [],
+          providerConnectionId: "connection-1",
+          settledAt: now,
+        },
+      );
+      expect(listOutbound).toHaveBeenCalledTimes(1);
+      expect(listRelevant).toHaveBeenCalledTimes(2);
+      expect(settleAttribution).toHaveBeenCalledTimes(ambiguousFirst ? 2 : 3);
+      expect(result.pageReadyToCommit).toBe(!failedUpgrade);
+      expect(
+        result.settlements.filter((item) => item.outcome === "bound"),
+      ).toHaveLength(ambiguousFirst ? 2 : 3);
+      expect(result.unobservedEvidence).toEqual(
+        ambiguousFirst ? [rows[0]] : [],
+      );
+    },
+  );
+
+  it("does not spin or invent first-send proof for unsupported follow-up evidence", async () => {
+    const row = evidence({
+      providerStep: "0_1_0",
+      subject: "Re: Missing original",
+    });
+    const result = run(
+      [row],
+      [
+        {
+          state: "candidate",
+          providerResourceId: row.providerResourceId,
+          observation: observation({ attributionCandidates: [] }),
+        },
+      ],
+      {
+        acknowledge: async () => ({ outcome: "acknowledged" }),
+      },
+    );
+    expect((await result.result).unobservedEvidence).toEqual([row]);
+    expect(result.settleAttribution).not.toHaveBeenCalled();
+    expect(result.acknowledgeEvidence).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the actual provider position when two positions have identical copy", async () => {
+    const first = observation().attributionCandidates[0]!;
+    const provisional = observation({
+      attributionCandidates: [
+        first,
+        {
+          ...first,
+          providerStep: "0_1_0",
+          sequenceStepExecutionId: "execution-2",
+        },
+      ],
+    });
+    const row = evidence({ providerStep: "0_1_0" });
+    const matched = run(
+      [row],
+      [
+        {
+          observation: provisional,
+          providerResourceId: row.providerResourceId,
+          state: "candidate",
+        },
+      ],
+    );
+    await matched.result;
+    expect(matched.settleAttribution).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerStep: "0_1_0",
+        sequenceStepExecutionId: "execution-2",
+      }),
+    );
+    const wrong = run(
+      [evidence({ providerStep: "0_2_0" })],
+      [
+        {
+          observation: provisional,
+          providerResourceId: row.providerResourceId,
+          state: "candidate",
+        },
+      ],
+    );
+    await wrong.result;
+    expect(wrong.settleAttribution).not.toHaveBeenCalled();
+    expect(wrong.acknowledgeEvidence).toHaveBeenCalledWith(
+      expect.objectContaining({
+        disposition: "unresolved",
+        reasonCode: "execution_evidence_not_found",
+      }),
+    );
+  });
+
   it("advances after a crash when fresh lookup proves the resource already consumed", async () => {
     const row = evidence();
     const execution = run(

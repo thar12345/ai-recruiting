@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import type {
+  CampaignBodySanitizerPort,
+  SendingDayPolicySource,
+} from "@provena/application";
 
 import {
   createSendingDayAuthorizationRepository,
@@ -14,6 +18,121 @@ const sanitizer = {
 };
 
 describe("sending day authorization repository", () => {
+  it.each(["update", "configure_day", "activate"] as const)(
+    "persists complete immutable copy evidence when preparing %s",
+    async (operation) => {
+      const body = "<p>Hello {first_name}.</p>";
+      const copySanitizer: CampaignBodySanitizerPort = {
+        sanitizeBody: () => ({
+          ok: true,
+          html: body,
+          links: [],
+          variables: ["{first_name}"],
+          model: [
+            {
+              kind: "paragraph",
+              children: [{ kind: "text", text: "Hello {first_name}." }],
+            },
+          ],
+        }),
+      };
+      const source: SendingDayPolicySource = {
+        externalId: id(11),
+        mailboxEmail: "sender@example.test",
+        policyRevision: "policy-v1",
+        policyDay: "2026-09-14",
+        policy: {
+          dailyCap: 30,
+          rampStart: 10,
+          rampIncrement: 4,
+          rampRestartDays: 7,
+          timeZone: "America/Chicago",
+          weekdays: [1, 2, 3, 4, 5],
+          windowStartMinute: 480,
+          windowEndMinute: 960,
+        },
+        firstPossibleSendDay: "2026-09-14",
+        history: [],
+        providerReportedCap: null,
+        totalAllowance: 10,
+        copy: {
+          versionId: id(12),
+          roleTitle: "Engineer",
+          sender: {
+            inboxId: id(8),
+            firstName: "Priya",
+            lastName: "Nair",
+            title: "Talent Partner",
+            companyName: "Synthetic Co",
+          },
+          steps: [0, 3, 7].map((dayOffset, index) => ({
+            id: id(20 + index),
+            position: index + 1,
+            dayOffset,
+            subject:
+              index === 0 ? "An {role_title} role for {first_name}" : null,
+            body,
+          })),
+        },
+      };
+      const execute = vi
+        .fn<SendingDayAuthorizationQueryExecutor>()
+        .mockResolvedValueOnce([
+          {
+            value: {
+              outcome: "candidate",
+              requestId: id(4),
+              campaignId: id(5),
+              roleId: id(6),
+              companyId: id(7),
+              sendingInboxId: id(8),
+              providerConnectionId: id(9),
+              controlOrdinal: 1,
+              desiredGeneration: 2,
+              subjectId: id(10),
+              transitionKind:
+                operation === "update" ? "resume" : "authorize_day",
+              operation,
+              existingRequestHash: null,
+              source,
+              safety: null,
+            },
+          },
+        ])
+        .mockResolvedValueOnce([
+          { value: { outcome: "enqueued", controlOrdinal: 1 } },
+        ]);
+      const repository = createSendingDayAuthorizationRepository(
+        execute,
+        copySanitizer,
+      );
+      await expect(
+        repository.loadNextSendingDayControl({
+          providerCampaignId: id(1),
+          requestOutboxId: id(2),
+          caller: "resume",
+          correlationId: id(3),
+        }),
+      ).resolves.toMatchObject({ outcome: "control", intent: { operation } });
+      expect(execute).toHaveBeenCalledTimes(2);
+      const mapping = JSON.parse(execute.mock.calls[1]!.at(-1) as string);
+      expect(mapping).toEqual(
+        [0, 1, 2].map((index) => ({
+          body: "<p>Hello {{firstName}}.</p><p>Priya Nair<br />Talent Partner @ Synthetic Co</p>",
+          position: index + 1,
+          providerDelay: [3, 4, 0][index],
+          providerStep: `0_${index}_0`,
+          sourceStepId: id(20 + index),
+          sourcePosition: index + 1,
+          subject: index === 0 ? "An Engineer role for {{firstName}}" : "",
+        })),
+      );
+      expect(JSON.parse(execute.mock.calls[1]!.at(-2) as string)).toEqual(
+        source,
+      );
+    },
+  );
+
   it.each([undefined, `sha256:${"a".repeat(64)}`])(
     "keeps credential scope outside application identity: %s",
     async (digest) => {

@@ -87,7 +87,12 @@ const authAssuranceLevel = `enum assurance_level {
   @@schema("auth")
 }`;
 
-const inferredManyRelationFixture = `model campaign_versions {
+const inferredManyRelationFixture = `model sequence_enrollments {
+  sequence_send_plans sequence_send_plans?
+  @@schema("app")
+}
+
+model campaign_versions {
   campaigns_campaigns_current_version_id_id_company_idTocampaign_versions  campaigns?
   campaigns_campaigns_launched_version_id_id_company_idTocampaign_versions campaigns?
 
@@ -276,6 +281,7 @@ test("normalizes every reviewed many-side relation including historical sourcing
   const sanitized = sanitizePrismaMultiSchemaIntrospection(raw);
 
   assert.match(sanitized, /sourcing_runs\s+sourcing_runs\[\]/u);
+  assert.match(sanitized, /sequence_send_plans\s+sequence_send_plans\[\]/u);
   assert.match(
     sanitized,
     /strategy_agent_turns_strategy_agent_turns_member_message_id_conversation_id_strategy_id_role_id_company_idTostrategy_messages\s+strategy_agent_turns\[\]/u,
@@ -287,7 +293,7 @@ test("normalizes every reviewed many-side relation including historical sourcing
   assert.doesNotMatch(sanitized, /sourcing_runs\s+sourcing_runs\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    22,
+    23,
   );
 });
 

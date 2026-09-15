@@ -13,15 +13,15 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts sending safety pauses, historical control recovery and account-bound day authority", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260915040000");
+  it("accepts guarded recovery, remaining plans and historical copy attribution", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260915070000");
     // The web reads per-stage evidence coverage and released route pools
     // (PRO-211), after a released cohort's cause and the pinned route minimum
     // (PRO-210) and route allocations and generation refusals (PRO-203).
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260913190100");
-    // Workflow composition requires account-bound day-control loading and
-    // immutable historical control recovery, not merely the original ports.
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260915040000");
+    // Workflow composition requires actual provider-position attribution and
+    // the current remaining plan, not merely the original control ports.
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260915070000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
   });
   it.each([

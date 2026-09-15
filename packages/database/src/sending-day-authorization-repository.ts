@@ -291,12 +291,22 @@ export function createSendingDayAuthorizationRepository(
           const mapping =
             serialization === null
               ? null
-              : serialization.sourceSteps.map((sourceStep, index) => ({
-                  position: index + 1,
-                  providerDelay: providerSteps?.[index]?.delay,
-                  sourceStepId: sourceStep.sourceStepId,
-                  sourcePosition: sourceStep.position,
-                }));
+              : serialization.sourceSteps.map((sourceStep, index) => {
+                  const providerStep = providerSteps?.[index];
+                  if (providerStep === undefined)
+                    throw new Error(
+                      "sending_day_authorization_invalid_serialization",
+                    );
+                  return {
+                    body: providerStep.variants[0].body,
+                    position: index + 1,
+                    providerDelay: providerStep.delay,
+                    providerStep: `0_${index}_0`,
+                    sourceStepId: sourceStep.sourceStepId,
+                    sourcePosition: sourceStep.position,
+                    subject: providerStep.variants[0].subject,
+                  };
+                });
           const enqueued = resultValue(
             await execute`select private.enqueue_sending_day_control_candidate(
               ${prepared.intent.requestId}::uuid,${prepared.intent.providerCampaignId}::uuid,
