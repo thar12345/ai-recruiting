@@ -230,7 +230,10 @@ only through reconciliation mode; without that exact liability the current
 readiness gate still holds the work. `release-sends-v1` is the sole checked
 lead-push worker: it recovers unfinished batches before fresh demand, uses the
 database-authored request hash and a durable dispatch fence, and admits
-permanent or unauthorized provider failure atomically. It composes the provider
+permanent or unauthorized provider failure atomically. Lead adoption requires a
+complete listing and a unique provider/enrollment identity with a case-insensitive
+email match. Incomplete or conflicting evidence stays pending with its debit
+retained; recovery lists again without adding the lead again. It composes the provider
 adapter only when `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1`,
 `SENDING_RELEASE_ENABLED=1`, and `INSTANTLY_API_KEY` are all present; both
 exact-`1` gates default off and are not activated by the
