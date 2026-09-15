@@ -75,15 +75,15 @@ not reset local state, start shared servers, or perform provider effects.
 
 ## Validation evidence
 
-| Scope                  | Evidence                                                                                                                                        | Result                                                                        |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Toolchain              | Pinned Node 24.19.0 and pnpm 11.24.0; frozen install                                                                                            | Passed                                                                        |
-| Provider lead readback | Real `status_summary.lastStep.stepID = 0_0_0`                                                                                                   | Passed adapter regression and live readback                                   |
-| Recovery pagination    | 200 suppressed leads with 100-item provider page maximum                                                                                        | Passed regression                                                             |
-| Repository             | `pnpm check` on Node 24.19.0                                                                                                                    | Passed; 11,122 script/package tests, lint/types and both provider-free builds |
-| Database               | Every `supabase/tests/*.test.sql` via `psql -v ON_ERROR_STOP=1` on owned clean `sending_final`                                                  | 137 suites / 5,611 assertions passed                                          |
-| Concurrency            | `pnpm exec tsx scripts/local/verify-reply-handoff-concurrency.ts --database-port=55522 --allow-alternate-local-port --confirm-disposable-local` | Passed actual two-session schedules                                           |
-| Browser/workflow CI    | Existing authenticated E2E plus dirty-editor, launched-preview and observation-driven Members screenshot attachments                            | Latest observation-driven browser run pending isolated GitHub checks          |
+| Scope                  | Evidence                                                                                                                                        | Result                                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Toolchain              | Pinned Node 24.19.0 and pnpm 11.24.0; frozen install                                                                                            | Passed                                                                                   |
+| Provider lead readback | Real `status_summary.lastStep.stepID = 0_0_0`                                                                                                   | Passed adapter regression and live readback                                              |
+| Recovery pagination    | 200 suppressed leads with 100-item provider page maximum                                                                                        | Passed regression                                                                        |
+| Repository             | `pnpm check` on Node 24.19.0                                                                                                                    | Passed; 11,123 script/package tests, lint/types and both provider-free builds            |
+| Database               | Every `supabase/tests/*.test.sql` via `psql -v ON_ERROR_STOP=1` on owned clean `sending_final`                                                  | 137 suites / 5,611 assertions passed                                                     |
+| Concurrency            | `pnpm exec tsx scripts/local/verify-reply-handoff-concurrency.ts --database-port=55522 --allow-alternate-local-port --confirm-disposable-local` | Passed actual two-session schedules                                                      |
+| Browser/workflow CI    | Existing authenticated E2E plus dirty-editor, launched-preview and observation-driven Members screenshot attachments                            | Members transitions passed on ca13204d; full browser gate awaits Publish baseline repair |
 
 ### Reproduced defects and remediation
 
@@ -173,6 +173,20 @@ not reset local state, start shared servers, or perform provider effects.
   Eight unit regressions also verify actual helper connection ordering, restricted
   worker-only commands, transaction rollback and cleanup; the full `pnpm check`
   passed 11,122 tests after the connection repair.
+- Revision `ca13204d` passed Database CI and all new Members browser scenarios
+  without retries: worker-confirmed manual Stop/Resume, observation-driven
+  step/final-send/reply transitions, late replies, automatic refresh, reload and
+  dirty-copy preservation. Their retained screenshots were visually inspected.
+  Production browser CI still failed two separate Publish cases: their global
+  provider-effect count expected an empty database but now saw three legitimate
+  synthetic effects from those preceding Members tests. The failure occurs
+  before the Publish click. The correction preserves immutable test history
+  and compares the global count against a pre-fixture baseline, while retaining
+  exact role-scoped zero-intent and unchanged campaign assertions. Full rerun
+  remains required; no workflow, permission or product behavior is changed.
+  The nine fixture regressions, web types/lint and a read-only check against the
+  three retained effects in owned PostgreSQL passed; the full `pnpm check`
+  passed 11,123 tests and both builds after this baseline correction.
 
 ### Database evidence
 

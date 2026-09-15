@@ -14,6 +14,7 @@ const database = vi.hoisted(() => ({
   }>,
   failWorkerQuery: null as string | null,
   missingScope: false,
+  providerEffects: 3,
   scope: {
     enrollment_id: "11111111-1111-4111-8111-111111111111",
     version_id: "22222222-2222-4222-8222-222222222222",
@@ -71,6 +72,11 @@ vi.mock("pg", () => ({
       )
         return { rows: [] };
       if (this.login === "owner") {
+        if (
+          sql ===
+          "select count(*)::integer as total from app.idempotency_records where scope = 'provider_effect:instantly'"
+        )
+          return { rows: [{ total: database.providerEffects }] };
         if (sql.startsWith("select enrollment.id as enrollment_id"))
           return { rows: database.missingScope ? [] : [database.scope] };
         if (sql.startsWith("select id from app.enrollment_control_transitions"))
@@ -113,6 +119,7 @@ vi.mock("pg", () => ({
 import {
   applySyntheticMemberSendingObservation,
   confirmSyntheticMemberSendingControl,
+  readInstantlyProviderEffectCount,
 } from "../e2e/outreach-members-fixture";
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection";
 import { localWorkerDatabaseUrl } from "../../../scripts/local/environment";
@@ -159,9 +166,30 @@ beforeEach(() => {
   database.queries.length = 0;
   database.failWorkerQuery = null;
   database.missingScope = false;
+  database.providerEffects = 3;
 });
 
 describe("Sending browser fixtures use the real worker login", () => {
+  it("retains a nonzero global provider-effect baseline without opening a worker or altering history", async () => {
+    await expect(readInstantlyProviderEffectCount()).resolves.toBe(3);
+    expect(database.connections).toHaveLength(1);
+    expect(database.events.slice(-2)).toEqual(["owner:commit", "owner:end"]);
+    expect(
+      database.queries.filter(({ sql }) => sql.startsWith("select")),
+    ).toEqual([
+      {
+        login: "owner",
+        sql: "select count(*)::integer as total from app.idempotency_records where scope = 'provider_effect:instantly'",
+        values: [],
+      },
+    ]);
+    expect(
+      database.queries.every(
+        ({ sql }) => !/\b(?:insert|update|delete|grant)\b/iu.test(sql),
+      ),
+    ).toBe(true);
+  });
+
   it.each(["first_send", "final_send"] as const)(
     "records and attributes %s only after committing the owner scope",
     async (event) => {

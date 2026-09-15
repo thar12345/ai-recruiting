@@ -986,6 +986,20 @@ export async function readEnrichmentIntentFootprint(roleId: string): Promise<
   });
 }
 
+/** Existing synthetic control history is retained; only a change is a new effect. */
+export async function readInstantlyProviderEffectCount(): Promise<number> {
+  return withMembersFixtureOwner(async (owner) => {
+    const result = await owner.query<{ total: number }>(
+      `select count(*)::integer as total from app.idempotency_records
+       where scope = 'provider_effect:instantly'`,
+    );
+    const total = result.rows[0]?.total;
+    if (total === undefined)
+      throw new Error("Synthetic provider effect count unavailable");
+    return total;
+  });
+}
+
 export async function readSendingIntentFootprint(roleId: string): Promise<
   Readonly<{
     controlRequests: number;
