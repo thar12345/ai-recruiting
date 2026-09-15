@@ -123,14 +123,14 @@ export function sendingDayAuthorizationPortsFor(
   return Object.freeze({
     days: {
       loadNext: store.loadNextSendingDayControl,
-      settle: (input) =>
-        store.settleSendingDayControl({ ...input, readback: null }),
+      settle: store.settleSendingDayControl,
     } satisfies SendingDayAuthorizationStore,
     controls: {
       admit: async () => Object.freeze({ outcome: "unavailable" as const }),
       claim: store.claimSendingDayControl,
       recheck: store.recheckSendingDayControl,
-      settle: store.settleSendingDayControl,
+      settle: (input) =>
+        store.settleSendingDayControl({ ...input, readback: null }),
       readSettlement: store.readSendingDayControlSettlement,
     } satisfies SendingControlStore,
   });

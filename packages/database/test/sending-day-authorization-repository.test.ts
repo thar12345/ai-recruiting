@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createSendingDayAuthorizationRepository,
+  sendingDayAuthorizationPortsFor,
   sendingDayAuthorizationStoreFor,
+  type SendingDayAuthorizationQueryExecutor,
 } from "../src/sending-day-authorization-repository.ts";
 
 const id = (n: number) =>
@@ -12,6 +14,91 @@ const sanitizer = {
 };
 
 describe("sending day authorization repository", () => {
+  it.each(["configure_day", "activate", "pause"] as const)(
+    "preserves the %s settlement proof through the real worker bridge and SQL adapter",
+    async (operation) => {
+      const execute = vi.fn<SendingDayAuthorizationQueryExecutor>(async () => [
+        { value: { outcome: "stale" } },
+      ]);
+      const ports = sendingDayAuthorizationPortsFor(
+        createSendingDayAuthorizationRepository(execute, sanitizer),
+      );
+      const now = Date.parse("2026-09-14T16:00:00Z");
+      const input = {
+        intent: {
+          requestId: id(1),
+          providerCampaignId: id(2),
+          campaignId: id(3),
+          roleId: id(4),
+          companyId: id(5),
+          sendingInboxId: id(6),
+          providerConnectionId: id(7),
+          controlOrdinal: 1,
+          desiredGeneration: 2,
+          subject: {
+            kind: "provider_campaign_transition" as const,
+            id: id(8),
+            transitionKind:
+              operation === "pause"
+                ? ("pause" as const)
+                : ("authorize_day" as const),
+          },
+          operation,
+          requestHash: "a".repeat(64),
+        },
+        fence: {
+          ownerToken: id(9),
+          ownerGeneration: 1,
+          effectToken: id(10),
+          effectGeneration: 1,
+          acquiredAt: now,
+          expiresAt: now + 60_000,
+        },
+        observation: {
+          resolution: "confirmed" as const,
+          externalId: id(11),
+          reason: "readback" as const,
+        },
+        correlationId: id(12),
+      };
+      const readback = {
+        externalId: id(11),
+        sourceVersionId: id(13),
+        payloadSha256: "b".repeat(64),
+        authorization: {
+          mailboxId: id(6),
+          providerCampaignId: id(2),
+          policyRevision: "policy-v1",
+          generation: 2,
+          totalAllowance: 15,
+          window: {
+            policyDay: "2026-09-14",
+            timeZone: "America/Toronto",
+            opensAt: now - 3_600_000,
+            closesAt: now + 3_600_000,
+          },
+          verifiedAt: now,
+          providerState:
+            operation === "activate"
+              ? ("active" as const)
+              : ("inactive" as const),
+        },
+      };
+      const result =
+        operation === "pause"
+          ? await ports.controls.settle(input)
+          : await ports.days.settle({ ...input, readback });
+      expect(result).toEqual({ outcome: "stale" });
+      expect(execute).toHaveBeenCalledOnce();
+      expect(execute.mock.calls[0]?.at(-1)).toEqual(
+        operation === "pause" ? null : JSON.stringify(readback),
+      );
+      execute.mockClear();
+      await ports.days.settle({ ...input, readback: null });
+      expect(execute.mock.calls[0]?.at(-1)).toBeNull();
+    },
+  );
+
   it("exposes the complete worker store and refuses an incomplete handle", () => {
     const repository = createSendingDayAuthorizationRepository(
       vi.fn(),
