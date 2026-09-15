@@ -81,6 +81,15 @@ function actionErrorKey(code: SourcingOverrideActionErrorCode) {
   return keys[code];
 }
 
+const evaluationWorkStatusMessageKeys = Object.freeze({
+  awaiting_prompt: "awaitingPrompt",
+  cancelled: "cancelled",
+  failed: "failed",
+  pending: "pending",
+  processing: "processing",
+  succeeded: "succeeded",
+} as const);
+
 function exclusionKey(result: SourcingSurfaceResultView) {
   return result.exclusionReason === null
     ? "identity_conflict"
@@ -163,7 +172,9 @@ function EvaluationSummary({
         <p className="type-caption text-muted-foreground">
           {t("evaluation.work", {
             generation: evaluation.workGeneration,
-            status: evaluation.workStatus,
+            status: t(
+              `evaluation.workStatuses.${evaluationWorkStatusMessageKeys[evaluation.workStatus]}`,
+            ),
           })}
         </p>
       </div>
@@ -373,11 +384,8 @@ function RecentContactOverrideDialog({
             >
               <AlertCircleIcon aria-hidden="true" />
               <AlertTitle>{t("failureTitle")}</AlertTitle>
-              <AlertDescription className="flex flex-col gap-1">
-                <span>{t(`errors.${actionErrorKey(state.code)}`)}</span>
-                <span className="font-mono type-caption break-all">
-                  {t("correlation", { id: state.correlationId })}
-                </span>
+              <AlertDescription>
+                {t(`errors.${actionErrorKey(state.code)}`)}
               </AlertDescription>
             </Alert>
           ) : null}

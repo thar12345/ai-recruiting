@@ -161,14 +161,6 @@ function stateBadgeVariant(state: StrategyWorkspaceSnapshot["state"]) {
   return "secondary" as const;
 }
 
-function Identifier({ children }: Readonly<{ children: string }>) {
-  return (
-    <code className="font-mono type-caption break-all text-foreground">
-      {children}
-    </code>
-  );
-}
-
 function DefinitionItem({
   label,
   value,
@@ -199,31 +191,11 @@ function CurrentInputs({ workspace }: StrategyWorkspaceProps) {
       >
         {t("inputs.title")}
       </h3>
-      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <DefinitionItem
-          label={t("inputs.roleBrainVersion")}
-          value={
-            workspace.roleBrain.currentVersionId === null ? (
-              t("inputs.unavailable")
-            ) : (
-              <Identifier>{workspace.roleBrain.currentVersionId}</Identifier>
-            )
-          }
-        />
+      <dl className="grid gap-3 sm:grid-cols-2">
         <DefinitionItem
           label={t("inputs.roleBrainApproval")}
           value={
             roleBrainApproved ? t("inputs.approved") : t("inputs.notApproved")
-          }
-        />
-        <DefinitionItem
-          label={t("inputs.companyBrainVersion")}
-          value={
-            workspace.companyBrain.currentVersionId === null ? (
-              t("inputs.unavailable")
-            ) : (
-              <Identifier>{workspace.companyBrain.currentVersionId}</Identifier>
-            )
           }
         />
         <DefinitionItem
@@ -237,7 +209,7 @@ function CurrentInputs({ workspace }: StrategyWorkspaceProps) {
   );
 }
 
-function StrategyProvenance({ workspace }: StrategyWorkspaceProps) {
+function StrategyDetails({ workspace }: StrategyWorkspaceProps) {
   const t = useTranslations("Product.Role.sourcing.strategy");
   const format = useFormatter();
   const version = workspace.currentVersion;
@@ -250,26 +222,16 @@ function StrategyProvenance({ workspace }: StrategyWorkspaceProps) {
 
   return (
     <section
-      aria-labelledby="strategy-provenance-title"
+      aria-labelledby="strategy-details-title"
       className="flex flex-col gap-3"
     >
       <h3
         className="font-heading type-card-title font-semibold"
-        id="strategy-provenance-title"
+        id="strategy-details-title"
       >
         {t("metadata.title")}
       </h3>
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {workspace.strategy === null ? null : (
-          <DefinitionItem
-            label={t("metadata.strategyId")}
-            value={<Identifier>{workspace.strategy.id}</Identifier>}
-          />
-        )}
-        <DefinitionItem
-          label={t("metadata.versionId")}
-          value={<Identifier>{version.id}</Identifier>}
-        />
         <DefinitionItem
           label={t("metadata.createdAt")}
           value={format.dateTime(version.createdAt, {
@@ -277,32 +239,12 @@ function StrategyProvenance({ workspace }: StrategyWorkspaceProps) {
             timeStyle: "short",
           })}
         />
-        <DefinitionItem
-          label={t("metadata.roleBrainVersion")}
-          value={<Identifier>{version.roleBrainVersionId}</Identifier>}
-        />
-        <DefinitionItem
-          label={t("metadata.companyBrainVersion")}
-          value={
-            version.companyBrainVersionId === null ? (
-              t("inputs.unavailable")
-            ) : (
-              <Identifier>{version.companyBrainVersionId}</Identifier>
-            )
-          }
-        />
         {version.creationChannel === null ? null : (
           <DefinitionItem
             label={t("metadata.creationChannel")}
             value={t(
               `metadata.channels.${creationChannelMessageKeys[version.creationChannel]}` as const,
             )}
-          />
-        )}
-        {version.initiatedByMemberId === null ? null : (
-          <DefinitionItem
-            label={t("metadata.createdBy")}
-            value={<Identifier>{version.initiatedByMemberId}</Identifier>}
           />
         )}
         {version.reason === null ? null : (
@@ -319,57 +261,14 @@ function StrategyProvenance({ workspace }: StrategyWorkspaceProps) {
             })}
           />
         )}
-        {version.aiRun === null ? null : (
-          <>
-            <DefinitionItem
-              label={t("metadata.promptVersion")}
-              value={<Identifier>{version.aiRun.promptVersionId}</Identifier>}
-            />
-            <DefinitionItem
-              label={t("metadata.provider")}
-              value={version.aiRun.provider}
-            />
-            <DefinitionItem
-              label={t("metadata.model")}
-              value={version.aiRun.model}
-            />
-            <DefinitionItem
-              label={t("metadata.tokenUsageLabel")}
-              value={
-                version.aiRun.usageMeasurementStatus === "unknown"
-                  ? t("metadata.tokenUsageUnknown")
-                  : t("metadata.tokenUsage", {
-                      input: version.aiRun.inputTokenCount,
-                      output: version.aiRun.outputTokenCount,
-                    })
-              }
-            />
-          </>
-        )}
         {workspace.latestApproval === null ? null : (
-          <>
-            <DefinitionItem
-              label={t("metadata.approvedVersion")}
-              value={
-                <Identifier>{workspace.latestApproval.versionId}</Identifier>
-              }
-            />
-            <DefinitionItem
-              label={t("metadata.approvedBy")}
-              value={
-                <Identifier>
-                  {workspace.latestApproval.approvedByMemberId}
-                </Identifier>
-              }
-            />
-            <DefinitionItem
-              label={t("metadata.approvedAt")}
-              value={format.dateTime(workspace.latestApproval.approvedAt, {
-                dateStyle: "medium",
-                timeStyle: "short",
-              })}
-            />
-          </>
+          <DefinitionItem
+            label={t("metadata.approvedAt")}
+            value={format.dateTime(workspace.latestApproval.approvedAt, {
+              dateStyle: "medium",
+              timeStyle: "short",
+            })}
+          />
         )}
       </dl>
     </section>
@@ -385,14 +284,12 @@ function LatestGeneration({ workspace }: StrategyWorkspaceProps) {
     }>,
   ) => {
     if (refusal.validationErrorCode === null)
-      return t("generationRefusals.provider", { code: refusal.errorCode });
+      return t("generationRefusals.provider");
     const named = namedStrategyGenerationRefusalCode(
       refusal.validationErrorCode,
     );
     return named === null
-      ? t("generationRefusals.validation", {
-          code: refusal.validationErrorCode,
-        })
+      ? t("generationRefusals.validation")
       : t(`generationRefusals.codes.${named}`);
   };
   const format = useFormatter();
@@ -411,14 +308,6 @@ function LatestGeneration({ workspace }: StrategyWorkspaceProps) {
         {t("generation.title")}
       </h3>
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <DefinitionItem
-          label={t("generation.jobId")}
-          value={<Identifier>{generation.jobId}</Identifier>}
-        />
-        <DefinitionItem
-          label={t("generation.correlationId")}
-          value={<Identifier>{generation.correlationId}</Identifier>}
-        />
         <DefinitionItem
           label={t("generation.requestedAt")}
           value={format.dateTime(generation.createdAt, {
@@ -460,12 +349,6 @@ function LatestGeneration({ workspace }: StrategyWorkspaceProps) {
               dateStyle: "medium",
               timeStyle: "short",
             })}
-          />
-        )}
-        {generation.errorCode === null ? null : (
-          <DefinitionItem
-            label={t("generation.errorCode")}
-            value={<Identifier>{generation.errorCode}</Identifier>}
           />
         )}
         {generation.refusals.length === 0 ? null : (
@@ -801,7 +684,7 @@ export function StrategyPanel({
           </Empty>
         ) : (
           <>
-            <StrategyProvenance workspace={workspace} />
+            <StrategyDetails workspace={workspace} />
             <LatestGeneration workspace={workspace} />
             <StrategyReviewControls
               approvalIdempotencyKey={

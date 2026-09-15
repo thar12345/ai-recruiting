@@ -185,11 +185,8 @@ function DialogActionError({
     <Alert variant="destructive">
       <AlertCircleIcon aria-hidden="true" />
       <AlertTitle>{t("actionError.title")}</AlertTitle>
-      <AlertDescription className="flex flex-col gap-1">
-        <span>{t(`actionError.errors.${actionErrorKey(state.code)}`)}</span>
-        <span className="font-mono type-caption break-all">
-          {t("actionError.correlation", { id: state.correlationId })}
-        </span>
+      <AlertDescription>
+        {t(`actionError.errors.${actionErrorKey(state.code)}`)}
       </AlertDescription>
     </Alert>
   );
@@ -204,11 +201,8 @@ function RetryUnconfirmed({
     <Alert variant="warning">
       <TriangleAlertIcon aria-hidden="true" />
       <AlertTitle>{t("lifecycle.retry.unconfirmed.title")}</AlertTitle>
-      <AlertDescription className="flex flex-col gap-1">
-        <span>{t("lifecycle.retry.unconfirmed.description")}</span>
-        <span className="font-mono type-caption break-all">
-          {t("actionError.correlation", { id: state.correlationId })}
-        </span>
+      <AlertDescription>
+        {t("lifecycle.retry.unconfirmed.description")}
       </AlertDescription>
     </Alert>
   );
@@ -860,13 +854,8 @@ export function SourcingRunPanel({
               <Alert key={index} variant="destructive">
                 <AlertCircleIcon aria-hidden="true" />
                 <AlertTitle>{t("actionError.title")}</AlertTitle>
-                <AlertDescription className="flex flex-col gap-1">
-                  <span>
-                    {t(`actionError.errors.${actionErrorKey(state.code)}`)}
-                  </span>
-                  <span className="font-mono type-caption break-all">
-                    {t("actionError.correlation", { id: state.correlationId })}
-                  </span>
+                <AlertDescription>
+                  {t(`actionError.errors.${actionErrorKey(state.code)}`)}
                 </AlertDescription>
               </Alert>
             ) : null,
