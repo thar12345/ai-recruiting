@@ -44,6 +44,118 @@ const bothLeads = [
  * provider fake records those as different facts.
  */
 describe("runOrderedLeadsAdd", () => {
+  it("matches provider addresses using canonical case-insensitive identity", async () => {
+    const store = createFakeReleaseStore({
+      batches: [batch({ batchId: "batch-one" })],
+      claim: [claimed("reconcile")],
+    });
+    const provider = createFakeSendingCampaign({
+      listLeads: [
+        {
+          interrupt: null,
+          result: leadPage(
+            bothLeads.map((lead) => ({
+              ...lead,
+              email: lead.email?.toUpperCase() ?? null,
+            })),
+          ),
+        },
+      ],
+    });
+
+    await runOrderedLeadsAdd(
+      { store: store.store, provider: provider.port },
+      command,
+      clock,
+    );
+
+    expect(store.settlements[0]?.resolution).toBe("confirmed");
+    expect(
+      store.enrollmentSettlements[0]?.items.map((item) => item.normalizedEmail),
+    ).toEqual(["a@example.test", "b@example.test"]);
+    expect(provider.callsTo("addLeads")).toHaveLength(0);
+  });
+
+  it.each([false, true])(
+    "keeps two provider IDs for one enrollment ambiguous (across pages: %s)",
+    async (acrossPages) => {
+      const first = bothLeads[0]!;
+      const duplicate = { ...first, id: "different-provider-lead" };
+      const store = createFakeReleaseStore({
+        batches: [batch({ batchId: "batch-one" })],
+        claim: [claimed("reconcile")],
+      });
+      const provider = createFakeSendingCampaign({
+        listLeads: acrossPages
+          ? [
+              { interrupt: null, result: leadPage([first], "more") },
+              { interrupt: null, result: leadPage([duplicate, bothLeads[1]!]) },
+            ]
+          : [{ interrupt: null, result: leadPage([...bothLeads, duplicate]) }],
+      });
+
+      await runOrderedLeadsAdd(
+        { store: store.store, provider: provider.port },
+        command,
+        clock,
+      );
+
+      expect(store.settlements[0]?.resolution).toBe("ambiguous");
+      expect(store.enrollmentSettlements[0]?.items).toMatchObject([
+        {
+          sequenceEnrollmentId: "enrollment-a",
+          outcome: "not_observed",
+          providerLeadId: null,
+        },
+        { sequenceEnrollmentId: "enrollment-b", outcome: "accepted" },
+      ]);
+      expect(provider.callsTo("addLeads")).toHaveLength(0);
+    },
+  );
+
+  it.each([false, true])(
+    "deduplicates repeated provider IDs only when identity agrees (conflicting identity: %s)",
+    async (conflictingIdentity) => {
+      const first = bothLeads[0]!;
+      const repeated = conflictingIdentity
+        ? { ...bothLeads[1]!, id: first.id }
+        : { ...first };
+      const store = createFakeReleaseStore({
+        batches: [batch({ batchId: "batch-one" })],
+        claim: [claimed("reconcile")],
+      });
+      const provider = createFakeSendingCampaign({
+        listLeads: [
+          { interrupt: null, result: leadPage([first], "more") },
+          {
+            interrupt: null,
+            result: leadPage(
+              conflictingIdentity ? [repeated] : [repeated, bothLeads[1]!],
+            ),
+          },
+        ],
+      });
+
+      await runOrderedLeadsAdd(
+        { store: store.store, provider: provider.port },
+        command,
+        clock,
+      );
+
+      expect(store.settlements[0]?.resolution).toBe(
+        conflictingIdentity ? "ambiguous" : "confirmed",
+      );
+      expect(
+        store.enrollmentSettlements[0]?.items.map((item) => item.outcome),
+      ).toEqual(
+        conflictingIdentity
+          ? ["not_observed", "not_observed"]
+          : ["accepted", "accepted"],
+      );
+      expect(provider.callsTo("addLeads")).toHaveLength(0);
+    },
+  );
+
   it.each(["authorization_expired", "authorization_revoked"] as const)(
     "does not add leads when release authority is %s",
     async (reason) => {
@@ -417,7 +529,78 @@ describe("runOrderedLeadsAdd", () => {
 
       expect(store.enrollmentSettlements[0]?.listingComplete).toBe(false);
       expect(store.settlements[0]?.resolution).toBe("ambiguous");
+      expect(
+        store.enrollmentSettlements[0]?.items.map((item) => item.outcome),
+      ).toEqual(["not_observed", "not_observed"]);
     });
+
+    it.each([false, true])(
+      "recovers an incomplete listing without adopting unseen conflicts or adding again (conflict: %s)",
+      async (conflict) => {
+        const first = bothLeads[0]!;
+        const store = createFakeReleaseStore({
+          batches: [
+            batch({
+              batchId: "batch-one",
+              members: [
+                member({
+                  sequenceEnrollmentId: "enrollment-a",
+                  normalizedEmail: "a@example.test",
+                }),
+              ],
+            }),
+          ],
+          claim: [claimed("perform"), claimed("reconcile")],
+        });
+        const provider = createFakeSendingCampaign({
+          addLeads: [{ interrupt: null, result: acceptedAdd(1) }],
+          listLeads: [
+            { interrupt: null, result: leadPage([first], "more") },
+            { interrupt: "before_request" },
+            {
+              interrupt: null,
+              result: leadPage(
+                conflict
+                  ? [first, { ...first, id: "different-provider-lead" }]
+                  : [first],
+              ),
+            },
+          ],
+        });
+
+        const initial = await runOrderedLeadsAdd(
+          { store: store.store, provider: provider.port },
+          command,
+          clock,
+        );
+        expect(initial).toMatchObject({
+          outcome: "added",
+          accepted: 0,
+          listingComplete: false,
+        });
+        expect(store.settlements[0]?.resolution).toBe("ambiguous");
+        expect(store.enrollmentSettlements[0]?.items).toMatchObject([
+          { outcome: "not_observed", providerLeadId: null },
+        ]);
+
+        const recovered = await runOrderedLeadsAdd(
+          { store: store.store, provider: provider.port },
+          command,
+          clock,
+        );
+        expect(recovered).toMatchObject({
+          outcome: "reconciled",
+          accepted: conflict ? 0 : 1,
+          listingComplete: true,
+        });
+        expect(store.settlements[1]?.resolution).toBe(
+          conflict ? "ambiguous" : "confirmed",
+        );
+        expect(provider.callsTo("addLeads")).toHaveLength(1);
+        expect(provider.dispatchesTo("addLeads")).toHaveLength(1);
+        expect(store.callsTo("releaseMembers")).toHaveLength(0);
+      },
+    );
 
     it("follows every provider page before declaring readback complete", async () => {
       const store = createFakeReleaseStore({

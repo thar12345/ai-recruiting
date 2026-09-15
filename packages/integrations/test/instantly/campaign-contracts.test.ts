@@ -704,6 +704,22 @@ describe("campaign-scoped lead contracts", () => {
       ).adapter.addLeads(INPUT, context(), markDispatched),
     ).toMatchObject({ outcome: "ambiguous" });
   });
+  it("preserves mixed-case provider addresses after case-insensitive scope validation", async () => {
+    const h = harness(() =>
+      jsonResponse({ items: [lead({ email: EMAIL.toUpperCase() })] }),
+    );
+    expect(
+      await h.adapter.listLeads(
+        { ...PAGE, campaignId: CAMPAIGN, emails: [EMAIL] },
+        context(),
+      ),
+    ).toMatchObject({
+      outcome: "accepted",
+      value: {
+        items: [{ email: EMAIL.toUpperCase(), enrollmentId: ENROLLMENT }],
+      },
+    });
+  });
   it.each([
     null,
     {},

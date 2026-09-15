@@ -113,7 +113,11 @@ and raise one deduplicated operator task atomically. The production adapter is
 selected only when `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1`,
 `SENDING_RELEASE_ENABLED=1`, and `INSTANTLY_API_KEY` are all present. Both gates
 are independent, exact-`1`, default-off and not activated by
-this checked implementation.
+this checked implementation. Lead readback requires exhausted pagination before
+adopting any enrollment. Provider addresses match canonical email casing, repeated
+identical identities may deduplicate, and conflicting provider/enrollment identities
+remain pending evidence. Incomplete readback preserves the debit and recovers
+through listing without another add.
 
 The provider-free SND-19 production-port journey carries one persisted Role and
 Campaign Membership through protected Publish, injected fake enrichment,

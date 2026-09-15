@@ -1079,7 +1079,12 @@ worker recovers unfinished batches before fresh admission, fingerprints its
 ordered control with the database-authored batch hash, rechecks every safety
 operand, then records a fenced dispatch marker immediately before HTTP. An
 expired claim with no marker can release its matching effect and requeue; after
-the marker, uncertain completion remains reconcile-only. Retryable definite
+the marker, uncertain completion remains reconcile-only. Readback exhausts the
+listing before adopting any enrollment; a failed later page cannot certify a
+unique identity from an earlier page. Repeated identical provider identities
+deduplicate, conflicting provider IDs or enrollment metadata remain unresolved,
+and addresses compare using canonical email casing. Pending evidence retains the
+debit and recovers through listing without another add. Retryable definite
 rejection may release the current fences. Permanent and unauthorized rejection
 atomically settle the control and batch, preserve the conservative debit, gate
 new admission, and create one operator task; unauthorized also disconnects the
