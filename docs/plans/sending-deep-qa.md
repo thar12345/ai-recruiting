@@ -54,6 +54,21 @@ It also fixes the reachable unavailable Reassign dialog's stale position-minus-o
 “received” claim, using only known sender/mailbox facts when a true count is not
 available. See the restart guide for verification and the next pushed checkpoint.
 
+The be9399fd checkpoint passed Database34949428632 completely. Its Application
+run34949428644 passed repository checks and production200/dev1/Publish12 browser
+tests, including the repaired Members/Reassign cases, but Sending finished6
+passed/5 failed at the shared whole-response-stream synchronizer. All15 attempts
+received two HTTP200 action responses before a stream failed. A pinned Next
+production diagnostic with the actual editor/dialog reproduced native Chromium
+`net::ERR_ABORTED` after a successful action result, while the second action and
+saved/resumed UI still converged; a delayed page render reproduced cancellation
+of both successful streams. The correction waits for both response headers,
+still requires exactly two200 responses and rejects pre-header failures. Every
+existing UI, protected database and production-worker assertion remains intact;
+HTTP success alone is not a business outcome. No product component or runtime
+guard changes. The restart guide records corrected-helper positive/negative
+verification and the next exact-head CI; this does not certify the failed run.
+
 Verify campaign creation and confirmation, exact sequence transfer, sending
 admission and execution, reply-driven stops, completion, independent holds,
 recovery, and truthful UI state. Fix reproducible defects and record separately

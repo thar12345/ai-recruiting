@@ -5,9 +5,59 @@ restart record; [the detailed audit](sending-deep-qa.md) retains earlier evidenc
 
 ## Immediate next action
 
-**Latest pushed checkpoint: `e2ac5fc3159319ad17f3e9cb988be544cb5d9f03`.**
+**Latest pushed checkpoint: `be9399fde1d2a51db4ee955869bcca4b542ec805`.**
+The Members/Reassign correction and this handoff are committed. New exact-head
+[Application34949428644](https://github.com/provena-eng/provena-os/actions/runs/34949428644)
+and [Database34949428632](https://github.com/provena-eng/provena-os/actions/runs/34949428632)
+show **Database34949428632 fully passed**, but **Application34949428644 failed**.
+Repository checks and production200/dev1/Publish12 browser tests all passed,
+including the corrected Members/Reassign cases. Sending-release finished6 passed
+and5 failed: both lost-Pause readback stories and all three remaining-plan edit
+stories failed at `campaign-client-review.spec.ts:109`, with
+`Compound campaign request failed`. Every retry failed at that same helper.
+Log: `/private/tmp/provena-ci-34949428644-failed.log`.
+UI agent is examining the actual attached request-phase metadata and failure
+artifacts before changing the synchronizer or product behavior. Distinguish a
+cancelled streamed RSC response from a genuinely uncommitted Save/Resume; neither
+is yet proven as the cause. Do not increase timeouts or weaken final UI/DB
+assertions. No merge or operator update. This is not an overall-timeout failure:
+the browser suite explicitly failed at10:04UTC, after13.3m in its Sending lane.
+Downloaded artifacts: `/private/tmp/provena-ci-browser-34949428644.nD7aIz`.
+All15 attempts show two same-route action POSTs with HTTP200. Thirteen fail
+the first stream after the second response has headers; two complete the first
+then fail the second stream. None failed before receiving headers. Thus Save
+returned enough action data to invoke Resume in every attempt. The current
+whole-stream oracle throws before final UI/DB convergence assertions run; those
+artifacts alone do not prove Resume's business outcome.
+**Cause now reproduced in pinned Next production:** actual SequenceEditor and
+RetickDialog issue both actions and converge to saved/resumed UI even when
+Chromium reports native `net::ERR_ABORTED` on HTTP200 response streams. One run:
+first200 at497ms, second POST503ms, first stream aborted509ms, second200 at611ms,
+resumed UI638ms. With a3-second page render both200 streams aborted while the
+business UI still converged. The whole-stream-completion oracle is wrong;
+no product component change is indicated. UI agent is changing only the helper
+to wait for exactly two200 response headers and reject pre-header request
+failures, preserving every downstream UI/worker/protected-DB assertion.
+Production diagnostic: `/private/tmp/provena-compound-next.UY6vWo`, port3217;
+server session2286 is stopped and no3217 listener remains. Its README records
+production build/start/audit commands and caveats; no auth/database/provider was
+used. Positive/negative corrected-helper checks
+now pass: four positive production scenarios and three negatives. Explicit
+Resume refusal remains visible; pre-header abort rejects; a truncated second
+HTTP200 response passes transport synchronization but fails the independent
+resumed-business-state assertion. Scoped lint/types,40 component/browser-contract
+tests and11-case release browser discovery pass. Only checked source change is
+`apps/web/e2e/campaign-client-review.spec.ts`; all business assertions remain.
+Full `pnpm check` passed11,218 tests, lint/types and both builds; session29155
+is complete, log
+`/private/tmp/provena-sending-stream-oracle-check-20260915.log`.
+The fix and this updated handoff are ready for the next checkpoint. Query the
+actual Git/PR head and require fresh exact-head CI after push. Do not claim the
+full browser lane has passed yet.
+
+Previous checkpoint: `e2ac5fc3159319ad17f3e9cb988be544cb5d9f03`.
 The single-field Prisma correction is pushed; all migrations through90000 are
-committed and immutable. Fresh current-head checks:
+committed and immutable. Historical exact-e2ac5fc3 checks:
 [Application/browser34943997027](https://github.com/provena-eng/provena-os/actions/runs/34943997027)
 and [Database34943997033](https://github.com/provena-eng/provena-os/actions/runs/34943997033).
 **Database34943997033 completed successfully** on this exact head: clean setup,
@@ -31,15 +81,15 @@ or a substitute for fresh exact-head checks after the browser correction.
 The same review found a reachable UI defect: the unavailable Reassign dialog
 derives “received” count from `stepPosition - 1`. With the corrected projection,
 this invents zero received after one send, and position alone cannot distinguish
-zero sends from one. UI agent is removing quantified claims from unavailable
+zero sends from one. The correction removes quantified claims from unavailable
 mode, retaining known sender/mailbox facts and the explicit capability refusal,
 with regression tests. The six-file correction is now complete and focused
 checks pass37 tests, types, lint and formatting;15 Members browser cases are
 discovered, not executed locally. Full `pnpm check` passed11,218 script/package
 tests, lint/types and both provider-free builds; session3244 is complete,
 log `/private/tmp/provena-sending-member-progress-check-20260915.log`.
-This follow-up is ready to push with this handoff; query the actual Git/PR head
-after resuming and require both new exact-head CI workflows. The preceding
+This follow-up is pushed asbe9399fd; query the actual Git/PR head after resuming
+and require both new exact-head CI workflows. The preceding
 e2ac5fc3 Database success remains historical evidence after another push.
 Do not add a fabricated count or enable reassignment.
 
@@ -370,15 +420,16 @@ query GitHub when resuming; do not trust an old watcher or badge.
 1. Read repository/nested instructions and this audit. Inspect `git status`;
    preserve later handoff bookkeeping. Check current agent status before reuse:
    state owns the final90000/115 fix, provider owns the actual archive proof,
-   UI has completed the six-file correction and scoped verification; state has
-   completed the operator cutover review read-only. Both are frozen again.
+   UI has completed the six-file correction and scoped verification, and is now
+   diagnosing the new five-case compound-action failure from the top of this
+   guide. State has completed the operator cutover review and is frozen.
    No agent may change the operator database while browser CI is red.
    All migrations through90000 are committed and immutable.
 2. Full SQL sweep is green; preserve its final evidence. If SQL changes, use
    `/private/tmp/provena-run-plan-sql-sweep.sh` to run every checked SQL suite on
    owned `sending_final` and retain TAP failures as well as process exit codes.
    Do not mutate that DB during a sweep. No test process is currently running.
-3. Finish the current progress-oracle diagnosis, verify the correction, then push
+3. Finish the current compound-action diagnosis, verify the correction, then push
    one checkpoint and inspect fresh exact-head browser CI. The
    reproduced day-authorization defect is fixed; compound action tests now await
    full responses before retaining the same state assertions. Member Resume,
@@ -407,6 +458,21 @@ query GitHub when resuming; do not trust an old watcher or badge.
 The ignored `test-results/sending-local-update.mts` supports **inspect only**.
 The historical `local-server-cutover.mts` has stale PIDs/head/file lists, no
 backup, and nonfatal readiness failures; do not execute it unchanged.
+
+A separate ignored `test-results/sending-local-upgrade-preflight.mts` now
+provides a source-only `plan` (default), plus explicit CI-gated read-only
+`inspect`. Source-only execution passed for all nine exact be9399fd migration
+sources and canonical statement splits. It permits only this handoff's dirty
+bookkeeping; any other tracked change or different commit refuses. It correctly
+expects pre-upgrade web200/workflows503 at runtime-max90000 and database14060000.
+Its operator/CI inspection has not been executed. There is **no cutover mode**;
+full backup/restore proof and an executor still need implementation/review.
+Do not treat the helper's generated plan as completed backup evidence.
+
+Read-only operator backup-scope check found **1 Storage object in3 buckets**;
+schema remains14060000. No object names or contents were read. Storage is not
+empty: preserve its actual bytes as well as PostgreSQL metadata in the approved
+backup, and recheck the inventory at quiescence. No backup has been taken yet.
 
 After exact-head CI/review passes:
 

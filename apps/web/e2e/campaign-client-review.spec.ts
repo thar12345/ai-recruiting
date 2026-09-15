@@ -29,8 +29,10 @@ const progress = englishMessages.Product.Outreach.sending.progress;
 
 /**
  * Dirty Save + Resume is two serial Server Actions, each with a streamed page
- * response. Wait for both requests, not merely the modal closing after Save.
- * The UI assertions retain their normal deadline after the requests finish.
+ * response. Wait for both response headers, not merely the modal closing after
+ * Save. Next can cancel a page stream after consuming its action result, so
+ * stream completion is not an action-success oracle. The following exact UI
+ * and protected-state assertions, not HTTP 200 alone, prove business success.
  * Metadata deliberately excludes URLs, headers, bodies and action identifiers.
  */
 async function confirmCompoundResume(
@@ -56,7 +58,7 @@ async function confirmCompoundResume(
   });
   const timer = setTimeout(() => {
     rejectCompletion(
-      new Error("Compound campaign Server Actions did not finish within 30s"),
+      new Error("Compound campaign Server Actions did not respond within 30s"),
     );
   }, 30_000);
   function onRequest(request: Request): void {
@@ -78,38 +80,30 @@ async function confirmCompoundResume(
     if (metadata === undefined) return;
     metadata.phase = "headers";
     metadata.status = response.status();
-    void response.finished().then(
-      (error) => {
-        metadata.phase = error === null ? "complete" : "failed";
-        metadata.durationMs = Date.now() - startedAt;
-        if (error !== null) {
-          rejectCompletion(new Error("Compound campaign response failed"));
-          return;
-        }
-        if (
-          requests.size >= 2 &&
-          Array.from(requests.values()).every(
-            (value) => value.phase === "complete",
-          )
-        )
-          resolveCompletion();
-      },
-      () => {
-        metadata.phase = "failed";
-        metadata.durationMs = Date.now() - startedAt;
-        rejectCompletion(new Error("Compound campaign response failed"));
-      },
-    );
+    metadata.durationMs = Date.now() - startedAt;
+    if (
+      requests.size >= 2 &&
+      Array.from(requests.values()).every((value) => value.status !== null)
+    )
+      resolveCompletion();
+  }
+  function onRequestFinished(request: Request): void {
+    const metadata = requests.get(request);
+    if (metadata === undefined) return;
+    metadata.phase = "complete";
+    metadata.durationMs = Date.now() - startedAt;
   }
   function onRequestFailed(request: Request): void {
     const metadata = requests.get(request);
     if (metadata === undefined) return;
     metadata.phase = "failed";
     metadata.durationMs = Date.now() - startedAt;
-    rejectCompletion(new Error("Compound campaign request failed"));
+    if (metadata.status === null)
+      rejectCompletion(new Error("Compound campaign request failed"));
   }
   page.on("request", onRequest);
   page.on("response", onResponse);
+  page.on("requestfinished", onRequestFinished);
   page.on("requestfailed", onRequestFailed);
   try {
     await Promise.all([completion, confirmation.click()]);
@@ -121,6 +115,7 @@ async function confirmCompoundResume(
     clearTimeout(timer);
     page.off("request", onRequest);
     page.off("response", onResponse);
+    page.off("requestfinished", onRequestFinished);
     page.off("requestfailed", onRequestFailed);
     for (const metadata of requests.values()) {
       if (metadata.phase !== "complete" && metadata.phase !== "failed")
