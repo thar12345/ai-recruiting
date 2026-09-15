@@ -3,9 +3,125 @@
 Last updated: 2026-09-15. **QA is active, not signed off.** This is the concise
 restart record; [the detailed audit](sending-deep-qa.md) retains earlier evidence.
 
-## Immediate next action
+## Current status and immediate next action
 
-**Latest pushed checkpoint: `be9399fde1d2a51db4ee955869bcca4b542ec805`.**
+**Local upgrade is blocked on an explicit data-preservation decision.** The
+read-only audit checked all676 validated application FKs. Two fail for the same
+five `contact_safety_checks` rows: both their people and candidacies are missing.
+The other674 passed. All five are `publish` / `allowed`, share timestamp
+`2026-09-14T02:33:48.568064Z` and one Role/Company/correlation, and retain one
+Member publication plus five system enrichment-completion audits. Role and
+Company still exist. These are **not established disposable fixtures**.
+
+The user has been asked asynchronously whether to archive the full contents of
+exactly those five rows into a verified private recovery artifact, then remove
+only those orphans. **No answer or repair approval has been received.** Do not
+delete, relabel, weaken constraints or fabricate missing parents. Both full
+backup sets are retained. No September15 operator migration or merge occurred.
+
+- All Sending source CI on `a5133de4` passed:224 browser cases, the full Database
+  workflow,11,218 local script/package tests and both builds. Detailed run links
+  and historical evidence follow below.
+- Both local update attempts stopped before migration and automatically restored
+  baseline apps. Latest verified listeners: web11790(parent11766),
+  workflows11791(parent11767). Both database ledgers remain14060000 and live
+  release remains disabled. Old updater/inspector process pins are stale.
+- No updater, backup or CI watcher is currently running. All three agents are
+  done. This checkpoint adds a verified disposable-test cleanup correction and
+  this updated handoff; it does not change Sending runtime code. Query the actual
+  Git/PR head and require its fresh CI, rather than treating a5133de4's results
+  as results for a later commit.
+- Await the explicit preservation decision. Then inspect exact private records,
+  take verified archival evidence before any approved repair, audit all FKs
+  again, prove restoration, rehearse migrations and only then retry the local
+  update with freshly reviewed process/head/config pins. Never rerun an old
+  helper blindly or reset the operator database.
+- Final local UI/reload acceptance and the seven ordinary provider-release
+  capabilities remain outstanding. Warm-up and reliable inbox placement are
+  not proven. The software test pass is not a general sending-release sign-off.
+
+The independent cleanup fix is14 lines in
+`scripts/local/verify-staging-ready-pool-admission-concurrency.ts`: Role creation
+commits an automatic Strategy root, so cleanup now removes that exact scoped
+root before its parents and includes it in the no-debris assertion. Actual
+checked harness before the fix left1 dangling Strategy; after the fix it left0
+on two runs. No safety checks were created in either case. All192 app/Auth/Storage
+table counts and sorted-row digests, plus the exact role-membership graph, were
+unchanged after the final run. Scoped lint, formatting, script typecheck and13
+related tests pass. A full repository check was not repeated for this isolated
+test-script delta. Evidence: `/private/tmp/provena-ready-pool-cleanup-evidence.json`
+and `/private/tmp/provena-ready-pool-cleanup-repro.mts`. Only the synthetic orphan
+created by the before-fix reproduction was removed; no operator row was touched.
+
+## Verified CI and local update attempt history
+
+**Latest pushed checkpoint: `a5133de4b8c8daf8292018d49579653c29f6d262`.**
+The production-reproduced stream-oracle fix and this handoff are committed.
+Fresh [Application34957076648](https://github.com/provena-eng/provena-os/actions/runs/34957076648)
+and [Database34957076913](https://github.com/provena-eng/provena-os/actions/runs/34957076913)
+now both **fully passed on exact a5133de4**. Browser results: production200,
+development1, Publish12, Sending-release11 passed (224 total). All five previously
+failing compound-action stories passed their retained UI/worker/DB assertions.
+The final Sending lane finished at11:21UTC in8.3m. Full local checks pass11,218
+tests and both builds. Fresh PR status confirms both checks SUCCESS and
+OPEN/MERGEABLE. No unresolved review threads were found. The reviewed executor's
+CI-gated `inspect` also passed: exact original processes/configuration,
+release=false and canonical old database ledger14060000. The
+reviewed backup/restore/rehearsal/update workflow then ran. **First attempt session49747
+finished with failure before migration.** Configuration and13 backup artifacts
+were captured, but actual restore proof failed. The workflow automatically
+restarted baseline apps; root verified listeners web97689/workflows97688 and both
+database ledgers still14060000. The original pinned PIDs are now obsolete.
+Backup directory `/private/tmp/provena-local-backup-a5133de4` exists and must be
+preserved. The private restore error was diagnosed and failure-stage reporting
+was corrected for the second attempt. Do not blindly re-run the old helper. No merge or
+operator migration. All source CI remains green.
+Actual failure: `restore_data` COPY of `app.ai_run_sources` hit its parent
+`ai_runs` FK. The helper restored all schema/constraints before the data section
+of a full archive, whose TOC assumes PostgreSQL's normal pre-data/data/post-data
+order. This is a backup-helper ordering error, not source corruption. Root chose
+normal full-archive restore ordering with original owners/ACLs, final full
+fingerprints and validated constraints; no replica mode or trigger-disable.
+The separate90000 triggers-enabled historical regression remains proven.
+Retry preparation uses new `-retry2` fixed targets and preserves the first
+archive/failed target. New verified app parents: web97675/workflows97676.
+First failed target `provena-local-restore-proof-a5133de4` remains isolated with
+network mode `none`; do not confuse it with a successful restored backup. No
+first-attempt migration-rehearsal container was created. Existing baseline has
+three NOT VALID constraints and no disabled app triggers; retry was prepared to preserve
+the exact metadata and check those rows separately with rollback-only validation
+in its new disposable target. The original database is not being repaired or
+relabeled as validated. CI watcher49905 is complete (exit0).
+**Retry2 preparation is complete and root-reviewed.** Current ignored helper
+hashes supersede the first-attempt hashes later in this historical guide:
+backup `9b806447e4914e308781ccda7ef027559f3ada6f115840a3384913e85f6a25df`,
+executor `fd88c3dd2a90c287396c954e6e8e7cada88b3aec0d39c54eedc00dd97cf8731e`,
+inspector `56937ef48737e4878759415c4332c286ce3dc2ce5813aaba172c6501be95bf9e`.
+Transaction hash remains0273743f. All backup/proof/rehearsal names now end
+`-retry2`; the explicit apply confirmation does too. First artifacts are retained.
+Refreshed retry2 `inspect` passed. **Retry2 session31745 finished with failure at
+`restore_full_archive`, committed=false, baselineRecovery=ready.** Its13 backup
+artifacts and second isolated failed target are retained. No operator migration
+ran. Provider agent diagnosed this actual new failure; no further attempt is
+authorized by a stale proof. Baseline app PIDs changed again. Investigate
+and verify archive restoration in disposable targets before another app cutover.
+**Actual retry2 blocker: pre-existing operator referential-integrity failure.**
+`contact_safety_checks_candidacy_id_fkey` is marked VALID, but5 of11 safety checks
+reference candidacies absent from the6 existing candidacies. The full restore
+contains exactly the same11/6/5 counts and correctly refuses to recreate that FK.
+No migration ran; root independently verified both ledgers14060000 and baseline
+listeners web11790(parent11766)/workflows11791(parent11767). Do not drop/weaken
+constraints, delete these rows, or invent missing candidacies to obtain a pass.
+The complete bounded read-only FK/origin audit is summarized at the top. The
+two suspected cleanup harnesses do not create safety-check rows in their actual
+supported flows, and their fixture Role/Company deletion does not match this
+surviving Role/Company. Their omissions do not explain these orphan records.
+Both backup sets and failed targets are retained; no third attempt is prepared.
+Latest fetch shows no missing main commits; PR remains OPEN/MERGEABLE.
+
+## Earlier source checkpoints (historical, superseded)
+
+Previous checkpoint: `be9399fde1d2a51db4ee955869bcca4b542ec805`.
 The Members/Reassign correction and this handoff are committed. New exact-head
 [Application34949428644](https://github.com/provena-eng/provena-os/actions/runs/34949428644)
 and [Database34949428632](https://github.com/provena-eng/provena-os/actions/runs/34949428632)
@@ -51,7 +167,7 @@ tests and11-case release browser discovery pass. Only checked source change is
 Full `pnpm check` passed11,218 tests, lint/types and both builds; session29155
 is complete, log
 `/private/tmp/provena-sending-stream-oracle-check-20260915.log`.
-The fix and this updated handoff are ready for the next checkpoint. Query the
+The fix and this updated handoff are pushed asa5133de4. Query the
 actual Git/PR head and require fresh exact-head CI after push. Do not claim the
 full browser lane has passed yet.
 
@@ -420,19 +536,26 @@ query GitHub when resuming; do not trust an old watcher or badge.
 1. Read repository/nested instructions and this audit. Inspect `git status`;
    preserve later handoff bookkeeping. Check current agent status before reuse:
    state owns the final90000/115 fix, provider owns the actual archive proof,
-   UI has completed the six-file correction and scoped verification, and is now
-   diagnosing the new five-case compound-action failure from the top of this
-   guide. State has completed the operator cutover review and is frozen.
+   UI has completed both the six-file correction and the production-reproduced
+   stream-oracle correction; it is idle. Provider and state agents have prepared
+   private full-local backup/restore and migration/restart helpers. Root read
+   both completely and requested two final refinements: persist only app-scoped
+   effective configuration, and rehearse the exact upgrade on a separate restored
+   QA database without altering the baseline restore proof. Both refinements are
+   complete and root-reviewed; final hashes are below. Neither
+   may execute capture/restore/operator/service mutations before root review and
+   green CI. Preparation is not executed backup or migration evidence.
    No agent may change the operator database while browser CI is red.
    All migrations through90000 are committed and immutable.
 2. Full SQL sweep is green; preserve its final evidence. If SQL changes, use
    `/private/tmp/provena-run-plan-sql-sweep.sh` to run every checked SQL suite on
    owned `sending_final` and retain TAP failures as well as process exit codes.
    Do not mutate that DB during a sweep. No test process is currently running.
-3. Finish the current compound-action diagnosis, verify the correction, then push
-   one checkpoint and inspect fresh exact-head browser CI. The
+3. Watch current exact-a5133de4 browser CI. The compound-action diagnosis and
+   correction are complete and pushed. The
    reproduced day-authorization defect is fixed; compound action tests now await
-   full responses before retaining the same state assertions. Member Resume,
+   exactly two HTTP200 response headers, reject pre-header transport failures,
+   and retain all independent business-state assertions. Member Resume,
    canonical concurrency and fresh three-story DI checks passed. Full repository
    checks passed after the application correction. Toolchain: Node24.19.0 /
    pnpm11.24.0. Node location:
@@ -453,28 +576,25 @@ query GitHub when resuming; do not trust an old watcher or badge.
 7. Update this file after each milestone. Record exact revision, tests, local
    schema, gates, remaining limitations and resource cleanup before stopping.
 
-## Safe operator cutover — still not performed
+## Operator migration — blocked, not performed
 
-The ignored `test-results/sending-local-update.mts` supports **inspect only**.
-The historical `local-server-cutover.mts` has stale PIDs/head/file lists, no
-backup, and nonfatal readiness failures; do not execute it unchanged.
+Two full private backup captures exist; neither passed restoration. Their exact
+failure history and the676-FK audit are above. Do not mistake a readable archive
+or a helper's generated plan for a successful restore. The operator is unchanged
+at14060000. Baseline web readiness is200; workflows reports503/schema_incompatible
+because current worker code requires70000. That failure response omits schema
+fields. APP_VERSION is not a readiness field; verify process configuration.
 
-A separate ignored `test-results/sending-local-upgrade-preflight.mts` now
-provides a source-only `plan` (default), plus explicit CI-gated read-only
-`inspect`. Source-only execution passed for all nine exact be9399fd migration
-sources and canonical statement splits. It permits only this handoff's dirty
-bookkeeping; any other tracked change or different commit refuses. It correctly
-expects pre-upgrade web200/workflows503 at runtime-max90000 and database14060000.
-Its operator/CI inspection has not been executed. There is **no cutover mode**;
-full backup/restore proof and an executor still need implementation/review.
-Do not treat the helper's generated plan as completed backup evidence.
+The ignored helpers in `test-results/` are reference material, not ready-to-run
+commands: `sending-local-update.mts`, `sending-local-upgrade-preflight.mts`,
+`sending-local-full-backup.cjs`, and `sending-local-post-proof-upgrade.mts`.
+Their process/head/checksum pins must be refreshed and reviewed after approval.
+The still older `local-server-cutover.mts` has no backup and nonfatal readiness
+checks; never use it unchanged. Exact nine-migration transaction SHA at a5133de4:
+`0273743f58d80fb27a6a0d7ab6258c3500448c87e040993adc72ae5447ca315e`.
 
-Read-only operator backup-scope check found **1 Storage object in3 buckets**;
-schema remains14060000. No object names or contents were read. Storage is not
-empty: preserve its actual bytes as well as PostgreSQL metadata in the approved
-backup, and recheck the inventory at quiescence. No backup has been taken yet.
-
-After exact-head CI/review passes:
+After the specific preservation decision, any approved repair, and fresh
+exact-head CI/review:
 
 1. Revalidate pinned processes, configuration, release=false, exact old schema
    and ledger14060000, all nine committed migration sources and existing prefix.
@@ -495,8 +615,11 @@ After exact-head CI/review passes:
    expected code identity and preserved release=false. Treat readiness timeout
    as failure. Verify ledger/data preservation and authenticated UI/reload.
 
-This plan was independently reviewed read-only. No backup, upgrade or restart
-has happened. Do not run `pnpm local:setup` against the operator stack.
+Managed Auth/REST/Storage must remain running. Storage has1 object in3 buckets;
+its bytes are included privately in both captures. Vault has0 rows; future
+capture must refuse an unexpected nonempty Vault rather than collect root-key
+material. Preserve all old captures and original constraint states. Do not run
+`pnpm local:setup` against the operator stack.
 
 ## What cannot yet be called proven
 
