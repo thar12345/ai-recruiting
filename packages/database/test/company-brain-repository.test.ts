@@ -43,6 +43,30 @@ function coverage(value: "supported" | "unknown" = "supported") {
 }
 
 describe("the Company Brain read repository", () => {
+  it("maps the persisted primary domain into Company identity", async () => {
+    await expect(
+      repository([
+        {
+          companyId,
+          companyName: "Acme",
+          companySlug: "acme",
+          companyStatus: "active",
+          outcome: "loaded",
+          primaryDomain: "acme.example",
+        },
+      ]).loadCompanyIdentity({ ...actor, slug: "acme" }),
+    ).resolves.toEqual({
+      outcome: "loaded",
+      value: {
+        companyId,
+        name: "Acme",
+        primaryDomain: "acme.example",
+        slug: "acme",
+        status: "active",
+      },
+    });
+  });
+
   it("strictly maps a grounded current version", async () => {
     const result = [
       {
@@ -220,6 +244,7 @@ describe("the Company Brain read repository", () => {
       {
         companyId,
         companyName: "Acme",
+        primaryDomain: "acme.example",
         companySlug: "acme",
         companyStatus: "active",
         outcome: "loaded",

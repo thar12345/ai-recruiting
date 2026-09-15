@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { CompanyLivePage, companyInitials } from "./company-live-page";
+import { CompanyLivePage } from "./company-live-page";
 
 describe("CompanyLivePage", () => {
   it("renders persisted identity and opaque independently supplied slots", () => {
@@ -12,6 +12,7 @@ describe("CompanyLivePage", () => {
         identity={{
           companyId: "00000000-0000-4000-8000-000000000301",
           name: "Acme Systems",
+          primaryDomain: "acme.example",
           slug: "acme-systems",
           status: "active",
         }}
@@ -31,10 +32,5 @@ describe("CompanyLivePage", () => {
     expect(
       screen.queryByRole("button", { name: "Edit" }),
     ).not.toBeInTheDocument();
-  });
-
-  it("derives deterministic initials without fixture identity", () => {
-    expect(companyInitials("  North Star Labs ")).toBe("NS");
-    expect(companyInitials("Ångström")).toBe("Å");
   });
 });

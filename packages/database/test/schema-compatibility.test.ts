@@ -13,12 +13,13 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts sourcing repairs, Stage-2 reservation, and cold launch reconciliation", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260914020000");
-    // The web reads per-stage evidence coverage and released route pools
-    // (PRO-211), after a released cohort's cause and the pinned route minimum
-    // (PRO-210) and route allocations and generation refusals (PRO-203).
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260913190100");
+  it("accepts Company logos, sourcing repairs, and cold launch reconciliation", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260915070000");
+    // The web reads the Company primary domain needed for its site logo
+    // (PRO-218), after per-stage evidence coverage and released route pools
+    // (PRO-211), the released cohort cause (PRO-210), and route allocations
+    // and generation refusals (PRO-203).
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260915070000");
     // The worker can reload an exact ambiguous campaign create for read-only
     // reconciliation after warm-up drift, after it claims Stage-2 work whose
     // attempt reserves the Stage-2 amount (PRO-217) and fails Strategy input
