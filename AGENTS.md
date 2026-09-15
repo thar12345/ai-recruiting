@@ -1749,10 +1749,11 @@ those checks after HTTP and retains stale or ambiguous observations as
 evidence-only instead of projecting live. The capability snapshot does not yet
 prove provider cap/window/reset/expiry/reopening behavior, so activation remains
 blocked until SND-20 supplies that proof. A prior-day active readback is a named
-proof-required block and allocates no next-day provider effect. There is an
-unfinished integration boundary as well: the day-control loader hardcodes an
-empty capability snapshot rather than consuming the authority ledger. Recording
-genuine evidence alone cannot unblock that loader or the prior-day decision.
+proof-required block and allocates no next-day provider effect. There is a
+separate release boundary: the scoped day-control loader consumes exact
+account/credential-bound authority, while unbound callers retain an empty
+capability snapshot. Recording evidence alone does not authorize release;
+current authority and the separate fresh effect-admission check are required.
 Release has
 separate gates; this runtime does not
 add leads or send email. Physical pacing, complaint and complete-history

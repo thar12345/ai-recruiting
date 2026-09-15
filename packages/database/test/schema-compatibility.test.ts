@@ -14,7 +14,7 @@ const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
   it("accepts guarded recovery, remaining plans and historical copy attribution", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260915080000");
+    expect(MAX_SCHEMA_REVISION).toBe("20260915090000");
     // The web reads per-stage evidence coverage and released route pools
     // (PRO-211), after a released cohort's cause and the pinned route minimum
     // (PRO-210) and route allocations and generation refusals (PRO-203).

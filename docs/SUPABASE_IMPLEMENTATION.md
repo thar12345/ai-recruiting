@@ -1566,7 +1566,8 @@ Create the reusable infrastructure foundation in this order:
     `sequence_slot_fulfillments`. A confirmed current provider update appends
     scoped planning history without repointing original publication, enrollment
     or sent-copy identity. New tables are RLS/default-deny, have backup-only
-    SELECT policies, and are included in the Prisma query projection. Protected
+    SELECT policies, are classified as exported durable state in the backup
+    manifest, and are included in the Prisma query projection. Protected
     helpers retain actual-send accounting separately from exact copy/version
     attribution; the existing Member read projects the current plan.
     The new worker requires revision `20260915070000`; the database's global
@@ -1584,6 +1585,16 @@ Create the reusable infrastructure foundation in this order:
     evidence untouched. The status reader retains its completed-authorization
     fence. No new worker API is introduced, so worker minimum stays
     `20260915070000` and global runtime floor stays `20260908022000`.
+
+53. the Sending history recovery revision `20260915090000` keeps plan source
+    identity checks valid after an enrollment finishes or provider copy advances.
+    New-plan eligibility remains in the locked command; durable historical rows
+    instead require their exact original release, serialization and confirmed
+    control. Cross-table plan, step, fulfillment and execution-insert constraints
+    are deferred to transaction completion to support triggers-enabled data-only
+    restoration of their dependency graph. Identity edits remain immediately
+    refused. No restore bypass, runtime table-write grant, provider call or
+    runtime-floor increase is introduced.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

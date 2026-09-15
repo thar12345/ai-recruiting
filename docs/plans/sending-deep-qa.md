@@ -15,6 +15,23 @@ For the current restart checkpoint, safe environments, approvals and unfinished
 work, read [the concise QA handoff](sending-qa-handoff.md). The dated evidence
 below is cumulative history, not a claim that every later revision passed it.
 
+Latest CI checkpoint: pushed `8c14dda6` failed both Application run
+`34940228919` and Database run `34940228954` during local infrastructure setup,
+after successful migration/seed replay through80000. Browser tests did not run.
+The new sequence-plan tables were missing from the exhaustive backup manifest;
+the health check correctly refuses unclassified tables. The corrected manifest
+passes the actual owned-database health gate and46 backup-tool unit tests.
+Independent review also found that historical plans could not be restored.
+Forward90000 fixes that distinction without disabling triggers or weakening
+current command eligibility. An actual identical archive fails before and
+restores after the fix; all176 exported tables match by row count and complete
+content digest. Superseded plans, completed enrollments, edited versions and
+ambiguous sends survive. Checked SQL115 adds15 recurring assertions; the nonempty
+archive run is manual evidence, not a new CI backup fixture. Final full SQL
+passes145 suites/5962 assertions, and `pnpm check` passes11,216 script/package
+tests, lint/types and both provider-free builds. No merge or operator upgrade has occurred. See
+the restart guide for exact artifacts and the latest disposition.
+
 Verify campaign creation and confirmation, exact sequence transfer, sending
 admission and execution, reply-driven stops, completion, independent holds,
 recovery, and truthful UI state. Fix reproducible defects and record separately

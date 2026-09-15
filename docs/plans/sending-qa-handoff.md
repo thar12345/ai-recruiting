@@ -3,6 +3,73 @@
 Last updated: 2026-09-15. **QA is active, not signed off.** This is the concise
 restart record; [the detailed audit](sending-deep-qa.md) retains earlier evidence.
 
+## Immediate next action
+
+Both checks for pushed `8c14dda6` **failed during local infrastructure setup**:
+Database run `34940228954`, Application run `34940228919`. All migrations through
+80000 and both seeds applied successfully; `verifyLocalFoundation` then refused
+setup. Neither run reached browser execution. The three new sequence-plan tables
+were absent from the backup classification manifest. The actual health gate
+reproduced the refusal on owned80000, then passed after the manifest correction:
+188 classified tables,176 exported,12 migration-recreated. Restricted backup
+reads of all three new tables pass; the temporary role membership rolled back
+with no residual grant. Five classification tests, lint and formatting pass.
+
+Independent review then found and fixed a second restoration blocker:
+`guard_sequence_send_plan_scope` rejects superseded plans, terminal enrollments
+and historical versions on INSERT, including legitimate triggers-enabled
+restoration. Forward90000 separates durable historical invariants from
+new-command eligibility and defers cross-table graph checks to commit, preserving
+immediate identity immutability and all runtime write restrictions. Files:
+`20260915090000_restore_sequence_plan_history.sql` and
+`115_restore_sequence_plan_history.test.sql`. Root updated source-level
+head/inventory references to90000/183 migrations; worker minimum70000 and global
+runtime floor08022000 stay unchanged. The frozen source SHA is
+`d965aaf479a360925ded770635321112fb94d68fd565da2a887e5452638115b5`.
+It is applied to owned `sending_final`; root verified the hash and recorded the
+exact canonical migration-ledger entry, preserving all earlier entries. SQL115
+passes15 assertions; SQL11285, SQL46199 and SQL11343 also pass. Independent review
+found no further defect. All migrations through80000 are committed and immutable;
+90000 is verified/frozen but not yet committed. No merge or operator upgrade
+has occurred. Watch session44058 has exited; it is no longer active.
+
+An attempted new `pnpm check` stopped immediately on sandbox tsx IPC `EPERM`,
+before any test. Rerun with the approved local execution context after the new
+batch is ready. Log: `/private/tmp/provena-sending-backup-check-20260915.log`.
+The next full check passed formatting/code/dependency checks but stopped at the
+checked-migration inventory because90000 was still untracked (log
+`/private/tmp/provena-sending-restore-check-20260915.log`). Registering the new
+migration/test with Git intent-to-add fixed the exact schema-bounds check; no
+validator was changed. The full rerun passed (exit0), including11,216
+script/package tests, lint/types and both provider-free builds. Log:
+`/private/tmp/provena-sending-restore-check-20260915-retry.log`.
+The backup-tool unit blast-radius suite passed46/46:
+`/private/tmp/provena-sending-backup-unit-20260915.log`.
+
+Provider agent created only two NEW disposable restore databases on55522:
+`sending_plan_restore_source_qa` and `sending_plan_restore_target_qa`, cloned
+from verified-empty `sending_final`. Verify actual existence/state before reuse.
+The synthetic nonempty archive failed restoration under the old guard, then the
+identical archive restored with90000 using actual `pg_restore --role
+provena_migrator --single-transaction --data-only`, all triggers enabled. All176
+exported table row counts and full sorted-content digests match. Completed
+enrollment, superseded plan, edited-version executions, null sent-slot pointer
+and ambiguous fulfillment remain intact. No runtime direct-write grants or
+disabled user triggers. Completed at07:27UTC. Private artifacts in worktree
+`test-results/`: `sending-plan-restore-proof.cjs`,
+`sending-plan-restore-app-data.dump`, `sending-plan-restore-baseline.log`,
+`sending-plan-restore-actual.log`, `sending-plan-restore-row-comparison.log`,
+`sending-plan-restore-seed.log`. Do not commit them. Nonempty actual archive
+verification is manual; checked SQL115 supplies recurring graph/negative
+regression coverage. The existing canonical CI backup fixture remains empty for
+these new tables. Agents are frozen and make no further writes.
+
+The final full SQL sweep passed **145 suites /5962 assertions**, zero failures,
+on owned `sending_final`; results
+`/private/tmp/provena-plan-sql-20260915.yfILEe/summary.json` and adjacent TAP files.
+Sessions14288 and42059 are complete. Next: commit/push the verified batch, wait
+for new exact-head CI, then address the remaining local UI/rollout checklist.
+
 ## Working copy and authority
 
 - Work in `/private/tmp/provena-sending-deep-qa`, branch `fix/sending-deep-qa`.
@@ -11,8 +78,9 @@ restart record; [the detailed audit](sending-deep-qa.md) retains earlier evidenc
   and compare local `git log`/`git status`; do not assume a historical CI run is
   current. Latest fetched main is `e37f3063bfc295424b0064fb9940854758ac416e`.
   Core fixes are checkpointed in **`59f11211f108e8a6564c118e10b333b0ecadfcd0`**.
-  The verified80000/response-synchronization follow-up described below is being
-  checkpointed for the next batched push. Preserve any later uncommitted work.
+  The verified80000/response-synchronization follow-up is now committed and
+  pushed as **`8c14dda6ae001afd5a7c9cdc9892c2f32f89d9d7`**. Only later handoff
+  bookkeeping may be uncommitted. Preserve it when resuming.
 - User authorizes implementation, relevant local gates, commits/pushes/PRs, and
   verified merges. No merge has happened. Do not merge failing or unverified code.
 - User explicitly approved disposable QA database/container lifecycle and
@@ -74,13 +142,13 @@ The80000 canonical ledger was explicitly reconciled after the reviewed helper
 delta: its actual `pg_proc` body/owner/security and every unchanged statement were
 verified first. Final ledger matches the source above. No operator change.
 
-UI agent separately owns the paused-after-save compound action failure. CI
+UI agent investigated the paused-after-save compound action failure. CI
 screenshots show proposed copy saved but the campaign still paused and controls
 pending/disabled. A temporary actual-component Next diagnostic completes with
 real time, clock advancement and in-flight refresh. Two deliberately slow
 actions reproduce that intermediate screen beyond5 seconds, then finish at
 about6.1 seconds. This demonstrates an insufficient assertion deadline is
-possible, not definitive evidence of the old CI timing. UI agent is adding
+possible, not definitive evidence of the old CI timing. The pushed follow-up adds
 bounded full Server Action response synchronization, preserving exact UI-state
 assertions and redacted phase/status/duration-only failure diagnostics.
 Diagnostic app: `/private/tmp/provena-compound-next.UY6vWo`; its private README
@@ -92,7 +160,7 @@ All three strict80000 real-DB journeys passed again through the actual checked
 UI helper/parser and restricted web read. Canonical80000 reply-concurrency and
 SQL11438/38 also passed on55523, with exact test grant cleanup complete.
 Artifacts: `/private/tmp/provena-ci-browser-34932840259.KzYjZY` (no traces were
-captured by the existing config). Agent is also adding protected read-model
+captured by the existing config). The pushed fixture also adds protected read-model
 assertions to the actual worker journey fixture so write-only success cannot
 mask a stale UI projection again.
 
@@ -165,8 +233,8 @@ mask a stale UI projection again.
   loaded worker can fail schema readiness until the approved post-CI migration.
   Do not misdiagnose that as a missing Instantly key or weaken the schema guard.
 - **Owned QA**: `provena-sending-qa-20260914`, port55522. `sending_final` is the
-  clean rollback test DB with latest50000–70000 function definitions. Canonical
-  migration ledger now contains all three exact split sources; all three runtime
+  clean rollback test DB with latest80000 function definitions. Canonical
+  migration ledger now contains exact sources through80000; all three runtime
   floors verified08022000. Do not rerun source or overwrite that ledger.
   `sending_browser_bridge_qa` retains synthetic journey evidence. Its `postgres`
   database is older and contains canary fixtures; do not treat it as clean head.
@@ -180,17 +248,23 @@ mask a stale UI projection again.
 
 ## Resume checklist
 
+Current CI for pushed8c14:
+[Application/browser34940228919](https://github.com/provena-eng/provena-os/actions/runs/34940228919)
+and [Database34940228954](https://github.com/provena-eng/provena-os/actions/runs/34940228954).
+Both failed at setup, as described above. PR is OPEN/MERGEABLE with no unresolved
+review threads on the latest read. Freshly query GitHub when resuming.
+
 1. Read repository/nested instructions and this audit. Inspect `git status`;
    preserve the unfinished batch. Ask existing agents for their latest results:
    `state_qa` finished50000/112 capacity and reply concurrency harness;
    `provider_qa` finished the113 fixture correction; `ui_qa` owns the newly
    observed old-head browser CI failures and finished their bounded correction.
-   Migrations are reviewed/frozen;50000–70000 are already committed and immutable.
+   Migrations are reviewed/frozen; all migrations through80000 are committed and immutable.
 2. Full SQL sweep is green; preserve its final evidence. If SQL changes, use
    `/private/tmp/provena-run-plan-sql-sweep.sh` to run every checked SQL suite on
    owned `sending_final` and retain TAP failures as well as process exit codes.
    Do not mutate that DB during a sweep. No test process is currently running.
-3. Push the verified follow-up and inspect fresh exact-head browser CI. The
+3. Watch and inspect fresh exact-head browser CI; the follow-up is pushed. The
    reproduced day-authorization defect is fixed; compound action tests now await
    full responses before retaining the same state assertions. Member Resume,
    canonical concurrency and fresh three-story DI checks passed. Full repository
@@ -200,11 +274,14 @@ mask a stale UI projection again.
 4. Ledger bookkeeping through80000 is complete. The private helper
    `/private/tmp/provena-sending-final-ledger-only.cjs` can verify it read-only
    with `node --import tsx ...` (no `--apply`). It refuses differing existing
-   entries. Migrations50000–70000 are committed and immutable;80000 is the
-   current reviewed forward fix. Never silently relabel an unverified
+   entries. All migrations through80000 are committed and immutable. Never silently relabel an unverified
    DB. Do not use an old helper that reruns source.
-5. Review the full diff, refresh audit counts, commit the coherent batch and
-   fetch/integrate current main. Push PR473; run and wait for **new exact-head**
+5. Finish the forward90000 historical restore correction and a real
+   triggers-enabled restore test. The manifest correction is verified locally.
+   Update inventory/head without raising runtime floors unnecessarily; run scoped
+   regressions, the full SQL sweep, backup recovery and `pnpm check`.
+   Review the follow-up diff, refresh audit counts, commit and fetch current main.
+   Push PR473; run and wait for **new exact-head**
    Application/browser and Database CI, inspect comments, fix actual failures.
 6. Only after green verification/review, merge if warranted. Then perform the
    approved backup-first local migration/restart, without resetting and with
@@ -228,3 +305,11 @@ seven-zero-day restart. Fake clocks and accelerated canaries cannot establish
 those facts. Do not manufacture capability evidence or unlock general release.
 The separate Triage product is not implemented by this work; its context is in
 [the Triage handoff](triage/outreach-handoff.md).
+
+A bounded Sep15 read of the exact paused two-step canary found2 total sends,
+1 completed lead and0 replies, unchanged schedule/limit, and no new analytics
+day row. Its sending-status “today” counter was cached/stale. The sender's
+warmup remained off with score0. This confirms persisted paused/completed
+state, **not** daily reset, unattended expiry or warmed readiness. No provider
+or database write, email, purchase, or capability promotion occurred. Private
+read helper: `test-results/sending-midnight-readonly.mts` (do not commit).

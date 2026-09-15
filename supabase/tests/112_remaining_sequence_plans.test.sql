@@ -372,6 +372,10 @@ values(pg_temp.s112(903),pg_temp.s112(902),pg_temp.s112(21),1,1,pg_temp.s112(11)
 insert into app.campaign_steps(id,campaign_version_id,position,day_offset,subject_template,body_template,template_variables_json)
 values(pg_temp.s112(904),pg_temp.s112(903),1,0,'Other subject','<p>Other body</p>','[]'),
   (pg_temp.s112(905),pg_temp.s112(903),2,1,null,'<p>Other followup</p>','[]');
+-- Cross-row lineage is checked at transaction completion for data-only restore.
+-- Force those same named constraints here to assert precise adverse outcomes.
+set constraints app.sequence_send_plans_scope,app.sequence_send_plan_steps_scope,
+  app.sequence_slot_fulfillments_scope,app.sequence_step_executions_plan_insert_scope immediate;
 select throws_ok($q$insert into app.sequence_enrollments(id,campaign_membership_id,campaign_version_id,
   candidacy_id,person_id,channel,contact_method_id,status,provider_connection_id,company_id,sending_inbox_id,idempotency_key)
 select pg_temp.s112(801),campaign_membership_id,pg_temp.s112(903),candidacy_id,person_id,channel,
@@ -384,12 +388,12 @@ select id,pg_temp.s112(903),provider_connection_id,channel,candidacy_id,pg_temp.
 from app.sequence_enrollments where id=pg_temp.s112(120)$q$,
   '23514','Sequence execution has no authorized plan source.','cross-campaign execution without exact plan lineage is refused');
 select throws_ok($q$insert into app.sequence_send_plans(sequence_enrollment_id,provider_campaign_id,
-  campaign_version_id,serialization_id,control_request_id,policy_snapshot_json)
-select pg_temp.s112(800),provider_campaign_id,campaign_version_id,serialization_id,control_request_id,policy_snapshot_json
+  campaign_version_id,serialization_id,control_request_id,policy_snapshot_json,anchor_policy_day)
+select pg_temp.s112(800),provider_campaign_id,campaign_version_id,serialization_id,control_request_id,policy_snapshot_json,anchor_policy_day
 from app.sequence_send_plans limit 1$q$,'23514','Sequence plan source scope is invalid.',
   'an unreleased other enrollment cannot borrow a confirmed plan source');
 select throws_ok($q$insert into app.sequence_send_plan_steps(plan_id,provider_position,campaign_step_id,sequence_step_execution_id)
-select id,1,pg_temp.s112(904),pg_temp.s112(123) from app.sequence_send_plans limit 1$q$,
+select id,3,pg_temp.s112(904),pg_temp.s112(123) from app.sequence_send_plans where superseded_at is null$q$,
   '23514','Sequence plan step scope is invalid.','a foreign-version step cannot borrow plan or execution identity');
 
 select is(private.record_sequence_slot_fulfillment(
@@ -406,13 +410,15 @@ select ok(not exists(select 1 from private.sequence_current_plan_steps(pg_temp.s
 select throws_ok($q$update app.sequence_enrollments set campaign_version_id=pg_temp.s112(500)
   where id=pg_temp.s112(120)$q$,'23514','The original enrollment version is immutable.',
   'historical enrollment version cannot be rewritten');
+select pg_temp.confirm_copy(700,2,3);
 select throws_ok($q$insert into app.sequence_send_plans(sequence_enrollment_id,provider_campaign_id,
-  campaign_version_id,serialization_id,control_request_id,policy_snapshot_json)
-  select sequence_enrollment_id,provider_campaign_id,pg_temp.s112(101),serialization_id,control_request_id,policy_snapshot_json
+  campaign_version_id,serialization_id,control_request_id,policy_snapshot_json,anchor_policy_day,superseded_at)
+  select sequence_enrollment_id,provider_campaign_id,pg_temp.s112(101),pg_temp.s112(706),pg_temp.s112(707),
+    policy_snapshot_json,anchor_policy_day,now()
   from app.sequence_send_plans limit 1$q$,'23514','Sequence plan source scope is invalid.',
   'a plan cannot claim a different version than its confirmed source');
 select throws_ok($q$insert into app.sequence_send_plan_steps(plan_id,provider_position,campaign_step_id,sequence_step_execution_id)
-  select id,3,pg_temp.s112(501),null from app.sequence_send_plans limit 1$q$,
+  select id,3,pg_temp.s112(501),null from app.sequence_send_plans where superseded_at is null$q$,
   '23514','Sequence plan step scope is invalid.','wrong position and step source are refused');
 select throws_ok($q$update app.sequence_send_plan_steps set provider_position=3$q$,
   '23514','Sequence plan history is immutable.','plan entries cannot rewrite historical identity');
