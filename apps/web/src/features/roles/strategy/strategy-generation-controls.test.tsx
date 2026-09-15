@@ -294,9 +294,7 @@ describe("StrategyGenerationControls", () => {
     expect(alert).toHaveTextContent(
       "The Strategy or one of its Brain inputs changed.",
     );
-    expect(alert).toHaveTextContent(
-      "Correlation ID: cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-    );
+    expect(alert).not.toHaveTextContent("cccccccc-cccc-4ccc-8ccc-cccccccccccc");
 
     fireEvent.click(screen.getByRole("button", { name: "Reload Strategy" }));
 

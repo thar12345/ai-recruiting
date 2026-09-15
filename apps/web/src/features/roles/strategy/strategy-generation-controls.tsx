@@ -197,16 +197,9 @@ function ActionErrorAlert({
     >
       <AlertTitle>{t("actionResult.errorTitle")}</AlertTitle>
       <AlertDescription>
-        <span className="flex flex-col gap-1">
-          <span>
-            {t(
-              `actionResult.errors.${actionErrorMessageKeys[state.code]}` as const,
-            )}
-          </span>
-          <span className="font-mono type-caption break-all">
-            {t("failureCorrelation", { id: state.correlationId })}
-          </span>
-        </span>
+        {t(
+          `actionResult.errors.${actionErrorMessageKeys[state.code]}` as const,
+        )}
       </AlertDescription>
     </Alert>
   );

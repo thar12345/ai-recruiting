@@ -655,13 +655,21 @@
           "invalidRow": "Invalid row",
           "confirm": "Confirm selected rows",
           "preview": "Preview rows",
-          "error": "Import could not continue: {code}.",
-          "queued": "Import queued. Run {runId}",
+          "error": "Import could not continue. Review the file and try again.",
+          "queued": "Import queued. The new sourcing run will appear in run history.",
           "recent": "Recent imports",
           "empty": "No candidate imports yet.",
           "sourceCsv": "CSV",
           "sourceUrls": "LinkedIn URLs",
           "sourceSummary": "{source} · {count, number}",
+          "statuses": {
+            "cancelled": "Cancelled",
+            "needsAttention": "Needs attention",
+            "failed": "Failed",
+            "pending": "Waiting",
+            "processing": "Processing",
+            "succeeded": "Completed"
+          },
           "counts": "{accepted, number} accepted · {failed, number} need attention",
           "fullName": "Full name",
           "linkedInUrl": "LinkedIn profile URL",
@@ -704,7 +712,22 @@
           "proposalTitle": "Strategy expansion proposal",
           "proposalSummary": "{count, number} qualified · changed blocks: {blocks}",
           "none": "none",
-          "warningTitle": "Expansion warning: {code}",
+          "blocks": {
+            "filters": "Filters",
+            "criteria": "Criteria"
+          },
+          "statuses": {
+            "confirmed": "Applied",
+            "edited": "Applied with edits",
+            "evidenceLimited": "Needs manual review",
+            "failed": "Failed",
+            "generating": "Preparing",
+            "noChange": "No change",
+            "pending": "Ready for review",
+            "rejected": "Declined",
+            "stale": "Stale"
+          },
+          "warningTitle": "Expansion needs attention",
           "review": "Review proposed expansion",
           "stale": "This proposal is stale because its completion or Strategy basis changed.",
           "dialogTitle": "Review complete Strategy expansion",
@@ -720,8 +743,8 @@
           "rejectReason": "Why are you declining this proposal?",
           "reject": "Decline proposal",
           "rejecting": "Declining…",
-          "success": "Expansion action completed: {code}.",
-          "error": "Expansion action could not complete: {code}.",
+          "success": "Expansion action completed.",
+          "error": "Expansion action could not complete. Review the current state and try again.",
           "nextTitle": "What happens next",
           "nextDescription": "After applying, approve the unapproved Strategy, complete the A5-13 feedback review, approve that review, then explicitly request the next Run. Applying this proposal never starts a Run."
         },
@@ -752,9 +775,21 @@
           "inputsSummary": "{count, number} exact feedback records through {cutoff}.",
           "emptyInputs": "No eligible feedback was present at this cutoff. Explicit acceptance of this no-change review is still required.",
           "sourceKind": "Source type: {kind}",
+          "sourceKinds": {
+            "clientPass": "Client approval",
+            "cplRejection": "CPL rejection",
+            "strategyEdit": "Strategy edit"
+          },
           "openSource": "Open source record",
           "feedbackReference": "Feedback {number, number}",
           "diffTitle": "Proposed Strategy changes",
+          "diffItem": "Change {number, number}",
+          "diffKinds": {
+            "added": "Added",
+            "changed": "Changed",
+            "removed": "Removed",
+            "unchanged": "Unchanged"
+          },
           "noChange": "This review found no grounded Strategy change. Accept it explicitly to bind the exact current base.",
           "diffLine": "{kind}: {before} → {after}",
           "emptyValue": "(empty)",
@@ -776,8 +811,7 @@
           "pendingTitle": "Review is being prepared",
           "pendingDescription": "The bounded feedback set is persisted. The worker will produce a grounded change or explicit no-change result.",
           "failedTitle": "Feedback review needs attention",
-          "failure": "Review could not finish: {code}.",
-          "failureUnknown": "unknown failure",
+          "failure": "The review could not finish. No Strategy change was applied.",
           "stale": "This review is stale and cannot satisfy the next-Run prerequisite. Prepare a new review from the current inputs.",
           "acceptedTitle": "Feedback review accepted",
           "approvalRequired": "This review created an unapproved Strategy. Approve that exact result before another Run; acceptance did not start a Run.",
@@ -789,8 +823,8 @@
             "rejected": "Rejected",
             "stale": "Stale"
           },
-          "actionError": "Feedback review action could not complete: {code}.",
-          "actionSuccess": "Feedback review action completed: {code}."
+          "actionError": "Feedback review action could not complete. Review the current state and try again.",
+          "actionSuccess": "Feedback review action completed."
         },
         "results": {
           "previewTitle": "Sample ranked candidates",
@@ -1010,7 +1044,7 @@
               "pending": "Authorizing…",
               "unconfirmed": {
                 "title": "Retry authorization is unconfirmed",
-                "description": "The server response was unavailable, so Provena cannot confirm whether this retry was authorized. Keep this dialog open and retry with the same confirmation; the original idempotency key will safely replay any committed authorization."
+                "description": "The server response was unavailable, so Provena cannot confirm whether this retry was authorized. Keep this dialog open and try again; Provena will safely reuse any authorization that already completed."
               },
               "ineligible": {
                 "budget_exhausted": "The one bounded replacement allowance is already exhausted.",
@@ -1051,7 +1085,6 @@
           },
           "actionError": {
             "title": "Sourcing request couldn't be completed",
-            "correlation": "Correlation ID: {id}",
             "errors": {
               "accountNotReady": "Current Crust capability or exact Strategy evidence is not ready.",
               "activeExists": "A sourcing run is already active for this Role. Reload to see it.",
@@ -1095,8 +1128,7 @@
           "boundary": {
             "title": "Run history couldn't be loaded",
             "description": "The Strategy, run controls, and selected results are checked independently.",
-            "retry": "Try again",
-            "correlation": "Correlation ID: {id}"
+            "retry": "Try again"
           }
         },
         "surface": {
@@ -1182,7 +1214,15 @@
             "pending": "Scoring pending",
             "failed": "Scoring unavailable",
             "inputTooLarge": "This profile holds more evidence than one scoring request can carry, even after its oldest records were left out, so it was not sent for scoring.",
-            "work": "Generation {generation, number} · {status}"
+            "work": "Generation {generation, number} · {status}",
+            "workStatuses": {
+              "awaitingPrompt": "Waiting for scorer",
+              "cancelled": "Cancelled",
+              "failed": "Failed",
+              "pending": "Waiting",
+              "processing": "Scoring",
+              "succeeded": "Completed"
+            }
           },
           "receptivity": {
             "title": "Receptivity",
@@ -1366,7 +1406,6 @@
             "confirming": "Checking and surfacing…",
             "close": "Close recent-contact override",
             "failureTitle": "The recent-contact override was not recorded",
-            "correlation": "Correlation ID: {id}",
             "errors": {
               "activeRun": "Another sourcing run is active, so this completed Run cannot be continued.",
               "budgetUnavailable": "The Run has no bounded scoring allowance for this continuation. Nothing was changed.",
@@ -1443,7 +1482,6 @@
               "confirming": "Checking and queueing…",
               "close": "Close enrichment request",
               "failureTitle": "Enrichment was not requested",
-              "correlation": "Correlation ID: {id}",
               "errors": {
                 "alreadyEnriched": "This result is already enriched. Nothing was changed.",
                 "forbidden": "Your active Member access could not be confirmed. Nothing was changed.",
@@ -1547,7 +1585,7 @@
           "title": "Strategy",
           "versionTitle": "Strategy v{version, number}",
           "loading": "Loading Strategy",
-          "summary": "Persisted Filters, Criteria, generation state, and provenance for this Role.",
+          "summary": "Review the readable Filters, Criteria, and generation status for this Role.",
           "actions": {
             "generate": "Generate from Brain",
             "regenerate": "Regenerate",
@@ -1645,6 +1683,15 @@
               "title": "Criteria — how the pool ranks",
               "description": "This readable rubric ranks profiles that pass the Filters."
             },
+            "criteriaSignals": {
+              "hardExclude": "Hard exclude ·",
+              "penaltyHigh": "Heavy penalty ·",
+              "penaltyLow": "Low penalty ·",
+              "penaltyMedium": "Medium penalty ·",
+              "positiveHigh": "High priority ·",
+              "positiveLow": "Low priority ·",
+              "positiveMedium": "Medium priority ·"
+            },
             "unavailable": "No persisted display text is available."
           },
           "routes": {
@@ -1654,8 +1701,8 @@
             "sharesNotFollowedTitle": "Some run sizes won’t follow these shares",
             "sharesNotFollowed": "A {batch, number}-profile run would plan {limits} profiles for shares of {shares}, not the split by share alone, {proportional}, because each route gets at least {minimum, number} profiles and a ranked route at most 100.",
             "routeHeading": "Route {number, number} · {intent}",
-            "detail": "Retrieves {child} · {sort} · {share, number}% of the batch",
-            "rankedDetail": "Ranks {child} by relevance to “{query}” · {share, number}% of the batch, at most 100 people",
+            "detail": "{sort} · {share, number}% of the batch",
+            "rankedDetail": "Ranks by relevance to “{query}” · {share, number}% of the batch, at most 100 people",
             "sorts": {
               "provider_id": "Provider order",
               "profile_updated": "Recently updated profiles first",
@@ -1695,13 +1742,10 @@
           },
           "inputs": {
             "title": "Current Brain inputs",
-            "roleBrainVersion": "Role Brain version",
             "roleBrainApproval": "Role Brain approval",
-            "companyBrainVersion": "Company Brain version",
             "companyBrainCoverage": "Company Brain coverage",
             "approved": "Exact current version approved",
             "notApproved": "Not approved",
-            "unavailable": "Unavailable",
             "coverage": {
               "allSupported": "All sections supported",
               "partial": "Partial supported coverage",
@@ -1745,25 +1789,12 @@
             "description": "Filters and Criteria will appear together after generation succeeds."
           },
           "metadata": {
-            "title": "Strategy provenance",
-            "strategyId": "Strategy ID",
-            "versionId": "Version ID",
-            "roleBrainVersion": "Generated from Role Brain version",
-            "companyBrainVersion": "Generated from Company Brain version",
+            "title": "Strategy details",
             "createdAt": "Created",
-            "createdBy": "Initiated by Member",
             "creationChannel": "Creation channel",
-            "promptVersion": "Prompt version",
-            "provider": "Provider",
-            "model": "Model",
-            "tokenUsageLabel": "Token usage",
-            "tokenUsage": "{input, number} input · {output, number} output tokens",
-            "tokenUsageUnknown": "Token usage unavailable",
             "grounding": "Grounding",
             "groundingReferences": "{count, plural, one {# evidence reference} other {# evidence references}}",
             "changeReason": "Change reason",
-            "approvedVersion": "Approved version",
-            "approvedBy": "Approved by Member",
             "approvedAt": "Approved",
             "channels": {
               "brainGeneration": "Brain generation",
@@ -1776,7 +1807,6 @@
           },
           "execution": {
             "title": "Crust execution readiness",
-            "exactVersion": "Checked Strategy version:",
             "noEstimate": "This check does not estimate a candidate count or start a sourcing run.",
             "states": {
               "supported": {
@@ -1827,8 +1857,6 @@
               "strategyRequiresCompatibilityReview": "Filters V1 and V2 Strategies require a visible compatibility review before execution.",
               "unsupportedContract": "The Strategy schema and mapping pair is unsupported."
             },
-            "fieldReference": " ({field})",
-            "filterReference": " ({field} · {filterId})",
             "requestedValue": "Requested: {value}.",
             "suggestions": "Provider suggestions: {values}.",
             "checks": {
@@ -1847,7 +1875,7 @@
                 "stale": "The Strategy changed. Readiness has refreshed.",
                 "unavailable": "The checks could not finish. Readiness has refreshed; manual editing remains available."
               },
-              "item": "<reference>{field} · {filterId}</reference> — {requestedValue}"
+              "item": "Value to check: {requestedValue}"
             },
             "poolProbe": {
               "title": "Pool size",
@@ -1881,12 +1909,11 @@
             },
             "evidence": {
               "title": "Candidate evidence may be missing",
-              "description": "These response fields are not currently confirmed. A missing field must stay unknown; it is not evidence that a candidate lacks the qualification."
+              "description": "{count, plural, one {# profile detail is} other {# profile details are}} not currently confirmed. Missing information stays unknown; it is not evidence that a candidate lacks the qualification."
             },
             "manualRepair": {
               "title": "Manual Strategy repair required",
-              "description": "The correlation cannot be changed safely by the mechanical planner. Manual editing remains available; no content was changed automatically.",
-              "path": " ({path})",
+              "description": "The relationship between current-employment conditions needs a human decision. Manual editing remains available; no content was changed automatically.",
               "blockers": {
                 "invalid_legacy_content": "The legacy Strategy content is invalid.",
                 "manual_correlation_repair_required": "Current-employment correlation needs a Member decision.",
@@ -1907,6 +1934,7 @@
               "noSemanticWarning": "This is a schema-only upgrade; the planner found no correlation warning.",
               "warningTitle": "Meaning changes for correlated current employment",
               "warningDescription": "These Filters will require their current-role evidence to come from the same employment record. Review the change before acknowledging it.",
+              "warningCount": "{count, plural, one {# filter condition is affected} other {# filter conditions are affected}}.",
               "acknowledge": "I reviewed the correlation warning and acknowledge the changed meaning.",
               "reasonLabel": "Reason for this compatibility repair",
               "reasonHelp": "Required. Use one line of 1–500 characters; it is stored with the immutable Strategy version and Feedback Event.",
@@ -1915,7 +1943,6 @@
               "confirm": "Append repaired version",
               "saving": "Appending…",
               "errorTitle": "Compatibility repair couldn't be saved",
-              "correlation": "Correlation ID: {id}",
               "errors": {
                 "conflict": "The Strategy changed while this review was open. Reload and review the new exact base.",
                 "inactive": "This Role or Company is inactive, so the Strategy is read-only.",
@@ -1931,8 +1958,6 @@
           },
           "generation": {
             "title": "Latest generation",
-            "jobId": "Job ID",
-            "correlationId": "Correlation ID",
             "status": "Status",
             "requestedAt": "Requested",
             "startedAt": "Started",
@@ -1941,7 +1966,6 @@
             "requestAttemptValue": "Attempt {attempt, number}",
             "executionAttempts": "Execution attempts",
             "executionAttemptsValue": "{count, number}",
-            "errorCode": "Error code",
             "refusals": "Refused attempts",
             "refusalAttempt": "Attempt {attempt, number}: {reason}",
             "retryUnavailable": "This exact generation is not eligible for retry.",
@@ -1965,8 +1989,8 @@
               "strategy_generation_envelope_invalid": "the output didn’t match the reviewed schema",
               "strategy_generation_scope_invalid": "the loaded inputs didn’t belong to this Role"
             },
-            "validation": "the output failed validation ({code})",
-            "provider": "the model call didn’t complete ({code})"
+            "validation": "the output did not pass validation",
+            "provider": "the model call did not complete"
           },
           "polling": {
             "pausedDescription": "Automatic updates paused after two minutes. Refresh Strategy to check the latest persisted state.",
@@ -2032,7 +2056,6 @@
             "result": {
               "editErrorTitle": "Strategy edit couldn't be saved",
               "approvalErrorTitle": "Strategy approval couldn't be saved",
-              "correlation": "Correlation ID: {id}",
               "errors": {
                 "conflict": "The Strategy changed while this form was open. Your entries remain here; reload before trying again.",
                 "inactive": "This Role or Company is inactive, so the Strategy is read-only.",
@@ -2045,7 +2068,7 @@
             },
             "editor": {
               "filterGroup": "Boolean filter group",
-              "filterGroupError": "This group must keep 1–20 valid children, supported nesting, unique keys, and unambiguous employment scope.",
+              "filterGroupError": "This group needs 1–20 valid conditions with supported grouping and a clear employment scope.",
               "predicateGroup": "Same-employment predicate group",
               "predicateGroupError": "This predicate must keep valid same-scope conditions within the supported depth and size.",
               "operator": "Group rule",
@@ -2167,7 +2190,6 @@
               "location": "Location",
               "latitude": "Latitude",
               "longitude": "Longitude",
-              "stableKey": "Stable key: {key}",
               "conditionError": "Complete this condition with a supported field, value, and range.",
               "employmentScope": "Employment scope",
               "newEmploymentScope": "New same-employment scope",
@@ -2204,23 +2226,23 @@
                 "positive3": "3 — High",
                 "penalty3": "3 — Heavy"
               },
-              "hardReferences": "Hard Filter references: {ids}",
+              "hardReferences": "Linked to {count, plural, one {# hard condition} other {# hard conditions}}.",
               "hardBundleTitle": "Filters and Criteria change together",
               "hardBundleDescription": "This explicit bundle shows every hard Filter and readable hard-exclude Criterion before one atomic save.",
               "beforeStructure": "Before — exact Filter structure",
               "afterStructure": "Draft after — exact Filter structure",
               "addHardExclusion": "Add hard exclusion",
               "correlatedCandidates": "Correlated groups eligible to become hard",
-              "correlatedCandidate": "{scope}: {key}",
+              "correlatedCandidate": "{scope} conditions",
               "promotionBefore": "Before: this complete {scope} predicate is part of the flexible Filters block.",
               "promotionAfter": "After: this complete predicate moves to top-level Hard Filters. Only the {count, number} checked leaves become mechanical exclusions; every unchecked leaf remains visible context.",
-              "selectHardLeaf": "Make {field}, key {key}, a mechanical exclusion",
+              "selectHardLeaf": "Make {field} a mechanical exclusion",
               "eligibleHardLeaf": "Eligible mechanical exclusion because every ancestor requires it.",
               "contextOnlyLeaf": "Context only because an Any group makes this leaf optional.",
-              "correlatedLeaf": "{field}: {detail} · Key {key}",
+              "correlatedLeaf": "{field}: {detail}",
               "structureTextDetail": "{polarity}; {match}; value: {value}",
-              "structureSetLeaf": "{field}: {polarity} these exact values · Key {key}",
-              "structureEnumSetLeaf": "{field}: include any of these values · Key {key}",
+              "structureSetLeaf": "{field}: {polarity} these exact values",
+              "structureEnumSetLeaf": "{field}: include any of these values",
               "correlatedNumberDetail": "{comparison} {value}",
               "correlatedTenureDetail": "{comparison} {months} months",
               "correlatedYearsDetail": "{comparison} {value} years",
@@ -2240,7 +2262,6 @@
               "noHardExclusions": "No hard exclusions are currently configured.",
               "hardCondition": "Hard condition",
               "correlatedHard": "Correlated hard exclusion",
-              "hardLeafIds": "Hard leaf IDs: {ids}",
               "correlatedMovePreview": "All {scope} predicates shown by this group move together; selected hard leaves remain explicit.",
               "hardLeafCriterionHelp": "Selecting a new hard leaf adds a required readable hard-exclude Criterion below. Removing a leaf preserves every unaffected Criterion and asks before deleting an empty row.",
               "removeHard": "Remove hard exclusion",
@@ -2303,8 +2324,7 @@
               "label": "Sources for this response",
               "open": "Open source {source}",
               "citation": "{source} source {number, number}",
-              "sourceKey": "Source key",
-              "contentChecksum": "Captured content checksum",
+              "description": "This response used the {source} as supporting context.",
               "kinds": {
                 "roleBrain": "Role Brain",
                 "companyBrain": "Company Brain",
@@ -2410,8 +2430,7 @@
                   "description": "The persisted response is available in the conversation."
                 }
               },
-              "attempts": "Request attempt {business, number} · {executions, number} execution attempts",
-              "errorCode": "Error code: {code}"
+              "attempts": "Request attempt {business, number} · {executions, number} execution attempts"
             },
             "composer": {
               "label": "Message the Strategy agent",
@@ -2429,7 +2448,6 @@
               "retryError": "Agent request could not be retried",
               "confirmError": "Proposal could not be applied",
               "rejectError": "Proposal could not be rejected",
-              "correlation": "Correlation ID: {id}",
               "errors": {
                 "active": "Another Strategy generation or agent request is active. Reload to see its current state.",
                 "brainSchemaUnavailable": "The approved Role Brain schema is not supported for this request.",
@@ -2466,8 +2484,6 @@
               "errorDescription": "The current conversation remains available. Try loading its older page again."
             }
           },
-          "failureCorrelation": "Correlation ID: {id}",
-          "failureReference": "Error reference: {id}",
           "boundary": {
             "title": "Strategy couldn't be loaded",
             "description": "The persisted Strategy is temporarily unavailable. The sourcing preview below is unaffected.",

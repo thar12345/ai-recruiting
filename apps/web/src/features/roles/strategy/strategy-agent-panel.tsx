@@ -226,14 +226,9 @@ function ActionFailure({
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.agent");
   return (
-    <>
-      <span>
-        {t(`actions.errors.${actionErrorMessageKeys[state.code]}` as const)}
-      </span>
-      <span className="font-mono type-caption break-all">
-        {t("actions.correlation", { id: state.correlationId })}
-      </span>
-    </>
+    <span>
+      {t(`actions.errors.${actionErrorMessageKeys[state.code]}` as const)}
+    </span>
   );
 }
 
@@ -265,22 +260,10 @@ function SourceButton({
       <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)]">
         <PopoverHeader>
           <PopoverTitle>{label}</PopoverTitle>
-          <PopoverDescription>{source.claimKey}</PopoverDescription>
+          <PopoverDescription>
+            {t("sources.description", { source: label })}
+          </PopoverDescription>
         </PopoverHeader>
-        <dl className="flex flex-col gap-2 text-muted-foreground">
-          <div className="flex flex-col gap-1">
-            <dt className="type-label">{t("sources.sourceKey")}</dt>
-            <dd className="font-mono type-caption break-all">
-              {source.sourceKey}
-            </dd>
-          </div>
-          <div className="flex flex-col gap-1">
-            <dt className="type-label">{t("sources.contentChecksum")}</dt>
-            <dd className="font-mono type-caption break-all">
-              {source.contentChecksum}
-            </dd>
-          </div>
-        </dl>
       </PopoverContent>
     </Popover>
   );
@@ -1048,11 +1031,6 @@ function TurnStatus({
             executions: turn.executionAttemptCount,
           })}
         </span>
-        {turn.errorCode === null ? null : (
-          <span className="font-mono type-caption break-all">
-            {t("turn.errorCode", { code: turn.errorCode })}
-          </span>
-        )}
       </AlertDescription>
     </Alert>
   );
@@ -1352,14 +1330,7 @@ export function StrategyAgentPanel({
         {olderState.status === "error" ? (
           <Alert ref={loadFeedbackRef} tabIndex={-1} variant="destructive">
             <AlertTitle>{t("history.errorTitle")}</AlertTitle>
-            <AlertDescription className="flex flex-col gap-1">
-              <span>{t("history.errorDescription")}</span>
-              <span className="font-mono type-caption break-all">
-                {t("actions.correlation", {
-                  id: olderState.correlationId,
-                })}
-              </span>
-            </AlertDescription>
+            <AlertDescription>{t("history.errorDescription")}</AlertDescription>
           </Alert>
         ) : null}
         {messages.length === 0 ? (

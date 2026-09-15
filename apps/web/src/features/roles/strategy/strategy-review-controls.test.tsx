@@ -349,6 +349,34 @@ describe("StrategyReviewControls", () => {
     vi.restoreAllMocks();
   });
 
+  it("keeps durable filter references out of readable Strategy summaries", () => {
+    const current = workspace().currentVersion!;
+    renderReview(
+      workspace({
+        currentVersion: Object.freeze({
+          ...current,
+          criteriaDisplayText:
+            "1. [hard exclude: target_headcount] Reviewed company size — Require experience at a smaller company.",
+          filtersDisplayText:
+            'Targeting: current company headcount lt 500\nHard constraint: current company headcount lt 500 [hard: target_headcount]\nRoute: "Core targets" retrieves current_target by profile_updated for 100% of the batch',
+        }),
+      }),
+    );
+
+    const filters = screen.getByRole("region", {
+      name: "Filters — who is in the pool",
+    });
+    const criteria = screen.getByRole("region", {
+      name: "Criteria — how the pool ranks",
+    });
+    expect(filters).toHaveTextContent("Hard constraint");
+    expect(filters).not.toHaveTextContent("target_headcount");
+    expect(filters).not.toHaveTextContent("current_target");
+    expect(criteria).toHaveTextContent("Hard exclude");
+    expect(criteria).not.toHaveTextContent("target_headcount");
+    expect(filters).toHaveTextContent("less than 500");
+  });
+
   it("opens a one-block Criteria editor and reveals the required reason only after change", () => {
     renderReview();
 
@@ -537,6 +565,9 @@ describe("StrategyReviewControls", () => {
     expect(items[1]).toHaveTextContent(
       "Longest company tenure first · 30% of the batch",
     );
+    for (const route of routedV3Content().filters.routes ?? []) {
+      expect(block).not.toHaveTextContent(route.childId);
+    }
   });
 
   it("shows a ranked route's query and its relevance window instead of an order", () => {
@@ -947,10 +978,10 @@ describe("StrategyReviewControls", () => {
       name: "Make hard exclusion",
     });
     const headcount = within(dialog).getByRole("checkbox", {
-      name: /Make Current company headcount, key target_headcount/iu,
+      name: /Make Current company headcount a mechanical exclusion/iu,
     });
     const title = within(dialog).getByRole("checkbox", {
-      name: /Make Current title, key target_titles/iu,
+      name: /Make Current title a mechanical exclusion/iu,
     });
     expect(promote).toBeDisabled();
     expect(headcount).toBeEnabled();
@@ -985,7 +1016,7 @@ describe("StrategyReviewControls", () => {
       name: "Edit hard exclusions",
     });
     const headcount = within(dialog).getByRole("checkbox", {
-      name: /Make Current company headcount, key target_headcount/iu,
+      name: /Make Current company headcount a mechanical exclusion/iu,
     });
 
     fireEvent.click(headcount);
@@ -1079,7 +1110,7 @@ describe("StrategyReviewControls", () => {
     });
     fireEvent.click(
       within(dialog).getByRole("checkbox", {
-        name: /Make Current title, key target_titles/iu,
+        name: /Make Current title a mechanical exclusion/iu,
       }),
     );
 
