@@ -359,6 +359,12 @@ test.describe("outreach sending setup", () => {
       async (fixture) => {
         await page.goto(`/roles/${fixture.roleId}/outreach`);
         await expandSendingSetup(page);
+        const tab = await waitForLandmark(outreachTab(page));
+        const summary = tab.getByText(
+          "Warm-up eligible: 1 mailbox · policy capacity 30 a day",
+          { exact: true },
+        );
+        await expect(summary).toBeVisible();
 
         const campaignMailbox = page
           .getByRole("listitem")
@@ -386,6 +392,19 @@ test.describe("outreach sending setup", () => {
           attachmentName: "outreach-ready-axe-results",
           page,
           testInfo,
+        });
+        await testInfo.attach("synthetic-warm-up-eligibility-desktop", {
+          contentType: "image/png",
+          body: await summary.locator("..").screenshot(),
+        });
+        await page.setViewportSize({ height: 900, width: 390 });
+        await expect(summary).toBeVisible();
+        expect(
+          await page.evaluate(() => document.body.scrollWidth),
+        ).toBeLessThanOrEqual(391);
+        await testInfo.attach("synthetic-warm-up-eligibility-mobile", {
+          contentType: "image/png",
+          body: await summary.locator("..").screenshot(),
         });
       },
     );
