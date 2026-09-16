@@ -434,9 +434,12 @@ attributed/unresolved incident assessment.
 **Outcome:** Reduce database work and temporary-file spill for a 50-row results
 page while preserving every existing reader and safety rule.
 
-**Depends on:** OPT-1. **Owner:** unassigned, Provena team. **Status:** Backlog.
-Implement on then-current main after dependencies merge; record exact base
-SHA/PR before starting.
+**Depends on:** OPT-1. **Owner:** PRO-221 ticket agent, Provena team. **Status:**
+In Progress. Base: `8a18ef3e28182799f9d7d2eb704346cb432d9061` after PRO-220
+PR #479. The [paired SQL evidence](../performance/sourcing-results-v1/README.md)
+records the measured implementation, frozen workload checksums, completed local
+validation and prior-runtime compatibility proof. Awaiting exact-head CI and
+parent review before merge.
 
 **Scope and approach**
 
@@ -464,18 +467,18 @@ parse them.
 
 **Acceptance criteria**
 
-- [ ] Differential old/new JSON is identical for a deterministic fixture matrix
+- [x] Differential old/new JSON is identical for a deterministic fixture matrix
       covering all three sorts, every page boundary, latest/historical
       selection, empty/no-run/not-found/forbidden, and all supported
       eligibility/evaluation/enrichment states.
-- [ ] Expensive per-candidate detail composition is bounded by selected
+- [x] Expensive per-candidate detail composition is bounded by selected
       candidates (at most 50 per page), independent of total run size; whole-run
       summary/totals remain accurate.
-- [ ] Matched OPT-1 benchmarks demonstrate elimination of full-profile
+- [x] Matched OPT-1 benchmarks demonstrate elimination of full-profile
       materialization/sort spill and meet the agreed results-query improvement
       budget without increasing timeouts or work_mem. Document any remaining
       scalar-query spill.
-- [ ] Existing full Review Queue and prior compatible web runtime continue
+- [x] Existing full Review Queue and prior compatible web runtime continue
       reading the unchanged function successfully.
 
 **Source anchors / ownership**
