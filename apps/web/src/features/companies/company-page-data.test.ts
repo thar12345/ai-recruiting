@@ -48,6 +48,7 @@ describe("Company page data", () => {
       identity: {
         companyId,
         name: "Stored Systems",
+        primaryDomain: "stored.example",
         slug: "stored-systems",
         status: "active",
       },
@@ -58,6 +59,7 @@ describe("Company page data", () => {
       overview: {
         companyId,
         name: "Stored Systems",
+        primaryDomain: "stored.example",
         slug: "stored-systems",
         status: "active",
       },
@@ -74,6 +76,7 @@ describe("Company page data", () => {
       identity: {
         companyId,
         name: "Stored Systems",
+        primaryDomain: "stored.example",
         slug: "stored-systems",
         status: "active",
       },

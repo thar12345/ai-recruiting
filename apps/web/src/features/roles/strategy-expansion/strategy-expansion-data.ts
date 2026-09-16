@@ -1,5 +1,7 @@
 import "server-only";
 
+import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
+
 import { randomUUID } from "node:crypto";
 
 import { loadStrategyExpansion } from "@provena/application";
@@ -15,6 +17,7 @@ export async function loadStrategyExpansionPanelData(roleId: string) {
   try {
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
+      readDiagnostics: await sourcingReadReporter(),
     });
     const result = await loadStrategyExpansion(database, {
       actorAuthUserId: actor.authUserId,

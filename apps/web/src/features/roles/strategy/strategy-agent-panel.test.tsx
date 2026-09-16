@@ -301,9 +301,19 @@ describe("StrategyAgentPanel", () => {
     expect(
       within(log).getByText("Include Staff Engineers in the title filter."),
     ).toBeVisible();
+    const source = within(log).getByRole("button", {
+      name: "Open source Strategy",
+    });
+    expect(source).toBeVisible();
+    fireEvent.click(source);
     expect(
-      within(log).getByRole("button", { name: "Open source Strategy" }),
-    ).toBeVisible();
+      screen.getByText(
+        "This response used the Strategy as supporting context.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("requested-title-change")).toBeNull();
+    expect(screen.queryByText("filters.current-title")).toBeNull();
+    expect(screen.queryByText("b".repeat(64))).toBeNull();
     expect(
       within(log).getByRole("button", { name: "Confirm exact proposal" }),
     ).toBeEnabled();
@@ -851,9 +861,7 @@ describe("StrategyAgentPanel", () => {
     ).toBeEnabled();
     expect(screen.getByText(/Request attempt 2/u)).toBeVisible();
     expect(screen.getByText(/5 execution attempts/u)).toBeVisible();
-    expect(
-      screen.getByText("Error code: strategy_provider_timeout"),
-    ).toBeVisible();
+    expect(screen.queryByText("strategy_provider_timeout")).toBeNull();
     expect(screen.getByRole("textbox")).toHaveAttribute("readonly");
     expect(screen.getByRole("textbox")).toHaveAttribute(
       "aria-disabled",
@@ -879,7 +887,7 @@ describe("StrategyAgentPanel", () => {
     expect(
       screen.getByRole("button", { name: "Retry exact request" }),
     ).toBeEnabled();
-    expect(screen.getByText("Error code: requester_revoked")).toBeVisible();
+    expect(screen.queryByText("requester_revoked")).toBeNull();
   });
 
   it("locks submission and suppresses retry when no agent prompt is active", () => {

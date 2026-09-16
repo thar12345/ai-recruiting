@@ -27,6 +27,15 @@ import {
 } from "./candidate-import-actions";
 import { idleCandidateImportActionState } from "./candidate-import-state";
 
+const importStatusMessageKeys = Object.freeze({
+  cancelled: "cancelled",
+  dead_lettered: "needsAttention",
+  failed: "failed",
+  pending: "pending",
+  processing: "processing",
+  succeeded: "succeeded",
+} as const);
+
 export function CandidateImportPanel({
   commitIdempotencyKey,
   repairIdempotencyKeys,
@@ -180,14 +189,10 @@ export function CandidateImportPanel({
             </div>
           ) : null}
           {state.status === "error" ? (
-            <p className="text-sm text-destructive">
-              {t("error", { code: state.code })}
-            </p>
+            <p className="text-sm text-destructive">{t("error")}</p>
           ) : null}
           {state.status === "queued" ? (
-            <p className="text-sm text-success">
-              {t("queued", { runId: state.runId })}
-            </p>
+            <p className="text-sm text-success">{t("queued")}</p>
           ) : null}
           <Button
             disabled={pending}
@@ -216,7 +221,9 @@ export function CandidateImportPanel({
                           : t("sourceUrls"),
                     })}
                   </span>
-                  <Badge variant="secondary">{item.status}</Badge>
+                  <Badge variant="secondary">
+                    {t(`statuses.${importStatusMessageKeys[item.status]}`)}
+                  </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {t("counts", {

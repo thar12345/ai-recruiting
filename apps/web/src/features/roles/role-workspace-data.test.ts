@@ -1,5 +1,9 @@
 // @vitest-environment node
 
+vi.mock("@/lib/sourcing-read-diagnostics", () => ({
+  sourcingReadReporter: async () => undefined,
+}));
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({

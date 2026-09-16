@@ -2,8 +2,8 @@
 
 **Status:** Active planning context, not an approved Triage architecture.<br>
 **Last verified:** 2026-09-16.<br>
-**Verified code checkpoint:** Combined Sending fixes passed 11,306 local tests and both production builds. Database CI passed at `a099f5c7`; its two new navigation tests exposed incomplete synthetic Brain coverage, now repaired and independently reviewed. Fresh exact-head authenticated CI remains pending. See the Sending QA handoff for current evidence.<br>
-**Sending QA stack:** [#473](https://github.com/provena-eng/provena-os/pull/473) → [#477](https://github.com/provena-eng/provena-os/pull/477) → [#480](https://github.com/provena-eng/provena-os/pull/480). Check exact heads and merge state; routine QA branch updates are authorized, merges still require an explicit instruction.
+**Verified code checkpoint:** The isolated Sending stack passed its recorded automated checks before integration with newer main. The [merge integration plan](../sending-merge-integration.md) owns current bases, the migration identity correction, fresh CI and actual merge completion. The [Sending QA handoff](../sending-qa-handoff.md) preserves detailed QA and live-provider evidence.<br>
+**Sending QA stack:** [#473](https://github.com/provena-eng/provena-os/pull/473) → [#477](https://github.com/provena-eng/provena-os/pull/477) → [#480](https://github.com/provena-eng/provena-os/pull/480). The user explicitly authorized this ordered merge on September 16. Integration is in progress; this document does not claim the merges have completed. Deployment and release activation remain separate.
 
 This is the starting context for a new Triage planning session. It summarizes
 the existing producer and its safety boundaries; it does not replace the PRD,
@@ -12,6 +12,18 @@ against a fix: present in this worktree does not mean merged, deployed, enabled,
 or proven against a live provider.
 
 ## Start here
+
+The combined #480 integration candidate has 186 migrations, schema head/worker
+minimum/global runtime floor `20260916140000`, and web minimum
+`20260915070000`. Main's Company migration owns `20260915070000`; Sending's
+historical projection migration becomes `20260915070001` only in integration
+source. Older revision and no-merge statements in dated QA evidence are not
+current migration or authorization instructions.
+
+The operator remains frozen on `b2784d60` / schema `20260915090000`, with ordinary
+release disabled. Its ledger, active canary and private runtime handoff are not
+changed by this integration. Do not apply the merged migration sequence to that
+divergent ledger or reuse the operator for Triage implementation.
 
 Use a separate worktree and verify its actual base before implementation.
 Current `origin/main` may not contain the unmerged Sending QA stack; a dependency

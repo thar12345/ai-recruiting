@@ -29,34 +29,10 @@ type SourcingBoundaryFallbackProps = Readonly<{
     | "surface";
 }>;
 
-type FailureReference = Readonly<{
-  kind: "correlation" | "error";
-  value: string;
-}>;
-
-const errorReferencePattern = /^[0-9]{1,10}$/u;
-
-function errorReference(error: unknown): string | null {
-  if (typeof error !== "object" || error === null) return null;
-  try {
-    const descriptor = Object.getOwnPropertyDescriptor(error, "digest");
-    return descriptor !== undefined &&
-      "value" in descriptor &&
-      typeof descriptor.value === "string" &&
-      errorReferencePattern.test(descriptor.value)
-      ? descriptor.value
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 function SourcingFailureCard({
-  reference,
   kind,
   retry,
-}: SourcingBoundaryFallbackProps &
-  Readonly<{ reference: FailureReference | null; retry: () => void }>) {
+}: SourcingBoundaryFallbackProps & Readonly<{ retry: () => void }>) {
   const strategy = useTranslations("Product.Role.sourcing.strategy");
   const agent = useTranslations("Product.Role.sourcing.strategy.agent");
   const preview = useTranslations("Product.Role.sourcing.preview");
@@ -162,25 +138,6 @@ function SourcingFailureCard({
                               ? strategy("boundary.description")
                               : preview("boundaryDescription")}
             </span>
-            {reference === null ? null : (
-              <span className="font-mono type-caption break-all">
-                {reference.kind === "correlation"
-                  ? isHistory
-                    ? history("boundary.correlation", { id: reference.value })
-                    : isSurface
-                      ? surface("override.correlation", {
-                          id: reference.value,
-                        })
-                      : isRun
-                        ? run("actionError.correlation", {
-                            id: reference.value,
-                          })
-                        : strategy("failureCorrelation", {
-                            id: reference.value,
-                          })
-                  : strategy("failureReference", { id: reference.value })}
-              </span>
-            )}
             <Button onClick={retry} type="button" variant="outline">
               <RefreshCwIcon aria-hidden="true" data-icon="inline-start" />
               {isHistory
@@ -210,16 +167,9 @@ function SourcingFailureCard({
 
 function SourcingFallback(
   { kind }: SourcingBoundaryFallbackProps,
-  { error, retry }: ErrorInfo,
+  { retry }: ErrorInfo,
 ) {
-  const value = errorReference(error);
-  return (
-    <SourcingFailureCard
-      kind={kind}
-      reference={value === null ? null : { kind: "error", value }}
-      retry={retry}
-    />
-  );
+  return <SourcingFailureCard kind={kind} retry={retry} />;
 }
 
 const CaughtSourcingBoundary = catchError(SourcingFallback);
@@ -246,15 +196,8 @@ export function SourcingBoundary({
 }
 
 export function SourcingLoadFailure({
-  correlationId,
   kind,
-}: SourcingBoundaryFallbackProps & Readonly<{ correlationId: string }>) {
+}: SourcingBoundaryFallbackProps & Readonly<{ correlationId?: string }>) {
   const router = useRouter();
-  return (
-    <SourcingFailureCard
-      kind={kind}
-      reference={{ kind: "correlation", value: correlationId }}
-      retry={() => router.refresh()}
-    />
-  );
+  return <SourcingFailureCard kind={kind} retry={() => router.refresh()} />;
 }

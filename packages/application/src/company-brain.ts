@@ -19,6 +19,7 @@ export type CompanyReadActor = Readonly<{
 export type CompanyIdentity = Readonly<{
   companyId: string;
   name: string;
+  primaryDomain: string | null;
   slug: string;
   status: "active";
 }>;

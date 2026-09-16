@@ -36,8 +36,19 @@ import { idleStrategyExpansionActionState } from "./strategy-expansion-state";
 
 type Proposal = StrategyExpansionWorkspace["proposals"][number];
 
+const proposalStatusMessageKeys = Object.freeze({
+  confirmed: "confirmed",
+  edited: "edited",
+  evidence_limited: "evidenceLimited",
+  failed: "failed",
+  generating: "generating",
+  no_change: "noChange",
+  pending: "pending",
+  rejected: "rejected",
+  stale: "stale",
+} as const);
+
 function ResultMessage({
-  code,
   status,
 }: Readonly<{ code: string; status: "error" | "idle" | "success" }>) {
   const t = useTranslations("Product.Role.sourcing.expansion");
@@ -49,7 +60,7 @@ function ResultMessage({
         status === "error" ? "text-sm text-destructive" : "text-sm text-success"
       }
     >
-      {status === "error" ? t("error", { code }) : t("success", { code })}
+      {status === "error" ? t("error") : t("success")}
     </p>
   );
 }
@@ -92,17 +103,22 @@ function ProposalCard({
           <p className="font-medium">{t("proposalTitle")}</p>
           <p className="text-xs text-muted-foreground">
             {t("proposalSummary", {
-              blocks: proposal.changedBlocks.join(", ") || t("none"),
+              blocks:
+                proposal.changedBlocks
+                  .map((block) => t(`blocks.${block}`))
+                  .join(", ") || t("none"),
               count: proposal.qualifiedCount,
             })}
           </p>
         </div>
-        <Badge variant="secondary">{proposal.status}</Badge>
+        <Badge variant="secondary">
+          {t(`statuses.${proposalStatusMessageKeys[proposal.status]}`)}
+        </Badge>
       </div>
       <p className="text-sm">{proposal.explanation}</p>
       {proposal.warnings.map((warning) => (
         <Alert key={`${warning.code}:${warning.message}`} variant="warning">
-          <AlertTitle>{t("warningTitle", { code: warning.code })}</AlertTitle>
+          <AlertTitle>{t("warningTitle")}</AlertTitle>
           <AlertDescription>{warning.message}</AlertDescription>
         </Alert>
       ))}

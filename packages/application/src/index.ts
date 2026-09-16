@@ -1,4 +1,15 @@
 export {
+  classifyReadFailure,
+  diagnoseReadFailure,
+  DiagnosedReadError,
+  observeRead,
+  reportReadDiagnostic,
+  type ReadDiagnostic,
+  type ReadDiagnosticReporter,
+  type ReadFailureCategory,
+  type ReadStage,
+} from "./read-diagnostics.ts";
+export {
   backfillReplyHandoff,
   recoverReplyHandoffs,
   type RecoverReplyHandoffsResult,

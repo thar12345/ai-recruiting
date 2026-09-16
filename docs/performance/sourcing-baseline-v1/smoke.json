@@ -1,0 +1,24 @@
+{
+  "sourceSha": "e6c8e2c5bb0d39a16dbcf49684e79b2cf0dd99a5",
+  "sourceDiffHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "buildId": "iIcWhXo3Pdbz3CCTsYzgc",
+  "seed": "provena-opt-1-2026-09-16-v1",
+  "fixtureChecksum": "00773cd2a63a6a9b4f0aaffdbff6a0be1c5af01405979de9c45664e25950a92a",
+  "profileBytes": 101562,
+  "enriched": 60,
+  "size": 79,
+  "rawArtifact": {
+    "sha256": "fb0bd5139cda57541fedc9e6afd6af17a6b2c1a70a3401d8bd5f6095974908b6",
+    "bytes": 478,
+    "retentionLocation": "/tmp/provena-optimization-execution/pro-220-evidence/smoke.raw.json",
+    "retentionScope": "local workstation; not an uploaded or permanent artifact"
+  },
+  "fixturePreconditions": "passed Strategy validation, hashes and provenance pins, completion ledger, selected Run, totals and first-page cardinality",
+  "coverage": {
+    "lanePassed": true,
+    "candidateIdentities": 79,
+    "enriched": 60,
+    "firstPageRows": 50,
+    "fixtureAndRenderedAssertionsPassed": true
+  }
+}

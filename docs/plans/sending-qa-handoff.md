@@ -5,6 +5,39 @@ restart record; [the detailed audit](sending-deep-qa.md) retains earlier evidenc
 
 ## Current status and immediate next action
 
+The September 16 integration is active in the
+[Sending merge integration plan](sending-merge-integration.md), which owns
+current source pins, fresh checks and merge completion. The user explicitly
+approved merging **#473 → #477 → #480** in that order. Integration and validation
+are in progress; this handoff does not claim that any of those merges has
+completed. Deployment, operator upgrades and general release activation remain
+separate from this approval.
+
+The combined #480 integration candidate contains **186 distinct migrations**,
+with schema head, worker minimum and global runtime floor
+`20260916140000`, and web minimum `20260915070000`. Main's Company migration
+retains `20260915070000`; the older unmerged Sending projection migration is
+renumbered to `20260915070001` in integration source only. Its old number in the
+records below describes the historical source, not the merged migration map.
+Fresh checks must validate this combined candidate; earlier isolated-stack CI
+does not establish its acceptance.
+
+The operator remains frozen at **`b2784d60`, schema `20260915090000`**, with
+ordinary release disabled. Its old migration ledger and the active one-email
+continuation are unchanged. Do not replay merged migrations against that
+operator: its divergent historical `20260915070000` identity requires a separate
+reviewed backup-first reconciliation. The canonical private handoff in
+`/private/tmp/provena-sending-deep-qa` owns live process/evidence details and is
+not modified by this integration.
+
+## Dated QA evidence before merge integration
+
+The September 15–16 entries below preserve the sequence of QA findings and
+repairs. Their then-current branch heads, check status, no-merge instructions,
+old `70000` revisions and runtime pins are historical. The current integration
+plan and authorization above supersede those status instructions; the detailed
+provider evidence and its stated limitations remain valid for their exact runs.
+
 ### September 16: shared history-budget repair and remaining live check
 
 Head `99914212` passed both exact-head GitHub workflows: Application35075782833

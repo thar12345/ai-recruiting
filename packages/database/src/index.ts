@@ -270,6 +270,7 @@ export {
 } from "./sending-pending-day-commands-repository.ts";
 export {
   createDatabase,
+  createDatabasePoolConfig,
   RuntimeDatabaseError,
   type CreateDatabaseOptions,
   type Database,

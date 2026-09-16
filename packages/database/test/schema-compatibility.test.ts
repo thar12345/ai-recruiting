@@ -13,14 +13,12 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts guarded recovery, remaining plans and historical copy attribution", () => {
+  it("accepts Company identity, sourcing pagination and shared Sending history admission", () => {
     expect(MAX_SCHEMA_REVISION).toBe("20260916140000");
-    // The web reads per-stage evidence coverage and released route pools
-    // (PRO-211), after a released cohort's cause and the pinned route minimum
-    // (PRO-210) and route allocations and generation refusals (PRO-203).
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260913190100");
-    // Workflow composition requires actual provider-position attribution and
-    // the current remaining plan, not merely the original control ports.
+    // Company identity requires the primary domain used by the site logo.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260915070000");
+    // Both the worker minimum and global compatibility floor require durable
+    // history admission; an older worker must not bypass the shared budget.
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260916140000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260916140000");
   });

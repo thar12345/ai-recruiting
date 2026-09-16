@@ -990,6 +990,11 @@ async function verifyWebhookRecoveryRuntime(
 }
 
 export async function verifySendingWebhookIntegration(): Promise<void> {
+  // Dedupe creation uses the database clock, so a fixed receipt date expires
+  // this fixture after seven days. Keep its event and lease offsets together.
+  const fixtureEpoch = Date.now();
+  const fixtureTime = (seconds: number) =>
+    new Date(fixtureEpoch + seconds * 1_000);
   const prepared = prepareLocalSupabaseSession();
   if (!("session" in prepared)) fail();
   const connectionId = randomUUID();
@@ -1081,12 +1086,6 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
     const repository = createSendingWebhookRepository(query);
     const replyRepository = createSendingReplyRepository(query);
     const invalidationRepository = createContactInvalidationRepository(query);
-    // Reception is compared with PostgreSQL's real transaction clock when the
-    // dedupe key is inserted. Keep the scenario relative to this run so its
-    // seven-day expiry cannot age out while retaining exact claim/retry timing.
-    const scenarioStartedAt = Date.now();
-    const scenarioTime = (offsetSeconds: number): Date =>
-      new Date(scenarioStartedAt + offsetSeconds * 1_000);
     let requestCorrelationId = correlationId;
     const handler = createInstantlyWebhookHandler({
       createStore: () => ({
@@ -1098,7 +1097,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
           instantlyWebhookSecret: secret,
           workerDatabaseUrl: "postgresql://unused.invalid/provena",
         }) as never,
-      now: () => scenarioTime(1),
+      now: () => fixtureTime(1),
       randomId: () => requestCorrelationId,
     });
     const response = await handler(
@@ -1114,7 +1113,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
           reply_subject: "Re: Senior engineer",
           reply_text: "Who is this?",
           step: null,
-          timestamp: scenarioTime(0).toISOString(),
+          timestamp: fixtureTime(0).toISOString(),
           thread_id: externalThreadId,
           workspace: "m12-workspace",
         }),
@@ -1162,7 +1161,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         database,
         {
           claimToken: () => randomUUID(),
-          now: () => scenarioTime(2),
+          now: () => fixtureTime(2),
         },
         { record: (fields) => telemetry.push(fields) },
       ),
@@ -1264,7 +1263,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
           reply_subject: "Re: Matched role",
           reply_text: "I am interested.",
           step: 1,
-          timestamp: scenarioTime(300).toISOString(),
+          timestamp: fixtureTime(5 * 60).toISOString(),
           thread_id: "matched-thread-" + matched.enrollmentId,
           workspace: "m12-workspace",
         }),
@@ -1299,7 +1298,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         database,
         {
           claimToken: () => randomUUID(),
-          now: () => scenarioTime(301),
+          now: () => fixtureTime(5 * 60 + 1),
         },
         { record: (fields) => telemetry.push(fields) },
       ),
@@ -1370,7 +1369,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
           lead_email: bounced.leadEmail,
           provena_enrollment_id: bounced.enrollmentId,
           step: 1,
-          timestamp: scenarioTime(600).toISOString(),
+          timestamp: fixtureTime(10 * 60).toISOString(),
           workspace: "m12-workspace",
         }),
         headers: { Authorization: "Bearer " + secret },
@@ -1407,7 +1406,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         interruptedDatabase,
         {
           claimToken: () => randomUUID(),
-          now: () => scenarioTime(601),
+          now: () => fixtureTime(10 * 60 + 1),
         },
         { record: (fields) => telemetry.push(fields) },
       ),
@@ -1480,7 +1479,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         database,
         {
           claimToken: () => randomUUID(),
-          now: () => scenarioTime(4_201),
+          now: () => fixtureTime(70 * 60 + 1),
         },
         { record: (fields) => telemetry.push(fields) },
       ),
@@ -1591,7 +1590,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
           lead_email: invalidationRace.leadEmail,
           provena_enrollment_id: invalidationRace.enrollmentId,
           step: 1,
-          timestamp: scenarioTime(1_200).toISOString(),
+          timestamp: fixtureTime(20 * 60).toISOString(),
           workspace: "m12-workspace",
         }),
         headers: { Authorization: "Bearer " + secret },
@@ -1619,7 +1618,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         interruptedDatabase,
         {
           claimToken: () => randomUUID(),
-          now: () => scenarioTime(1_201),
+          now: () => fixtureTime(20 * 60 + 1),
         },
         { record: (fields) => telemetry.push(fields) },
       ),

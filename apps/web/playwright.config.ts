@@ -12,6 +12,7 @@ export default createBrowserSuite({
   reportName: "production",
   testIgnore: [
     "**/*.dev.spec.ts",
+    "**/sourcing-benchmark.spec.ts",
     "**/campaign-release-admission.spec.ts",
     "**/campaign-client-review.spec.ts",
     "**/campaign-resume-reflow.spec.ts",

@@ -1,4 +1,7 @@
 // @vitest-environment node
+vi.mock("@/lib/sourcing-read-diagnostics", () => ({
+  sourcingReadReporter: async () => undefined,
+}));
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -162,14 +165,18 @@ describe("loadSourcingResultsPanelData", () => {
         status: "loaded",
       },
     );
-    expect(mocks.loadPage).toHaveBeenCalledWith(expect.anything(), {
-      actorAuthUserId: ids.auth,
-      actorMemberId: ids.member,
-      page: 1,
-      roleId: ids.role,
-      runId: null,
-      sort: "fit",
-    });
+    expect(mocks.loadPage).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        actorAuthUserId: ids.auth,
+        actorMemberId: ids.member,
+        page: 1,
+        roleId: ids.role,
+        runId: null,
+        sort: "fit",
+      },
+      undefined,
+    );
     expect(mocks.loadProgress).toHaveBeenCalledWith(expect.anything(), {
       actorAuthUserId: ids.auth,
       actorMemberId: ids.member,
@@ -189,6 +196,7 @@ describe("loadSourcingResultsPanelData", () => {
     expect(mocks.loadPage).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ page: 2, runId: ids.run, sort: "receptivity" }),
+      undefined,
     );
   });
 

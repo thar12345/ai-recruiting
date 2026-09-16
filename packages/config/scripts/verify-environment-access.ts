@@ -162,6 +162,28 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "packages/testkit/test/contact-enrichment-node.test.ts",
     new Set(["execPath"]),
   ],
+  // Opt-in local-only Sourcing benchmark; no provider configuration reads.
+  ["apps/web/e2e/sourcing-benchmark-cold.ts", new Set(["execPath"])],
+  ["apps/web/e2e/sourcing-benchmark-web-settings.mts", new Set(["stdout"])],
+  ["apps/web/e2e/sourcing-benchmark-fault-harness.mts", new Set(["stdout"])],
+  ["apps/web/e2e/sourcing-benchmark-evidence.ts", new Set(["execPath"])],
+  [
+    "apps/web/e2e/sourcing-benchmark-memory.ts",
+    new Set(["memoryUsage", "pid", "resourceUsage"]),
+  ],
+  [
+    "apps/web/e2e/sourcing-benchmark.spec.ts",
+    new Set(["version", "platform", "arch", "execPath"]),
+  ],
+  ["scripts/performance/nested-sourcing-plan.mts", new Set(["argv", "stdout"])],
+  [
+    "scripts/performance/compare-sourcing-results.mts",
+    new Set(["argv", "stdout"]),
+  ],
+  [
+    "scripts/performance/run-sourcing-benchmark.ts",
+    new Set(["argv", "exitCode"]),
+  ],
   ["apps/web/e2e/authenticated-test.ts", new Set(["cwd"])],
   ["apps/web/e2e/campaign-control-worker-fixture.ts", new Set(["cwd"])],
   ["apps/web/e2e/company-brain-harness-client.ts", new Set(["cwd"])],
@@ -489,6 +511,18 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   ["packages/config/src/a5-scoring-probe.ts", new Set(["OPENAI_API_KEY"])],
   ["packages/config/src/crust-probe.ts", new Set(["CRUSTDATA_API_KEY"])],
   ["apps/web/playwright.shared.ts", new Set(["CI"])],
+  // Benchmark refuses nonblank external telemetry; no values are emitted.
+  [
+    "apps/web/playwright.benchmark.config.ts",
+    new Set([
+      "SENTRY_DSN",
+      "NEXT_PUBLIC_SENTRY_DSN",
+      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_HEADERS",
+      "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+    ]),
+  ],
   [
     "apps/web/src/instrumentation-client.ts",
     new Set(["NEXT_PUBLIC_APP_ENV", "NEXT_PUBLIC_SENTRY_DSN"]),
