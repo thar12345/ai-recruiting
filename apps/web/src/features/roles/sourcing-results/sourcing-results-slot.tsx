@@ -20,9 +20,7 @@ export async function SourcingResultsSlot({
     return <SourcingSelectionNotFound roleId={roleId} />;
   }
   if (state.status === "unavailable") {
-    return (
-      <SourcingLoadFailure correlationId={state.correlationId} kind="surface" />
-    );
+    return <SourcingLoadFailure kind="surface" />;
   }
   const idempotencyKeys = Object.freeze(
     Object.fromEntries(

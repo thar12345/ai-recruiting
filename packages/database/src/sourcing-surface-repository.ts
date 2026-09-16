@@ -1,4 +1,9 @@
 import {
+  DiagnosedReadError,
+  reportReadDiagnostic,
+  type ReadDiagnosticReporter,
+} from "@provena/application";
+import {
   sourcingRunHistorySchema,
   sourcingRunResultsPageSchema,
   sourcingStoredProfessionalProfileSnapshotSchema,
@@ -27,7 +32,7 @@ export type SourcingSurfaceQueryExecutor = (
 
 export type SourcingSurfaceRepository = SourcingSurfaceStore;
 
-type ErrorFactory = () => Error;
+type ErrorFactory = (...schemaPaths: readonly string[]) => Error;
 type JsonRecord = Record<string, unknown>;
 
 const uuidPattern =
@@ -302,7 +307,7 @@ function mapResultsPage(
       sourcingStoredProfessionalProfileSnapshotSchema.safeParse(
         row.profileSnapshot,
       );
-    if (!parsedProfile.success) throw createError();
+    if (!parsedProfile.success) throw createError("rows", "profileSnapshot");
     const candidate = { ...row };
     delete candidate.profileSnapshot;
     return Object.freeze({
@@ -800,6 +805,7 @@ export function createSourcingSurfaceRepository(
   execute: SourcingSurfaceQueryExecutor,
   createError: ErrorFactory = () =>
     new Error("Invalid Sourcing Surface database result."),
+  diagnostics?: ReadDiagnosticReporter,
 ): SourcingSurfaceRepository {
   return Object.freeze({
     async confirmRecentContactOverride(
@@ -847,15 +853,41 @@ export function createSourcingSurfaceRepository(
     async loadSourcingRunResultsPage(
       command: LoadSourcingRunResultsPageCommand,
     ) {
-      const value = singleResult(
-        await execute`select private.load_sourcing_run_results_page(
+      const raw = await execute`select private.load_sourcing_run_results_page(
           ${command.actorMemberId}::uuid, ${command.actorAuthUserId}::uuid,
           ${command.roleId}::uuid, ${command.runId}::uuid,
           ${command.page}::integer, ${command.sort}::text
-        ) as result`,
-        createError,
+        ) as result`;
+      const startedAt = performance.now();
+      const mappingError = (...schemaPaths: readonly string[]) => {
+        const diagnostic = {
+          operation: "load_sourcing_run_results_page",
+          stage: "mapping" as const,
+          elapsedMs: performance.now() - startedAt,
+          outcome: "failure" as const,
+          category: "schema_validation" as const,
+          schemaPaths,
+        };
+        reportReadDiagnostic(diagnostics, diagnostic);
+        return diagnostics === undefined
+          ? createError()
+          : new DiagnosedReadError(diagnostic);
+      };
+      const result = mapResultsPage(
+        singleResult(raw, mappingError),
+        command,
+        mappingError,
       );
-      return mapResultsPage(value, command, createError);
+      reportReadDiagnostic(diagnostics, {
+        operation: "load_sourcing_run_results_page",
+        stage: "mapping",
+        elapsedMs: performance.now() - startedAt,
+        outcome:
+          result.outcome === "forbidden" || result.outcome === "not_found"
+            ? result.outcome
+            : "success",
+      });
+      return result;
     },
 
     async surfaceSourcingRunResults(command: SurfaceSourcingRunResultsCommand) {

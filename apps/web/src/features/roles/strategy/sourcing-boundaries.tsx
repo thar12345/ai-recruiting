@@ -197,7 +197,7 @@ export function SourcingBoundary({
 
 export function SourcingLoadFailure({
   kind,
-}: SourcingBoundaryFallbackProps & Readonly<{ correlationId: string }>) {
+}: SourcingBoundaryFallbackProps & Readonly<{ correlationId?: string }>) {
   const router = useRouter();
   return <SourcingFailureCard kind={kind} retry={() => router.refresh()} />;
 }

@@ -72,3 +72,30 @@ describe("web instrumentation", () => {
     });
   });
 });
+
+it("removes SQL parameters and raw exception evidence before trace export", () => {
+  const sentinel = "PRIVATE_PROFILE_CONTACT_STRATEGY_CREDENTIAL_SQL_SENTINEL";
+  const span = {
+    status: { code: 2, message: sentinel },
+    attributes: {
+      "db.statement": sentinel,
+      "db.query.text": sentinel,
+      "db.query.parameters": sentinel,
+      "db.system": "postgresql",
+      "exception.message": sentinel,
+      "exception.stacktrace": sentinel,
+    },
+    events: [
+      {
+        attributes: {
+          "exception.message": sentinel,
+          "exception.stacktrace": sentinel,
+          "exception.type": "RuntimeDatabaseError",
+        },
+      },
+    ],
+  };
+  traceQueryRedactionProcessor.onEnd(span);
+  expect(JSON.stringify(span)).not.toContain(sentinel);
+  expect(span.attributes["db.system"]).toBe("postgresql");
+});

@@ -1,4 +1,7 @@
 // @vitest-environment node
+vi.mock("@/lib/sourcing-read-diagnostics", () => ({
+  sourcingReadReporter: async () => mocks.report,
+}));
 
 import { normalizeMemberEmail, type ActiveMember } from "@provena/domain";
 import {
@@ -9,6 +12,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  report: vi.fn(),
   authorizeActiveMember: vi.fn(),
   close: vi.fn(),
   connection: vi.fn(),
@@ -37,7 +41,8 @@ vi.mock("next/server", () => ({
   connection: mocks.connection,
 }));
 
-vi.mock("@provena/application", () => ({
+vi.mock("@provena/application", async (load) => ({
+  ...(await load<typeof import("@provena/application")>()),
   authorizeActiveMember: mocks.authorizeActiveMember,
 }));
 
@@ -128,7 +133,7 @@ describe("requireMember", () => {
     });
     expect(mocks.createDatabase).toHaveBeenCalledWith(
       "postgresql://test-only",
-      { runtime: "web" },
+      { runtime: "web", readDiagnostics: mocks.report },
     );
     expect(mocks.authorizeActiveMember).toHaveBeenCalledWith(
       expect.any(Object),
@@ -188,6 +193,19 @@ describe("requireMember", () => {
     await expect(requireMember()).rejects.toThrow(
       "Authentication is unavailable.",
     );
+    expect(mocks.report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: "verified_user",
+        stage: "auth",
+        outcome: "failure",
+      }),
+    );
+    expect(mocks.report).not.toHaveBeenCalledWith(
+      expect.objectContaining({ stage: "auth", outcome: "success" }),
+    );
+    expect(JSON.stringify(mocks.report.mock.calls)).not.toContain(
+      "provider detail",
+    );
     expect(mocks.redirect).not.toHaveBeenCalled();
     expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
@@ -197,6 +215,19 @@ describe("requireMember", () => {
 
     await expect(requireMember()).rejects.toThrow(
       "Authentication is unavailable.",
+    );
+    expect(mocks.report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: "verified_user",
+        stage: "auth",
+        outcome: "failure",
+      }),
+    );
+    expect(mocks.report).not.toHaveBeenCalledWith(
+      expect.objectContaining({ stage: "auth", outcome: "success" }),
+    );
+    expect(JSON.stringify(mocks.report.mock.calls)).not.toContain(
+      "provider detail",
     );
     expect(mocks.redirect).not.toHaveBeenCalled();
     expect(mocks.createDatabase).not.toHaveBeenCalled();
