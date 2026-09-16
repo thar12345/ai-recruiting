@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 
 import { AppShell } from "@/components/product/app-shell";
-import { requireMember } from "@/lib/auth/require-member";
+import { SequenceDraftProvider } from "@/features/outreach/sequence-drafts";
+import { requireActiveMember, requireMember } from "@/lib/auth/require-member";
 
 export default async function WorkspaceLayout({
   children,
@@ -10,5 +11,10 @@ export default async function WorkspaceLayout({
 }) {
   const member = await requireMember();
 
-  return <AppShell member={member}>{children}</AppShell>;
+  const activeMember = await requireActiveMember();
+  return (
+    <SequenceDraftProvider memberId={activeMember.id}>
+      <AppShell member={member}>{children}</AppShell>
+    </SequenceDraftProvider>
+  );
 }

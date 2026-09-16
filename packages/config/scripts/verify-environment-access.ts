@@ -470,12 +470,25 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
     "apps/web/src/components/ui/sidebar.tsx",
     new Set(["addEventListener", "removeEventListener"]),
   ],
-  // The sequence editor is a `contenteditable`: the toolbar acts on the live
-  // selection, and `screens.md` SC11 warns before a page with unsaved copy is
-  // left. Neither has a React equivalent.
+  // The contenteditable toolbar acts on the live selection.
   [
     "apps/web/src/features/outreach/components/sequence-editor.tsx",
-    new Set(["addEventListener", "getSelection", "removeEventListener"]),
+    new Set(["getSelection"]),
+  ],
+  // SC11's dirty-editor guard owns the native unload listener and compares
+  // link destinations with the current URL before intercepting navigation.
+  [
+    "apps/web/src/features/outreach/components/unsaved-sequence-navigation.tsx",
+    new Set(["addEventListener", "location", "removeEventListener"]),
+  ],
+  // Synthetic unload events verify dirty, clean and confirmed-navigation paths.
+  [
+    "apps/web/src/features/outreach/components/sequence-editor.test.tsx",
+    new Set(["dispatchEvent"]),
+  ],
+  [
+    "apps/web/src/features/outreach/components/unsaved-sequence-navigation.test.tsx",
+    new Set(["dispatchEvent"]),
   ],
   ["apps/web/src/hooks/use-mobile.ts", new Set(["matchMedia"])],
   ["packages/application/src/candidate-import.ts", new Set(["crypto"])],

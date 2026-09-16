@@ -8,6 +8,10 @@ import type {
   HostedDatabaseProvisioningConfig,
   HostedEnvironment,
 } from "../../packages/config/src/release.js";
+import {
+  MAX_SCHEMA_REVISION,
+  MINIMUM_RUNTIME_SCHEMA_REVISION,
+} from "../../packages/database/src/schema-compatibility.js";
 import type { MigrationFile } from "./migration-contract.js";
 import {
   connectHostedRuntime,
@@ -1399,6 +1403,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 185"]),
     version: "20260916082924",
   }),
+  Object.freeze({
+    filename: "20260916140000_enforce_sending_history_email_budget.sql",
+    name: "enforce_sending_history_email_budget",
+    statements: Object.freeze(["select 186"]),
+    version: "20260916140000",
+  }),
 ]);
 
 // A rebase can merge this inventory without a conflict and still leave it
@@ -1538,8 +1548,8 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
           return {
             rows: [
               {
-                current_revision: "20260908024000",
-                minimum_runtime_revision: "20260908022000",
+                current_revision: MAX_SCHEMA_REVISION,
+                minimum_runtime_revision: MINIMUM_RUNTIME_SCHEMA_REVISION,
               },
             ],
           };
@@ -1600,7 +1610,7 @@ test("limits the migrator role to the protected migration-state read", async () 
           rows: [
             {
               current_revision: inventory.at(-1)?.version,
-              minimum_runtime_revision: "20260908022000",
+              minimum_runtime_revision: MINIMUM_RUNTIME_SCHEMA_REVISION,
             },
           ],
         };
@@ -1641,7 +1651,7 @@ test("limits the migrator role to the protected migration-state read", async () 
   assert.equal(normalized.at(-1), "commit");
 });
 
-test("permits only reviewed exact empty-staging transitions", async () => {
+test("refuses historical empty-staging approval for the unreviewed safety-floor target", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let empty: unknown = true;
   let floor = "20260904200000";
@@ -1682,7 +1692,7 @@ test("permits only reviewed exact empty-staging transitions", async () => {
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory),
     );
-    await assert.doesNotReject(() =>
+    await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
     // An approved build cannot be retargeted to an unreviewed future inventory.
@@ -1716,6 +1726,16 @@ test("permits only reviewed exact empty-staging transitions", async () => {
     );
     floor = "20260908022000";
     revision = "20260908024000";
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, true),
+    );
+    // The previously approved main target does not authorize this newer floor.
+    revision = "20260916082924";
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, true),
+    );
+    floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
+    revision = MAX_SCHEMA_REVISION;
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
@@ -1733,8 +1753,8 @@ test("permits only reviewed exact empty-staging transitions", async () => {
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
-    floor = "20260908022000";
-    revision = "20260908024000";
+    floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
+    revision = MAX_SCHEMA_REVISION;
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
@@ -1752,7 +1772,7 @@ test("permits only reviewed exact empty-staging transitions", async () => {
   }
 });
 
-test("permits the reviewed non-empty staging contract bridge only", async () => {
+test("refuses historical staging bridges for the unreviewed safety-floor target", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let floor = "20260904200000";
   let revision = "20260906070000";
@@ -1791,7 +1811,7 @@ test("permits the reviewed non-empty staging contract bridge only", async () => 
     },
   });
   try {
-    await assert.doesNotReject(() =>
+    await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
     assert.equal(queriedForEmptiness, false);
@@ -1817,17 +1837,27 @@ test("permits the reviewed non-empty staging contract bridge only", async () => 
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
     revision = "20260907020840";
-    await assert.doesNotReject(() =>
+    await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
     revision = "20260907085155";
     floor = "20260907053807";
-    await assert.doesNotReject(() =>
+    await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
-    // An already compatible floor still uses the ordinary additive path.
+    // The new safety floor cannot reuse the historical bridge. Only an already
+    // matching head/floor follows the ordinary compatibility path.
     revision = "20260908024000";
     floor = "20260908022000";
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, true),
+    );
+    revision = "20260916082924";
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, true),
+    );
+    revision = MAX_SCHEMA_REVISION;
+    floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );

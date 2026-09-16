@@ -493,6 +493,45 @@ export function createSendingHistoryRepository(
   };
 
   return Object.freeze({
+    async admitEmailRead(
+      request: Parameters<SendingHistoryCursorStore["admitEmailRead"]>[0],
+    ) {
+      const active = activeClaims.get(request.cursorId);
+      if (
+        !uuidPattern.test(request.cursorId) ||
+        !uuidPattern.test(request.claimToken) ||
+        active === undefined ||
+        active.claimToken !== request.claimToken
+      )
+        throw createError("invalid_input");
+      const row = oneRow(
+        await query(
+          execute,
+          createError,
+          () => execute`
+        select admission.outcome, admission.retry_at as "retryAt"
+        from private.admit_sending_history_email_read(
+          ${request.cursorId}::pg_catalog.uuid, ${request.claimToken}::pg_catalog.text
+        ) as admission
+      `,
+        ),
+        createError,
+      );
+      if (!exactKeys(row, ["outcome", "retryAt"]))
+        throw createError("invalid_result");
+      if (
+        (row.outcome === "admitted" || row.outcome === "lease_lost") &&
+        row.retryAt === null
+      ) {
+        if (row.outcome === "lease_lost") activeClaims.delete(request.cursorId);
+        return Object.freeze({ outcome: row.outcome });
+      }
+      const retryAt = parseDate(row.retryAt);
+      if (row.outcome === "deferred" && retryAt instanceof Date) {
+        return Object.freeze({ outcome: "deferred" as const, retryAt });
+      }
+      throw createError("invalid_result");
+    },
     async claimNext(
       request: Parameters<SendingHistoryCursorStore["claimNext"]>[0],
     ) {

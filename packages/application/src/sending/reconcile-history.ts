@@ -35,13 +35,21 @@ export type SendingHistoryPageResult =
       outcome: "incomplete";
     }>
   | Readonly<{
-      errorCode: "email_endpoint_rate_limited";
+      errorCode: "email_endpoint_rate_limited" | "email_endpoint_budget_wait";
       outcome: "rate_limited";
       /** Relative provider guidance, applied to the post-call settlement time. */
       retryAfterMs: number | null;
     }>;
 
 export interface SendingHistoryCursorStore {
+  /** One durable, connection-wide rolling-window reservation before a page read. */
+  admitEmailRead(
+    request: Readonly<{ claimToken: string; cursorId: string }>,
+  ): Promise<
+    | Readonly<{ outcome: "admitted" }>
+    | Readonly<{ outcome: "deferred"; retryAt: Date }>
+    | Readonly<{ outcome: "lease_lost" }>
+  >;
   /** The implementation selects the least-recently-started eligible resource. */
   claimNext(
     request: Readonly<{
@@ -73,6 +81,7 @@ export interface SendingHistoryCursorStore {
 /** Runtime placeholder until SND-15's protected cursor repository lands. */
 export const unavailableSendingHistoryCursorStore: SendingHistoryCursorStore =
   Object.freeze({
+    admitEmailRead: async () => ({ outcome: "lease_lost" as const }),
     claimNext: async () => null,
     settle: async (): Promise<"lease_lost"> => "lease_lost",
   });
@@ -121,6 +130,17 @@ const emptySummary: ReconcileSendingHistorySummary = Object.freeze({
 });
 
 export const sendingHistoryMaximumPageSize = 100;
+const rateLimitFallbackMilliseconds = 60_000;
+
+function rateLimitRetryAt(settledAt: Date, delay: number | null): Date {
+  const validDelay = delay !== null && Number.isSafeInteger(delay) && delay > 0;
+  const retryAt =
+    settledAt.valueOf() + (validDelay ? delay : rateLimitFallbackMilliseconds);
+  // Accepted but unrepresentable provider guidance must never become a short
+  // fallback retry. Saturate at the JS timestamp ceiling, effectively requiring
+  // operator repair; SQL discovery also fails closed on an unreadable date.
+  return new Date(Math.min(retryAt, 8_640_000_000_000_000));
+}
 
 function validateOptions(options: ReconcileSendingHistoryOptions): void {
   for (const [name, value] of [
@@ -180,18 +200,38 @@ export async function reconcileSendingHistory(
 
     summary = {
       ...summary,
-      endpointCalls: summary.endpointCalls + 1,
       resourcesClaimed: summary.resourcesClaimed + 1,
     };
 
     let page: SendingHistoryPageResult;
+    let admissionRetryAt: Date | null = null;
+    let admissionCompleted = false;
     try {
-      page = await ports.processors[claim.kind].processPage(claim, {
-        deadlineAt,
-        now: claimedAt,
-        overlapFrom: claim.scanLowerBound,
-        pageSize: options.pageSize,
+      const admission = await ports.store.admitEmailRead({
+        claimToken,
+        cursorId: claim.cursorId,
       });
+      admissionCompleted = true;
+      if (admission.outcome === "lease_lost") {
+        summary = { ...summary, leaseLost: summary.leaseLost + 1 };
+        break;
+      }
+      if (admission.outcome === "deferred") {
+        admissionRetryAt = admission.retryAt;
+        page = {
+          outcome: "rate_limited",
+          errorCode: "email_endpoint_budget_wait",
+          retryAfterMs: null,
+        };
+      } else {
+        summary = { ...summary, endpointCalls: summary.endpointCalls + 1 };
+        page = await ports.processors[claim.kind].processPage(claim, {
+          deadlineAt,
+          now: options.now(),
+          overlapFrom: claim.scanLowerBound,
+          pageSize: options.pageSize,
+        });
+      }
     } catch {
       page = { outcome: "incomplete", errorCode: "history_page_failed" };
     }
@@ -227,13 +267,13 @@ export async function reconcileSendingHistory(
             }
           : null,
       retryAt:
-        page.outcome === "rate_limited" &&
-        page.retryAfterMs !== null &&
-        Number.isSafeInteger(page.retryAfterMs) &&
-        page.retryAfterMs > 0 &&
-        page.retryAfterMs <= 86_400_000
-          ? new Date(settledAt.valueOf() + page.retryAfterMs)
-          : null,
+        admissionRetryAt !== null
+          ? new Date(
+              Math.max(admissionRetryAt.valueOf(), settledAt.valueOf() + 1_000),
+            )
+          : page.outcome === "rate_limited"
+            ? rateLimitRetryAt(settledAt, page.retryAfterMs)
+            : null,
     });
 
     if (settlement === "lease_lost") {
@@ -253,7 +293,7 @@ export async function reconcileSendingHistory(
       };
     }
 
-    if (page.outcome === "rate_limited") break;
+    if (page.outcome === "rate_limited" || !admissionCompleted) break;
   }
 
   return Object.freeze(summary);

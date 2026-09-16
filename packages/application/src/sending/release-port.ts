@@ -92,7 +92,8 @@ export type FrozenReleaseMember = Readonly<{
   normalizedEmail: string;
   frozenFirstName: string | null;
   frozenLastName: string | null;
-  outcome: "not_observed" | "accepted" | "definitely_refused";
+  outcome:
+    "not_observed" | "accepted" | "definitely_refused" | "not_dispatched";
 }>;
 
 export type FrozenReleaseBatch = Readonly<{

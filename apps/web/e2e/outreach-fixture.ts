@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import type { CampaignMembershipStatus } from "@provena/domain";
+import type {
+  CampaignMembershipStatus,
+  RoleBrainCoverage,
+  RoleBrainSection,
+} from "@provena/domain";
 import {
   parseCampaignSendingState,
   type CampaignSendingState,
@@ -304,6 +308,21 @@ export async function readCampaignControlFootprint(
 }
 
 const fixtureFailureMessage = "Synthetic outreach fixture setup failed.";
+
+// An approved pointer unlocks Outreach, but navigating back to Overview also
+// loads the full A2 workspace. Its coverage map must name every section even
+// when this sending fixture supplies no Brain items.
+const emptyRoleBrainCoverage = Object.freeze({
+  anti_pattern: "not_covered",
+  location_rule: "not_covered",
+  must_have: "not_covered",
+  nice_to_have: "not_covered",
+  salary_band: "not_covered",
+  selling_point: "not_covered",
+  seniority: "not_covered",
+  target_background: "not_covered",
+  target_company: "not_covered",
+} satisfies Readonly<Record<RoleBrainSection, RoleBrainCoverage>>);
 const missingPolicyMessage =
   "app.sending_policy holds no row, so the readiness gate has no threshold.";
 const hourInMilliseconds = 3_600_000;
@@ -727,9 +746,14 @@ export async function createOutreachFixture(
            )
            values (
              $1::uuid, $2::uuid, 1, 'human_edit'::app.brain_version_source, 1,
-             'outreach-fixture-checksum', '{}'::jsonb, $3::uuid
+             'outreach-fixture-checksum', $4::jsonb, $3::uuid
            )`,
-          [roleBrainVersionId, roleBrainId, memberId],
+          [
+            roleBrainVersionId,
+            roleBrainId,
+            memberId,
+            JSON.stringify(emptyRoleBrainCoverage),
+          ],
         );
         await owner.query(
           `update app.role_brains
@@ -1606,10 +1630,10 @@ async function ensureApprovedRoleBrain(
          1
        ),
        'human_edit'::app.brain_version_source, 1,
-       'drafting-fixture-checksum', '{}'::jsonb, $3::uuid
+       'drafting-fixture-checksum', $4::jsonb, $3::uuid
      from app.role_brains as brain_row
      where brain_row.role_id = $2::uuid`,
-    [versionId, roleId, memberId],
+    [versionId, roleId, memberId, JSON.stringify(emptyRoleBrainCoverage)],
   );
   await owner.query(
     `update app.role_brains

@@ -475,6 +475,7 @@ function databaseHandle(
     settleEnrollmentControl: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found", unconfirmedAttempts: 0 }),
+    admitEmailRead: vi.fn().mockResolvedValue({ outcome: "lease_lost" }),
     claimNext: vi.fn().mockResolvedValue(null),
     settle: vi.fn().mockResolvedValue("lease_lost"),
     commitPage: vi.fn(),

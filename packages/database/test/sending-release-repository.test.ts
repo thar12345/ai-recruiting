@@ -47,6 +47,67 @@ function repository(result: unknown) {
 }
 
 describe("sending release repository", () => {
+  it("reloads the canonical terminal not-dispatched member outcome", async () => {
+    const { store } = repository([
+      payloadRow({ state: "failed", outcome: "not_dispatched" }),
+    ]);
+
+    await expect(store.loadReleaseBatch(batchId)).resolves.toMatchObject({
+      state: "failed",
+      members: [{ outcome: "not_dispatched" }],
+    });
+  });
+
+  it("refuses an unknown member outcome even on a terminal batch", async () => {
+    const { store } = repository([
+      payloadRow({ state: "failed", outcome: "probably_unsent" }),
+    ]);
+
+    await expect(store.loadReleaseBatch(batchId)).rejects.toMatchObject({
+      code: "invalid_result",
+    });
+  });
+
+  it.each(["1", "2147483648", "9007199254740991"])(
+    "loads a release payload bigint generation %s without narrowing it",
+    async (generation) => {
+      const { execute, store } = repository([
+        payloadRow({ desiredGeneration: generation }),
+      ]);
+
+      expect((await store.loadReleaseBatch(batchId))?.desiredGeneration).toBe(
+        Number(generation),
+      );
+      // Text gives node-postgres and Prisma the same lossless representation.
+      expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+        'payload.desired_generation::text as "desiredGeneration"',
+      );
+    },
+  );
+
+  it.each([
+    "9007199254740992",
+    "0",
+    "-1",
+    "1.5",
+    "1e2",
+    " 1",
+    "01",
+    "invalid",
+    null,
+  ])(
+    "refuses release payload generation %s rather than rounding or coercing it",
+    async (generation) => {
+      const { store } = repository([
+        payloadRow({ desiredGeneration: generation }),
+      ]);
+
+      await expect(store.loadReleaseBatch(batchId)).rejects.toMatchObject({
+        code: "invalid_result",
+      });
+    },
+  );
+
   it("strictly maps an admitted effect and binds every SQL argument", async () => {
     const { execute, store } = repository([
       { result: { outcome: "admitted", admissionId } },
@@ -212,6 +273,68 @@ describe("sending release repository", () => {
         correlationId: connectionId,
       }),
     ).rejects.toMatchObject({ code: "invalid_result" });
+  });
+
+  describe.each([
+    ["controlOrdinal", 'enqueued.control_ordinal::text as "controlOrdinal"'],
+    ["ownerGeneration", 'claimed.owner_generation::text as "ownerGeneration"'],
+    [
+      "effectGeneration",
+      'claimed.effect_generation::text as "effectGeneration"',
+    ],
+  ] as const)("bigint control field %s", (field, projection) => {
+    function control(generation: string | null) {
+      const loaded = repository([
+        {
+          outcome: field === "controlOrdinal" ? "enqueued" : "claimed",
+          mode: "perform",
+          ownerToken: claimToken,
+          ownerGeneration: "1",
+          effectToken: effectClaimToken,
+          effectGeneration: "1",
+          expiresAt: new Date("2026-09-14T15:05:00Z"),
+          [field]: generation,
+        },
+      ]);
+      return {
+        ...loaded,
+        invoke: () =>
+          field === "controlOrdinal"
+            ? loaded.store.enqueueLeadsAddControl({
+                requestId: controlRequestId,
+                providerCampaignId: campaignId,
+                batchId,
+                requestHash: "a".repeat(64),
+                desiredGeneration: 1,
+              })
+            : loaded.store.claimLeadsAddControl({
+                requestId: controlRequestId,
+                ownerToken: claimToken,
+                effectToken: effectClaimToken,
+                leaseSeconds: 120,
+              }),
+      };
+    }
+
+    it.each(["1", "2147483648", "9007199254740991"])(
+      "retains the exact database bigint %s",
+      async (generation) => {
+        const { invoke, execute } = control(generation);
+        await expect(invoke()).resolves.toMatchObject({
+          [field]: Number(generation),
+        });
+        expect(execute.mock.calls[0]?.[0].join("?")).toContain(projection);
+      },
+    );
+
+    it.each(["9007199254740992", "0", "-1", "1.5", "1e2", " 1", "01"])(
+      "refuses the inexact or invalid database bigint %s",
+      async (generation) => {
+        await expect(control(generation).invoke()).rejects.toMatchObject({
+          code: "invalid_result",
+        });
+      },
+    );
   });
 
   it("refuses a claim that arrives without its fence", async () => {

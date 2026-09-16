@@ -1203,7 +1203,7 @@ describe("webhook metadata operations", () => {
 });
 
 describe("operation-aware deadlines, refusal and telemetry", () => {
-  it("carries a bounded Retry-After delay on a rate-limited mail read", async () => {
+  it("carries a Retry-After delay on a rate-limited mail read", async () => {
     const h = harness(() =>
       jsonResponse({ message: "synthetic rate limit" }, 429, {
         "retry-after": "30",
@@ -1220,23 +1220,112 @@ describe("operation-aware deadlines, refusal and telemetry", () => {
     });
   });
 
-  it.each(["-1", "1.5", "999999", "not-a-delay"])(
-    "drops unsafe Retry-After value %s",
-    async (retryAfter) => {
-      const h = harness(() =>
-        jsonResponse({ message: "synthetic rate limit" }, 429, {
-          "retry-after": retryAfter,
-        }),
-      );
+  it.each([
+    "-1",
+    "1.5",
+    "9007199254741",
+    "1e3",
+    "not-a-delay",
+    "Wed, 31 Feb 2027 13:00:00 GMT",
+    "Thu, 16 Sep 2026 13:00:00 GMT",
+    "2026-09-17T13:00:00Z",
+  ])("drops unsafe Retry-After value %s", async (retryAfter) => {
+    const h = harness(() =>
+      jsonResponse({ message: "synthetic rate limit" }, 429, {
+        "retry-after": retryAfter,
+      }),
+    );
 
+    await expect(
+      h.adapter.fetchInboundPage(MAIL_PAGE, context()),
+    ).resolves.toMatchObject({
+      outcome: "rejected",
+      retryAfterMs: null,
+    });
+  });
+
+  it.each(["0", "999999", "9007199254740", "0000000000000000000999999"])(
+    "preserves long safe Retry-After seconds %s without an automatic retry",
+    async (header) => {
+      const h = harness(() => jsonResponse({}, 429, { "retry-after": header }));
       await expect(
         h.adapter.fetchInboundPage(MAIL_PAGE, context()),
       ).resolves.toMatchObject({
         outcome: "rejected",
-        retryAfterMs: null,
+        retryAfterMs: Number(header) * 1_000,
       });
+      expect(h.requests).toHaveLength(1);
     },
   );
+
+  it.each([
+    "Thu, 17 Sep 2026 13:00:00 GMT",
+    "Thursday, 17-Sep-26 13:00:00 GMT",
+    "Thu Sep 17 13:00:00 2026",
+  ])("honors HTTP-date %s from the response clock", async (header) => {
+    let now = Date.parse("2026-09-16T12:00:00.000Z");
+    const h = harness(
+      () => {
+        now += 1_234;
+        return jsonResponse({}, 429, { "retry-after": header });
+      },
+      () => now,
+    );
+    await expect(
+      h.adapter.fetchInboundPage(MAIL_PAGE, {
+        ...context(),
+        deadline: new Date(now + 10_000),
+      }),
+    ).resolves.toMatchObject({
+      outcome: "rejected",
+      retryAfterMs: 90_000_000 - 1_234,
+    });
+    expect(h.requests).toHaveLength(1);
+  });
+
+  it.each([undefined, "Wed, 16 Sep 2026 11:59:59 GMT"])(
+    "handles missing or elapsed Retry-After without retrying",
+    async (header) => {
+      const now = Date.parse("2026-09-16T12:00:00.000Z");
+      const h = harness(
+        () =>
+          jsonResponse(
+            {},
+            429,
+            header === undefined ? {} : { "retry-after": header },
+          ),
+        () => now,
+      );
+      await expect(
+        h.adapter.fetchInboundPage(MAIL_PAGE, {
+          ...context(),
+          deadline: new Date(now + 10_000),
+        }),
+      ).resolves.toMatchObject({
+        outcome: "rejected",
+        retryAfterMs: header === undefined ? null : 0,
+      });
+      expect(h.requests).toHaveLength(1);
+    },
+  );
+
+  it("does not retry a rate-limited mutation with a valid HTTP-date", async () => {
+    const now = Date.parse("2026-09-16T12:00:00.000Z");
+    const h = harness(
+      () =>
+        jsonResponse({}, 429, {
+          "retry-after": "Thu, 17 Sep 2026 13:00:00 GMT",
+        }),
+      () => now,
+    );
+    await expect(
+      h.adapter.pauseCampaign(CAMPAIGN, {
+        ...context(),
+        deadline: new Date(now + 10_000),
+      }),
+    ).resolves.toMatchObject({ outcome: "rejected", retryAfterMs: 90_000_000 });
+    expect(h.requests).toHaveLength(1);
+  });
 
   it.each([
     [401, "unauthorized", false],

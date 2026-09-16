@@ -488,6 +488,7 @@ export function SequenceCard({
                   </div>
                 ) : null}
                 <SequenceEditor
+                  key={view.campaignId ?? view.roleId}
                   onDirtyChange={setEditorDirty}
                   preview={preview}
                   runtimeAvailable={runtimeAvailable}

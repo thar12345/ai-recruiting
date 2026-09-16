@@ -1,5 +1,13 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import Link from "next/link";
 
 const actions = vi.hoisted(() => ({
   requestCampaignCopyDraftAction: vi.fn(),
@@ -20,6 +28,7 @@ import englishMessages from "../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { SequenceEditor } from "./sequence-editor";
+import { SequenceDraftProvider } from "@/features/outreach/sequence-drafts";
 import type { SequenceMutationState } from "@/features/outreach/sequence-action-state";
 import type {
   CampaignSequenceLinkInsertsView,
@@ -175,6 +184,317 @@ describe("the sequence editor", () => {
     actions.saveCampaignSequenceAction.mockReset();
   });
 
+  it("restores a history draft with incomplete offsets and its original save fence", async () => {
+    function workspace(show: boolean, latest = view()) {
+      return (
+        <SequenceDraftProvider memberId="member-a">
+          {show ? (
+            <SequenceEditor preview={previewContext} view={latest} />
+          ) : (
+            <p>Overview</p>
+          )}
+        </SequenceDraftProvider>
+      );
+    }
+    const rendered = renderWithIntl(workspace(true));
+    fireEvent.change(
+      within(editorForm()).getByLabelText(sequence.editor.subjectLabel),
+      { target: { value: "Retained subject" } },
+    );
+    fireEvent.change(
+      within(stepCard(2)).getByLabelText(sequence.editor.dayLabel),
+      { target: { value: "" } },
+    );
+    const body = within(stepCard(1)).getByRole("textbox", {
+      name: sequence.editor.bodyLabel,
+    });
+    body.textContent = "Keep {unregistered_variable} too";
+    fireEvent.input(body);
+    rendered.rerender(workspace(false));
+    rendered.rerender(
+      workspace(true, {
+        ...view(),
+        campaignLockVersion: "99",
+        currentVersionId: "77777777-7777-4777-8777-777777777777",
+      }),
+    );
+    expect(
+      within(editorForm()).getByLabelText(sequence.editor.subjectLabel),
+    ).toHaveValue("Retained subject");
+    expect(
+      within(stepCard(3)).getByLabelText(sequence.editor.dayLabel),
+    ).toHaveValue(null);
+    expect(
+      within(stepCard(1)).getByRole("textbox", {
+        name: sequence.editor.bodyLabel,
+      }),
+    ).toHaveTextContent("Keep {unregistered_variable} too");
+    expect(editorForm().querySelector('[name="currentVersionId"]')).toHaveValue(
+      versionId,
+    );
+    expect(editorForm().querySelector('[name="lockVersion"]')).toHaveValue("4");
+    fireEvent.change(
+      within(stepCard(3)).getByLabelText(sequence.editor.dayLabel),
+      { target: { value: "3" } },
+    );
+    await save({ status: "error", code: "unavailable" });
+    const posted = actions.saveCampaignSequenceAction.mock
+      .calls[0]?.[1] as FormData;
+    expect(posted.get("steps")).toContain("{unregistered_variable}");
+    expect(posted.get("lockVersion")).toBe("4");
+  });
+
+  it("retains all fields across repeated history remounts in StrictMode without further edits", () => {
+    function workspace(show: boolean) {
+      return (
+        <StrictMode>
+          <SequenceDraftProvider memberId="member-a">
+            {show ? (
+              <SequenceEditor preview={previewContext} view={view()} />
+            ) : (
+              <p>Overview</p>
+            )}
+          </SequenceDraftProvider>
+        </StrictMode>
+      );
+    }
+    const rendered = renderWithIntl(workspace(true));
+    fireEvent.change(
+      within(editorForm()).getByLabelText(sequence.editor.subjectLabel),
+      { target: { value: "Repeated history subject" } },
+    );
+    const body = within(stepCard(1)).getByRole("textbox", {
+      name: sequence.editor.bodyLabel,
+    });
+    body.textContent = "Repeated {unsupported_variable} body";
+    fireEvent.input(body);
+    fireEvent.change(
+      within(stepCard(2)).getByLabelText(sequence.editor.dayLabel),
+      { target: { value: "" } },
+    );
+    for (let count = 0; count < 4; count++) {
+      rendered.rerender(workspace(false));
+      rendered.rerender(workspace(true));
+      expect(
+        within(editorForm()).getByLabelText(sequence.editor.subjectLabel),
+      ).toHaveValue("Repeated history subject");
+      expect(
+        within(stepCard(1)).getByRole("textbox", {
+          name: sequence.editor.bodyLabel,
+        }),
+      ).toHaveTextContent("Repeated {unsupported_variable} body");
+      expect(
+        within(stepCard(3)).getByLabelText(sequence.editor.dayLabel),
+      ).toHaveValue(null);
+    }
+  });
+
+  it("captures an input before a same-task history unmount", () => {
+    function workspace(show: boolean) {
+      return (
+        <SequenceDraftProvider memberId="member-a">
+          {show ? (
+            <SequenceEditor preview={previewContext} view={view()} />
+          ) : null}
+        </SequenceDraftProvider>
+      );
+    }
+    const rendered = renderWithIntl(workspace(true));
+    act(() => {
+      fireEvent.change(
+        within(editorForm()).getByLabelText(sequence.editor.subjectLabel),
+        { target: { value: "Immediate edit" } },
+      );
+      rendered.rerender(workspace(false));
+    });
+    rendered.rerender(workspace(true));
+    expect(
+      within(editorForm()).getByLabelText(sequence.editor.subjectLabel),
+    ).toHaveValue("Immediate edit");
+  });
+
+  it("warns when the latest draft cannot fit and never restores an older snapshot", () => {
+    function workspace(show: boolean) {
+      return (
+        <SequenceDraftProvider memberId="member-a">
+          {show ? (
+            <SequenceEditor preview={previewContext} view={view()} />
+          ) : null}
+        </SequenceDraftProvider>
+      );
+    }
+    const rendered = renderWithIntl(workspace(true));
+    const subject = within(editorForm()).getByLabelText(
+      sequence.editor.subjectLabel,
+    );
+    fireEvent.change(subject, { target: { value: "Earlier draft" } });
+    fireEvent.change(subject, { target: { value: "x".repeat(500_001) } });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      sequence.editor.historyDraftUnavailable,
+    );
+    rendered.rerender(workspace(false));
+    rendered.rerender(workspace(true));
+    expect(
+      within(editorForm()).getByLabelText(sequence.editor.subjectLabel),
+    ).toHaveValue("quick one");
+  });
+
+  it("keeps a newer draft when a save from the previous editor completes late", async () => {
+    function workspace(show: boolean) {
+      return (
+        <SequenceDraftProvider memberId="member-a">
+          {show ? (
+            <SequenceEditor preview={previewContext} view={view()} />
+          ) : (
+            <p>Overview</p>
+          )}
+        </SequenceDraftProvider>
+      );
+    }
+    let finish: (value: SequenceMutationState) => void = () => undefined;
+    actions.saveCampaignSequenceAction.mockImplementation(
+      () =>
+        new Promise<SequenceMutationState>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const rendered = renderWithIntl(workspace(true));
+    fireEvent.change(
+      within(editorForm()).getByLabelText(sequence.editor.subjectLabel),
+      { target: { value: "Submitted" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: sequence.editor.save }));
+    await waitFor(() =>
+      expect(actions.saveCampaignSequenceAction).toHaveBeenCalledOnce(),
+    );
+    rendered.rerender(workspace(false));
+    rendered.rerender(workspace(true));
+    fireEvent.change(
+      within(editorForm()).getByLabelText(sequence.editor.subjectLabel),
+      { target: { value: "Newer unsaved copy" } },
+    );
+    await act(async () => {
+      finish(savedState);
+    });
+    rendered.rerender(workspace(false));
+    rendered.rerender(workspace(true));
+    expect(
+      within(editorForm()).getByLabelText(sequence.editor.subjectLabel),
+    ).toHaveValue("Newer unsaved copy");
+  });
+
+  it("does not carry drafts between members or campaigns", () => {
+    function workspace(member: string, show: boolean, current = view()) {
+      return (
+        <SequenceDraftProvider memberId={member}>
+          {show ? (
+            <SequenceEditor
+              key={current.campaignId}
+              preview={previewContext}
+              view={current}
+            />
+          ) : (
+            <p>Overview</p>
+          )}
+        </SequenceDraftProvider>
+      );
+    }
+    const rendered = renderWithIntl(workspace("member-a", true));
+    fireEvent.change(
+      within(editorForm()).getByLabelText(sequence.editor.subjectLabel),
+      { target: { value: "Member A only" } },
+    );
+    rendered.rerender(
+      workspace("member-a", true, {
+        ...view(),
+        campaignId: "another-campaign",
+      }),
+    );
+    expect(
+      within(editorForm()).getByLabelText(sequence.editor.subjectLabel),
+    ).toHaveValue("quick one");
+    rendered.rerender(workspace("member-a", true));
+    expect(
+      within(editorForm()).getByLabelText(sequence.editor.subjectLabel),
+    ).toHaveValue("Member A only");
+    rendered.rerender(workspace("member-b", true));
+    expect(
+      within(editorForm()).getByLabelText(sequence.editor.subjectLabel),
+    ).toHaveValue("quick one");
+    rendered.rerender(workspace("member-a", true));
+    expect(
+      within(editorForm()).getByLabelText(sequence.editor.subjectLabel),
+    ).toHaveValue("quick one");
+  });
+
+  it("clears a saved draft and an explicitly discarded draft", async () => {
+    const navigate = vi.fn((event: React.MouseEvent<HTMLAnchorElement>) =>
+      event.preventDefault(),
+    );
+    function workspace(show: boolean) {
+      return (
+        <SequenceDraftProvider memberId="member-a">
+          <Link href={`/roles/${roleId}`} onClick={navigate}>
+            Overview
+          </Link>
+          {show ? (
+            <SequenceEditor preview={previewContext} view={view()} />
+          ) : null}
+        </SequenceDraftProvider>
+      );
+    }
+    const rendered = renderWithIntl(workspace(true));
+    const subject = () =>
+      within(editorForm()).getByLabelText(sequence.editor.subjectLabel);
+    fireEvent.change(subject(), { target: { value: "Saved edit" } });
+    await save(savedState);
+    rendered.rerender(workspace(false));
+    rendered.rerender(workspace(true));
+    expect(subject()).toHaveValue("quick one");
+    fireEvent.change(subject(), { target: { value: "Discarded edit" } });
+    fireEvent.click(screen.getByRole("link", { name: "Overview" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: sequence.editor.leave.discard }),
+    );
+    await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+    rendered.rerender(workspace(false));
+    rendered.rerender(workspace(true));
+    expect(subject()).toHaveValue("quick one");
+  });
+
+  it("retains invalid link source without reactivating pasted attributes", async () => {
+    function workspace(show: boolean) {
+      return (
+        <SequenceDraftProvider memberId="member-a">
+          {show ? (
+            <SequenceEditor preview={previewContext} view={view()} />
+          ) : null}
+        </SequenceDraftProvider>
+      );
+    }
+    const rendered = renderWithIntl(workspace(true));
+    const body = within(stepCard(1)).getByRole("textbox", {
+      name: sequence.editor.bodyLabel,
+    });
+    const link = document.createElement("a");
+    link.setAttribute("href", "javascript:alert(1)");
+    link.setAttribute("onclick", "alert(1)");
+    link.textContent = "Invalid link text";
+    body.replaceChildren(link);
+    fireEvent.input(body);
+    rendered.rerender(workspace(false));
+    rendered.rerender(workspace(true));
+    const restoredBody = within(stepCard(1)).getByRole("textbox", {
+      name: sequence.editor.bodyLabel,
+    });
+    expect(restoredBody).toHaveTextContent("Invalid link text");
+    expect(restoredBody.querySelector("[onclick], [href] ")).toBeNull();
+    await save({ status: "error", code: "unavailable" });
+    const posted = actions.saveCampaignSequenceAction.mock
+      .calls[0]?.[1] as FormData;
+    expect(posted.get("steps")).toContain("javascript:alert(1)");
+  });
+
   it("starts an unwritten manual sequence with three steps on days 0, 3 and 7", () => {
     renderWithIntl(<SequenceEditor preview={previewContext} view={view([])} />);
 
@@ -279,6 +599,60 @@ describe("the sequence editor", () => {
       "data-outreach-dirty",
       "true",
     );
+  });
+
+  it("keeps dirty copy when internal navigation is cancelled, and only navigates after discard", async () => {
+    const navigate = vi.fn();
+    renderWithIntl(
+      <>
+        <Link
+          href="/roles"
+          onClick={(event) => {
+            event.preventDefault();
+            expect(document.querySelector('[role="dialog"]')).toBeNull();
+            navigate();
+          }}
+        >
+          Another Role
+        </Link>
+        <SequenceEditor preview={previewContext} view={view()} />
+      </>,
+    );
+    const link = screen.getByRole("link", { name: "Another Role" });
+    const cleanUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(cleanUnload);
+    expect(cleanUnload.defaultPrevented).toBe(false);
+    fireEvent.click(link);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    navigate.mockClear();
+    const subject = within(stepCard(1)).getByLabelText(
+      sequence.editor.subjectLabel,
+    );
+    fireEvent.change(subject, { target: { value: "Keep this draft" } });
+    const dirtyUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(dirtyUnload);
+    expect(dirtyUnload.defaultPrevented).toBe(true);
+    fireEvent.click(screen.getByRole("link", { name: "Another Role" }));
+    expect(navigate).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("dialog", {
+      name: "Discard unsaved sequence changes?",
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stay" }));
+    expect(subject).toHaveValue("Keep this draft");
+    expect(navigate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("link", { name: "Another Role" }));
+    fireEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Discard and leave",
+      }),
+    );
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+    // A canceled/SPA click did not leave this test editor's document. It must
+    // not silently disable the next genuine unload warning.
+    const laterUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(laterUnload);
+    expect(laterUnload.defaultPrevented).toBe(true);
+    expect(actions.saveCampaignSequenceAction).not.toHaveBeenCalled();
   });
 
   it("posts the campaign lock version back as the decimal string it arrived as", () => {

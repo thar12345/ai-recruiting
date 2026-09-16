@@ -34,7 +34,7 @@ import {
  * Comments and every other node kind have no counterpart in the neutral tree
  * and are dropped, which is the same omission the parse5 adapter makes.
  */
-function toSourceNodes(
+export function toSourceNodes(
   nodes: Iterable<ChildNode>,
 ): readonly CampaignSourceNode[] {
   const mapped: CampaignSourceNode[] = [];

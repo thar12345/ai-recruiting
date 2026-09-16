@@ -13,14 +13,14 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts Company identity, sourcing pagination and Sending remaining-plan recovery", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260916082924");
+  it("accepts Company identity, sourcing pagination and shared Sending history admission", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260916140000");
     // Company identity requires the primary domain used by the site logo.
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260915070000");
-    // Sending requires current remaining-plan progress and provider-position
-    // attribution, after the ambiguous-launch and sourcing recovery commands.
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260915070001");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
+    // Both the worker minimum and global compatibility floor require durable
+    // history admission; an older worker must not bypass the shared budget.
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260916140000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260916140000");
   });
   it.each([
     {

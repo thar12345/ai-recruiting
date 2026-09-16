@@ -85,8 +85,7 @@ function providerFailure<T>(
       retryAfterMs:
         typeof retryAfterMs === "number" &&
         Number.isSafeInteger(retryAfterMs) &&
-        retryAfterMs > 0 &&
-        retryAfterMs <= 86_400_000
+        retryAfterMs > 0
           ? retryAfterMs
           : null,
     });

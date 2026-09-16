@@ -1770,6 +1770,13 @@ export function createDatabase(
       }
       return sendingWebhooks.hasInstantlyWebhookConnection(...arguments_);
     },
+    admitEmailRead: async (
+      ...arguments_: Parameters<SendingHistoryCursorStore["admitEmailRead"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingHistory.admitEmailRead(...arguments_);
+    },
     claimNext: async (
       ...arguments_: Parameters<SendingHistoryCursorStore["claimNext"]>
     ) => {

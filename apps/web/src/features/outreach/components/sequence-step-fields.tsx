@@ -22,9 +22,10 @@ import { Input } from "@/components/ui/input";
 import {
   campaignBodyClassName,
   campaignBodyContent,
+  campaignDraftBodyContent,
 } from "@/features/outreach/components/campaign-body-content";
 import type { CampaignSequenceLinkInsertsView } from "@/features/outreach/sequence-view-model";
-import type { CampaignBodyModel } from "@provena/domain";
+import type { CampaignBodyModel, CampaignSourceNode } from "@provena/domain";
 
 /**
  * One step of the sequence: when it goes out, what it says, and — on the first
@@ -75,6 +76,7 @@ const SequenceBodyDocument = memo(
     descriptionId,
     id,
     initialBody,
+    initialSource,
     labelId,
     onInput,
   }: Readonly<{
@@ -82,6 +84,7 @@ const SequenceBodyDocument = memo(
     descriptionId: string;
     id: string;
     initialBody: CampaignBodyModel;
+    initialSource?: readonly CampaignSourceNode[] | undefined;
     labelId: string;
     onInput: () => void;
   }>) {
@@ -99,7 +102,9 @@ const SequenceBodyDocument = memo(
         suppressContentEditableWarning
         tabIndex={0}
       >
-        {campaignBodyContent(initialBody)}
+        {initialSource === undefined
+          ? campaignBodyContent(initialBody)
+          : campaignDraftBodyContent(initialSource)}
       </div>
     );
   },
@@ -113,6 +118,7 @@ export function SequenceStepFields({
   dayOffset,
   idPrefix,
   initialBody,
+  initialSource,
   linkInserts,
   onBodyInput,
   onDayOffsetChange,
@@ -134,6 +140,7 @@ export function SequenceStepFields({
   idPrefix: string;
   /** Read once: after mount the browser owns the document, not React. */
   initialBody: CampaignBodyModel;
+  initialSource?: readonly CampaignSourceNode[] | undefined;
   /**
    * SC9. Each address is already an `href` the copy policy accepts, so a null
    * is a control that is not rendered rather than one that inserts nothing.
@@ -310,6 +317,7 @@ export function SequenceStepFields({
           descriptionId={`${bodyId}-description`}
           id={bodyId}
           initialBody={initialBody}
+          initialSource={initialSource}
           labelId={labelId}
           onInput={onBodyInput}
         />

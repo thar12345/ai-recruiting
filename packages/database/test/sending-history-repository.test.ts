@@ -69,6 +69,63 @@ async function expectCode(promise: Promise<unknown>, code: string) {
 }
 
 describe("sending history cursor repository", () => {
+  it.each([
+    { outcome: "admitted", retryAt: null },
+    { outcome: "deferred", retryAt: new Date("2026-09-09T12:01:00.000Z") },
+    { outcome: "lease_lost", retryAt: null },
+  ])("loads protected email admission: $outcome", async (admission) => {
+    const execute = vi
+      .fn<SendingHistoryQueryExecutor>()
+      .mockResolvedValueOnce(claimed(cursorState()))
+      .mockResolvedValueOnce([admission]);
+    const repository = createSendingHistoryRepository(execute, async () => [
+      candidate,
+    ]);
+    await repository.claimNext(claimRequest());
+    await expect(
+      repository.admitEmailRead({ cursorId, claimToken }),
+    ).resolves.toEqual(
+      admission.outcome === "deferred"
+        ? admission
+        : { outcome: admission.outcome },
+    );
+    expect(sqlText(execute.mock.calls[1])).toContain(
+      "private.admit_sending_history_email_read",
+    );
+    expect(execute.mock.calls[1]?.slice(1)).toEqual([cursorId, claimToken]);
+  });
+
+  it.each([
+    { outcome: "admitted", retryAt: new Date() },
+    { outcome: "deferred", retryAt: null },
+    { outcome: "deferred", retryAt: "not-a-date" },
+    { outcome: "unknown", retryAt: null },
+  ])("refuses malformed admission %j", async (admission) => {
+    const execute = vi
+      .fn<SendingHistoryQueryExecutor>()
+      .mockResolvedValueOnce(claimed(cursorState()))
+      .mockResolvedValueOnce([admission]);
+    const repository = createSendingHistoryRepository(execute, async () => [
+      candidate,
+    ]);
+    await repository.claimNext(claimRequest());
+    await expectCode(
+      repository.admitEmailRead({ cursorId, claimToken }),
+      "invalid_result",
+    );
+  });
+
+  it("does not request admission for an unowned claim", async () => {
+    const execute = vi.fn<SendingHistoryQueryExecutor>();
+    const repository = createSendingHistoryRepository(execute, async () => [
+      candidate,
+    ]);
+    await expectCode(
+      repository.admitEmailRead({ cursorId, claimToken }),
+      "invalid_input",
+    );
+    expect(execute).not.toHaveBeenCalled();
+  });
   it("loads bounded database-authored candidates and normalizes identities", async () => {
     const execute = vi.fn<SendingHistoryQueryExecutor>().mockResolvedValue([
       {

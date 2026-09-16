@@ -331,8 +331,19 @@ composed by Provena, so a signature typed into the body reads as an obvious
 duplicate. A Role with no mailbox yet previews against a labelled placeholder
 sender, the candidate first name is a fixed obviously-sample value, the
 follow-ups show the `Re:` subject they will inherit for display only, and the
-preview is marked as showing unsaved copy while the editor is dirty. Nothing
-here sends, and `Re:` is composed for display rather than implemented.
+preview is marked as showing unsaved copy while the editor is dirty. A dirty
+editor confirms same-tab internal link navigation with Stay / Discard; reload
+and full-document navigation retain the native browser warning. Client-side
+browser Back/Forward within the authenticated workspace retains Member-scoped,
+campaign-keyed in-memory drafts, including incomplete offsets, refused body
+source and the original version/lock. Stale saves still conflict. Successful
+save, explicit Discard, logout, Member change and workspace teardown clear the
+draft. Memory is bounded to ten drafts of 500,000 serialized characters each;
+capacity failure shows a save-before-leaving warning and never evicts another
+dirty draft or restores an older snapshot. No browser storage is used. There
+is no universal history before-leave warning or full-reload retention, and no
+history rewriting.
+Nothing here sends, and `Re:` is composed for display rather than implemented.
 
 An agent drafts that sequence, and a redraft carries the reason it was asked
 for. An active Member presses Draft the sequence, or Redraft on a step or the
@@ -603,6 +614,13 @@ worker/recovery boundary is in
 schedule. Its real durable cursor store and inbound, outbound and attribution
 processors are composed together when the Instantly key is configured; without
 the key the provider read port stays unavailable and claims no history work.
+Every history page requires worker-only database admission against a shared
+twenty-per-sixty-second rolling budget for the global connection. Reservations
+survive worker restarts and are shared by inbound, outbound and attribution
+reads. Refused admission preserves the page cursor. Valid numeric or HTTP-date
+Retry-After guidance is retained, including delays longer than a day; absent or
+invalid guidance produces a conservative sixty-second cooldown. The migration
+raises the runtime compatibility floor so older workers cannot bypass admission.
 Its independent subscription step may call Instantly only
 under the configuration and durable-effect gates below. Its database-only step
 does recover due pending Triage handoffs and, before history, scans at most 25

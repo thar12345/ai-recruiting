@@ -288,8 +288,19 @@ provider continuation from the next unsent step is not proven. The Role Outreach
 Launch card now mounts the campaign Pause/Resume controls and the mailbox-health
 Resume sends handoff.
 Background refresh pauses while copy is dirty or an interaction is in progress;
-collapsing a dirty editor preserves the unsaved sequence. Local launch is shown
-as recorded in Provena, not provider Live. Provider-state labels require current
+collapsing a dirty editor preserves the unsaved sequence. Leaving through a
+same-tab internal link while the sequence is dirty opens a Stay / Discard
+confirmation. Reload and full-document navigation retain the browser's native
+warning. Browser Back/Forward within the authenticated workspace retains an
+in-memory draft by Member and campaign, including incomplete offsets, refused
+body source and the original save version/lock. A stale draft still conflicts.
+Save, explicit Discard, logout, Member change and workspace teardown clear it.
+Memory holds at most ten drafts of 500,000 serialized characters each; a draft
+that cannot fit shows a save-before-leaving warning and never evicts another
+dirty draft or restores an outdated snapshot. No draft is kept in browser
+storage. This does not provide a universal history before-leave warning or
+retention across a full reload; the editor does not rewrite browser history. Local launch is shown as recorded in
+Provena, not provider Live. Provider-state labels require current
 generation evidence, and archived Roles retain read-only stop progress.
 Its independently failing mailbox-health block shows actual-day allowance,
 ramp, release, send and carry-over truth, complete-or-unknown seven-day and
@@ -510,10 +521,14 @@ all three processors are wired through the sole reconciler.
 The protected database API now lists mapped campaign/mailbox resources in durable
 oldest-incomplete order. Failed pages retain
 their frozen bounds and cursor; a provider retry time is stored with that cursor,
-and a claim releases without returning provider work until the retry is due. The
-Instantly read adapter carries a bounded numeric `Retry-After` through the mail
-processor, and the orchestrator anchors it to the post-call settlement time;
-absent or unsafe timing is not invented.
+and a claim releases without returning provider work until the retry is due.
+Before each page read, a protected database command reserves one of twenty
+email-history admissions in the global connection's rolling sixty-second
+window, shared across runs and all three consumers. A crash does not refund
+the reservation. The adapter accepts valid numeric or HTTP-date `Retry-After`
+guidance, including delays longer than a day; missing or invalid guidance uses
+a conservative sixty-second cooldown. These are local admission and recovery
+policies, not a claim that provider requests cannot be rate-limited.
 Concrete bounded inbound/outbound page processors and a read-only
 subscription inspector are wired into that production route. A
 bounded outbound-attribution processor shares the cursor allowance, preserves

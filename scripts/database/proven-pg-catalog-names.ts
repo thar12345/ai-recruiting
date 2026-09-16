@@ -58,6 +58,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "int2",
   "int4",
   "int8",
+  "isfinite",
   "jsonb",
   "jsonb_agg",
   "jsonb_array_elements",

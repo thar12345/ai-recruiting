@@ -535,11 +535,13 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260913170000`. The web and worker runtime minima are
-`20260913150100`; the database compatibility floor remains `20260908022000`,
-the campaign-sequence audit revision. Later migrations are additive and do not
-prohibit an older compatible runtime, while hosted release still requires the
-exact checked head and floor.
+The checked maximum, worker minimum and database compatibility floor are
+`20260916140000`; the web minimum is `20260915070000`. The email-history budget
+revision advances the floor because older workers lack its mandatory durable
+admission and could bypass the shared limit. It requires a coordinated runtime
+upgrade and is not eligible for the ordinary additive hosted rollout. The checked
+source does not update an operator or hosted database by itself; hosted release
+still requires the exact checked head and floor.
 Revision `20260909160000` adds the exact bounded feedback-review contract,
 protected request/read/accept/reject functions, worker claim/settle/dead-letter
 functions, inactive prompt, and `feedback_confirmed` Strategy provenance.
@@ -1595,6 +1597,22 @@ Create the reusable infrastructure foundation in this order:
     restoration of their dependency graph. Identity edits remain immediately
     refused. No restore bypass, runtime table-write grant, provider call or
     runtime-floor increase is introduced.
+
+54. the Sending history budget revision `20260916140000` adds the worker-only
+    `private.admit_sending_history_email_read` command over a dedicated
+    `integration_sync_cursors` resource on the global Instantly connection.
+    A row lock serializes at most twenty admissions in the preceding sixty
+    seconds across inbound, outbound, attribution and later runs. Admission
+    requires an exact live page claim, rechecks lease and connection after the
+    lock wait, and honors shared cooldowns without changing page progress.
+    Failed dispatches still spend their admission. This bounds admission times;
+    PostgreSQL and HTTP dispatch are not an atomic physical-send clock.
+    Missing or invalid provider retry guidance receives a durable sixty-second
+    cooldown; valid longer guidance is preserved, with an unrepresentable
+    deadline failing closed at the timestamp ceiling until operator repair.
+    No table, Prisma projection, direct runtime grant, provider call or release
+    activation is introduced. The minimum runtime floor advances with the
+    worker minimum, so old workers cannot silently bypass the new gate.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
