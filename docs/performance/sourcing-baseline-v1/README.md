@@ -373,6 +373,21 @@ All commands used the pinned runtime and the verified disposable local stack.
 | `pnpm local:setup` then `pnpm benchmark:sourcing reliability`                    | Passed on frozen source, 1.9 minutes total                                                                             |
 | `pnpm local:setup` then `pnpm benchmark:sourcing warm`                           | Passed on frozen source, 2.2 hours total                                                                               |
 
+The first PR CI run on `fa2cf718` passed all 198 production, one development and
+12 Publish tests, then timed out before the sending-release test started. Its
+unchanged configuration ran a fresh production build inside Playwright's
+120-second server-start budget. The sending-release package command now
+completes its provider-free build before starting Playwright, matching the
+existing production suite. The shared startup timeout, runtime-only admission
+flag and browser assertions are unchanged. This test-lifecycle repair does not
+change the frozen benchmark workload or measurements.
+
+The repaired `pnpm --filter @provena/web test:e2e:sending-release` passed after
+a fresh provider-free build (one test, 9.8-second browser phase).
+`node --import tsx --test scripts/test/provider-free-environment.test.ts` passed
+all four contract/isolation tests; targeted ESLint, script/web typechecks,
+dependency checks and repository formatting passed.
+
 An earlier foundation attempt stopped on formatting and passed after correction.
 Pre-freeze harness failures during fixture/configuration development were
 repaired before these clean-source captures; they are not suppressed measured
