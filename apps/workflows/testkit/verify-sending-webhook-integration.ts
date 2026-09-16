@@ -1081,6 +1081,12 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
     const repository = createSendingWebhookRepository(query);
     const replyRepository = createSendingReplyRepository(query);
     const invalidationRepository = createContactInvalidationRepository(query);
+    // Reception is compared with PostgreSQL's real transaction clock when the
+    // dedupe key is inserted. Keep the scenario relative to this run so its
+    // seven-day expiry cannot age out while retaining exact claim/retry timing.
+    const scenarioStartedAt = Date.now();
+    const scenarioTime = (offsetSeconds: number): Date =>
+      new Date(scenarioStartedAt + offsetSeconds * 1_000);
     let requestCorrelationId = correlationId;
     const handler = createInstantlyWebhookHandler({
       createStore: () => ({
@@ -1092,7 +1098,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
           instantlyWebhookSecret: secret,
           workerDatabaseUrl: "postgresql://unused.invalid/provena",
         }) as never,
-      now: () => new Date("2026-09-09T12:00:01Z"),
+      now: () => scenarioTime(1),
       randomId: () => requestCorrelationId,
     });
     const response = await handler(
@@ -1108,7 +1114,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
           reply_subject: "Re: Senior engineer",
           reply_text: "Who is this?",
           step: null,
-          timestamp: "2026-09-09T12:00:00Z",
+          timestamp: scenarioTime(0).toISOString(),
           thread_id: externalThreadId,
           workspace: "m12-workspace",
         }),
@@ -1156,7 +1162,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         database,
         {
           claimToken: () => randomUUID(),
-          now: () => new Date("2026-09-09T12:00:02Z"),
+          now: () => scenarioTime(2),
         },
         { record: (fields) => telemetry.push(fields) },
       ),
@@ -1258,7 +1264,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
           reply_subject: "Re: Matched role",
           reply_text: "I am interested.",
           step: 1,
-          timestamp: "2026-09-09T12:05:00Z",
+          timestamp: scenarioTime(300).toISOString(),
           thread_id: "matched-thread-" + matched.enrollmentId,
           workspace: "m12-workspace",
         }),
@@ -1293,7 +1299,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         database,
         {
           claimToken: () => randomUUID(),
-          now: () => new Date("2026-09-09T12:05:01Z"),
+          now: () => scenarioTime(301),
         },
         { record: (fields) => telemetry.push(fields) },
       ),
@@ -1364,7 +1370,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
           lead_email: bounced.leadEmail,
           provena_enrollment_id: bounced.enrollmentId,
           step: 1,
-          timestamp: "2026-09-09T12:10:00Z",
+          timestamp: scenarioTime(600).toISOString(),
           workspace: "m12-workspace",
         }),
         headers: { Authorization: "Bearer " + secret },
@@ -1401,7 +1407,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         interruptedDatabase,
         {
           claimToken: () => randomUUID(),
-          now: () => new Date("2026-09-09T12:10:01Z"),
+          now: () => scenarioTime(601),
         },
         { record: (fields) => telemetry.push(fields) },
       ),
@@ -1474,7 +1480,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         database,
         {
           claimToken: () => randomUUID(),
-          now: () => new Date("2026-09-09T13:10:01Z"),
+          now: () => scenarioTime(4_201),
         },
         { record: (fields) => telemetry.push(fields) },
       ),
@@ -1585,7 +1591,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
           lead_email: invalidationRace.leadEmail,
           provena_enrollment_id: invalidationRace.enrollmentId,
           step: 1,
-          timestamp: "2026-09-09T12:20:00Z",
+          timestamp: scenarioTime(1_200).toISOString(),
           workspace: "m12-workspace",
         }),
         headers: { Authorization: "Bearer " + secret },
@@ -1613,7 +1619,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         interruptedDatabase,
         {
           claimToken: () => randomUUID(),
-          now: () => new Date("2026-09-09T12:20:01Z"),
+          now: () => scenarioTime(1_201),
         },
         { record: (fields) => telemetry.push(fields) },
       ),
