@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { Client } from "pg";
 import { resolveLocalSupabaseIdentity } from "../database/supabase-identity.js";
@@ -6,6 +7,8 @@ import { createDatabasePoolConfig } from "@provena/database";
 import { localWebDatabaseUrl } from "../local/environment.js";
 const planKeys = new Set([
   "Node Type",
+  "Plan Width",
+  "Sort Space Used",
   "Actual Startup Time",
   "Actual Total Time",
   "Actual Rows",
@@ -36,6 +39,7 @@ async function benchmarkNestedPlans(
   owner: Client,
   actor: { memberId: string; authUserId: string },
   fixture: { roleId: string; runId: string },
+  reader: "candidate" | "oracle",
 ) {
   const identity = resolveLocalSupabaseIdentity();
   const inventory = createLocalDockerContainerInventory(identity, {
@@ -70,7 +74,28 @@ async function benchmarkNestedPlans(
     !["on", "off"].includes(settings.jit)
   )
     throw new Error("Unrecognized plan settings.");
-  const sql = `load 'auto_explain'; set log_parameter_max_length=0; set auto_explain.log_min_duration=0; set auto_explain.log_level='notice'; set auto_explain.log_format='json'; set auto_explain.log_nested_statements=on; set auto_explain.log_analyze=on; set auto_explain.log_buffers=on; set auto_explain.log_timing=off; set role provena_web_login; set work_mem='${settings.work_mem}'; set jit='${settings.jit}'; select octet_length(private.load_sourcing_run_results_page(${values.map((value) => "'" + value + "'::uuid").join(",")},1,'fit')::text);`;
+  const oracle =
+    reader === "oracle"
+      ? readFileSync(
+          new URL(
+            "../../docs/performance/sourcing-baseline-v1/results-query-oracle.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ).replace(
+          "private.load_sourcing_run_results_page",
+          "pg_temp.sourcing_results_oracle",
+        )
+      : "";
+  const setup =
+    reader === "oracle"
+      ? `set role provena_migrator; ${oracle}; grant execute on function pg_temp.sourcing_results_oracle(uuid,uuid,uuid,uuid,integer,text) to provena_web_login; reset role;`
+      : "";
+  const functionName =
+    reader === "oracle"
+      ? "pg_temp.sourcing_results_oracle"
+      : "private.load_sourcing_run_results_page";
+  const sql = `load 'auto_explain'; ${setup} set log_parameter_max_length=0; set auto_explain.log_min_duration=0; set auto_explain.log_level='notice'; set auto_explain.log_format='json'; set auto_explain.log_nested_statements=on; set auto_explain.log_analyze=on; set auto_explain.log_buffers=on; set auto_explain.log_timing=off; set role provena_web_login; set work_mem='${settings.work_mem}'; set jit='${settings.jit}'; select octet_length(${functionName}(${values.map((value) => "'" + value + "'::uuid").join(",")},1,'fit')::text);`;
   const result = spawnSync(
     "docker",
     [
@@ -103,13 +128,15 @@ async function benchmarkNestedPlans(
   return plans;
 }
 
-const [memberId, authUserId, roleId, runId] = process.argv.slice(2);
+const [memberId, authUserId, roleId, runId, reader = "candidate"] =
+  process.argv.slice(2);
 if (
   memberId === undefined ||
   authUserId === undefined ||
   roleId === undefined ||
   runId === undefined ||
-  process.argv.length !== 6
+  ![6, 7].includes(process.argv.length) ||
+  (reader !== "candidate" && reader !== "oracle")
 )
   throw new Error("Expected four synthetic identifiers.");
 const owner = new Client(createDatabasePoolConfig(localWebDatabaseUrl, "web"));
@@ -121,6 +148,7 @@ try {
         owner,
         { memberId, authUserId },
         { roleId, runId },
+        reader,
       ),
     ),
   );

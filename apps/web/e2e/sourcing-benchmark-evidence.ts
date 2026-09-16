@@ -253,6 +253,7 @@ export async function benchmarkNestedPlans(
   _owner: Client,
   actor: { memberId: string; authUserId: string },
   fixture: { roleId: string; runId: string },
+  reader: "candidate" | "oracle" = "candidate",
 ) {
   const result = spawnSync(
     process.execPath,
@@ -265,6 +266,7 @@ export async function benchmarkNestedPlans(
       actor.authUserId,
       fixture.roleId,
       fixture.runId,
+      reader,
     ],
     { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   );

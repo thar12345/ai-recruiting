@@ -14,7 +14,7 @@ const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
   it("accepts Company logos, sourcing repairs, and cold launch reconciliation", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260915070000");
+    expect(MAX_SCHEMA_REVISION).toBe("20260916082924");
     // The web reads the Company primary domain needed for its site logo
     // (PRO-218), after per-stage evidence coverage and released route pools
     // (PRO-211), the released cohort cause (PRO-210), and route allocations
