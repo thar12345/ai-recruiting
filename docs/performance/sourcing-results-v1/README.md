@@ -163,5 +163,21 @@ isolated archive of that exact old SHA, the recorded build environment, and the
 current browser suite configured to start that prior build against the newly
 migrated owned stack. No provider credentials or execution gates were enabled.
 
-The final evidence commit changes documentation only; the SQL, fixtures and
-measurement harness remain exactly the measured `ddd29658` source.
+The second commit retains this evidence; the third repairs an unrelated expired
+Sending webhook integration fixture found by Database CI. Its fixed receipt time
+of `2026-09-09T12:00:01Z` yielded a dedupe expiry of September 16 at 12:00:01 UTC,
+while `created_at` defaults to the database clock. CI after that boundary failed
+the existing expiry constraint and surfaced HTTP 503 instead of 202. One current
+clock anchor now preserves every event/lease offset in that test. The existing
+202 acceptance assertion remains unchanged and guards the real integration path.
+[Fixture repair evidence](webhook-fixture-validation.json) records the exact
+rolled-back SQL failure (`23514`, `webhook_dedupe_keys_expiry_check`), current-clock
+acceptance, the unchanged old fixture's HTTP 503 reproduction, and the repaired
+real integration passing under the same 60-second guard. The guarded runner
+restored and hash-verified the repair in `finally`. Fresh `pnpm check`, clean
+`pnpm local:setup`, full `pnpm test:integration` (including the 3.9-minute
+300-profile browser journey) and `pnpm test:enrollment-control-concurrency` all
+passed after the repair. The original-head CI workflow passed; the Database
+workflow failed at the diagnosed fixture before the repair. Both workflows are
+required again on the new head. Production SQL, frozen benchmark fixtures and
+the measurement harness remain exactly the measured `ddd29658` source.
