@@ -183,3 +183,20 @@ test("routine root commands use isolation without changing release builds", asyn
     /provider-free/u,
   );
 });
+
+test("sending admission builds before the bounded server-start wait", async () => {
+  const webPackage = JSON.parse(
+    await readFile(path.join(repositoryRoot, "apps/web/package.json"), "utf8"),
+  ) as { scripts: Record<string, string> };
+  assert.match(
+    webPackage.scripts["test:e2e:sending-release"] ?? "",
+    /^pnpm --workspace-root run build:test && playwright test --config=playwright\.sending-release\.config\.ts$/u,
+  );
+  const suite = await readFile(
+    path.join(repositoryRoot, "apps/web/playwright.sending-release.config.ts"),
+    "utf8",
+  );
+  assert.match(suite, /command: "pnpm exec next start /u);
+  assert.doesNotMatch(suite, /pnpm build/u);
+  assert.match(suite, /environment: \{ SENDING_RELEASE_ENABLED: "1" \}/u);
+});

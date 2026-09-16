@@ -1,5 +1,7 @@
 import "server-only";
 
+import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
+
 import {
   loadSourcingRunEmployerFactsSummary,
   type SourcingRunEmployerFactsReadStore,
@@ -31,14 +33,18 @@ const uuidPattern =
  */
 export async function loadEmployerFactsSummaryData(
   roleId: string,
-  createStore: () => EmployerFactsSummaryStore = () =>
-    createDatabase(loadWebServerConfig().databaseUrl, { runtime: "web" }),
+  createStore: () =>
+    EmployerFactsSummaryStore | Promise<EmployerFactsSummaryStore> = async () =>
+    createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+      readDiagnostics: await sourcingReadReporter(),
+    }),
 ): Promise<EmployerFactsSummaryView> {
   const actor = await requireActiveMember();
   if (!uuidPattern.test(roleId)) return Object.freeze({ status: "none" });
   let store: EmployerFactsSummaryStore | undefined;
   try {
-    store = createStore();
+    store = await createStore();
     const result = await loadSourcingRunEmployerFactsSummary(store, {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,

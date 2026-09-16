@@ -1,4 +1,9 @@
 import {
+  diagnoseReadFailure,
+  reportReadDiagnostic,
+  type ReadDiagnosticReporter,
+} from "./read-diagnostics.ts";
+import {
   confirmRecentContactOverrideRequestSchema,
   loadSourcingRunHistoryRequestSchema,
   loadSourcingRunResultsPageRequestSchema,
@@ -276,6 +281,7 @@ export async function loadSourcingRunHistory(
 export async function loadSourcingRunResultsPage(
   store: SourcingSurfaceReadStore,
   command: LoadSourcingRunResultsPageCommand,
+  diagnostics?: ReadDiagnosticReporter,
 ): Promise<LoadSourcingRunResultsPageResult> {
   if (
     !hasExactKeys(command, [
@@ -296,14 +302,30 @@ export async function loadSourcingRunResultsPage(
   ) {
     return Object.freeze({ outcome: "invalid_request" as const });
   }
+  const startedAt = performance.now();
   try {
     const loaded = await store.loadSourcingRunResultsPage(command);
     if (loaded.outcome !== "ready") return loaded;
+    const validationStartedAt = performance.now();
     const page = sourcingRunResultsPageSchema.safeParse(loaded.page);
+    reportReadDiagnostic(diagnostics, {
+      operation: "load_sourcing_run_results_page",
+      stage: "validation",
+      elapsedMs: performance.now() - validationStartedAt,
+      outcome: page.success ? "success" : "failure",
+      ...(page.success ? {} : { category: "schema_validation" as const }),
+    });
     return page.success
       ? Object.freeze({ ...loaded, page: page.data })
       : Object.freeze({ outcome: "unavailable" as const });
-  } catch {
+  } catch (error) {
+    diagnoseReadFailure(
+      error,
+      diagnostics,
+      "load_sourcing_run_results_page",
+      "loader",
+      startedAt,
+    );
     return Object.freeze({ outcome: "unavailable" as const });
   }
 }

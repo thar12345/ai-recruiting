@@ -1,5 +1,7 @@
 import "server-only";
 
+import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
+
 import { randomUUID } from "node:crypto";
 
 import {
@@ -335,6 +337,7 @@ export async function loadStrategyAgentData(
   try {
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
+      readDiagnostics: await sourcingReadReporter(),
     });
     results = await Promise.all([
       loadStrategyWorkspace(database, {

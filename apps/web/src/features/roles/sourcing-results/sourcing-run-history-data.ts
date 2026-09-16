@@ -1,5 +1,7 @@
 import "server-only";
 
+import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
+
 import { randomUUID } from "node:crypto";
 
 import {
@@ -24,6 +26,7 @@ export async function loadSourcingRunHistoryData(
   try {
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
+      readDiagnostics: await sourcingReadReporter(),
     });
     result = await loadSourcingRunHistory(database, {
       actorAuthUserId: actor.authUserId,

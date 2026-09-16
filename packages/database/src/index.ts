@@ -261,6 +261,7 @@ export {
 } from "./sending-day-authorization-repository.ts";
 export {
   createDatabase,
+  createDatabasePoolConfig,
   RuntimeDatabaseError,
   type CreateDatabaseOptions,
   type Database,
