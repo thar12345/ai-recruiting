@@ -91,8 +91,13 @@ cold-database or hosted cold-start measurements.
 
 Backend diagnostics distinguish Auth, pool acquisition, inclusive SQL duration,
 strict mapping, application validation and web projection. SQL includes its pool
-wait; do not add it to acquisition time. Request counts are progressive in logs;
-the retained request total is the maximum after complete responses. Success
+wait; do not add it to acquisition time. Request counts are progressive in logs.
+The harness assigns one header marker per tab navigation, which may issue several
+HTTP requests. Retained request totals take each HTTP trace's maximum progressive
+SQL/handle count, then sum those request totals under the navigation marker.
+Marker-level maxima and counts of actual SQL/handle diagnostic events remain
+separate cross-checks; running counters are never summed across stage events.
+Missing trace joins remain explicit. Success
 sampling is 100% for local/test and server-selected 1/16 for hosted runtimes;
 failures are unsampled. Request/loader/trace IDs are log join fields, never metric
 labels. The Results loader ID is not serialized to its failure component.

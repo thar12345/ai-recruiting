@@ -13,8 +13,8 @@ export function readBenchmarkDiagnostics() {
     }) as {
     request_id: string;
     loader_correlation_id: string;
-    trace_id: string;
-    span_id: string;
+    trace_id?: string;
+    span_id?: string;
     outcome: string;
     stage: string;
     operation: string;
@@ -25,6 +25,63 @@ export function readBenchmarkDiagnostics() {
     handle_count_so_far: number;
   }[];
 }
+
+/** A navigation marker may cover multiple HTTP traces, each with running counters. */
+export function summarizeBenchmarkRequests(
+  navigationMarkers: Iterable<string>,
+  diagnostics: ReturnType<typeof readBenchmarkDiagnostics>,
+) {
+  return [...navigationMarkers].map((navigationMarker) => {
+    const rows = diagnostics.filter(
+      (row) => row.request_id === navigationMarker,
+    );
+    const totals = (records: typeof rows) => ({
+      sqlProgressiveMax: Math.max(
+        0,
+        ...records.map((row) => row.sql_count_so_far),
+      ),
+      handleProgressiveMax: Math.max(
+        0,
+        ...records.map((row) => row.handle_count_so_far),
+      ),
+      sqlDiagnosticEvents: records.filter((row) => row.stage === "sql").length,
+      handleDiagnosticEvents: records.filter((row) => row.stage === "handle")
+        .length,
+      failures: records.filter((row) => row.outcome === "failure").length,
+    });
+    const traceIds = [
+      ...new Set(
+        rows.flatMap((row) =>
+          typeof row.trace_id === "string" &&
+          /^[0-9a-f]{32}$/u.test(row.trace_id)
+            ? [row.trace_id]
+            : [],
+        ),
+      ),
+    ];
+    const httpRequests = traceIds.map((traceId) => ({
+      traceId,
+      ...totals(rows.filter((row) => row.trace_id === traceId)),
+    }));
+    return {
+      navigationMarker,
+      marker: totals(rows),
+      requestSqlTotal: httpRequests.reduce(
+        (sum, request) => sum + request.sqlProgressiveMax,
+        0,
+      ),
+      requestHandleTotal: httpRequests.reduce(
+        (sum, request) => sum + request.handleProgressiveMax,
+        0,
+      ),
+      unjoinedDiagnosticEvents: rows.filter(
+        (row) => !/^[0-9a-f]{32}$/u.test(row.trace_id ?? ""),
+      ).length,
+      httpRequests,
+    };
+  });
+}
+
 export function summarizeBenchmarkMemory(
   windows: readonly { name: string; start: number; end: number }[],
 ) {

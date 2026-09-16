@@ -7,6 +7,7 @@ import { Client } from "pg";
 import { providerFreeTestEnvironment } from "@provena/config/provider-free-test";
 import {
   readBenchmarkDiagnostics,
+  summarizeBenchmarkRequests,
   summarizeBenchmarkMemory,
   benchmarkMemoryBudgets,
 } from "./sourcing-benchmark-runtime-evidence";
@@ -521,15 +522,10 @@ test("frozen sourcing benchmark warm paired matrix", async ({
     const diagnostics = readBenchmarkDiagnostics().filter((row) =>
       requestIds.has(row.request_id),
     );
-    const requests = [...requestIds].map((requestId) => {
-      const rows = diagnostics.filter((row) => row.request_id === requestId);
-      return {
-        requestId,
-        sqlCount: Math.max(0, ...rows.map((row) => row.sql_count_so_far)),
-        handleCount: Math.max(0, ...rows.map((row) => row.handle_count_so_far)),
-        failures: rows.filter((row) => row.outcome === "failure").length,
-      };
-    });
+    const navigationRequestTotals = summarizeBenchmarkRequests(
+      requestIds,
+      diagnostics,
+    );
     const stageGroups = [
       ...new Set(diagnostics.map((row) => `${row.operation}/${row.stage}`)),
     ].map((key) => {
@@ -584,7 +580,7 @@ test("frozen sourcing benchmark warm paired matrix", async ({
           cold,
           memory,
           memoryBudgets: benchmarkMemoryBudgets(memory),
-          requests,
+          navigationRequestTotals,
           stageGroups,
           groups,
           samples,
