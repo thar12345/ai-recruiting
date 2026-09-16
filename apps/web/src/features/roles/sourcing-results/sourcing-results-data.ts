@@ -1,8 +1,12 @@
 import "server-only";
 
+import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
+
 import { randomUUID } from "node:crypto";
 
 import {
+  diagnoseReadFailure,
+  reportReadDiagnostic,
   loadSourcingRunHardExclusions,
   loadSourcingRunProgress,
   loadSourcingRunResultsPage,
@@ -23,7 +27,6 @@ import {
   projectSourcingResultsPanel,
 } from "@/features/roles/sourcing-results/sourcing-results-view";
 import { requireActiveMember } from "@/lib/auth/require-member";
-import { webLogger } from "@/observability";
 
 export type SourcingResultsSelection = Readonly<{
   explicit: boolean;
@@ -99,24 +102,31 @@ export async function loadSourcingResultsPanelData(
     return Object.freeze({ status: "selection_not_found" as const });
   }
   const correlationId = randomUUID();
+  const diagnostics = await sourcingReadReporter(correlationId);
+  const startedAt = performance.now();
   let database: Database | undefined;
   let inputs: ResultInputs;
   try {
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
+      readDiagnostics: diagnostics,
     });
     const actorCommand = Object.freeze({
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
       roleId,
     });
-    const page = await loadSourcingRunResultsPage(database, {
-      ...actorCommand,
-      page: selection.page,
-      roleId,
-      runId: selection.runId,
-      sort: selection.sort,
-    });
+    const page = await loadSourcingRunResultsPage(
+      database,
+      {
+        ...actorCommand,
+        page: selection.page,
+        roleId,
+        runId: selection.runId,
+        sort: selection.sort,
+      },
+      diagnostics,
+    );
     const [progress, hardExclusions] =
       page.outcome === "ready"
         ? await Promise.all([
@@ -131,14 +141,25 @@ export async function loadSourcingResultsPanelData(
           ])
         : [null, null];
     inputs = { hardExclusions, page, progress };
-  } catch {
-    webLogger.error(
-      { correlation_id: correlationId },
-      "sourcing_results_panel_load_failed",
+  } catch (error) {
+    diagnoseReadFailure(
+      error,
+      diagnostics,
+      "sourcing_results",
+      "loader",
+      startedAt,
     );
     return Object.freeze({ correlationId, status: "unavailable" as const });
   } finally {
     await database?.close().catch(() => undefined);
   }
-  return projectLoaded(roleId, inputs, correlationId);
+  const projectionStartedAt = performance.now();
+  const projected = projectLoaded(roleId, inputs, correlationId);
+  reportReadDiagnostic(diagnostics, {
+    operation: "sourcing_results",
+    stage: "projection",
+    elapsedMs: performance.now() - projectionStartedAt,
+    outcome: projected.status === "unavailable" ? "unavailable" : "success",
+  });
+  return projected;
 }

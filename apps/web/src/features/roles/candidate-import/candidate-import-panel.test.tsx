@@ -111,7 +111,9 @@ describe("CandidateImportPanel", () => {
     fireEvent.click(confirm);
 
     expect(
-      await within(panel).findByText(`Import queued. Run ${id("11")}`),
+      await within(panel).findByText(
+        "Import queued. The new sourcing run will appear in run history.",
+      ),
     ).toBeVisible();
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce());
     expect(mocks.importAction).toHaveBeenCalledTimes(2);

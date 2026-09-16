@@ -1,3 +1,10 @@
+import { ReadDiagnosticPool } from "./read-diagnostic-pool.ts";
+import {
+  diagnoseReadFailure,
+  observeRead,
+  reportReadDiagnostic,
+  type ReadDiagnosticReporter,
+} from "@provena/application";
 import type {
   HeyReachExportPorts,
   HeyReachExportReadPort,
@@ -310,6 +317,7 @@ export type DatabaseRuntime =
   "web-readiness" | "worker-readiness" | "web" | "worker";
 
 export interface CreateDatabaseOptions {
+  readonly readDiagnostics?: ReadDiagnosticReporter | undefined;
   readonly onError?: () => void;
   readonly runtime: DatabaseRuntime;
   /**
@@ -563,8 +571,13 @@ export function createDatabase(
   );
   const settings = runtimeSettings(options.runtime);
   let client: GeneratedPrismaClient;
+  const observedPool =
+    options.readDiagnostics === undefined
+      ? undefined
+      : new ReadDiagnosticPool(poolConfig, options.readDiagnostics);
   try {
-    const adapter = new PrismaPg(poolConfig, {
+    const adapter = new PrismaPg(observedPool ?? poolConfig, {
+      disposeExternalPool: true,
       onPoolError: () => reportPoolError(options.onError),
       schema: "app",
     });
@@ -577,16 +590,44 @@ export function createDatabase(
         timeout: settings.transactionTimeout,
       },
     });
-  } catch {
-    throw new RuntimeDatabaseError();
+  } catch (error) {
+    if (options.readDiagnostics === undefined) throw new RuntimeDatabaseError();
+    throw diagnoseReadFailure(
+      error,
+      options.readDiagnostics,
+      "database_handle",
+      "acquisition",
+      performance.now(),
+    );
   }
 
+  reportReadDiagnostic(options.readDiagnostics, {
+    operation: "database_handle",
+    stage: "handle",
+    outcome: "success",
+    elapsedMs: 0,
+  });
   let closed = false;
   let closing: Promise<void> | undefined;
   const executeMemberAccessQuery: MemberAccessQueryExecutor = (
     query,
     ...values
-  ) => client.$queryRaw(query, ...values);
+  ) => {
+    if (options.readDiagnostics === undefined)
+      return client.$queryRaw(query, ...values);
+    // SQL identifiers are compiled source; values and raw query text never cross.
+    const name = query[0]?.match(
+      /^\s*select\s+private\.([a-z][a-z0-9_]*)\s*\(/u,
+    )?.[1];
+    return observedPool!.withOperation(name ?? "database_query", () =>
+      observeRead(
+        options.readDiagnostics,
+        name ?? "database_query",
+        "sql",
+        () => client.$queryRaw(query, ...values),
+      ),
+    );
+  };
   const publication = createCampaignPublicationRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -898,6 +939,7 @@ export function createDatabase(
   const sourcingSurface = createSourcingSurfaceRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
+    options.readDiagnostics,
   );
   const sourcingEnrichmentRequest = createSourcingEnrichmentRequestRepository(
     executeMemberAccessQuery,

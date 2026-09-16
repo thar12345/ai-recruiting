@@ -2,8 +2,8 @@
 
 **Status:** Active planning context, not an approved Triage architecture.<br>
 **Last verified:** 2026-09-15.<br>
-**Verified baseline:** local QA checkpoint `59f11211f108e8a6564c118e10b333b0ecadfcd0` on `fix/sending-deep-qa`. Remaining-plan SQL and full repository checks passed; browser CI remediation and exact new-head CI remain outstanding. This checkpoint is not merged or applied to the operator database.<br>
-**Sending QA PR:** [#473](https://github.com/provena-eng/provena-os/pull/473). The user permits merging after verification; check the PR for its actual merge state.
+**Verified code checkpoint:** The isolated Sending stack passed its automated checks before integration with newer main changes. The [merge integration plan](../sending-merge-integration.md) owns the current bases, migration collision repair and required fresh CI. The Sending QA handoff owns separate live-test evidence.<br>
+**Sending QA stack:** [#473](https://github.com/provena-eng/provena-os/pull/473) → [#477](https://github.com/provena-eng/provena-os/pull/477) → [#480](https://github.com/provena-eng/provena-os/pull/480). The user authorized this ordered merge on September16; deployment and release activation remain separate.
 
 This is the starting context for a new Triage planning session. It summarizes
 the existing producer and its safety boundaries; it does not replace the PRD,

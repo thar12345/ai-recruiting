@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  type ReactNode,
-  useActionState,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { useActionState, useEffect, useId, useRef, useState } from "react";
 
 import { normalizeStrategyReason } from "@provena/domain";
 import {
@@ -247,15 +240,13 @@ function CompatibilityDialog({
               <AlertTitle>{t("repair.warningTitle")}</AlertTitle>
               <AlertDescription className="flex flex-col gap-2">
                 <p>{t("repair.warningDescription")}</p>
-                <ul className="list-disc pl-5">
-                  {review.warnings.flatMap((warning) =>
-                    warning.filterIds.map((filterId) => (
-                      <li className="font-mono type-caption" key={filterId}>
-                        {filterId}
-                      </li>
-                    )),
-                  )}
-                </ul>
+                <p>
+                  {t("repair.warningCount", {
+                    count: new Set(
+                      review.warnings.flatMap((warning) => warning.filterIds),
+                    ).size,
+                  })}
+                </p>
               </AlertDescription>
             </Alert>
           )}
@@ -339,11 +330,8 @@ function CompatibilityDialog({
             <Alert ref={feedbackRef} tabIndex={-1} variant="destructive">
               <AlertCircleIcon aria-hidden="true" />
               <AlertTitle>{t("repair.errorTitle")}</AlertTitle>
-              <AlertDescription className="flex flex-col gap-1">
-                <span>{t(`repair.errors.${errorMessageKey(state.code)}`)}</span>
-                <span className="font-mono type-caption break-all">
-                  {t("repair.correlation", { id: state.correlationId })}
-                </span>
+              <AlertDescription>
+                {t(`repair.errors.${errorMessageKey(state.code)}`)}
               </AlertDescription>
             </Alert>
           ) : null}
@@ -477,15 +465,6 @@ export function StrategyExecutionPanel({
         <Badge variant={copy.variant}>{copy.label}</Badge>
       </div>
 
-      {state.readiness.exactVersionId === null ? null : (
-        <p className="type-caption text-muted-foreground">
-          {t("exactVersion")}{" "}
-          <code className="font-mono break-all text-foreground">
-            {state.readiness.exactVersionId}
-          </code>
-        </p>
-      )}
-
       {"blockers" in state.readiness && state.readiness.blockers.length > 0 ? (
         <Alert variant="warning">
           <ShieldAlertIcon aria-hidden="true" />
@@ -495,16 +474,6 @@ export function StrategyExecutionPanel({
               {state.readiness.blockers.map((item, index) => (
                 <li key={`${item.code}:${item.filterId ?? index}`}>
                   {blockerText(item.code, t)}
-                  {item.field === null ? null : (
-                    <span className="font-mono type-caption">
-                      {item.filterId === null
-                        ? t("fieldReference", { field: item.field })
-                        : t("filterReference", {
-                            field: item.field,
-                            filterId: item.filterId,
-                          })}
-                    </span>
-                  )}
                   {item.requestedValue === null ? null : (
                     <span className="ml-1">
                       {t("requestedValue", { value: item.requestedValue })}
@@ -534,12 +503,7 @@ export function StrategyExecutionPanel({
                 <li
                   key={`${check.filterId}:${check.field}:${check.requestedValue}`}
                 >
-                  {t.rich("checks.item", {
-                    field: check.field,
-                    filterId: check.filterId,
-                    reference: (chunks: ReactNode) => (
-                      <code className="font-mono type-caption">{chunks}</code>
-                    ),
+                  {t("checks.item", {
                     requestedValue: check.requestedValue,
                   })}
                 </li>
@@ -560,14 +524,11 @@ export function StrategyExecutionPanel({
           <TriangleAlertIcon aria-hidden="true" />
           <AlertTitle>{t("evidence.title")}</AlertTitle>
           <AlertDescription className="flex flex-col gap-2">
-            <p>{t("evidence.description")}</p>
-            <ul className="list-disc pl-5">
-              {state.readiness.expectedMissingCandidateEvidence.map((field) => (
-                <li className="font-mono type-caption" key={field}>
-                  {field}
-                </li>
-              ))}
-            </ul>
+            <p>
+              {t("evidence.description", {
+                count: state.readiness.expectedMissingCandidateEvidence.length,
+              })}
+            </p>
           </AlertDescription>
         </Alert>
       ) : null}
@@ -590,11 +551,6 @@ export function StrategyExecutionPanel({
               {compatibility.blockers.map((item, index) => (
                 <li key={`${item.code}:${item.path ?? index}`}>
                   {t(`manualRepair.blockers.${item.code}`)}
-                  {item.path === null ? null : (
-                    <code className="font-mono type-caption">
-                      {t("manualRepair.path", { path: item.path })}
-                    </code>
-                  )}
                 </li>
               ))}
             </ul>

@@ -1,11 +1,6 @@
 import { randomUUID } from "node:crypto";
 
 import type { Locator, Page } from "@playwright/test";
-import {
-  renderStrategyCriteriaV1,
-  renderStrategyFiltersV1,
-} from "@provena/domain";
-import { syntheticStrategyContent } from "@provena/testkit";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
@@ -120,8 +115,8 @@ test.describe("persisted Strategy workspace", () => {
     await expect(
       page.getByText(strategy.states.notStarted.label),
     ).toBeVisible();
-    await expect(page.getByText(fixture.roleBrainVersionId)).toBeVisible();
-    await expect(page.getByText(fixture.companyBrainVersionId)).toBeVisible();
+    await expect(page.getByText(fixture.roleBrainVersionId)).toHaveCount(0);
+    await expect(page.getByText(fixture.companyBrainVersionId)).toHaveCount(0);
     await expect(page.locator('[data-slot="sourcing-preview"]')).toHaveCount(0);
     await expect(page.getByLabel(/prompt/iu)).toHaveCount(0);
 
@@ -177,21 +172,28 @@ test.describe("persisted Strategy workspace", () => {
     const criteria = page.getByRole("region", {
       name: strategy.blocks.criteria.title,
     });
-    await expect(filters).toContainText(
-      renderStrategyFiltersV1(syntheticStrategyContent.filters),
-    );
-    await expect(criteria).toContainText(
-      renderStrategyCriteriaV1(syntheticStrategyContent.criteria),
-    );
+    await expect(filters).toContainText("Targeting:");
+    await expect(filters).toContainText("Hard constraint:");
+    await expect(criteria).toContainText("Outbound builder");
+    await expect(filters).toContainText("less than 500");
+    await expect(criteria).toContainText("High priority");
+    for (const reference of [
+      "exclude_current_ae",
+      "target_headcount",
+      "target_titles",
+    ]) {
+      await expect(filters).not.toContainText(reference);
+      await expect(criteria).not.toContainText(reference);
+    }
     await expectBlocksBesideEachOther(filters, criteria);
-    await expect(page.getByText(fixture.strategyId)).toBeVisible();
-    await expect(page.getByText(fixture.promptVersionId)).toBeVisible();
+    await expect(page.getByText(fixture.strategyId)).toHaveCount(0);
+    await expect(page.getByText(fixture.promptVersionId)).toHaveCount(0);
     await expect(
       page.getByText(fixture.promptProvider, { exact: true }),
-    ).toBeVisible();
+    ).toHaveCount(0);
     await expect(
       page.getByText(fixture.promptModel, { exact: true }),
-    ).toBeVisible();
+    ).toHaveCount(0);
     await expect(
       page.getByText("7 evidence references", { exact: true }),
     ).toHaveCount(1);
@@ -297,9 +299,7 @@ test.describe("persisted Strategy workspace", () => {
     await expect(
       workspace.getByText(strategy.states.failed.title),
     ).toBeVisible();
-    await expect(
-      workspace.getByText("provider_refused", { exact: true }),
-    ).toBeVisible();
+    await expect(workspace.getByText("provider_refused")).toHaveCount(0);
 
     const retry = page.getByRole("button", {
       name: strategy.actions.retry,
@@ -590,17 +590,17 @@ test.describe("persisted Strategy workspace", () => {
       name: strategy.review.edit.hardTitle,
     });
     const targetHeadcount = hardDialog.getByRole("checkbox", {
-      name: /target_headcount/iu,
+      name: /Make Current company headcount a mechanical exclusion/iu,
     });
     const targetTitles = hardDialog.getByRole("checkbox", {
-      name: /target_titles/iu,
+      name: /Make Current title a mechanical exclusion/iu,
     });
     await expect(
       hardDialog
         .getByRole("region", {
           name: strategy.review.editor.beforeStructure,
         })
-        .getByText("Current employment: current_target", { exact: true }),
+        .getByText("Current employment conditions", { exact: true }),
     ).toBeVisible();
     await expect(hardDialog.getByRole("checkbox")).toHaveCount(2);
     for (const structuralId of ["current_target", "current_target_predicate"]) {
@@ -655,10 +655,13 @@ test.describe("persisted Strategy workspace", () => {
     ).toContainText("same current employment");
     await expect(
       page.getByRole("region", { name: strategy.blocks.filters.title }),
-    ).toContainText("[hard: target_headcount]");
+    ).not.toContainText("target_headcount");
     await expect(
       page.getByRole("region", { name: strategy.blocks.criteria.title }),
-    ).toContainText("[hard exclude: target_headcount]");
+    ).toContainText("Hard exclude");
+    await expect(
+      page.getByRole("region", { name: strategy.blocks.criteria.title }),
+    ).not.toContainText("target_headcount");
     await page.reload();
     await expect(
       page.getByRole("heading", { level: 2, name: "Strategy v3" }),
@@ -673,10 +676,10 @@ test.describe("persisted Strategy workspace", () => {
       name: strategy.review.edit.hardTitle,
     });
     const savedHeadcount = savedHardDialog.getByRole("checkbox", {
-      name: /target_headcount/iu,
+      name: /Make Current company headcount a mechanical exclusion/iu,
     });
     const savedTitles = savedHardDialog.getByRole("checkbox", {
-      name: /target_titles/iu,
+      name: /Make Current title a mechanical exclusion/iu,
     });
     await expect(savedHeadcount).toBeVisible();
     await expect(savedHeadcount).toBeChecked();
@@ -1410,7 +1413,10 @@ test.describe("persisted Strategy workspace", () => {
     await expect(
       panel.getByText(agent.turn.status.failed.title, { exact: true }),
     ).toBeVisible({ timeout: 10_000 });
-    await expect(panel.getByText("Error code: provider_refused")).toBeVisible();
+    await expect(
+      panel.getByText("Strategy agent request failed"),
+    ).toBeVisible();
+    await expect(panel.getByText("provider_refused")).toHaveCount(0);
 
     const retry = panel.getByRole("button", {
       name: agent.actions.retry,

@@ -5,7 +5,7 @@ set role provena_migrator;
 set search_path = '';
 
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20260915070000','20260908022000',null);
+values('20260915070001','20260908022000',null);
 
 -- Progress describes proven sends against the current remaining-step plan, not
 -- the next attempted execution or the immutable version at initial release.

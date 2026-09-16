@@ -1,5 +1,7 @@
 import "server-only";
 
+import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
+
 import { randomUUID } from "node:crypto";
 
 import { loadCandidateImports } from "@provena/application";
@@ -13,6 +15,7 @@ export async function loadCandidateImportPanelData(roleId: string) {
   const actor = await requireActiveMember();
   const database = createDatabase(loadWebServerConfig().databaseUrl, {
     runtime: "web",
+    readDiagnostics: await sourcingReadReporter(),
   });
   try {
     const result = await loadCandidateImports(database, {

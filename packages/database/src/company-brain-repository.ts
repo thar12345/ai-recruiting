@@ -33,6 +33,7 @@ const canonicalUuidPattern =
 const identityKeys = Object.freeze([
   "companyId",
   "companyName",
+  "primaryDomain",
   "companySlug",
   "companyStatus",
   "outcome",
@@ -210,11 +211,14 @@ function mapIdentity(value: unknown): CompanyReadPortResult<CompanyIdentity> {
   if (ended !== null) return ended;
   const companyId = readUuid(row.companyId);
   const name = readText(row.companyName, 500);
+  const primaryDomain =
+    row.primaryDomain === null ? null : readText(row.primaryDomain, 253);
   const slug = readText(row.companySlug, 200);
   if (
     row.outcome !== "loaded" ||
     companyId === null ||
     name === null ||
+    (row.primaryDomain !== null && primaryDomain === null) ||
     slug === null ||
     row.companyStatus !== "active"
   ) {
@@ -222,7 +226,13 @@ function mapIdentity(value: unknown): CompanyReadPortResult<CompanyIdentity> {
   }
   return Object.freeze({
     outcome: "loaded",
-    value: Object.freeze({ companyId, name, slug, status: "active" }),
+    value: Object.freeze({
+      companyId,
+      name,
+      primaryDomain,
+      slug,
+      status: "active",
+    }),
   });
 }
 
@@ -615,6 +625,7 @@ export function createCompanyBrainReadRepository(
             loaded.outcome,
             loaded.company_id as "companyId",
             loaded.company_name as "companyName",
+            loaded.primary_domain as "primaryDomain",
             loaded.company_slug as "companySlug",
             loaded.company_status as "companyStatus"
           from private.load_company_identity(

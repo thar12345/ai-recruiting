@@ -5,7 +5,17 @@ restart record; [the detailed audit](sending-deep-qa.md) retains earlier evidenc
 
 ## Current status and immediate next action
 
-**Local upgrade is blocked on an explicit data-preservation decision.** The
+The September16 merge integration is now active in
+[sending-merge-integration.md](sending-merge-integration.md). Its migration
+identity correction applies only to the integration source. Older source/runtime
+pins and migration numbers below are historical evidence, not upgrade instructions.
+
+### Historical September15 checkpoint
+
+The operator-upgrade blocker below was resolved during later QA. It is retained
+as historical evidence; the merge integration plan above owns the current work.
+
+**Local upgrade was blocked on an explicit data-preservation decision.** The
 read-only audit checked all676 validated application FKs. Two fail for the same
 five `contact_safety_checks` rows: both their people and candidacies are missing.
 The other674 passed. All five are `publish` / `allowed`, share timestamp

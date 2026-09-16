@@ -1,0 +1,470 @@
+{
+  "sourceSha": "e6c8e2c5bb0d39a16dbcf49684e79b2cf0dd99a5",
+  "sourceDiffHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "buildId": "rVSiugi0djiCxfIjIgBHS",
+  "seed": "provena-opt-1-2026-09-16-v1",
+  "rawArtifact": {
+    "sha256": "9db658752f82a9797006340b480cc39d9bf41c2c41eae7070467630150c5e391",
+    "bytes": 13382,
+    "retentionLocation": "/tmp/provena-optimization-execution/pro-220-evidence/reliability.raw.json",
+    "retentionScope": "local workstation; not an uploaded or permanent artifact"
+  },
+  "faults": [
+    {
+      "name": "connection_sqlstate",
+      "elapsedMs": 1471.9196249999986,
+      "diagnostic": {
+        "operation": "load_sourcing_run_results_page",
+        "stage": "sql",
+        "elapsed_ms": 103.866,
+        "outcome": "failure",
+        "category": "connection_acquisition",
+        "code": "08006",
+        "sql_count_so_far": 8,
+        "handle_count_so_far": 11
+      },
+      "exactlyOneJoinedResultsFailureAsserted": true
+    },
+    {
+      "name": "malformed_projection",
+      "elapsedMs": 1442.9511249999996,
+      "diagnostic": {
+        "operation": "load_sourcing_run_results_page",
+        "stage": "mapping",
+        "elapsed_ms": 0.124,
+        "outcome": "failure",
+        "category": "schema_validation",
+        "schema_paths": [],
+        "sql_count_so_far": 2,
+        "handle_count_so_far": 11
+      },
+      "exactlyOneJoinedResultsFailureAsserted": true
+    },
+    {
+      "name": "timed_out_read",
+      "elapsedMs": 11283.349541999996,
+      "diagnostic": {
+        "operation": "load_sourcing_run_results_page",
+        "stage": "sql",
+        "elapsed_ms": 10088.925,
+        "outcome": "failure",
+        "category": "read_timeout",
+        "code": "QUERY_READ_TIMEOUT",
+        "sql_count_so_far": 19,
+        "handle_count_so_far": 12
+      },
+      "exactlyOneJoinedResultsFailureAsserted": true
+    }
+  ],
+  "connectionRefused": [
+    {
+      "operation": "database_handle",
+      "stage": "handle",
+      "outcome": "success",
+      "elapsedMs": 0
+    },
+    {
+      "category": "connection_acquisition",
+      "code": "ECONNREFUSED",
+      "operation": "load_sourcing_run_results_page",
+      "stage": "acquisition",
+      "elapsedMs": 12.379832999999962,
+      "outcome": "failure"
+    }
+  ],
+  "readEffects": {
+    "before": {
+      "jobs": 2,
+      "outbox": 2,
+      "attempts": 0,
+      "campaigns": 0,
+      "messages": 0
+    },
+    "after": {
+      "jobs": 2,
+      "outbox": 2,
+      "attempts": 0,
+      "campaigns": 0,
+      "messages": 0
+    }
+  },
+  "polling": {
+    "pollingStart": 1789530586089,
+    "transitionAt": 1789530603016,
+    "endedAt": 1789530614435,
+    "unchanged": [
+      {
+        "requestedAt": 1789530590763,
+        "receivedAt": 1789530590795,
+        "completedAt": null,
+        "settledAt": 1789530592164,
+        "status": 200,
+        "encodedResourceBytes": null,
+        "decodedBodyBytes": null,
+        "bodyCapture": "unavailable",
+        "failed": false,
+        "cancelled": true,
+        "ttfbMs": 33.627,
+        "downloadMs": null
+      },
+      {
+        "requestedAt": 1789530590763,
+        "receivedAt": 1789530590799,
+        "completedAt": null,
+        "settledAt": 1789530590803,
+        "status": 200,
+        "encodedResourceBytes": null,
+        "decodedBodyBytes": null,
+        "bodyCapture": "unavailable",
+        "failed": false,
+        "cancelled": true,
+        "ttfbMs": 37.175000000000004,
+        "downloadMs": null
+      },
+      {
+        "requestedAt": 1789530595763,
+        "receivedAt": 1789530595807,
+        "completedAt": 1789530597108,
+        "settledAt": 1789530597108,
+        "status": 200,
+        "encodedResourceBytes": 225564,
+        "decodedBodyBytes": 3418810,
+        "bodyCapture": "captured",
+        "failed": false,
+        "cancelled": false,
+        "ttfbMs": 43.448,
+        "downloadMs": 1288.7359999585897
+      },
+      {
+        "requestedAt": 1789530595763,
+        "receivedAt": 1789530595808,
+        "completedAt": null,
+        "settledAt": 1789530595818,
+        "status": 200,
+        "encodedResourceBytes": null,
+        "decodedBodyBytes": null,
+        "bodyCapture": "unavailable",
+        "failed": false,
+        "cancelled": true,
+        "ttfbMs": 46.118,
+        "downloadMs": null
+      },
+      {
+        "requestedAt": 1789530600763,
+        "receivedAt": 1789530600786,
+        "completedAt": 1789530602192,
+        "settledAt": 1789530602192,
+        "status": 200,
+        "encodedResourceBytes": 225935,
+        "decodedBodyBytes": 3418810,
+        "bodyCapture": "captured",
+        "failed": false,
+        "cancelled": false,
+        "ttfbMs": 23.574,
+        "downloadMs": 1395.3319999855012
+      },
+      {
+        "requestedAt": 1789530600763,
+        "receivedAt": 1789530600790,
+        "completedAt": null,
+        "settledAt": 1789530600809,
+        "status": 200,
+        "encodedResourceBytes": null,
+        "decodedBodyBytes": null,
+        "bodyCapture": "unavailable",
+        "failed": false,
+        "cancelled": true,
+        "ttfbMs": 27.131,
+        "downloadMs": null
+      }
+    ],
+    "responses": [
+      {
+        "requestedAt": 1789530590763,
+        "receivedAt": 1789530590795,
+        "completedAt": null,
+        "settledAt": 1789530592164,
+        "status": 200,
+        "encodedResourceBytes": null,
+        "decodedBodyBytes": null,
+        "bodyCapture": "unavailable",
+        "failed": false,
+        "cancelled": true,
+        "ttfbMs": 33.627,
+        "downloadMs": null
+      },
+      {
+        "requestedAt": 1789530590763,
+        "receivedAt": 1789530590799,
+        "completedAt": null,
+        "settledAt": 1789530590803,
+        "status": 200,
+        "encodedResourceBytes": null,
+        "decodedBodyBytes": null,
+        "bodyCapture": "unavailable",
+        "failed": false,
+        "cancelled": true,
+        "ttfbMs": 37.175000000000004,
+        "downloadMs": null
+      },
+      {
+        "requestedAt": 1789530595763,
+        "receivedAt": 1789530595807,
+        "completedAt": 1789530597108,
+        "settledAt": 1789530597108,
+        "status": 200,
+        "encodedResourceBytes": 225564,
+        "decodedBodyBytes": 3418810,
+        "bodyCapture": "captured",
+        "failed": false,
+        "cancelled": false,
+        "ttfbMs": 43.448,
+        "downloadMs": 1288.7359999585897
+      },
+      {
+        "requestedAt": 1789530595763,
+        "receivedAt": 1789530595808,
+        "completedAt": null,
+        "settledAt": 1789530595818,
+        "status": 200,
+        "encodedResourceBytes": null,
+        "decodedBodyBytes": null,
+        "bodyCapture": "unavailable",
+        "failed": false,
+        "cancelled": true,
+        "ttfbMs": 46.118,
+        "downloadMs": null
+      },
+      {
+        "requestedAt": 1789530600763,
+        "receivedAt": 1789530600786,
+        "completedAt": 1789530602192,
+        "settledAt": 1789530602192,
+        "status": 200,
+        "encodedResourceBytes": 225935,
+        "decodedBodyBytes": 3418810,
+        "bodyCapture": "captured",
+        "failed": false,
+        "cancelled": false,
+        "ttfbMs": 23.574,
+        "downloadMs": 1395.3319999855012
+      },
+      {
+        "requestedAt": 1789530600763,
+        "receivedAt": 1789530600790,
+        "completedAt": null,
+        "settledAt": 1789530600809,
+        "status": 200,
+        "encodedResourceBytes": null,
+        "decodedBodyBytes": null,
+        "bodyCapture": "unavailable",
+        "failed": false,
+        "cancelled": true,
+        "ttfbMs": 27.131,
+        "downloadMs": null
+      },
+      {
+        "requestedAt": 1789530605766,
+        "receivedAt": 1789530605821,
+        "completedAt": 1789530607068,
+        "settledAt": 1789530607068,
+        "status": 200,
+        "encodedResourceBytes": 226779,
+        "decodedBodyBytes": 3421430,
+        "bodyCapture": "captured",
+        "failed": false,
+        "cancelled": false,
+        "ttfbMs": 42.113,
+        "downloadMs": 1243.023999966681
+      },
+      {
+        "requestedAt": 1789530605766,
+        "receivedAt": 1789530605821,
+        "completedAt": 1789530605821,
+        "settledAt": 1789530605821,
+        "status": 200,
+        "encodedResourceBytes": 1087,
+        "decodedBodyBytes": 1711,
+        "bodyCapture": "captured",
+        "failed": false,
+        "cancelled": false,
+        "ttfbMs": 45.198,
+        "downloadMs": 0.7009999826550484
+      }
+    ],
+    "readEffects": {
+      "before": {
+        "jobs": 2,
+        "outbox": 2,
+        "attempts": 0,
+        "campaigns": 0,
+        "messages": 0
+      },
+      "after": {
+        "jobs": 2,
+        "outbox": 2,
+        "attempts": 0,
+        "campaigns": 0,
+        "messages": 0
+      }
+    },
+    "fixtureTransitionEffects": {
+      "before": {
+        "jobs": 2,
+        "outbox": 2,
+        "attempts": 0,
+        "campaigns": 0,
+        "messages": 0
+      },
+      "after": {
+        "jobs": 2,
+        "outbox": 2,
+        "attempts": 0,
+        "campaigns": 0,
+        "messages": 0
+      }
+    }
+  },
+  "nearBound": {
+    "readEffects": {
+      "before": {
+        "jobs": 2,
+        "outbox": 2,
+        "attempts": 0,
+        "campaigns": 0,
+        "messages": 0
+      },
+      "after": {
+        "jobs": 2,
+        "outbox": 2,
+        "attempts": 0,
+        "campaigns": 0,
+        "messages": 0
+      }
+    },
+    "elapsedMs": 1880.088042000003,
+    "profiles": 1,
+    "profileBytes": 2271817,
+    "currentEmployment": 50,
+    "pastEmployment": 100,
+    "education": 50
+  },
+  "sorts": [
+    {
+      "sort": "fit",
+      "page": 1,
+      "rows": 50
+    },
+    {
+      "sort": "fit",
+      "page": 2,
+      "rows": 29
+    },
+    {
+      "sort": "receptivity",
+      "page": 1,
+      "rows": 50
+    },
+    {
+      "sort": "receptivity",
+      "page": 2,
+      "rows": 29
+    },
+    {
+      "sort": "quadrant",
+      "page": 1,
+      "rows": 50
+    },
+    {
+      "sort": "quadrant",
+      "page": 2,
+      "rows": 29
+    }
+  ],
+  "partial": {
+    "candidateRows": 79,
+    "identityConflicts": 1,
+    "duplicateExclusions": 1,
+    "page": {
+      "size": 50,
+      "number": 2,
+      "totalRows": 80,
+      "totalPages": 2
+    }
+  },
+  "historical": {
+    "selectedRunNumber": 1,
+    "latestRunNumber": 2,
+    "selectedRunDiffersFromLatest": true
+  },
+  "stressMemory": [
+    {
+      "name": "near-bound-read",
+      "start": 1789530614579,
+      "end": 1789530616456,
+      "samples": 11,
+      "peakRssBytes": 1068122112,
+      "peakHeapBytes": 929525480,
+      "peakExternalBytes": 137481146,
+      "peakArrayBufferBytes": 32624812,
+      "maxRssKiB": 1692640,
+      "heapLimitBytes": 4496293888,
+      "firstTenSeconds": {
+        "rss": 1014136832,
+        "heapUsed": 880810512,
+        "external": 106647394
+      },
+      "lastTenSeconds": {
+        "rss": 1014136832,
+        "heapUsed": 880810512,
+        "external": 106647394
+      },
+      "singleProcess": true
+    },
+    {
+      "name": "stress-post-idle-30s",
+      "start": 1789530628279,
+      "end": 1789530658283,
+      "samples": 294,
+      "peakRssBytes": 1155432448,
+      "peakHeapBytes": 870670888,
+      "peakExternalBytes": 116213047,
+      "peakArrayBufferBytes": 13764625,
+      "maxRssKiB": 1692640,
+      "heapLimitBytes": 4496293888,
+      "firstTenSeconds": {
+        "rss": 1042923520,
+        "heapUsed": 870456200,
+        "external": 116213047
+      },
+      "lastTenSeconds": {
+        "rss": 458178560,
+        "heapUsed": 346867024,
+        "external": 101305612
+      },
+      "singleProcess": true
+    }
+  ],
+  "privacyAssertions": {
+    "faultLogAndBrowserSentinelAbsent": true,
+    "rawLoaderCorrelationAbsentFromFaultHtml": true,
+    "spanRedactionUnitTestsPassed": true,
+    "noNewHighCardinalityMetricLabels": "source review; reporter writes content-free logs joined to existing trace context, no new metrics",
+    "externalExporters": "disabled; no hosted ingestion verified",
+    "evidenceBasis": "passing frozen-source reliability lane and focused unit tests; no raw fault text retained"
+  },
+  "coverage": {
+    "lanePassed": true,
+    "injectedResultsFailureCases": 3,
+    "exactlyOneJoinedDiagnosticPerInjectedFailure": true,
+    "tcpRefusalFailureDiagnostics": 1,
+    "sortAndPageChecks": 6,
+    "unchangedPollingCompletedStreams": 2,
+    "unchangedPollingCancelledStreams": 4,
+    "transitionCompletedStreams": 2,
+    "nearBoundProfiles": 1,
+    "historicalSelectionAsserted": true,
+    "partialPageAsserted": true,
+    "unexpectedAssertionFailures": 0
+  }
+}

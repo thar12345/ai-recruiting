@@ -1,5 +1,7 @@
 import "server-only";
 
+import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
+
 import { randomUUID } from "node:crypto";
 
 import { loadWebServerConfig } from "@provena/config/web-server";
@@ -24,6 +26,7 @@ export async function loadStrategyFeedbackReviewPanelData(roleId: string) {
   try {
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
+      readDiagnostics: await sourcingReadReporter(),
     });
     result = await strategyFeedbackReviewStore(
       database,

@@ -256,6 +256,66 @@ function editableVersion(
   return null;
 }
 
+/**
+ * Persisted display text is also used as an audit representation, so it may
+ * carry stable filter references that are useful to the system but noisy for
+ * a reviewer. Keep that durable text intact and remove only those references
+ * from the product-facing summary. Named routes have their own readable list
+ * below the Filters block, so their canonical lines would be duplicate detail.
+ */
+function readableStrategyDisplayText(
+  text: string,
+  mode: "criteria" | "filters",
+  labels: Readonly<{
+    comparisons: Readonly<Record<(typeof comparisonValues)[number], string>>;
+    criteria: Readonly<{
+      hardExclude: string;
+      penaltyHigh: string;
+      penaltyLow: string;
+      penaltyMedium: string;
+      positiveHigh: string;
+      positiveLow: string;
+      positiveMedium: string;
+    }>;
+  }>,
+): string {
+  return text
+    .split("\n")
+    .filter((line) => mode !== "filters" || !line.startsWith("Route: "))
+    .map((line) => {
+      let readableLine = line;
+      const hardSuffix = readableLine.indexOf(" [hard: ");
+      if (hardSuffix >= 0 && readableLine.endsWith("]")) {
+        readableLine = readableLine.slice(0, hardSuffix);
+      }
+      const hardExclude = readableLine.indexOf("[hard exclude: ");
+      if (hardExclude >= 0) {
+        const referenceEnd = readableLine.indexOf("]", hardExclude);
+        if (referenceEnd >= 0) {
+          readableLine = `${readableLine.slice(0, hardExclude)}${labels.criteria.hardExclude}${readableLine.slice(referenceEnd + 1)}`;
+        }
+      }
+      const readableTokens = [
+        ["[positive: low]", labels.criteria.positiveLow],
+        ["[positive: medium]", labels.criteria.positiveMedium],
+        ["[positive: high]", labels.criteria.positiveHigh],
+        ["[penalty: low]", labels.criteria.penaltyLow],
+        ["[penalty: medium]", labels.criteria.penaltyMedium],
+        ["[penalty: heavy]", labels.criteria.penaltyHigh],
+        ...comparisonValues.map((comparison) => [
+          ` ${comparison} `,
+          ` ${labels.comparisons[comparison].toLocaleLowerCase()} `,
+        ]),
+      ] as const;
+      return readableTokens.reduce(
+        (readable, [technical, friendly]) =>
+          readable.split(technical).join(friendly),
+        readableLine,
+      );
+    })
+    .join("\n");
+}
+
 function isComparison(
   value: string,
 ): value is (typeof comparisonValues)[number] {
@@ -1265,9 +1325,6 @@ function LeafEditor({
         </div>
       ) : null}
 
-      <p className="type-caption break-all text-muted-foreground md:col-span-2">
-        {t("stableKey", { key: leaf.id })}
-      </p>
       {!leafIsValid ? (
         <p
           className="type-caption text-destructive md:col-span-2"
@@ -1953,15 +2010,12 @@ function CriteriaItemEditor({
           </select>
         </div>
       ) : (
-        <p className="type-caption break-all text-muted-foreground md:col-span-2">
+        <p className="type-caption text-muted-foreground md:col-span-2">
           {t("hardReferences", {
-            ids: item.hardConstraintFilterIds.join(", "),
+            count: item.hardConstraintFilterIds.length,
           })}
         </p>
       )}
-      <p className="type-caption break-all text-muted-foreground md:col-span-2">
-        {t("stableKey", { key: item.id })}
-      </p>
     </div>
   );
 }
@@ -2117,11 +2171,10 @@ function FilterLeafSummary({ leaf }: Readonly<{ leaf: StrategyFilterLeafV3 }>) {
           {leaf.kind === "set"
             ? t("structureSetLeaf", {
                 field,
-                key: leaf.id,
                 polarity:
                   leaf.polarity === "include" ? t("include") : t("exclude"),
               })
-            : t("structureEnumSetLeaf", { field, key: leaf.id })}
+            : t("structureEnumSetLeaf", { field })}
         </span>
         {leaf.values.length === 0 ? (
           <span className="text-muted-foreground">{t("incompleteValue")}</span>
@@ -2195,7 +2248,7 @@ function FilterLeafSummary({ leaf }: Readonly<{ leaf: StrategyFilterLeafV3 }>) {
                     leaf.relation === "within" ? t("within") : t("outside"),
                 })
               : t("correlatedBooleanDetail", { value: t("yes") });
-  return <span>{t("correlatedLeaf", { detail, field, key: leaf.id })}</span>;
+  return <span>{t("correlatedLeaf", { detail, field })}</span>;
 }
 
 function PredicateStructure({
@@ -2240,7 +2293,6 @@ function DocumentStructure({
               <div className="flex flex-col gap-1">
                 <span className="type-caption font-semibold">
                   {t("correlatedCandidate", {
-                    key: child.id,
                     scope: t(`scopes.${child.scope}`),
                   })}
                 </span>
@@ -2275,15 +2327,7 @@ function FilterStructurePreview({
                 <div className="flex flex-col gap-1">
                   <span className="font-semibold">
                     {t("correlatedCandidate", {
-                      key: constraint.id,
                       scope: t(`scopes.${constraint.scope}`),
-                    })}
-                  </span>
-                  <span>
-                    {t("hardLeafIds", {
-                      ids:
-                        constraint.hardLeafIds.join(", ") ||
-                        t("incompleteValue"),
                     })}
                   </span>
                   <PredicateStructure group={constraint.predicate} />
@@ -2406,7 +2450,7 @@ function CorrelatedLeafSelection({
     <div className="flex items-start gap-2 rounded-md bg-muted/40 p-2">
       <input
         aria-describedby={`${id}-status`}
-        aria-label={t("selectHardLeaf", { field, key: leaf.id })}
+        aria-label={t("selectHardLeaf", { field })}
         checked={selected}
         className="mt-1 size-4 accent-primary"
         disabled={!eligible || !canToggle}
@@ -2416,7 +2460,7 @@ function CorrelatedLeafSelection({
       />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <Label className="leading-snug break-words" htmlFor={id}>
-          {t("selectHardLeaf", { field, key: leaf.id })}
+          {t("selectHardLeaf", { field })}
         </Label>
         <FilterLeafSummary leaf={leaf} />
         <span
@@ -2543,7 +2587,6 @@ function CorrelatedPromotionCard({
       <div className="flex flex-col gap-1">
         <span className="type-label font-semibold">
           {t("correlatedCandidate", {
-            key: candidate.id,
             scope: t(`scopes.${candidate.scope}`),
           })}
         </span>
@@ -2782,9 +2825,6 @@ function HardExclusionBundleEditor({
                           ? t("correlatedHard")
                           : t("hardCondition")}
                       </Badge>
-                      <span className="type-caption break-all text-muted-foreground">
-                        {t("hardLeafIds", { ids: ids.join(", ") })}
-                      </span>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {constraint.kind === "same_employment_hard" ? (
@@ -3296,11 +3336,8 @@ function StrategyEditDialog({
           {state.status === "error" ? (
             <Alert ref={feedbackRef} tabIndex={-1} variant="destructive">
               <AlertTitle>{t("result.editErrorTitle")}</AlertTitle>
-              <AlertDescription className="flex flex-col gap-1">
-                <span>{t(`result.errors.${actionErrorKey(state.code)}`)}</span>
-                <span className="font-mono type-caption break-all">
-                  {t("result.correlation", { id: state.correlationId })}
-                </span>
+              <AlertDescription>
+                {t(`result.errors.${actionErrorKey(state.code)}`)}
               </AlertDescription>
             </Alert>
           ) : null}
@@ -3413,11 +3450,8 @@ function StrategyApprovalDialog({
           {state.status === "error" ? (
             <Alert ref={feedbackRef} tabIndex={-1} variant="destructive">
               <AlertTitle>{t("result.approvalErrorTitle")}</AlertTitle>
-              <AlertDescription className="flex flex-col gap-1">
-                <span>{t(`result.errors.${actionErrorKey(state.code)}`)}</span>
-                <span className="font-mono type-caption break-all">
-                  {t("result.correlation", { id: state.correlationId })}
-                </span>
+              <AlertDescription>
+                {t(`result.errors.${actionErrorKey(state.code)}`)}
               </AlertDescription>
             </Alert>
           ) : null}
@@ -3460,6 +3494,23 @@ export function StrategyReviewControls({
   const version = workspace.currentVersion;
   if (version === null) return null;
   const currentEditableVersion = editableVersion(version);
+  const displayLabels = Object.freeze({
+    comparisons: Object.freeze({
+      gt: t("review.editor.comparisons.gt"),
+      gte: t("review.editor.comparisons.gte"),
+      lt: t("review.editor.comparisons.lt"),
+      lte: t("review.editor.comparisons.lte"),
+    }),
+    criteria: Object.freeze({
+      hardExclude: t("blocks.criteriaSignals.hardExclude"),
+      penaltyHigh: t("blocks.criteriaSignals.penaltyHigh"),
+      penaltyLow: t("blocks.criteriaSignals.penaltyLow"),
+      penaltyMedium: t("blocks.criteriaSignals.penaltyMedium"),
+      positiveHigh: t("blocks.criteriaSignals.positiveHigh"),
+      positiveLow: t("blocks.criteriaSignals.positiveLow"),
+      positiveMedium: t("blocks.criteriaSignals.positiveMedium"),
+    }),
+  });
   const exactApproved =
     workspace.latestApproval?.versionId === version.id &&
     workspace.latestApproval.contentChecksum === version.contentChecksum;
@@ -3491,14 +3542,22 @@ export function StrategyReviewControls({
       description: t("blocks.filters.description"),
       id: "strategy-filters-title",
       mode: "filters" as const,
-      text: version.filtersDisplayText,
+      text: readableStrategyDisplayText(
+        version.filtersDisplayText,
+        "filters",
+        displayLabels,
+      ),
       title: t("blocks.filters.title"),
     },
     {
       description: t("blocks.criteria.description"),
       id: "strategy-criteria-title",
       mode: "criteria" as const,
-      text: version.criteriaDisplayText,
+      text: readableStrategyDisplayText(
+        version.criteriaDisplayText,
+        "criteria",
+        displayLabels,
+      ),
       title: t("blocks.criteria.title"),
     },
   ];

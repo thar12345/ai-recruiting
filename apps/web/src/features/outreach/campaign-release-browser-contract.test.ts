@@ -20,14 +20,14 @@ describe("provider-free browser launch admission", () => {
       "**/campaign-resume-reflow.spec.ts",
     ]);
     expect(webServer).toMatchObject({
-      command:
-        "pnpm build && pnpm exec next start --hostname 127.0.0.1 --port 3102",
+      command: "pnpm exec next start --hostname 127.0.0.1 --port 3102",
       env: {
         ...PROVIDER_FREE_TEST_OVERRIDES,
         APP_ORIGIN: "http://127.0.0.1:3102",
         SENDING_RELEASE_ENABLED: "1",
       },
       reuseExistingServer: false,
+      timeout: 120_000,
       url: "http://127.0.0.1:3102/api/health",
     });
     expect(webServer.env).toMatchObject({
@@ -60,7 +60,7 @@ describe("provider-free browser launch admission", () => {
       await readFile(`${web}package.json`, "utf8"),
     ) as { scripts: Record<string, string> };
     expect(packageJson.scripts["test:e2e:sending-release"]).toBe(
-      "playwright test --config=playwright.sending-release.config.ts",
+      "pnpm --workspace-root run build:test && playwright test --config=playwright.sending-release.config.ts",
     );
 
     const authenticatedFixture = await readFile(

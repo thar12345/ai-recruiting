@@ -1,4 +1,5 @@
 import "server-only";
+import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
 
 import {
   loadRoleBrainApproval,
@@ -45,6 +46,7 @@ export async function loadRoleWorkspaceData(
   try {
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
+      readDiagnostics: await sourcingReadReporter(),
       suppressionActor: {
         authUserId: actor.authUserId,
         memberId: actor.id,
