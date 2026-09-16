@@ -1,9 +1,9 @@
 # Triage planning handoff: existing outreach and sending
 
 **Status:** Active planning context, not an approved Triage architecture.<br>
-**Last verified:** 2026-09-15.<br>
-**Verified baseline:** local QA checkpoint `59f11211f108e8a6564c118e10b333b0ecadfcd0` on `fix/sending-deep-qa`. Remaining-plan SQL and full repository checks passed; browser CI remediation and exact new-head CI remain outstanding. This checkpoint is not merged or applied to the operator database.<br>
-**Sending QA PR:** [#473](https://github.com/provena-eng/provena-os/pull/473). The user permits merging after verification; check the PR for its actual merge state.
+**Last verified:** 2026-09-16.<br>
+**Verified code checkpoint:** Combined Sending fixes at `26a23c00` passed 11,306 local tests and both production builds; exact-head authenticated browser/database CI remains pending. See the Sending QA handoff for current evidence.<br>
+**Sending QA stack:** [#473](https://github.com/provena-eng/provena-os/pull/473) → [#477](https://github.com/provena-eng/provena-os/pull/477) → [#480](https://github.com/provena-eng/provena-os/pull/480). Check exact heads and merge state; routine QA branch updates are authorized, merges still require an explicit instruction.
 
 This is the starting context for a new Triage planning session. It summarizes
 the existing producer and its safety boundaries; it does not replace the PRD,
@@ -13,11 +13,13 @@ or proven against a live provider.
 
 ## Start here
 
-Start the planning session in a fresh worktree from current `origin/main`,
-then bring this handoff with you. On 2026-09-15 the original workspace was
-still on the older `docs/outreach-publishing-and-sending-plans` branch; it
-must not be mistaken for current product code. The Sending QA worktree included
-remote main `e37f3063`, but its additional fixes were still unmerged.
+Use a separate worktree and verify its actual base before implementation.
+Current `origin/main` may not contain the unmerged Sending QA stack; a dependency
+on those fixes needs an explicitly pinned stack head and its passing checks.
+Do not mistake the original operator checkout or a planning branch for that
+head. The [Sending QA handoff](../sending-qa-handoff.md) owns current runtime,
+branch and verification status; this document owns the Triage integration
+boundary.
 
 Read this file, then the relevant sections of:
 
@@ -312,6 +314,40 @@ stays open, as well as reload. Unmatched counts must survive an otherwise empty
 Members page.
 
 ## 7. QA status and branch-sensitive dependencies
+
+### September 16 implementation entry point
+
+Triage development can proceed while the elapsed-day sending experiment runs.
+The remaining provider counter/calendar/reopen proofs are release requirements,
+not a prerequisite for implementing protected inbox reads and a recoverable
+classifier against synthetic replies. Keep general sending disabled and use
+the exact existing classification handoff rather than inventing a parallel
+reply-ingestion path.
+
+The existing operator upgrade has completed; that does not deploy the newest
+QA code. The real-database test exposed bigint decoding and terminal replay
+defects; their reviewed repair passes actual PostgreSQL/Prisma reads and the
+protected-command suppression race proof. Repeated browser Back/Forward now
+preserves drafts, and explicit Discard clears them. The integrated branch
+passed 11,306 local tests and both builds; it still needs its own authenticated
+CI. These fixes do not change the classification event or its acknowledgement
+contract. Check the
+[current QA record](../sending-qa-handoff.md) and exact PR heads before choosing
+an implementation base; an earlier passing run is not evidence for a later head.
+
+The immediate Triage handoff is therefore:
+
+- Build against the existing message/conversation/reply identities and the
+  identifiers-only `provena/reply.classify.requested.v1` event.
+- Preserve reply-triggered sending stops independently of classification.
+- Decide durable acceptance and human-versus-classifier race semantics before
+  wiring the consumer or acknowledging its handoff.
+- Coordinate changes to reply capture, suppression, enrollment controls and
+  shared Members projections with the Sending branch.
+- Treat conversational reply sending and alternate-address resumption as new
+  capabilities with their own provider/idempotency proof, not as existing APIs.
+
+### Earlier checkpoint history
 
 At the verified baseline, PR #473 contains fixes/tests for provider step
 coordinates, reply-versus-resume stopping, final-send completion and bounded
