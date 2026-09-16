@@ -388,6 +388,14 @@ a fresh provider-free build (one test, 9.8-second browser phase).
 all four contract/isolation tests; targeted ESLint, script/web typechecks,
 dependency checks and repository formatting passed.
 
+A subsequent CI run exposed two stale command expectations in the existing
+sending-release browser contract. Both now assert the reviewed build-before-
+Playwright sequence, and the contract also pins the unchanged 120-second startup
+budget. The sending-release/Publish contract files passed all five tests, and
+the provider-free script file passed all four. A repository search found no
+remaining old sending-release command expectations; web lint/typechecks and
+formatting passed after the correction.
+
 An earlier foundation attempt stopped on formatting and passed after correction.
 Pre-freeze harness failures during fixture/configuration development were
 repaired before these clean-source captures; they are not suppressed measured
