@@ -288,8 +288,12 @@ provider continuation from the next unsent step is not proven. The Role Outreach
 Launch card now mounts the campaign Pause/Resume controls and the mailbox-health
 Resume sends handoff.
 Background refresh pauses while copy is dirty or an interaction is in progress;
-collapsing a dirty editor preserves the unsaved sequence. Local launch is shown
-as recorded in Provena, not provider Live. Provider-state labels require current
+collapsing a dirty editor preserves the unsaved sequence. Leaving through a
+same-tab internal link while the sequence is dirty opens a Stay / Discard
+confirmation. Reload and full-document navigation retain the browser's native
+warning. Client-side browser Back/Forward remains an unguarded C3 edge; the
+editor does not rewrite browser history. Local launch is shown as recorded in
+Provena, not provider Live. Provider-state labels require current
 generation evidence, and archived Roles retain read-only stop progress.
 Its independently failing mailbox-health block shows actual-day allowance,
 ramp, release, send and carry-over truth, complete-or-unknown seven-day and

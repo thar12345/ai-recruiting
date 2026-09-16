@@ -359,6 +359,18 @@ export async function runOrderedLeadsAdd(
         },
         context,
         async () => {
+          // Admission can wait on authority/connection locks after the earlier
+          // safety read. Recheck at the adapter's transport boundary so a
+          // suppression, Pause or window close during that wait prevents add.
+          // A named refusal proves non-dispatch; an exception remains unknown.
+          const beforeDispatch = await ports.store.checkReleaseSafety({
+            batchId: batch.batchId,
+          });
+          if (beforeDispatch.reason !== "clear")
+            return {
+              outcome: "not_started" as const,
+              reasonCode: beforeDispatch.reason,
+            };
           const marked = await ports.store.markLeadsAddDispatched({
             requestId: command.controlRequestId,
             ownerToken: claim.ownerToken,

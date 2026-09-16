@@ -331,8 +331,11 @@ composed by Provena, so a signature typed into the body reads as an obvious
 duplicate. A Role with no mailbox yet previews against a labelled placeholder
 sender, the candidate first name is a fixed obviously-sample value, the
 follow-ups show the `Re:` subject they will inherit for display only, and the
-preview is marked as showing unsaved copy while the editor is dirty. Nothing
-here sends, and `Re:` is composed for display rather than implemented.
+preview is marked as showing unsaved copy while the editor is dirty. A dirty
+editor confirms same-tab internal link navigation with Stay / Discard; reload
+and full-document navigation retain the native browser warning. Client-side
+browser Back/Forward remains an unguarded C3 edge, without history rewriting.
+Nothing here sends, and `Re:` is composed for display rather than implemented.
 
 An agent drafts that sequence, and a redraft carries the reason it was asked
 for. An active Member presses Draft the sequence, or Redraft on a step or the

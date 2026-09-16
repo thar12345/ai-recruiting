@@ -49,6 +49,7 @@ import {
 } from "@/features/outreach/components/sequence-step-fields";
 import { resumeCampaignAction } from "@/features/outreach/campaign-review-actions";
 import { RetickReviewDialog } from "@/features/outreach/components/retick-review-dialog";
+import { UnsavedSequenceNavigation } from "@/features/outreach/components/unsaved-sequence-navigation";
 import { idleCampaignReviewState } from "@/features/outreach/campaign-review-action-state";
 import { campaignReleaseRuntimeAvailable } from "@/features/outreach/campaign-runtime-availability";
 import type { CampaignPreviewContext } from "@/features/outreach/sequence-preview-model";
@@ -773,17 +774,6 @@ export function SequenceEditor({
     idleSequenceMutationState,
   );
 
-  // SC11. The browser decides the wording; what this decides is that leaving
-  // with unsaved copy is worth interrupting at all.
-  useEffect(() => {
-    if (!dirty) return;
-    function warn(event: BeforeUnloadEvent): void {
-      event.preventDefault();
-    }
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
-
   function stepIssue(
     position: number,
     field: SequenceStepField,
@@ -1218,6 +1208,7 @@ export function SequenceEditor({
       {/* Outside the form, because nothing in it is editable: the preview is
           a second landmark beside the fields rather than more of them. */}
       <SequencePreview context={preview} steps={previewSteps} unsaved={dirty} />
+      {dirty ? <UnsavedSequenceNavigation /> : null}
     </div>
   );
 }

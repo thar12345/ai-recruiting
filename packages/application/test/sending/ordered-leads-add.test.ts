@@ -223,6 +223,148 @@ describe("runOrderedLeadsAdd", () => {
     expect(store.settlements[0]?.resolution).toBe("confirmed");
   });
 
+  it.each([
+    "suppression_found",
+    "campaign_not_live",
+    "outside_window",
+  ] as const)(
+    "does not dispatch when %s becomes true while effect admission waits",
+    async (reason) => {
+      const store = createFakeReleaseStore({
+        batches: [batch({ batchId: "batch-one" })],
+      });
+      let admitted = false;
+      const checkSafety = store.store.checkReleaseSafety;
+      store.store.checkReleaseSafety = async (input) => {
+        const checked = await checkSafety(input);
+        return admitted && reason !== "suppression_found"
+          ? { reason }
+          : checked;
+      };
+      store.store.admit = vi.fn(async () => {
+        // The first safety read has passed. A commit/window change while the
+        // admission transaction awaits its locks must still prevent transport.
+        expect(store.callsTo("checkReleaseSafety")).toHaveLength(1);
+        admitted = true;
+        if (reason === "suppression_found")
+          store.suppress("batch-one", ["enrollment-a"]);
+        return { outcome: "admitted" as const, admissionId: "admission-one" };
+      });
+      const provider = createFakeSendingCampaign({
+        addLeads: [{ interrupt: null, result: acceptedAdd(2) }],
+        listLeads: [{ interrupt: null, result: leadPage(bothLeads) }],
+      });
+
+      const result = await runOrderedLeadsAdd(
+        { store: store.store, provider: provider.port },
+        command,
+        clock,
+      );
+
+      expect(provider.dispatchesTo("addLeads")).toHaveLength(0);
+      expect(result).toEqual({
+        outcome: "refused_before_dispatch",
+        batchId: "batch-one",
+        reason,
+      });
+      expect(store.callsTo("markLeadsAddDispatched")).toHaveLength(0);
+      expect(store.callsTo("settleNotDispatchedLeadsAdd")).toEqual([
+        expect.objectContaining({
+          batchId: "batch-one",
+          detail: {
+            requestId: command.controlRequestId,
+            ownerToken: "owner-token-one",
+            ownerGeneration: 7,
+            effectToken: "effect-token-one",
+            effectGeneration: 2,
+          },
+        }),
+      ]);
+      // The immutable effect is terminal, never released for another add.
+      expect(store.callsTo("retryLeadsAddControl")).toHaveLength(0);
+      expect(store.settlements).toHaveLength(0);
+      expect(provider.callsTo("listLeads")).toHaveLength(0);
+    },
+  );
+
+  it("retains ambiguity if the final pre-dispatch safety read fails", async () => {
+    const store = createFakeReleaseStore({
+      batches: [batch({ batchId: "batch-one" })],
+    });
+    const checkSafety = store.store.checkReleaseSafety;
+    store.store.admit = vi.fn(async () => {
+      store.store.checkReleaseSafety = async () => {
+        throw new Error("safety_read_unavailable");
+      };
+      return { outcome: "admitted" as const, admissionId: "admission-one" };
+    });
+    const provider = createFakeSendingCampaign({
+      addLeads: [{ interrupt: null, result: acceptedAdd(2) }],
+    });
+
+    const result = await runOrderedLeadsAdd(
+      { store: store.store, provider: provider.port },
+      command,
+      clock,
+    );
+
+    expect(provider.dispatchesTo("addLeads")).toHaveLength(0);
+    expect(result).toMatchObject({ outcome: "ambiguous" });
+    expect(store.callsTo("markLeadsAddDispatched")).toHaveLength(0);
+    expect(store.callsTo("settleNotDispatchedLeadsAdd")).toHaveLength(0);
+    expect(store.callsTo("retryLeadsAddControl")).toHaveLength(0);
+    expect(store.settlements[0]?.resolution).toBe("ambiguous");
+
+    // Recovery observes provider state; even a now-clear safety result cannot
+    // turn the unknown outcome into permission for another physical add.
+    store.store.checkReleaseSafety = checkSafety;
+    store.store.claimLeadsAddControl = async () => ({
+      outcome: "completed",
+      resolution: "ambiguous",
+    });
+    const recoveryProvider = createFakeSendingCampaign({
+      listLeads: [{ interrupt: null, result: leadPage([]) }],
+    });
+    await runOrderedLeadsAdd(
+      { store: store.store, provider: recoveryProvider.port },
+      command,
+      clock,
+    );
+    expect(recoveryProvider.callsTo("addLeads")).toHaveLength(0);
+    expect(recoveryProvider.callsTo("listLeads")).toHaveLength(1);
+  });
+
+  it("cannot settle a pre-dispatch safety refusal through a superseded claim", async () => {
+    const store = createFakeReleaseStore({
+      batches: [batch({ batchId: "batch-one" })],
+      settleNotDispatched: [{ outcome: "stale" }],
+    });
+    store.store.admit = vi.fn(async () => {
+      store.suppress("batch-one", ["enrollment-a"]);
+      return { outcome: "admitted" as const, admissionId: "admission-one" };
+    });
+    const provider = createFakeSendingCampaign({
+      addLeads: [{ interrupt: null, result: acceptedAdd(2) }],
+    });
+
+    await expect(
+      runOrderedLeadsAdd(
+        { store: store.store, provider: provider.port },
+        command,
+        clock,
+      ),
+    ).resolves.toEqual({
+      outcome: "not_claimed",
+      batchId: "batch-one",
+      reason: "not_dispatched_settlement_stale",
+    });
+    expect(provider.dispatchesTo("addLeads")).toHaveLength(0);
+    expect(store.callsTo("settleNotDispatchedLeadsAdd")).toHaveLength(1);
+    expect(store.callsTo("retryLeadsAddControl")).toHaveLength(0);
+    expect(store.settlements).toHaveLength(0);
+    expect(store.enrollmentSettlements).toHaveLength(0);
+  });
+
   it("makes the batch UUID the effect subject", async () => {
     const store = createFakeReleaseStore({
       batches: [batch({ batchId: "batch-one" })],
@@ -738,7 +880,7 @@ describe("runOrderedLeadsAdd", () => {
       });
       // The recheck after the call ran, and no stop was issued: `lead_stop`
       // belongs to the ordered lane's enrollment subject, which SND-10 owns.
-      expect(store.callsTo("checkReleaseSafety")).toHaveLength(2);
+      expect(store.callsTo("checkReleaseSafety")).toHaveLength(3);
       expect(provider.callsTo("stopLead")).toHaveLength(0);
     });
 
@@ -790,7 +932,7 @@ describe("runOrderedLeadsAdd", () => {
       expect(store.settlements[0]?.resolution).toBe("ambiguous");
       // And the middle state resolves nothing: the batch was never rechecked
       // after the call, because there was no observed outcome to recheck for.
-      expect(store.callsTo("checkReleaseSafety")).toHaveLength(1);
+      expect(store.callsTo("checkReleaseSafety")).toHaveLength(2);
     });
 
     it("refuses before dispatch when suppression is already committed", async () => {

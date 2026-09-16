@@ -3656,6 +3656,13 @@
           "formLabel": "Sequence copy",
           "savePending": "Saving…",
           "unsaved": "Unsaved changes",
+          "leave": {
+            "title": "Discard unsaved sequence changes?",
+            "description": "Your sequence has changes that have not been saved. Stay to keep editing, or discard them and leave this page.",
+            "stay": "Stay",
+            "close": "Close confirmation",
+            "discard": "Discard and leave"
+          },
           "saved": "All changes saved",
           "dayOffsetIncomplete": "Every step needs a whole number of days before this can be saved.",
           "addStep": "Add step",

@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import Link from "next/link";
 
 const actions = vi.hoisted(() => ({
   requestCampaignCopyDraftAction: vi.fn(),
@@ -279,6 +280,60 @@ describe("the sequence editor", () => {
       "data-outreach-dirty",
       "true",
     );
+  });
+
+  it("keeps dirty copy when internal navigation is cancelled, and only navigates after discard", async () => {
+    const navigate = vi.fn();
+    renderWithIntl(
+      <>
+        <Link
+          href="/roles"
+          onClick={(event) => {
+            event.preventDefault();
+            expect(document.querySelector('[role="dialog"]')).toBeNull();
+            navigate();
+          }}
+        >
+          Another Role
+        </Link>
+        <SequenceEditor preview={previewContext} view={view()} />
+      </>,
+    );
+    const link = screen.getByRole("link", { name: "Another Role" });
+    const cleanUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(cleanUnload);
+    expect(cleanUnload.defaultPrevented).toBe(false);
+    fireEvent.click(link);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    navigate.mockClear();
+    const subject = within(stepCard(1)).getByLabelText(
+      sequence.editor.subjectLabel,
+    );
+    fireEvent.change(subject, { target: { value: "Keep this draft" } });
+    const dirtyUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(dirtyUnload);
+    expect(dirtyUnload.defaultPrevented).toBe(true);
+    fireEvent.click(screen.getByRole("link", { name: "Another Role" }));
+    expect(navigate).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("dialog", {
+      name: "Discard unsaved sequence changes?",
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stay" }));
+    expect(subject).toHaveValue("Keep this draft");
+    expect(navigate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("link", { name: "Another Role" }));
+    fireEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Discard and leave",
+      }),
+    );
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+    // A canceled/SPA click did not leave this test editor's document. It must
+    // not silently disable the next genuine unload warning.
+    const laterUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(laterUnload);
+    expect(laterUnload.defaultPrevented).toBe(true);
+    expect(actions.saveCampaignSequenceAction).not.toHaveBeenCalled();
   });
 
   it("posts the campaign lock version back as the decimal string it arrived as", () => {
