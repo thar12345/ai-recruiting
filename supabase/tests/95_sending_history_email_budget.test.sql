@@ -110,11 +110,11 @@ select throws_ok(format('select * from private.admit_sending_history_email_read(
   '22023','History admission scope is invalid.','revoked connections cannot admit reads');
 set local role provena_migrator;
 update app.provider_connections set status='connected',revoked_at=null where id=pg_temp.hb(3);
-update app.integration_sync_cursors set lease_owner=pg_temp.hb(5)::text,lease_expires_at=clock_timestamp()+interval '4 minutes'
+update app.integration_sync_cursors set id=pg_temp.hb(20),lease_owner=pg_temp.hb(5)::text,lease_expires_at=clock_timestamp()+interval '4 minutes'
 where provider_connection_id=pg_temp.hb(3) and resource_type='sending_email_endpoint_budget_v1';
-reset role;
+set local role provena_worker;
 select throws_ok(format('select * from private.admit_sending_history_email_read(%L::uuid,%L)',
-  (select id from app.integration_sync_cursors where provider_connection_id=pg_temp.hb(3) and resource_type='sending_email_endpoint_budget_v1'),pg_temp.hb(5)),
+  pg_temp.hb(20),pg_temp.hb(5)),
   '22023','History admission scope is invalid.','the dedicated budget resource cannot pose as a mailbox page');
 set local role provena_web;
 select throws_ok(format('select * from private.admit_sending_history_email_read(%L::uuid,%L)',pg_temp.hb(12),pg_temp.hb(5)),
