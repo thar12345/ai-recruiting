@@ -39,6 +39,7 @@ type HarnessRequest =
       memberId: string;
       roleId: string;
       strategyFeedbackReviewId: string | null;
+      requestedBatchSize: 300 | 500;
     }>
   | Readonly<{
       correlationId: string;
@@ -95,8 +96,9 @@ function isRequest(value: unknown): value is HarnessRequest {
   return (
     isRecord(value) &&
     Object.keys(value).sort().join(",") ===
-      "authUserId,kind,memberId,roleId,strategyFeedbackReviewId" &&
+      "authUserId,kind,memberId,requestedBatchSize,roleId,strategyFeedbackReviewId" &&
     value.kind === "create" &&
+    (value.requestedBatchSize === 300 || value.requestedBatchSize === 500) &&
     typeof value.authUserId === "string" &&
     uuidPattern.test(value.authUserId) &&
     typeof value.memberId === "string" &&
@@ -402,11 +404,14 @@ async function createSyntheticPendingSourcingRun(
       expectedRoleLockVersion: preparation.roleLockVersion,
       expectedStrategy: preparation.strategy.identity,
       idempotencyKey: randomUUID(),
-      requestedBatchSize: 300,
+      requestedBatchSize: request.requestedBatchSize,
       strategyFeedbackReviewId: request.strategyFeedbackReviewId,
     });
     if (!result.ok || result.outcome !== "created") {
-      throw new HarnessError("request");
+      throw new HarnessError(
+        "request",
+        result.ok ? result.outcome : result.error.code,
+      );
     }
     return Object.freeze({
       runId: result.run.sourcingRunId,
