@@ -40,7 +40,13 @@ function port(value: CompanyBrainReadSnapshot): CompanyBrainReadPort {
     loadCompanyBrain: vi.fn().mockResolvedValue({ outcome: "loaded", value }),
     loadCompanyIdentity: vi.fn().mockResolvedValue({
       outcome: "loaded",
-      value: { companyId, name: "Acme", slug: "acme", status: "active" },
+      value: {
+        companyId,
+        name: "Acme",
+        primaryDomain: "acme.example",
+        slug: "acme",
+        status: "active",
+      },
     }),
     loadCompanyRoles: vi.fn().mockResolvedValue({
       outcome: "loaded",
@@ -56,7 +62,13 @@ describe("Company Brain reads", () => {
     await expect(
       loadCompanyIdentity(repository, { ...actor, slug: " acme " }),
     ).resolves.toEqual({
-      identity: { companyId, name: "Acme", slug: "acme", status: "active" },
+      identity: {
+        companyId,
+        name: "Acme",
+        primaryDomain: "acme.example",
+        slug: "acme",
+        status: "active",
+      },
       ok: true,
     });
     await expect(

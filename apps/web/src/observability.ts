@@ -25,9 +25,15 @@ function logLevel(value: string | undefined): LoggerConfiguration["level"] {
   return "info";
 }
 
+const appEnvironment = environment(process.env.APP_ENV);
+
 export const webLogger = createLogger({
   appVersion: process.env.APP_VERSION ?? "unknown",
-  environment: environment(process.env.APP_ENV),
+  environment: appEnvironment,
   level: logLevel(process.env.LOG_LEVEL),
   service: "provena-web",
 });
+
+/** Local synthetic runs retain all timings; hosted success reads sample 1/16. */
+export const sourcingReadSuccessSampleRate =
+  appEnvironment === "local" || appEnvironment === "test" ? 1 : 1 / 16;

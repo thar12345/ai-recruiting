@@ -1,6 +1,12 @@
 import "server-only";
 
-import { authorizeActiveMember } from "@provena/application";
+import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
+
+import {
+  authorizeActiveMember,
+  diagnoseReadFailure,
+  reportReadDiagnostic,
+} from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase } from "@provena/database";
 import type { ActiveMember } from "@provena/domain";
@@ -107,12 +113,38 @@ async function loadActiveMember(): Promise<ActiveMember> {
       Awaited<ReturnType<typeof createSupabaseServerClient>>["auth"]["getUser"]
     >
   >;
+  const diagnostics = await sourcingReadReporter();
+  const startedAt = performance.now();
   try {
     const supabase = await createSupabaseServerClient();
     authResult = await supabase.auth.getUser();
-  } catch {
+  } catch (error) {
+    diagnoseReadFailure(error, diagnostics, "verified_user", "auth", startedAt);
     throw new Error(unavailableMessage);
   }
+  const authDenied =
+    authResult.error !== null &&
+    (isLocallyInvalidSession(authResult.error) ||
+      (isAuthApiError(authResult.error) &&
+        [400, 401, 403].includes(authResult.error.status)));
+  reportReadDiagnostic(diagnostics, {
+    operation: "verified_user",
+    stage: "auth",
+    elapsedMs: performance.now() - startedAt,
+    outcome: authDenied
+      ? "forbidden"
+      : authResult.error !== null
+        ? "failure"
+        : authResult.data.user === null
+          ? "forbidden"
+          : "success",
+    ...(authResult.error === null
+      ? {}
+      : {
+          category: authDenied ? "permission" : "unexpected",
+          code: authDenied ? "AUTH_DENIED" : "AUTH_UNAVAILABLE",
+        }),
+  });
   if (authResult.error !== null) {
     if (isLocallyInvalidSession(authResult.error)) redirect("/login");
     if (
@@ -130,6 +162,7 @@ async function loadActiveMember(): Promise<ActiveMember> {
 
   const database = createDatabase(loadWebServerConfig().databaseUrl, {
     runtime: "web",
+    readDiagnostics: await sourcingReadReporter(),
   });
   let result: Awaited<ReturnType<typeof authorizeActiveMember>>;
   try {

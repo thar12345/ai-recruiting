@@ -1370,22 +1370,34 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260915060000",
   }),
   Object.freeze({
-    filename: "20260915070000_project_current_sequence_plan_progress.sql",
-    name: "project_current_sequence_plan_progress",
+    filename: "20260915070000_company_identity_primary_domain.sql",
+    name: "company_identity_primary_domain",
     statements: Object.freeze(["select 181"]),
     version: "20260915070000",
   }),
   Object.freeze({
+    filename: "20260915070001_project_current_sequence_plan_progress.sql",
+    name: "project_current_sequence_plan_progress",
+    statements: Object.freeze(["select 182"]),
+    version: "20260915070001",
+  }),
+  Object.freeze({
     filename: "20260915080000_confirm_resumed_sending_day_projection.sql",
     name: "confirm_resumed_sending_day_projection",
-    statements: Object.freeze(["select 182"]),
+    statements: Object.freeze(["select 183"]),
     version: "20260915080000",
   }),
   Object.freeze({
     filename: "20260915090000_restore_sequence_plan_history.sql",
     name: "restore_sequence_plan_history",
-    statements: Object.freeze(["select 183"]),
+    statements: Object.freeze(["select 184"]),
     version: "20260915090000",
+  }),
+  Object.freeze({
+    filename: "20260916082924_paginate_sourcing_results_before_detail.sql",
+    name: "paginate_sourcing_results_before_detail",
+    statements: Object.freeze(["select 185"]),
+    version: "20260916082924",
   }),
 ]);
 
@@ -1629,7 +1641,7 @@ test("limits the migrator role to the protected migration-state read", async () 
   assert.equal(normalized.at(-1), "commit");
 });
 
-test("does not extend historical empty-staging approval to a newer target head", async () => {
+test("permits only reviewed exact empty-staging transitions", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let empty: unknown = true;
   let floor = "20260904200000";
@@ -1670,6 +1682,25 @@ test("does not extend historical empty-staging approval to a newer target head",
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory),
     );
+    await assert.doesNotReject(() =>
+      verifyHostedReleaseCompatibility(config, inventory, true),
+    );
+    // An approved build cannot be retargeted to an unreviewed future inventory.
+    const futureInventory = inventory.map((migration, index) =>
+      index === inventory.length - 1
+        ? {
+            ...migration,
+            filename: `20260917000000_${migration.name}.sql`,
+            version: "20260917000000",
+          }
+        : migration,
+    );
+    const beforeFutureTarget = queries.length;
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, futureInventory, true),
+    );
+    assert.equal(queries.length, beforeFutureTarget);
+    revision = "20260917000000";
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
@@ -1721,7 +1752,7 @@ test("does not extend historical empty-staging approval to a newer target head",
   }
 });
 
-test("does not extend the historical staging contract bridge to a newer target head", async () => {
+test("permits the reviewed non-empty staging contract bridge only", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let floor = "20260904200000";
   let revision = "20260906070000";
@@ -1760,26 +1791,41 @@ test("does not extend the historical staging contract bridge to a newer target h
     },
   });
   try {
-    await assert.rejects(() =>
+    await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
     assert.equal(queriedForEmptiness, false);
+    const futureInventory = inventory.map((migration, index) =>
+      index === inventory.length - 1
+        ? {
+            ...migration,
+            filename: `20260917000000_${migration.name}.sql`,
+            version: "20260917000000",
+          }
+        : migration,
+    );
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, futureInventory, false, true),
+    );
+    revision = "20260917000000";
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, true),
+    );
 
     revision = "20260906064416";
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
     revision = "20260907020840";
-    await assert.rejects(() =>
+    await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
     revision = "20260907085155";
     floor = "20260907053807";
-    await assert.rejects(() =>
+    await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
-    // The normal additive path remains compatible without expanding an
-    // explicitly reviewed old-floor exception to this build's new head.
+    // An already compatible floor still uses the ordinary additive path.
     revision = "20260908024000";
     floor = "20260908022000";
     await assert.doesNotReject(() =>

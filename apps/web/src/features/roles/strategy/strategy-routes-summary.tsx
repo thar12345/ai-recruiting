@@ -72,16 +72,12 @@ export function StrategyRoutesSummary({
     }>,
   ) => {
     if (refusal.validationErrorCode === null)
-      return strategy("generationRefusals.provider", {
-        code: refusal.errorCode,
-      });
+      return strategy("generationRefusals.provider");
     const named = namedStrategyGenerationRefusalCode(
       refusal.validationErrorCode,
     );
     return named === null
-      ? strategy("generationRefusals.validation", {
-          code: refusal.validationErrorCode,
-        })
+      ? strategy("generationRefusals.validation")
       : strategy(`generationRefusals.codes.${named}`);
   };
   if (version.filtersSchemaVersion !== 3 || version.content === null) {
@@ -170,12 +166,10 @@ export function StrategyRoutesSummary({
                 <span className="type-caption text-muted-foreground">
                   {route.kind === "ranked"
                     ? t("rankedDetail", {
-                        child: route.childId,
                         query: route.query,
                         share: route.share,
                       })
                     : t("detail", {
-                        child: route.childId,
                         share: route.share,
                         sort: t(`sorts.${route.sort}`),
                       })}

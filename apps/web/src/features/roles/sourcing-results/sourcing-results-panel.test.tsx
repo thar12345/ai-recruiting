@@ -605,6 +605,7 @@ describe("SourcingResultsPanel", () => {
       }),
     );
     expect(screen.getByText("Scoring unavailable")).toBeVisible();
+    expect(screen.getByText("Generation 1 · Failed")).toBeVisible();
     expect(
       screen.getByText(
         "This profile holds more evidence than one scoring request can carry, even after its oldest records were left out, so it was not sent for scoring.",

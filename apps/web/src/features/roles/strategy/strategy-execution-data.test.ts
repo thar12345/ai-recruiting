@@ -1,4 +1,7 @@
 // @vitest-environment node
+vi.mock("@/lib/sourcing-read-diagnostics", () => ({
+  sourcingReadReporter: async () => undefined,
+}));
 
 import {
   strategyCrustdataMappingContractId,

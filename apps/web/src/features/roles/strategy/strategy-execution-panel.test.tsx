@@ -133,7 +133,7 @@ describe("StrategyExecutionPanel", () => {
       name: "Crust execution readiness",
     });
     expect(region).toHaveTextContent("Supported");
-    expect(region).toHaveTextContent(ids.version);
+    expect(region).not.toHaveTextContent(ids.version);
     expect(region).toHaveTextContent("does not estimate a candidate count");
     expect(region).not.toHaveTextContent(/estimated candidates/iu);
     expect(
@@ -427,8 +427,8 @@ describe("StrategyExecutionPanel", () => {
     ).toHaveValue(ids.version);
     expect(mocks.preflight).not.toHaveBeenCalled();
 
-    expect(screen.getByText(/current_title · current_titles/u)).toBeVisible();
-    expect(screen.getByText(/Revenue leader/u)).toBeVisible();
+    expect(screen.getByText("Value to check: Revenue leader")).toBeVisible();
+    expect(screen.queryByText(/current_title|current_titles/u)).toBeNull();
     expect(mocks.confirm).not.toHaveBeenCalled();
   });
 
@@ -556,8 +556,13 @@ describe("StrategyExecutionPanel", () => {
     ).toBeVisible();
     expect(screen.getByText("Candidate evidence may be missing")).toBeVisible();
     expect(
-      screen.getByText("experience.employment_details.current"),
+      screen.getByText(
+        "1 profile detail is not currently confirmed. Missing information stays unknown; it is not evidence that a candidate lacks the qualification.",
+      ),
     ).toBeVisible();
+    expect(
+      screen.queryByText("experience.employment_details.current"),
+    ).toBeNull();
   });
 
   it("labels a Filters V2 base upgrade without a correlation warning", () => {
@@ -637,7 +642,8 @@ describe("StrategyExecutionPanel", () => {
     });
     expect(dialog).toHaveTextContent("current title is VP Sales");
     expect(dialog).toHaveTextContent("same current employment");
-    expect(dialog).toHaveTextContent("current_description");
+    expect(dialog).toHaveTextContent("1 filter condition is affected");
+    expect(dialog).not.toHaveTextContent("current_description");
     expect(dialog).toHaveTextContent("Current version · Filters V1");
     expect(dialog).toHaveTextContent("Proposed version · Filters V3");
 
@@ -719,7 +725,7 @@ describe("StrategyExecutionPanel", () => {
     expect(mocks.confirm).toHaveBeenCalledOnce();
   });
 
-  it("names manual-repair blockers and their exact paths", () => {
+  it("names manual-repair blockers without exposing internal paths", () => {
     const state: StrategyExecutionPanelState = Object.freeze({
       compatibility: Object.freeze({
         blockers: Object.freeze([
@@ -749,8 +755,8 @@ describe("StrategyExecutionPanel", () => {
       ),
     ).toBeVisible();
     expect(
-      screen.getByText(/content\.filters\.root\.children\.2/u),
-    ).toBeVisible();
+      screen.queryByText(/content\.filters\.root\.children\.2/u),
+    ).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Review compatibility repair" }),
     ).not.toBeInTheDocument();

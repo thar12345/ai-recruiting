@@ -46,6 +46,7 @@ export function createSyntheticPendingSourcingRun(
   actor: Readonly<{ authUserId: string; memberId: string }>,
   roleId: string,
   strategyFeedbackReviewId: string | null = null,
+  requestedBatchSize: 300 | 500 = 300,
 ): Promise<Readonly<{ runId: string; runNumber: number }>> {
   return new Promise((resolve, reject) => {
     const child = fork(
@@ -107,6 +108,7 @@ export function createSyntheticPendingSourcingRun(
         memberId: actor.memberId,
         roleId,
         strategyFeedbackReviewId,
+        requestedBatchSize,
       },
       (error) => {
         if (error !== null) fail();

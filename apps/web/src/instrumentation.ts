@@ -9,6 +9,8 @@ type SpanProcessor = Exclude<
 
 type TraceSpan = Readonly<{
   attributes: Attributes;
+  events?: readonly { attributes?: Attributes }[];
+  status?: { message?: string };
 }>;
 
 const traceUrlAttributeNames = [
@@ -28,6 +30,27 @@ function removeQueryAndFragment(value: string): string {
 }
 
 function redactTraceQueryAttributes(span: TraceSpan): void {
+  if (span.status !== undefined) delete span.status.message;
+  for (const key of Object.keys(span.attributes)) {
+    if (
+      key.startsWith("db.") &&
+      ![
+        "db.system",
+        "db.system.name",
+        "db.operation",
+        "db.operation.name",
+      ].includes(key)
+    )
+      delete span.attributes[key];
+    if (key === "exception.message" || key === "exception.stacktrace")
+      delete span.attributes[key];
+  }
+  for (const event of span.events ?? []) {
+    if (event.attributes !== undefined) {
+      delete event.attributes["exception.message"];
+      delete event.attributes["exception.stacktrace"];
+    }
+  }
   for (const attributeName of traceUrlAttributeNames) {
     const value = span.attributes[attributeName];
     if (typeof value === "string") {

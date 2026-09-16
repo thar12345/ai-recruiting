@@ -13,15 +13,13 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts guarded recovery, remaining plans and historical copy attribution", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260915090000");
-    // The web reads per-stage evidence coverage and released route pools
-    // (PRO-211), after a released cohort's cause and the pinned route minimum
-    // (PRO-210) and route allocations and generation refusals (PRO-203).
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260913190100");
-    // Workflow composition requires actual provider-position attribution and
-    // the current remaining plan, not merely the original control ports.
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260915070000");
+  it("accepts Company identity, sourcing pagination and Sending remaining-plan recovery", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260916082924");
+    // Company identity requires the primary domain used by the site logo.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260915070000");
+    // Sending requires current remaining-plan progress and provider-position
+    // attribution, after the ambiguous-launch and sourcing recovery commands.
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260915070001");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
   });
   it.each([

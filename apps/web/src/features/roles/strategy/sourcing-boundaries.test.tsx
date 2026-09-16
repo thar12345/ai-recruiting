@@ -99,7 +99,7 @@ describe("SourcingBoundary", () => {
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent(expected.title);
     expect(alert).toHaveTextContent(expected.description);
-    expect(alert).toHaveTextContent("Error reference: 369067325");
+    expect(alert).not.toHaveTextContent("Error reference:");
     expect(alert).not.toHaveTextContent("Correlation ID:");
     expect(alert).not.toHaveTextContent("private loader detail");
     expect(screen.queryByText("hidden child")).not.toBeInTheDocument();
@@ -139,7 +139,7 @@ describe("SourcingBoundary", () => {
     expect(alert).not.toHaveTextContent("private-loader-detail");
   });
 
-  it("labels the logged loader correlation separately from a framework reference", () => {
+  it("keeps the logged loader correlation out of the user-facing fallback", () => {
     renderWithIntl(
       <SourcingLoadFailure
         correlationId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -147,8 +147,8 @@ describe("SourcingBoundary", () => {
       />,
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Correlation ID: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    expect(screen.getByRole("alert")).not.toHaveTextContent(
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     );
     expect(screen.getByRole("alert")).not.toHaveTextContent("Error reference:");
 

@@ -748,3 +748,57 @@ describe("Sourcing Surface repository", () => {
     ).rejects.toThrow("Invalid Sourcing Surface database result");
   });
 });
+
+describe("Sourcing read diagnostic boundary", () => {
+  const query = {
+    actorAuthUserId: ids.auth,
+    actorMemberId: ids.member,
+    page: 1,
+    roleId: ids.role,
+    runId: ids.run,
+    sort: "fit" as const,
+  };
+  it("reports malformed profile paths exactly once without rejected values", async () => {
+    const result = readyResultsPage();
+    result.page.rows[0]!.profileSnapshot = {
+      ...normalizedProfile(),
+      privateEmail: "PRIVATE_CONTACT_PROFILE_SENTINEL",
+    };
+    const report = vi.fn();
+    await expect(
+      createSourcingSurfaceRepository(
+        vi.fn<SourcingSurfaceQueryExecutor>().mockResolvedValue([{ result }]),
+        undefined,
+        report,
+      ).loadSourcingRunResultsPage(query),
+    ).rejects.toThrow("The protected read is unavailable.");
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stage: "mapping",
+        category: "schema_validation",
+        schemaPaths: ["rows", "profileSnapshot"],
+      }),
+    );
+    expect(JSON.stringify(report.mock.calls)).not.toContain(
+      "PRIVATE_CONTACT_PROFILE_SENTINEL",
+    );
+  });
+  it("keeps protected forbidden separate from infrastructure failures", async () => {
+    const report = vi.fn();
+    await expect(
+      createSourcingSurfaceRepository(
+        vi
+          .fn<SourcingSurfaceQueryExecutor>()
+          .mockResolvedValue([
+            { result: { schemaVersion: 1, outcome: "forbidden" } },
+          ]),
+        undefined,
+        report,
+      ).loadSourcingRunResultsPage(query),
+    ).resolves.toEqual({ outcome: "forbidden", schemaVersion: 1 });
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "forbidden", stage: "mapping" }),
+    );
+  });
+});
