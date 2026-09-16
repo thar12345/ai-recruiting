@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { test } from "./authenticated-test";
@@ -9,6 +9,20 @@ import {
 import { chooseManualPath } from "./outreach-page";
 
 const editor = englishMessages.Product.Outreach.sequence.editor;
+const role = englishMessages.Product.Role;
+
+async function expectLoadedOverview(page: Page): Promise<void> {
+  // A committed URL alone can also be the global error boundary. Require the
+  // persisted Overview body and its usable Role navigation before proceeding.
+  await expect(
+    page.locator('#role-brain [data-slot="card-title"]').first(),
+  ).toHaveText(role.overview.brain.title);
+  await expect(
+    page
+      .getByRole("navigation", { name: role.header.tabsLabel, exact: true })
+      .getByRole("link", { name: role.header.tabs.outreach, exact: true }),
+  ).toBeVisible();
+}
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -51,6 +65,7 @@ test("dirty Role navigation preserves edits on Stay and leaves only after Discar
   // Require the actual Next route transition; a dismissed dialog alone is not
   // evidence that the confirmed navigation happened.
   await expect(page).toHaveURL(new RegExp(`${overviewPath}$`));
+  await expectLoadedOverview(page);
   await page.locator(`a[href="${outreachPath}"]`).click();
   await chooseManualPath(page);
   await expect(subject).toHaveValue(originalSubject);
@@ -58,6 +73,7 @@ test("dirty Role navigation preserves edits on Stay and leaves only after Discar
 
   await overview.click();
   await expect(page).toHaveURL(new RegExp(`${overviewPath}$`));
+  await expectLoadedOverview(page);
   await expect(
     page.getByRole("dialog", { name: editor.leave.title }),
   ).toHaveCount(0);
@@ -76,6 +92,7 @@ test("browser Back and Forward retain unsaved copy and an incomplete offset", as
   const overviewPath = `/roles/${fixture.roleId}`;
   const storedBefore = await readCurrentSequenceSteps(fixture.roleId);
   await page.goto(overviewPath);
+  await expectLoadedOverview(page);
   // At this mobile viewport the SSR desktop sidebar disappears after the
   // shell hydrates. Wait before clicking Link: an unhydrated anchor would
   // create document history, which this in-memory contract cannot retain.
@@ -104,6 +121,7 @@ test("browser Back and Forward retain unsaved copy and an incomplete offset", as
   for (let traversal = 0; traversal < 3; traversal++) {
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(`${overviewPath}$`));
+    await expectLoadedOverview(page);
     expect(await page.evaluate(() => performance.timeOrigin)).toBe(
       documentStartedAt,
     );

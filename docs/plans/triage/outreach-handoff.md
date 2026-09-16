@@ -2,7 +2,7 @@
 
 **Status:** Active planning context, not an approved Triage architecture.<br>
 **Last verified:** 2026-09-16.<br>
-**Verified code checkpoint:** Combined Sending fixes at `26a23c00` passed 11,306 local tests and both production builds; exact-head authenticated browser/database CI remains pending. See the Sending QA handoff for current evidence.<br>
+**Verified code checkpoint:** Combined Sending fixes passed 11,306 local tests and both production builds. Database CI passed at `a099f5c7`; its two new navigation tests exposed incomplete synthetic Brain coverage, now repaired and independently reviewed. Fresh exact-head authenticated CI remains pending. See the Sending QA handoff for current evidence.<br>
 **Sending QA stack:** [#473](https://github.com/provena-eng/provena-os/pull/473) → [#477](https://github.com/provena-eng/provena-os/pull/477) → [#480](https://github.com/provena-eng/provena-os/pull/480). Check exact heads and merge state; routine QA branch updates are authorized, merges still require an explicit instruction.
 
 This is the starting context for a new Triage planning session. It summarizes

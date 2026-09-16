@@ -38,8 +38,24 @@ Worktree `/private/tmp/provena-sending-unsaved-navigation`, branch
   Save, explicit Discard or workspace/Member change. Independent review passed.
   Final combined `pnpm check` passed at `26a23c00`: 11,306 tests, formatting,
   lint, architecture, types and both provider-free production builds. The
-  reviewed combined update is ready for publication; exact-head authenticated
-  browser/database CI remains required.
+  combined update is published at `a099f5c74b51026df3944edbc2093658b50a7098`
+  (the final commit updates handoff docs only). Exact-head CI35071111058 and
+  Database35071111033 are the required checks. Database35071111033 passed;
+  CI35071111058 failed its two new navigation cases (200 existing production
+  cases passed; later development/Publish/Sending groups did not run). Both
+  reached a Role Overview error because the shared approved-Brain fixture wrote
+  empty coverage JSON, which the real A2 reader correctly rejects. The narrow
+  fixture repair now supplies all nine typed coverage keys in both approved
+  fixture constructors, and the tests require the real Overview body and visible
+  navigation. Independent review, scoped checks and full `pnpm check` passed:
+  11,306 tests and both builds. The correction is ready for a new push; fresh
+  exact-head browser and database CI remain required. No product guard was
+  changed. Evidence: `test-results/sending-navigation-fixture-repair-proof.json`. Database CI
+  passed145 SQL suites/5,962 assertions plus concurrency, recovery and workflow
+  acceptance. Its ten stream-cancellation warnings match the prior b2784d60
+  sourcing acceptance baseline; no new Sending/shared-layout regression was
+  evidenced. Individual request URLs are absent, so no blanket clean-log claim
+  is made. Review: fix worktree `test-results/sending-ci-warning-review.md`.
 
 | Check                                                | Current result                                                                                                                                                                                                      | Remaining work                                                                                         |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
@@ -89,7 +105,28 @@ describe that earlier waiting period as continuous interactive QA. At07:53 UTC,
 Node PID93141 and caffeinate child93150 were independently verified alive with
 their original start identities. The first send window remains13:00 UTC.
 Neither source tree pinned by the active controller has changed HEAD. The local
-operator and active sending experiment remain unchanged.
+operator and active sending experiment remain unchanged. The two synthetic
+Next harness servers on3411/3412 were stopped through their owned tool sessions
+after browser proof completion; the operator and live controller were not stopped.
+
+### Scoped recipient check is prepared
+
+At08:31 UTC September16, the browser agent confirmed the approved recipient's
+Gmail session and an exact sender/recipient/subject search with `in:anywhere`.
+It showed no matches, as expected before the first window. Private readiness
+record: fix worktree `test-results/sending-ordinary-day-first-gmail-readiness-private.json`
+(mode0600, frozen helper hash pinned). This is not delivery evidence. The agent
+is idle after preparation; root must resume it when the existing controller
+records `first_message_confirmed`. Do not imply a separate Gmail polling
+process is running. No new provider read, message or unrelated mail access
+occurred. Root still owns the timed wait and verification continuation. A separate
+read-only local evidence watcher is now running in tool session64451 from the
+fix worktree's ignored `test-results/sending-first-message-evidence-watch.py`.
+It checks the frozen source hashes, reads only the existing private owner log,
+prints redacted stage fields, and exits on first confirmation, recorded refusal
+or14:05 UTC cutoff. It has no provider/database/browser path. Root must resume
+the prepared Gmail agent when it reports `first_message_confirmed`; neither
+this watcher nor the idle Gmail agent is a second sending controller.
 
 ### Approved ordinary-day controller is running
 
@@ -235,6 +272,16 @@ follow-ups cannot be witnessed by one normal2–3-step enrollment. Do not silent
 expand recipient scope or enable automated warm-up, which contacts other recipients.
 The exact sender is currently warm-up off/score0. These are evidence/scope limitations,
 not defects that passing another synthetic test can resolve.
+
+A September16 contract audit traced these requirements to owner-accepted
+architecture §3.2 and SND-20 acceptance. Exact30/12,10/6,30-unfinished and
+both-DST witnesses are the documented SND-01/03 proof procedure, not individual
+machine-checked fields or a fixed release date. The current authority CLI
+attests all seven capability names together and binds reviewed evidence to the
+account/credential; it cannot promote this partial canary as a capability pass.
+The controller correctly records `capabilityApproval: false`. A different or
+reduced proof procedure needs an explicit product-contract decision, not a QA
+assumption. No extra calendar wait beyond the documented proof was invented.
 
 ### Prior approval blocker and pre-update preparation (resolved; historical)
 
