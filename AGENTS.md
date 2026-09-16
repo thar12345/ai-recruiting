@@ -334,7 +334,15 @@ follow-ups show the `Re:` subject they will inherit for display only, and the
 preview is marked as showing unsaved copy while the editor is dirty. A dirty
 editor confirms same-tab internal link navigation with Stay / Discard; reload
 and full-document navigation retain the native browser warning. Client-side
-browser Back/Forward remains an unguarded C3 edge, without history rewriting.
+browser Back/Forward within the authenticated workspace retains Member-scoped,
+campaign-keyed in-memory drafts, including incomplete offsets, refused body
+source and the original version/lock. Stale saves still conflict. Successful
+save, explicit Discard, logout, Member change and workspace teardown clear the
+draft. Memory is bounded to ten drafts of 500,000 serialized characters each;
+capacity failure shows a save-before-leaving warning and never evicts another
+dirty draft or restores an older snapshot. No browser storage is used. There
+is no universal history before-leave warning or full-reload retention, and no
+history rewriting.
 Nothing here sends, and `Re:` is composed for display rather than implemented.
 
 An agent drafts that sequence, and a redraft carries the reason it was asked

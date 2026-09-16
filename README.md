@@ -291,8 +291,15 @@ Background refresh pauses while copy is dirty or an interaction is in progress;
 collapsing a dirty editor preserves the unsaved sequence. Leaving through a
 same-tab internal link while the sequence is dirty opens a Stay / Discard
 confirmation. Reload and full-document navigation retain the browser's native
-warning. Client-side browser Back/Forward remains an unguarded C3 edge; the
-editor does not rewrite browser history. Local launch is shown as recorded in
+warning. Browser Back/Forward within the authenticated workspace retains an
+in-memory draft by Member and campaign, including incomplete offsets, refused
+body source and the original save version/lock. A stale draft still conflicts.
+Save, explicit Discard, logout, Member change and workspace teardown clear it.
+Memory holds at most ten drafts of 500,000 serialized characters each; a draft
+that cannot fit shows a save-before-leaving warning and never evicts another
+dirty draft or restores an outdated snapshot. No draft is kept in browser
+storage. This does not provide a universal history before-leave warning or
+retention across a full reload; the editor does not rewrite browser history. Local launch is shown as recorded in
 Provena, not provider Live. Provider-state labels require current
 generation evidence, and archived Roles retain read-only stop progress.
 Its independently failing mailbox-health block shows actual-day allowance,

@@ -3664,6 +3664,7 @@
             "discard": "Discard and leave"
           },
           "saved": "All changes saved",
+          "historyDraftUnavailable": "This draft cannot be kept for browser Back or Forward. Save it before leaving this page.",
           "dayOffsetIncomplete": "Every step needs a whole number of days before this can be saved.",
           "addStep": "Add step",
           "addStepDisabled": "A sequence is at most {maximum, number} emails. Remove one to add another.",

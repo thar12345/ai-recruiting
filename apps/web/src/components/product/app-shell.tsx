@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/sidebar";
 import { ProvenaMark } from "@/components/product/provena-mark";
 import { ThemeMenuGroup } from "@/components/product/theme-menu-group";
+import { useSequenceDraftStore } from "@/features/outreach/sequence-drafts";
 import { signOut } from "@/lib/auth/actions";
 
 type ShellRoute = "/roles" | "/triage" | "/companies" | "/settings";
@@ -91,6 +92,7 @@ export function AppShell({
   member: AppShellMember;
 }) {
   const t = useTranslations("Product.Shell");
+  const draftStore = useSequenceDraftStore();
   const memberLabel = member.displayName ?? t("memberFallback");
   const mounted = useSyncExternalStore(
     subscribe,
@@ -154,7 +156,7 @@ export function AppShell({
                     <ThemeMenuGroup />
                   </DropdownMenuGroup>
                   <DropdownMenuSeparator />
-                  <form action={signOut}>
+                  <form action={signOut} onSubmit={() => draftStore?.clear()}>
                     <DropdownMenuGroup>
                       <DropdownMenuItem
                         render={<button type="submit" />}

@@ -62,3 +62,72 @@ test("dirty Role navigation preserves edits on Stay and leaves only after Discar
     page.getByRole("dialog", { name: editor.leave.title }),
   ).toHaveCount(0);
 });
+
+test("browser Back and Forward retain unsaved copy and an incomplete offset", async ({
+  page,
+  syntheticSession,
+}) => {
+  const fixture = await createOutreachFixture(
+    "warming",
+    syntheticSession.ids.memberId,
+    { approveRoleBrain: true },
+  );
+  const outreachPath = `/roles/${fixture.roleId}/outreach`;
+  const overviewPath = `/roles/${fixture.roleId}`;
+  const storedBefore = await readCurrentSequenceSteps(fixture.roleId);
+  await page.goto(overviewPath);
+  // At this mobile viewport the SSR desktop sidebar disappears after the
+  // shell hydrates. Wait before clicking Link: an unhydrated anchor would
+  // create document history, which this in-memory contract cannot retain.
+  await expect(page.locator('aside[data-slot="sidebar"]')).toHaveCount(0);
+  const documentStartedAt = await page.evaluate(() => performance.timeOrigin);
+  await page.locator(`a[href="${outreachPath}"]`).click();
+  await chooseManualPath(page);
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(
+    documentStartedAt,
+  );
+  const form = page.getByRole("form", { name: editor.formLabel, exact: true });
+  const subject = form.getByRole("textbox", {
+    name: editor.subjectLabel,
+    exact: true,
+  });
+  const originalVersion = await form
+    .locator('[name="currentVersionId"]')
+    .inputValue();
+  const originalLock = await form.locator('[name="lockVersion"]').inputValue();
+  await subject.fill("History keeps this unsaved subject");
+  await form
+    .getByRole("textbox", { name: editor.bodyLabel, exact: true })
+    .first()
+    .fill("Keep this {unregistered_variable} for correction");
+  await form.getByLabel(editor.dayLabel, { exact: true }).nth(1).fill("");
+  for (let traversal = 0; traversal < 3; traversal++) {
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`${overviewPath}$`));
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(
+      documentStartedAt,
+    );
+    await page.goForward();
+    await expect(page).toHaveURL(new RegExp(`${outreachPath}$`));
+    await chooseManualPath(page);
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(
+      documentStartedAt,
+    );
+    await expect(subject).toHaveValue("History keeps this unsaved subject");
+    await expect(
+      form
+        .getByRole("textbox", { name: editor.bodyLabel, exact: true })
+        .first(),
+    ).toHaveText("Keep this {unregistered_variable} for correction");
+    await expect(
+      form.getByLabel(editor.dayLabel, { exact: true }).last(),
+    ).toHaveValue("");
+    await expect(form.locator('[name="currentVersionId"]')).toHaveValue(
+      originalVersion,
+    );
+    await expect(form.locator('[name="lockVersion"]')).toHaveValue(
+      originalLock,
+    );
+  }
+  expect(await readCurrentSequenceSteps(fixture.roleId)).toEqual(storedBefore);
+});

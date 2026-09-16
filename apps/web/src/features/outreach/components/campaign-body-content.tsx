@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 
 import type {
+  CampaignSourceNode,
   CampaignBodyBlock,
   CampaignBodyInline,
   CampaignBodyModel,
@@ -71,3 +72,33 @@ export function campaignBodyContent(model: CampaignBodyModel): ReactNode {
 /** The typographic frame both readers share, so stored copy reads alike. */
 export const campaignBodyClassName =
   "[&_a]:underline [&_li]:ml-4 [&_p]:my-1 [&_ul]:my-1 [&_ul]:list-disc";
+
+/** Restore the editable shape without reactivating pasted attributes or parsing
+ * markup. The original source remains the save payload until the body is edited;
+ * the server still refuses invalid links and variables in that source. */
+export function campaignDraftBodyContent(
+  nodes: readonly CampaignSourceNode[],
+): ReactNode {
+  return nodes.map((node, index) => {
+    if (node.kind === "text") return <span key={index}>{node.text}</span>;
+    const children = campaignDraftBodyContent(node.children);
+    if (node.tagName === "br") return <br key={index} />;
+    if (node.tagName === "a") {
+      const href = node.attributes.find(
+        (attribute) => attribute.name === "href",
+      )?.value;
+      const safeHref =
+        href !== undefined && /^(?:https:|mailto:)/iu.test(href)
+          ? href
+          : undefined;
+      return (
+        <a key={index} href={safeHref}>
+          {children}
+        </a>
+      );
+    }
+    if (["p", "ul", "li", "div", "span"].includes(node.tagName))
+      return createElement(node.tagName, { key: index }, children);
+    return <span key={index}>{children}</span>;
+  });
+}

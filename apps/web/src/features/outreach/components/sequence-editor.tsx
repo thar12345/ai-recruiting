@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type RefObject,
@@ -49,6 +50,12 @@ import {
 } from "@/features/outreach/components/sequence-step-fields";
 import { resumeCampaignAction } from "@/features/outreach/campaign-review-actions";
 import { RetickReviewDialog } from "@/features/outreach/components/retick-review-dialog";
+import {
+  useSequenceDraftStore,
+  useSequenceDraftUnavailable,
+  type SequenceBodyDraft,
+  type SequenceDraft,
+} from "@/features/outreach/sequence-drafts";
 import { UnsavedSequenceNavigation } from "@/features/outreach/components/unsaved-sequence-navigation";
 import { idleCampaignReviewState } from "@/features/outreach/campaign-review-action-state";
 import { campaignReleaseRuntimeAvailable } from "@/features/outreach/campaign-runtime-availability";
@@ -62,7 +69,9 @@ import type { CampaignSequenceView } from "@/features/outreach/sequence-view-mod
 import {
   normalizeCampaignBody,
   serializeEditorMarkup,
+  toSourceNodes,
 } from "@/lib/campaign-copy/normalise";
+import { sanitizeCampaignBodyTree } from "@provena/domain";
 import type {
   CampaignBodyModel,
   CampaignCopyRefusal,
@@ -101,6 +110,7 @@ type EditorStep = Readonly<{
   bodyRef: RefObject<HTMLDivElement | null>;
   /** Read once, at mount; after that the browser owns the document. */
   initialBody: CampaignBodyModel;
+  restoredBody?: SequenceBodyDraft | undefined;
   /** Stable for the life of a step, so its document is never re-rendered. */
   key: string;
 }>;
@@ -108,8 +118,14 @@ type EditorStep = Readonly<{
 function newEditorStep(
   key: string,
   initialBody: CampaignBodyModel,
+  restoredBody?: SequenceBodyDraft,
 ): EditorStep {
-  return Object.freeze({ bodyRef: { current: null }, initialBody, key });
+  return Object.freeze({
+    bodyRef: { current: null },
+    initialBody,
+    key,
+    restoredBody,
+  });
 }
 
 /** One step as the form posts it, before the server sanitises anything. */
@@ -443,6 +459,12 @@ export function SequenceEditor({
   const t = useTranslations("Product.Outreach.sequence");
   const fieldId = useId();
   const feedbackId = useId();
+  const draftStore = useSequenceDraftStore();
+  const draftUnavailable = useSequenceDraftUnavailable(view.campaignId);
+  const [restoredDraft] = useState(
+    () => draftStore?.read(view.campaignId) ?? null,
+  );
+  const editedBodies = useRef(new Set<string>());
   const storedSteps = view.currentVersion?.steps ?? [];
   // What a redraft is measured against: the stored version's shape, not the
   // one on screen. The agent rewrites what is saved.
@@ -452,51 +474,78 @@ export function SequenceEditor({
   const defaultStepKey = (index: number) => `${fieldId}-new-step-${index + 1}`;
 
   const [steps, setSteps] = useState<readonly EditorStep[]>(() =>
-    storedSteps.length >= campaignMinimumStepCount
-      ? storedSteps.map((step) => newEditorStep(step.id, step.body))
-      : defaultDayOffsets.map((_, index) =>
-          newEditorStep(defaultStepKey(index), Object.freeze([])),
-        ),
+    restoredDraft !== null
+      ? restoredDraft.steps.map((step) =>
+          newEditorStep(
+            step.key,
+            step.initialBody,
+            restoredDraft.bodies[step.key],
+          ),
+        )
+      : storedSteps.length >= campaignMinimumStepCount
+        ? storedSteps.map((step) => newEditorStep(step.id, step.body))
+        : defaultDayOffsets.map((_, index) =>
+            newEditorStep(defaultStepKey(index), Object.freeze([])),
+          ),
   );
   const [dayOffsets, setDayOffsets] = useState<
     Readonly<Record<string, string>>
-  >(() =>
-    storedSteps.length >= campaignMinimumStepCount
-      ? Object.fromEntries(
-          storedSteps.map((step) => [step.id, String(step.dayOffset)]),
-        )
-      : Object.fromEntries(
-          defaultDayOffsets.map((offset, index) => [
-            defaultStepKey(index),
-            String(offset),
-          ]),
-        ),
+  >(
+    () =>
+      restoredDraft?.dayOffsets ??
+      (storedSteps.length >= campaignMinimumStepCount
+        ? Object.fromEntries(
+            storedSteps.map((step) => [step.id, String(step.dayOffset)]),
+          )
+        : Object.fromEntries(
+            defaultDayOffsets.map((offset, index) => [
+              defaultStepKey(index),
+              String(offset),
+            ]),
+          )),
   );
   const [subject, setSubject] = useState<string>(
-    () => storedSteps.find((step) => step.position === 1)?.subject ?? "",
+    () =>
+      restoredDraft?.subject ??
+      storedSteps.find((step) => step.position === 1)?.subject ??
+      "",
   );
   const [bodyMarkup, setBodyMarkup] = useState<
     Readonly<Record<string, string>>
-  >({});
+  >(() =>
+    Object.fromEntries(
+      Object.entries(restoredDraft?.bodies ?? {}).map(([key, body]) => [
+        key,
+        body.markup,
+      ]),
+    ),
+  );
+  const [bodyDrafts, setBodyDrafts] = useState<
+    Readonly<Record<string, SequenceBodyDraft>>
+  >(restoredDraft?.bodies ?? {});
   // Keyed by step, and absent until a CPL types: a body nobody has touched
   // previews from the copy it was mounted with, which is what was stored.
   const [bodyPreviews, setBodyPreviews] = useState<
     Readonly<Record<string, BodyPreview>>
-  >({});
+  >(restoredDraft?.previews ?? {});
   // The server's refusals describe one exact submission. Keeping that payload
   // lets an edited field retire only its own stale refusal while unrelated
   // errors remain visible.
   const [submittedSteps, setSubmittedSteps] = useState<
     readonly PostedStep[] | null
   >(null);
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(restoredDraft !== null);
   // The route can receive a new immutable version while this Client Component
   // stays mounted. Keep the optimistic-concurrency operands paired with the
   // copy actually in the editor; a dirty editor must conflict rather than
   // silently submitting old copy against a newly refreshed pointer.
-  const [loadedVersionId, setLoadedVersionId] = useState(view.currentVersionId);
+  const [loadedVersionId, setLoadedVersionId] = useState(
+    restoredDraft === null ? view.currentVersionId : restoredDraft.versionId,
+  );
   const [loadedCampaignLockVersion, setLoadedCampaignLockVersion] = useState(
-    view.campaignLockVersion,
+    restoredDraft === null
+      ? view.campaignLockVersion
+      : restoredDraft.lockVersion,
   );
   const [linkStepKey, setLinkStepKey] = useState<string | null>(null);
   // One dialog for the whole editor rather than one per step: a mounted dialog
@@ -522,6 +571,45 @@ export function SequenceEditor({
       if (dirty) onDirtyChange?.(false);
     };
   }, [dirty, onDirtyChange]);
+
+  useLayoutEffect(() => {
+    editedBodies.current.clear();
+  }, [loadedVersionId]);
+
+  const draftSnapshot = useRef<SequenceDraft | null>(null);
+  useLayoutEffect(() => {
+    draftSnapshot.current = {
+      steps: steps.map(({ key, initialBody }) => ({ key, initialBody })),
+      subject,
+      dayOffsets,
+      bodies: bodyDrafts,
+      previews: bodyPreviews,
+      versionId: loadedVersionId,
+      lockVersion: loadedCampaignLockVersion,
+    };
+  }, [
+    draftStore,
+    view.campaignId,
+    dirty,
+    steps,
+    subject,
+    dayOffsets,
+    bodyDrafts,
+    bodyPreviews,
+    loadedVersionId,
+    loadedCampaignLockVersion,
+  ]);
+
+  const retainDraft = useCallback(
+    (update: (current: SequenceDraft) => SequenceDraft) => {
+      const current = draftSnapshot.current;
+      if (current === null) return;
+      const next = update(current);
+      draftSnapshot.current = next;
+      draftStore?.write(view.campaignId, next);
+    },
+    [draftStore, view.campaignId],
+  );
 
   // A restore, agent completion, or another clean save changes the immutable
   // current-version pointer. Next's route refresh deliberately preserves
@@ -553,6 +641,7 @@ export function SequenceEditor({
       refreshedSteps.find((step) => step.position === 1)?.subject ?? "",
     );
     setBodyMarkup({});
+    setBodyDrafts({});
     setBodyPreviews({});
     setSubmittedSteps(null);
     setLoadedVersionId(view.currentVersionId);
@@ -575,6 +664,8 @@ export function SequenceEditor({
    * has to be the server's rather than this one.
    */
   const readBody = useCallback((step: EditorStep): string => {
+    if (step.restoredBody !== undefined && !editedBodies.current.has(step.key))
+      return step.restoredBody.markup;
     const element = step.bodyRef.current;
     if (element === null) return "";
     const normalized = normalizeCampaignBody(element);
@@ -588,28 +679,62 @@ export function SequenceEditor({
    * preview keeps the last copy that had one and says so; the refusal itself
    * is the server's to phrase, on save, against the field at fault.
    */
-  const captureBody = useCallback((step: EditorStep): void => {
-    const element = step.bodyRef.current;
-    if (element === null) return;
-    const normalized = normalizeCampaignBody(element);
+  const captureBody = useCallback(
+    (step: EditorStep): void => {
+      const element = step.bodyRef.current;
+      if (element === null) return;
+      const normalized = normalizeCampaignBody(element);
+      editedBodies.current.add(step.key);
+      retainDraft((current) => ({
+        ...current,
+        bodies: {
+          ...current.bodies,
+          [step.key]: {
+            source: toSourceNodes(element.childNodes),
+            markup: normalized.ok
+              ? normalized.html
+              : serializeEditorMarkup(element),
+          },
+        },
+        previews: {
+          ...current.previews,
+          [step.key]: {
+            model: normalized.ok
+              ? normalized.model
+              : (current.previews[step.key]?.model ?? step.initialBody),
+            renderable: normalized.ok,
+          },
+        },
+      }));
+      setBodyDrafts((current) => ({
+        ...current,
+        [step.key]: {
+          source: toSourceNodes(element.childNodes),
+          markup: normalized.ok
+            ? normalized.html
+            : serializeEditorMarkup(element),
+        },
+      }));
 
-    setBodyMarkup((current) => ({
-      ...current,
-      [step.key]: normalized.ok
-        ? normalized.html
-        : serializeEditorMarkup(element),
-    }));
-    setBodyPreviews((current) => ({
-      ...current,
-      [step.key]: Object.freeze({
-        model: normalized.ok
-          ? normalized.model
-          : (current[step.key]?.model ?? step.initialBody),
-        renderable: normalized.ok,
-      }),
-    }));
-    setDirty(true);
-  }, []);
+      setBodyMarkup((current) => ({
+        ...current,
+        [step.key]: normalized.ok
+          ? normalized.html
+          : serializeEditorMarkup(element),
+      }));
+      setBodyPreviews((current) => ({
+        ...current,
+        [step.key]: Object.freeze({
+          model: normalized.ok
+            ? normalized.model
+            : (current[step.key]?.model ?? step.initialBody),
+          renderable: normalized.ok,
+        }),
+      }));
+      setDirty(true);
+    },
+    [retainDraft],
+  );
 
   const positioned = positionSteps(steps, dayOffsets);
   const dayOffsetsValid = positioned.every((entry) =>
@@ -634,13 +759,14 @@ export function SequenceEditor({
     const captured = positioned.map((entry) => {
       const element = entry.step.bodyRef.current;
       const normalized =
-        element === null ? null : normalizeCampaignBody(element);
-      return {
-        body: normalized?.ok
-          ? normalized.html
+        entry.step.restoredBody !== undefined &&
+        !editedBodies.current.has(entry.step.key)
+          ? sanitizeCampaignBodyTree(entry.step.restoredBody.source)
           : element === null
-            ? ""
-            : serializeEditorMarkup(element),
+            ? null
+            : normalizeCampaignBody(element);
+      return {
+        body: readBody(entry.step),
         model: normalized?.ok ? normalized.model : null,
         dayOffset: Number.parseInt(entry.dayOffset.trim(), 10),
         subject: entry.position === 1 ? subject : "",
@@ -739,10 +865,14 @@ export function SequenceEditor({
           ),
         );
       }
+      const savedDraft = draftStore?.snapshot(view.campaignId) ?? null;
       const result = await saveCampaignSequenceAction(previous, formData);
       setIdempotencyKey(crypto.randomUUID());
       setResumeReview(null);
-      if (result.status === "success") setDirty(false);
+      if (result.status === "success") {
+        const cleared = draftStore?.remove(view.campaignId, savedDraft) ?? true;
+        if (cleared) setDirty(false);
+      }
 
       if (!resume || result.status !== "success") return result;
 
@@ -908,6 +1038,18 @@ export function SequenceEditor({
     const key = crypto.randomUUID();
     const lastDay = positioned.at(-1)?.dayOffset ?? "0";
     const parsed = Number.parseInt(lastDay, 10);
+    retainDraft((current) => ({
+      ...current,
+      steps: [...current.steps, { key, initialBody: [] }],
+      dayOffsets: {
+        ...current.dayOffsets,
+        [key]: String(
+          Number.isNaN(parsed)
+            ? campaignMaximumDayOffset
+            : Math.min(parsed + 3, campaignMaximumDayOffset),
+        ),
+      },
+    }));
     setSteps((current) => [...current, newEditorStep(key, Object.freeze([]))]);
     setDayOffsets((current) => ({
       ...current,
@@ -921,6 +1063,10 @@ export function SequenceEditor({
   }
 
   function removeStep(key: string): void {
+    retainDraft((current) => ({
+      ...current,
+      steps: current.steps.filter((step) => step.key !== key),
+    }));
     setSteps((current) => current.filter((step) => step.key !== key));
     setDirty(true);
   }
@@ -1039,6 +1185,12 @@ export function SequenceEditor({
           </p>
         ) : null}
 
+        {dirty && draftUnavailable ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t("editor.historyDraftUnavailable")}
+          </p>
+        ) : null}
+
         {dayOffsetsValid ? null : (
           <p className="text-xs text-muted-foreground">
             {t("editor.dayOffsetIncomplete")}
@@ -1054,10 +1206,18 @@ export function SequenceEditor({
               dayOffset={entry.dayOffset}
               idPrefix={`${fieldId}-${entry.step.key}`}
               initialBody={entry.step.initialBody}
+              initialSource={entry.step.restoredBody?.source}
               key={entry.step.key}
               linkInserts={view.linkInserts}
               onBodyInput={() => captureBody(entry.step)}
               onDayOffsetChange={(value) => {
+                retainDraft((current) => ({
+                  ...current,
+                  dayOffsets: {
+                    ...current.dayOffsets,
+                    [entry.step.key]: value,
+                  },
+                }));
                 setDayOffsets((current) => ({
                   ...current,
                   [entry.step.key]: value,
@@ -1068,6 +1228,7 @@ export function SequenceEditor({
               onInsertLink={() => openLinkDialog(entry.step)}
               onRemove={() => removeStep(entry.step.key)}
               onSubjectChange={(value) => {
+                retainDraft((current) => ({ ...current, subject: value }));
                 setSubject(value);
                 setDirty(true);
               }}
@@ -1208,7 +1369,11 @@ export function SequenceEditor({
       {/* Outside the form, because nothing in it is editable: the preview is
           a second landmark beside the fields rather than more of them. */}
       <SequencePreview context={preview} steps={previewSteps} unsaved={dirty} />
-      {dirty ? <UnsavedSequenceNavigation /> : null}
+      {dirty ? (
+        <UnsavedSequenceNavigation
+          onDiscard={() => draftStore?.remove(view.campaignId)}
+        />
+      ) : null}
     </div>
   );
 }
