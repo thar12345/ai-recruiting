@@ -312,26 +312,39 @@ describe("the Outreach sending view model", () => {
     expect(view.launchGates).not.toContain("campaign_cap_override");
   });
 
-  it("reports the live state from the campaign, not from the inbox", () => {
-    const view = viewFor(
-      snapshot({
-        campaign: Object.freeze({
-          clientReviewedVersionId: versionId,
-          currentVersionId: versionId,
-          id: "33333333-3333-4333-8333-333333333333",
-          launchedVersionId: versionId,
-          lockVersion: BigInt(9),
-          sequenceIsSendable: true,
-          status: "launched",
+  it.each(["launched", "paused"] as const)(
+    "preserves the %s campaign state when its mailbox cannot send",
+    (campaignStatus) => {
+      const view = viewFor(
+        snapshot({
+          campaign: Object.freeze({
+            clientReviewedVersionId: versionId,
+            currentVersionId: versionId,
+            id: "33333333-3333-4333-8333-333333333333",
+            launchedVersionId: versionId,
+            lockVersion: BigInt(9),
+            sequenceIsSendable: true,
+            status: campaignStatus,
+          }),
+          inboxes: Object.freeze([inbox({ warmupStatus: "paused" })]),
+          memberCounts: { ...emptyMemberCounts, eligible: 22 },
         }),
-        inboxes: Object.freeze([inbox({ warmupStatus: "paused" })]),
-        memberCounts: { ...emptyMemberCounts, eligible: 22 },
-      }),
-    );
+      );
 
-    expect(view.state).toBe("live");
-    expect(view.memberCounts.eligible).toBe(22);
-  });
+      expect(view.state).toBe(
+        campaignStatus === "launched" ? "live" : "paused",
+      );
+      expect(view.memberCounts.eligible).toBe(22);
+      expect(view.inboxes).toHaveLength(1);
+      expect(view.inboxes[0]?.sendable).toBe(false);
+      expect(view.sendingCapacity).toBeNull();
+      expect(view.summaryLine).toEqual(
+        campaignStatus === "paused"
+          ? { kind: "paused" }
+          : { capacity: 0, kind: "ready", mailboxCount: 0 },
+      );
+    },
+  );
 
   // The collapsed line is decided once, here, so the card and every test of
   // it read the same next actionable fact for a given set of rows.
@@ -425,6 +438,11 @@ describe("the Outreach sending view model", () => {
       );
 
       expect(view.state).toBe("ready");
+      expect(view.inboxes).toHaveLength(2);
+      expect(view.inboxes.map((entry) => entry.sendable)).toEqual([
+        true,
+        false,
+      ]);
       expect(view.summaryLine).toEqual({
         capacity: 15,
         kind: "ready",

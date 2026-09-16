@@ -3964,7 +3964,7 @@
           "provisioning": "Provisioning · mailboxes being created",
           "warming": "Warming · first mailbox ready {date}",
           "warmingUnscheduled": "Warming · no mailbox has started warm-up",
-          "ready": "Ready · {count, plural, one {# mailbox} other {# mailboxes}} · {capacity, number} a day",
+          "ready": "Warm-up eligible: {count, plural, one {# mailbox} other {# mailboxes}} · policy capacity {capacity, number} a day",
           "needsAttention": "Needs attention · {reason}",
           "paused": "Paused in Provena · verify provider status in Launch",
           "stopped": "Stopped · the role is archived"

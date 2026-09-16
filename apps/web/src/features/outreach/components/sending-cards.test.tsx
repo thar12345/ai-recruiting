@@ -575,7 +575,66 @@ describe("SendingSetupCard", () => {
       />,
     );
 
-    expect(descriptionText()).toBe("Ready · 3 mailboxes · 45 a day");
+    expect(descriptionText()).toBe(
+      "Warm-up eligible: 3 mailboxes · policy capacity 45 a day",
+    );
+  });
+
+  it("does not call a launched campaign's zero eligible mailboxes ready", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          state: "live",
+          inboxes: Object.freeze([
+            inbox({
+              sendable: false,
+              warmupStatus: "paused",
+              unusableReason: "warmup_paused",
+            }),
+            notStartedInbox({
+              id: "77777777-7777-4777-8777-777777777777",
+              email: "priya@warpcareers.com",
+              localPart: "priya",
+              isCampaignInbox: false,
+            }),
+          ]),
+          sendingCapacity: null,
+          summaryLine: { kind: "ready", capacity: 0, mailboxCount: 0 },
+        })}
+      />,
+    );
+
+    expect(descriptionText()).toBe(
+      "Warm-up eligible: 0 mailboxes · policy capacity 0 a day",
+    );
+    expect(descriptionText()).not.toMatch(/ready/iu);
+    expect(badgeNamed("Launched")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Toggle sending setup details" }),
+    ).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("labels the eligible subset rather than the total number of mailboxes", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([
+            inbox(),
+            notStartedInbox({
+              id: "77777777-7777-4777-8777-777777777777",
+              email: "priya@warpcareers.com",
+              localPart: "priya",
+              isCampaignInbox: false,
+            }),
+          ]),
+        })}
+      />,
+    );
+
+    expect(descriptionText()).toBe(
+      "Warm-up eligible: 1 mailbox · policy capacity 15 a day",
+    );
+    expect(descriptionText()).not.toContain("2 mailboxes");
   });
 
   // The collapsed line reads the next actionable fact: while nothing can send
@@ -750,7 +809,9 @@ describe("SendingSetupCard", () => {
 
     const badge = badgeNamed("Launched");
     expect(badge.querySelector("svg")).not.toBeNull();
-    expect(descriptionText()).toBe("Ready · 1 mailbox · 15 a day");
+    expect(descriptionText()).toBe(
+      "Warm-up eligible: 1 mailbox · policy capacity 15 a day",
+    );
   });
 
   // A paused campaign is recorded in Provena, while provider stop truth lives
