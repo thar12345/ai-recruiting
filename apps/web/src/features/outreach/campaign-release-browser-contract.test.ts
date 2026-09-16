@@ -14,7 +14,11 @@ describe("provider-free browser launch admission", () => {
     if (webServer === undefined || Array.isArray(webServer)) {
       throw new Error("Sending release browser suite must own one web server.");
     }
-    expect(browser.testMatch).toBe("**/campaign-release-admission.spec.ts");
+    expect(browser.testMatch).toEqual([
+      "**/campaign-release-admission.spec.ts",
+      "**/campaign-client-review.spec.ts",
+      "**/campaign-resume-reflow.spec.ts",
+    ]);
     expect(webServer).toMatchObject({
       command: "pnpm exec next start --hostname 127.0.0.1 --port 3102",
       env: {
@@ -41,9 +45,16 @@ describe("provider-free browser launch admission", () => {
       `${web}playwright.config.ts`,
       "utf8",
     );
-    expect(productionConfig).toContain(
-      '"**/campaign-release-admission.spec.ts"',
-    );
+    for (const file of [
+      "campaign-release-admission.spec.ts",
+      "campaign-client-review.spec.ts",
+      "campaign-resume-reflow.spec.ts",
+    ]) {
+      expect(productionConfig).toContain(`"**/${file}"`);
+      const source = await readFile(`${web}e2e/${file}`, "utf8");
+      expect(source).not.toContain("campaignReleaseRuntimeAvailable");
+      expect(source).not.toMatch(/\btest[.]skip\s*\(/u);
+    }
 
     const packageJson = JSON.parse(
       await readFile(`${web}package.json`, "utf8"),

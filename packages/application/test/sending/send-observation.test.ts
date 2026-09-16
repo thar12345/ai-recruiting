@@ -631,6 +631,7 @@ describe("settling a provisional send from outbound history", () => {
       messageId: "message-1",
       now,
       observationId: "observation-1",
+      providerStep: "0_0_0",
       sentBodyText: "Hello Ada",
       sequenceStepExecutionId: "execution-1",
       subject: "A role",
@@ -777,10 +778,11 @@ describe("settling a provisional send from outbound history", () => {
     const secondEvidence = {
       ...historyRecord,
       externalMessageId: "provider-message-2",
+      occurredAt: new Date(occurredAt.getTime() - 120_000),
       providerResourceId: "provider-resource-2",
       recipientAddress: "second@example.com",
     };
-    const { fake, run } = settle({
+    const { acknowledgementCalls, fake, run } = settle({
       history: [historyRecord, secondEvidence],
       lookups: [
         {
@@ -796,6 +798,7 @@ describe("settling a provisional send from outbound history", () => {
           observation: {
             ...provisionalSend,
             observationId: "observation-2",
+            occurredAt: secondEvidence.occurredAt,
             recipientAddress: "second@example.com",
           },
           providerResourceId: secondEvidence.providerResourceId,
@@ -810,6 +813,7 @@ describe("settling a provisional send from outbound history", () => {
     ]);
     expect(result.pageReadyToCommit).toBe(false);
     expect(fake.calls.settlements).toHaveLength(1);
+    expect(acknowledgementCalls).toHaveLength(2);
   });
 
   it("isolates one settlement store failure and blocks page commit", async () => {

@@ -20,6 +20,28 @@ absence holds instead of recreating, and an active suppressed lead receives a
 fresh fenced Stop. With no Instantly key all provider ports remain unavailable
 and it claims no history work.
 
+The same reconciler performs database-only final-send completion recovery in a
+bounded batch of one hundred, even when the provider port is unavailable.
+Completion requires confirmed, applied and attributed evidence for every exact
+immutable step, an active enrollment without holds or a recorded reply, and an
+eligible membership. Both lifecycle rows settle together at the actual final
+send time. Reply processing supersedes an undispatched Resume; a possibly
+dispatched Resume must reconcile and append a compensating Stop without clearing
+reply or independent holds. Paid domain/mailbox order timeouts, server errors and
+malformed success responses retain ambiguous intent for existing order readback
+rather than certifying rejection and risking a duplicate purchase.
+
+Outbound history commits stable resource evidence through a protected send
+recovery command, under the reply writer's canonical ancestor lock order.
+Historical ownership is revalidated after locking. Missing callbacks can thus
+update first-contact and actual-day accounting; attribution still requires
+the existing whole-page ambiguity guard and exact historical copy. A nearby
+already-counted ID-less webhook leaves history unresolved until attribution,
+and an ambiguous late ID-less callback near a counted poll remains pending.
+Different stable resource IDs are not collapsed by time proximity. Exact-step
+bounce-before-send creates its outbound message before recording the bounce;
+a later send adopts that row without clearing the bounce or safety invalidation.
+
 This document constrains future feature implementations. The separate workflow
 deployable, signed registry, local Inngest tooling, PII-free canary, generic
 outbox dispatcher, A2 Role Brain paths, A3 Company Brain generation path, and
@@ -1057,7 +1079,12 @@ worker recovers unfinished batches before fresh admission, fingerprints its
 ordered control with the database-authored batch hash, rechecks every safety
 operand, then records a fenced dispatch marker immediately before HTTP. An
 expired claim with no marker can release its matching effect and requeue; after
-the marker, uncertain completion remains reconcile-only. Retryable definite
+the marker, uncertain completion remains reconcile-only. Readback exhausts the
+listing before adopting any enrollment; a failed later page cannot certify a
+unique identity from an earlier page. Repeated identical provider identities
+deduplicate, conflicting provider IDs or enrollment metadata remain unresolved,
+and addresses compare using canonical email casing. Pending evidence retains the
+debit and recovers through listing without another add. Retryable definite
 rejection may release the current fences. Permanent and unauthorized rejection
 atomically settle the control and batch, preserve the conservative debit, gate
 new admission, and create one operator task; unauthorized also disconnects the
@@ -1103,7 +1130,10 @@ observation command, protected reply store and inbound reducer. Complete-history
 mail processors and webhook subscription recovery are consumed by the same
 production reconcile route. Provider access stays
 default-off unless `INSTANTLY_API_KEY`, `INSTANTLY_WEBHOOK_SECRET`, and the
-canonical `WORKFLOWS_ORIGIN` are all configured. When configured, the scheduled
+canonical HTTPS `WORKFLOWS_ORIGIN` are all configured. Valid local HTTP app
+configuration leaves webhook management unavailable, rather than passing an
+invalid subscription scope into the worker and blocking independent history,
+reply-handoff and completion recovery. When configured, the scheduled
 reconciler exhausts a bounded workspace list before adopting one exact all-events
 URL and may create the first registration through the durable provider-effect
 store keyed by provider connection. Once identity is stored, a missing/deleted,

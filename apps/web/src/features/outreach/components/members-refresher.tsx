@@ -31,6 +31,16 @@ export function outreachOverlayIsOpen(): boolean {
   });
 }
 
+export function outreachRefreshIsBlocked(): boolean {
+  return (
+    document.visibilityState !== "visible" ||
+    outreachOverlayIsOpen() ||
+    document.querySelector(
+      '[data-outreach-dirty="true"], [data-members-mutation][aria-busy="true"], [data-outreach-mutation][aria-busy="true"]',
+    ) !== null
+  );
+}
+
 const MembersRefreshContext = createContext<Readonly<{
   refresh: () => void;
   refreshing: boolean;
@@ -53,13 +63,7 @@ export function MembersRefreshProvider({
   useEffect(() => {
     if (!pendingMembers || refreshing) return;
     const timer = window.setInterval(() => {
-      if (
-        document.visibilityState === "visible" &&
-        !outreachOverlayIsOpen() &&
-        document.querySelector('[data-members-mutation][aria-busy="true"]') ===
-          null
-      )
-        refresh();
+      if (!outreachRefreshIsBlocked()) refresh();
     }, 20_000);
     return () => window.clearInterval(timer);
   }, [pendingMembers, refresh, refreshing]);

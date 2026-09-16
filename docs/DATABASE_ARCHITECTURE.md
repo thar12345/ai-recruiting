@@ -1276,15 +1276,46 @@ Composite FKs bind Campaign to Role, Candidacy to Role/Person, and the selected 
 
 #### `sequence_enrollments`
 
-Each attempt to place a Campaign Member into an email or LinkedIn sequence. Columns: `id`, `campaign_membership_id`, copied `campaign_version_id`, `candidacy_id`, and `person_id`, `channel`, `contact_method_id`, `status`, `provider_connection_id`, `provider_mapping_id`, `enrolled_at`, `paused_at`, `resumed_at`, `completed_at`, `stop_reason`, `idempotency_key`, `created_at`, `updated_at`. One composite FK freezes the Membership/version/Candidacy/Person scope; email Contact Methods must belong to that Person and equal the Membership's selected contact. UQ `(provider_connection_id, idempotency_key)` and a partial UQ on `(campaign_membership_id, channel) WHERE status IN ('pending', 'active', 'stopping', 'paused')` permits one active enrollment per Membership/channel.
+Each attempt to place a Campaign Member into an email or LinkedIn sequence. Columns: `id`, `campaign_membership_id`, copied `campaign_version_id`, `candidacy_id`, and `person_id`, `channel`, `contact_method_id`, `status`, `provider_connection_id`, `provider_mapping_id`, `enrolled_at`, `paused_at`, `resumed_at`, `completed_at`, `stop_reason`, `idempotency_key`, `created_at`, `updated_at`. One composite FK freezes the Membership/Candidacy/Person scope; a guard keeps the original release version immutable and in the same Campaign; email Contact Methods must belong to that Person and equal the Membership's selected contact. UQ `(provider_connection_id, idempotency_key)` and a partial UQ on `(campaign_membership_id, channel) WHERE status IN ('pending', 'active', 'stopping', 'paused')` permits one active enrollment per Membership/channel.
 
 An email enrollment requires a warmed mailbox belonging to the Role's domain, a verified personal email, and a fresh send-time suppression check. Which of the Role's mailboxes a send leaves through is a dispatcher decision made against `sending_policy.inbox_daily_send_cap`, not a property of the Campaign version. “In-Sequence” is written only after provider acceptance, not when the job is queued.
 
 #### `sequence_step_executions`
 
-Provider execution per Campaign step. Columns: `id`, `sequence_enrollment_id`, copied `campaign_version_id`, `provider_connection_id`, `channel`, and `candidacy_id`, `campaign_step_id`, nullable `message_id`, `status` (`scheduled`, `sent`, `delivered`, `bounced`, `cancelled`, `failed`), `scheduled_for`, `provider_accepted_at`, `sent_at`, `delivered_at`, `failed_at`, `provider_mapping_id`, `attempt_number`, `error_code`, `created_at`. Composite FKs require the copied execution scope to match the Enrollment, the step to match its Campaign version, and any Message to match provider/channel/Candidacy. UQ `(sequence_enrollment_id, campaign_step_id, attempt_number)`. Index `(status, scheduled_for)` and `(sequence_enrollment_id, position-equivalent lookup)`.
+Provider execution per Campaign step. Columns: `id`, `sequence_enrollment_id`, copied `campaign_version_id`, `provider_connection_id`, `channel`, and `candidacy_id`, `campaign_step_id`, nullable `message_id`, `status` (`scheduled`, `sent`, `delivered`, `bounced`, `cancelled`, `failed`), `scheduled_for`, `provider_accepted_at`, `sent_at`, `delivered_at`, `failed_at`, `provider_mapping_id`, `attempt_number`, `error_code`, `created_at`. Composite FKs require provider/channel/Candidacy scope to match the Enrollment, the step to match its Campaign version, and any Message to match provider/channel/Candidacy. UQ `(sequence_enrollment_id, campaign_step_id, attempt_number)`. Index `(status, scheduled_for)` and `(sequence_enrollment_id, position-equivalent lookup)`.
 
 Rendered subject/body live on the linked Message, ensuring later template edits cannot alter what was actually sent.
+
+The current Sending remaining-plan migration relaxes only the copied-version
+equality in enrollment/execution composite foreign keys. Membership,
+Candidacy, Person, provider and channel scope remain protected; insert-time
+guards require the enrollment version to belong to its campaign and a newer
+execution version to have exact confirmed plan lineage. The initial enrollment
+version is immutable, including when a queued older publication first releases
+against newer reviewed copy.
+
+#### `sequence_send_plans`, `sequence_send_plan_steps`, `sequence_slot_fulfillments`
+
+These checked Sending tables distinguish expected remaining work from actual
+sent-copy history. A plan pins one enrollment, provider campaign, version,
+immutable serialization, confirmed current update control, policy snapshot and
+initial anchor policy day. A partial unique index permits one unsuperseded plan
+per enrollment; older plans remain history. Entries map provider positions to
+versioned steps and nullable future executions. Scope and deferred shape guards
+prevent borrowing another campaign's source or omitting an expected position.
+
+A fulfillment is an append-only observation-to-enrollment/position fact with
+bounded candidate execution IDs and the actual occurrence time. It proves a
+physical slot, not necessarily a unique copy version. Equal historical payloads
+may fulfill one slot while exact version attribution stays unresolved. Current
+completion and Member progress use the current plan and proven slots rather than
+counting old/new execution rows. Calendar offsets use the first proven send's
+policy day when known, plus stored weekday/window adjustment; an initial
+release-day estimate is refined when that first-send fact arrives.
+
+All three tables use RLS/default-deny runtime access with explicit backup
+SELECT policies. No application runtime may directly insert plan or fulfillment
+proof. Migrations add no operator-data backfill or provider authorization.
 
 ### 7. Unified messages, Triage, submissions, and operator work
 

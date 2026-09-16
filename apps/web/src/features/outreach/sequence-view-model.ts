@@ -304,10 +304,8 @@ function toIsoString(value: Date | null): string | null {
 }
 
 /**
- * Decide the one line. A campaign that is launched or paused says so first,
- * because a live campaign is sending whatever its review pointer now reads and
- * a paused one is dark; PRD V1-OUT-12 and `screens.md`'s paused-to-edit row
- * both turn on saying that before anything else.
+ * Local launch and pause are recorded intent. This read has no provider
+ * evidence; the Sending progress projection owns activation and stop confirmation.
  */
 function toSummaryLine(
   snapshot: CampaignSequenceSnapshot,

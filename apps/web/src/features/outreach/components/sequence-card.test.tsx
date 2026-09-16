@@ -1,4 +1,10 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 // The editor the card now renders reaches the Server Action module, which is
@@ -178,6 +184,32 @@ describe("the collapsed sequence line", () => {
     expect(screen.getByText(sequence.statuses.needsReview)).toBeVisible();
   });
 
+  it("preserves unsaved copy when the sequence disclosure is closed and reopened", async () => {
+    renderWithIntl(
+      <SequenceCard
+        preview={previewContext}
+        view={view({ kind: "unreviewed", dayOffsets: [0, 3, 7], stepCount: 3 })}
+      />,
+    );
+    const toggle = screen.getByRole("button", { name: sequence.toggle });
+    fireEvent.change(
+      screen.getByRole("textbox", { name: sequence.editor.subjectLabel }),
+      { target: { value: "Keep this unsaved subject" } },
+    );
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("textbox", { name: sequence.editor.subjectLabel }),
+      ).toBeNull(),
+    );
+    fireEvent.click(toggle);
+    expect(
+      await screen.findByRole("textbox", {
+        name: sequence.editor.subjectLabel,
+      }),
+    ).toHaveValue("Keep this unsaved subject");
+  });
+
   it("names the reviewer and the day they signed off", () => {
     renderWithIntl(
       <SequenceCard
@@ -213,7 +245,7 @@ describe("the collapsed sequence line", () => {
     ).toBeVisible();
   });
 
-  it("says since when a live campaign has been sending, and which version", () => {
+  it("states the recorded launch and version without claiming provider activation or sends", () => {
     renderWithIntl(
       <SequenceCard
         preview={previewContext}
@@ -226,9 +258,10 @@ describe("the collapsed sequence line", () => {
       />,
     );
     expect(
-      screen.getByText("3 steps · live since Sep 4, 2026 · v4"),
+      screen.getByText("3 steps · launch recorded Sep 4, 2026 · v4"),
     ).toBeVisible();
     expect(screen.getByText(sequence.statuses.live)).toBeVisible();
+    expect(screen.queryByText(/^live$/iu)).not.toBeInTheDocument();
   });
 
   // Campaign state changes before provider readback. The sequence card has no
@@ -269,6 +302,84 @@ describe("the collapsed sequence line", () => {
     ).toBeVisible();
     expect(
       screen.queryByRole("checkbox", { name: sequence.review.checkboxLabel }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps launched stored bodies, sender previews and thread subjects readable without editing", () => {
+    renderWithIntl(
+      <SequenceCard
+        preview={{
+          ...previewContext,
+          senders: [
+            ...previewContext.senders,
+            {
+              email: "mike@warpcareers.example",
+              firstName: "Mike",
+              id: "55555555-5555-4555-8555-555555555552",
+              lastName: "Delgado",
+              title: "Recruiting Lead",
+            },
+          ],
+        }}
+        view={view({
+          kind: "live",
+          launchedAt: "2026-09-04T09:00:00.000Z",
+          stepCount: 3,
+          versionNumber: 4,
+        })}
+      />,
+    );
+    expect(
+      screen.queryByRole("region", { name: sequence.preview.title }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: sequence.toggle }));
+
+    const preview = within(
+      screen.getByRole("region", { name: sequence.preview.title }),
+    );
+    const emails = preview.getAllByRole("article");
+    expect(emails).toHaveLength(3);
+    for (const [index, email] of emails.entries()) {
+      const contents = within(email);
+      expect(
+        contents.getByRole("region", { name: `Step ${index + 1} message` }),
+      ).toHaveTextContent(`Step ${index + 1}.`);
+      expect(
+        contents.getByText(index === 0 ? "quick one" : "Re: quick one", {
+          exact: true,
+        }),
+      ).toBeVisible();
+      expect(contents.getByText("Priya Nair", { exact: true })).toBeVisible();
+      expect(contents.getByText("Talent Partner @ Warp")).toBeVisible();
+      expect(contents.getByText(sequence.preview.closingLabel)).toBeVisible();
+    }
+
+    fireEvent.click(
+      preview.getByRole("button", { name: "Mike Delgado · Recruiting Lead" }),
+    );
+    for (const [index, email] of emails.entries()) {
+      const contents = within(email);
+      expect(
+        contents.getByRole("region", { name: `Step ${index + 1} message` }),
+      ).toHaveTextContent(`Step ${index + 1}.`);
+      expect(contents.getByText("Mike Delgado", { exact: true })).toBeVisible();
+      expect(contents.getByText("Recruiting Lead @ Warp")).toBeVisible();
+    }
+    expect(
+      screen.getByRole("button", { name: sequence.history.open }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: sequence.live.pause }),
+    ).toBeVisible();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("form", { name: sequence.editor.formLabel }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: sequence.review.checkboxLabel }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(sequence.preview.unsavedMarker),
     ).not.toBeInTheDocument();
   });
 

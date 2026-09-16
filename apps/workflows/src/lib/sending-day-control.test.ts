@@ -16,6 +16,70 @@ const sanitizer = {
 };
 
 describe("SND-07 provider composition", () => {
+  it.each([false, true])(
+    "resolves old liabilities before the current Resume loader (blocked=%s)",
+    async (blocked) => {
+      const order: string[] = [];
+      const loadNextSendingDayControl = vi.fn(async (request) => {
+        order.push("load");
+        return { outcome: "blocked" as const, request };
+      });
+      const recover = vi.fn(async () => {
+        order.push("recover");
+        return {
+          visited: 1,
+          resolved: blocked ? 0 : 1,
+          retired: 0,
+          operatorRequired: 0,
+          unavailable: blocked ? 1 : 0,
+        };
+      });
+      const provider = {
+        pauseCampaign: vi.fn(),
+        updateCampaignSequence: vi.fn(),
+        configureCampaignDay: vi.fn(),
+        activateCampaign: vi.fn(),
+        readCampaign: vi.fn(),
+      };
+      const runner = createProviderCampaignControlRunner({
+        store: {
+          loadSendingDayCommand: vi.fn(async () => ({
+            outcome: "ready",
+            providerCampaignId: id(1),
+            transitionId: id(2),
+            transitionKind: "resume",
+          })),
+          loadNextSendingDayControl,
+        } as unknown as SendingDayAuthorizationDatabaseStore,
+        provider,
+        sanitizer,
+        recovery: { recover },
+      });
+      await expect(
+        runner.execute({
+          attempt: 1,
+          command: "resume",
+          transitionKind: "resume",
+          priorUnknownSettlement: null,
+          envelope: {
+            candidacyId: null,
+            causationId: null,
+            companyId: id(3),
+            roleId: id(4),
+            correlationId: id(5),
+            outboxEventId: id(6),
+            recordId: id(2),
+            schemaVersion: 1,
+          },
+        }),
+      ).resolves.toMatchObject({ outcome: blocked ? "retry" : "blocked" });
+      expect(recover).toHaveBeenCalledExactlyOnceWith(id(1), 5);
+      expect(order).toEqual(blocked ? ["recover"] : ["recover", "load"]);
+      for (const method of Object.values(provider))
+        expect(method).not.toHaveBeenCalled();
+    },
+  );
+
   it("fails closed without provider configuration", () => {
     expect(
       createSendingDayProvider(
@@ -56,7 +120,10 @@ describe("SND-07 provider composition", () => {
   it("composes the unavailable runner when provider configuration is absent", async () => {
     const fetchApi = vi.fn();
     const runner = createSendingDayControlRunner({
-      config: { instantlyProviderExecutionEnabled: false },
+      config: {
+        instantlyProviderExecutionEnabled: false,
+        sendingReleaseEnabled: false,
+      },
       fetchApi,
       store: {} as SendingDayAuthorizationDatabaseStore,
       sanitizer,

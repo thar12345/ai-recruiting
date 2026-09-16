@@ -1853,6 +1853,11 @@ export {
   type PreparedSendingDayControl,
   type EnsureSendingDayAuthorizationResult,
 } from "./sending-day-authorization.ts";
+export {
+  parsePendingSendingDayCommand,
+  type PendingSendingDayCommand,
+  type PendingSendingDayCommandsStore,
+} from "./sending-pending-day-commands.ts";
 export * from "./campaign-sending-state.ts";
 export {
   checkStrategyIndexedValues,

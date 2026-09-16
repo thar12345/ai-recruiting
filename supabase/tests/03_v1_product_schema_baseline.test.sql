@@ -127,6 +127,9 @@ values
   ('sending_release_capability_evidence'),
   ('sending_release_effect_admissions'),
   ('sequence_enrollments'),
+  ('sequence_send_plan_steps'),
+  ('sequence_send_plans'),
+  ('sequence_slot_fulfillments'),
   ('sequence_step_executions'),
   ('slack_channels'),
   ('slack_installations'),
@@ -970,13 +973,12 @@ values
     'sequence_enrollments_campaign_membership_id_fkey',
     array[
       'campaign_membership_id',
-      'campaign_version_id',
       'candidacy_id',
       'person_id'
     ],
     'app',
     'campaign_memberships',
-    array['id', 'campaign_version_id', 'candidacy_id', 'person_id']
+    array['id', 'candidacy_id', 'person_id']
   ),
   (
     'sequence_enrollments',
@@ -999,7 +1001,6 @@ values
     'sequence_step_executions_enrollment_id_fkey',
     array[
       'sequence_enrollment_id',
-      'campaign_version_id',
       'provider_connection_id',
       'channel',
       'candidacy_id'
@@ -1008,7 +1009,6 @@ values
     'sequence_enrollments',
     array[
       'id',
-      'campaign_version_id',
       'provider_connection_id',
       'channel',
       'candidacy_id'

@@ -230,7 +230,10 @@ only through reconciliation mode; without that exact liability the current
 readiness gate still holds the work. `release-sends-v1` is the sole checked
 lead-push worker: it recovers unfinished batches before fresh demand, uses the
 database-authored request hash and a durable dispatch fence, and admits
-permanent or unauthorized provider failure atomically. It composes the provider
+permanent or unauthorized provider failure atomically. Lead adoption requires a
+complete listing and a unique provider/enrollment identity with a case-insensitive
+email match. Incomplete or conflicting evidence stays pending with its debit
+retained; recovery lists again without adding the lead again. It composes the provider
 adapter only when `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1`,
 `SENDING_RELEASE_ENABLED=1`, and `INSTANTLY_API_KEY` are all present; both
 exact-`1` gates default off and are not activated by the
@@ -245,11 +248,25 @@ can append durable control intent. Missing, blank, malformed or unreadable web
 configuration leaves the controls disabled and direct Server Action posts
 fail closed. That admission does not select a provider adapter: the workflows
 deployment must independently satisfy the release and narrower Instantly gates.
+Pause/Resume success messages describe recorded requests, not confirmed provider
+state; the reviewed-resume dialog directs Members to Sending progress before
+treating edited copy as active at Instantly.
+The worker's sending-day settlement carries verified provider readback into the
+protected database command; configuration and activation cannot advance without
+that exact evidence.
 Authenticated `/api/ready` reports the resolved web
 `sendingReleaseEnabled` boolean, and the staging release checks that it matches
 the reviewed GitHub variable both before and after cutover. The checked
 production release does not yet forward that web variable; adding and verifying
 it there remains an explicit production release prerequisite.
+
+Reviewed Resume appends a remaining-step plan after exact provider update
+confirmation. Original publication, release and sent-copy history remain
+immutable; added, removed and rescheduled future steps change only the current
+plan. Physical send-slot fulfillment is separate from exact historical copy
+attribution, so identical copy across versions need not invent a version or
+strand completion. Member progress reads this plan and proven positions.
+These paths still require the independent provider/release gates and authority.
 
 SND-16 adds the protected Member Sending handoff consumed by Publish. Its
 page-scoped reader returns one facet per requested Campaign Membership and a
@@ -270,6 +287,10 @@ mailbox-unusable enrollment and opens an explicit unavailable explanation becaus
 provider continuation from the next unsent step is not proven. The Role Outreach
 Launch card now mounts the campaign Pause/Resume controls and the mailbox-health
 Resume sends handoff.
+Background refresh pauses while copy is dirty or an interaction is in progress;
+collapsing a dirty editor preserves the unsaved sequence. Local launch is shown
+as recorded in Provena, not provider Live. Provider-state labels require current
+generation evidence, and archived Roles retain read-only stop progress.
 Its independently failing mailbox-health block shows actual-day allowance,
 ramp, release, send and carry-over truth, complete-or-unknown seven-day and
 all-time bounce evidence, both stored thresholds, explicit complaint
@@ -456,6 +477,11 @@ inbound, outbound and attribution history processors together only when
 without both provider reads remain
 unavailable and it claims no history work. Its database-only step recovers due
 pending Triage handoffs through the existing durable retry-generation command.
+Webhook management additionally requires a canonical HTTPS worker origin.
+Local HTTP leaves that capability unavailable without blocking history polling
+or database-only recovery. A matched late reply is shown and counted as Replied
+in Members even when the historical sending execution remains completed or
+stopped; it does not reopen sending.
 The same reconciler now owns the bounded enrollment-control recovery sweep
 before history: it scans at most 25 durable Stop/Resume liabilities inside the
 shared run budget, and an immediate candidate failure cannot hide later rows.
@@ -952,9 +978,13 @@ content identity and IDs-only process intent atomically. The global
 five-minute fenced claim and a one-minute recovery trigger. It records known
 facts as pending observations before invoking registered reducers. Send facts
 record actual outbound history, the first-send marker and the authorized-day
-ledger without reopening lifecycle. Per-lead completion requires attributed
-evidence for every sequence step plus an active, reply-free enrollment; repeated
-sends for one step cannot stand in for another. Unsupported facts remain pending
+ledger without reopening lifecycle. The final confirmed and attributed send
+completes an active, unheld, reply-free enrollment and its membership atomically,
+using the actual latest first-send time across every immutable sequence step.
+A per-lead completion callback corroborates rather than triggers that transition;
+repeated sends for one step cannot stand in for another. The five-minute
+reconciler recovers at most one hundred eligible older active rows without
+provider calls or a migration-time backfill. Unsupported facts remain pending
 for their feature-owned consumers. Matched replies are reduced to their durable
 message/reply/handoff and stop intent, and unmatched replies become operator-owned
 evidence. The worker finalizes informational and unknown events without mutation,
@@ -964,9 +994,13 @@ input, or an explicit unavailable state. Webhook and later reconcile observation
 share the same nullable provenance contract, so polling does not fabricate a
 webhook delivery. A reply match requires mailbox evidence; thread evidence is
 retained separately for SND-15 convergence. The exact outbound-history page
-adapter preserves provider-opaque cursors and surfaces fully lost callbacks as
-unobserved evidence, but does not record them or run on a schedule until the
-SND-15 durable-recovery owner lands. Its hard-bounce consumer preserves exact
+adapter preserves provider-opaque cursors. The five-minute history reconciler
+recovers fully missed sends from stable resource IDs through protected identity
+and send reducers. Possible cross-source duplicates remain unresolved until
+full-copy attribution; proximity alone never certifies duplicate physical mail.
+Distinct stable resources remain separate, while replaying one resource counts
+once. A bounce arriving first with an exact step allocates its message before
+recording delivery. Its hard-bounce consumer preserves exact
 provider/frozen-step attribution, retries ambiguity before finalization, and
 globally invalidates the attributable email address through Contact Enrichment.
 Selection/status mismatch retains that invalidation and raises deduplicated
@@ -1239,16 +1273,51 @@ settlement repeats those checks after HTTP and records stale or ambiguous
 observations as evidence-only. Provider cap/window/reset/expiry/reopening
 capability evidence has a durable SND-20A ledger but no evidence is recorded, so
 activation remains blocked pending the rest of SND-20.
-A prior-day active readback returns a named proof-required block and allocates
-no next-day provider effect. Release remains
-separately gated, and this does not send email.
+The workflow-bound day-control loader now projects current release authority
+for the exact provider connection and configured credential, while legacy
+unbound callers retain an empty capability snapshot. Missing, expired, revoked,
+wrong-workspace or wrong-credential evidence remains default-deny; activation
+still has its separate fenced effect-admission check. Rapid edited Resume and
+current-day reopening confirm a current-generation Pause before updating copy
+or the window of a still-active provider campaign. Intermediate Pause does not
+complete Resume, and activation preserves the configured day-authorization
+identity so replay cannot reconfigure a finished request. An old day's event
+cannot pause today's live campaign. No expiry/Completed status alone is treated
+as proof of inactive configuration.
+Activation admission uses the exact claimed Activate control as execution-phase
+evidence, not an immutable command's original `step`. It repeats protected day
+readiness and configured-day/copy checks, preserves completed inactive Launch
+history, and rechecks the window after authorization lock waits. Authority and
+effect fences remain required; command history is never rewritten to pass a gate.
+
+Day-control enqueue now preserves an immutable private input snapshot, including
+Pause's mailbox identity. Before current controls, and in the bounded Sending
+reconciler, superseded or expired-day possibly dispatched controls are reconciled read-only
+under their original identities and fences. Confirmed stale results settle as
+evidence only, never current authorization. Untouched work can retire; historical
+Pause work without its original source remains operator-required. This code
+records no real provider capability evidence and enables no release gate.
+
+Protected interactive-command discovery retains the original persisted envelope
+for eligible current Pause/Resume/Resume-sends work and created Launch/Join
+handoffs. A durable cursor rotates blocked work fairly; daily renewal waits for
+these interactive commands so it cannot configure a day before an edited Resume
+updates copy. Failed or ambiguous operator-visible transitions are not reopened.
+The reconciler re-drives at most one eligible command through the existing gated
+runner per sweep, checking its remaining budget after discovery and loading.
+The HTTP-based admission estimate plans time for reply/history work; slow
+database calls can overrun it, and an in-flight effect is never abandoned to
+enforce a deadline. Discovery alone does not execute a
+provider operation or establish release authority. First-day authorization is
+created and then read in separate database statements so a fresh command does
+not depend on a second delivery to see its own authorization.
 
 The provider-free SND-19 production-port journey uses one persisted Role and
 Campaign Membership through the protected Publish command, injected fake
 enrichment provider, inactive Launch preparation and current-day authorization
-loader. The protected loader returns its content-free `blocked` outcome because
-the default-empty SND-20A ledgers contain no applicable evidence or
-authorization; the pure domain contract tests pin the underlying refusal as
+loader. This default-deny journey returns its content-free `blocked` outcome
+because it supplies neither account-bound evidence nor a release authorization;
+the pure domain contract tests pin the underlying refusal as
 `proof_unavailable`. The loader retains exactly
 one pending current-day authorization intent across replay, but allocates no
 authorization control or provider effect. The journey asserts that no provider

@@ -216,6 +216,15 @@ export type OutboundAttributionRunResult = Readonly<{
  */
 export const outboundOccurrenceToleranceMs = 60_000;
 
+type LocalAttributionState = {
+  consumedResourceIds: Set<string>;
+  refreshResourceIds: ReadonlySet<string> | null;
+  unresolved: Map<
+    string,
+    Readonly<{ observationIds: readonly string[]; reasonCode: string }>
+  >;
+};
+
 /**
  * Settle every provisional send this page of outbound history can support.
  *
@@ -225,6 +234,93 @@ export const outboundOccurrenceToleranceMs = 60_000;
  * the recovery of every other.
  */
 export async function settleOutboundAttribution(
+  ports: Parameters<typeof settleOutboundAttributionPass>[0],
+  request: Parameters<typeof settleOutboundAttributionPass>[1],
+): Promise<OutboundAttributionRunResult> {
+  const page = await ports.history.listOutbound({
+    createdFrom: request.createdFrom,
+    createdThrough: request.createdThrough,
+    cursor: request.cursor,
+    limit: request.pageSize,
+    previousCursors: request.previousCursors,
+    providerConnectionId: request.providerConnectionId,
+  });
+  const settlements = new Map<string, OutboundAttributionSettlement>();
+  const acknowledgements = new Map<
+    string,
+    OutboundAttributionRunResult["acknowledgements"][number]
+  >();
+  const establishedEvidence = new Set<string>();
+  const localState: LocalAttributionState = {
+    consumedResourceIds: new Set(),
+    refreshResourceIds: null,
+    unresolved: new Map(),
+  };
+  let result: OutboundAttributionRunResult;
+  // An old backlog page can contain the original send and its follow-ups.
+  // Acknowledging the first establishes immutable subject evidence used by the
+  // others. Refresh only local proofs on this identical complete page; never
+  // fetch again, change the cursor, or infer copy from a missing first send.
+  for (let pass = 0; ; pass += 1) {
+    result = await settleOutboundAttributionPass(
+      ports,
+      request,
+      page,
+      localState,
+    );
+    for (const settlement of result.settlements)
+      settlements.set(settlement.observationId, settlement);
+    const newlyEstablished: OutboundEvidenceRecord[] = [];
+    for (const acknowledgement of result.acknowledgements) {
+      acknowledgements.set(acknowledgement.providerResourceId, acknowledgement);
+      if (
+        ["acknowledged", "already_acknowledged"].includes(
+          acknowledgement.outcome,
+        ) &&
+        (acknowledgement.disposition === "attributed" ||
+          acknowledgement.reasonCode === "execution_evidence_ambiguous") &&
+        !establishedEvidence.has(acknowledgement.providerResourceId)
+      ) {
+        establishedEvidence.add(acknowledgement.providerResourceId);
+        const evidence = page.items.find(
+          (item) =>
+            item.providerResourceId === acknowledgement.providerResourceId,
+        );
+        if (evidence !== undefined) newlyEstablished.push(evidence);
+      }
+    }
+    // Only a previously unknown follow-up for this same recipient/mailbox/
+    // campaign can gain subject evidence from an earlier actual send. Progress
+    // for another member, incomplete payloads, and other refusal kinds cannot.
+    localState.refreshResourceIds = new Set(
+      page.items
+        .filter(
+          (item) =>
+            localState.unresolved.get(item.providerResourceId)?.reasonCode ===
+              "execution_evidence_not_found" &&
+            item.bodyText !== null &&
+            item.providerStep !== null &&
+            newlyEstablished.some(
+              (earlier) =>
+                earlier.providerCampaignId !== null &&
+                earlier.providerCampaignId === item.providerCampaignId &&
+                earlier.mailboxAddress === item.mailboxAddress &&
+                earlier.recipientAddress === item.recipientAddress &&
+                earlier.occurredAt.valueOf() < item.occurredAt.valueOf(),
+            ),
+        )
+        .map((item) => item.providerResourceId),
+    );
+    if (pass >= 2 || localState.refreshResourceIds.size === 0) break;
+  }
+  return Object.freeze({
+    ...result,
+    acknowledgements: Object.freeze([...acknowledgements.values()]),
+    settlements: Object.freeze([...settlements.values()]),
+  });
+}
+
+async function settleOutboundAttributionPass(
   ports: Readonly<{
     evidence: OutboundEvidenceAcknowledgementPort;
     history: OutboundHistoryPort;
@@ -240,16 +336,9 @@ export async function settleOutboundAttribution(
     providerConnectionId: string;
     settledAt: Date;
   }>,
+  page: Awaited<ReturnType<OutboundHistoryPort["listOutbound"]>>,
+  localState: LocalAttributionState,
 ): Promise<OutboundAttributionRunResult> {
-  const page = await ports.history.listOutbound({
-    createdFrom: request.createdFrom,
-    createdThrough: request.createdThrough,
-    cursor: request.cursor,
-    limit: request.pageSize,
-    previousCursors: request.previousCursors,
-    providerConnectionId: request.providerConnectionId,
-  });
-
   const resourceIds = new Set(
     page.items.map((item) => item.providerResourceId),
   );
@@ -295,11 +384,8 @@ export async function settleOutboundAttribution(
   const acknowledgements: Array<
     OutboundAttributionRunResult["acknowledgements"][number]
   > = [];
-  const durablyConsumedResourceIds = new Set<string>();
-  const unresolvedByResourceId = new Map<
-    string,
-    Readonly<{ observationIds: readonly string[]; reasonCode: string }>
-  >();
+  const durablyConsumedResourceIds = localState.consumedResourceIds;
+  const unresolvedByResourceId = localState.unresolved;
   const attributedByResourceId = new Map<string, readonly string[]>();
 
   const duplicateMessageGroups = new Map<string, OutboundEvidenceRecord[]>();
@@ -350,6 +436,15 @@ export async function settleOutboundAttribution(
 
   for (const evidence of page.items) {
     const lookup = lookupByResourceId.get(evidence.providerResourceId)!;
+    if (
+      localState.refreshResourceIds !== null &&
+      !localState.refreshResourceIds.has(evidence.providerResourceId)
+    )
+      continue;
+    unresolvedByResourceId.delete(evidence.providerResourceId);
+    // A refreshed decision must itself be acknowledged. A prior unresolved
+    // receipt cannot hide failure while promoting this resource's proof.
+    durablyConsumedResourceIds.delete(evidence.providerResourceId);
     if (contradictoryResourceIds.has(evidence.providerResourceId)) {
       unresolvedByResourceId.set(evidence.providerResourceId, {
         observationIds:
@@ -484,6 +579,7 @@ export async function settleOutboundAttribution(
         messageId: attribution.messageId,
         now: request.settledAt,
         observationId: observation.observationId,
+        providerStep: matchedEvidence.providerStep,
         sentBodyText: matchedEvidence.bodyText,
         sequenceStepExecutionId: attribution.sequenceStepExecutionId,
         subject: matchedEvidence.subject,
@@ -524,6 +620,11 @@ export async function settleOutboundAttribution(
   }
 
   for (const evidence of page.items) {
+    if (
+      localState.refreshResourceIds !== null &&
+      !localState.refreshResourceIds.has(evidence.providerResourceId)
+    )
+      continue;
     const unresolved = unresolvedByResourceId.get(evidence.providerResourceId);
     const attributed = attributedByResourceId.get(evidence.providerResourceId);
     if (unresolved === undefined && attributed === undefined) continue;

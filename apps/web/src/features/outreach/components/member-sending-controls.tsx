@@ -153,7 +153,7 @@ export function ResumeEnrollmentControl({
   return (
     <div className="space-y-2">
       {disabledReason === null ? (
-        <form action={submit} aria-busy={pending}>
+        <form action={submit} aria-busy={pending} data-outreach-mutation>
           <input type="hidden" name="roleId" value={roleId} />
           <input type="hidden" name="enrollmentId" value={enrollmentId} />
           <Button type="submit" size="sm" variant="ghost" disabled={pending}>

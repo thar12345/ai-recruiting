@@ -15,7 +15,10 @@ vi.mock("@/features/outreach/campaign-review-actions", () => reviewActions);
 import englishMessages from "../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { ClientReviewSection } from "./client-review-section";
+import {
+  ClientReviewFeedback,
+  ClientReviewSection,
+} from "./client-review-section";
 import type { CampaignReviewMutationState } from "@/features/outreach/campaign-review-action-state";
 import type {
   CampaignClientReviewView,
@@ -35,6 +38,33 @@ const sequence = englishMessages.Product.Outreach.sequence;
 const roleId = "11111111-1111-4111-8111-111111111111";
 const versionId = "33333333-3333-4333-8333-333333333333";
 const reviewedVersionId = "44444444-4444-4444-8444-444444444444";
+
+describe("campaign-control feedback reports intent, not provider confirmation", () => {
+  it.each([
+    [
+      "paused",
+      "Pause requested. Sending may continue until Instantly confirms the pause.",
+    ],
+    [
+      "resumed",
+      "Resume requested. Check Sending progress for Instantly confirmation.",
+    ],
+  ] as const)(
+    "keeps %s feedback honest before provider readback",
+    (code, copy) => {
+      renderWithIntl(
+        <ClientReviewFeedback
+          id="synthetic-control-feedback"
+          state={{ status: "success", code }}
+        />,
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(copy);
+      expect(screen.getByRole("status")).not.toHaveTextContent(
+        /Nothing is sending|one going out/u,
+      );
+    },
+  );
+});
 
 function step(
   id: string,

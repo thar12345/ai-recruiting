@@ -104,12 +104,15 @@ function Launch({
   // An archived Role can be stated without the sending projection: the Role's
   // own status is what stops the work, so an unreadable sending half still
   // gets the truthful card rather than the "could not be checked" one.
-  if (roleArchived) return <LaunchStoppedCard />;
-  if (sending.status !== "ready") return <LaunchUnavailableCard />;
   const progress =
     campaignSending.status === "ready"
-      ? withSendingSetupMailboxes(campaignSending.view, sending.view.inboxes)
+      ? withSendingSetupMailboxes(
+          campaignSending.view,
+          sending.status === "ready" ? sending.view.inboxes : [],
+        )
       : null;
+  if (roleArchived) return <LaunchStoppedCard progress={progress} />;
+  if (sending.status !== "ready") return <LaunchUnavailableCard />;
   return (
     <LaunchCard
       control={control}

@@ -37,8 +37,6 @@ export type ReassignDialogProps = Readonly<{
   candidateName: string;
   currentMailbox: string;
   currentSenderName: string;
-  deliveredSteps: number;
-  totalSteps: number;
   refusal?: ReassignRefusal | null;
   defaultOpen?: boolean;
   trigger?: ReactNode;
@@ -47,6 +45,8 @@ export type ReassignDialogProps = Readonly<{
     | Readonly<{ mode: "unavailable" }>
     | Readonly<{
         mode: "options";
+        deliveredSteps: number;
+        totalSteps: number;
         mailboxes: readonly ReassignMailboxOption[] | null;
       }>
   );
@@ -65,8 +65,6 @@ export function ReassignDialog(props: ReassignDialogProps) {
     candidateName,
     currentMailbox,
     currentSenderName,
-    deliveredSteps,
-    totalSteps,
     refusal = null,
     defaultOpen = false,
     trigger,
@@ -104,13 +102,18 @@ export function ReassignDialog(props: ReassignDialogProps) {
         <DialogHeader>
           <DialogTitle>{t("title", { name: candidateName })}</DialogTitle>
           <DialogDescription>
-            {t("received", {
-              mailbox: currentMailbox,
-              name: candidateName,
-              received: deliveredSteps,
-              sender: currentSenderName,
-              total: totalSteps,
-            })}
+            {props.mode === "unavailable"
+              ? t("currentSender", {
+                  mailbox: currentMailbox,
+                  sender: currentSenderName,
+                })
+              : t("received", {
+                  mailbox: currentMailbox,
+                  name: candidateName,
+                  received: props.deliveredSteps,
+                  sender: currentSenderName,
+                  total: props.totalSteps,
+                })}
           </DialogDescription>
         </DialogHeader>
 

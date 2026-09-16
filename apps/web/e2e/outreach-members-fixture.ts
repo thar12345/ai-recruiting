@@ -1,5 +1,5 @@
 import { fork } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 
 import { projectCrustCapabilityDiscoveryObservation } from "@provena/application";
@@ -10,6 +10,7 @@ import type { CampaignMembershipStatus } from "@provena/domain";
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
+import { localWorkerDatabaseUrl } from "../../../scripts/local/environment.js";
 import {
   appendConcurrentSequenceVersion,
   createOutreachFixture,
@@ -78,6 +79,33 @@ async function withMembersFixtureAdmin<T>(
   }
 }
 
+/** Use the real runtime login: the fixture owner may not assume worker roles. */
+async function withMembersFixtureWorker<T>(
+  operation: (client: Client) => Promise<T>,
+): Promise<T> {
+  const worker = new Client({
+    application_name: "provena_e2e_members_worker",
+    connectionString: localWorkerDatabaseUrl,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+  try {
+    await worker.connect();
+    await worker.query("begin");
+    const result = await operation(worker);
+    await worker.query("commit");
+    return result;
+  } catch (error) {
+    await worker.query("rollback").catch(() => undefined);
+    throw new Error(
+      `Synthetic Members worker failed${error instanceof Error ? `: ${error.message}` : ""}`,
+      { cause: error },
+    );
+  } finally {
+    await worker.end().catch(() => undefined);
+  }
+}
+
 /** Synthetic local rows only. History uses the protected legal transitions and is never deleted. */
 export async function createMembersFixture(
   memberId: string,
@@ -87,6 +115,7 @@ export async function createMembersFixture(
     reviewed?: boolean;
     brainApproved?: boolean;
     sequence?: boolean;
+    sequenceSteps?: Parameters<typeof appendConcurrentSequenceVersion>[2];
     launched?: boolean;
     paused?: boolean;
     excludedName?: string;
@@ -108,7 +137,11 @@ export async function createMembersFixture(
     },
   );
   if (options.sequence !== false) {
-    await appendConcurrentSequenceVersion(fixture.roleId, memberId);
+    await appendConcurrentSequenceVersion(
+      fixture.roleId,
+      memberId,
+      options.sequenceSteps,
+    );
     if (options.reviewed !== false && options.brainApproved !== false)
       await markSequenceClientReviewed(fixture.roleId, memberId);
   }
@@ -244,6 +277,259 @@ export async function createMembersFixture(
     };
   });
   return { ...fixture, ...result };
+}
+
+/** Observation fixtures, not delivery: each address and execution belongs to this Role. */
+export async function seedMemberSendingObservationEvidence(
+  roleId: string,
+): Promise<void> {
+  await withMembersFixtureOwner(async (owner) => {
+    await owner.query(
+      `update app.contact_methods contact
+       set value='synthetic-'||membership.id::text||'@example.test',
+           normalized_value='synthetic-'||membership.id::text||'@example.test'
+       from app.campaign_memberships membership
+       where membership.role_id=$1::uuid and contact.id=membership.selected_contact_method_id`,
+      [roleId],
+    );
+    await owner.query(
+      `insert into app.sending_address_ownership(
+         sending_inbox_id,company_id,normalized_email,person_id,
+         provider_campaign_id,sequence_enrollment_id,claimed_at)
+       select enrollment.sending_inbox_id,enrollment.company_id,contact.normalized_value,
+         enrollment.person_id,provider.id,enrollment.id,enrollment.enrolled_at
+       from app.sequence_enrollments enrollment
+       join app.campaign_memberships membership on membership.id=enrollment.campaign_membership_id
+       join app.contact_methods contact on contact.id=enrollment.contact_method_id
+       join app.provider_campaigns provider on provider.campaign_id=membership.campaign_id
+         and provider.sending_inbox_id=enrollment.sending_inbox_id and provider.retired_at is null
+       where membership.role_id=$1::uuid`,
+      [roleId],
+    );
+    await owner.query(
+      `insert into app.sequence_step_executions(
+         sequence_enrollment_id,campaign_version_id,provider_connection_id,
+         channel,candidacy_id,campaign_step_id,status,scheduled_for,attempt_number)
+       select enrollment.id,enrollment.campaign_version_id,enrollment.provider_connection_id,
+         'email',enrollment.candidacy_id,step.id,'scheduled',
+         enrollment.enrolled_at+step.position*interval '1 hour',1
+       from app.sequence_enrollments enrollment
+       join app.campaign_memberships membership on membership.id=enrollment.campaign_membership_id
+       join app.campaign_steps step on step.campaign_version_id=enrollment.campaign_version_id
+       where membership.role_id=$1::uuid`,
+      [roleId],
+    );
+  });
+}
+
+/** Runs the real worker-only reducers; never updates a displayed status directly. */
+export async function applySyntheticMemberSendingObservation(
+  roleId: string,
+  membershipId: string,
+  event: "first_send" | "final_send" | "reply",
+): Promise<void> {
+  const row = await withMembersFixtureOwner(async (owner) => {
+    const scope = await owner.query<{
+      enrollment_id: string;
+      version_id: string;
+      execution_id: string;
+      occurred_at: Date;
+      provider_connection_id: string;
+      provider_campaign_id: string;
+      campaign_external_id: string;
+      lead_email: string;
+      mailbox_address: string;
+    }>(
+      `select enrollment.id as enrollment_id,enrollment.campaign_version_id as version_id,
+         execution.id as execution_id,execution.scheduled_for as occurred_at,
+         enrollment.provider_connection_id,provider.id as provider_campaign_id,
+         mapping.external_id as campaign_external_id,contact.normalized_value as lead_email,
+         inbox.email::text as mailbox_address
+       from app.sequence_enrollments enrollment
+       join app.campaign_memberships membership on membership.id=enrollment.campaign_membership_id
+       join app.sequence_step_executions execution on execution.sequence_enrollment_id=enrollment.id
+       join app.campaign_steps step on step.id=execution.campaign_step_id
+       join app.contact_methods contact on contact.id=enrollment.contact_method_id
+       join app.sending_inboxes inbox on inbox.id=enrollment.sending_inbox_id
+       join app.provider_campaigns provider on provider.campaign_id=membership.campaign_id
+         and provider.sending_inbox_id=inbox.id and provider.retired_at is null
+       join app.provider_object_mappings mapping on mapping.id=provider.provider_mapping_id
+       where membership.role_id=$1::uuid and membership.id=$2::uuid and step.position=$3`,
+      [roleId, membershipId, event === "final_send" ? 2 : 1],
+    );
+    const row = scope.rows[0];
+    if (row === undefined || scope.rows.length !== 1)
+      throw new Error("Synthetic observation requires exactly one execution");
+    return row;
+  });
+  await withMembersFixtureWorker(async (worker) => {
+    const correlationId = randomUUID();
+    const externalId = `synthetic-${event}-${row.execution_id}`;
+    const evidenceHash = createHash("sha256").update(externalId).digest("hex");
+    const occurredAt =
+      event === "reply"
+        ? new Date(row.occurred_at.getTime() + 2 * 60 * 60_000)
+        : row.occurred_at;
+    const body = "Synthetic observation copy.";
+    const subject = "Synthetic observation subject";
+    const recorded = await worker.query<{ observation_id: string }>(
+      `select observation_id from private.record_sending_observation(
+         $1::uuid,$2::text,'reconcile',null,'email',$3::text,$4::timestamptz,
+         $4::timestamptz,$5::text,$6::uuid,null,$7::uuid,null,
+         $8::text,$9::text,$10::text,$6::uuid,
+         $11::text,null,$12::text,$13::boolean,$14::text,$15::text,$13::boolean)`,
+      [
+        row.provider_connection_id,
+        event === "reply" ? "reply" : "send",
+        externalId,
+        occurredAt,
+        evidenceHash,
+        row.enrollment_id,
+        correlationId,
+        row.campaign_external_id,
+        row.mailbox_address,
+        row.lead_email,
+        event === "reply" ? externalId : null,
+        event === "reply" ? body : null,
+        event === "reply" ? false : null,
+        event === "reply" ? subject : null,
+        event === "reply" ? row.lead_email : null,
+      ],
+    );
+    const observationId = recorded.rows[0]?.observation_id;
+    if (observationId === undefined)
+      throw new Error("Synthetic observation was not recorded");
+    if (event === "reply") {
+      const reply = await worker.query<{ outcome: string }>(
+        `select outcome from private.record_reply(
+           $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::text,$1::uuid,
+           $7::text,null,$8::text,false,$9::text,$10::timestamptz,false,null,$11::uuid,$5::text)`,
+        [
+          row.enrollment_id,
+          observationId,
+          row.provider_connection_id,
+          row.provider_campaign_id,
+          row.lead_email,
+          row.mailbox_address,
+          externalId,
+          body,
+          subject,
+          occurredAt,
+          correlationId,
+        ],
+      );
+      if (reply.rows[0]?.outcome !== "recorded")
+        throw new Error("Synthetic reply was not applied");
+      return;
+    }
+    const sent = await worker.query<{ outcome: string; message_id: string }>(
+      `select outcome,message_id from private.record_send_confirmed(
+         $1::uuid,$2::uuid,$3::text,$4::text,$5::text,$6::timestamptz,null,$7::uuid)`,
+      [
+        row.enrollment_id,
+        observationId,
+        externalId,
+        body,
+        subject,
+        occurredAt,
+        correlationId,
+      ],
+    );
+    const messageId = sent.rows[0]?.message_id;
+    if (sent.rows[0]?.outcome !== "recorded" || messageId === undefined)
+      throw new Error("Synthetic send was not applied");
+    const attributed = await worker.query<{ outcome: string }>(
+      `select outcome from private.settle_sending_observation_attribution(
+         $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::text,$7::text,now())`,
+      [
+        observationId,
+        row.execution_id,
+        row.version_id,
+        messageId,
+        externalId,
+        body,
+        subject,
+      ],
+    );
+    if (attributed.rows[0]?.outcome !== "settled")
+      throw new Error("Synthetic send attribution was not applied");
+  });
+}
+
+/** Synthetic lead-scoped readback through the real claim/dispatch/settlement fence. */
+export async function confirmSyntheticMemberSendingControl(
+  roleId: string,
+  membershipId: string,
+  kind: "stop" | "resume",
+  cause: "manual" | "mailbox_unusable" | "reply",
+): Promise<void> {
+  const transitionId = await withMembersFixtureOwner(async (owner) => {
+    const pending = await owner.query<{ id: string }>(
+      `select id from app.enrollment_control_transitions
+       where role_id=$1::uuid and campaign_membership_id=$2::uuid
+         and kind=$3::text and cause=$4::text and state='pending'`,
+      [roleId, membershipId, kind, cause],
+    );
+    const transitionId = pending.rows[0]?.id;
+    if (transitionId === undefined || pending.rows.length !== 1)
+      throw new Error(`Synthetic ${kind} requires exactly one pending control`);
+    return transitionId;
+  });
+  await withMembersFixtureWorker(async (worker) => {
+    const claimToken = randomUUID();
+    const claimed = await worker.query<{
+      outcome: string;
+      control_generation: string;
+      provider_campaign_id: string;
+    }>(
+      `select outcome,control_generation,provider_campaign_id
+       from private.claim_enrollment_control_request(
+         $1::uuid,'synthetic-browser-observation',$2::uuid,$3::uuid,120)`,
+      [transitionId, claimToken, randomUUID()],
+    );
+    const claim = claimed.rows[0];
+    if (claim?.outcome !== "claimed")
+      throw new Error(`Synthetic ${kind} was not claimed`);
+    const dispatched = await worker.query<{ outcome: string }>(
+      `select private.mark_enrollment_control_request_dispatched(
+         $1::uuid,$2::uuid) as outcome`,
+      [transitionId, claimToken],
+    );
+    if (dispatched.rows[0]?.outcome !== "dispatched")
+      throw new Error(`Synthetic ${kind} dispatch was not recorded`);
+    const readback =
+      kind === "stop"
+        ? `select outcome from private.record_enrollment_stopped(
+             $1::uuid,$2::uuid,$3::bigint,pg_catalog.jsonb_build_object(
+               'providerCampaignId',$4::uuid,'scope','lead',
+               'observedAt',pg_catalog.clock_timestamp(),'leadInterestStatus',-1))`
+        : `select outcome from private.record_enrollment_resumed(
+             $1::uuid,$2::uuid,$3::bigint,pg_catalog.jsonb_build_object(
+               'providerCampaignId',$4::uuid,'scope','lead',
+               'observedAt',pg_catalog.clock_timestamp(),
+               'leadState','active','leadInterestStatus',null))`;
+    const settled = await worker.query<{ outcome: string }>(readback, [
+      transitionId,
+      claimToken,
+      claim.control_generation,
+      claim.provider_campaign_id,
+    ]);
+    if (settled.rows[0]?.outcome !== (kind === "stop" ? "stopped" : "resumed"))
+      throw new Error(`Synthetic ${kind} readback was not confirmed`);
+  });
+}
+
+/** Reply tests use the same protected Stop settlement as a Member's manual Stop. */
+export async function confirmSyntheticMemberReplyStop(
+  roleId: string,
+  membershipId: string,
+): Promise<void> {
+  await confirmSyntheticMemberSendingControl(
+    roleId,
+    membershipId,
+    "stop",
+    "reply",
+  );
 }
 
 export async function seedMemberSendingEnrollments(
@@ -702,6 +988,20 @@ export async function readEnrichmentIntentFootprint(roleId: string): Promise<
       outboxEvents: row.outbox_events,
       workItems: row.work_items,
     };
+  });
+}
+
+/** Existing synthetic control history is retained; only a change is a new effect. */
+export async function readInstantlyProviderEffectCount(): Promise<number> {
+  return withMembersFixtureOwner(async (owner) => {
+    const result = await owner.query<{ total: number }>(
+      `select count(*)::integer as total from app.idempotency_records
+       where scope = 'provider_effect:instantly'`,
+    );
+    const total = result.rows[0]?.total;
+    if (total === undefined)
+      throw new Error("Synthetic provider effect count unavailable");
+    return total;
   });
 }
 

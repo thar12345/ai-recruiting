@@ -180,6 +180,8 @@ export interface SendingFactStore {
       messageId: string;
       now: Date;
       observationId: string;
+      /** Actual outbound provider coordinate; absent legacy callers fail closed on ambiguity. */
+      providerStep?: string;
       sentBodyText: string;
       sequenceStepExecutionId: string;
       subject: string;

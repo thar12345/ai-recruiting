@@ -15,6 +15,7 @@ function store(
   overrides: Partial<SendingProviderStateRecoveryStore> = {},
 ): SendingProviderStateRecoveryStore {
   return {
+    reconcileSequenceCompletions: vi.fn(async () => 0),
     listProviderCampaignRecoveryCandidates: vi.fn(async () => []),
     listSuppressedLeadRecoveryCandidates: vi.fn(async () => []),
     recordProviderCampaignRecovery: vi.fn(async () => ({
@@ -57,6 +58,34 @@ const runInput = {
 };
 
 describe("SND-15 provider state recovery", () => {
+  it("recovers a bounded completion batch even without a provider connection", async () => {
+    const recoveryStore = store({
+      reconcileSequenceCompletions: vi.fn(async () => 7),
+    });
+    await expect(
+      recoverSendingProviderState(
+        { provider: null, store: recoveryStore },
+        runInput,
+      ),
+    ).resolves.toMatchObject({ sequencesCompleted: 7 });
+    expect(recoveryStore.reconcileSequenceCompletions).toHaveBeenCalledWith(
+      100,
+    );
+    expect(
+      recoveryStore.listProviderCampaignRecoveryCandidates,
+    ).not.toHaveBeenCalled();
+  });
+
+  it("does not start completion recovery after the run budget expires", async () => {
+    const recoveryStore = store();
+    await expect(
+      recoverSendingProviderState(
+        { provider: null, store: recoveryStore },
+        { ...runInput, deadline: runInput.now() },
+      ),
+    ).resolves.toMatchObject({ sequencesCompleted: 0 });
+    expect(recoveryStore.reconcileSequenceCompletions).not.toHaveBeenCalled();
+  });
   it("treats only definite 404 as missing and preserves outages as retries", async () => {
     const record = vi.fn(async () => ({
       heldEnrollments: 2,
@@ -198,6 +227,76 @@ describe("SND-15 provider state recovery", () => {
     ).resolves.toMatchObject({ leadsExamined: 0, retries: 1 });
     expect(recover).toHaveBeenCalledWith(
       expect.objectContaining({ observedState: "unavailable" }),
+    );
+  });
+
+  it("exhausts provider-sized pages before recovering a 200-lead suppression group", async () => {
+    const candidates = Array.from({ length: 200 }, (_, index) => ({
+      leadEmail: `candidate-${String(index)}@example.invalid`,
+      providerCampaignId: campaignId,
+      providerConnectionId: connectionId,
+      providerExternalId: externalId,
+      sequenceEnrollmentId: `enrollment-${String(index)}`,
+    }));
+    const recoveryStore = store({
+      listSuppressedLeadRecoveryCandidates: vi.fn(async () => candidates),
+    });
+    const listLeads = vi.fn<SendingCampaignPort["listLeads"]>(
+      async (request) => {
+        if (request.limit > 100)
+          return {
+            outcome: "rejected",
+            errorCode: "provider_request_invalid",
+            kind: "invalid_request",
+            retryable: false,
+          };
+        expect(
+          recoveryStore.recordSuppressedLeadRecovery,
+        ).not.toHaveBeenCalled();
+        const start = request.cursor === null ? 0 : 100;
+        return {
+          outcome: "accepted",
+          value: {
+            items: candidates
+              .slice(start, start + request.limit)
+              .map((candidate) => ({
+                campaignId: externalId,
+                email: candidate.leadEmail,
+                enrollmentId: candidate.sequenceEnrollmentId,
+                id: `lead-${candidate.sequenceEnrollmentId}`,
+                interestStatus: null,
+                lastStep: null,
+                rawStatus: 1,
+                replyCount: 0,
+                status: "active",
+              })),
+            nextCursor: start === 0 ? "second-page" : null,
+            pagination: start === 0 ? "more" : "exhausted",
+          },
+        };
+      },
+    );
+
+    await expect(
+      recoverSendingProviderState(
+        { provider: provider({ listLeads }), store: recoveryStore },
+        runInput,
+      ),
+    ).resolves.toMatchObject({ leadsExamined: 200, retries: 0 });
+    expect(listLeads).toHaveBeenCalledTimes(2);
+    expect(listLeads).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: "second-page", limit: 100 }),
+      expect.anything(),
+    );
+    expect(recoveryStore.recordSuppressedLeadRecovery).toHaveBeenCalledTimes(
+      200,
+    );
+    expect(recoveryStore.recordSuppressedLeadRecovery).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sequenceEnrollmentId: "enrollment-199",
+        observedState: "active",
+        providerLeadId: "lead-enrollment-199",
+      }),
     );
   });
 

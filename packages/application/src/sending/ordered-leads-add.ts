@@ -131,20 +131,47 @@ function leadInputs(
 }
 
 /**
- * Turn one listing into per-member evidence. A member the listing does not
- * mention stays `not_observed`: absence is not refusal, however complete the
- * page claimed to be, and only a documented per-item response may refuse.
+ * Turn an exhausted listing into per-member evidence. A member the listing
+ * does not mention stays `not_observed`: absence is not refusal, and only a
+ * documented per-item response may refuse. An incomplete listing cannot prove
+ * uniqueness: a missing page may contain a conflicting identity.
  */
 function itemsFromListing(
   batch: FrozenReleaseBatch,
   members: readonly FrozenReleaseMember[],
   observed: readonly SendingLeadSnapshot[],
 ): readonly PendingEnrollmentItem[] {
-  const byEnrollment = new Map(
-    observed
-      .filter((lead) => lead.enrollmentId !== null)
-      .map((lead) => [lead.enrollmentId as string, lead]),
-  );
+  const byEnrollment = new Map<string, SendingLeadSnapshot | null>();
+  const byProviderId = new Map<string, SendingLeadSnapshot | null>();
+  const sameIdentity = (
+    left: SendingLeadSnapshot,
+    right: SendingLeadSnapshot,
+  ) =>
+    left.id === right.id &&
+    left.enrollmentId === right.enrollmentId &&
+    left.campaignId === right.campaignId &&
+    left.email?.toLowerCase() === right.email?.toLowerCase();
+  // Pagination can repeat a row. Reuse it only while every identity axis
+  // agrees; conflicting rows must never become a last-match-wins adoption.
+  for (const lead of observed) {
+    const previousId = byProviderId.get(lead.id);
+    byProviderId.set(
+      lead.id,
+      previousId === undefined ||
+        (previousId !== null && sameIdentity(previousId, lead))
+        ? lead
+        : null,
+    );
+    if (lead.enrollmentId === null) continue;
+    const previousEnrollment = byEnrollment.get(lead.enrollmentId);
+    byEnrollment.set(
+      lead.enrollmentId,
+      previousEnrollment === undefined ||
+        (previousEnrollment !== null && sameIdentity(previousEnrollment, lead))
+        ? lead
+        : null,
+    );
+  }
   return members.map((member) => {
     const lead = byEnrollment.get(member.sequenceEnrollmentId);
     // Every identity axis must agree. A provider row matching the address but
@@ -152,8 +179,10 @@ function itemsFromListing(
     // one person's enrollment to another's provider record.
     if (
       lead === undefined ||
+      lead === null ||
+      byProviderId.get(lead.id) === null ||
       lead.email === null ||
-      lead.email !== member.normalizedEmail ||
+      lead.email.toLowerCase() !== member.normalizedEmail ||
       lead.campaignId !== batch.providerCampaignExternalId
     ) {
       return {
@@ -460,7 +489,11 @@ export async function runOrderedLeadsAdd(
     }
   }
 
-  const items = itemsFromListing(batch, members, observed);
+  const items = itemsFromListing(
+    batch,
+    members,
+    listingComplete ? observed : [],
+  );
   const resolution =
     listingComplete && items.every((item) => item.outcome === "accepted")
       ? ("confirmed" as const)

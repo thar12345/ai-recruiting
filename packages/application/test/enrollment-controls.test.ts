@@ -125,7 +125,7 @@ describe("processEnrollmentControl", () => {
         targetStore.markEnrollmentControlDispatched,
       ).not.toHaveBeenCalled();
       expect(targetProvider.resumeLead).not.toHaveBeenCalled();
-      expect(targetProvider.listLeads).not.toHaveBeenCalled();
+      expect(targetProvider.listLeads).toHaveBeenCalledTimes(1);
       expect(targetStore.releaseEnrollmentControlClaim).toHaveBeenCalledWith({
         claimToken,
         transitionId,
@@ -227,6 +227,194 @@ describe("processEnrollmentControl", () => {
     );
   });
 
+  it.each([
+    ["unknown", -3],
+    ["unknown", 999],
+    ["bounced", -1],
+  ] as const)(
+    "does not certify Resume from a %s lead with provider status %i",
+    async (status, rawStatus) => {
+      const targetStore = store();
+      vi.mocked(targetStore.claimEnrollmentControl).mockResolvedValue({
+        ...claimed("resume"),
+        claimMode: "reconcile",
+      });
+      vi.mocked(targetStore.settleEnrollmentControl).mockResolvedValue({
+        outcome: "resumed",
+        unconfirmedAttempts: 0,
+      });
+      const targetProvider = provider();
+      vi.mocked(targetProvider.listLeads).mockResolvedValue({
+        outcome: "accepted",
+        value: {
+          items: [
+            {
+              campaignId: "provider-campaign-1",
+              email: "person@example.test",
+              enrollmentId: transitionId,
+              id: "provider-lead-1",
+              interestStatus: null,
+              lastStep: null,
+              rawStatus,
+              replyCount: 0,
+              status,
+            },
+          ],
+          nextCursor: null,
+          pagination: "exhausted",
+        },
+      });
+
+      await expect(
+        processEnrollmentControl(
+          {
+            clock: { now: () => new Date("2026-09-08T14:00:01.000Z") },
+            provider: targetProvider,
+            store: targetStore,
+          },
+          { claimToken, effectToken, now, transitionId, workerId: "worker-1" },
+        ),
+      ).resolves.toEqual({
+        outcome: "retry",
+        reasonCode: "lead_read_unavailable",
+      });
+
+      expect(targetStore.settleEnrollmentControl).not.toHaveBeenCalled();
+      expect(targetStore.recordEnrollmentControlFailure).toHaveBeenCalledWith({
+        claimToken,
+        errorCode: "lead_read_unavailable",
+        permanent: false,
+        transitionId,
+      });
+    },
+  );
+
+  it.each(["before dispatch", "after dispatch", "reconcile"] as const)(
+    "does not resume a lead with a provider-observed reply during %s",
+    async (stage) => {
+      const claimMode = stage === "reconcile" ? "reconcile" : "perform";
+      const targetStore = store();
+      vi.mocked(targetStore.claimEnrollmentControl).mockResolvedValue({
+        ...claimed("resume"),
+        claimMode,
+      });
+      vi.mocked(targetStore.settleEnrollmentControl).mockResolvedValue({
+        outcome: "resumed",
+        unconfirmedAttempts: 0,
+      });
+      const targetProvider = provider();
+      vi.mocked(targetProvider.listLeads).mockResolvedValue({
+        outcome: "accepted",
+        value: {
+          items: [
+            {
+              campaignId: "provider-campaign-1",
+              email: "person@example.test",
+              enrollmentId: transitionId,
+              id: "provider-lead-1",
+              interestStatus: null,
+              lastStep: null,
+              rawStatus: 1,
+              replyCount: 1,
+              status: "active",
+            },
+          ],
+          nextCursor: null,
+          pagination: "exhausted",
+        },
+      });
+      if (stage === "after dispatch") {
+        const noReply = await provider().listLeads(
+          {
+            campaignId: "provider-campaign-1",
+            cursor: null,
+            emails: ["person@example.test"],
+            limit: 100,
+            previousCursors: [],
+          },
+          {
+            correlationId,
+            deadline: new Date(now.getTime() + 30_000),
+            idempotencyKey: transitionId,
+            providerConnectionId,
+            reconciliationTag: transitionId,
+          },
+        );
+        vi.mocked(targetProvider.listLeads).mockResolvedValueOnce(noReply);
+      }
+
+      await expect(
+        processEnrollmentControl(
+          {
+            clock: { now: () => new Date("2026-09-08T14:00:01.000Z") },
+            provider: targetProvider,
+            store: targetStore,
+          },
+          { claimToken, effectToken, now, transitionId, workerId: "worker-1" },
+        ),
+      ).resolves.toEqual({
+        outcome: stage === "before dispatch" ? "blocked" : "retry",
+        reasonCode: "lead_reply_observed",
+      });
+
+      expect(targetStore.settleEnrollmentControl).not.toHaveBeenCalled();
+      const dispatchedCalls = stage === "after dispatch" ? 1 : 0;
+      expect(targetProvider.resumeLead).toHaveBeenCalledTimes(dispatchedCalls);
+      expect(targetStore.admit).toHaveBeenCalledTimes(dispatchedCalls);
+      expect(targetStore.markEnrollmentControlDispatched).toHaveBeenCalledTimes(
+        dispatchedCalls,
+      );
+      if (stage === "before dispatch")
+        expect(targetStore.releaseEnrollmentControlClaim).toHaveBeenCalledWith({
+          claimToken,
+          transitionId,
+        });
+      else
+        expect(targetStore.recordEnrollmentControlFailure).toHaveBeenCalledWith(
+          {
+            claimToken,
+            errorCode: "lead_reply_observed",
+            permanent: false,
+            transitionId,
+          },
+        );
+    },
+  );
+
+  it("releases an undispatched Resume when its provider reply preflight is unavailable", async () => {
+    const targetStore = store();
+    vi.mocked(targetStore.claimEnrollmentControl).mockResolvedValue(
+      claimed("resume"),
+    );
+    const targetProvider = provider();
+    vi.mocked(targetProvider.listLeads).mockResolvedValue({
+      outcome: "rejected",
+      errorCode: "provider_http_503",
+      kind: "transient",
+      retryable: true,
+    });
+    await expect(
+      processEnrollmentControl(
+        {
+          clock: { now: () => now },
+          provider: targetProvider,
+          store: targetStore,
+        },
+        { claimToken, effectToken, now, transitionId, workerId: "worker-1" },
+      ),
+    ).resolves.toEqual({
+      outcome: "retry",
+      reasonCode: "lead_read_unavailable",
+    });
+    expect(targetStore.releaseEnrollmentControlClaim).toHaveBeenCalledWith({
+      claimToken,
+      transitionId,
+    });
+    expect(targetStore.markEnrollmentControlDispatched).not.toHaveBeenCalled();
+    expect(targetStore.admit).not.toHaveBeenCalled();
+    expect(targetProvider.resumeLead).not.toHaveBeenCalled();
+  });
+
   it("releases an inconclusive settlement for immediate readback retry", async () => {
     const targetStore = store();
     vi.mocked(targetStore.settleEnrollmentControl).mockResolvedValue({
@@ -244,6 +432,132 @@ describe("processEnrollmentControl", () => {
       ),
     ).resolves.toEqual({ outcome: "retry", reasonCode: "unconfirmed" });
     expect(targetStore.releaseEnrollmentControlClaim).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "bounced",
+    "completed",
+    "unsubscribed",
+    "unknown",
+    "missing",
+  ] as const)(
+    "does not dispatch Resume when provider preflight reports %s",
+    async (status) => {
+      const targetStore = store();
+      vi.mocked(targetStore.claimEnrollmentControl).mockResolvedValue(
+        claimed("resume"),
+      );
+      const targetProvider = provider();
+      vi.mocked(targetProvider.listLeads).mockResolvedValue({
+        outcome: "accepted",
+        value: {
+          items:
+            status === "missing"
+              ? []
+              : [
+                  {
+                    campaignId: "provider-campaign-1",
+                    email: "person@example.test",
+                    enrollmentId: transitionId,
+                    id: "provider-lead-1",
+                    interestStatus: null,
+                    lastStep: null,
+                    rawStatus: status === "completed" ? 3 : -1,
+                    replyCount: 0,
+                    status,
+                  },
+                ],
+          nextCursor: null,
+          pagination: "exhausted",
+        },
+      });
+      await expect(
+        processEnrollmentControl(
+          {
+            clock: { now: () => now },
+            provider: targetProvider,
+            store: targetStore,
+          },
+          { claimToken, effectToken, now, transitionId, workerId: "worker-1" },
+        ),
+      ).resolves.toEqual({
+        outcome: "retry",
+        reasonCode: "lead_read_unavailable",
+      });
+      expect(targetProvider.resumeLead).not.toHaveBeenCalled();
+      expect(targetStore.admit).not.toHaveBeenCalled();
+      expect(
+        targetStore.markEnrollmentControlDispatched,
+      ).not.toHaveBeenCalled();
+      expect(targetStore.releaseEnrollmentControlClaim).toHaveBeenCalledWith({
+        claimToken,
+        transitionId,
+      });
+    },
+  );
+
+  it("preserves legitimate Resume of a completed lead carrying the acknowledged stop interest", async () => {
+    const targetStore = store();
+    vi.mocked(targetStore.claimEnrollmentControl).mockResolvedValue(
+      claimed("resume"),
+    );
+    const targetProvider = provider();
+    vi.mocked(targetProvider.listLeads).mockResolvedValue({
+      outcome: "accepted",
+      value: {
+        items: [
+          {
+            campaignId: "provider-campaign-1",
+            email: "person@example.test",
+            enrollmentId: transitionId,
+            id: "provider-lead-1",
+            interestStatus: -1,
+            lastStep: null,
+            rawStatus: 3,
+            replyCount: 0,
+            status: "completed",
+          },
+        ],
+        nextCursor: null,
+        pagination: "exhausted",
+      },
+    });
+    await processEnrollmentControl(
+      {
+        clock: { now: () => now },
+        provider: targetProvider,
+        store: targetStore,
+      },
+      { claimToken, effectToken, now, transitionId, workerId: "worker-1" },
+    );
+    expect(targetProvider.resumeLead).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases Resume if preflight and admission exhaust the provider deadline", async () => {
+    const targetStore = store();
+    vi.mocked(targetStore.claimEnrollmentControl).mockResolvedValue(
+      claimed("resume"),
+    );
+    const targetProvider = provider();
+    await expect(
+      processEnrollmentControl(
+        {
+          clock: { now: () => new Date(now.getTime() + 30_000) },
+          provider: targetProvider,
+          store: targetStore,
+        },
+        { claimToken, effectToken, now, transitionId, workerId: "worker-1" },
+      ),
+    ).resolves.toEqual({
+      outcome: "retry",
+      reasonCode: "provider_deadline_expired_before_call",
+    });
+    expect(targetProvider.resumeLead).not.toHaveBeenCalled();
+    expect(targetStore.markEnrollmentControlDispatched).not.toHaveBeenCalled();
+    expect(targetStore.releaseEnrollmentControlClaim).toHaveBeenCalledWith({
+      claimToken,
+      transitionId,
+    });
   });
 
   it("fails closed without configuration before taking a database claim", async () => {

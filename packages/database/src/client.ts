@@ -266,6 +266,14 @@ import {
   createSendingDayAuthorizationRepository,
   type SendingDayAuthorizationDatabaseStore,
 } from "./sending-day-authorization-repository.ts";
+import {
+  createSendingDayControlRecoveryRepository,
+  type SendingDayControlRecoveryStore,
+} from "./sending-day-control-recovery-repository.ts";
+import {
+  createPendingSendingDayCommandsRepository,
+  type PendingSendingDayCommandsStore,
+} from "./sending-pending-day-commands-repository.ts";
 import type { CampaignBodySanitizerPort } from "@provena/application";
 import { createStrategyGenerationCommandRepository } from "./strategy-generation-command-repository.ts";
 import { createStrategyGenerationRepository } from "./strategy-generation-repository.ts";
@@ -326,6 +334,7 @@ export interface CreateDatabaseOptions {
 
 export interface Database
   extends
+    SendingDayControlRecoveryStore,
     Pick<
       HeyReachExportPorts,
       "loadExportReplay" | "loadExportCandidates" | "commitExport"
@@ -405,6 +414,7 @@ export interface Database
     SendingSyncDatabaseStore,
     SendingLaunchDatabaseStore,
     Partial<SendingDayAuthorizationDatabaseStore>,
+    Partial<PendingSendingDayCommandsStore>,
     RoleSourcingActivationStore,
     SourcingEvaluationDeliveryStore,
     SourcingEvaluationReadStore,
@@ -798,6 +808,12 @@ export function createDatabase(
     options.campaignBodySanitizer ?? {
       sanitizeBody: () => ({ ok: false, refusals: [] }),
     },
+  );
+  const sendingDayControlRecovery = createSendingDayControlRecoveryRepository(
+    executeMemberAccessQuery,
+  );
+  const pendingSendingDayCommands = createPendingSendingDayCommandsRepository(
+    executeMemberAccessQuery,
   );
   const sendingWebhooks = createSendingWebhookRepository(
     executeMemberAccessQuery,
@@ -1784,6 +1800,15 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return sendingHistory.recordInboundObservation(...arguments_);
     },
+    reconcileSequenceCompletions: async (
+      ...arguments_: Parameters<
+        SendingProviderStateRecoveryStore["reconcileSequenceCompletions"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingProviderState.reconcileSequenceCompletions(...arguments_);
+    },
     listProviderCampaignRecoveryCandidates: async (
       ...arguments_: Parameters<
         SendingProviderStateRecoveryStore["listProviderCampaignRecoveryCandidates"]
@@ -2303,6 +2328,27 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return sendingDayAuthorization.loadNextSendingDayControl(...arguments_);
+    },
+    listSendingDayControlRecovery: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingDayControlRecovery.listSendingDayControlRecovery(
+        ...arguments_,
+      );
+    },
+    listPendingSendingDayCommands: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return pendingSendingDayCommands.listPendingSendingDayCommands(
+        ...arguments_,
+      );
+    },
+    loadSendingDayControlRecovery: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingDayControlRecovery.loadSendingDayControlRecovery(
+        ...arguments_,
+      );
     },
     settleSendingDayControl: async (...arguments_) => {
       if (closed || options.runtime !== "worker")

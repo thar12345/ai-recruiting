@@ -148,11 +148,6 @@ function MembersBody({
               {t(`notSending.${view.notSendingReason}`)}
             </p>
           ) : null}
-          {view.unmatchedReplies !== null && view.unmatchedReplies > 0 ? (
-            <p className="type-caption text-muted-foreground">
-              {t("unmatchedReplies", { count: view.unmatchedReplies })}
-            </p>
-          ) : null}
           <MembersTable view={view} />
         </>
       ) : null}
@@ -164,9 +159,12 @@ function MembersBody({
 export function MembersCard({
   data,
   gate,
+  refreshSending = false,
 }: {
   data: MembersData;
   gate: MembersGate;
+  /** Keep provider progress recoverable when the Sending setup refresh owner cannot mount. */
+  refreshSending?: boolean;
 }) {
   const t = useTranslations("Product.Outreach.members");
   const exportT = useTranslations("Product.Outreach.members.export");
@@ -192,10 +190,11 @@ export function MembersCard({
   return (
     <MembersRefreshProvider
       pendingMembers={
-        data.status === "ready" &&
-        data.view.pending &&
-        !locked &&
-        !data.view.archived
+        refreshSending ||
+        (data.status === "ready" &&
+          !data.view.archived &&
+          !locked &&
+          data.view.pending)
       }
     >
       <section
@@ -264,6 +263,14 @@ export function MembersCard({
             {data.status === "ready" && !locked ? (
               <>
                 <MembersSummaryLine summary={data.view.summary} gate={gate} />
+                {data.view.unmatchedReplies !== null &&
+                data.view.unmatchedReplies > 0 ? (
+                  <p className="type-caption text-muted-foreground">
+                    {t("unmatchedReplies", {
+                      count: data.view.unmatchedReplies,
+                    })}
+                  </p>
+                ) : null}
                 {data.view.summary.kind === "members" ? (
                   <Badge
                     variant={phaseVariant}

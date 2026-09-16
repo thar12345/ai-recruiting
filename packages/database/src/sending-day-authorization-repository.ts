@@ -38,7 +38,11 @@ export type PauseSendingDayControlLoad =
     }>;
 
 export interface SendingDayAuthorizationDatabaseStore {
-  loadNextSendingDayControl: SendingDayAuthorizationStore["loadNext"];
+  /** Credential binding is worker configuration, never part of the event/request. */
+  loadNextSendingDayControl(
+    request: SendingDayAuthorizationRequest,
+    providerCredentialSha256?: string,
+  ): ReturnType<SendingDayAuthorizationStore["loadNext"]>;
   settleSendingDayControl: SendingDayAuthorizationStore["settle"];
   claimSendingDayControl: SendingControlStore["claim"];
   recheckSendingDayControl: SendingControlStore["recheck"];
@@ -123,14 +127,14 @@ export function sendingDayAuthorizationPortsFor(
   return Object.freeze({
     days: {
       loadNext: store.loadNextSendingDayControl,
-      settle: (input) =>
-        store.settleSendingDayControl({ ...input, readback: null }),
+      settle: store.settleSendingDayControl,
     } satisfies SendingDayAuthorizationStore,
     controls: {
       admit: async () => Object.freeze({ outcome: "unavailable" as const }),
       claim: store.claimSendingDayControl,
       recheck: store.recheckSendingDayControl,
-      settle: store.settleSendingDayControl,
+      settle: (input) =>
+        store.settleSendingDayControl({ ...input, readback: null }),
       readSettlement: store.readSendingDayControlSettlement,
     } satisfies SendingControlStore,
   });
@@ -205,13 +209,19 @@ export function createSendingDayAuthorizationRepository(
   sanitizer: CampaignBodySanitizerPort,
 ): SendingDayAuthorizationDatabaseStore {
   const store: SendingDayAuthorizationDatabaseStore = {
-    async loadNextSendingDayControl(request: SendingDayAuthorizationRequest) {
+    async loadNextSendingDayControl(request, providerCredentialSha256) {
       for (let attempt = 0; attempt < 2; attempt++) {
         const candidateId = crypto.randomUUID();
         const loaded = resultValue(
-          await execute`select private.load_sending_day_control_candidate(
+          providerCredentialSha256 === undefined
+            ? await execute`select private.load_sending_day_control_candidate(
             ${request.providerCampaignId}::uuid,${request.requestOutboxId}::uuid,
             ${request.caller},${request.correlationId}::uuid,${candidateId}::uuid
+          ) as value`
+            : await execute`select private.load_authorized_sending_day_control_candidate(
+            ${request.providerCampaignId}::uuid,${request.requestOutboxId}::uuid,
+            ${request.caller},${request.correlationId}::uuid,${candidateId}::uuid,
+            ${providerCredentialSha256}::text
           ) as value`,
         );
         if (
@@ -228,9 +238,9 @@ export function createSendingDayAuthorizationRepository(
           verifiedCapabilities?: unknown;
         } | null;
         const caller = String(request.caller);
-        // M12 deliberately projects an exact empty capability-proof set until
-        // SND-20 installs durable provider evidence. Preserve that default-off
-        // boundary before preparing or allocating a provider control. The
+        // Only the scoped protected loader can project current, account-bound
+        // release evidence. Preserve the default-off boundary before preparing
+        // or allocating a provider control. The
         // first call may retain its replay-safe authorize_day intent in SQL;
         // every later delivery must still converge on the same public block.
         if (
@@ -281,12 +291,22 @@ export function createSendingDayAuthorizationRepository(
           const mapping =
             serialization === null
               ? null
-              : serialization.sourceSteps.map((sourceStep, index) => ({
-                  position: index + 1,
-                  providerDelay: providerSteps?.[index]?.delay,
-                  sourceStepId: sourceStep.sourceStepId,
-                  sourcePosition: sourceStep.position,
-                }));
+              : serialization.sourceSteps.map((sourceStep, index) => {
+                  const providerStep = providerSteps?.[index];
+                  if (providerStep === undefined)
+                    throw new Error(
+                      "sending_day_authorization_invalid_serialization",
+                    );
+                  return {
+                    body: providerStep.variants[0].body,
+                    position: index + 1,
+                    providerDelay: providerStep.delay,
+                    providerStep: `0_${index}_0`,
+                    sourceStepId: sourceStep.sourceStepId,
+                    sourcePosition: sourceStep.position,
+                    subject: providerStep.variants[0].subject,
+                  };
+                });
           const enqueued = resultValue(
             await execute`select private.enqueue_sending_day_control_candidate(
               ${prepared.intent.requestId}::uuid,${prepared.intent.providerCampaignId}::uuid,

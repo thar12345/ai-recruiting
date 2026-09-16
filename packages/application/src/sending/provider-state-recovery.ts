@@ -20,6 +20,7 @@ export type SuppressedLeadRecoveryCandidate = Readonly<{
 }>;
 
 export interface SendingProviderStateRecoveryStore {
+  readonly reconcileSequenceCompletions: (limit: number) => Promise<number>;
   readonly listProviderCampaignRecoveryCandidates: (
     limit: number,
   ) => Promise<readonly ProviderCampaignRecoveryCandidate[]>;
@@ -71,6 +72,7 @@ export type SendingProviderStateRecoverySummary = Readonly<{
   campaignDrifts: number;
   campaignsExamined: number;
   campaignsMissing: number;
+  sequencesCompleted: number;
   leadGroupsExamined: number;
   leadsExamined: number;
   retries: number;
@@ -142,11 +144,16 @@ export async function recoverSendingProviderState(
   let leadsExamined = 0;
   let retries = 0;
   let stopsQueued = 0;
+  const sequencesCompleted =
+    input.now().valueOf() < input.deadline.valueOf()
+      ? await ports.store.reconcileSequenceCompletions(100)
+      : 0;
   if (ports.provider === null) {
     return Object.freeze({
       campaignDrifts,
       campaignsExamined,
       campaignsMissing,
+      sequencesCompleted,
       leadGroupsExamined,
       leadsExamined,
       retries,
@@ -224,7 +231,7 @@ export async function recoverSendingProviderState(
           campaignId: first.providerExternalId,
           cursor,
           emails: requestedEmails,
-          limit: Math.min(200, requestedEmails.length),
+          limit: Math.min(100, requestedEmails.length),
           previousCursors,
         },
         context(
@@ -306,6 +313,7 @@ export async function recoverSendingProviderState(
     campaignDrifts,
     campaignsExamined,
     campaignsMissing,
+    sequencesCompleted,
     leadGroupsExamined,
     leadsExamined,
     retries,

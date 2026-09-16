@@ -189,7 +189,11 @@ export function createInstantlyOutboundHistory(
         items: Object.freeze(
           result.value.items.map((item) =>
             Object.freeze({
-              bodyText: item.bodyText,
+              // This attribution field carries exact provider payload evidence,
+              // not display text. Campaign serialization is HTML; Instantly can
+              // return only body.html. Preserve those bytes before any optional
+              // plain-text alternative, without sanitizing or stripping quotes.
+              bodyText: item.bodyHtml ?? item.bodyText,
               createdAt: new Date(item.createdAt),
               externalMessageId: item.externalMessageId,
               mailboxAddress: item.mailboxEmail,

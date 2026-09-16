@@ -27,7 +27,9 @@ const mailboxes: readonly ReassignMailboxOption[] = Object.freeze([
 ]);
 
 function renderDialog(
-  overrides: Partial<React.ComponentProps<typeof ReassignDialog>> = {},
+  overrides: Partial<
+    Extract<React.ComponentProps<typeof ReassignDialog>, { mode: "options" }>
+  > = {},
 ) {
   return renderWithIntl(
     <ReassignDialog
@@ -100,7 +102,22 @@ describe("Reassign dialog handoff", () => {
   });
 
   it("renders an explicit unavailable mode without invented mailbox choices", () => {
-    renderDialog({ mode: "unavailable", defaultOpen: true });
+    renderWithIntl(
+      <ReassignDialog
+        candidateName="Dana Fox"
+        currentMailbox="sarah@warpcareers.com"
+        currentSenderName="Sarah Chen"
+        mode="unavailable"
+        defaultOpen
+      />,
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Move Dana Fox to another mailbox",
+    });
+    expect(dialog).toHaveAccessibleDescription(
+      "Current mailbox: sarah@warpcareers.com (Sarah Chen).",
+    );
+    expect(dialog).not.toHaveTextContent(/has received|\d+ of \d+ emails/u);
     expect(screen.getByRole("status")).toHaveTextContent(
       "Reassign is not available yet. Nothing has been changed.",
     );

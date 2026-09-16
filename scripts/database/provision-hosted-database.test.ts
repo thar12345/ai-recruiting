@@ -1304,15 +1304,99 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260914020000",
   }),
   Object.freeze({
+    filename: "20260914030000_preserve_reply_stops_across_resume.sql",
+    name: "preserve_reply_stops_across_resume",
+    statements: Object.freeze(["select 170"]),
+    version: "20260914030000",
+  }),
+  Object.freeze({
+    filename: "20260914040000_complete_sequences_from_confirmed_sends.sql",
+    name: "complete_sequences_from_confirmed_sends",
+    statements: Object.freeze(["select 171"]),
+    version: "20260914040000",
+  }),
+  Object.freeze({
+    filename: "20260914045000_recover_exact_step_bounce_before_send.sql",
+    name: "recover_exact_step_bounce_before_send",
+    statements: Object.freeze(["select 172"]),
+    version: "20260914045000",
+  }),
+  Object.freeze({
+    filename: "20260914050000_recover_missing_send_observations.sql",
+    name: "recover_missing_send_observations",
+    statements: Object.freeze(["select 173"]),
+    version: "20260914050000",
+  }),
+  Object.freeze({
+    filename: "20260914060000_project_late_member_replies.sql",
+    name: "project_late_member_replies",
+    statements: Object.freeze(["select 174"]),
+    version: "20260914060000",
+  }),
+  Object.freeze({
+    filename: "20260915010000_sending_resume_safety_pause.sql",
+    name: "sending_resume_safety_pause",
+    statements: Object.freeze(["select 175"]),
+    version: "20260915010000",
+  }),
+  Object.freeze({
+    filename: "20260915020000_reconcile_superseded_day_controls.sql",
+    name: "reconcile_superseded_day_controls",
+    statements: Object.freeze(["select 176"]),
+    version: "20260915020000",
+  }),
+  Object.freeze({
+    filename: "20260915030000_bind_sending_day_release_authority.sql",
+    name: "bind_sending_day_release_authority",
+    statements: Object.freeze(["select 177"]),
+    version: "20260915030000",
+  }),
+  Object.freeze({
+    filename: "20260915040000_recover_pending_sending_commands.sql",
+    name: "recover_pending_sending_commands",
+    statements: Object.freeze(["select 178"]),
+    version: "20260915040000",
+  }),
+  Object.freeze({
+    filename: "20260915050000_replan_remaining_sequence_steps.sql",
+    name: "replan_remaining_sequence_steps",
+    statements: Object.freeze(["select 179"]),
+    version: "20260915050000",
+  }),
+  Object.freeze({
+    filename: "20260915060000_attribute_resumed_sequence_sends.sql",
+    name: "attribute_resumed_sequence_sends",
+    statements: Object.freeze(["select 180"]),
+    version: "20260915060000",
+  }),
+  Object.freeze({
     filename: "20260915070000_company_identity_primary_domain.sql",
     name: "company_identity_primary_domain",
-    statements: Object.freeze(["select 170"]),
+    statements: Object.freeze(["select 181"]),
     version: "20260915070000",
+  }),
+  Object.freeze({
+    filename: "20260915070001_project_current_sequence_plan_progress.sql",
+    name: "project_current_sequence_plan_progress",
+    statements: Object.freeze(["select 182"]),
+    version: "20260915070001",
+  }),
+  Object.freeze({
+    filename: "20260915080000_confirm_resumed_sending_day_projection.sql",
+    name: "confirm_resumed_sending_day_projection",
+    statements: Object.freeze(["select 183"]),
+    version: "20260915080000",
+  }),
+  Object.freeze({
+    filename: "20260915090000_restore_sequence_plan_history.sql",
+    name: "restore_sequence_plan_history",
+    statements: Object.freeze(["select 184"]),
+    version: "20260915090000",
   }),
   Object.freeze({
     filename: "20260916082924_paginate_sourcing_results_before_detail.sql",
     name: "paginate_sourcing_results_before_detail",
-    statements: Object.freeze(["select 171"]),
+    statements: Object.freeze(["select 185"]),
     version: "20260916082924",
   }),
 ]);
@@ -1601,6 +1685,25 @@ test("permits only reviewed exact empty-staging transitions", async () => {
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
+    // An approved build cannot be retargeted to an unreviewed future inventory.
+    const futureInventory = inventory.map((migration, index) =>
+      index === inventory.length - 1
+        ? {
+            ...migration,
+            filename: `20260917000000_${migration.name}.sql`,
+            version: "20260917000000",
+          }
+        : migration,
+    );
+    const beforeFutureTarget = queries.length;
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, futureInventory, true),
+    );
+    assert.equal(queries.length, beforeFutureTarget);
+    revision = "20260917000000";
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, true),
+    );
     // A matching floor on a different hosted head is not the reviewed source.
     revision = "20260906064416";
     await assert.rejects(() =>
@@ -1692,6 +1795,22 @@ test("permits the reviewed non-empty staging contract bridge only", async () => 
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
     assert.equal(queriedForEmptiness, false);
+    const futureInventory = inventory.map((migration, index) =>
+      index === inventory.length - 1
+        ? {
+            ...migration,
+            filename: `20260917000000_${migration.name}.sql`,
+            version: "20260917000000",
+          }
+        : migration,
+    );
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, futureInventory, false, true),
+    );
+    revision = "20260917000000";
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, true),
+    );
 
     revision = "20260906064416";
     await assert.rejects(() =>
@@ -1703,6 +1822,12 @@ test("permits the reviewed non-empty staging contract bridge only", async () => 
     );
     revision = "20260907085155";
     floor = "20260907053807";
+    await assert.doesNotReject(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, true),
+    );
+    // An already compatible floor still uses the ordinary additive path.
+    revision = "20260908024000";
+    floor = "20260908022000";
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );

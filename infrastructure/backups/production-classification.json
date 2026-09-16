@@ -478,6 +478,18 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sequence_send_plan_steps",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sequence_send_plans",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sequence_slot_fulfillments",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sequence_step_executions",
       "disposition": "exported"
     },

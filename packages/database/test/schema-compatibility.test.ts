@@ -13,22 +13,13 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts Company logos, sourcing repairs, and cold launch reconciliation", () => {
+  it("accepts Company identity, sourcing pagination and Sending remaining-plan recovery", () => {
     expect(MAX_SCHEMA_REVISION).toBe("20260916082924");
-    // The web reads the Company primary domain needed for its site logo
-    // (PRO-218), after per-stage evidence coverage and released route pools
-    // (PRO-211), the released cohort cause (PRO-210), and route allocations
-    // and generation refusals (PRO-203).
+    // Company identity requires the primary domain used by the site logo.
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260915070000");
-    // The worker can reload an exact ambiguous campaign create for read-only
-    // reconciliation after warm-up drift, after it claims Stage-2 work whose
-    // attempt reserves the Stage-2 amount (PRO-217) and fails Strategy input
-    // with `strategy_input_invalid` (PRO-216), settles a retried lost
-    // connection and claims Stage-2 work under its own lease (PRO-211), the
-    // scoped cohort-only person-pool count (PRO-210), cohort person pools and
-    // refused cycles (PRO-203), scoring failure sub-codes (PRO-204) and
-    // employer-facts recovery (PRO-205).
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260914020000");
+    // Sending requires current remaining-plan progress and provider-position
+    // attribution, after the ambiguous-launch and sourcing recovery commands.
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260915070001");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
   });
   it.each([
@@ -72,11 +63,11 @@ describe("schema compatibility", () => {
     });
   });
 
-  it("requires the fenced Candidate-scoring store for the worker runtime", () => {
+  it("requires current sending day authority and recovery doors for the worker runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {
-          currentRevision: "20260907051537",
+          currentRevision: "20260915020000",
           minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
         },
         WORKER_MIN_SCHEMA_REVISION,

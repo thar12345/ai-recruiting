@@ -39,6 +39,60 @@ const control = (kind: "stop" | "resume" | "halt", state = "pending") => ({
 });
 
 describe("Sending member row projection", () => {
+  it.each(["completed_no_response", "stopped"] as const)(
+    "shows a persisted late reply without reopening historical %s execution",
+    (state) => {
+      const row = sendingFacetRowFixture(undefined, {
+        baseStatus: "completed",
+        summary: { baseStatus: "completed", bucket: "replied" },
+        enrollment: sendingEnrollmentFixture({
+          state: { kind: "known", value: state },
+          reply: {
+            messageId: "00000000-0000-4000-8000-000000000900",
+            matchStatus: { kind: "known", value: "matched" },
+            triageStatus: { kind: "known", value: "unread" },
+            handoffState: { kind: "known", value: "pending" },
+            receivedAt: "2026-09-14T11:30:00.000Z",
+          },
+        }),
+      });
+      expect(projectSendingMember(row)).toMatchObject({
+        kind: "replied",
+        receivedAt: "2026-09-14T11:30:00.000Z",
+        triage: "pending",
+        actions: { stop: false, resume: null, reassignUnavailable: false },
+      });
+      expect(row.enrollment?.state).toEqual({ kind: "known", value: state });
+    },
+  );
+
+  it.each([
+    [{ kind: "known", value: "unmatched" }, "completed"],
+    [{ kind: "unknown", raw: "future_match" }, "completed"],
+    [{ kind: "known", value: "manually_matched" }, "replied"],
+  ] as const)(
+    "requires supported late reply identity %j",
+    (matchStatus, kind) => {
+      const row = sendingFacetRowFixture(undefined, {
+        baseStatus: "completed",
+        enrollment: sendingEnrollmentFixture({
+          state: { kind: "known", value: "completed_no_response" },
+          reply: {
+            messageId: "00000000-0000-4000-8000-000000000900",
+            matchStatus,
+            triageStatus: { kind: "known", value: "unread" },
+            handoffState: { kind: "known", value: "pending" },
+            receivedAt: "2026-09-14T11:30:00.000Z",
+          },
+        }),
+      });
+      expect(projectSendingMember(row)).toMatchObject({
+        kind,
+        actions: { stop: false, resume: null, reassignUnavailable: false },
+      });
+    },
+  );
+
   it.each([
     [
       "no_first_name",

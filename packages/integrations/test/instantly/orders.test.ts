@@ -330,6 +330,78 @@ describe("simulateDomainOrder", () => {
 });
 
 describe("placeDomainOrder", () => {
+  it.each([408, 500, 503])(
+    "keeps HTTP %i after a paid order ambiguous for reconciliation",
+    async (status) => {
+      const harness = createHarness(() =>
+        jsonResponse({ error: "unconfirmed" }, status),
+      );
+      await expect(
+        harness.adapter.placeDomainOrder(ORDER, context()),
+      ).resolves.toMatchObject({
+        outcome: "ambiguous",
+      });
+      expect(harness.requests).toHaveLength(1);
+      expect(harness.events[0]).toMatchObject({
+        outcome: "ambiguous",
+        statusBucket: status === 408 ? "http_4xx" : "http_5xx",
+      });
+    },
+  );
+
+  it.each(["missing fields", "invalid JSON"])(
+    "keeps a successful paid order with %s ambiguous",
+    async (shape) => {
+      const harness = createHarness(() =>
+        shape === "missing fields"
+          ? jsonResponse({ order_placed: true })
+          : new Response("{", {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+      );
+      await expect(
+        harness.adapter.placeDomainOrder(ORDER, context()),
+      ).resolves.toMatchObject({
+        outcome: "ambiguous",
+      });
+      expect(harness.requests).toHaveLength(1);
+      expect(harness.events[0]).toMatchObject({
+        outcome: "ambiguous",
+        statusBucket: "http_2xx",
+      });
+    },
+  );
+
+  it.each([401, 402, 429])(
+    "retains definite HTTP %i rejection for orders",
+    async (status) => {
+      const harness = createHarness(() =>
+        jsonResponse({ error: "rejected" }, status),
+      );
+      await expect(
+        harness.adapter.placeDomainOrder(ORDER, context()),
+      ).resolves.toMatchObject({
+        outcome: "rejected",
+        errorCode: `provider_http_${String(status)}`,
+      });
+      expect(harness.requests).toHaveLength(1);
+    },
+  );
+
+  it("does not apply order ambiguity to a failed no-charge simulation", async () => {
+    const harness = createHarness(() =>
+      jsonResponse({ error: "unavailable" }, 503),
+    );
+    await expect(
+      harness.adapter.simulateDomainOrder(ORDER, context()),
+    ).resolves.toMatchObject({
+      outcome: "rejected",
+      errorCode: "provider_http_503",
+      retryable: true,
+    });
+  });
+
   it("maps a placed order to counts", async () => {
     const harness = createHarness(() =>
       jsonResponse(

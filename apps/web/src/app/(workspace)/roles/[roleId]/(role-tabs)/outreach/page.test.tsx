@@ -2,10 +2,14 @@
 
 import { isValidElement, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
+import type { CampaignSendingStateData } from "@/features/outreach/campaign-sending-state-data";
+import type { CampaignSendingStateView } from "@/features/outreach/campaign-sending-state-view-model";
 
 const mocks = vi.hoisted(() => ({
   campaignReleaseRuntimeAvailable: vi.fn(() => true),
-  loadCampaignSendingStateData: vi.fn(async () => ({ status: "unavailable" })),
+  loadCampaignSendingStateData: vi.fn<() => Promise<CampaignSendingStateData>>(
+    async () => ({ status: "unavailable" }),
+  ),
   loadCampaignSequenceData: vi.fn(async () => ({ status: "unavailable" })),
   loadMembersData: vi.fn(),
   loadOutreachSendingData: vi.fn(async () => ({ status: "unavailable" })),
@@ -80,4 +84,100 @@ describe("Role Outreach route", () => {
     expect(element.props.campaignControlsRuntimeAvailable).toBe(true);
     expect(mocks.campaignReleaseRuntimeAvailable).toHaveBeenCalledOnce();
   });
+
+  it("keeps refreshing active Sending when the setup and Members reads fail independently", async () => {
+    mocks.loadCampaignSendingStateData.mockResolvedValueOnce({
+      status: "ready",
+      view: {
+        roleId: "10000000-0000-4000-8000-000000000001",
+        campaignId: "10000000-0000-4000-8000-000000000002",
+        campaignStatus: { kind: "known", value: "launched" },
+        currentVersionId: null,
+        launchedVersionId: null,
+        observedAt: "2026-09-14T12:00:00Z",
+        aggregateState: "missing",
+        providerCampaigns: [],
+        mailboxes: [],
+      },
+    });
+    mocks.loadMembersData.mockResolvedValueOnce({ status: "unavailable" });
+    const result = await RoleOutreachPage({
+      params: Promise.resolve({
+        roleId: "10000000-0000-4000-8000-000000000001",
+      }),
+      searchParams: Promise.resolve({}),
+    });
+    const section = result.props.members.props.children;
+    expect(section.props.refreshSending).toBe(true);
+    const card = await section.type(section.props);
+    expect(card.props).toMatchObject({
+      data: { status: "unavailable" },
+      refreshSending: true,
+    });
+  });
+
+  it.each(["pausing", "stopped"] as const)(
+    "refreshes archived Sending only until the provider stop is confirmed (%s)",
+    async (aggregateState) => {
+      const workspace = await mocks.loadRoleWorkspaceData();
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce({
+        ...workspace,
+        view: { ...workspace.view, status: "archived" },
+      });
+      const provider: CampaignSendingStateView["providerCampaigns"][number] = {
+        id: "10000000-0000-4000-8000-000000000003",
+        sendingInboxId: "10000000-0000-4000-8000-000000000004",
+        mailboxEmail: "sender@synthetic.example",
+        launchState: { kind: "known", value: aggregateState },
+        serializedVersion: null,
+        desiredGeneration: 2,
+        desiredState: { kind: "known", value: "stopped" },
+        observedGeneration: 2,
+        observedState: {
+          kind: "known",
+          value: aggregateState === "stopped" ? "stopped" : "active",
+        },
+        lastReconciledAt: null,
+        mailboxHealthHalt: null,
+        currentEvidence: {
+          generation: aggregateState === "stopped",
+          serializedVersion: true,
+          authorizationWindow: false,
+        },
+        authorization: {
+          state: { kind: "known", value: "expired" },
+          ledgerDay: null,
+          transitionId: null,
+          confirmedDailyLimit: null,
+          windowStartAt: null,
+          windowEndAt: null,
+          confirmedAt: null,
+        },
+        latestTransition: null,
+      };
+      mocks.loadCampaignSendingStateData.mockResolvedValueOnce({
+        status: "ready",
+        view: {
+          roleId: "10000000-0000-4000-8000-000000000001",
+          campaignId: "10000000-0000-4000-8000-000000000002",
+          campaignStatus: { kind: "known", value: "archived" },
+          currentVersionId: null,
+          launchedVersionId: null,
+          observedAt: "2026-09-14T12:00:00Z",
+          aggregateState,
+          providerCampaigns: [provider],
+          mailboxes: [{ kind: "provider", value: provider }],
+        },
+      });
+      const result = await RoleOutreachPage({
+        params: Promise.resolve({
+          roleId: "10000000-0000-4000-8000-000000000001",
+        }),
+        searchParams: Promise.resolve({}),
+      });
+      expect(result.props.members.props.children.props.refreshSending).toBe(
+        aggregateState !== "stopped",
+      );
+    },
+  );
 });

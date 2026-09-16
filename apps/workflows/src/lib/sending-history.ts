@@ -72,6 +72,21 @@ export function createSendingProviderStateReadRuntime(
   });
 }
 
+function usableWebhookOrigin(value: string): boolean {
+  try {
+    const origin = new URL(value);
+    return (
+      origin.protocol === "https:" &&
+      // Match the config's bare-origin contract: no credentials, path,
+      // trailing slash, query or fragment.
+      value === origin.origin &&
+      !origin.hostname.endsWith(".")
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function createSendingWebhookRecoveryRuntime(
   config: Pick<
     WorkflowsConfig,
@@ -82,11 +97,14 @@ export function createSendingWebhookRecoveryRuntime(
   >,
   fetchApi: InstantlyFetch,
 ): SendingWebhookRecoveryRuntime | null {
+  // Local HTTP is valid app configuration, but cannot receive a provider
+  // webhook. Leave only webhook management unavailable so polling still runs.
   if (
     !config.instantlyProviderExecutionEnabled ||
     config.instantlyApiKey === undefined ||
     config.instantlyWebhookSecret === undefined ||
-    config.workflowsOrigin === undefined
+    config.workflowsOrigin === undefined ||
+    !usableWebhookOrigin(config.workflowsOrigin)
   )
     return null;
   const adapter = createInstantlySendingCampaign({

@@ -60,6 +60,10 @@ function databaseHandle(
       .mockResolvedValue({ outcome: "unavailable" }),
     loadSendingLaunchEvent: vi.fn(),
     loadSendingLaunch: vi.fn(),
+    listSendingDayControlRecovery: vi.fn().mockResolvedValue([]),
+    loadSendingDayControlRecovery: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
     recordSendingLaunchSerialization: vi.fn(),
     claimSendingLaunchControl: vi.fn(),
     recheckSendingLaunchControl: vi.fn(),
@@ -480,6 +484,7 @@ function databaseHandle(
     recordSequenceCompleted: vi.fn(),
     settleAttribution: vi.fn(),
     listProviderCampaignRecoveryCandidates: vi.fn().mockResolvedValue([]),
+    reconcileSequenceCompletions: vi.fn().mockResolvedValue(0),
     recordProviderCampaignRecovery: vi.fn(),
     listSuppressedLeadRecoveryCandidates: vi.fn().mockResolvedValue([]),
     recordSuppressedLeadRecovery: vi.fn(),

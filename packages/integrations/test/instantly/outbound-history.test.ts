@@ -69,7 +69,7 @@ describe("Instantly outbound attribution history", () => {
     ).resolves.toEqual({
       items: [
         {
-          bodyText: "Hello Ada",
+          bodyText: "<p>Hello Ada</p>",
           createdAt: new Date("2026-09-10T11:00:00Z"),
           externalMessageId: "message-1",
           mailboxAddress: "sender@example.com",
@@ -96,6 +96,75 @@ describe("Instantly outbound attribution history", () => {
       context,
     );
   });
+
+  it.each([
+    {
+      bodyHtml: "<p>Follow-up</p>",
+      bodyText: null,
+      expected: "<p>Follow-up</p>",
+    },
+    {
+      bodyHtml: "<p>Follow-up</p>",
+      bodyText: "Follow-up",
+      expected: "<p>Follow-up</p>",
+    },
+    { bodyHtml: null, bodyText: "Follow-up", expected: "Follow-up" },
+    { bodyHtml: null, bodyText: null, expected: null },
+  ])(
+    "preserves exact outbound content evidence $expected without changing inherited subject",
+    async ({ bodyHtml, bodyText, expected }) => {
+      const history = createInstantlyOutboundHistory(
+        {
+          fetchOutboundPage: async () => ({
+            outcome: "accepted",
+            value: {
+              items: [
+                {
+                  bodyHtml,
+                  bodyText,
+                  campaignId: "campaign-1",
+                  createdAt: "2026-09-10T11:00:00Z",
+                  direction: "outbound",
+                  externalConversationId: "thread-1",
+                  externalMessageId: "message-2",
+                  fromEmail: "sender@example.com",
+                  id: "email-2",
+                  leadEmail: "candidate@example.com",
+                  leadId: "lead-1",
+                  mailboxEmail: "sender@example.com",
+                  occurredAt: "2026-09-10T10:59:58Z",
+                  providerStep: "0_1_0",
+                  rawType: 1,
+                  subject: "Re: Original subject",
+                  toEmails: ["candidate@example.com"],
+                },
+              ],
+              nextCursor: null,
+              pagination: "exhausted",
+            },
+          }),
+        },
+        {
+          campaignId: "campaign-1",
+          context,
+          mailboxEmail: "sender@example.com",
+        },
+      );
+      const page = await history.listOutbound({
+        createdFrom: new Date("2026-09-09T00:00:00Z"),
+        createdThrough: new Date("2026-09-10T12:00:00Z"),
+        cursor: null,
+        limit: 25,
+        previousCursors: [],
+        providerConnectionId: "connection-1",
+      });
+      expect(page.items[0]).toMatchObject({
+        bodyText: expected,
+        subject: "Re: Original subject",
+        providerStep: "0_1_0",
+      });
+    },
+  );
 
   it("preserves distinct provider resources that share one message id", async () => {
     const item = {

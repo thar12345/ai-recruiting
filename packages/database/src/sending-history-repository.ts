@@ -798,6 +798,51 @@ export function createSendingHistoryRepository(
           ...(await evidenceFor(input.direction, observation)),
         })),
       );
+      if (input.direction === "outbound") {
+        const row = oneRow(
+          await query(
+            execute,
+            createError,
+            () => execute`
+            with input as (
+              select entry.value as item
+              from pg_catalog.jsonb_array_elements(${JSON.stringify(payload)}::jsonb) as entry(value)
+            ), reduced as materialized (
+              select result.outcome from input
+              cross join lateral private.recover_outbound_history_send(
+                ${input.claim.providerConnectionId}::pg_catalog.uuid,
+                input.item->>'id', input.item->>'externalMessageId', input.item->>'campaignId',
+                input.item->>'mailboxEmail', input.item->>'leadEmail',
+                (input.item->>'occurredAt')::pg_catalog.timestamptz,
+                (input.item->>'createdAt')::pg_catalog.timestamptz,
+                input.item->>'evidenceSha256',
+                ${input.claim.cursorId}::pg_catalog.uuid
+              ) as result
+            )
+            select (pg_catalog.count(*) filter (
+              where outcome in ('recorded','attribution_pending','conflict')
+            ))::int4 as "observationsPersisted",
+            1 / case when pg_catalog.count(*) filter (
+              where outcome in ('recorded','attribution_pending','conflict','duplicate')
+            ) = pg_catalog.count(*) then 1 else 0 end as "outcomeGuard"
+            from reduced
+          `,
+          ),
+          createError,
+        );
+        if (
+          !exactKeys(row, ["observationsPersisted", "outcomeGuard"]) ||
+          row.outcomeGuard !== 1 ||
+          !Number.isInteger(row.observationsPersisted) ||
+          (row.observationsPersisted as number) < 0 ||
+          (row.observationsPersisted as number) > input.observations.length
+        ) {
+          throw createError("invalid_result");
+        }
+        return Object.freeze({
+          observationsPersisted: row.observationsPersisted as number,
+        });
+      }
       const row = oneRow(
         await query(
           execute,

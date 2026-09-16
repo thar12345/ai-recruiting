@@ -3248,7 +3248,7 @@
           "working": "Working",
           "enriched": "Enriched",
           "attention": "Attention",
-          "live": "Live",
+          "live": "In Outreach",
           "unavailable": "Status unavailable",
           "archived": "Archived"
         },
@@ -3547,8 +3547,8 @@
           "unreviewed": "{count, plural, one {# step} other {# steps}} · day {days} · not client-reviewed",
           "reviewed": "{count, plural, one {# step} other {# steps}} · reviewed by {reviewer}, {date}",
           "reviewedUnattributed": "{count, plural, one {# step} other {# steps}} · client-reviewed {date}",
-          "live": "{count, plural, one {# step} other {# steps}} · live since {date} · v{version, number}",
-          "liveUndated": "{count, plural, one {# step} other {# steps}} · live · v{version, number}",
+          "live": "{count, plural, one {# step} other {# steps}} · launch recorded {date} · v{version, number}",
+          "liveUndated": "{count, plural, one {# step} other {# steps}} · launch recorded · v{version, number}",
           "pausedForEditing": "Paused in Provena to edit · verify provider status in Sending progress",
           "drafting": "Drafting from Role Brain v{roleBrain, number} · Company Brain v{companyBrain, number} · JD v{jobDescription, number}",
           "draftingWithoutJd": "Drafting from Role Brain v{roleBrain, number} · Company Brain v{companyBrain, number}",
@@ -3559,7 +3559,7 @@
         "statuses": {
           "needsReview": "Needs review",
           "clientReviewed": "Client reviewed",
-          "live": "Live",
+          "live": "Launched",
           "paused": "Paused",
           "working": "Working",
           "waiting": "Waiting",
@@ -3707,7 +3707,7 @@
             "refusedTitle": "This sequence was not saved",
             "saved": "Saved as version {version, number}. The client review tick is cleared until someone reviews this version.",
             "unchanged": "Nothing changed, so no new version was written and the client review is untouched.",
-            "campaignLocked": "This campaign is live, so its copy cannot change. Pause it to edit.",
+            "campaignLocked": "This campaign is launched, so its copy cannot change. Pause it to edit.",
             "roleBrainNotApproved": "The Role Brain is not approved, so no copy can be saved against it yet.",
             "notFound": "This role no longer has a stored record, so there is nothing to save against.",
             "invalidRequest": "This sequence could not be read. Reload the page and try again; nothing has been changed.",
@@ -3835,8 +3835,8 @@
             "refusedTitle": "That was not recorded",
             "reviewed": "Recorded against this version. The launch gate for client review is open.",
             "withdrawn": "The client review was withdrawn, so nothing can launch until someone reviews this version.",
-            "paused": "Paused. Nothing is sending until you resume.",
-            "resumed": "Resumed. This version is the one going out.",
+            "paused": "Pause requested. Sending may continue until Instantly confirms the pause.",
+            "resumed": "Resume requested. Check Sending progress for Instantly confirmation.",
             "campaign-archived": "This campaign is archived, so there is nothing left to review.",
             "campaign-live": "This campaign is live or paused, so the review is fixed to the version that launched. Pause it and resume to change what is signed off.",
             "client-review-required": "Nobody has reviewed this version with the client, so it cannot go live. Use Save, mark reviewed & resume.",
@@ -3856,7 +3856,7 @@
           "runtimeUnavailable": "Resuming is unavailable until the sending runtime is deployed. You can still save this copy without resuming.",
           "feedback": {
             "refusedTitle": "This campaign was not resumed",
-            "resumed": "Saved as version {version, number} and resumed. Nothing was lost; this version is the one going out."
+            "resumed": "Saved as version {version, number}. Resume requested; check Sending progress for Instantly confirmation."
           }
         },
         "retick": {
@@ -3865,10 +3865,10 @@
           "guidance": "A spelling fix is not usually worth another call; a changed claim is.",
           "confirm": "Mark as client reviewed",
           "confirmPending": "Recording…",
-          "resumeDescription": "Here is what changed since the version the client last saw. Confirming saves this copy, marks it as client reviewed and resumes the campaign.",
+          "resumeDescription": "Here is what changed since the version the client last saw. Confirming saves this copy, marks it as client reviewed and requests that the campaign resume.",
           "resumeConfirm": "Save, mark reviewed & resume",
           "resumePending": "Saving and resuming…",
-          "resumeGuidance": "Candidates mid-sequence will receive this from their next email.",
+          "resumeGuidance": "Resuming requests an update at Instantly. Check Sending progress before treating this copy as active.",
           "proposedUnavailable": "Some edited copy could not be previewed. Saving will validate it before the campaign can resume.",
           "cancel": "Cancel",
           "close": "Close the review dialog",
@@ -4107,10 +4107,9 @@
         "launch": {
           "title": "Launch",
           "description": "Every gate must pass before any email is sent. None of them can be overridden.",
-          "liveTitle": "The campaign is launched",
-          "liveDescription": "This campaign is launched. Pause it to change the copy it sends.",
-          "liveInbox": "Launched against {inbox}, whose daily allowance is {cap, number} emails.",
-          "liveUnknownInbox": "Launched against this role's mailboxes.",
+          "liveTitle": "Launch recorded in Provena",
+          "liveDescription": "Pause the campaign to edit its sequence. Sending progress shows what Instantly has confirmed.",
+          "liveProgressDescription": "The mailboxes assigned to this campaign are listed in Sending progress. A recorded launch does not confirm that sending has started.",
           "unavailableTitle": "Launch gates could not be checked",
           "unavailableDescription": "The sending setup is unreadable, so no gate can be confirmed. Launching stays blocked until it can.",
           "gatesLegend": "Campaign launch gates",
@@ -4159,7 +4158,7 @@
             "missing": "This campaign no longer exists."
           },
           "evidenceUnavailableTitle": "Sending has not been confirmed",
-          "evidenceUnavailableDescription": "Provena records that this campaign was launched. It does not record what any mailbox released, sent or had delivered, so this card cannot show today's counts or confirm that an email has gone out.",
+          "evidenceUnavailableDescription": "The campaign's provider progress could not be loaded. A recorded launch alone cannot confirm that an email was sent.",
           "controlsUnavailable": "The sequence could not be read, so pausing and resuming are unavailable here. Reload the page; nothing has been changed.",
           "controlsRuntimeUnavailable": "Campaign controls are unavailable until the sending runtime is deployed. Nothing has been changed.",
           "paused": {
@@ -4168,7 +4167,7 @@
             "pendingDescription": "Sending may still continue until every mailbox is observed paused. Check Sending progress before treating the campaign as stopped.",
             "confirmedTitle": "Provider pause confirmed",
             "confirmedDescription": "Every provider campaign is observed paused. Edit the copy on the Sequence card above, or resume as it is.",
-            "enrolmentUnavailable": "How many candidates are already part-way through the sequence is not recorded yet, so this card cannot say who a change to the copy reaches."
+            "enrolmentUnavailable": "Check Members for each candidate's sequence state before changing the copy."
           },
           "resume": {
             "action": "Resume",
@@ -4177,8 +4176,12 @@
           },
           "stopped": {
             "description": "This role is archived, so nothing can be launched.",
-            "alertTitle": "Stopped — role archived",
-            "alertDescription": "Archiving the role stopped its campaign and left its sending domain and mailboxes attached. Provena has recorded the stop; nothing here confirms what the sending provider did with any candidate already in the sequence."
+            "alertTitle": "Role archived",
+            "alertDescription": "Provena has recorded the stop. The provider's sending state is unavailable, so its stop cannot be confirmed here.",
+            "pendingTitle": "Waiting for provider stop confirmation",
+            "pendingDescription": "The Role is archived and Provena has stopped adding candidates. Instantly may still send until every mailbox's stop is confirmed below.",
+            "confirmedTitle": "Provider stop confirmed — role archived",
+            "confirmedDescription": "Every mailbox's sending campaign is observed stopped. The sending domain and mailboxes remain attached to the archived Role."
           }
         },
         "editMailbox": {
@@ -4212,6 +4215,7 @@
         "reassign": {
           "trigger": "Reassign",
           "title": "Move {name} to another mailbox",
+          "currentSender": "Current mailbox: {mailbox} ({sender}).",
           "received": "{name} has received {received, number} of {total, number} emails from {mailbox} ({sender}).",
           "mailboxLegend": "Mailbox that will send the next email",
           "mailboxOption": "{mailbox} · {sender} · {sent, number} of {allowance, number} today",
@@ -4367,15 +4371,53 @@
           "mailboxesLabel": "Mailbox sending progress",
           "unknown": "Unknown",
           "setup": "Preparing mailbox · {state}",
+          "setupStates": {
+            "not_started": "Warm-up not started",
+            "warming": "Warming up",
+            "ready": "Ready",
+            "paused": "Warm-up paused",
+            "failed": "Warm-up failed",
+            "retired": "Retired"
+          },
           "safeAt": "Earliest send date {date}",
           "transition": "{step} · {state}",
-          "generation": "Desired generation {desired}; observed {observed}",
+          "waitingForConfirmation": "Waiting for confirmation",
+          "launchStates": {
+            "queued": "Waiting to create campaign",
+            "creating": "Creating campaign",
+            "created": "Campaign created",
+            "activating": "Switching on",
+            "live": "Live",
+            "pausing": "Pausing",
+            "paused": "Paused",
+            "resuming": "Resuming",
+            "stopped": "Stopped",
+            "failed": "Needs attention",
+            "missing": "Campaign missing at Instantly"
+          },
+          "steps": {
+            "create": "Creating campaign",
+            "serialise": "Preparing sequence copy",
+            "configure_day": "Preparing today's sending limits",
+            "verify_day": "Checking today's sending limits",
+            "activate": "Switching on sending",
+            "pause": "Pausing sending",
+            "update": "Updating sequence copy"
+          },
+          "transitionStates": {
+            "pending": "Waiting to start",
+            "running": "In progress",
+            "ambiguous": "Waiting for Instantly to confirm",
+            "done": "Confirmed",
+            "failed": "Needs attention",
+            "superseded": "Replaced by a newer request"
+          },
           "failure": "Provider transition failed ({code}). Retry is unavailable until the reviewed recovery command is published.",
           "checkedAt": "Provider evidence checked {date}",
           "notChecked": "No provider observation has been recorded yet.",
           "halt": {
             "title": "Mailbox paused for sending health",
-            "description": "The Role campaign remains launched, but the affected mailbox is not sending. Resume only after the mailbox is healthy."
+            "description": "The affected mailbox is on hold for sending health. Its provider pause confirmation is shown below."
           },
           "uncertain": {
             "title": "Provider state needs confirmation",

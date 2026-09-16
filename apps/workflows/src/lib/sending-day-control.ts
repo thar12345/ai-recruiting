@@ -28,6 +28,8 @@ import {
   type ProviderCampaignControlRenewal,
 } from "../inngest/provider-campaign-control";
 import { workflowsLogger } from "../observability";
+import { bindSendingDayReleaseAuthority } from "./sending-day-release-authority";
+import type { SendingDayControlRecovery } from "./sending-day-control-recovery";
 import {
   bindSendingReleaseEffectAdmission,
   unavailableSendingReleaseEffectAdmission,
@@ -116,6 +118,7 @@ export function createProviderCampaignControlRunner(
     store: SendingDayAuthorizationDatabaseStore;
     provider: DayProvider | null;
     releaseAdmission?: SendingReleaseEffectAdmissionPort;
+    recovery?: SendingDayControlRecovery;
     sanitizer: CampaignBodySanitizerPort;
     now?: () => Date;
   }>,
@@ -134,6 +137,15 @@ export function createProviderCampaignControlRunner(
     transitionId: string,
     priorUnknownSettlement: ProviderCampaignControlExecution["priorUnknownSettlement"],
   ): Promise<ProviderCampaignControlSummary> {
+    if (priorUnknownSettlement === null && input.recovery !== undefined) {
+      const recovery = await input.recovery.recover(
+        request.providerCampaignId,
+        5,
+      );
+      if (recovery.operatorRequired > 0)
+        return summary(request.caller, "blocked", 0);
+      if (recovery.unavailable > 0) return summary(request.caller, "retry", 0);
+    }
     const applicationPorts = {
       ...ports,
       controls,
@@ -198,6 +210,14 @@ export function createProviderCampaignControlRunner(
     execution: ProviderCampaignControlExecution,
     providerCampaignId: string,
   ): Promise<ProviderCampaignControlSummary> {
+    if (
+      execution.priorUnknownSettlement === null &&
+      input.recovery !== undefined
+    ) {
+      const recovery = await input.recovery.recover(providerCampaignId, 5);
+      if (recovery.operatorRequired > 0) return summary("pause", "blocked", 0);
+      if (recovery.unavailable > 0) return summary("pause", "retry", 0);
+    }
     if (execution.priorUnknownSettlement !== null) {
       const { intent, fence } = execution.priorUnknownSettlement;
       if (
@@ -435,20 +455,24 @@ export function createSendingDayControlRunner(
   input: Readonly<{
     config: Pick<
       WorkflowsConfig,
-      "instantlyApiKey" | "instantlyProviderExecutionEnabled"
+      | "instantlyApiKey"
+      | "instantlyProviderExecutionEnabled"
+      | "sendingReleaseEnabled"
     >;
     fetchApi: InstantlyFetch;
     store: SendingDayAuthorizationDatabaseStore;
     releaseAdmission?: SendingReleaseEffectAdmissionPort;
+    recovery?: SendingDayControlRecovery;
     sanitizer: CampaignBodySanitizerPort;
     now?: () => Date;
   }>,
 ): ProviderCampaignControlRunner {
   return createProviderCampaignControlRunner({
-    store: input.store,
+    store: bindSendingDayReleaseAuthority(input.store, input.config),
     provider: createSendingDayProvider(input.config, input.fetchApi),
     releaseAdmission:
       input.releaseAdmission ?? unavailableSendingReleaseEffectAdmission,
+    ...(input.recovery === undefined ? {} : { recovery: input.recovery }),
     sanitizer: input.sanitizer,
     ...(input.now === undefined ? {} : { now: input.now }),
   });

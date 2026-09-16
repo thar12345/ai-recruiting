@@ -375,6 +375,49 @@ describe("sending webhook repository", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
+  it("passes the actual outbound coordinate to exact-copy attribution", async () => {
+    const execute = executor();
+    const repository = createSendingWebhookRepository(execute);
+    await repository.settleAttribution({
+      campaignVersionId: versionId,
+      externalMessageId: "provider-message-1",
+      messageId,
+      now,
+      observationId,
+      providerStep: "0_1_0",
+      sentBodyText: "Hello Ada",
+      sequenceStepExecutionId: executionId,
+      subject: "A role",
+    });
+    expect(execute).toHaveBeenLastCalledWith(
+      expect.anything(),
+      observationId,
+      executionId,
+      versionId,
+      messageId,
+      "provider-message-1",
+      "Hello Ada",
+      "A role",
+      now,
+      "0_1_0",
+    );
+    execute.mockClear();
+    await expect(
+      repository.settleAttribution({
+        campaignVersionId: versionId,
+        externalMessageId: "provider-message-1",
+        messageId,
+        now,
+        observationId,
+        providerStep: " 0_1_0 ",
+        sentBodyText: "Hello Ada",
+        sequenceStepExecutionId: executionId,
+        subject: "A role",
+      }),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("normalizes nullable refusal columns to the exact application contract", async () => {
     const execute = vi.fn(async () => [
       {

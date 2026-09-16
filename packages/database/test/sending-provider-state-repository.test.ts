@@ -7,6 +7,19 @@ const connectionId = "22222222-2222-4222-8222-222222222222";
 const correlationId = "33333333-3333-4333-8333-333333333333";
 
 describe("sending provider state repository", () => {
+  it("runs bounded completion recovery and validates the returned count", async () => {
+    const execute = vi.fn(async () => [{ completedCount: 2 }]);
+    const repository = createSendingProviderStateRepository(execute);
+    await expect(repository.reconcileSequenceCompletions(100)).resolves.toBe(2);
+    await expect(repository.reconcileSequenceCompletions(101)).rejects.toThrow(
+      "sending_provider_state_invalid_input",
+    );
+    expect(execute).toHaveBeenCalledTimes(1);
+    execute.mockResolvedValueOnce([{ completedCount: 101 }]);
+    await expect(repository.reconcileSequenceCompletions(100)).rejects.toThrow(
+      "sending_provider_state_invalid_result",
+    );
+  });
   it("maps bounded campaign candidates without exposing provider state tables", async () => {
     const execute = vi.fn(async () => [
       {

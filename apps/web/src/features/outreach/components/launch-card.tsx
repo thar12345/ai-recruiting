@@ -57,10 +57,9 @@ import type { CampaignSendingStateView } from "../campaign-sending-state-view-mo
  *
  * After the click the card stops being a checklist and becomes the campaign's
  * state (`screens.md` A). Only what is persisted is stated: the campaign row
- * says whether it was launched, paused or stopped, and nothing in this
- * deployable yet records what a mailbox released, sent or had delivered. The
- * card says so rather than standing a zero or a cap in for evidence it has not
- * got.
+ * says whether a launch, pause or stop was requested. The independently loaded
+ * Sending progress confirms what the provider has observed; local intent never
+ * stands in for that evidence.
  */
 
 /** The gates the "warmed mailbox" row on the card stands for. */
@@ -229,11 +228,29 @@ function ControlsUnavailable() {
 /**
  * `screens.md` SS15. An archived Role's campaign is stopped by
  * `roles_archive_stops_campaign`, so there is nothing to launch and no new
- * work to offer. What the provider did with any enrolment it already held is
- * not a fact Provena holds, so the card does not claim it.
+ * work to offer. Retain independently loaded provider evidence until its stop
+ * is confirmed; archiving alone does not prove that a provider stopped sending.
  */
-export function LaunchStoppedCard() {
+export function LaunchStoppedCard({
+  progress = null,
+}: Readonly<{ progress?: CampaignSendingStateView | null }>) {
   const t = useTranslations("Product.Outreach.sending.launch");
+  const confirmed =
+    progress !== null &&
+    progress.providerCampaigns.length > 0 &&
+    progress.aggregateState === "stopped";
+  const hasProviderCampaigns =
+    progress !== null && progress.providerCampaigns.length > 0;
+  const alertTitle = confirmed
+    ? t("stopped.confirmedTitle")
+    : hasProviderCampaigns
+      ? t("stopped.pendingTitle")
+      : t("stopped.alertTitle");
+  const alertDescription = confirmed
+    ? t("stopped.confirmedDescription")
+    : hasProviderCampaigns
+      ? t("stopped.pendingDescription")
+      : t("stopped.alertDescription");
 
   return (
     <Card size="sm">
@@ -241,12 +258,19 @@ export function LaunchStoppedCard() {
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>{t("stopped.description")}</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="flex flex-col gap-4">
         <Alert variant="warning" role="status">
           <ArchiveIcon aria-hidden="true" />
-          <AlertTitle>{t("stopped.alertTitle")}</AlertTitle>
-          <AlertDescription>{t("stopped.alertDescription")}</AlertDescription>
+          <AlertTitle>{alertTitle}</AlertTitle>
+          <AlertDescription>{alertDescription}</AlertDescription>
         </Alert>
+        {progress ? (
+          <CampaignSendingProgress
+            view={progress}
+            runtimeAvailable={false}
+            readOnly
+          />
+        ) : null}
       </CardContent>
     </Card>
   );
@@ -315,17 +339,12 @@ function LaunchLiveCard({
   control,
   progress,
   runtimeAvailable,
-  view,
 }: Readonly<{
   control: CampaignControlTarget | null;
   progress: CampaignSendingStateView | null;
   runtimeAvailable: boolean;
-  view: OutreachSendingView;
 }>) {
   const t = useTranslations("Product.Outreach.sending.launch");
-  const campaignInbox = view.inboxes.find(
-    (inbox) => inbox.id === view.campaignInboxId,
-  );
 
   return (
     <Card size="sm">
@@ -334,17 +353,10 @@ function LaunchLiveCard({
         <CardDescription>{t("liveDescription")}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <Alert variant="success" role="status">
+        <Alert variant="info" role="status">
           <CheckCircle2Icon aria-hidden="true" />
           <AlertTitle>{t("liveTitle")}</AlertTitle>
-          <AlertDescription>
-            {campaignInbox === undefined
-              ? t("liveUnknownInbox")
-              : t("liveInbox", {
-                  cap: campaignInbox.effectiveDailyCap,
-                  inbox: campaignInbox.email,
-                })}
-          </AlertDescription>
+          <AlertDescription>{t("liveProgressDescription")}</AlertDescription>
         </Alert>
         {progress ? (
           <CampaignSendingProgress
@@ -386,7 +398,7 @@ export function LaunchCard({
 }>) {
   const t = useTranslations("Product.Outreach.sending");
   const format = useFormatter();
-  const [state, action] = useActionState(
+  const [state, action, pending] = useActionState(
     launchCampaignAction,
     idleSendingMutationState,
   );
@@ -470,7 +482,8 @@ export function LaunchCard({
   // facts say the same thing; either alone is enough to know nothing can
   // launch here, and the Role's own status is readable when the campaign is
   // not.
-  if (roleArchived || view.state === "stopped") return <LaunchStoppedCard />;
+  if (roleArchived || view.state === "stopped")
+    return <LaunchStoppedCard progress={progress} />;
   if (view.state === "paused") {
     return (
       <LaunchPausedCard
@@ -486,7 +499,6 @@ export function LaunchCard({
         control={control}
         progress={progress}
         runtimeAvailable={runtimeAvailable}
-        view={view}
       />
     );
   }
@@ -531,7 +543,12 @@ export function LaunchCard({
         ) : null}
       </CardContent>
       <CardFooter className="flex-wrap gap-3">
-        <form action={action} aria-describedby={feedbackId}>
+        <form
+          action={action}
+          aria-describedby={feedbackId}
+          aria-busy={pending}
+          data-outreach-mutation
+        >
           <input type="hidden" name="roleId" value={view.roleId} />
           <input
             type="hidden"

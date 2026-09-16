@@ -1561,6 +1561,41 @@ Create the reusable infrastructure foundation in this order:
     authorized day; its new batch UUID requires a fresh control, effect claim
     and SND-20B admission. It adds no hosted composition and calls no provider.
 
+51. the Sending remaining-plan revisions `20260915050000`–`20260915070001`
+    add `sequence_send_plans`, `sequence_send_plan_steps` and
+    `sequence_slot_fulfillments`. A confirmed current provider update appends
+    scoped planning history without repointing original publication, enrollment
+    or sent-copy identity. New tables are RLS/default-deny, have backup-only
+    SELECT policies, are classified as exported durable state in the backup
+    manifest, and are included in the Prisma query projection. Protected
+    helpers retain actual-send accounting separately from exact copy/version
+    attribution; the existing Member read projects the current plan.
+    The new worker requires revision `20260915070001`; the database's global
+    compatible-runtime floor remains `20260908022000`, preserving the normal
+    additive deployment path. Applying these revisions neither backfills
+    operator enrollments nor records capability evidence or enables release.
+
+52. the Sending day-authorization completion revision `20260915080000`
+    finalizes the exact configured-day transition after confirmed current
+    activation, including activation owned by an interactive Resume. Matching
+    configuration and activation settlement receipts, provider mapping, copy,
+    generation, ledger day and open window are required. A migration-time repair
+    uses the same private helper for eligible already-confirmed records; it
+    creates no provider intent and leaves expired, superseded or incomplete
+    evidence untouched. The status reader retains its completed-authorization
+    fence. No new worker API is introduced, so worker minimum stays
+    `20260915070001` and global runtime floor stays `20260908022000`.
+
+53. the Sending history recovery revision `20260915090000` keeps plan source
+    identity checks valid after an enrollment finishes or provider copy advances.
+    New-plan eligibility remains in the locked command; durable historical rows
+    instead require their exact original release, serialization and confirmed
+    control. Cross-table plan, step, fulfillment and execution-insert constraints
+    are deferred to transaction completion to support triggers-enabled data-only
+    restoration of their dependency graph. Identity edits remain immediately
+    refused. No restore bypass, runtime table-write grant, provider call or
+    runtime-floor increase is introduced.
+
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
 Settings allowlist management are the first feature-owned activations over that

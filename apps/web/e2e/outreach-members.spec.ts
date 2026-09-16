@@ -4,12 +4,20 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
+  describeOutreachRscRequest,
+  type OutreachRscRequest,
+} from "./outreach-request";
+import {
+  applySyntheticMemberSendingObservation,
+  confirmSyntheticMemberReplyStop,
+  confirmSyntheticMemberSendingControl,
   createMembersFixture,
   makeMemberResumeRuntimeReady,
   readMembersDismissals,
   readMemberSendingControlState,
   seedMailboxHealthHalt,
   seedMemberSendingEnrollments,
+  seedMemberSendingObservationEvidence,
   settlePendingMembers,
 } from "./outreach-members-fixture";
 
@@ -311,6 +319,7 @@ test.describe("stored Outreach Members", () => {
     await expect(dialog).toContainText(
       englishMessages.Product.Outreach.sending.reassign.capabilityUnavailable,
     );
+    await expect(dialog).not.toContainText(/has received|\d+ of \d+ emails/u);
     await expect(dialog.getByRole("radio")).toHaveCount(0);
     await expect(
       dialog.getByRole("button", { name: "Move and resume" }),
@@ -374,6 +383,7 @@ test.describe("stored Outreach Members", () => {
     ]);
     await makeMemberResumeRuntimeReady(fixture.roleId);
 
+    await page.clock.install();
     await page.goto(`/roles/${fixture.roleId}/outreach`);
     await expect
       .poll(() =>
@@ -433,6 +443,65 @@ test.describe("stored Outreach Members", () => {
       attachmentName: "snd19-real-route-member-controls-320-reduced-motion-axe",
     });
 
+    // The UI mutations above write intent. Only the exact worker-owned,
+    // lead-scoped confirmations below allow the persisted final states.
+    await confirmSyntheticMemberSendingControl(
+      fixture.roleId,
+      fixture.membershipIds[0]!,
+      "stop",
+      "manual",
+    );
+    await confirmSyntheticMemberSendingControl(
+      fixture.roleId,
+      fixture.membershipIds[1]!,
+      "resume",
+      "mailbox_unusable",
+    );
+    await expect
+      .poll(() => readMemberSendingControlState(fixture.membershipIds[0]!))
+      .toEqual({ controlKind: "stop", status: "stopped" });
+    await expect
+      .poll(() => readMemberSendingControlState(fixture.membershipIds[1]!))
+      .toEqual({ controlKind: "resume", status: "active" });
+    await page.clock.runFor(60_000);
+    await expect(stopping.getByText("Stopped", { exact: true })).toBeVisible();
+    await expect(stopping).toContainText(
+      `Stopped by ${syntheticSession.member.displayName}`,
+    );
+    await expect(stopping.getByRole("button")).toHaveCount(0);
+    await expect(
+      resuming.getByText("In sequence", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      resuming.getByRole("button", { name: "Stop", exact: true }),
+    ).toBeVisible();
+    await expect(
+      resuming.getByRole("button", { name: "Resume", exact: true }),
+    ).toHaveCount(0);
+    await expect(card.getByText("1 stopped", { exact: true })).toBeVisible();
+    await expect(
+      card.getByText("1 in sequence", { exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(stopping.getByText("Stopped", { exact: true })).toBeVisible();
+    await expect(stopping).toContainText(
+      `Stopped by ${syntheticSession.member.displayName}`,
+    );
+    await expect(stopping.getByRole("button")).toHaveCount(0);
+    await expect(
+      resuming.getByText("In sequence", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      resuming.getByRole("button", { name: "Stop", exact: true }),
+    ).toBeVisible();
+    await expect(
+      resuming.getByRole("button", { name: "Resume", exact: true }),
+    ).toHaveCount(0);
+    await testInfo.attach("synthetic-worker-confirmed-member-stop-resume", {
+      body: await card.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+
     const halted = await createMembersFixture(
       syntheticSession.ids.memberId,
       [{ name: "Synthetic health waiting", status: "enrolled" }],
@@ -475,6 +544,168 @@ test.describe("stored Outreach Members", () => {
       page,
       testInfo,
       attachmentName: "snd19-health-progress-320-reduced-motion-axe",
+    });
+  });
+
+  test("refreshes Members from real send, final-step and reply reducers and retains those states on reload", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const completedName = "Synthetic observation completion";
+    const repliedName = "Synthetic observation reply";
+    const fixture = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      [
+        { name: completedName, status: "enrolled" },
+        { name: repliedName, status: "enrolled" },
+      ],
+      { launched: true },
+    );
+    const completedId = fixture.membershipIds[0]!;
+    const repliedId = fixture.membershipIds[1]!;
+    await seedMemberSendingEnrollments(fixture.roleId, [
+      { membershipId: completedId, state: "active" },
+      { membershipId: repliedId, state: "active" },
+    ]);
+    await seedMemberSendingObservationEvidence(fixture.roleId);
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/outreach?context=observations`);
+    const card = page.getByRole("region", { name: members.title, exact: true });
+    const completed = card.getByRole("row").filter({ hasText: completedName });
+    const replied = card.getByRole("row").filter({ hasText: repliedName });
+    await expect(
+      card.getByText("2 in sequence", { exact: true }),
+    ).toBeVisible();
+    for (const row of [completed, replied]) {
+      await expect(row.getByText("In sequence", { exact: true })).toBeVisible();
+      await expect(row).toContainText("Step 1 of 2");
+    }
+
+    // No navigation or manual Refresh: advancing the stable Sending card's
+    // polling must load the actual reducers' new rows. The clock advances polling,
+    // not provider time or the database's sending schedule.
+    await applySyntheticMemberSendingObservation(
+      fixture.roleId,
+      completedId,
+      "first_send",
+    );
+    await applySyntheticMemberSendingObservation(
+      fixture.roleId,
+      repliedId,
+      "first_send",
+    );
+    await page.clock.runFor(60_000);
+    // SS31 describes the last proven logical slot, not the next unsent one:
+    // “step 2 of 3” accompanies “next: step 3”. Only step 1 was confirmed here.
+    // The pre-send display also clamps to 1; neither state proves final send.
+    for (const row of [completed, replied]) {
+      await expect(row.getByText("In sequence", { exact: true })).toBeVisible();
+      await expect(row).toContainText("Step 1 of 2");
+      await expect(row).not.toContainText("Step 2 of 2");
+      await expect(row).not.toContainText("Completed · no response");
+      await expect(
+        row.getByRole("button", { name: "Stop", exact: true }),
+      ).toBeVisible();
+    }
+    await expect(
+      card.getByText("2 in sequence", { exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    for (const row of [completed, replied]) {
+      await expect(row.getByText("In sequence", { exact: true })).toBeVisible();
+      await expect(row).toContainText("Step 1 of 2");
+      await expect(row).not.toContainText("Step 2 of 2");
+      await expect(row).not.toContainText("Completed · no response");
+      await expect(
+        row.getByRole("button", { name: "Stop", exact: true }),
+      ).toBeVisible();
+    }
+    await expect(
+      card.getByText("2 in sequence", { exact: true }),
+    ).toBeVisible();
+
+    await applySyntheticMemberSendingObservation(
+      fixture.roleId,
+      completedId,
+      "final_send",
+    );
+    await applySyntheticMemberSendingObservation(
+      fixture.roleId,
+      repliedId,
+      "reply",
+    );
+    await page.clock.runFor(60_000);
+    await expect(completed).toContainText("Completed · no response");
+    await expect(
+      completed.getByText("In sequence", { exact: true }),
+    ).toHaveCount(0);
+    await expect(completed).not.toContainText("Step 1 of 2");
+    await expect(completed.getByRole("button")).toHaveCount(0);
+    await expect(replied.getByText("Stopping…", { exact: true })).toBeVisible();
+    await expect(replied.getByRole("button")).toHaveCount(0);
+    // A recorded reply is not proof that Instantly has stopped its remaining
+    // follow-up. Settle the queued Stop through its protected readback port.
+    await confirmSyntheticMemberReplyStop(fixture.roleId, repliedId);
+    await page.clock.runFor(60_000);
+    await expect(replied.getByText("Replied", { exact: true })).toBeVisible();
+    await expect(replied).toContainText(
+      englishMessages.Product.Outreach.sending.memberRows.reply.triagePending,
+    );
+    await expect(completed.getByRole("button")).toHaveCount(0);
+    await expect(replied.getByRole("button")).toHaveCount(0);
+    await expect(
+      card.getByText("1 no response", { exact: true }),
+    ).toBeVisible();
+    await expect(card.getByText("1 replied", { exact: true })).toBeVisible();
+    await expect(card.getByText("2 in sequence", { exact: true })).toHaveCount(
+      0,
+    );
+    await expect(page).toHaveURL(
+      `/roles/${fixture.roleId}/outreach?context=observations`,
+    );
+    await page.reload();
+    await expect(completed).toContainText("Completed · no response");
+    await expect(
+      completed.getByText("In sequence", { exact: true }),
+    ).toHaveCount(0);
+    await expect(completed).not.toContainText("Step 1 of 2");
+    await expect(completed.getByRole("button")).toHaveCount(0);
+    await expect(replied.getByText("Replied", { exact: true })).toBeVisible();
+    await expect(
+      card.getByText("1 no response", { exact: true }),
+    ).toBeVisible();
+    await expect(card.getByText("1 replied", { exact: true })).toBeVisible();
+    await testInfo.attach("synthetic-observation-driven-members", {
+      body: await card.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+
+    // A reply received after all outbound steps still changes the visible
+    // disposition; historical completion must not keep claiming no response.
+    await applySyntheticMemberSendingObservation(
+      fixture.roleId,
+      completedId,
+      "reply",
+    );
+    await page.clock.runFor(60_000);
+    await expect(completed.getByText("Replied", { exact: true })).toBeVisible();
+    await expect(completed).toContainText(
+      englishMessages.Product.Outreach.sending.memberRows.reply.triagePending,
+    );
+    await expect(completed.getByRole("button")).toHaveCount(0);
+    await expect(card.getByText("2 replied", { exact: true })).toBeVisible();
+    await expect(card.getByText("1 no response", { exact: true })).toHaveCount(
+      0,
+    );
+    await page.reload();
+    await expect(completed.getByText("Replied", { exact: true })).toBeVisible();
+    await expect(card.getByText("2 replied", { exact: true })).toBeVisible();
+    await expect(card.getByText("1 no response", { exact: true })).toHaveCount(
+      0,
+    );
+    await testInfo.attach("synthetic-late-reply-members", {
+      body: await card.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
     });
   });
 
@@ -541,6 +772,127 @@ test.describe("stored Outreach Members", () => {
     });
     await page.clock.runFor(60_000);
     expect(refreshes).toBe(0);
+  });
+
+  test("keeps a launched sequence readable with its sender closing and threaded follow-up", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      [{ name: "Synthetic launched preview candidate", status: "enrolled" }],
+      { launched: true },
+    );
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    await page
+      .getByRole("button", { name: sequence.toggle, exact: true })
+      .click();
+    const preview = page.getByRole("region", {
+      name: sequence.preview.title,
+      exact: true,
+    });
+    await expect(preview).toBeVisible();
+    await expect(preview.getByRole("article")).toHaveCount(2);
+    await expect(
+      preview.getByRole("region", { name: "Step 1 message", exact: true }),
+    ).toHaveText("Someone else wrote this.");
+    await expect(
+      preview.getByRole("region", { name: "Step 2 message", exact: true }),
+    ).toHaveText("And this.");
+    await expect(preview.getByText("theirs", { exact: true })).toBeVisible();
+    await expect(
+      preview.getByText("Re: theirs", { exact: true }),
+    ).toBeVisible();
+    await preview
+      .getByRole("button", { name: "Priya Nair · Talent Partner", exact: true })
+      .click();
+    await expect(preview.getByText("Priya Nair", { exact: true })).toHaveCount(
+      2,
+    );
+    await expect(
+      preview.getByText(`Talent Partner @ ${fixture.companyName}`, {
+        exact: true,
+      }),
+    ).toHaveCount(2);
+    await expect(
+      page.getByRole("button", { name: sequence.history.open, exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("form", { name: sequence.editor.formLabel, exact: true }),
+    ).toHaveCount(0);
+    await expect(preview.getByRole("textbox")).toHaveCount(0);
+    await expect(preview.getByText(sequence.preview.unsavedMarker)).toHaveCount(
+      0,
+    );
+    await testInfo.attach("synthetic-launched-sequence-preview", {
+      body: await preview.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+  });
+
+  test("pauses background refresh while editing a paused campaign and preserves unsaved copy", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      [{ name: "Synthetic paused candidate", status: "enrolled" }],
+      { launched: true, paused: true },
+    );
+    await page.clock.install();
+    await page.goto(
+      `/roles/${fixture.roleId}/outreach?context=sending-polling`,
+    );
+    const toggle = page.getByRole("button", {
+      name: sequence.toggle,
+      exact: true,
+    });
+    if ((await toggle.getAttribute("aria-expanded")) === "false")
+      await toggle.click();
+    const subject = page.getByRole("textbox", {
+      name: sequence.editor.subjectLabel,
+      exact: true,
+    });
+    await subject.fill("Unsaved synthetic subject");
+    await expect(
+      page.getByText(sequence.editor.unsaved, { exact: true }),
+    ).toBeVisible();
+    await expect(page.locator('[data-outreach-dirty="true"]')).toHaveCount(1);
+    let refreshes = 0;
+    const requests: OutreachRscRequest[] = [];
+    page.on("request", (request) => {
+      const evidence = describeOutreachRscRequest(
+        {
+          headers: request.headers(),
+          method: request.method(),
+          url: request.url(),
+        },
+        `/roles/${fixture.roleId}/outreach`,
+      );
+      if (evidence === null) return;
+      if (requests.length < 20) requests.push(evidence);
+      if (evidence.kind === "refresh") refreshes += 1;
+    });
+    await page.clock.runFor(60_000);
+    expect(refreshes, JSON.stringify(requests)).toBe(0);
+    await expect(subject).toHaveValue("Unsaved synthetic subject");
+    await expect(subject).toBeFocused();
+    await toggle.click();
+    await expect(subject).not.toBeVisible();
+    await expect(page.locator('[data-outreach-dirty="true"]')).toHaveCount(1);
+    await page.clock.runFor(60_000);
+    expect(refreshes, JSON.stringify(requests)).toBe(0);
+    await toggle.click();
+    await expect(subject).toHaveValue("Unsaved synthetic subject");
+    await expect(page).toHaveURL(
+      `/roles/${fixture.roleId}/outreach?context=sending-polling`,
+    );
+    await testInfo.attach("synthetic-unsaved-sequence-after-reopening", {
+      body: await page
+        .getByRole("form", { name: sequence.editor.formLabel, exact: true })
+        .screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
   });
 
   test("keeps the Members table readable and contained at 320/768/1440px in both themes and enlarged text", async ({

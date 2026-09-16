@@ -996,7 +996,10 @@ export function SequenceEditor({
     <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
       <form
         action={action}
+        aria-busy={pending}
         aria-describedby={feedbackId}
+        data-outreach-dirty={dirty}
+        data-outreach-mutation
         // A named form is a landmark, so the editor is one thing to jump to
         // rather than a run of fields inside the card's disclosure.
         aria-label={t("editor.formLabel")}

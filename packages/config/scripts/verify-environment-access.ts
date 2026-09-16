@@ -185,6 +185,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   ["apps/web/e2e/authenticated-test.ts", new Set(["cwd"])],
+  ["apps/web/e2e/campaign-control-worker-fixture.ts", new Set(["cwd"])],
   ["apps/web/e2e/company-brain-harness-client.ts", new Set(["cwd"])],
   ["apps/web/e2e/company-brain-harness.ts", new Set(["exit", "once", "send"])],
   [
@@ -197,6 +198,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["apps/web/e2e/sourcing-run-harness.ts", new Set(["exit", "once", "send"])],
   ["apps/web/e2e/strategy-harness-client.ts", new Set(["cwd"])],
   ["apps/web/e2e/strategy-harness.ts", new Set(["exit", "once", "send"])],
+  [
+    "apps/workflows/testkit/sending-campaign-browser-worker.ts",
+    new Set(["argv", "exit", "on", "once", "send"]),
+  ],
   [
     "apps/workflows/testkit/verify-strategy-generation-integration.ts",
     new Set(["argv", "exitCode", "once", "removeListener"]),
@@ -1864,6 +1869,15 @@ function verifyRuleFixtures(): number {
         'window.localStorage.setItem("key", "value"); window.getComputedStyle(document.body);',
     },
     {
+      path: "apps/web/e2e/campaign-control-worker-fixture.ts",
+      source: "const root = process.cwd();",
+    },
+    {
+      path: "apps/workflows/testkit/sending-campaign-browser-worker.ts",
+      source:
+        'const entry = process.argv[1]; process.on("message", () => process.send?.({ ok: true })); process.once("SIGTERM", () => process.exit(1));',
+    },
+    {
       path: "apps/web/src/features/outreach/components/members-refresher.tsx",
       source:
         "window.getComputedStyle(document.body); const timer = window.setInterval(() => {}, 20000); window.clearInterval(timer);",
@@ -1971,6 +1985,16 @@ function verifyRuleFixtures(): number {
       path: "apps/workflows/testkit/unreviewed-integration.ts",
       source: 'process.once("SIGTERM", () => {});',
     },
+    ...[
+      "apps/web/e2e/campaign-control-worker-fixture.ts",
+      "apps/workflows/testkit/sending-campaign-browser-worker.ts",
+    ].flatMap((path) =>
+      [
+        "const environment = process.env;",
+        "const secret = process.env.INSTANTLY_API_KEY;",
+        "const executable = process.execPath;",
+      ].map((source) => ({ path, source })),
+    ),
     {
       path: "apps/workflows/testkit/verify-enrichment-integration.ts",
       source: "const environment = process.env;",

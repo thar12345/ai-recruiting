@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -143,6 +150,44 @@ test("rejects unterminated SQL parser states", () => {
     "begin atomic select 1;",
   ]) {
     assert.throws(() => splitSupabaseSql(sql));
+  }
+});
+
+test("sending QA migrations restore the session before Supabase bookkeeping", async () => {
+  for (const filename of [
+    "20260914030000_preserve_reply_stops_across_resume.sql",
+    "20260914040000_complete_sequences_from_confirmed_sends.sql",
+    "20260914045000_recover_exact_step_bounce_before_send.sql",
+    "20260914050000_recover_missing_send_observations.sql",
+    "20260914060000_project_late_member_replies.sql",
+    "20260915010000_sending_resume_safety_pause.sql",
+    "20260915020000_reconcile_superseded_day_controls.sql",
+    "20260915030000_bind_sending_day_release_authority.sql",
+    "20260915040000_recover_pending_sending_commands.sql",
+    "20260915050000_replan_remaining_sequence_steps.sql",
+    "20260915060000_attribute_resumed_sequence_sends.sql",
+    "20260915070001_project_current_sequence_plan_progress.sql",
+    "20260915080000_confirm_resumed_sending_day_projection.sql",
+    "20260915090000_restore_sequence_plan_history.sql",
+  ]) {
+    const statements = splitSupabaseSql(
+      await readFile(
+        new URL(`../../supabase/migrations/${filename}`, import.meta.url),
+        "utf8",
+      ),
+    ).map((statement) => statement.trim().toLowerCase());
+    assert.equal(
+      statements.includes("set role provena_migrator"),
+      true,
+      filename,
+    );
+    // Per-file psql exits hide session SET leakage. Supabase instead writes its
+    // own migration ledger on the same connection after this final COMMIT.
+    assert.deepEqual(
+      statements.slice(-3),
+      ["reset search_path", "reset role", "commit"],
+      filename,
+    );
   }
 });
 

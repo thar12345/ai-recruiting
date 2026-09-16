@@ -1,12 +1,12 @@
 -- SND-07 worker-only runtime doors. Provider calls are not part of this test.
 begin;
-select plan(45);
+select plan(54);
 grant provena_worker to postgres with inherit false, set true;
 
 select is(
   (select revision from app.schema_revisions order by revision desc limit 1),
   '20260916082924',
-  'the database head includes the composed Sending runtime through exact ambiguous-launch recovery after warm-up drift, ordinary non-dispatch successor recovery, PRO-211 Stage-2 scoring limits, lost-connection retry, enrichment after partial completion and per-stage results coverage, PRO-216 the Strategy input-invalid failure cause, and PRO-217 the Stage-2 scoring reservation'
+  'the database head includes Sending remaining-plan recovery and attribution, Company primary-domain identity, and sourcing pagination after Stage-2 scoring and ambiguous-launch recovery'
 );
 
 select is(
@@ -368,6 +368,19 @@ insert into s7_day_results select 'configure-recheck',private.recheck_sending_da
   pg_temp.s7(301),pg_temp.s7(302),1,pg_temp.s7(303),1);
 select is((select value->>'outcome' from s7_day_results where name='configure-recheck'),'ready',
   'configure_day is authorized before the daily window opens');
+insert into s7_day_results select 'configure-null-readback',private.settle_sending_day_control(
+  pg_temp.s7(301),pg_temp.s7(302),1,pg_temp.s7(303),1,'confirmed','readback',
+  pg_temp.s7(901)::text,null);
+select is((select value->>'outcome' from s7_day_results where name='configure-null-readback'),'stale',
+  'a genuinely claimed configure_day refuses confirmed settlement without readback');
+set local role provena_migrator;
+select ok((select state='claimed' and claim_token=pg_temp.s7(302)
+  from app.provider_campaign_control_requests where id=pg_temp.s7(301)),
+  'missing configure_day readback does not consume the current claim');
+select ok((select authorization_state<>'confirmed' from app.provider_campaigns where id=pg_temp.s7(91))
+  and not exists(select 1 from app.provider_campaign_control_settlement_receipts where request_id=pg_temp.s7(301)),
+  'missing configure_day readback installs neither authorization nor a settlement receipt');
+set local role provena_worker;
 insert into s7_day_results select 'configure-settle',private.settle_sending_day_control(
   pg_temp.s7(301),pg_temp.s7(302),1,pg_temp.s7(303),1,'confirmed','readback',
   pg_temp.s7(901)::text,(select value from s7_day_results where name='configure-readback'));
@@ -391,8 +404,8 @@ insert into s7_day_results select 'activate-deferred',private.settle_sending_day
 set local role provena_migrator;
 select is((select state from app.provider_campaign_control_requests where id=pg_temp.s7(304)),
   'abandoned','a pre-window activation deferral is terminal no-dispatch evidence, not a queued blocker');
-update app.mailbox_send_ledger set window_start_at=clock_timestamp()-interval '5 minutes',
-  window_end_at=clock_timestamp()+interval '55 minutes'
+update app.mailbox_send_ledger set window_start_at=date_trunc('milliseconds',clock_timestamp()-interval '5 minutes'),
+  window_end_at=date_trunc('milliseconds',clock_timestamp()+interval '55 minutes')
 where sending_inbox_id=pg_temp.s7(61)
   and policy_day=(clock_timestamp() at time zone 'America/New_York')::date;
 update app.provider_campaigns provider set
@@ -426,8 +439,66 @@ set local role provena_migrator;
 update app.provider_campaign_control_requests set state='abandoned'
 where id=pg_temp.s7(308) and state='queued';
 
+-- Preserve the preceding no-dispatch case and give its successor a distinct
+-- owner/effect fence. Both configure and activate need the full dated readback;
+-- a confirmed HTTP result alone cannot make the provider campaign live.
+insert into s7_day_results select 'activation-readback',pg_catalog.jsonb_set(
+  (select value from s7_day_results where name='configure-readback'),
+  '{authorization,window}',pg_catalog.jsonb_build_object(
+    'policyDay',ledger.policy_day,
+    'opensAt',pg_catalog.floor(extract(epoch from ledger.window_start_at)*1000)::bigint,
+    'closesAt',pg_catalog.floor(extract(epoch from ledger.window_end_at)*1000)::bigint))
+from app.mailbox_send_ledger ledger where ledger.sending_inbox_id=pg_temp.s7(61)
+  and ledger.policy_day=(clock_timestamp() at time zone 'America/New_York')::date;
+set local role provena_worker;
+insert into s7_day_results select 'activation-enqueued',pg_catalog.to_jsonb(enqueued)
+from private.enqueue_provider_campaign_control(pg_temp.s7(311),pg_temp.s7(91),
+  'provider_campaign_transition',
+  (select (value->>'transition_id')::uuid from s7_day_results where name='authorization'),
+  'activate',pg_temp.s7_sha('activate-confirmed'),1) enqueued;
+insert into s7_day_results select 'activation-claim',pg_catalog.to_jsonb(claimed)
+from private.claim_provider_campaign_control(pg_temp.s7(311),pg_temp.s7(312),pg_temp.s7(313),120) claimed;
+select is((select value->>'outcome' from s7_day_results where name='activation-claim'),'claimed',
+  'a fresh activation claims after the no-dispatch predecessor without bypassing the ordered lane');
+insert into s7_day_results select 'activation-null-readback',private.settle_sending_day_control(
+  pg_temp.s7(311),pg_temp.s7(312),(claim.value->>'owner_generation')::bigint,
+  pg_temp.s7(313),(claim.value->>'effect_generation')::bigint,
+  'confirmed','readback',pg_temp.s7(901)::text,null)
+from s7_day_results claim where claim.name='activation-claim';
+select is((select value->>'outcome' from s7_day_results where name='activation-null-readback'),'stale',
+  'a genuinely claimed activate refuses confirmed settlement without dated readback');
+set local role provena_migrator;
+select ok((select request.state='claimed' and provider.observed_state='inactive'
+    and provider.launch_state<>'live' from app.provider_campaign_control_requests request
+    join app.provider_campaigns provider on provider.id=request.provider_campaign_id
+    where request.id=pg_temp.s7(311))
+  and not exists(select 1 from app.provider_campaign_control_settlement_receipts where request_id=pg_temp.s7(311)),
+  'missing activation readback retains the claim and cannot create live state or a receipt');
+set local role provena_worker;
+insert into s7_day_results select 'activation-settled',private.settle_sending_day_control(
+  pg_temp.s7(311),pg_temp.s7(312),(claim.value->>'owner_generation')::bigint,
+  pg_temp.s7(313),(claim.value->>'effect_generation')::bigint,
+  'confirmed','readback',pg_temp.s7(901)::text,
+  (select value from s7_day_results where name='activation-readback'))
+from s7_day_results claim where claim.name='activation-claim';
+select is((select value->>'projection' from s7_day_results where name='activation-settled'),'current',
+  'the same activation claim settles current with the exact in-window readback');
+set local role provena_migrator;
+select ok((select provider.authorization_state='confirmed' and provider.observed_state='active'
+    and provider.launch_state='live' and transition.state='done'
+  from app.provider_campaigns provider join app.provider_campaign_transitions transition
+    on transition.id=provider.authorized_transition_id where provider.id=pg_temp.s7(91)),
+  'confirmed activation advances provider live state and completes its exact day transition');
+select is((select count(*)::integer from app.provider_campaign_control_settlement_receipts
+  where request_id=pg_temp.s7(311) and resolution='confirmed' and projection='current'),1,
+  'successful activation records one current receipt under its exact owner and effect fences');
+
 -- A closed weekday writes its zero-allowance ledger but allocates no provider
--- control, and the loader reports a plain wait.
+-- control, and the loader reports a plain wait. This separate fixture starts
+-- inactive as before: carrying the previous active observation into a later
+-- day correctly hits the unproven-expiry gate instead of this closed-day case.
+update app.provider_campaigns set observed_state='inactive',launch_state='created'
+where id=pg_temp.s7(91);
 update app.sending_policy set send_weekdays='{1}'::smallint[] where id;
 delete from app.mailbox_send_ledger where sending_inbox_id=pg_temp.s7(61)
   and policy_day=date '2027-01-03';
@@ -520,7 +591,10 @@ from private.enqueue_provider_campaign_control(pg_temp.s7(201),pg_temp.s7(91),
 insert into s7_results select 'claimed',pg_catalog.to_jsonb(claimed)
 from private.claim_provider_campaign_control(pg_temp.s7(201),pg_temp.s7(202),pg_temp.s7(203),120) claimed;
 set local role provena_migrator;
-update app.provider_campaigns set desired_generation=2,desired_state='paused'
+-- This later race has a newer paused provider observation; the old claim must
+-- preserve it even though an earlier generation really activated above.
+update app.provider_campaigns set desired_generation=2,desired_state='paused',
+  launch_state='paused',observed_state='paused',observed_generation=2
   where id=pg_temp.s7(91);
 set local role provena_worker;
 insert into s7_results select 'settled',private.settle_sending_day_control(
@@ -530,7 +604,8 @@ set local role provena_migrator;
 select is((select value->>'projection' from s7_results where name='settled'),
   'evidence_only','a pause/generation race cannot project confirmed provider evidence as current');
 select ok((select request.state='settled' and request.resolution='confirmed'
-    and request.projection='evidence_only' and provider.launch_state<>'live'
+    and request.projection='evidence_only' and provider.launch_state='paused'
+    and provider.observed_state='paused' and provider.observed_generation=2
   from app.provider_campaign_control_requests request
   join app.provider_campaigns provider on provider.id=request.provider_campaign_id
   where request.id=pg_temp.s7(201)),

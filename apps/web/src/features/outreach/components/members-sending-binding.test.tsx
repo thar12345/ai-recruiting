@@ -110,7 +110,41 @@ describe("PUB-11 Sending row binding", () => {
     expect(
       within(dialog).queryByRole("button", { name: "Move and resume" }),
     ).toBeNull();
+    expect(dialog).not.toHaveTextContent(/has received \d+ of \d+ emails/u);
   });
+
+  it.each([1, 2])(
+    "does not infer a received count from last-proven position %s in unavailable Reassign",
+    (stepPosition) => {
+      // Position 1 deliberately cannot distinguish no sends from the first
+      // confirmed send. Later positions are not a delivered-email count either.
+      renderWithIntl(
+        <MembersTable
+          view={view(
+            sendingEnrollmentFixture({
+              state: { kind: "known", value: "paused" },
+              activeHolds: [hold(1, "mailbox_unusable")],
+              stepPosition,
+            }),
+          )}
+        />,
+      );
+      const row = screen.getByRole("row", { name: /Synthetic candidate 1/u });
+      fireEvent.click(within(row).getByRole("button", { name: "Reassign" }));
+      const dialog = screen.getByRole("dialog", {
+        name: "Move Synthetic candidate 1 to another mailbox",
+      });
+      expect(dialog).toHaveTextContent("sender@synthetic.example");
+      expect(dialog).not.toHaveTextContent(/has received|\d+ of \d+ emails/u);
+      expect(within(dialog).getByRole("status")).toHaveTextContent(
+        "Reassign is not available yet. Nothing has been changed.",
+      );
+      expect(within(dialog).queryByRole("radio")).toBeNull();
+      expect(
+        within(dialog).queryByRole("button", { name: "Move and resume" }),
+      ).toBeNull();
+    },
+  );
 
   it("keeps health recovery at mailbox level and exposes multiple holds", () => {
     const rendered = renderWithIntl(

@@ -90,7 +90,11 @@ import {
 } from "../../../lib/sending-infrastructure";
 import { createStrategyAiPorts } from "../../../lib/strategy-ai";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
-import { createSendingDayControlRunner } from "../../../lib/sending-day-control";
+import {
+  createSendingDayControlRunner,
+  createSendingDayProvider,
+} from "../../../lib/sending-day-control";
+import { createSendingDayControlRecovery } from "../../../lib/sending-day-control-recovery";
 import {
   createSendingReleaseEffectAdmission,
   type SendingReleaseEffectAdmissionStore,
@@ -166,12 +170,22 @@ function createHandlers(config: WorkflowsConfig) {
   const enrichment = createEnrichmentMemberProvider(config, {
     fetchApi: fetch,
   });
+  const sendingDayRecovery = createSendingDayControlRecovery({
+    store: {
+      ...sendingDayAuthorizationStoreFor(database),
+      listSendingDayControlRecovery: database.listSendingDayControlRecovery,
+      loadSendingDayControlRecovery: database.loadSendingDayControlRecovery,
+    },
+    provider: createSendingDayProvider(config, fetch),
+    sanitizer: campaignBodySanitizer,
+  });
   const sendingDayControl = createSendingDayControlRunner({
     config,
     fetchApi: fetch,
     sanitizer: campaignBodySanitizer,
     store: sendingDayAuthorizationStoreFor(database),
     releaseAdmission: sendingReleaseAdmission,
+    recovery: sendingDayRecovery,
   });
   const sendingWebhookRecovery = createSendingWebhookRecoveryRuntime(
     config,
@@ -327,6 +341,16 @@ function createHandlers(config: WorkflowsConfig) {
           },
           { provider: sendingProviderState, store: database },
           sendingReleaseAdmission,
+          sendingDayRecovery,
+          typeof database.listPendingSendingDayCommands === "function"
+            ? {
+                store: {
+                  listPendingSendingDayCommands:
+                    database.listPendingSendingDayCommands,
+                },
+                runner: sendingDayControl,
+              }
+            : null,
         ),
         createProvisionRoleSending(client, database, sendingInfrastructure),
         createLaunchCampaign(

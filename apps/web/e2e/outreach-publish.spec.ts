@@ -14,6 +14,7 @@ import {
   readPublishedMemberships,
   readPublishedMembershipStatuses,
   readSendingIntentFootprint,
+  readInstantlyProviderEffectCount,
   restoreSyntheticEnrichmentGlobals,
   runSyntheticEnrichmentWorker,
   setSyntheticEnrichmentPublicationOrder,
@@ -506,6 +507,12 @@ test.describe("public Publish on the Outreach route", () => {
     page,
     syntheticSession,
   }) => {
+    // Earlier worker cases retain real synthetic effect history. Neither this
+    // fixture nor Publish may add to it; capture before creating either intent.
+    const expectedSendingFootprint = {
+      ...providerOnlySendingFootprint,
+      providerEffects: await readInstantlyProviderEffectCount(),
+    };
     const fixture = await createMembersFixture(
       syntheticSession.ids.memberId,
       [{ name: "Synthetic launched member", status: "email_eligible" }],
@@ -518,7 +525,7 @@ test.describe("public Publish on the Outreach route", () => {
       status: "launched",
     });
     expect(await readSendingIntentFootprint(fixture.roleId)).toEqual(
-      providerOnlySendingFootprint,
+      expectedSendingFootprint,
     );
 
     await page.goto(`/roles/${fixture.roleId}/outreach`);
@@ -540,7 +547,7 @@ test.describe("public Publish on the Outreach route", () => {
     // "launched".
     expect(await readCampaignLaunchState(fixture.roleId)).toEqual(launch);
     expect(await readSendingIntentFootprint(fixture.roleId)).toEqual(
-      providerOnlySendingFootprint,
+      expectedSendingFootprint,
     );
     expect(await readPublishedMembershipStatuses(fixture.roleId)).toEqual([
       { fullName: "Synthetic launched member", status: "email_eligible" },
@@ -555,6 +562,10 @@ test.describe("public Publish on the Outreach route", () => {
     page,
     syntheticSession,
   }) => {
+    const expectedSendingFootprint = {
+      ...providerOnlySendingFootprint,
+      providerEffects: await readInstantlyProviderEffectCount(),
+    };
     const fixture = await createMembersFixture(
       syntheticSession.ids.memberId,
       [{ name: "Synthetic paused member", status: "email_eligible" }],
@@ -567,7 +578,7 @@ test.describe("public Publish on the Outreach route", () => {
       status: "paused",
     });
     expect(await readSendingIntentFootprint(fixture.roleId)).toEqual(
-      providerOnlySendingFootprint,
+      expectedSendingFootprint,
     );
 
     await page.goto(`/roles/${fixture.roleId}/outreach`);
@@ -584,7 +595,7 @@ test.describe("public Publish on the Outreach route", () => {
 
     expect(await readCampaignLaunchState(fixture.roleId)).toEqual(paused);
     expect(await readSendingIntentFootprint(fixture.roleId)).toEqual(
-      providerOnlySendingFootprint,
+      expectedSendingFootprint,
     );
     expect(await readPublishedMembershipStatuses(fixture.roleId)).toEqual([
       { fullName: "Synthetic paused member", status: "email_eligible" },
