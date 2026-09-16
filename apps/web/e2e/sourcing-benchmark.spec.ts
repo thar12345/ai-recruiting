@@ -969,3 +969,97 @@ test("sourcing benchmark reliability and faults", async ({
     );
   }
 });
+
+test("sourcing results SQL comparison", async ({ page, syntheticSession }) => {
+  test.setTimeout(1800000);
+  const sourceFiles = execFileSync(
+    "git",
+    ["ls-files", "--others", "--exclude-standard"],
+    { encoding: "utf8" },
+  ).trim();
+  if (sourceFiles !== "" || execFileSync("git", ["diff", "HEAD"]).length !== 0)
+    throw new Error(
+      "Commit the comparison source before recording measurements.",
+    );
+  const owner = new Client({
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+  });
+  await owner.connect();
+  const cells: object[] = [];
+  const identity = { ...benchmarkBuildIdentity(), seed: sourcingBenchmarkSeed };
+  let completed = false;
+  const retain = () =>
+    writeFileSync(
+      "test-results/sourcing-evidence/results-comparison.json",
+      JSON.stringify({ ...identity, completed, cells }, null, 2),
+    );
+  try {
+    for (const size of [79, 100, 300, 500]) {
+      await withSourcingRunCapabilityFixture(
+        async () => {
+          const fixture = await seedSourcingBenchmark(
+            page,
+            syntheticSession.ids,
+            size,
+          );
+          const before = await benchmarkFootprint(owner);
+          const comparison: unknown = JSON.parse(
+            execFileSync(
+              process.execPath,
+              [
+                "--conditions=react-server",
+                "--import",
+                "tsx",
+                "../../scripts/performance/compare-sourcing-results.mts",
+                syntheticSession.ids.memberId,
+                syntheticSession.ids.authUserId,
+                fixture.roleId,
+                fixture.runId,
+                String(size),
+              ],
+              {
+                env: providerFreeTestEnvironment(),
+                encoding: "utf8",
+                maxBuffer: 8 * 1024 * 1024,
+              },
+            ),
+          );
+          const plans = await benchmarkNestedPlans(
+            owner,
+            syntheticSession.ids,
+            fixture,
+          );
+          const oraclePlans = await benchmarkNestedPlans(
+            owner,
+            syntheticSession.ids,
+            fixture,
+            "oracle",
+          );
+          const after = await benchmarkFootprint(owner);
+          expect(after).toEqual(before);
+          await page.goto(
+            `/roles/${fixture.roleId}/sourcing?runId=${fixture.runId}`,
+          );
+          await assertRendered(page, size);
+          cells.push({
+            size,
+            fixtureChecksum: fixture.fixtureChecksum,
+            profileBytes: fixture.profileBytes,
+            enriched: fixture.enriched,
+            comparison,
+            plans,
+            oraclePlans,
+            readEffects: { before, after },
+          });
+          retain();
+          console.log(`Completed Results comparison: ${size} rows.`);
+        },
+        { scoring: true },
+      );
+    }
+    completed = true;
+  } finally {
+    retain();
+    await owner.end();
+  }
+});

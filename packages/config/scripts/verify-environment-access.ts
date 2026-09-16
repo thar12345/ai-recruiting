@@ -177,6 +177,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   ["scripts/performance/nested-sourcing-plan.mts", new Set(["argv", "stdout"])],
   [
+    "scripts/performance/compare-sourcing-results.mts",
+    new Set(["argv", "stdout"]),
+  ],
+  [
     "scripts/performance/run-sourcing-benchmark.ts",
     new Set(["argv", "exitCode"]),
   ],

@@ -6,9 +6,14 @@ import { localWebDatabaseUrl } from "../local/environment.js";
 const choice = process.argv[2];
 if (
   process.argv.length !== 3 ||
-  (choice !== "smoke" && choice !== "warm" && choice !== "reliability")
+  (choice !== "smoke" &&
+    choice !== "warm" &&
+    choice !== "reliability" &&
+    choice !== "results")
 ) {
-  console.error("Usage: pnpm benchmark:sourcing smoke|warm|reliability");
+  console.error(
+    "Usage: pnpm benchmark:sourcing smoke|warm|reliability|results",
+  );
   process.exitCode = 2;
 } else {
   const env = providerFreeTestEnvironment({
@@ -34,7 +39,9 @@ if (
         ? "benchmark smoke"
         : choice === "warm"
           ? "warm paired matrix"
-          : "benchmark reliability",
+          : choice === "results"
+            ? "results SQL comparison"
+            : "benchmark reliability",
     ],
   ];
   for (const args of commands) {
