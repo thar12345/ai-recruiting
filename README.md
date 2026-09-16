@@ -521,10 +521,14 @@ all three processors are wired through the sole reconciler.
 The protected database API now lists mapped campaign/mailbox resources in durable
 oldest-incomplete order. Failed pages retain
 their frozen bounds and cursor; a provider retry time is stored with that cursor,
-and a claim releases without returning provider work until the retry is due. The
-Instantly read adapter carries a bounded numeric `Retry-After` through the mail
-processor, and the orchestrator anchors it to the post-call settlement time;
-absent or unsafe timing is not invented.
+and a claim releases without returning provider work until the retry is due.
+Before each page read, a protected database command reserves one of twenty
+email-history admissions in the global connection's rolling sixty-second
+window, shared across runs and all three consumers. A crash does not refund
+the reservation. The adapter accepts valid numeric or HTTP-date `Retry-After`
+guidance, including delays longer than a day; missing or invalid guidance uses
+a conservative sixty-second cooldown. These are local admission and recovery
+policies, not a claim that provider requests cannot be rate-limited.
 Concrete bounded inbound/outbound page processors and a read-only
 subscription inspector are wired into that production route. A
 bounded outbound-attribution processor shares the cursor allowance, preserves

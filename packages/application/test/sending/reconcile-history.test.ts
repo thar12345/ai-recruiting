@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { describe, expect, it, vi } from "vitest";
+import { createSendingMailHistoryPageProcessor } from "../../src/sending/provider-history.ts";
 
 import {
   reconcileSendingHistory,
@@ -31,9 +32,11 @@ function claim(
 function harness(
   claims: readonly SendingHistoryResourceClaim[],
   process: SendingHistoryPageProcessor["processPage"],
+  now = () => new Date("2026-09-09T12:00:00.000Z"),
 ) {
   let index = 0;
   const store: SendingHistoryCursorStore = {
+    admitEmailRead: vi.fn(async () => ({ outcome: "admitted" as const })),
     claimNext: vi.fn(async () => {
       const next = claims[index++];
       return next === undefined ? null : next;
@@ -58,7 +61,7 @@ function harness(
           deadlineMs: 200_000,
           emailEndpointBudget: 20,
           leaseSeconds: 120,
-          now: () => new Date("2026-09-09T12:00:00.000Z"),
+          now,
           overlapMs: 15 * 60_000,
           pageSize: 100,
           token: () => `token-${index}`,
@@ -69,6 +72,217 @@ function harness(
 }
 
 describe("reconcileSendingHistory", () => {
+  it("keeps a failed admitted page pending and processes the next resource", async () => {
+    const target = harness(
+      [
+        claim("cursor-failed", "outbound", "page-7"),
+        claim("cursor-next", "inbound"),
+      ],
+      async (current) => {
+        if (current.cursorId === "cursor-failed")
+          throw new Error("page persistence unavailable");
+        return {
+          outcome: "committed",
+          pagination: "exhausted",
+          nextCursor: null,
+          observationsPersisted: 1,
+          watermarkAt: new Date("2026-09-09T12:00:00.000Z"),
+        };
+      },
+    );
+    await expect(target.run()).resolves.toMatchObject({
+      endpointCalls: 2,
+      resourcesClaimed: 2,
+      pagesIncomplete: 1,
+      pagesCommitted: 1,
+      observationsPersisted: 1,
+    });
+    expect(target.store.admitEmailRead).toHaveBeenCalledTimes(2);
+    expect(target.store.settle).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        cursorId: "cursor-failed",
+        errorCode: "history_page_failed",
+        progress: null,
+      }),
+    );
+    expect(target.store.settle).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        cursorId: "cursor-next",
+        errorCode: null,
+        progress: expect.objectContaining({
+          watermarkAt: new Date("2026-09-09T12:00:00.000Z"),
+        }),
+      }),
+    );
+  });
+  it("rechecks the deadline after a contended admission before HTTP", async () => {
+    let clock = new Date("2026-09-09T12:00:00.000Z");
+    const provider = { fetchInboundPage: vi.fn(), fetchOutboundPage: vi.fn() };
+    const mailStore = { commitPage: vi.fn() };
+    const processor = createSendingMailHistoryPageProcessor(
+      provider,
+      mailStore,
+      "outbound",
+    );
+    const target = harness(
+      [claim("cursor-a", "outbound")],
+      processor.processPage,
+      () => clock,
+    );
+    vi.mocked(target.store.admitEmailRead).mockImplementation(async () => {
+      clock = new Date("2026-09-09T12:03:21.000Z");
+      return { outcome: "admitted" };
+    });
+    await expect(target.run()).resolves.toMatchObject({ pagesIncomplete: 1 });
+    expect(provider.fetchOutboundPage).not.toHaveBeenCalled();
+    expect(mailStore.commitPage).not.toHaveBeenCalled();
+    expect(target.store.settle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorCode: "history_page_deadline_expired",
+        progress: null,
+      }),
+    );
+  });
+  it("back-to-back runs cannot reset the shared admission budget", async () => {
+    const target = harness(
+      Array.from({ length: 30 }, (_, index) =>
+        claim(
+          `cursor-${index}`,
+          (["inbound", "outbound", "attribution"] as const)[index % 3]!,
+        ),
+      ),
+      async () => ({
+        nextCursor: null,
+        observationsPersisted: 1,
+        outcome: "committed",
+        pagination: "exhausted",
+        watermarkAt: new Date("2026-09-09T12:00:00.000Z"),
+      }),
+    );
+    let admitted = 0;
+    vi.mocked(target.store.admitEmailRead).mockImplementation(async () =>
+      admitted++ < 20
+        ? { outcome: "admitted" }
+        : {
+            outcome: "deferred",
+            retryAt: new Date("2026-09-09T12:01:00.000Z"),
+          },
+    );
+    await expect(target.run()).resolves.toMatchObject({ endpointCalls: 20 });
+    await expect(target.run()).resolves.toMatchObject({
+      endpointCalls: 0,
+      rateLimited: true,
+    });
+    expect(target.processor.processPage).toHaveBeenCalledTimes(20);
+    expect(target.store.settle).toHaveBeenLastCalledWith(
+      expect.objectContaining({ progress: null }),
+    );
+  });
+
+  it("fails closed when admission is unavailable or the claim is lost", async () => {
+    const target = harness([claim("cursor-a", "outbound")], async () => {
+      throw new Error("must not read");
+    });
+    vi.mocked(target.store.admitEmailRead).mockRejectedValue(
+      new Error("database unavailable"),
+    );
+    await expect(target.run()).resolves.toMatchObject({
+      endpointCalls: 0,
+      pagesIncomplete: 1,
+    });
+    expect(target.processor.processPage).not.toHaveBeenCalled();
+    expect(target.store.settle).toHaveBeenCalledWith(
+      expect.objectContaining({ progress: null }),
+    );
+    const lost = harness([claim("cursor-b", "outbound")], async () => {
+      throw new Error("must not read");
+    });
+    vi.mocked(lost.store.admitEmailRead).mockResolvedValue({
+      outcome: "lease_lost",
+    });
+    await expect(lost.run()).resolves.toMatchObject({
+      endpointCalls: 0,
+      leaseLost: 1,
+    });
+    expect(lost.processor.processPage).not.toHaveBeenCalled();
+    expect(lost.store.settle).not.toHaveBeenCalled();
+  });
+  it("does not read or advance a page when the shared durable budget is spent", async () => {
+    const target = harness(
+      [claim("cursor-a", "outbound", "page-7")],
+      async () => ({
+        nextCursor: null,
+        observationsPersisted: 1,
+        outcome: "committed",
+        pagination: "exhausted",
+        watermarkAt: new Date("2026-09-09T12:00:00.000Z"),
+      }),
+    );
+    const retryAt = new Date("2026-09-09T12:00:40.000Z");
+    vi.mocked(target.store.admitEmailRead).mockResolvedValue({
+      outcome: "deferred",
+      retryAt,
+    });
+    await expect(target.run()).resolves.toMatchObject({
+      endpointCalls: 0,
+      pagesIncomplete: 1,
+      rateLimited: true,
+    });
+    expect(target.processor.processPage).not.toHaveBeenCalled();
+    expect(target.store.settle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        progress: null,
+        retryAt,
+        errorCode: "email_endpoint_budget_wait",
+      }),
+    );
+  });
+
+  it.each([null, -1, 0, Number.NaN, Number.POSITIVE_INFINITY])(
+    "persists a fallback cooldown for unusable Retry-After %s",
+    async (retryAfterMs) => {
+      const target = harness([claim("cursor-a", "outbound")], async () => ({
+        errorCode: "email_endpoint_rate_limited",
+        outcome: "rate_limited",
+        retryAfterMs,
+      }));
+      await target.run();
+      expect(target.store.settle).toHaveBeenCalledWith(
+        expect.objectContaining({
+          progress: null,
+          retryAt: new Date("2026-09-09T12:01:00.000Z"),
+        }),
+      );
+    },
+  );
+
+  it("does not shorten valid Retry-After guidance longer than a day", async () => {
+    const target = harness([claim("cursor-a", "outbound")], async () => ({
+      errorCode: "email_endpoint_rate_limited",
+      outcome: "rate_limited",
+      retryAfterMs: 172_800_000,
+    }));
+    await target.run();
+    expect(target.store.settle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        retryAt: new Date("2026-09-11T12:00:00.000Z"),
+      }),
+    );
+  });
+
+  it("fails closed instead of retrying soon for unrepresentable accepted guidance", async () => {
+    const target = harness([claim("cursor-a", "outbound")], async () => ({
+      errorCode: "email_endpoint_rate_limited",
+      outcome: "rate_limited",
+      retryAfterMs: 9_007_199_254_740_000,
+    }));
+    await target.run();
+    expect(target.store.settle).toHaveBeenCalledWith(
+      expect.objectContaining({ retryAt: new Date(8_640_000_000_000_000) }),
+    );
+  });
   it("shares one endpoint allowance across inbound, outbound, and attribution", async () => {
     const resources = Array.from({ length: 30 }, (_, index) =>
       claim(
@@ -177,10 +391,12 @@ describe("reconcileSendingHistory", () => {
       new Date("2026-09-09T12:00:00.000Z"),
       new Date("2026-09-09T12:00:00.000Z"),
       new Date("2026-09-09T12:00:01.000Z"),
+      new Date("2026-09-09T12:00:01.000Z"),
       new Date("2026-09-09T12:00:45.000Z"),
     ];
     let timeIndex = 0;
     const store: SendingHistoryCursorStore = {
+      admitEmailRead: vi.fn(async () => ({ outcome: "admitted" as const })),
       claimNext: vi
         .fn()
         .mockResolvedValueOnce(claim("cursor-slow-429", "inbound")),
@@ -256,7 +472,13 @@ describe("reconcileSendingHistory", () => {
       reconcileSendingHistory(
         {
           processors: null,
-          store: { claimNext: vi.fn(), settle: vi.fn() },
+          store: {
+            admitEmailRead: vi.fn(async () => ({
+              outcome: "admitted" as const,
+            })),
+            claimNext: vi.fn(),
+            settle: vi.fn(),
+          },
         },
         {
           deadlineMs: 200_000,
@@ -298,6 +520,7 @@ describe("reconcileSendingHistory", () => {
 
   it("does not claim durable work while provider composition is unavailable", async () => {
     const store: SendingHistoryCursorStore = {
+      admitEmailRead: vi.fn(async () => ({ outcome: "admitted" as const })),
       claimNext: vi.fn(),
       settle: vi.fn(),
     };
@@ -336,6 +559,7 @@ describe("reconcileSendingHistory", () => {
       releasePage = resolve;
     });
     const store: SendingHistoryCursorStore = {
+      admitEmailRead: vi.fn(async () => ({ outcome: "admitted" as const })),
       claimNext: vi.fn(async () => {
         if (completed || leased) return null;
         leased = true;

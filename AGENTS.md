@@ -614,6 +614,13 @@ worker/recovery boundary is in
 schedule. Its real durable cursor store and inbound, outbound and attribution
 processors are composed together when the Instantly key is configured; without
 the key the provider read port stays unavailable and claims no history work.
+Every history page requires worker-only database admission against a shared
+twenty-per-sixty-second rolling budget for the global connection. Reservations
+survive worker restarts and are shared by inbound, outbound and attribution
+reads. Refused admission preserves the page cursor. Valid numeric or HTTP-date
+Retry-After guidance is retained, including delays longer than a day; absent or
+invalid guidance produces a conservative sixty-second cooldown. The migration
+raises the runtime compatibility floor so older workers cannot bypass admission.
 Its independent subscription step may call Instantly only
 under the configuration and durable-effect gates below. Its database-only step
 does recover due pending Triage handoffs and, before history, scans at most 25

@@ -1,7 +1,7 @@
 # Provena OS Inngest and Integration Contracts
 
 **Status:** Neutral workflow runtime, the B-owned generic dispatcher, capability-specific A2/A3/A4 dispatchers, and the exact A5 sourcing dispatcher are implemented or registered at their documented boundary. The A5 lane now owns bounded Search/safe surfacing, Candidate scoring/delivery/recovery, Candidate imports, Strategy expansion, and exact pre-run feedback review. Professional Search and import lookup remain unavailable in production before A5-14/A5-15; A5 scoring, expansion, and feedback review each require an independently default-off gate plus an active prompt. These changes made no provider call. Remaining provider activation, webhook inbox, Slack, and outreach-send contracts below are still targets.<br>
-**Last updated:** September 10, 2026<br>
+**Last updated:** September 16, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
 `reconcile-sending-v1` is registered on its five-minute/event schedule with its
@@ -19,6 +19,19 @@ confirmed limit/window drift blocks release and appends Pause work, definite
 absence holds instead of recreating, and an active suppressed lead receives a
 fresh fenced Stop. With no Instantly key all provider ports remain unavailable
 and it claims no history work.
+
+Before each inbound, outbound or attribution page, the worker calls
+`private.admit_sending_history_email_read` with the exact cursor claim. A
+separate connection-scoped cursor retains at most twenty admission timestamps
+in a rolling sixty-second window. PostgreSQL rechecks the lease and wall clock
+after the shared-row lock; a refused admission makes no provider call and
+preserves the scan. Reservations are not refunded after crashes. Provider
+cooldowns apply across all three resources and are rechecked at admission.
+Numeric and HTTP-date Retry-After values remain provider guidance; missing or
+invalid guidance uses a local sixty-second fallback. This bounds admission
+across runs, not network arrival time or other clients using the same provider
+account. Revision `20260916140000` requires a coordinated runtime upgrade to
+prevent an older worker from bypassing the new admission command.
 
 The same reconciler performs database-only final-send completion recovery in a
 bounded batch of one hundred, even when the provider port is unavailable.

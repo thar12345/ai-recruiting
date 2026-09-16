@@ -771,8 +771,7 @@ export function createOutboundAttributionHistoryPageProcessor(
             retryAfterMs:
               retryAfterMs !== null &&
               Number.isSafeInteger(retryAfterMs) &&
-              retryAfterMs > 0 &&
-              retryAfterMs <= 86_400_000
+              retryAfterMs > 0
                 ? retryAfterMs
                 : null,
           });

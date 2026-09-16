@@ -5,6 +5,41 @@ restart record; [the detailed audit](sending-deep-qa.md) retains earlier evidenc
 
 ## Current status and immediate next action
 
+### September 16: shared history-budget repair and remaining live check
+
+Head `99914212` passed both exact-head GitHub workflows: Application35075782833
+(226 browser cases) and Database35075782874 (145 SQL suites /5,962 assertions,
+plus concurrency, recovery and worker acceptance). These results supersede the
+earlier navigation-fixture failure. They do not validate the new repair below.
+
+The next repair enforces the accepted shared twenty-per-minute history-read
+budget across runs. Each page requires worker-only database admission against
+a rolling connection-scoped allowance; denied admission preserves its cursor.
+Numeric and HTTP-date retry guidance is retained, and missing/invalid guidance
+gets a durable sixty-second fallback. Revision `20260916140000` raises the
+runtime floor to prevent old workers bypassing admission. Deploying it requires
+a coordinated upgrade; the frozen operator has not been migrated. The reviewed
+migration passed all25 SQL assertions in a marked disposable clone. Full `pnpm check` passed with11,340 tests and both production builds.
+The concurrent proof held24 distinct workers on the shared budget, admitted20
+and deferred4; a new claim could not reset it, and a lease that expired during
+the lock wait was refused without changing page progress. Exact-head CI must run
+again after publication. See the private `sending-history-budget-review.md`.
+
+The approved first September16 email was verified in Gmail Inbox and provider
+history, including exact content and closing. History polling received HTTP429;
+cleanup confirmed the campaign paused. The old private validator also required
+unsupported equality between distinct lead-execution and message-occurrence
+timestamps. Both raw values remain preserved; no production equality contract
+was found. The original uninterrupted expiry experiment is incomplete.
+
+A separately reviewed single-use continuation is running and waiting until
+September17 13:30:38 UTC for paused edit/renew/resume and the one remaining email.
+It preserves the exact first message and thread, allows four remaining physical
+mutations, and independently pauses afterward. All40 targeted local tests passed.
+It does not prove unattended expiry or enable general release. The canonical
+local handoff in `/private/tmp/provena-sending-deep-qa` owns active process and
+evidence details; historical controller descriptions below are not current.
+
 ### Current authorization: continue routine QA and GitHub updates
 
 The user explicitly approved pushing reviewed commit `b416030d` and opening its
@@ -29,8 +64,8 @@ Worktree `/private/tmp/provena-sending-unsaved-navigation`, branch
 
 - `b416030d`: internal-link unsaved-copy confirmation and post-admission sending
   safety recheck. Published to draft PR480; 11,248 local tests and both builds
-  passed. Database CI35067732251 passed; CI35067732161 is still running for that
-  exact earlier head.
+  passed. Database CI35067732251 passed; CI35067732161 was cancelled for that
+  earlier head. Later exact-head results are recorded above.
 - `ad93cee7`: real-driver bigint decoding and `not_dispatched` terminal replay.
   Full repository check passed 11,293 tests and both production builds.
 - `26a23c00`: Member-scoped in-memory sequence drafts survive browser history,
@@ -48,8 +83,8 @@ Worktree `/private/tmp/provena-sending-unsaved-navigation`, branch
   fixture repair now supplies all nine typed coverage keys in both approved
   fixture constructors, and the tests require the real Overview body and visible
   navigation. Independent review, scoped checks and full `pnpm check` passed:
-  11,306 tests and both builds. The correction is ready for a new push; fresh
-  exact-head browser and database CI remain required. No product guard was
+  11,306 tests and both builds. The correction was published at `99914212`;
+  exact-head browser and database CI both passed. No product guard was
   changed. Evidence: `test-results/sending-navigation-fixture-repair-proof.json`. Database CI
   passed145 SQL suites/5,962 assertions plus concurrency, recovery and workflow
   acceptance. Its ten stream-cancellation warnings match the prior b2784d60
@@ -64,7 +99,7 @@ Worktree `/private/tmp/provena-sending-unsaved-navigation`, branch
 | Suppression changing during effect-admission wait    | Real protected-command lock schedule produces zero fake physical adds with fix, one with historical baseline; debit retained and terminal replay passed                                                             | Exact-head CI; separate database-to-HTTP gap still requires existing in-flight stop handling           |
 | Real-driver release counters                         | Four bigint projections use canonical text and bounded parsing; actual PostgreSQL and Prisma payloads agree                                                                                                         | Exact-head CI                                                                                          |
 | Existing actual delivery/threading                   | Two-message Gmail thread verified; earlier separate message in Spam                                                                                                                                                 | No reliable inbox-placement claim                                                                      |
-| Ordinary-day unfinished follow-up                    | Controller alive and waiting for real first window                                                                                                                                                                  | Actual sends, tomorrow's edit/reopen observation, final Gmail check                                    |
+| Ordinary-day unfinished follow-up                    | First receipt verified; reviewed remaining-plan controller waits until September17                                                                                                                                  | Remaining revised follow-up, final Gmail check and pause                                               |
 | Full provider release capability worksheet           | Unproven                                                                                                                                                                                                            | Real counter/load/calendar/expiry/stale-fence/seven-day evidence remains; fake tests do not substitute |
 
 #### Reproducible local evidence and limits

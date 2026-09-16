@@ -8,6 +8,10 @@ import type {
   HostedDatabaseProvisioningConfig,
   HostedEnvironment,
 } from "../../packages/config/src/release.js";
+import {
+  MAX_SCHEMA_REVISION,
+  MINIMUM_RUNTIME_SCHEMA_REVISION,
+} from "../../packages/database/src/schema-compatibility.js";
 import type { MigrationFile } from "./migration-contract.js";
 import {
   connectHostedRuntime,
@@ -1387,6 +1391,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 183"]),
     version: "20260915090000",
   }),
+  Object.freeze({
+    filename: "20260916140000_enforce_sending_history_email_budget.sql",
+    name: "enforce_sending_history_email_budget",
+    statements: Object.freeze(["select 184"]),
+    version: "20260916140000",
+  }),
 ]);
 
 // A rebase can merge this inventory without a conflict and still leave it
@@ -1526,8 +1536,8 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
           return {
             rows: [
               {
-                current_revision: "20260908024000",
-                minimum_runtime_revision: "20260908022000",
+                current_revision: MAX_SCHEMA_REVISION,
+                minimum_runtime_revision: MINIMUM_RUNTIME_SCHEMA_REVISION,
               },
             ],
           };
@@ -1588,7 +1598,7 @@ test("limits the migrator role to the protected migration-state read", async () 
           rows: [
             {
               current_revision: inventory.at(-1)?.version,
-              minimum_runtime_revision: "20260908022000",
+              minimum_runtime_revision: MINIMUM_RUNTIME_SCHEMA_REVISION,
             },
           ],
         };
@@ -1685,6 +1695,11 @@ test("does not extend historical empty-staging approval to a newer target head",
     );
     floor = "20260908022000";
     revision = "20260908024000";
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, true),
+    );
+    floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
+    revision = MAX_SCHEMA_REVISION;
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
@@ -1702,8 +1717,8 @@ test("does not extend historical empty-staging approval to a newer target head",
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
-    floor = "20260908022000";
-    revision = "20260908024000";
+    floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
+    revision = MAX_SCHEMA_REVISION;
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
@@ -1778,10 +1793,15 @@ test("does not extend the historical staging contract bridge to a newer target h
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
-    // The normal additive path remains compatible without expanding an
-    // explicitly reviewed old-floor exception to this build's new head.
+    // The new safety floor cannot reuse the historical bridge. Only an already
+    // matching head/floor follows the ordinary compatibility path.
     revision = "20260908024000";
     floor = "20260908022000";
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, true),
+    );
+    revision = MAX_SCHEMA_REVISION;
+    floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );

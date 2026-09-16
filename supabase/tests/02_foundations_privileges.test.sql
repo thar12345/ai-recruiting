@@ -398,19 +398,19 @@ reset role;
 
 select is(
   :'web_revision'::text,
-  '20260908022000',
+  '20260916140000',
   'the legacy web check returns the effective runtime floor'
 );
 
 select is(
   :'web_current_revision'::text,
-  '20260915090000',
+  '20260916140000',
   'the web role reads the current database head through the schema state function'
 );
 
 select is(
   :'web_minimum_runtime_revision'::text,
-  '20260908022000',
+  '20260916140000',
   'the web role reads the runtime floor through the schema state function'
 );
 
@@ -432,19 +432,19 @@ reset role;
 
 select is(
   :'worker_revision'::text,
-  '20260908022000',
+  '20260916140000',
   'the legacy worker check returns the effective runtime floor'
 );
 
 select is(
   :'worker_current_revision'::text,
-  '20260915090000',
+  '20260916140000',
   'the worker role reads the current database head through the schema state function'
 );
 
 select is(
   :'worker_minimum_runtime_revision'::text,
-  '20260908022000',
+  '20260916140000',
   'the worker role reads the runtime floor through the schema state function'
 );
 
@@ -459,13 +459,13 @@ reset role;
 
 select is(
   :'backup_current_revision'::text,
-  '20260915090000',
+  '20260916140000',
   'the backup role reads the current database head through its narrow function'
 );
 
 select is(
   :'backup_minimum_runtime_revision'::text,
-  '20260908022000',
+  '20260916140000',
   'the backup role reads the runtime floor without private-schema or table access'
 );
 

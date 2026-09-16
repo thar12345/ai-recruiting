@@ -35,6 +35,7 @@ const now = new Date("2026-09-09T12:00:00.000Z");
 
 function reconciler() {
   const database: ReconcileSendingDatabase = {
+    admitEmailRead: vi.fn(async () => ({ outcome: "admitted" as const })),
     claimNext: vi.fn().mockResolvedValue(null),
     settle: vi.fn(),
   };
@@ -131,7 +132,11 @@ describe("reconcile-sending-v1", () => {
       const handoffs = recoveryDatabase([]);
       const function_ = createReconcileSending(
         new Inngest({ id: "interactive-command-reconcile-test", isDev: true }),
-        { claimNext: vi.fn(async () => null), settle: vi.fn() },
+        {
+          admitEmailRead: vi.fn(async () => ({ outcome: "admitted" as const })),
+          claimNext: vi.fn(async () => null),
+          settle: vi.fn(),
+        },
         null,
         handoffs,
         null,
@@ -201,7 +206,11 @@ describe("reconcile-sending-v1", () => {
       });
       const function_ = createReconcileSending(
         new Inngest({ id: "day-control-reconcile-test", isDev: true }),
-        { claimNext: vi.fn(async () => null), settle: vi.fn() },
+        {
+          admitEmailRead: vi.fn(async () => ({ outcome: "admitted" as const })),
+          claimNext: vi.fn(async () => null),
+          settle: vi.fn(),
+        },
         null,
         handoffs,
         null,
@@ -235,6 +244,7 @@ describe("reconcile-sending-v1", () => {
       fetchApi,
     );
     const database: ReconcileSendingDatabase = {
+      admitEmailRead: vi.fn(async () => ({ outcome: "admitted" as const })),
       claimNext: vi
         .fn()
         .mockResolvedValueOnce({
@@ -366,6 +376,7 @@ describe("reconcile-sending-v1", () => {
 
   it("recovers pending Triage handoffs while provider history is unavailable", async () => {
     const database: ReconcileSendingDatabase = {
+      admitEmailRead: vi.fn(async () => ({ outcome: "admitted" as const })),
       claimNext: vi.fn(),
       settle: vi.fn(),
     };
@@ -418,6 +429,7 @@ describe("reconcile-sending-v1", () => {
   it("recovers bounded controls before history and isolates a failed control", async () => {
     const order: string[] = [];
     const database: ReconcileSendingDatabase = {
+      admitEmailRead: vi.fn(async () => ({ outcome: "admitted" as const })),
       claimNext: vi.fn(async () => {
         order.push("history");
         return null;
@@ -504,6 +516,7 @@ describe("reconcile-sending-v1", () => {
 
   it("scans past five immediate control failures and still advances history", async () => {
     const database: ReconcileSendingDatabase = {
+      admitEmailRead: vi.fn(async () => ({ outcome: "admitted" as const })),
       claimNext: vi.fn().mockResolvedValue(null),
       settle: vi.fn(),
     };
@@ -558,6 +571,7 @@ describe("reconcile-sending-v1", () => {
   it("uses the checkpointed run start to withhold history after the combined budget", async () => {
     let clock = now.valueOf();
     const database: ReconcileSendingDatabase = {
+      admitEmailRead: vi.fn(async () => ({ outcome: "admitted" as const })),
       claimNext: vi.fn(),
       settle: vi.fn(),
     };
@@ -597,6 +611,7 @@ describe("reconcile-sending-v1", () => {
 
   it("claims no cursor when runtime composition is unavailable", async () => {
     const database: ReconcileSendingDatabase = {
+      admitEmailRead: vi.fn(async () => ({ outcome: "admitted" as const })),
       claimNext: vi.fn(),
       settle: vi.fn(),
     };
@@ -623,6 +638,7 @@ describe("reconcile-sending-v1", () => {
     const webhookId = "provider-hook-1";
     const targetUrl = `https://workflows.example.test/api/webhooks/instantly/${publicId}`;
     const database: ReconcileSendingDatabase = {
+      admitEmailRead: vi.fn(async () => ({ outcome: "admitted" as const })),
       claimNext: vi.fn().mockResolvedValue(null),
       settle: vi.fn(),
     };

@@ -1495,6 +1495,19 @@ Normalized provider identities for domains, inboxes, campaigns, leads, enrollmen
 
 Polling checkpoint per resource. Columns: `id`, `provider_connection_id`, `resource_type`, `cursor_json`, `watermark_at`, `last_started_at`, `last_succeeded_at`, `last_error_code`, `lease_owner`, `lease_expires_at`, `updated_at`. UQ `(provider_connection_id, resource_type)`. HeyReach reply polling advances the cursor only after all normalized writes commit.
 
+Sending revision `20260916140000` also reserves the separate
+`sending_email_endpoint_budget_v1` resource on the global Instantly connection.
+Its bounded timestamp array records twenty shared read admissions per rolling
+minute across inbound, outbound and attribution, including subsequent runs.
+Only `private.admit_sending_history_email_read` writes that state: it locks the
+shared row, validates the exact live page claim and connection, and refuses
+budget exhaustion or a pending connection-wide cooldown before provider work.
+Admission never advances a page or watermark, and its reserved resource is not
+a mailbox discovery candidate. The runtime compatibility floor advances with
+the worker requirement to prevent older workers bypassing admission; deployment
+therefore requires a coordinated upgrade. No direct table grant or new table is
+introduced.
+
 #### `oauth_states`
 
 Short-lived OAuth replay protection. Columns: `id`, `provider`, `state_hash`, optional `pkce_verifier_ciphertext_or_secret_ref`, `initiated_by_member_id`, `return_path`, `created_at`, `expires_at`, `consumed_at`. UQ `state_hash`; index `expires_at`. Store a hash of the state value, validate a strict internal return path, consume once, and purge expired rows.
