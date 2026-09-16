@@ -135,6 +135,7 @@ const memberOutcomes: ReadonlySet<string> = new Set([
   "not_observed",
   "accepted",
   "definitely_refused",
+  "not_dispatched",
 ]);
 const safetyReasons: ReadonlySet<string> = new Set([
   "clear",
@@ -496,7 +497,7 @@ export function createSendingReleaseRepository(
             payload.provider_campaign_id as "providerCampaignId",
             payload.provider_campaign_external_id as "providerCampaignExternalId",
             payload.provider_connection_id as "providerConnectionId",
-            payload.desired_generation as "desiredGeneration",
+            payload.desired_generation::text as "desiredGeneration",
             payload.sending_inbox_id as "sendingInboxId",
             payload.ledger_day as "ledgerDay",
             payload.sequence_enrollment_id as "sequenceEnrollmentId",
@@ -539,7 +540,7 @@ export function createSendingReleaseRepository(
           first.state,
           batchStates,
         ),
-        desiredGeneration: positive(createError, first.desiredGeneration),
+        desiredGeneration: positiveBigint(createError, first.desiredGeneration),
         members,
       };
     },
@@ -732,7 +733,7 @@ export function createSendingReleaseRepository(
         () => execute`
           select
             enqueued.outcome as "outcome",
-            enqueued.control_ordinal as "controlOrdinal"
+            enqueued.control_ordinal::text as "controlOrdinal"
           from private.enqueue_provider_campaign_control(
             ${input.requestId}::uuid,
             ${input.providerCampaignId}::uuid,
@@ -755,7 +756,7 @@ export function createSendingReleaseRepository(
         controlOrdinal:
           row.controlOrdinal === null
             ? null
-            : positive(createError, row.controlOrdinal),
+            : positiveBigint(createError, row.controlOrdinal),
       };
     },
 
@@ -778,9 +779,9 @@ export function createSendingReleaseRepository(
           select
             claimed.outcome as "outcome",
             claimed.owner_token as "ownerToken",
-            claimed.owner_generation as "ownerGeneration",
+            claimed.owner_generation::text as "ownerGeneration",
             claimed.effect_token as "effectToken",
-            claimed.effect_generation as "effectGeneration",
+            claimed.effect_generation::text as "effectGeneration",
             claimed.expires_at as "expiresAt",
             claimed.mode as "mode",
             claimed.resolution as "resolution"
@@ -818,9 +819,9 @@ export function createSendingReleaseRepository(
         outcome: "claimed",
         mode: row.mode,
         ownerToken: uuid(createError, row.ownerToken),
-        ownerGeneration: positive(createError, row.ownerGeneration),
+        ownerGeneration: positiveBigint(createError, row.ownerGeneration),
         effectToken: uuid(createError, row.effectToken),
-        effectGeneration: positive(createError, row.effectGeneration),
+        effectGeneration: positiveBigint(createError, row.effectGeneration),
         expiresAt: timestamp(createError, row.expiresAt),
       };
     },

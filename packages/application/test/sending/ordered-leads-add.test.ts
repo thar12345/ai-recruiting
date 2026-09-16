@@ -44,6 +44,43 @@ const bothLeads = [
  * provider fake records those as different facts.
  */
 describe("runOrderedLeadsAdd", () => {
+  it("reloads a terminal not-dispatched batch without reopening any work", async () => {
+    const store = createFakeReleaseStore({
+      batches: [
+        batch({
+          batchId: command.batchId,
+          state: "failed",
+          members: [
+            member({
+              sequenceEnrollmentId: "enrollment-a",
+              normalizedEmail: "a@example.test",
+              outcome: "not_dispatched",
+            }),
+          ],
+        }),
+      ],
+    });
+    const provider = createFakeSendingCampaign({});
+
+    await expect(
+      runOrderedLeadsAdd(
+        { store: store.store, provider: provider.port },
+        command,
+        clock,
+      ),
+    ).resolves.toEqual({
+      outcome: "reconciled",
+      batchId: command.batchId,
+      accepted: 0,
+      listingComplete: true,
+    });
+    expect(store.calls.map((call) => call.command)).toEqual([
+      "loadReleaseBatch",
+    ]);
+    expect(provider.callsTo("addLeads")).toHaveLength(0);
+    expect(provider.callsTo("listLeads")).toHaveLength(0);
+  });
+
   it("matches provider addresses using canonical case-insensitive identity", async () => {
     const store = createFakeReleaseStore({
       batches: [batch({ batchId: "batch-one" })],
