@@ -64,6 +64,12 @@ import type {
   ReplyIntakeStorePort,
   TriageInboxReadPort,
   TriageThreadCommandStorePort,
+  TriageDecisionStorePort,
+  MessageDraftStorePort,
+  MessageDraftStatePort,
+  UnmatchedReplyStorePort,
+  UnmatchedReplyReadPort,
+  RoleSubmissionsReadPort,
   SendingFactStore,
   SendingConnectionPort,
   MailboxSendingHealthPort,
@@ -187,9 +193,12 @@ import {
   type SendingReplyStore,
 } from "./sending-reply-repository.ts";
 import { createTriageClassificationRepository } from "./triage-classification-repository.ts";
+import { createTriageDecisionRepository } from "./triage-decision-repository.ts";
+import { createTriageDraftRepository } from "./triage-draft-repository.ts";
 import { createTriageIntakeRepository } from "./triage-intake-repository.ts";
 import { createTriageReadRepository } from "./triage-read-repository.ts";
 import { createTriageThreadRepository } from "./triage-thread-repository.ts";
+import { createTriageUnmatchedRepository } from "./triage-unmatched-repository.ts";
 import {
   createSendingSyncRepository,
   type SendingSyncDatabaseStore,
@@ -306,6 +315,12 @@ export interface Database
     ReplyClassificationDuePort,
     TriageThreadCommandStorePort,
     TriageInboxReadPort,
+    TriageDecisionStorePort,
+    MessageDraftStorePort,
+    MessageDraftStatePort,
+    UnmatchedReplyStorePort,
+    UnmatchedReplyReadPort,
+    RoleSubmissionsReadPort,
     SendingWebhookStore,
     SendingWebhookMaintenanceStore,
     SendingHistoryCursorStore,
@@ -715,6 +730,18 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const triageReads = createTriageReadRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const triageDecisions = createTriageDecisionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const triageDrafts = createTriageDraftRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const triageUnmatched = createTriageUnmatchedRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -1723,6 +1750,96 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return triageReads.loadTriageThread(...arguments_);
+    },
+    declineTriageThread: async (
+      ...arguments_: Parameters<TriageDecisionStorePort["declineTriageThread"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageDecisions.declineTriageThread(...arguments_);
+    },
+    closeTriageThreadNotInterested: async (
+      ...arguments_: Parameters<
+        TriageDecisionStorePort["closeTriageThreadNotInterested"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageDecisions.closeTriageThreadNotInterested(...arguments_);
+    },
+    submitFromTriage: async (
+      ...arguments_: Parameters<TriageDecisionStorePort["submitFromTriage"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageDecisions.submitFromTriage(...arguments_);
+    },
+    requestMessageDraft: async (
+      ...arguments_: Parameters<MessageDraftStorePort["requestMessageDraft"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageDrafts.requestMessageDraft(...arguments_);
+    },
+    loadMessageDraftState: async (
+      ...arguments_: Parameters<MessageDraftStatePort["loadMessageDraftState"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageDrafts.loadMessageDraftState(...arguments_);
+    },
+    linkUnmatchedReply: async (
+      ...arguments_: Parameters<UnmatchedReplyStorePort["linkUnmatchedReply"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageUnmatched.linkUnmatchedReply(...arguments_);
+    },
+    dismissUnmatchedReply: async (
+      ...arguments_: Parameters<
+        UnmatchedReplyStorePort["dismissUnmatchedReply"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageUnmatched.dismissUnmatchedReply(...arguments_);
+    },
+    searchUnmatchedLinkCandidates: async (
+      ...arguments_: Parameters<
+        UnmatchedReplyReadPort["searchUnmatchedLinkCandidates"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageUnmatched.searchUnmatchedLinkCandidates(...arguments_);
+    },
+    loadRoleSubmissionsAwaitingDelivery: async (
+      ...arguments_: Parameters<
+        RoleSubmissionsReadPort["loadRoleSubmissionsAwaitingDelivery"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageReads.loadRoleSubmissionsAwaitingDelivery(...arguments_);
+    },
+    claimMessageDraft: async (
+      ...arguments_: Parameters<MessageDraftStorePort["claimMessageDraft"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageDrafts.claimMessageDraft(...arguments_);
+    },
+    completeMessageDraft: async (
+      ...arguments_: Parameters<MessageDraftStorePort["completeMessageDraft"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageDrafts.completeMessageDraft(...arguments_);
+    },
+    failMessageDraft: async (
+      ...arguments_: Parameters<MessageDraftStorePort["failMessageDraft"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageDrafts.failMessageDraft(...arguments_);
+    },
+    deadLetterMessageDraft: async (
+      ...arguments_: Parameters<MessageDraftStorePort["deadLetterMessageDraft"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageDrafts.deadLetterMessageDraft(...arguments_);
     },
     loadSendSnapshot: async (
       ...arguments_: Parameters<SendingFactStore["loadSendSnapshot"]>

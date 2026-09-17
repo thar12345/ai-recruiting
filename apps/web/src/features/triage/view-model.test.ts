@@ -82,6 +82,7 @@ function thread(
       chips: null,
       closeOutcome: threadFacts.closeOutcome,
       closeReasonSummary: null,
+      closeReasonSource: null,
       handledAt: threadFacts.handledAt,
       handledByDisplayName: null,
       reopenedAt: threadFacts.reopenedAt,
@@ -92,7 +93,9 @@ function thread(
     },
     companyId: "c0000000-0000-4000-8000-000000000002",
     companyName: "Synthetic Co",
+    companySlug: null,
     conversationId: "c0000000-0000-4000-8000-000000000003",
+    declineAntiPatterns: null,
     edgeTag: null,
     facts: threadFacts,
     label: {

@@ -297,7 +297,7 @@ Initial registry:
 | `provena/role-sending.setup.requested.v1`        | sending domain                            | `provision-role-sending-v1` |
 | `provena/role-sending.mailbox.requested.v1`      | sending inbox                             | `provision-role-sending-v1` |
 | `provena/reply.classify.requested.v1`            | Reply                                     | `accept-reply-v1`           |
-| `provena/message-draft.generate.requested.v1`    | Message Draft                             | `generate-message-draft-v1` |
+| `provena/message-draft.generate.requested.v1`    | Message Draft job                         | `generate-message-draft-v1` |
 | `provena/triage-classification.run.requested.v1` | reply classification job                  | `classify-reply-v1`         |
 | `provena/triage-reply.send.requested.v1`         | Triage reply send                         | `send-triage-reply-v1`      |
 | `provena/provider.reconcile.requested.v1`        | Provider Connection/cursor                | `reconcile-provider-v1`     |
@@ -325,6 +325,8 @@ classification under that same predicate, so a gate without a key records
 `not_enabled` rather than queueing jobs; otherwise every job fails closed as
 `configuration_unavailable`. The message draft producer lands with migration 2
 and the reply send producer with migration 3; nothing consumes those two yet.
+The message draft event's `recordId` is the `app.message_draft_jobs` row,
+because the `app.message_drafts` row is written only when the job completes.
 
 ## Function policy
 

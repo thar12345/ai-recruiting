@@ -65,6 +65,7 @@ values
   ('mailbox_send_ledger'),
   ('members'),
   ('message_delivery_events'),
+  ('message_draft_jobs'),
   ('message_draft_sources'),
   ('message_drafts'),
   ('message_participants'),
@@ -135,6 +136,7 @@ values
   ('strategy_feedback_reviews'),
   ('strategy_versions'),
   ('submission_decisions'),
+  ('submission_transcript_messages'),
   ('submissions'),
   ('suppression_events'),
   ('transcript_lines'),
@@ -387,7 +389,7 @@ select is(
     "connection_status": ["pending", "connected", "degraded", "disconnected", "revoked"],
     "contact_verification": ["unverified", "verified", "invalid", "risky"],
     "domain_status": ["requested", "provisioning", "warming", "ready", "failed", "retired"],
-    "feedback_kind": ["cpl_rejection", "client_pass", "strategy_edit", "reply_label_correction", "manual_note", "triage_decline", "candidate_not_interested", "copy_redraft"],
+    "feedback_kind": ["cpl_rejection", "client_pass", "strategy_edit", "reply_label_correction", "manual_note", "triage_decline", "candidate_not_interested", "copy_redraft", "draft_regenerate"],
     "inbox_warmup_status": ["not_started", "warming", "ready", "paused", "failed", "retired"],
     "member_status": ["active", "revoked"],
     "message_channel": ["email", "linkedin", "slack"],
@@ -399,7 +401,7 @@ select is(
     "run_status": ["queued", "running", "evaluating", "partially_completed", "completed", "failed", "cancelled"],
     "sequence_status": ["pending", "active", "stopping", "paused", "completed_no_response", "replied", "bounced", "suppressed", "stopped", "failed"],
     "strategy_version_source": ["brain_generated", "prompt_generated", "feedback_adjusted", "human_edit", "expansion"],
-    "submission_status": ["draft", "posting", "pending", "approved", "passed", "bypassed", "post_failed"],
+    "submission_status": ["draft", "posting", "pending", "approved", "passed", "bypassed", "post_failed", "awaiting_delivery"],
     "work_status": ["pending", "processing", "succeeded", "failed", "dead_lettered", "cancelled"]
   }'::jsonb,
   'the app schema exposes exactly the accepted stable domain enums and labels'
@@ -531,6 +533,7 @@ values
   ('conversations', 'conversations_candidacy_scope_check'),
   ('conversations', 'conversations_submission_scope_check'),
   ('enrichment_attempts', 'enrichment_attempts_cost_check'),
+  ('feedback_events', 'feedback_events_reason_check'),
   ('file_artifacts', 'file_artifacts_role_company_check'),
   ('job_description_versions', 'job_description_versions_fetch_error_check'),
   ('job_description_versions', 'job_description_versions_fetch_result_check'),
@@ -558,6 +561,7 @@ values
   ('sourcing_runs', 'sourcing_runs_batch_size_check'),
   ('strategy_feedback_reviews', 'strategy_feedback_reviews_accepted_outcome_check'),
   ('submission_decisions', 'submission_decisions_source_actor_decision_check'),
+  ('submissions', 'submissions_decided_check'),
   ('submissions', 'submissions_posted_check'),
   ('webhook_inbox', 'webhook_inbox_identity_check');
 
@@ -1631,6 +1635,7 @@ values
   ('strategy_feedback_review_inputs'),
   ('strategy_versions'),
   ('submission_decisions'),
+  ('submission_transcript_messages'),
   ('suppression_events'),
   ('transcript_lines'),
   ('triage_edge_cases');
@@ -1755,7 +1760,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 45 generic immutable guards and the eleven accepted custom guards are installed'
+  'exactly 46 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;

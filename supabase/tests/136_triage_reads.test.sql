@@ -518,7 +518,8 @@ select is(
   (select pg_catalog.array_agg(key order by key collate "C")
    from pg_catalog.jsonb_object_keys(pg_temp.d('thread-t1') -> 'thread') as key),
   array['acknowledgement', 'actionRow', 'availability', 'candidacyId', 'candidate', 'classification',
-    'closing', 'companyId', 'companyName', 'conversationId', 'edgeTag', 'facts', 'label',
+    'closing', 'companyId', 'companyName', 'companySlug', 'conversationId', 'declineAntiPatterns',
+    'edgeTag', 'facts', 'label',
     'latestReplyMessageId', 'messages', 'operatorTasks', 'personId', 'receivingMailboxAddress',
     'roleId', 'roleTitle', 'sequence', 'status', 'subject', 'triageLockVersion', 'triageState'],
   'the thread document has its fixed shape');
@@ -530,8 +531,8 @@ select is(
     'latestReplyFromDifferentAddress', 'providerStopPending', 'reopenedAt', 'status', 'triageState'],
   'thread facts are exactly the thirteen TRI-01 keys');
 select is(pg_temp.d('thread-t1') -> 'thread' -> 'availability',
-  '{"closingDetails": false, "submission": false, "replySend": false, "unmatchedLinking": false}'::jsonb,
-  'R6: every phase-two and phase-three group is marked not yet available');
+  '{"closingDetails": true, "submission": true, "replySend": false, "unmatchedLinking": true}'::jsonb,
+  'R6: the phase-two groups are available and reply sending is not yet');
 select ok(
   (pg_temp.d('thread-t1') -> 'thread' -> 'acknowledgement' ->> 'refused') = 'false'
   and (pg_temp.d('thread-t1') -> 'thread' -> 'acknowledgement' ->> 'handoffState') = 'pending'

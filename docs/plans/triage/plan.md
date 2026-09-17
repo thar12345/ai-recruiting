@@ -312,15 +312,16 @@ positions below.
 
 **Outcome:** The database can close a thread with a reason, hold a Submission, request a draft, and link or dismiss an unmatched reply.
 **Phase:** 2. **Depends on:** TRI-02; SND-T1 merged (for `link_unmatched_reply`). **Migration:** 2 (`triage_decisions_and_submission`).
-**Owned paths:** the migration; pgTAP `NN_triage_decisions.test.sql`, `NN_triage_submission.test.sql`, `NN_triage_unmatched.test.sql`; revision constants; Prisma; backup classification; repositories.
+**Owned paths:** the migration (`20260917050000_triage_decisions_and_submission`); pgTAP `140_triage_decisions.test.sql`, `141_triage_submission.test.sql`, `142_triage_unmatched.test.sql`; revision constants; Prisma; backup classification; repositories; `scripts/local/verify-triage-decision-concurrency.ts`.
 
 **Acceptance:**
 
-- [ ] `decline_triage_thread` and `close_triage_thread_not_interested` per §3.4: chip validation, feedback kinds and actors, thread and reply closed in lockstep, suppression call inside the transaction with its outcome audited, `already_suppressed` still closes.
-- [ ] `submission_status` gains `awaiting_delivery`; `submissions_one_open_post_idx` rebuilt; `submissions` columns; `submission_transcript_messages` immutable; `submit_from_triage` refuses a second in-flight submission and moves no candidacy.
-- [ ] `feedback_kind` gains `draft_regenerate`; `message_drafts` columns; `request_/claim_/complete_/fail_/dead_letter_message_draft`; prompt `triage_submission_note` v1 inactive.
-- [ ] `link_unmatched_reply`, `dismiss_unmatched_reply` and worker-only `reopen_dismissed_unmatched_reply` per §3.8 (calls SND-T1's helper; Member-actored `replied` transition; classification requested; operator task completed); all refusal outcomes tested; `linkedin_url_snapshot` nullable ("No LinkedIn on file").
-- [ ] Enum swaps assert no unexpected values; Sending's suites still pass.
+- [x] `decline_triage_thread` and `close_triage_thread_not_interested` per §3.4: chip validation through `triage_decision_reason`, feedback kinds and actors, thread and reply closed in lockstep, suppression call inside the transaction with its outcome audited, `already_suppressed` still closes; Not interested takes `lock_triage_suppression_scope` before the thread, and its pending provider stop is found through the suppression hold.
+- [x] `submission_status` gains `awaiting_delivery`; `submissions_one_open_post_idx` rebuilt and `submissions_decided_check` widened; `submissions` columns anchored on `submitted_from_reply_message_id` (no conversation column); `submission_transcript_messages` immutable; `submit_from_triage` refuses a second in-flight submission and moves no candidacy.
+- [x] `feedback_kind` gains `draft_regenerate`; `message_drafts` columns; `message_draft_jobs` holds the request and claim, the draft row is written on completion, and the event `recordId` is the job id; `request_/claim_/complete_/fail_/dead_letter_message_draft`; prompt `triage_submission_note` v1 inactive.
+- [x] `link_unmatched_reply` (addressed by `replyMessageId`, takes `lock_triage_link_scope`, moves the reply into the enrollment's conversation, deletes the emptied one, returns the surviving conversation id, `provider_connection_mismatch` refused before any write, a reply sharing an unmatched conversation with another sender moved alone into a new conversation), `dismiss_unmatched_reply` (edge-case type `not_a_candidate`) and `reopen_dismissed_unmatched_reply`, granted to no runtime and run by the operator as an administrator, per §3.8 (calls SND-T1's helper; Member-actored `replied` transition; classification requested; operator task completed); all refusal outcomes tested; `linkedin_url_snapshot` nullable ("No LinkedIn on file") and stored only in `normalize_linkedin_url`'s form.
+- [x] Enum swaps assert no unexpected values and the known dependents; Sending's suites still pass; `verify-triage-decision-concurrency.ts` proves both lock prologues against the Sending writers, and races link against a release that creates the enrollment, two draft requests on sibling threads, and Not interested against an open and a relabel on a sibling thread.
+- [x] `WEB_MIN` (and `MAX`) raised to the migration's own revision; the stored runtime floor stays `20260917042941` and `WORKER_MIN` stays `20260917044000`, because only the web reads the widened thread document (owner decision, superseding the earlier floor raise); the TRI-02 repository types for phase-2 thread facts widened for TRI-09/10/11.
 
 **Validation:** pgTAP, `pnpm check:foundation`, Sending's existing suites unchanged.
 
@@ -496,6 +497,21 @@ evidence with identifiers only.
 None product-level. Engineering: pgTAP suite numbers and migration timestamps
 are minted at assignment; the Linear project's milestones mirror the phases.
 
+Owner items:
+
+- Draft regeneration has no cap in migration 2; every regeneration must carry
+  a complaint. Decide whether a per-Member or per-thread cap is wanted.
+- TRI-08 merges only after the TRI-07 phase-1 gate passes.
+- TRI-08: `app.person_profile_snapshots` has no producer outside Sourcing, and
+  PR #497 removes those functions. Owner decision: note drafting refuses
+  `no_profile_snapshot` until a snapshot producer exists; nothing in Triage
+  writes a snapshot.
+- TRI-08 compatibility (owner decision): migration 2 does not raise the stored
+  runtime floor. `minimum_runtime_revision` stays `20260917042941` and
+  `WORKER_MIN_SCHEMA_REVISION` stays `20260917044000`; only
+  `WEB_MIN_SCHEMA_REVISION` (and `MAX`) moves to `20260917050000`, because only
+  the web reads the widened thread document.
+
 ## Progress log
 
 - 2026-09-16 — plan drafted on accepted architecture revision 1; no ticket assigned.
@@ -508,6 +524,8 @@ are minted at assignment; the Linear project's milestones mirror the phases.
 - 2026-09-17 — TRI-04 implemented on `feat/triage-classifier` (stacked on `feat/triage-intake-worker`): OpenAI reply classifier adapter, `classify-reply-v1`, content-arrived hook use case for SND-T2a; gate and key select the real adapter; deploy registries at 54 with the gate passed to hosted workers (default off). Reviewed; findings fixed. Next: TRI-06.
 - 2026-09-17 — SND-T2a prepared on `feat/sending-triage-reconcile-hooks` (stacked on `feat/triage-classifier`): `reconcile-sending-v1` gains two steps after history, inside the run budget — accept ≤ 50 due reply handoffs one per transaction (the third X2 hook) and request classification for ≤ 50 content-arrived or `not_enabled` replies with gate and key — each counts-only, failure-isolated and a no-op when Triage is not composed. No migration. Sending-lane change awaiting owner review.
 - 2026-09-17 — TRI-06 implemented on `feat/triage-tab` (stacked on `feat/triage-classifier`, merging `feat/triage-loaders`): the gated Triage tab, list, thread, open/relabel/note/tag/Classify again, badge and touchpoints; CI `Verify` ran the Triage browser suite green (C1–C6, L1–L6, deep link, badge, axe at four widths and 200 %). Phase-1 decisions: sections instead of nested landmarks, Open Company page and Open candidate hidden until phase 2, drafted copy awaiting owner approval (listed in the PR). Next: TRI-07 after SND-T2a, SND-T3a and SND-T4 merge.
+- 2026-09-17 — TRI-08 implemented on `feat/triage-decisions-migration` (stacked on PR #496's `feat/sending-late-reply-content`): migration `20260917050000_triage_decisions_and_submission`, pgTAP 140/141/142, repositories, ports and domain, Prisma projection, the Triage decision concurrency verifier, architecture revision 4. Private rehearsal cluster (shared stack untouched): 191 migrations replayed, 155 pgTAP suites / 6,625 tests passed, ledger and Prisma drift match, static verifiers and all five concurrency verifiers (including the new one) passed. Merge waits for the TRI-07 phase gate.
+- 2026-09-17 — TRI-08 review fixes: link scope re-checked under its locks (retry-safe `triage_conflict`), draft requests serialised per candidacy, mixed-sender unmatched conversations split on link, `provider_connection_mismatch` and `draft_already_submitted` refusals, normalised LinkedIn snapshots, linked-from addresses suppressed by Not interested, the dismissal reopen made operator-only, stale draft claims cancelled, `not valid` then `validate` on populated tables, and the compatibility floor kept with only the web minimum raised. Each has a pgTAP or verifier regression that fails without it.
 
 ## Completion and archive
 

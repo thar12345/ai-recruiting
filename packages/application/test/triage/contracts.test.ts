@@ -2,20 +2,29 @@ import { describe, expect, it } from "vitest";
 
 import {
   annotateReplyLabelEventOutcomes,
+  closeTriageThreadNotInterestedOutcomes,
+  declineTriageThreadOutcomes,
   dismissUnmatchedReplyOutcomes,
   isUnmatchedLinkEligibleMembershipState,
   linkUnmatchedReplyOutcomes,
   messageDraftErrorCodes,
+  messageDraftJobStatuses,
   messageDraftLeaseSeconds,
+  messageDraftStatuses,
+  messageDraftTriggerKinds,
   openTriageThreadOutcomes,
   relabelTriageThreadOutcomes,
   replyClassificationErrorCodes,
   replyClassificationLeaseSeconds,
   requestMessageDraftRefusals,
   requestReplyClassificationRefusals,
+  roleSubmissionsAwaitingDeliveryLimit,
   sendingReplyAmbiguousCodes,
   sendingReplyRejectionCodes,
+  submitFromTriageOutcomes,
   tagTriageThreadOutcomes,
+  triageCloseReasonSources,
+  triageClosingChipKinds,
   triageInboxPageLimit,
   triageInboxScopes,
   triageReplyHandoffStates,
@@ -25,9 +34,17 @@ import {
   triageReplySendLostCode,
   triageReplySendRequestRefusals,
   triageReplySendStatuses,
+  triageSubmissionReviewModes,
+  triageSuppressionOutcomes,
   triageThreadMessageSenderKinds,
+  unmatchedLinkCandidateQueryMaxLength,
+  unmatchedLinkCandidateSearchLimit,
   unmatchedLinkEligibleMembershipStates,
+  type CompleteMessageDraftPortResult,
+  type LinkUnmatchedReplyCommand,
+  type MessageDraftClaim,
   type ReplyClassificationJobStorePort,
+  type RequestMessageDraftPortResult,
   type RequestReplyClassificationCommand,
 } from "../../src/index.ts";
 
@@ -69,6 +86,19 @@ describe("triage closed sets", () => {
     ["triageInboxScopes", triageInboxScopes],
     ["triageReplyHandoffStates", triageReplyHandoffStates],
     ["triageThreadMessageSenderKinds", triageThreadMessageSenderKinds],
+    ["declineTriageThreadOutcomes", declineTriageThreadOutcomes],
+    [
+      "closeTriageThreadNotInterestedOutcomes",
+      closeTriageThreadNotInterestedOutcomes,
+    ],
+    ["submitFromTriageOutcomes", submitFromTriageOutcomes],
+    ["triageSuppressionOutcomes", triageSuppressionOutcomes],
+    ["triageSubmissionReviewModes", triageSubmissionReviewModes],
+    ["messageDraftJobStatuses", messageDraftJobStatuses],
+    ["messageDraftStatuses", messageDraftStatuses],
+    ["messageDraftTriggerKinds", messageDraftTriggerKinds],
+    ["triageClosingChipKinds", triageClosingChipKinds],
+    ["triageCloseReasonSources", triageCloseReasonSources],
   ] as const)("%s is frozen and has no duplicates", (_name, values) => {
     expect(Object.isFrozen(values)).toBe(true);
     expect(new Set(values).size).toBe(values.length);
@@ -234,6 +264,147 @@ describe("triage closed sets", () => {
   it("uses a 120 second lease for both agent jobs", () => {
     expect(replyClassificationLeaseSeconds).toBe(120);
     expect(messageDraftLeaseSeconds).toBe(120);
+  });
+});
+
+describe("triage decisions and unmatched replies", () => {
+  it("pins the closing decision outcomes, with Decline never suppressing", () => {
+    expect(declineTriageThreadOutcomes).toStrictEqual([
+      "declined",
+      "triage_conflict",
+      "thread_closed",
+      "thread_unmatched",
+      "reason_required",
+      "unknown_chip",
+      "duplicate_chip",
+      "text_too_long",
+      "idempotency_conflict",
+      "invalid_request",
+      "not_found",
+      "actor_forbidden",
+    ]);
+    expect(closeTriageThreadNotInterestedOutcomes).toStrictEqual([
+      "closed_not_interested",
+      ...declineTriageThreadOutcomes.slice(1, 4),
+      "no_suppression_identifier",
+      ...declineTriageThreadOutcomes.slice(4),
+    ]);
+    expect(triageSuppressionOutcomes).toStrictEqual([
+      "created",
+      "reactivated",
+      "already_suppressed",
+      "identifiers_added",
+    ]);
+  });
+
+  it("pins the Submit outcomes and review modes", () => {
+    expect(submitFromTriageOutcomes).toStrictEqual([
+      "submitted",
+      "submission_in_flight",
+      "triage_conflict",
+      "thread_closed",
+      "thread_unmatched",
+      "role_brain_unapproved",
+      "draft_not_usable",
+      "draft_already_submitted",
+      "idempotency_conflict",
+      "invalid_request",
+      "not_found",
+      "actor_forbidden",
+    ]);
+    expect(triageSubmissionReviewModes).toStrictEqual(["required", "bypassed"]);
+    expect(roleSubmissionsAwaitingDeliveryLimit).toBe(50);
+  });
+
+  it("pins the unmatched reply outcomes and search bounds", () => {
+    expect(linkUnmatchedReplyOutcomes).toStrictEqual([
+      "linked",
+      "already_linked",
+      "not_unmatched",
+      "candidate_not_on_role",
+      "membership_not_eligible",
+      "provider_connection_mismatch",
+      "thread_closed",
+      "triage_conflict",
+      "idempotency_conflict",
+      "invalid_request",
+      "not_found",
+      "actor_forbidden",
+    ]);
+    expect(dismissUnmatchedReplyOutcomes).toStrictEqual([
+      "dismissed",
+      "already_dismissed",
+      "not_unmatched",
+      "triage_conflict",
+      "idempotency_conflict",
+      "invalid_request",
+      "not_found",
+      "actor_forbidden",
+    ]);
+    expect(unmatchedLinkCandidateSearchLimit).toBe(20);
+    expect(unmatchedLinkCandidateQueryMaxLength).toBe(200);
+  });
+
+  it("pins the draft job and draft vocabularies", () => {
+    expect(messageDraftJobStatuses).toStrictEqual([
+      "pending",
+      "processing",
+      "succeeded",
+      "failed",
+      "dead_lettered",
+      "cancelled",
+    ]);
+    expect(messageDraftTriggerKinds).toStrictEqual([
+      "first_draft",
+      "regenerate",
+    ]);
+    expect(messageDraftStatuses).toStrictEqual([
+      "suggested",
+      "edited",
+      "approved",
+      "sent",
+      "discarded",
+    ]);
+    expect(triageClosingChipKinds).toStrictEqual(["standard", "anti_pattern"]);
+    expect(triageCloseReasonSources).toStrictEqual([
+      "chip",
+      "brain_item",
+      "text",
+    ]);
+  });
+
+  it("links by the reply, which survives the link, never by the thread", () => {
+    const base = {
+      actor: {
+        actorAuthUserId: "00000000-0000-4000-8000-000000000c03",
+        actorMemberId: "00000000-0000-4000-8000-000000000c04",
+      },
+      candidacyId: "00000000-0000-4000-8000-000000000c06",
+      classifierEnabled: false,
+      correlationId: "00000000-0000-4000-8000-000000000c01",
+      expectedLockVersion: 0,
+      idempotencyKey: "00000000-0000-4000-8000-000000000c07",
+    };
+    const commands: LinkUnmatchedReplyCommand[] = [
+      { ...base, replyMessageId: "00000000-0000-4000-8000-000000000c02" },
+      // @ts-expect-error The unmatched conversation is deleted by a link.
+      { ...base, conversationId: "00000000-0000-4000-8000-000000000c02" },
+    ];
+    expect(commands).toHaveLength(2);
+  });
+
+  it("names no draft row before the job completes", () => {
+    type HasDraftId<T> = "draftId" extends keyof T ? true : false;
+    const claimHasDraft: HasDraftId<MessageDraftClaim> = false;
+    const requestHasDraft: HasDraftId<
+      Extract<RequestMessageDraftPortResult, { jobId: string }>
+    > = false;
+    const completionHasDraft: HasDraftId<CompleteMessageDraftPortResult> = true;
+    expect([claimHasDraft, requestHasDraft, completionHasDraft]).toStrictEqual([
+      false,
+      false,
+      true,
+    ]);
   });
 });
 

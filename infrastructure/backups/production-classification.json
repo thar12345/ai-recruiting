@@ -226,6 +226,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.message_draft_jobs",
+      "disposition": "exported"
+    },
+    {
       "name": "app.message_draft_sources",
       "disposition": "exported"
     },
@@ -507,6 +511,10 @@
     },
     {
       "name": "app.submission_decisions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.submission_transcript_messages",
       "disposition": "exported"
     },
     {

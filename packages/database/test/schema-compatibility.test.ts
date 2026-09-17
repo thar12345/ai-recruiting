@@ -13,17 +13,19 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts late reply content after the Strategy and Sourcing removal", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260917044000");
-    // Web code no longer references the dropped Strategy/Sourcing tables and
-    // functions, so its minimum stays at the removal revision.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917042941");
+  it("accepts Triage decisions and submission after late reply content", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260917050000");
+    // The web reads the widened Triage thread document and calls the decision,
+    // submission, drafting and unmatched-reply commands this revision adds, so
+    // a web runtime cannot run against an older database.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917050000");
     // The worker attaches late reply content through a command the late reply
-    // content revision adds, so it cannot run against an older database.
+    // content revision adds; nothing it runs today needs this revision.
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917044000");
-    // The unmatched-reply count changed its derivation rather than the facet's
-    // document, and late reply content keeps both reply writers' signatures,
-    // so the stored compatibility floor does not move past the removal.
+    // Only the web reads the widened thread document, so the stored
+    // compatibility floor does not move past the Strategy and Sourcing removal:
+    // an older worker still reads the newer database, and the web's own
+    // minimum carries the raise.
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260917042941");
   });
   it.each([

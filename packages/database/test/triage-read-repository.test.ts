@@ -14,6 +14,7 @@ const ids = {
   candidacy: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
   company: "77777777-7777-4777-8777-777777777777",
   conversation: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  antiPattern: "99999999-9999-4999-8999-999999999999",
   event: "66666666-6666-4666-8666-666666666666",
   member: "22222222-2222-4222-8222-222222222222",
   outbound: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
@@ -531,13 +532,13 @@ function thread(overrides: Record<string, unknown> = {}) {
       mailboxUsable: null,
       providerConnected: null,
       replySendEnabled: null,
-      submissionInFlight: null,
+      submissionInFlight: false,
     },
     availability: {
-      closingDetails: false,
+      closingDetails: true,
       replySend: false,
-      submission: false,
-      unmatchedLinking: false,
+      submission: true,
+      unmatchedLinking: true,
     },
     candidacyId: ids.candidacy,
     candidate: {
@@ -557,6 +558,7 @@ function thread(overrides: Record<string, unknown> = {}) {
     closing: {
       chips: null,
       closeOutcome: null,
+      closeReasonSource: null,
       closeReasonSummary: null,
       handledAt: null,
       handledByDisplayName: null,
@@ -568,7 +570,11 @@ function thread(overrides: Record<string, unknown> = {}) {
     },
     companyId: ids.company,
     companyName: "Warp",
+    companySlug: "warp",
     conversationId: ids.conversation,
+    declineAntiPatterns: [
+      { itemId: ids.antiPattern, text: "Only agency experience" },
+    ],
     edgeTag: {
       alternateAddress: null,
       detail: "Forwarded to a colleague.",
@@ -590,7 +596,7 @@ function thread(overrides: Record<string, unknown> = {}) {
       acknowledgementRefusedOpen: false,
       handoffBudgetExhaustedOpen: false,
       intakeFailedOpen: false,
-      stopUnconfirmedOpen: null,
+      stopUnconfirmedOpen: false,
       threadIdentityConflictOpen: false,
       unattributedInboundOpen: false,
     },
@@ -655,8 +661,11 @@ describe("loadTriageThread", () => {
         thread({
           candidacyId: null,
           candidate: null,
+          actionRow: { ...thread().actionRow, submissionInFlight: null },
           companyId: null,
           companyName: null,
+          companySlug: null,
+          declineAntiPatterns: null,
           edgeTag: null,
           facts: facts({
             classificationState: "not_requested",
@@ -701,6 +710,129 @@ describe("loadTriageThread", () => {
     });
   });
 
+  const handled = {
+    handledAt: at,
+    handledByDisplayName: "Sam Lee",
+  };
+
+  function closedThread(
+    closing: Record<string, unknown>,
+    overrides: Record<string, unknown> = {},
+  ) {
+    const closeOutcome = closing.closeOutcome as string;
+    return thread({
+      closing: { ...thread().closing, ...handled, ...closing },
+      facts: facts({
+        closeOutcome,
+        edgeTag: "referral",
+        handledAt: at,
+        triageState: "handled",
+      }),
+      triageState: "handled",
+      ...overrides,
+    });
+  }
+
+  it("maps a Decline's standard and anti-pattern chips with its summary", async () => {
+    const closing = {
+      chips: [
+        { code: "too_senior", kind: "standard", label: null },
+        {
+          code: ids.antiPattern,
+          kind: "anti_pattern",
+          label: "Only agency experience",
+        },
+      ],
+      closeOutcome: "declined",
+      closeReasonSource: "chip",
+      closeReasonSummary: "too_senior",
+      text: "Wants a VP title.",
+    };
+    const { port } = repository(threadDocument(closedThread(closing)));
+
+    await expect(port.loadTriageThread(query)).resolves.toMatchObject({
+      outcome: "loaded",
+      thread: { closing: { ...handled, ...closing } },
+    });
+  });
+
+  it("maps a Decline given as text alone with no chips", async () => {
+    const closing = {
+      chips: [],
+      closeOutcome: "declined",
+      closeReasonSource: "text",
+      closeReasonSummary: "Wants a VP title.",
+      text: "Wants a VP title.",
+    };
+    const { port } = repository(threadDocument(closedThread(closing)));
+
+    await expect(port.loadTriageThread(query)).resolves.toMatchObject({
+      thread: { closing },
+    });
+  });
+
+  it("maps a dismissal's note", async () => {
+    const closing = {
+      closeOutcome: "dismissed",
+      closeReasonSource: "text",
+      closeReasonSummary: "Recruiter spam.",
+      text: "Recruiter spam.",
+    };
+    const { port } = repository(threadDocument(closedThread(closing)));
+
+    await expect(port.loadTriageThread(query)).resolves.toMatchObject({
+      thread: { closing },
+    });
+  });
+
+  it("maps Not interested with an unconfirmed provider stop", async () => {
+    const value = closedThread(
+      {
+        chips: [{ code: "not_looking", kind: "standard", label: null }],
+        closeOutcome: "not_interested",
+        closeReasonSource: "chip",
+        closeReasonSummary: "not_looking",
+      },
+      {
+        operatorTasks: { ...thread().operatorTasks, stopUnconfirmedOpen: true },
+      },
+    );
+    const { port } = repository(threadDocument(value));
+
+    await expect(port.loadTriageThread(query)).resolves.toMatchObject({
+      thread: { operatorTasks: { stopUnconfirmedOpen: true } },
+    });
+  });
+
+  it("maps a submission note, including after the thread reopened", async () => {
+    const closing = {
+      closeOutcome: "submitted",
+      submissionId: ids.event,
+      submissionNote: "Strong platform background.",
+    };
+    const { port } = repository(threadDocument(closedThread(closing)));
+
+    await expect(port.loadTriageThread(query)).resolves.toMatchObject({
+      thread: { closing },
+    });
+
+    const reopened = thread({
+      actionRow: { ...thread().actionRow, submissionInFlight: true },
+      closing: {
+        ...thread().closing,
+        ...closing,
+        ...handled,
+        reopenedAt: at,
+        reopenedFromOutcome: "submitted",
+      },
+      facts: facts({ closeOutcome: "submitted", edgeTag: "referral" }),
+    });
+    const second = repository(threadDocument(reopened));
+    await expect(second.port.loadTriageThread(query)).resolves.toMatchObject({
+      thread: { actionRow: { submissionInFlight: true } },
+    });
+  });
+
   it.each(["actor_forbidden", "invalid_request", "not_found"])(
     "maps %s",
     async (outcome) => {
@@ -738,17 +870,125 @@ describe("loadTriageThread", () => {
       ),
     ],
     [
-      "closing details before they exist",
-      thread({ closing: { ...base.closing, chips: [] } }),
+      "chips on an open thread",
+      thread({
+        closing: {
+          ...base.closing,
+          chips: [{ code: "too_senior", kind: "standard", label: null }],
+        },
+      }),
+    ],
+    [
+      "a Not interested chip on a Decline",
+      closedThread({
+        chips: [{ code: "not_looking", kind: "standard", label: null }],
+        closeOutcome: "declined",
+      }),
+    ],
+    [
+      "an anti-pattern on Not interested",
+      closedThread({
+        chips: [{ code: ids.antiPattern, kind: "anti_pattern", label: "x" }],
+        closeOutcome: "not_interested",
+      }),
+    ],
+    [
+      "a labelled standard chip",
+      closedThread({
+        chips: [{ code: "too_senior", kind: "standard", label: "Too senior" }],
+        closeOutcome: "declined",
+      }),
+    ],
+    [
+      "a repeated chip",
+      closedThread({
+        chips: [
+          { code: "too_senior", kind: "standard", label: null },
+          { code: "too_senior", kind: "standard", label: null },
+        ],
+        closeOutcome: "declined",
+      }),
+    ],
+    [
+      "a summary without its source",
+      closedThread({ closeOutcome: "declined", closeReasonSummary: "x" }),
+    ],
+    [
+      "an unknown summary source",
+      closedThread({
+        closeOutcome: "declined",
+        closeReasonSource: "note",
+        closeReasonSummary: "x",
+      }),
+    ],
+    [
+      "a submission note without its submission",
+      closedThread({ closeOutcome: "submitted", submissionNote: "x" }),
+    ],
+    [
+      "a submission on a declined thread",
+      closedThread({
+        closeOutcome: "declined",
+        submissionId: ids.event,
+        submissionNote: "x",
+      }),
+    ],
+    [
+      "closing text on a submitted thread",
+      closedThread({ closeOutcome: "submitted", text: "x" }),
+    ],
+    [
+      "an unconfirmed stop on a Decline",
+      closedThread(
+        { closeOutcome: "declined" },
+        {
+          operatorTasks: { ...base.operatorTasks, stopUnconfirmedOpen: true },
+        },
+      ),
+    ],
+    [
+      "closing details while unavailable",
+      thread({ availability: { ...base.availability, closingDetails: false } }),
+    ],
+    [
+      "a submission fact while unavailable",
+      thread({ availability: { ...base.availability, submission: false } }),
     ],
     [
       "a send state before it exists",
       thread({ actionRow: { ...base.actionRow, mailboxUsable: true } }),
     ],
     [
-      "a stop task before it exists",
+      "a stop task that is unknown",
       thread({
-        operatorTasks: { ...base.operatorTasks, stopUnconfirmedOpen: false },
+        operatorTasks: { ...base.operatorTasks, stopUnconfirmedOpen: null },
+      }),
+    ],
+    ["a Company slug without a Company", thread({ companyId: null })],
+    [
+      "a missing Company slug key",
+      Object.fromEntries(
+        Object.entries(base).filter(([key]) => key !== "companySlug"),
+      ),
+    ],
+    [
+      "an anti-pattern without text",
+      thread({ declineAntiPatterns: [{ itemId: ids.antiPattern, text: "" }] }),
+    ],
+    [
+      "a repeated anti-pattern",
+      thread({
+        declineAntiPatterns: [
+          { itemId: ids.antiPattern, text: "a" },
+          { itemId: ids.antiPattern, text: "b" },
+        ],
+      }),
+    ],
+    [
+      "a dismissal tag as the thread tag",
+      thread({
+        edgeTag: { ...base.edgeTag, type: "not_a_candidate" },
+        facts: facts({ edgeTag: "not_a_candidate" }),
       }),
     ],
     [
@@ -832,5 +1072,119 @@ describe("loadTriageThread", () => {
     await expect(port.loadTriageThread(query)).rejects.toThrow(
       safeDatabaseError,
     );
+  });
+});
+
+describe("loadRoleSubmissionsAwaitingDelivery", () => {
+  const query = { actor, roleId: ids.role.toUpperCase() };
+
+  function row(overrides: Record<string, unknown> = {}) {
+    return {
+      candidacyId: ids.candidacy,
+      candidateName: "Priya Shah",
+      conversationId: ids.conversation,
+      reviewMode: "required",
+      submissionId: ids.event,
+      submittedAt: at,
+      submittedByDisplayName: "Sam Lee",
+      ...overrides,
+    };
+  }
+
+  function document(rows: unknown) {
+    return { generatedAt: at, outcome: "loaded", rows, schemaVersion: 1 };
+  }
+
+  it("maps the rows and sends exact arguments", async () => {
+    const { execute, port } = repository(
+      document([
+        row(),
+        row({
+          candidacyId: ids.second,
+          reviewMode: "bypassed",
+          submissionId: ids.reply,
+          submittedByDisplayName: null,
+        }),
+      ]),
+    );
+
+    await expect(
+      port.loadRoleSubmissionsAwaitingDelivery(query),
+    ).resolves.toStrictEqual({
+      generatedAt: at,
+      outcome: "loaded",
+      rows: [
+        row(),
+        row({
+          candidacyId: ids.second,
+          reviewMode: "bypassed",
+          submissionId: ids.reply,
+          submittedByDisplayName: null,
+        }),
+      ],
+    });
+    expect(sql(execute)).toContain(
+      "select private.load_role_submissions_awaiting_delivery(",
+    );
+    expect(execute.mock.calls[0]?.slice(1)).toStrictEqual([
+      ids.member,
+      ids.authUser,
+      ids.role,
+    ]);
+  });
+
+  it.each(["actor_forbidden", "invalid_request", "not_found"])(
+    "maps %s",
+    async (outcome) => {
+      const { port } = repository(refusal(outcome));
+
+      await expect(
+        port.loadRoleSubmissionsAwaitingDelivery(query),
+      ).resolves.toStrictEqual({ outcome });
+    },
+  );
+
+  it("refuses malformed input without querying", async () => {
+    const { execute, port } = repository(document([]));
+
+    await expect(
+      port.loadRoleSubmissionsAwaitingDelivery({ ...query, roleId: "x" }),
+    ).resolves.toStrictEqual({ outcome: "not_found" });
+    await expect(
+      port.loadRoleSubmissionsAwaitingDelivery({
+        ...query,
+        actor: { ...actor, actorMemberId: "x" },
+      }),
+    ).resolves.toStrictEqual({ outcome: "actor_forbidden" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an unknown refusal", refusal("thread_unmatched")],
+    ["an unknown review mode", document([row({ reviewMode: "skipped" })])],
+    ["a note body", document([{ ...row(), noteText: "x" }])],
+    ["a repeated submission", document([row(), row()])],
+    [
+      "two submissions for one candidacy",
+      document([row(), row({ submissionId: ids.reply })]),
+    ],
+    [
+      "more rows than the limit",
+      document(
+        Array.from({ length: 51 }, (_, index) =>
+          row({
+            candidacyId: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+            submissionId: `10000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+          }),
+        ),
+      ),
+    ],
+    ["an unparseable time", document([row({ submittedAt: "soon" })])],
+  ])("fails closed on %s", async (_name, value) => {
+    const { port } = repository(value);
+
+    await expect(
+      port.loadRoleSubmissionsAwaitingDelivery(query),
+    ).rejects.toThrow(safeDatabaseError);
   });
 });

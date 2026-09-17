@@ -6,6 +6,36 @@ import type {
 
 import type { TriageActor } from "./ports.ts";
 
+/** `app.work_status`, the lifecycle of a message draft job. */
+export const messageDraftJobStatuses = Object.freeze([
+  "pending",
+  "processing",
+  "succeeded",
+  "failed",
+  "dead_lettered",
+  "cancelled",
+] as const);
+
+export type MessageDraftJobStatus = (typeof messageDraftJobStatuses)[number];
+
+export const messageDraftTriggerKinds = Object.freeze([
+  "first_draft",
+  "regenerate",
+] as const);
+
+export type MessageDraftTriggerKind = (typeof messageDraftTriggerKinds)[number];
+
+/** `app.message_drafts.status`; a discarded draft is never read back. */
+export const messageDraftStatuses = Object.freeze([
+  "suggested",
+  "edited",
+  "approved",
+  "sent",
+  "discarded",
+] as const);
+
+export type MessageDraftStatus = (typeof messageDraftStatuses)[number];
+
 /**
  * Every code a message draft job may carry: the classification taxonomy with
  * drafting's own output-invalid code, plus the grounding refusal, which is a
@@ -110,8 +140,8 @@ export type MessageDraftClaim = Readonly<{
   /** Reply grounding refuses these; empty for a submission note. */
   antiPatterns: readonly string[];
   claimToken: string;
+  /** The source reply's thread as it stands now, after any merge or link. */
   conversationId: string;
-  draftId: string;
   draftKind: TriageMessageDraftKind;
   input: MessageDraftInput;
   jobId: string;
@@ -135,11 +165,17 @@ export type CompleteMessageDraftCommand = Readonly<{
   jobId: string;
   outputTokenCount: number;
   text: string;
-  /** Recorded on the draft row, never a refusal. */
+  /** Recorded on the job row, never a refusal. */
   unverifiedProperNouns: readonly string[];
 }>;
 
+/**
+ * The draft row is written only on completion, so `draftId` is the one a
+ * completion produced: always present when `completed`, the job's produced
+ * draft when `replayed`, and absent otherwise.
+ */
 export type CompleteMessageDraftPortResult = Readonly<{
+  draftId: string | null;
   outcome: "completed" | "not_found" | "recoverable" | "replayed" | "stale";
 }>;
 
@@ -161,7 +197,8 @@ export type DeadLetterMessageDraftPortResult =
 
 /**
  * `private.request_message_draft`. A regenerate names the draft it replaces
- * and carries the complaint; a first draft carries neither. An unmatched
+ * and carries the complaint; a first draft carries neither. Drafting is not a
+ * thread decision, so it takes no lock version. An unmatched
  * thread is refused before any write because the event envelope requires the
  * Company, Role and Candidacy it does not yet have.
  */
@@ -193,9 +230,9 @@ export type RequestMessageDraftRefusal =
 export type RequestMessageDraftPortResult =
   | Readonly<{
       aiRunId: string;
-      draftId: string;
       /** The complaint's feedback event; null for a first draft. */
       feedbackEventId: string | null;
+      /** `app.message_draft_jobs.id`; the draft row exists only on completion. */
       jobId: string;
       outboxEventId: string;
       outcome: "created" | "replayed";
@@ -203,8 +240,9 @@ export type RequestMessageDraftPortResult =
   | Readonly<{ outcome: RequestMessageDraftRefusal }>;
 
 export interface MessageDraftStorePort {
+  /** The database clock grants and judges the lease, so no `now` is passed. */
   readonly claimMessageDraft: (
-    command: Readonly<{ jobId: string; now: Date }>,
+    command: Readonly<{ jobId: string }>,
   ) => Promise<ClaimMessageDraftPortResult>;
   readonly completeMessageDraft: (
     command: CompleteMessageDraftCommand,
@@ -218,4 +256,69 @@ export interface MessageDraftStorePort {
   readonly requestMessageDraft: (
     command: RequestMessageDraftCommand,
   ) => Promise<RequestMessageDraftPortResult>;
+}
+
+export type MessageDraftSource = Readonly<
+  | { label: "profile"; type: "profile_snapshot" }
+  | { label: "reply"; type: "message" }
+>;
+
+/** The newest job for the thread's candidacy and the kind asked about. */
+export type MessageDraftJobState = Readonly<{
+  attemptNumber: number;
+  createdAt: string;
+  errorCode: MessageDraftErrorCode | null;
+  jobId: string;
+  status: MessageDraftJobStatus;
+  triggerKind: MessageDraftTriggerKind;
+}>;
+
+/** The newest draft of that kind that was not discarded. */
+export type MessageDraftView = Readonly<{
+  draftId: string;
+  regeneratedFromDraftId: string | null;
+  sources: readonly MessageDraftSource[];
+  status: Exclude<MessageDraftStatus, "discarded">;
+  text: string;
+  unverifiedProperNouns: readonly string[];
+}>;
+
+/** What a submission made now would carry besides the note. */
+export type MessageDraftIncluded = Readonly<{
+  clientReviewEnabled: boolean;
+  linkedinUrl: string | null;
+  profileSnapshotAvailable: boolean;
+  transcriptMessageCount: number;
+}>;
+
+/**
+ * `private.load_triage_message_draft_state`, read separately from the thread
+ * so the Submit dialog's polling fails independently of it.
+ */
+export type MessageDraftStateResult =
+  | Readonly<{
+      draft: MessageDraftView | null;
+      generatedAt: string;
+      included: MessageDraftIncluded;
+      job: MessageDraftJobState | null;
+      outcome: "loaded";
+    }>
+  | Readonly<{
+      outcome:
+        | "actor_forbidden"
+        | "invalid_request"
+        | "not_found"
+        | "thread_unmatched";
+    }>;
+
+export type LoadMessageDraftStateQuery = Readonly<{
+  actor: TriageActor;
+  conversationId: string;
+  draftKind: TriageMessageDraftKind;
+}>;
+
+export interface MessageDraftStatePort {
+  readonly loadMessageDraftState: (
+    query: LoadMessageDraftStateQuery,
+  ) => Promise<MessageDraftStateResult>;
 }

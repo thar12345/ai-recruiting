@@ -290,7 +290,11 @@ export type TriageClassificationRunRequestedEnvelope = z.infer<
   typeof triageClassificationRunRequestedEnvelopeSchema
 >;
 
-/** `recordId` is the `app.message_drafts.id`, for a reply draft or a submission note. */
+/**
+ * `recordId` is the `app.message_draft_jobs.id`, for a reply draft or a
+ * submission note. The `app.message_drafts` row is written only when the job
+ * completes, because a draft cannot exist without its text.
+ */
 export const messageDraftGenerateRequestedEnvelopeSchema =
   triageClassificationRunRequestedEnvelopeSchema;
 
