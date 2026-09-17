@@ -1,7 +1,11 @@
-import type {
-  ReplyClassificationInputMessage,
-  TriageDraftComplaintStructuredFeedback,
-  TriageMessageDraftKind,
+import { messageDraftOutputSchema } from "@provena/contracts";
+import {
+  groundTriageCandidateReply,
+  groundTriageSubmissionNote,
+  sanitizeTriageReplyBody,
+  type ReplyClassificationInputMessage,
+  type TriageDraftComplaintStructuredFeedback,
+  type TriageMessageDraftKind,
 } from "@provena/domain";
 
 import type { TriageActor } from "./ports.ts";
@@ -321,4 +325,217 @@ export interface MessageDraftStatePort {
   readonly loadMessageDraftState: (
     query: LoadMessageDraftStateQuery,
   ) => Promise<MessageDraftStateResult>;
+}
+
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+/**
+ * Identifiers and flags only: Inngest persists step outputs, so a run's result
+ * never carries the draft, a proper noun it named, or a word of any source.
+ */
+export type RunMessageDraftResult = Readonly<{
+  /** The draft a completion produced or a replay found; otherwise null. */
+  draftId: string | null;
+  jobId: string;
+  outcome:
+    | "completed"
+    | "failed"
+    | "not_found"
+    | "replayed"
+    | "retryable_failure"
+    | "stale";
+  retryAt: string | null;
+}>;
+
+function draftRunResult(
+  jobId: string,
+  outcome: RunMessageDraftResult["outcome"],
+  details: Readonly<{ draftId?: string | null; retryAt?: string }> = {},
+): RunMessageDraftResult {
+  return Object.freeze({
+    draftId: details.draftId ?? null,
+    jobId,
+    outcome,
+    retryAt: details.retryAt ?? null,
+  });
+}
+
+type PreparedDraft =
+  | Readonly<{
+      ok: true;
+      text: string;
+      unverifiedProperNouns: readonly string[];
+    }>
+  | Readonly<{ errorCode: MessageDraftFailureCode; ok: false }>;
+
+/**
+ * The same doors a Member's text passes through. The agent is not a privileged
+ * writer: a reply the plain-text sanitiser refuses is invalid output, as a
+ * campaign body the policy refuses is, while a draft either grounding refuses
+ * is the named `draft_grounding_refused` state the CPL is told about.
+ */
+function prepareDraft(claim: MessageDraftClaim, output: string): PreparedDraft {
+  const { input } = claim;
+  if (input.draftKind === "submission_note") {
+    const text = output.replaceAll(/\r\n?/gu, "\n").trim();
+    if (text === "") {
+      return Object.freeze({
+        errorCode: "message_draft_output_invalid",
+        ok: false,
+      });
+    }
+    const grounded = groundTriageSubmissionNote(text, {
+      candidateMessages: input.candidateMessages,
+      profileSnapshotText: input.profileSnapshotText,
+    });
+    return grounded.ok
+      ? Object.freeze({
+          ok: true,
+          text,
+          unverifiedProperNouns: grounded.unverifiedProperNouns,
+        })
+      : Object.freeze({ errorCode: "draft_grounding_refused", ok: false });
+  }
+
+  const sanitized = sanitizeTriageReplyBody(output);
+  if (!sanitized.ok) {
+    return Object.freeze({
+      errorCode: "message_draft_output_invalid",
+      ok: false,
+    });
+  }
+  const grounded = groundTriageCandidateReply(sanitized.text, {
+    antiPatterns: claim.antiPatterns,
+    companyDomain: input.companyDomain,
+    groundingText: [
+      ...input.messages.flatMap((message) =>
+        message.body === null ? [] : [message.body],
+      ),
+      ...input.roleBrainSellingPoints,
+      ...(input.companyBrainSummary === null
+        ? []
+        : [input.companyBrainSummary]),
+      input.sender.firstName,
+      input.sender.lastName,
+      input.sender.title,
+      input.companyName,
+      input.roleTitle,
+    ],
+    schedulingUrl: input.schedulingUrl,
+  });
+  return grounded.ok
+    ? Object.freeze({
+        ok: true,
+        text: sanitized.text,
+        unverifiedProperNouns: grounded.unverifiedProperNouns,
+      })
+    : Object.freeze({ errorCode: "draft_grounding_refused", ok: false });
+}
+
+/**
+ * Run one message draft attempt, mirroring `runReplyClassification`.
+ *
+ * A stale claim -- the thread closed, or its Role or Company no longer live --
+ * was already cancelled by the claim command, so it returns with no provider
+ * call. Every other exit records its reason on the job before returning, so the
+ * Submit dialog shows a named state rather than one that never stops drafting.
+ * A retryable failure returns `retryable_failure` and the caller throws to spend
+ * an attempt; a terminal one returns having recorded its code, so no retry is
+ * spent on a refusal, invalid output or a grounding refusal.
+ */
+export async function runMessageDraft(
+  port: Pick<
+    MessageDraftStorePort,
+    "claimMessageDraft" | "completeMessageDraft" | "failMessageDraft"
+  >,
+  drafter: MessageDrafterPort,
+  jobId: string,
+): Promise<RunMessageDraftResult> {
+  if (!uuidPattern.test(jobId)) return draftRunResult(jobId, "not_found");
+  const claimed = await port.claimMessageDraft({ jobId });
+  if (claimed.outcome === "busy") {
+    return draftRunResult(jobId, "retryable_failure", {
+      retryAt: claimed.retryAt,
+    });
+  }
+  if (claimed.outcome !== "claimed") {
+    return draftRunResult(jobId, claimed.outcome);
+  }
+
+  const { claim } = claimed;
+  const recordFailure = async (
+    errorCode: MessageDraftFailureCode,
+    retryable: boolean,
+  ): Promise<RunMessageDraftResult> => {
+    const settled = await port.failMessageDraft({
+      aiRunId: claim.aiRunId,
+      claimToken: claim.claimToken,
+      errorCode,
+      jobId,
+      retryable,
+    });
+    // A lease lost before settlement leaves the job for the next attempt to
+    // claim; a job already settled or claimed by someone else is not retried.
+    const needsRecovery =
+      settled.outcome === "recoverable" || settled.outcome === "not_found";
+    return draftRunResult(
+      jobId,
+      needsRecovery || (settled.outcome === "failed" && retryable)
+        ? "retryable_failure"
+        : "failed",
+    );
+  };
+
+  let drafted: MessageDrafterOutcome;
+  try {
+    drafted = await drafter.draft({
+      input: claim.input,
+      jsonSchema: claim.jsonSchema,
+      model: claim.model,
+      promptTemplate: claim.promptTemplate,
+    });
+  } catch {
+    // The adapter is never trusted not to throw, and a thrown error is the one
+    // failure whose cause is unknown, so it is retryable.
+    drafted = Object.freeze({
+      errorCode: "provider_unknown_failure",
+      outcome: "failed",
+      retryable: true,
+    });
+  }
+
+  if (drafted.outcome === "failed") {
+    return recordFailure(drafted.errorCode, drafted.retryable);
+  }
+
+  const parsed = messageDraftOutputSchema.safeParse(drafted.output);
+  if (!parsed.success) {
+    return recordFailure("message_draft_output_invalid", false);
+  }
+  const prepared = prepareDraft(claim, parsed.data.text);
+  if (!prepared.ok) return recordFailure(prepared.errorCode, false);
+
+  const completed = await port.completeMessageDraft({
+    aiRunId: claim.aiRunId,
+    claimToken: claim.claimToken,
+    costMinor: drafted.costMinor,
+    inputTokenCount: drafted.inputTokenCount,
+    jobId,
+    outputTokenCount: drafted.outputTokenCount,
+    text: prepared.text,
+    unverifiedProperNouns: prepared.unverifiedProperNouns,
+  });
+  switch (completed.outcome) {
+    case "completed":
+    case "replayed":
+      return draftRunResult(jobId, completed.outcome, {
+        draftId: completed.draftId,
+      });
+    case "recoverable":
+    case "not_found":
+      return draftRunResult(jobId, "retryable_failure");
+    case "stale":
+      return draftRunResult(jobId, "stale");
+  }
 }

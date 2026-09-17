@@ -793,29 +793,44 @@ describe("§F action row, §C label control and §K footer", () => {
     ).toMatchObject({ reason: null, recordedReasons: null });
   });
 
-  it("phase 2 offers Decline and Not interested; Submit waits for its dialog", () => {
-    const off = { enabled: false, reason: { kind: "not_available_yet" } };
-    for (const submissionInFlight of [false, true]) {
-      const view = toTriageThreadView(
-        thread(
-          {},
-          {
-            actionRow: { ...thread().actionRow, submissionInFlight },
-            availability: phaseTwo,
-          },
-        ),
-        generatedAt,
-      );
-      expect(view.footer).toEqual({
-        kind: "action_row",
-        buttons: {
-          decline: { enabled: true },
-          not_interested: { enabled: true },
-          reply: off,
-          submit: off,
+  it("phase 2 offers Submit, Decline and Not interested by the read's facts", () => {
+    const view = toTriageThreadView(
+      thread(
+        {},
+        {
+          actionRow: { ...thread().actionRow, submissionInFlight: false },
+          availability: phaseTwo,
         },
-      });
-    }
+      ),
+      generatedAt,
+    );
+    const on = { enabled: true };
+    expect(view.footer).toEqual({
+      kind: "action_row",
+      buttons: {
+        decline: on,
+        not_interested: on,
+        reply: { enabled: false, reason: { kind: "not_available_yet" } },
+        submit: on,
+      },
+    });
+
+    const inFlight = toTriageThreadView(
+      thread(
+        {},
+        {
+          actionRow: { ...thread().actionRow, submissionInFlight: true },
+          availability: phaseTwo,
+        },
+      ),
+      generatedAt,
+    );
+    expect(inFlight.footer).toMatchObject({
+      buttons: {
+        decline: on,
+        submit: { enabled: false, reason: { kind: "submission_in_flight" } },
+      },
+    });
 
     const conflicted = toTriageThreadView(
       thread({}, { availability: phaseTwo }),

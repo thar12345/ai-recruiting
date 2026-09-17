@@ -2880,6 +2880,52 @@
           "pending": "Closing and suppressing…"
         }
       },
+      "submit": {
+        "title": "Submit {candidate} to {company}",
+        "description": "Two or three sentences the hiring manager will read. The full email thread and {first}'s LinkedIn go with it. {first}'s email address is held back until they approve the intro.",
+        "noteLabel": "Submit note",
+        "notePlaceholder": "Drafting from {first}'s profile and reply…",
+        "noteTooLong": "Keep the note to 4,000 characters or fewer.",
+        "writeItMyself": "Write it myself",
+        "groundedIn": "Grounded in:",
+        "sources": {
+          "profile": "profile",
+          "reply": "reply"
+        },
+        "regenerate": "Regenerate",
+        "regeneratePanel": {
+          "complaintsLabel": "What was wrong",
+          "complaints": {
+            "inaccurate": "Inaccurate",
+            "too_generic": "Too generic",
+            "wrong_emphasis": "Wrong emphasis",
+            "misses_what_they_said": "Misses what they said",
+            "too_long": "Too long"
+          },
+          "textLabel": "Anything else",
+          "wantedLabel": "What you want instead (optional)",
+          "cancel": "Cancel",
+          "confirm": "Regenerate"
+        },
+        "failed": "Could not draft the note: {reason}. Write it yourself or try again.",
+        "noProfileReason": "there is no stored profile to ground it in",
+        "groundingRefused": "Could not draft the note: the draft made a claim the profile and reply do not support.",
+        "tryAgain": "Try again",
+        "included": {
+          "title": "Included with this submission",
+          "thread": "Email thread · {count, plural, one {# message} other {# messages}}",
+          "heldBack": "email address held back until intro approval",
+          "linkedin": "LinkedIn · {url}",
+          "noLinkedin": "No LinkedIn on file"
+        },
+        "clientReviewOff": "Client review is off for this Role: this will be introduced without a client decision.",
+        "confirm": "Submit",
+        "pending": "Submitting…",
+        "waiting": "Submit turns on when the note is ready.",
+        "recordedNow": "Recorded now. Delivered to the client's Slack when that connection is set up.",
+        "roleBrainUnapproved": "Submit is off until the Role Brain is approved.",
+        "draftNotUsable": "That draft can no longer be used. Your note is kept."
+      },
       "unmatched": {
         "header": "{name} · {address}",
         "headerQuoted": "“{name}” · {address}",

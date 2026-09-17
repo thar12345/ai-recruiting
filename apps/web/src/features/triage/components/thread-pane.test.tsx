@@ -30,6 +30,12 @@ const decisionActions = vi.hoisted(() => ({
   declineTriageThreadAction: vi.fn(),
 }));
 vi.mock("@/features/triage/triage-decision-actions", () => decisionActions);
+const submitActions = vi.hoisted(() => ({
+  loadSubmitNoteDraftStateAction: vi.fn(),
+  requestSubmitNoteDraftAction: vi.fn(),
+  submitFromTriageAction: vi.fn(),
+}));
+vi.mock("@/features/triage/triage-submit-actions", () => submitActions);
 const unmatchedActions = vi.hoisted(() => ({
   dismissUnmatchedReplyAction: vi.fn(),
   linkUnmatchedReplyAction: vi.fn(),
@@ -1301,7 +1307,7 @@ describe("phase-2 decisions in the thread (§F, TS25, TS26, TS35)", () => {
   } as const;
   const closedAt = "2026-09-04T09:00:00.000Z";
 
-  it("offers Decline and Not interested and keeps Submit and Reply off", () => {
+  it("offers Submit, Decline and Not interested and keeps Reply off", () => {
     renderPane(
       ready(
         thread(
@@ -1314,19 +1320,17 @@ describe("phase-2 decisions in the thread (§F, TS25, TS26, TS35)", () => {
       ),
     );
     const region = decisions();
-    for (const name of ["Decline", "Not interested"]) {
+    for (const name of ["Submit", "Decline", "Not interested"]) {
       const button = within(region).getByRole("button", { name });
       expect(button).not.toHaveAttribute("aria-disabled");
       expect(button).not.toHaveAccessibleDescription();
     }
-    for (const name of ["Submit", "Reply"]) {
-      const button = within(region).getByRole("button", { name });
-      expect(button).toHaveAttribute("aria-disabled", "true");
-      expect(button).toHaveAccessibleDescription("Not available yet.");
-      // A disabled decision opens nothing.
-      fireEvent.click(button);
-      expect(screen.queryByRole("dialog")).toBeNull();
-    }
+    const reply = within(region).getByRole("button", { name: "Reply" });
+    expect(reply).toHaveAttribute("aria-disabled", "true");
+    expect(reply).toHaveAccessibleDescription("Not available yet.");
+    // A disabled decision opens nothing.
+    fireEvent.click(reply);
+    expect(screen.queryByRole("dialog")).toBeNull();
     // Not interested is last, set apart and never Decline's twin (V1-TRI-6).
     const buttons = within(region).getAllByRole("button");
     expect(buttons.map((button) => button.textContent)).toEqual([
@@ -1339,12 +1343,49 @@ describe("phase-2 decisions in the thread (§F, TS25, TS26, TS35)", () => {
     expect(buttons[1]).not.toHaveClass("text-destructive");
   });
 
-  it("says why Not interested is off", () => {
+  it("opens the Submit dialog from the row and reads the note draft", async () => {
+    submitActions.loadSubmitNoteDraftStateAction.mockResolvedValue({
+      draft: { draft: null, kind: "idle" },
+      included: {
+        clientReviewEnabled: true,
+        linkedinUrl: null,
+        profileSnapshotAvailable: false,
+        transcriptMessageCount: 2,
+      },
+      status: "loaded",
+    });
     renderPane(
       ready(
         thread(
           {},
           {
+            actionRow: { ...thread().actionRow, submissionInFlight: false },
+            availability: phaseTwo,
+          },
+        ),
+      ),
+    );
+    fireEvent.click(
+      within(decisions()).getByRole("button", { name: "Submit" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Submit Dana Fox to Warp" }),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(submitActions.loadSubmitNoteDraftStateAction).toHaveBeenCalledWith(
+        conversationId,
+      ),
+    );
+    expect(submitActions.requestSubmitNoteDraftAction).not.toHaveBeenCalled();
+  });
+
+  it("says why Submit and Not interested are off", () => {
+    renderPane(
+      ready(
+        thread(
+          {},
+          {
+            actionRow: { ...thread().actionRow, submissionInFlight: true },
             availability: phaseTwo,
             candidate: { ...thread().candidate!, suppressed: true },
           },
@@ -1352,6 +1393,11 @@ describe("phase-2 decisions in the thread (§F, TS25, TS26, TS35)", () => {
       ),
     );
     const region = decisions();
+    expect(
+      within(region).getByRole("button", { name: "Submit" }),
+    ).toHaveAccessibleDescription(
+      "Submit is off: a submission is already with the client.",
+    );
     expect(
       within(region).getByRole("button", { name: "Not interested" }),
     ).toHaveAccessibleDescription("Already suppressed at Warp.");

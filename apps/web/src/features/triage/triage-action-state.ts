@@ -177,9 +177,14 @@ export type CloseTriageThreadNotInterestedActionState =
     >;
 
 /**
- * TRI-10's Submit. The draft read is polled while the dialog is open and a job
- * is live; a request is made only when there is neither a job nor a draft.
+ * TRI-10's Submit (§I). The draft read is polled while the dialog is open and
+ * a job is live; a first draft is requested only when there is neither a job
+ * nor a draft and a stored profile exists to ground one in.
  */
+
+/** The SQL bound on a submitted note, after trimming. */
+export const submitNoteMaxLength = 4_000;
+
 export type SubmitNoteDraftFailureReason =
   | TriageClassificationFailureReason
   /** The draft made a claim the profile and reply do not support. */
@@ -187,41 +192,79 @@ export type SubmitNoteDraftFailureReason =
   /** No stored profile to ground a draft in; there is no Try again. */
   | "no_profile";
 
+export type SubmitNoteDraft = Readonly<{
+  draftId: string;
+  /** Deduplicated source labels, in the order the draft recorded them. */
+  sources: readonly ("profile" | "reply")[];
+  text: string;
+}>;
+
+/**
+ * The newest job and the newest draft that was not discarded, for the
+ * thread's candidacy. Both are per candidacy, so a sibling thread's job shows
+ * here too. `draft` survives a later failed or live regeneration.
+ */
 export type SubmitNoteDraftView =
-  | Readonly<{ kind: "drafting" }>
+  /** No job yet, or the newest one finished with its draft. */
+  | Readonly<{ draft: SubmitNoteDraft | null; kind: "idle" }>
+  /** TS39: a job is pending or processing. */
+  | Readonly<{ draft: SubmitNoteDraft | null; kind: "drafting" }>
+  /** TS42. */
   | Readonly<{
-      draftId: string;
-      kind: "ready";
-      sources: readonly ("profile" | "reply")[];
-      text: string;
-    }>
-  | Readonly<{ kind: "failed"; reason: SubmitNoteDraftFailureReason }>
-  /** Nothing requested yet, or the Member chose Write it myself. */
-  | Readonly<{ kind: "hand" }>;
+      draft: SubmitNoteDraft | null;
+      kind: "failed";
+      reason: SubmitNoteDraftFailureReason;
+    }>;
+
+/** What a submission made now would carry besides the note. */
+export type SubmitNoteIncluded = Readonly<{
+  clientReviewEnabled: boolean;
+  linkedinUrl: string | null;
+  profileSnapshotAvailable: boolean;
+  transcriptMessageCount: number;
+}>;
 
 export type LoadSubmitNoteDraftStateActionState =
-  | Readonly<{ draft: SubmitNoteDraftView; status: "loaded" }>
+  | Readonly<{
+      draft: SubmitNoteDraftView;
+      included: SubmitNoteIncluded;
+      status: "loaded";
+    }>
+  /** The thread became unmatched: the pane refreshes and the dialog goes. */
   | TriageStaleActionState
   | Refusal<CommonRefusalCode>;
 
 export type RequestSubmitNoteDraftInput = Readonly<{
-  /** Null asks for the first draft; a regeneration names what it replaces. */
+  /** Null asks for a first draft; a regeneration carries what was wrong. */
   complaint: Readonly<{
+    /** `triageSubmissionNoteComplaints` codes. */
     chips: readonly string[];
+    /** Anything else; blank is none. */
     text: string;
+    /** What you want instead; never a reason on its own. */
     wanted: string;
   }> | null;
   conversationId: string;
   idempotencyKey: string;
+  /** Required with a complaint, null without one. */
   previousDraftId: string | null;
 }>;
 
 export type RequestSubmitNoteDraftActionState =
   /** `created`, `replayed` or `draft_in_progress`: TS39 until the poll answers. */
   | Readonly<{ status: "drafting" }>
+  /** `no_profile_snapshot` or `prompt_unavailable`: nothing was queued. */
   | Readonly<{ reason: SubmitNoteDraftFailureReason; status: "failed" }>
   | TriageStaleActionState
-  | Refusal<CommonRefusalCode | "idempotency_conflict" | "invalid">;
+  | Refusal<
+      | CommonRefusalCode
+      | "idempotency_conflict"
+      | "invalid"
+      /** A regeneration with neither a chip nor Anything else. */
+      | "reason_required"
+      /** Anything else or What you want instead is over 2,000 characters. */
+      | "text_too_long"
+    >;
 
 export type SubmitFromTriageInput = Readonly<{
   conversationId: string;
@@ -240,6 +283,7 @@ export type SubmitFromTriageActionState =
   | TriageStaleActionState
   | Refusal<
       | CommonRefusalCode
+      /** The source draft was used or retired; submit again without it. */
       | "draft_not_usable"
       | "idempotency_conflict"
       | "invalid"

@@ -946,9 +946,11 @@ function toFooter(
         : enabled,
     // Reply sending is phase 3.
     reply: notAvailableYet,
-    // Off until TRI-10's dialog lands; it then gates on
-    // `availability.submission` and `actionRow.submissionInFlight`.
-    submit: notAvailableYet,
+    submit: !availability.submission
+      ? notAvailableYet
+      : thread.actionRow.submissionInFlight === true
+        ? disabled({ kind: "submission_in_flight" })
+        : enabled,
   });
 }
 

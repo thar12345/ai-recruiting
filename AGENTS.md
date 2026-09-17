@@ -196,7 +196,11 @@ handoff through `private.accept_reply_handoff`, which accepts the reply once,
 moves a matched candidacy to Replied, acknowledges the exact generation and
 requests a classification only when the exact-`1` `TRIAGE_CLASSIFIER_ENABLED`
 gate is on; `classify-reply-v1` selects the OpenAI reply classifier only with
-that gate, the shared key and an active prompt. A local, disposable-only
+that gate, the shared key and an active prompt. `generate-message-draft-v1`
+consumes message draft requests under the same gate, key and prompt rule,
+grounds a submission note in the stored profile and the candidate's messages,
+and records a refusal as `draft_grounding_refused`; the Submit dialog is the
+one screen that requests a draft. A local, disposable-only
 `pnpm triage:backfill` accepts aged handoffs one per transaction without
 spending Sending's backfill budget. The `/triage` route is behind the web-only
 exact-`1` `TRIAGE_INBOX_ENABLED` gate, default off. Closed, it renders the
@@ -224,9 +228,19 @@ searches the published candidates on the receiving mailbox's Role through
 reply through `private.link_unmatched_reply`, which moves it to the candidate's
 thread, queues Sending's stop and the reply's classification, and returns the
 surviving thread the pane links to; Not a candidate closes it as Dismissed
-through `private.dismiss_unmatched_reply`. Submit and Reply stay disabled as not
-available yet, and nothing submits or sends a reply. Hosted web deploys forward both gates from
-repository variables.
+through `private.dismiss_unmatched_reply`. Submit opens a dialog that reads the
+note draft through `private.load_triage_message_draft_state`, polls it every
+three seconds while a job is live, and asks for a first draft or a regeneration
+through `private.request_message_draft` only when the candidate has a stored
+profile snapshot; a regeneration records what was wrong as a `draft_regenerate`
+feedback event. Nothing in V1 produces a profile snapshot for a replied
+candidate, so outside seeded tests the dialog says there is no stored profile
+and the note is written by hand. `private.submit_from_triage` closes the thread
+as Submitted and holds the submission as `awaiting_delivery` with a frozen
+transcript and LinkedIn URL; the candidacy does not move and nothing is posted
+to Slack. The Role overview's Submissions card is still fixture-backed. Reply
+stays disabled and nothing sends a reply. Hosted web deploys forward both gates
+from repository variables.
 
 An active Member can request an exact Role-and-enrollment-bound Stop or resume an enrollment
 paused only because its mailbox was unusable. Both append scoped, immutable

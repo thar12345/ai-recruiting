@@ -192,7 +192,8 @@ export interface WorkflowsConfig {
    * Exact-`1` `TRIAGE_CLASSIFIER_ENABLED`. Intake passes it to
    * `accept_reply_handoff`, which requests a classification only when it is
    * on; acceptance itself never depends on it. With the shared OpenAI key it
-   * also selects the real reply classifier for `classify-reply-v1`.
+   * also selects the real reply classifier for `classify-reply-v1` and the real
+   * message drafter for `generate-message-draft-v1`.
    */
   readonly triageClassifierEnabled: boolean;
   readonly healthcheckToken: string;

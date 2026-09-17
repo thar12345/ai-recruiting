@@ -708,7 +708,11 @@ handoff through `private.accept_reply_handoff`, and a local disposable-only
 `pnpm triage:backfill` accepts aged handoffs one per transaction; a
 classification is requested only when the exact-`1`
 `TRIAGE_CLASSIFIER_ENABLED` gate and the shared OpenAI key are both present, and `classify-reply-v1` selects the OpenAI
-reply classifier only with that gate, the shared key and an active prompt. The
+reply classifier only with that gate, the shared key and an active prompt.
+`generate-message-draft-v1` consumes message draft requests under the same gate,
+key and prompt rule, grounds a submission note in the stored profile and the
+candidate's messages, and records a refusal as `draft_grounding_refused`; the
+Submit dialog is the one screen that requests a draft. The
 `/triage` route is behind the web-only exact-`1` `TRIAGE_INBOX_ENABLED` gate,
 default off. Closed, it renders the read-only unavailable boundary, the shell
 makes no badge read, and the Outreach Members card and Settings sending health
@@ -727,9 +731,17 @@ suppresses the Person at the Company in the same transaction and shows the
 provider stop as pending until Sending's read-back settles it. An unmatched
 reply can be linked to a published candidate on its mailbox's Role, which moves
 it to that candidate's thread and queues Sending's stop and its classification,
-or dismissed as not a candidate, which closes it as Dismissed. Submit and Reply
-stay disabled; nothing submits or sends a reply. Hosted web deploys forward both gates
-from repository variables.
+or dismissed as not a candidate, which closes it as Dismissed. Submit opens a
+dialog that polls the stored note draft every three seconds while a job is live
+and requests a draft, or a regeneration recorded as `draft_regenerate`
+feedback, only when the candidate has a stored profile snapshot; nothing in V1
+produces one for a replied candidate, so outside seeded tests the note is
+written by hand. Submitting closes the thread as Submitted and holds the
+submission as `awaiting_delivery` with a frozen transcript and LinkedIn URL; the
+candidacy does not move, nothing is posted to Slack, and the Role overview's
+Submissions card is still fixture-backed. Reply stays disabled and nothing
+sends a reply. Hosted web deploys forward both gates from repository
+variables.
 
 The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,

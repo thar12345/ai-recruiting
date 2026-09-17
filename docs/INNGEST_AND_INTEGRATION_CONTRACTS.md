@@ -228,6 +228,7 @@ The exact registered function IDs are:
 - `provision-role-sending-v1`
 - `draft-campaign-copy-v1` and `draft-campaign-copy-v1-failure`
 - `classify-reply-v1` and `classify-reply-v1-failure`
+- `generate-message-draft-v1` and `generate-message-draft-v1-failure`
 - `enrich-campaign-member-v1` and `enrich-campaign-member-v1-failure`
 - `enrich-publication-v1`
 - `launch-campaign-v1` and `launch-campaign-v1-failure`
@@ -323,10 +324,23 @@ selected only when the workflows-only exact-`1` `TRIAGE_CLASSIFIER_ENABLED` gate
 and the shared key are both present, and `accept-reply-v1` requests a
 classification under that same predicate, so a gate without a key records
 `not_enabled` rather than queueing jobs; otherwise every job fails closed as
-`configuration_unavailable`. The message draft producer lands with migration 2
-and the reply send producer with migration 3; nothing consumes those two yet.
-The message draft event's `recordId` is the `app.message_draft_jobs` row,
-because the `app.message_drafts` row is written only when the job completes.
+`configuration_unavailable`. Triage migration 2
+produces the message draft event and `generate-message-draft-v1` consumes it the
+same way: one sensitive step claims the job, reloads the profile snapshot and the
+candidate's messages inside the claim, makes one strict Responses request under
+the same settings, and completes or fails the job. A stale claim — the thread
+closed, or its Role or Company no longer live — is cancelled by the claim with no
+provider call. A submission note must pass `groundTriageSubmissionNote` and a
+candidate reply the plain-text reply sanitiser and `groundTriageCandidateReply`;
+a grounding refusal is recorded as `draft_grounding_refused`, sanitiser or schema
+rejection as `message_draft_output_invalid`, and unverified proper nouns are
+recorded on the job rather than refused. Concurrency is 4 total and 1 per Role,
+and the failure handler waits out a live lease before dead-lettering. Drafting
+shares the classifier's gate and key; otherwise every job fails closed as
+`configuration_unavailable`. The message draft event's `recordId` is the
+`app.message_draft_jobs` row, because the `app.message_drafts` row is written
+only when the job completes. The reply send producer lands with migration 3 and
+nothing consumes it yet.
 
 ## Function policy
 
@@ -350,7 +364,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `renew-sending-days-v1`                         | `*/15 * * * *` cron                                 | integration | 8       | 1 per environment                    |
 | `accept-reply-v1` (registered)                  | Reply handoff event                                 | interactive | 5       | 10 total; 1 per reply                |
 | `classify-reply-v1` (registered)                | Triage classification event                         | interactive | 5       | 4 total; 2 per Company               |
-| `generate-message-draft-v1`                     | Message Draft event                                 | interactive | 5       | 10 total                             |
+| `generate-message-draft-v1` (registered)        | Message Draft event                                 | interactive | 5       | 4 total; 1 per Role                  |
 | `provision-role-sending-v1` (live)              | role-sending setup and mailbox events               | interactive | 8       | 4 total; 1 per Role                  |
 | `reconcile-provider-v1` (live)                  | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                    |
 | `reconcile-sending-v1` (registered)             | Sending reconcile event plus `*/5 * * * *` cron     | integration | 3       | 1 per environment                    |

@@ -27,13 +27,18 @@ import {
  * so My roles lists exactly these threads and the badge counts exactly them.
  * Like `outreach-fixture.ts` there is no teardown of product history: replies,
  * label events and audit rows are append-only, and CI rebuilds the database.
- * What this file does restore is shared state: the second Member is removed.
- * The `reply_classification` prompt has been active since migration
+ * What this file does restore is shared state: the second Member is removed,
+ * and the `triage_submission_note` prompt is activated only inside
+ * `withSubmissionNotePromptActive` and put back afterwards. The
+ * `reply_classification` prompt has been active since migration
  * 20260917060000, so Classify again needs no fixture of its own.
  *
  * Nothing contacts a provider. The suite's server has no `OPENAI_API_KEY` and
  * no worker runs, so a Classify again request stays queued.
  */
+
+/** The `triage_submission_note` prompt is seeded inactive. */
+const submissionNotePromptId = "b7000000-0000-4000-8000-000000000002";
 
 export type TriageFixtureThread = Readonly<{
   candidateName: string;
@@ -964,6 +969,67 @@ export async function tagThreadAsOtherMember(
 }
 
 /**
+ * Activates a seeded prompt for `operation` alone and puts it back exactly as
+ * it was, even when the operation throws, so no other suite sees it active.
+ */
+async function withPromptActive<T>(
+  promptId: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const previous = await withMigrator(async (owner) => {
+    const lifecycle = only(
+      (
+        await owner.query<{
+          activated_at: Date | null;
+          retired_at: Date | null;
+        }>(
+          "select activated_at, retired_at from app.ai_prompt_versions where id = $1::uuid",
+          [promptId],
+        )
+      ).rows,
+      "prompt",
+    );
+    if (lifecycle.retired_at !== null) {
+      throw new Error("The seeded prompt is retired");
+    }
+    await owner.query(
+      `update app.ai_prompt_versions
+          set activated_at = coalesce(activated_at, clock_timestamp())
+        where id = $1::uuid`,
+      [promptId],
+    );
+    return lifecycle;
+  });
+  try {
+    return await operation();
+  } finally {
+    await withClient(
+      resolveLocalDatabaseConnectionUrl(),
+      "provena_e2e_triage_prompt_restore",
+      [
+        "set local session_replication_role = replica",
+        "set local role provena_migrator",
+      ],
+      async (owner) => {
+        await owner.query(
+          `update app.ai_prompt_versions
+              set activated_at = $2::timestamptz, retired_at = $3::timestamptz
+            where id = $1::uuid`,
+          [promptId, previous.activated_at, previous.retired_at],
+        );
+      },
+    );
+  }
+}
+
+/** A Submit note draft needs the seeded `triage_submission_note` prompt. */
+export function withSubmissionNotePromptActive<T>(
+  operation: () => Promise<T>,
+): Promise<T> {
+  return withPromptActive(submissionNotePromptId, operation);
+}
+
+/**
  * The candidate writes again on a thread the fixture made, through Sending's
  * real producer; the reply trigger reopens a handled thread (TS24, TS25).
  */
@@ -1591,6 +1657,214 @@ export async function readUnmatchedDismissal(
       note: row.note,
       triageState: row.triage_state,
       unattributedTaskStatus: row.task_status,
+    });
+  });
+}
+
+/**
+ * A LinkedIn profile on the Person, as Sourcing would have stored it; Submit
+ * keeps its normal form with the submission.
+ */
+export async function seedPersonLinkedIn(
+  personId: string,
+  handle: string,
+): Promise<void> {
+  await withMigrator(async (owner) => {
+    await owner.query(
+      `insert into app.person_identifiers (
+         person_id, kind, raw_value, normalized_value, first_seen_at, last_seen_at)
+       values ($1::uuid, 'linkedin_url', $2::text, $3::text, now(), now())`,
+      [
+        personId,
+        `https://www.linkedin.com/in/${handle}`,
+        `linkedin.com/in/${handle}`,
+      ],
+    );
+  });
+}
+
+/** Client review is a Role setting nothing in Triage writes. */
+export async function setRoleClientReview(
+  roleId: string,
+  enabled: boolean,
+): Promise<void> {
+  await withMigrator(async (owner) => {
+    await owner.query(
+      "update app.roles set client_review_enabled = $2::boolean where id = $1::uuid",
+      [roleId, enabled],
+    );
+  });
+}
+
+export type TriageNoteDraftJob = Readonly<{
+  jobId: string;
+  previousDraftId: string | null;
+  producedDraftId: string | null;
+  status: string;
+  triggerKind: string;
+}>;
+
+/** The newest Submit note job for the thread's candidacy, if any. */
+export async function readLatestNoteDraftJob(
+  conversationId: string,
+): Promise<TriageNoteDraftJob | null> {
+  return withMigrator(async (owner) => {
+    const result = await owner.query<TriageNoteDraftJob>(
+      `select job.id as "jobId", job.status::text as status,
+              job.trigger_kind as "triggerKind",
+              job.previous_draft_id as "previousDraftId",
+              job.produced_draft_id as "producedDraftId"
+         from app.message_draft_jobs as job
+         join app.conversations as conversation
+           on conversation.candidacy_id = job.candidacy_id
+        where conversation.id = $1::uuid
+          and job.kind = 'submission_note'
+        order by job.created_at desc, job.id desc
+        limit 1`,
+      [conversationId],
+    );
+    const [row] = result.rows;
+    return row === undefined ? null : Object.freeze(row);
+  });
+}
+
+export type TriageDraftRegenerateFeedback = Readonly<{
+  actorMemberId: string | null;
+  complaints: readonly string[];
+  draftKind: string | null;
+  reasonCode: string | null;
+  reasonText: string | null;
+  sourceDraftId: string;
+  wantedInstead: string | null;
+}>;
+
+/** The `draft_regenerate` feedback events recorded on the thread's candidacy. */
+export async function readDraftRegenerateFeedback(
+  conversationId: string,
+): Promise<readonly TriageDraftRegenerateFeedback[]> {
+  return withMigrator(async (owner) => {
+    const result = await owner.query<{
+      actor_member_id: string | null;
+      complaints: string[] | null;
+      draft_kind: string | null;
+      reason_code: string | null;
+      reason_text: string | null;
+      source_id: string;
+      wanted_instead: string | null;
+    }>(
+      `select feedback.actor_member_id, feedback.reason_code,
+              feedback.reason_text, feedback.source_id,
+              feedback.structured_feedback_json ->> 'draftKind' as draft_kind,
+              feedback.structured_feedback_json ->> 'wantedInstead' as wanted_instead,
+              array(select jsonb_array_elements_text(coalesce(
+                feedback.structured_feedback_json -> 'complaints', '[]'::jsonb)))
+                as complaints
+         from app.feedback_events as feedback
+         join app.conversations as conversation
+           on conversation.candidacy_id = feedback.candidacy_id
+        where conversation.id = $1::uuid
+          and feedback.kind = 'draft_regenerate'
+          and feedback.source_type = 'message_draft'
+        order by feedback.recorded_at, feedback.id`,
+      [conversationId],
+    );
+    return Object.freeze(
+      result.rows.map((row) =>
+        Object.freeze({
+          actorMemberId: row.actor_member_id,
+          complaints: Object.freeze(row.complaints ?? []),
+          draftKind: row.draft_kind,
+          reasonCode: row.reason_code,
+          reasonText: row.reason_text,
+          sourceDraftId: row.source_id,
+          wantedInstead: row.wanted_instead,
+        }),
+      ),
+    );
+  });
+}
+
+export type TriageSubmissionRecord = Readonly<{
+  linkedinUrlSnapshot: string | null;
+  noteText: string;
+  reviewMode: string;
+  sourceDraftId: string | null;
+  status: string;
+  submittedByMemberId: string;
+  transcriptMessageCount: number;
+}>;
+
+/** Submissions of the thread's candidacy, with their frozen transcript size. */
+export async function readTriageSubmissions(
+  conversationId: string,
+): Promise<readonly TriageSubmissionRecord[]> {
+  return withMigrator(async (owner) => {
+    const result = await owner.query<{
+      linkedin_url_snapshot: string | null;
+      note_text: string;
+      review_mode: string;
+      source_draft_id: string | null;
+      status: string;
+      submitted_by_member_id: string;
+      transcript_count: string;
+    }>(
+      `select submission.status::text, submission.note_text,
+              submission.source_draft_id, submission.review_mode,
+              submission.linkedin_url_snapshot,
+              submission.submitted_by_member_id,
+              (select count(*)::text from app.submission_transcript_messages as line
+                 where line.submission_id = submission.id) as transcript_count
+         from app.submissions as submission
+         join app.conversations as conversation
+           on conversation.candidacy_id = submission.candidacy_id
+        where conversation.id = $1::uuid
+        order by submission.attempt_number`,
+      [conversationId],
+    );
+    return Object.freeze(
+      result.rows.map((row) =>
+        Object.freeze({
+          linkedinUrlSnapshot: row.linkedin_url_snapshot,
+          noteText: row.note_text,
+          reviewMode: row.review_mode,
+          sourceDraftId: row.source_draft_id,
+          status: row.status,
+          submittedByMemberId: row.submitted_by_member_id,
+          transcriptMessageCount: Number(row.transcript_count),
+        }),
+      ),
+    );
+  });
+}
+
+/**
+ * The thread's candidacy pipeline state and the number of messages a
+ * submission made now would freeze, as the Submit dialog counts them.
+ */
+export async function readSubmitFacts(
+  conversationId: string,
+): Promise<Readonly<{ pipelineState: string; threadMessageCount: number }>> {
+  return withMigrator(async (owner) => {
+    const row = only(
+      (
+        await owner.query<{ message_count: string; pipeline_state: string }>(
+          `select candidacy.current_pipeline_state::text as pipeline_state,
+                  (select count(*)::text from app.messages as message
+                     where message.conversation_id = conversation.id
+                       and message.direction in ('inbound', 'outbound'))
+                    as message_count
+             from app.conversations as conversation
+             join app.candidacies as candidacy
+               on candidacy.id = conversation.candidacy_id
+            where conversation.id = $1::uuid`,
+          [conversationId],
+        )
+      ).rows,
+      "thread candidacy",
+    );
+    return Object.freeze({
+      pipelineState: row.pipeline_state,
+      threadMessageCount: Number(row.message_count),
     });
   });
 }

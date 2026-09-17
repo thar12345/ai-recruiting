@@ -9,6 +9,7 @@ import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingre
 import { createOpenAICompanyBrainResearch } from "@provena/integrations/company-brain/openai";
 import { createOpenAIRoleBrainExtractor } from "@provena/integrations/role-brain/openai";
 import { createOpenAIRoleBrainDiffExtractor } from "@provena/integrations/role-brain/openai-diff";
+import { createOpenAIMessageDrafter } from "@provena/integrations/triage/openai-message-drafter";
 import { createOpenAIReplyClassifier } from "@provena/integrations/triage/openai-reply-classifier";
 
 vi.mock("server-only", () => ({}));
@@ -122,6 +123,10 @@ vi.mock("@provena/integrations/campaign-copy/openai", () => ({
   unavailableCampaignCopyDrafter: { draft: vi.fn() },
 }));
 
+vi.mock("@provena/integrations/triage/openai-message-drafter", () => ({
+  createOpenAIMessageDrafter: vi.fn(),
+  unavailableMessageDrafter: { draft: vi.fn() },
+}));
 vi.mock("@provena/integrations/triage/openai-reply-classifier", () => ({
   createOpenAIReplyClassifier: vi.fn(),
   unavailableReplyClassifier: { classify: vi.fn() },
@@ -168,7 +173,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 33,
+      function_count: 35,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -201,9 +206,10 @@ describe("Inngest serve route", () => {
     expect(createOpenAIRoleBrainDiffExtractor).toHaveBeenCalledWith(sharedKey);
     expect(createOpenAICompanyBrainResearch).toHaveBeenCalledWith(sharedKey);
     expect(createOpenAIReplyClassifier).not.toHaveBeenCalled();
+    expect(createOpenAIMessageDrafter).not.toHaveBeenCalled();
   });
 
-  it("selects the reply classifier only with the exact gate and the shared key", async () => {
+  it("selects the reply classifier and message drafter only with the exact gate and the shared key", async () => {
     const sharedKey = "test-only-shared-openai-key";
     vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
       Object.freeze({
@@ -222,6 +228,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(createOpenAIReplyClassifier).toHaveBeenCalledWith(sharedKey);
+    expect(createOpenAIMessageDrafter).toHaveBeenCalledWith(sharedKey);
     expect(vi.mocked(createAcceptReply).mock.lastCall?.[2]).toBe(true);
   });
 
@@ -242,6 +249,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(createOpenAIReplyClassifier).not.toHaveBeenCalled();
+    expect(createOpenAIMessageDrafter).not.toHaveBeenCalled();
     expect(vi.mocked(createAcceptReply).mock.lastCall?.[2]).toBe(false);
   });
 
@@ -291,6 +299,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-execute-provider-command-v1-failure", 1],
         ["provena-workflows-generate-company-brain-v1", 1],
         ["provena-workflows-generate-company-brain-v1-failure", 1],
+        ["provena-workflows-generate-message-draft-v1", 1],
+        ["provena-workflows-generate-message-draft-v1-failure", 1],
         ["provena-workflows-generate-role-brain-diff-v1", 1],
         ["provena-workflows-generate-role-brain-diff-v1-failure", 1],
         ["provena-workflows-generate-role-brain-v1", 1],

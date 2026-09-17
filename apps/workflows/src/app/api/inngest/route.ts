@@ -47,6 +47,7 @@ import {
 import { createOutboxDispatcher } from "../../../inngest/outbox-dispatcher";
 import { createCompanyBrainOutboxDispatcher } from "../../../inngest/company-brain-outbox-dispatcher";
 import { createGenerateCompanyBrain } from "../../../inngest/generate-company-brain";
+import { createGenerateMessageDraft } from "../../../inngest/generate-message-draft";
 import { createRefreshCompanyBrains } from "../../../inngest/refresh-company-brains";
 import { createProvisionRoleSending } from "../../../inngest/provision-role-sending";
 import {
@@ -69,6 +70,7 @@ import {
 } from "../../../lib/sending-infrastructure";
 import {
   createTriageClassifierAiPort,
+  createTriageMessageDrafterAiPort,
   isTriageClassifierAvailable,
 } from "../../../lib/triage-classifier-ai";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
@@ -122,6 +124,7 @@ function createHandlers(config: WorkflowsConfig) {
       ? unavailableCampaignCopyDrafter
       : createOpenAICampaignCopyDrafter(config.openAiApiKey);
   const replyClassifier = createTriageClassifierAiPort(config);
+  const messageDrafter = createTriageMessageDrafterAiPort(config);
   const sendingInfrastructure = createSendingInfrastructure(config, {
     fetchApi: fetch,
     telemetry: instantlyTelemetry,
@@ -280,6 +283,7 @@ function createHandlers(config: WorkflowsConfig) {
           isTriageClassifierAvailable(config),
         ),
         createClassifyReply(client, database, replyClassifier),
+        createGenerateMessageDraft(client, database, messageDrafter),
       ],
     }),
   };

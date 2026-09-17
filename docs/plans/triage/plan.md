@@ -348,9 +348,9 @@ The stories drive the real webhook route and inbox processor, the history poll's
 
 **Acceptance:**
 
-- [ ] `generate-message-draft-v1` mirrors the classifier's fencing and failure states; note grounding refuses per TRI-01's validator; sources recorded.
-- [ ] TS39–TS42, S1–S10: drafting state, grounded line, regenerate panel with complaint captured as `draft_regenerate`, Write it myself, failure, in-flight refusal, held submission with transcript snapshot and LinkedIn URL; candidacy stays `replied`.
-- [ ] Role overview lists awaiting-delivery submissions with a link to the thread.
+- [x] `generate-message-draft-v1` mirrors the classifier's fencing and failure states; note grounding refuses per TRI-01's validator; sources recorded.
+- [x] TS39–TS42, S1–S10: drafting state, grounded line, regenerate panel with complaint captured as `draft_regenerate`, Write it myself, failure, in-flight refusal, held submission with transcript snapshot and LinkedIn URL; candidacy stays `replied`.
+- [ ] Role overview lists awaiting-delivery submissions with a link to the thread. Not met: the Submissions card lives in the Roles lane's fixture-backed `role-overview-screen.tsx` (decision 4); `private.load_role_submissions_awaiting_delivery` and its port are ready for that follow-up.
 
 **Validation:** adapter conformance, workflows vitest, component tests, `pnpm test:e2e`.
 
@@ -531,6 +531,7 @@ Owner items:
 - 2026-09-17 — TRI-08 review fixes: link scope re-checked under its locks (retry-safe `triage_conflict`), draft requests serialised per candidacy, mixed-sender unmatched conversations split on link, `provider_connection_mismatch` and `draft_already_submitted` refusals, normalised LinkedIn snapshots, linked-from addresses suppressed by Not interested, the dismissal reopen made operator-only, stale draft claims cancelled, `not valid` then `validate` on populated tables, and the compatibility floor kept with only the web minimum raised. Each has a pgTAP or verifier regression that fails without it.
 - 2026-09-17 — TRI-11 implemented on `feat/triage-unmatched-link` (stacked on `feat/triage-decline-not-interested`): the live Unmatched workspace — search the mailbox's Role same address first, confirm, link by reply id and follow the surviving thread, Not a candidate dismissal with the next-row focus rule — through `triage-unmatched-actions.ts` with the web classifier gate; every refusal named, drafted copy listed in the PR for owner approval. Component and action tests pass locally; `triage-unmatched.spec.ts` (U1–U6, two-Member and replayed link, unpublished candidate refused by name) runs in CI `Verify` as the browser evidence of record. The link line carries no outbox wake: the command does not return the outbox row, so the dispatcher's sweep publishes it.
 - 2026-09-17 — TRI-07 authored on `feat/triage-phase1-acceptance` (base `feat/triage-phase2-base`): five cross-project stories, `reply_classification` v1 activated by migration `20260917060000` (floor kept at `20260917042941`; `MAX` only), runbook entry. Staging boxes remain for an operator.
+- 2026-09-17 — TRI-10 implemented on `feat/triage-submit` (stacked on `feat/triage-decline-not-interested`, with the drafter worker `generate-message-draft-v1`): the Submit dialog drafts a note from the stored profile and reply, polls the draft every 3 s while a job is live, records a regeneration's complaint as `draft_regenerate`, offers Write it myself, names the TS42 failures and holds the submission as `awaiting_delivery`; Submit is enabled from the thread's facts again. No profile snapshot producer exists, so outside seeded tests the note is written by hand (decision 1). The Role overview Submissions card is not built (decision 4, Roles lane). CI `Verify` runs `triage-submit.spec.ts`; drafted copy awaits owner approval in the PR.
 
 ## Completion and archive
 

@@ -1482,6 +1482,8 @@ export {
   type RequestMessageDraftCommand,
   type RequestMessageDraftPortResult,
   type RequestMessageDraftRefusal,
+  runMessageDraft,
+  type RunMessageDraftResult,
   type SubmissionNoteDraftInput,
 } from "./triage/drafting.ts";
 export {
