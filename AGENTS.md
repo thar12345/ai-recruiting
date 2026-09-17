@@ -1018,9 +1018,25 @@ The chat-driven Sourcing rebuild's search spec, field catalog, compiler and
 diff exist as pure, provider-free code pinned by golden tests
 (`packages/contracts/src/sourcing-search-spec.ts`,
 `packages/contracts/src/sourcing-field-catalog.ts`,
-`packages/application/src/sourcing-search-compiler.ts`); nothing in the running
-product calls them yet, and the Sourcing tab remains one of the fixture-backed
-product states this document's opening paragraph describes.
+`packages/application/src/sourcing-search-compiler.ts`).
+
+The Sourcing tab is now a live exception for its stored strategy: an active
+Member reads a Role's current strategy version through
+`private.load_sourcing_workspace`, or an honest empty state when the Role has
+none, and can remove one filter chip by hand through
+`private.save_sourcing_strategy_edit`, which appends one immutable
+`human_edit` version under compare-and-swap and re-checks the strict
+approved-and-current Role Brain form at the door rather than trusting the
+tab's lock. Neither function creates a strategy root: `app.strategies` and
+`app.strategy_versions` are the same precreated empty shells, with no new
+table or column, and a Role with none reads as empty and refuses an edit as
+`conflict` -- the first version is F3's future agent turn. The browser never
+computes or posts a spec: `packages/application/src/sourcing-workspace.ts`
+re-reads the workspace, removes the chip in pure code, re-validates and
+re-renders the stored display text, and only then calls the save door. Chat,
+approving a version and running a search remain out of scope and render as
+honest, disabled surfaces (F3, F5, F6) rather than sample data or a fake
+timer.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

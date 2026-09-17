@@ -1041,7 +1041,7 @@ effect.
 | `/not-authorized`                  | generic Auth denial transition with logout                                   |
 | `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                       |
 | `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                         |
-| `/roles/[roleId]/sourcing`         | fixture-backed preview                                                       |
+| `/roles/[roleId]/sourcing`         | live stored strategy read + by-hand chip removal; chat/approval/run inactive |
 | `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                     |
 | `/roles/[roleId]/candidates`       | candidate table and detail drawer                                            |
 | `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                          |
@@ -1056,9 +1056,10 @@ The chat-driven Sourcing rebuild's search spec, field catalog, compiler and
 diff (`packages/contracts/src/sourcing-search-spec.ts`,
 `packages/contracts/src/sourcing-field-catalog.ts`,
 `packages/application/src/sourcing-search-compiler.ts`) exist as pure,
-provider-free code pinned by golden tests; nothing in the running product
-calls them yet, and `/roles/[roleId]/sourcing` above still renders only the
-fixture-backed preview.
+provider-free code pinned by golden tests. `/roles/[roleId]/sourcing` above
+now reads a Role's stored strategy through them and saves a by-hand filter
+removal as a new immutable version; the chat composer, approving a version and
+running a search remain honest, disabled surfaces until F3, F5 and F6 land.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives
