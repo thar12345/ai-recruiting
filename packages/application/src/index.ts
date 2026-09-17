@@ -1340,9 +1340,14 @@ export {
   replyHandoffDueForTriageBatchLimit,
 } from "./triage/intake.ts";
 export {
+  classifyReplyAgain,
   replyClassificationErrorCodes,
   replyClassificationLeaseSeconds,
   requestReplyClassificationRefusals,
+  runReplyClassification,
+  type ClassifyReplyAgainCommand,
+  type ClassifyReplyAgainResult,
+  type RunReplyClassificationResult,
   type ClaimReplyClassificationPortResult,
   type CompleteReplyClassificationCommand,
   type CompleteReplyClassificationPortResult,
@@ -1362,6 +1367,12 @@ export {
   type RequestReplyClassificationPortResult,
   type RequestReplyClassificationRefusal,
 } from "./triage/classification.ts";
+export {
+  contentArrivedClassificationLimit,
+  requestClassificationForArrivedContent,
+  type RequestClassificationForArrivedContentCommand,
+  type RequestClassificationForArrivedContentResult,
+} from "./triage/content-arrived.ts";
 export {
   triageInboxPageLimit,
   triageInboxScopes,

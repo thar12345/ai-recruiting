@@ -55,8 +55,9 @@ export async function raiseTriageIntakeFailure(
  * The key serialises deliveries of one reply, so two generations of the same
  * handoff never race each other into the candidacy lock.
  *
- * `classifierEnabled` is the workflows gate: it decides whether intake
- * requests a classification, never whether the reply is accepted.
+ * `classifierEnabled` is whether classification can actually run (the gate and
+ * the key): it decides whether intake requests a classification, never whether
+ * the reply is accepted.
  */
 export function createAcceptReply(
   inngest: Inngest,

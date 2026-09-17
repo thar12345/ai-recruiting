@@ -56,7 +56,7 @@ const enrichmentCleanupTimeoutMilliseconds = 75_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 31;
+export const workflowRuntimeFunctionCount = 33;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -82,6 +82,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
   Object.freeze([
     ["accept-reply-v1", 1],
     ["accept-reply-v1-failure", 1],
+    ["classify-reply-v1", 1],
+    ["classify-reply-v1-failure", 1],
     ["dispatch-a2-outbox-v1", 2],
     ["dispatch-a3-company-brain-outbox-v1", 2],
     ["dispatch-outbox-v1", 2],

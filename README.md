@@ -692,8 +692,8 @@ recovery successor was queued. This creates no provider subscription, calls no
 provider and sends no email. Triage's `accept-reply-v1` now consumes each
 handoff through `private.accept_reply_handoff`, and a local disposable-only
 `pnpm triage:backfill` accepts aged handoffs one per transaction; a
-classification is requested only under the workflows-only exact-`1`
-`TRIAGE_CLASSIFIER_ENABLED` gate and nothing consumes it yet. The production
+classification is requested only when the workflows-only exact-`1`
+`TRIAGE_CLASSIFIER_ENABLED` gate and the shared OpenAI key are both present, and nothing consumes it yet. The production
 `/triage` route still renders a read-only unavailable boundary with no fixture
 candidates, unread counts or enabled actions until the Triage screen lands.
 

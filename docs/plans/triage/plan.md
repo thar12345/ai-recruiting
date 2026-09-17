@@ -251,11 +251,11 @@ positions below.
 
 **Acceptance:**
 
-- [ ] `classify-reply-v1`: claim, reload the whole thread, Responses API strict schema, `store: false`, `maxRetries: 0`, 30 s, no tools, payload under one untrusted key; complete or fail; `RetryAfterError` on busy; `onFailure` polls past the lease.
-- [ ] Gate off or key missing selects the unavailable adapter; intake still completes.
-- [ ] A label set by a Member before completion is preserved; the AI entry still lands in the label history.
-- [ ] "Classify again" appends attempt N+1 and is refused while live or after a Member label.
-- [ ] The content-arrived hook requests classification for ≤ 50 `awaiting_content` replies whose message became available; delivered as a use case for SND-T2a.
+- [x] `classify-reply-v1`: claim, reload the whole thread, Responses API strict schema, `store: false`, `maxRetries: 0`, 30 s, no tools, payload under one untrusted key; complete or fail; `RetryAfterError` on busy; `onFailure` polls past the lease.
+- [x] Gate off or key missing selects the unavailable adapter; intake still completes.
+- [x] A label set by a Member before completion is preserved; the AI entry still lands in the label history.
+- [x] "Classify again" appends attempt N+1 and is refused while live or after a Member label.
+- [x] The content-arrived hook requests classification for ≤ 50 `awaiting_content` replies whose message became available; delivered as a use case for SND-T2a.
 
 **Validation:** adapter conformance with a fake sender; workflows vitest; `pnpm check`.
 **Exit/handoff:** the hook use case to SND-T2a; activation seed for the prompt deferred to TRI-07.
@@ -505,6 +505,7 @@ are minted at assignment; the Linear project's milestones mirror the phases.
 - 2026-09-17 — TRI-02 implemented on `feat/triage-intake-migration` (stacked on `feat/triage-contracts`): migration `20260917010000_triage_intake_and_inbox`, pgTAP 135/136, repositories and client wiring, Prisma projection, architecture revision 3. Two independent reviews (authorization/scope; invariants/concurrency) found a sweep deadlock with Sending's reply capture and seven smaller defects, all fixed with regression tests. The shared local stack belongs to the frozen operator install, so database validation ran in a private rehearsal cluster (full replay, all pgTAP, drift, verifiers) with CI's Database job as the `check:foundation` of record. Next: TRI-03 and TRI-05 in parallel.
 - 2026-09-17 — TRI-03 implemented on `feat/triage-intake-worker` (stacked on `feat/triage-intake-migration`): `accept-reply-v1` consumes `provena/reply.classify.requested.v1` and acknowledges the exact generation; `pnpm triage:backfill` accepts due handoffs one per transaction, local only; `TRIAGE_CLASSIFIER_ENABLED` added (workflows, exact `1`); deploy registries at 52 functions. Hosted catch-up of aged handoffs needs a third reconcile hook in SND-T2 (X2). Next: TRI-04 rebased onto this.
 - 2026-09-17 — TRI-05 implemented on `feat/triage-loaders` (stacked on `feat/triage-intake-migration`): four never-throwing loaders, a view model mapping the thread read to every §B pill, §E banner, §F reason and TS56 through the domain derivations, T18 scope fallback; typed codes only, copy left to TRI-06. Reviewed; six findings fixed. Next: TRI-06 after TRI-04.
+- 2026-09-17 — TRI-04 implemented on `feat/triage-classifier` (stacked on `feat/triage-intake-worker`): OpenAI reply classifier adapter, `classify-reply-v1`, content-arrived hook use case for SND-T2a; gate and key select the real adapter; deploy registries at 54 with the gate passed to hosted workers (default off). Reviewed; findings fixed. Next: TRI-06.
 
 ## Completion and archive
 

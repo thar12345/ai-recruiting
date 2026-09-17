@@ -214,6 +214,7 @@ The exact registered function IDs are:
 - `reconcile-sending-v1` (registered; controls, provider state, and complete history recover)
 - `provision-role-sending-v1`
 - `draft-campaign-copy-v1` and `draft-campaign-copy-v1-failure`
+- `classify-reply-v1` and `classify-reply-v1-failure`
 - `enrich-campaign-member-v1` and `enrich-campaign-member-v1-failure`
 - `enrich-publication-v1`
 - `launch-campaign-v1` and `launch-campaign-v1-failure`
@@ -299,10 +300,18 @@ The three Triage event names above, `provena/triage-classification.run.requested
 `provena/triage-reply.send.requested.v1`, are registered version-1 contracts
 pinned by TRI-01 ahead of their producers. Each carries the matched reply's
 Company, Role and Candidacy identifiers and its durable outbox row, and is
-published by the generic dispatcher in the interactive lane. No migration
-produces them and no function consumes them yet: the classification producer
-lands with Triage migration 1, the message draft producer with migration 2 and
-the reply send producer with migration 3.
+published by the generic dispatcher in the interactive lane. Triage migration 1
+produces the classification event and `classify-reply-v1` consumes it: one
+sensitive step claims the job, reloads the thread inside the claim, calls the
+OpenAI Responses API with a strict schema, `store: false`, no SDK retry, a
+thirty-second deadline and no tools, and completes or fails the job; its failure
+handler waits out a live lease before dead-lettering. The OpenAI adapter is
+selected only when the workflows-only exact-`1` `TRIAGE_CLASSIFIER_ENABLED` gate
+and the shared key are both present, and `accept-reply-v1` requests a
+classification under that same predicate, so a gate without a key records
+`not_enabled` rather than queueing jobs; otherwise every job fails closed as
+`configuration_unavailable`. The message draft producer lands with migration 2
+and the reply send producer with migration 3; nothing consumes those two yet.
 
 ## Function policy
 
@@ -325,7 +334,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `execute-provider-command-v1`                   | provider command event                              | interactive | 8       | 4 total; 1 per Role                  |
 | `renew-sending-days-v1`                         | `*/15 * * * *` cron                                 | integration | 8       | 1 per environment                    |
 | `accept-reply-v1` (registered)                  | Reply handoff event                                 | interactive | 5       | 10 total; 1 per reply                |
-| `classify-reply-v1`                             | Reply event                                         | interactive | 5       | 10 total                             |
+| `classify-reply-v1` (registered)                | Triage classification event                         | interactive | 5       | 4 total; 2 per Company               |
 | `generate-message-draft-v1`                     | Message Draft event                                 | interactive | 5       | 10 total                             |
 | `provision-role-sending-v1` (live)              | role-sending setup and mailbox events               | interactive | 8       | 4 total; 1 per Role                  |
 | `reconcile-provider-v1` (live)                  | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                    |

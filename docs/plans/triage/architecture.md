@@ -287,7 +287,9 @@ the three factories (`…FromSender`, real, `unavailableReplyClassifier`).
 Composition in `apps/workflows/src/app/api/inngest/route.ts` selects the real
 adapter only when `config.openAiApiKey` is defined **and**
 `config.triageClassifierEnabled`; otherwise the unavailable adapter, which
-fails closed as `configuration_unavailable`.
+fails closed as `configuration_unavailable`. `accept-reply-v1` receives the same
+predicate (`isTriageClassifierAvailable`) as `classifierEnabled`, so a gate
+without a key records `not_enabled` at intake.
 
 When a body arrives for a previously body-less reply (Sending's history poll),
 nothing in Sending calls Triage. The reconcile hook in §3.7 also reads

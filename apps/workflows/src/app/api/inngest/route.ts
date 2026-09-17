@@ -32,6 +32,7 @@ import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingre
 import { createAcceptReply } from "../../../inngest/accept-reply";
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
 import { createInngestClient } from "../../../inngest/client";
+import { createClassifyReply } from "../../../inngest/classify-reply";
 import { createDraftCampaignCopy } from "../../../inngest/draft-campaign-copy";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
@@ -66,6 +67,10 @@ import {
   instantlyTelemetry,
   sendingCampaignReadbackTelemetry,
 } from "../../../lib/sending-infrastructure";
+import {
+  createTriageClassifierAiPort,
+  isTriageClassifierAvailable,
+} from "../../../lib/triage-classifier-ai";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import {
   createSendingDayControlRunner,
@@ -116,6 +121,7 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableCampaignCopyDrafter
       : createOpenAICampaignCopyDrafter(config.openAiApiKey);
+  const replyClassifier = createTriageClassifierAiPort(config);
   const sendingInfrastructure = createSendingInfrastructure(config, {
     fetchApi: fetch,
     telemetry: instantlyTelemetry,
@@ -266,7 +272,12 @@ function createHandlers(config: WorkflowsConfig) {
           campaignCopyDrafter,
           campaignBodySanitizer,
         ),
-        createAcceptReply(client, database, config.triageClassifierEnabled),
+        createAcceptReply(
+          client,
+          database,
+          isTriageClassifierAvailable(config),
+        ),
+        createClassifyReply(client, database, replyClassifier),
       ],
     }),
   };

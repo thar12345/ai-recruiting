@@ -1,3 +1,4 @@
+import { replyClassificationOutputSchema } from "@provena/contracts";
 import type {
   ReplyClassificationInput,
   ReplyClassificationTriggerKind,
@@ -234,4 +235,198 @@ export interface ReplyClassificationDuePort {
   readonly listRepliesDueForClassification: (
     query: ListRepliesDueForClassificationQuery,
   ) => Promise<readonly string[]>;
+}
+
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+export type ClassifyReplyAgainCommand = Readonly<{
+  actor: TriageActor;
+  classifierEnabled: boolean;
+  correlationId: string;
+  messageId: string;
+}>;
+
+export type ClassifyReplyAgainResult =
+  | Readonly<{
+      attemptNumber: number;
+      jobId: string;
+      ok: true;
+    }>
+  | Readonly<{ ok: false; refusal: RequestReplyClassificationRefusal }>;
+
+/**
+ * A Member's "Classify again". The command owns every refusal -- a live job,
+ * a Member's label, the three-request cap -- and appends attempt N+1 when it
+ * accepts; this only refuses malformed identifiers before asking it.
+ */
+export async function classifyReplyAgain(
+  port: Pick<ReplyClassificationJobStorePort, "requestReplyClassification">,
+  command: ClassifyReplyAgainCommand,
+): Promise<ClassifyReplyAgainResult> {
+  if (
+    !uuidPattern.test(command.actor.actorAuthUserId) ||
+    !uuidPattern.test(command.actor.actorMemberId)
+  ) {
+    return Object.freeze({ ok: false, refusal: "actor_forbidden" });
+  }
+  if (
+    !uuidPattern.test(command.messageId) ||
+    !uuidPattern.test(command.correlationId)
+  ) {
+    return Object.freeze({ ok: false, refusal: "not_found" });
+  }
+  const result = await port.requestReplyClassification({
+    actor: command.actor,
+    classifierEnabled: command.classifierEnabled,
+    correlationId: command.correlationId,
+    messageId: command.messageId,
+    triggerKind: "retry",
+  });
+  if (result.outcome === "requested") {
+    return Object.freeze({
+      attemptNumber: result.attemptNumber,
+      jobId: result.jobId,
+      ok: true,
+    });
+  }
+  return Object.freeze({ ok: false, refusal: result.outcome });
+}
+
+/**
+ * Identifiers and flags only: Inngest persists step outputs, so a run's result
+ * never carries the label, the rationale or a word of the thread.
+ */
+export type RunReplyClassificationResult = Readonly<{
+  jobId: string;
+  /** Null unless the job completed now; false when a Member's label was kept. */
+  labelApplied: boolean | null;
+  outcome:
+    | "completed"
+    | "failed"
+    | "not_found"
+    | "replayed"
+    | "retryable_failure"
+    | "stale";
+  retryAt: string | null;
+}>;
+
+function runResult(
+  jobId: string,
+  outcome: RunReplyClassificationResult["outcome"],
+  details: Readonly<{ labelApplied?: boolean; retryAt?: string }> = {},
+): RunReplyClassificationResult {
+  return Object.freeze({
+    jobId,
+    labelApplied: details.labelApplied ?? null,
+    outcome,
+    retryAt: details.retryAt ?? null,
+  });
+}
+
+/**
+ * Run one classification attempt.
+ *
+ * Every exit records its reason on the job before returning, so a thread shows
+ * a named state rather than one that never stops classifying. A retryable
+ * failure returns `retryable_failure` and the caller throws to spend an
+ * attempt; a terminal one returns having recorded its code, so no retry is
+ * spent on a refusal or invalid output.
+ *
+ * A Member's label set while the model ran is not a failure: the command still
+ * completes the job and writes the AI entry to the label history, and leaves
+ * the Member's label current (I7). `labelApplied` says which happened.
+ */
+export async function runReplyClassification(
+  port: Pick<
+    ReplyClassificationJobStorePort,
+    | "claimReplyClassification"
+    | "completeReplyClassification"
+    | "failReplyClassification"
+  >,
+  classifier: ReplyClassifierPort,
+  jobId: string,
+): Promise<RunReplyClassificationResult> {
+  if (!uuidPattern.test(jobId)) return runResult(jobId, "not_found");
+  const claimed = await port.claimReplyClassification({ jobId });
+  if (claimed.outcome === "busy") {
+    return runResult(jobId, "retryable_failure", {
+      retryAt: claimed.retryAt,
+    });
+  }
+  if (claimed.outcome !== "claimed") return runResult(jobId, claimed.outcome);
+
+  const { claim } = claimed;
+  const recordFailure = async (
+    errorCode: ReplyClassificationFailureCode,
+    retryable: boolean,
+  ): Promise<RunReplyClassificationResult> => {
+    const settled = await port.failReplyClassification({
+      aiRunId: claim.aiRunId,
+      claimToken: claim.claimToken,
+      errorCode,
+      jobId,
+      retryable,
+    });
+    // A lease lost before settlement leaves the job for the next attempt to
+    // claim; a job already settled or claimed by someone else is not retried.
+    const needsRecovery =
+      settled.outcome === "recoverable" || settled.outcome === "not_found";
+    return runResult(
+      jobId,
+      needsRecovery || (settled.outcome === "failed" && retryable)
+        ? "retryable_failure"
+        : "failed",
+    );
+  };
+
+  let classified: ReplyClassifierOutcome;
+  try {
+    classified = await classifier.classify({
+      input: claim.input,
+      jsonSchema: claim.jsonSchema,
+      model: claim.model,
+      promptTemplate: claim.promptTemplate,
+    });
+  } catch {
+    // The adapter is never trusted not to throw, and a thrown error is the one
+    // failure whose cause is unknown, so it is retryable.
+    classified = Object.freeze({
+      errorCode: "provider_unknown_failure",
+      outcome: "failed",
+      retryable: true,
+    });
+  }
+
+  if (classified.outcome === "failed") {
+    return recordFailure(classified.errorCode, classified.retryable);
+  }
+
+  const parsed = replyClassificationOutputSchema.safeParse(classified.output);
+  if (!parsed.success) {
+    return recordFailure("reply_classification_output_invalid", false);
+  }
+
+  const completed = await port.completeReplyClassification({
+    aiRunId: claim.aiRunId,
+    claimToken: claim.claimToken,
+    costMinor: classified.costMinor,
+    inputTokenCount: classified.inputTokenCount,
+    jobId,
+    label: parsed.data.label,
+    outputTokenCount: classified.outputTokenCount,
+    rationale: parsed.data.rationale,
+  });
+  switch (completed.outcome) {
+    case "completed":
+      return runResult(jobId, "completed", {
+        labelApplied: completed.labelApplied,
+      });
+    case "recoverable":
+    case "not_found":
+      return runResult(jobId, "retryable_failure");
+    case "replayed":
+    case "stale":
+      return runResult(jobId, completed.outcome);
+  }
 }

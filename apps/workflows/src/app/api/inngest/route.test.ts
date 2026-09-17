@@ -9,6 +9,7 @@ import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingre
 import { createOpenAICompanyBrainResearch } from "@provena/integrations/company-brain/openai";
 import { createOpenAIRoleBrainExtractor } from "@provena/integrations/role-brain/openai";
 import { createOpenAIRoleBrainDiffExtractor } from "@provena/integrations/role-brain/openai-diff";
+import { createOpenAIReplyClassifier } from "@provena/integrations/triage/openai-reply-classifier";
 
 vi.mock("server-only", () => ({}));
 
@@ -121,6 +122,17 @@ vi.mock("@provena/integrations/campaign-copy/openai", () => ({
   unavailableCampaignCopyDrafter: { draft: vi.fn() },
 }));
 
+vi.mock("@provena/integrations/triage/openai-reply-classifier", () => ({
+  createOpenAIReplyClassifier: vi.fn(),
+  unavailableReplyClassifier: { classify: vi.fn() },
+}));
+
+vi.mock("../../../inngest/accept-reply", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../inngest/accept-reply")>();
+  return { createAcceptReply: vi.fn(actual.createAcceptReply) };
+});
+
 vi.mock("@provena/integrations/campaign-copy/ingress", () => ({
   campaignBodySanitizer: { sanitizeBody: vi.fn() },
 }));
@@ -141,6 +153,7 @@ vi.mock("../../../observability", () => {
   };
 });
 
+import { createAcceptReply } from "../../../inngest/accept-reply";
 import { GET, PUT } from "./route";
 
 describe("Inngest serve route", () => {
@@ -155,7 +168,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 31,
+      function_count: 33,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -187,6 +200,49 @@ describe("Inngest serve route", () => {
     expect(createOpenAIRoleBrainExtractor).toHaveBeenCalledWith(sharedKey);
     expect(createOpenAIRoleBrainDiffExtractor).toHaveBeenCalledWith(sharedKey);
     expect(createOpenAICompanyBrainResearch).toHaveBeenCalledWith(sharedKey);
+    expect(createOpenAIReplyClassifier).not.toHaveBeenCalled();
+  });
+
+  it("selects the reply classifier only with the exact gate and the shared key", async () => {
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        openAiApiKey: sharedKey,
+        triageClassifierEnabled: true,
+      }),
+    );
+
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+
+    expect(response.status).toBe(200);
+    expect(createOpenAIReplyClassifier).toHaveBeenCalledWith(sharedKey);
+    expect(vi.mocked(createAcceptReply).mock.lastCall?.[2]).toBe(true);
+  });
+
+  it("keeps intake from requesting classification when the gate is on without the key", async () => {
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        triageClassifierEnabled: true,
+      }),
+    );
+
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+
+    expect(response.status).toBe(200);
+    expect(createOpenAIReplyClassifier).not.toHaveBeenCalled();
+    expect(vi.mocked(createAcceptReply).mock.lastCall?.[2]).toBe(false);
   });
 
   it("registers exactly the function ids the deploy workflows assert", async () => {
@@ -220,6 +276,8 @@ describe("Inngest serve route", () => {
       ).toEqual([
         ["provena-workflows-accept-reply-v1", 1],
         ["provena-workflows-accept-reply-v1-failure", 1],
+        ["provena-workflows-classify-reply-v1", 1],
+        ["provena-workflows-classify-reply-v1-failure", 1],
         ["provena-workflows-dispatch-a2-outbox-v1", 2],
         ["provena-workflows-dispatch-a3-company-brain-outbox-v1", 2],
         ["provena-workflows-dispatch-outbox-v1", 2],

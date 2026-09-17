@@ -1,6 +1,6 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; local/hosted database tooling, checked feature migrations, guarded Auth/Member behavior, the 31-function workflow registry, observability, backup/recovery automation, staging Vercel projects, prior staging evidence, and protected release paths are available. Hosted Auth/provider activation, deployment of the current A3 stack, live AI smoke tests, hosted telemetry verification, production/recovery resources, the live AWS backup stack, and the first production dispatch/recovery drill remain pending.<br>
+**Status:** Accepted target implementation contract; local/hosted database tooling, checked feature migrations, guarded Auth/Member behavior, the 33-function workflow registry, observability, backup/recovery automation, staging Vercel projects, prior staging evidence, and protected release paths are available. Hosted Auth/provider activation, deployment of the current A3 stack, live AI smoke tests, hosted telemetry verification, production/recovery resources, the live AWS backup stack, and the first production dispatch/recovery drill remain pending.<br>
 **Last updated:** September 17, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
@@ -112,7 +112,7 @@ exposing an error.
 | `SENDING_RELEASE_ENABLED`              | exact `1` admits public campaign controls in web and selects the sole lead-release adapter only with the other worker/provider gates; absent/blank defaults both sides off                                              | both apps                |
 | `INSTANTLY_PROVIDER_EXECUTION_ENABLED` | exact `1` permits any outbound Instantly adapter only with `INSTANTLY_API_KEY`; absent/blank keeps order, simulation, reconciliation, warm-up, campaign, lead-control, webhook-management and history reads unavailable | workflows                |
 | `CONTACT_ENRICHMENT_ENABLED`           | exact `1` selects paid member enrichment only with `CRUSTDATA_API_KEY`; absent/blank leaves key-only discovery available                                                                                                | workflows                |
-| `TRIAGE_CLASSIFIER_ENABLED`            | exact `1` lets reply intake request a classification job; absent/blank accepts every reply and requests none. Not yet mapped by the deploy workflows, so hosted runtimes read it as off                                 | workflows                |
+| `TRIAGE_CLASSIFIER_ENABLED`            | exact `1` with `OPENAI_API_KEY` lets intake request classification and, with an active prompt, selects OpenAI reply classifier; absent/blank or no key requests none and fails any job as `configuration_unavailable`   | workflows                |
 | `FEATURE_CLAY_FALLBACK`                | `false` until measured activation decision                                                                                                                                                                              | workflows                |
 | `FEATURE_HEYREACH_REPLY_SEND`          | `false` until provider gate passes                                                                                                                                                                                      | workflows                |
 
@@ -712,7 +712,7 @@ forward-applied. Contract/drop migration automation and authenticated product
 smoke remain deferred to their owning capabilities.
 
 The current release checks require the canonical Inngest route to expose the
-exact 31-function generic/A2/A3/Instantly/Triage registry and expected trigger
+exact 33-function generic/A2/A3/Instantly/Triage registry and expected trigger
 counts before cutover. That static release support does not mean the current
 A3 stack was synced to a hosted Inngest environment: no hosted Company
 Brain research path was invoked.
