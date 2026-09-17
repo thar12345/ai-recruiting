@@ -709,7 +709,7 @@ test.describe("Triage tab", () => {
     await expect(page).toHaveURL(/\/triage(?:\?|$)/u);
   });
 
-  test("shows the unmatched workspace, a closed thread and Submit and Reply as not available yet", async ({
+  test("shows the live unmatched workspace, a closed thread and Submit and Reply as not available yet", async ({
     page,
     member,
   }) => {
@@ -736,15 +736,23 @@ test.describe("Triage tab", () => {
         name: new RegExp(escapeRegExp(unmatched.senderAddress), "u"),
       }),
     ).toBeVisible();
+    // Migration 2's read offers linking: TS59's disabled card is gone, and
+    // `triage-unmatched.spec.ts` drives the link and the dismissal.
     await expect(
       main.getByText(triage.unmatched.linkingNotAvailable, { exact: true }),
-    ).toBeVisible();
+    ).toHaveCount(0);
+    await expect(
+      main.getByRole("searchbox", {
+        exact: true,
+        name: triage.unmatched.link.searchLabel,
+      }),
+    ).toBeEnabled();
     await expect(
       main.getByRole("button", {
         exact: true,
         name: triage.unmatched.notACandidate,
       }),
-    ).toBeDisabled();
+    ).toBeEnabled();
 
     const closedThread = await openThread(
       page,

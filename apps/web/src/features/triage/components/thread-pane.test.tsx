@@ -30,6 +30,12 @@ const decisionActions = vi.hoisted(() => ({
   declineTriageThreadAction: vi.fn(),
 }));
 vi.mock("@/features/triage/triage-decision-actions", () => decisionActions);
+const unmatchedActions = vi.hoisted(() => ({
+  dismissUnmatchedReplyAction: vi.fn(),
+  linkUnmatchedReplyAction: vi.fn(),
+  searchUnmatchedLinkCandidatesAction: vi.fn(),
+}));
+vi.mock("@/features/triage/triage-unmatched-actions", () => unmatchedActions);
 
 const refresher = vi.hoisted(() => ({
   autoSelectedThreadId: null as string | null,
@@ -885,6 +891,404 @@ describe("the Unmatched workspace (§K, TS59)", () => {
     expect(dismiss).toHaveAccessibleDescription(
       "Linking is not available yet.",
     );
+  });
+});
+
+describe("linking and dismissing an unmatched reply (§K, TS45–TS47, U1–U6)", () => {
+  const phaseTwo = {
+    closingDetails: true,
+    replySend: false,
+    submission: true,
+    unmatchedLinking: true,
+  } as const;
+  const linkedId = "c0000000-0000-4000-8000-0000000000b1";
+  const jay = {
+    address: "jpatel.personal@example.test",
+    candidacyId: "c0000000-0000-4000-8000-0000000000c1",
+    currentTitle: "SDR II",
+    name: "Jay Patel",
+    sameAddress: true,
+  };
+  const jordan = {
+    address: "jordan@example.test",
+    candidacyId: "c0000000-0000-4000-8000-0000000000c2",
+    currentTitle: null,
+    name: "Jordan Patel",
+    sameAddress: false,
+  };
+  const inbound = message({
+    body: "Is this role still open?",
+    direction: "inbound",
+    isReply: true,
+    occurredAt: "2026-09-06T08:00:00.000Z",
+    senderAddress: "jpatel.personal@example.test",
+    senderDisplayName: "J.",
+    senderKind: "unmatched_sender",
+    stepCount: null,
+    stepPosition: null,
+  });
+  const linkable = thread(
+    {
+      classificationState: "not_requested",
+      currentLabel: null,
+      currentLabelSource: null,
+      status: "unmatched",
+    },
+    {
+      availability: phaseTwo,
+      candidacyId: null,
+      candidate: null,
+      latestReplyMessageId: inbound.messageId,
+      messages: [inbound],
+      personId: null,
+      sequence: { heldRoles: [], stoppedAt: null },
+      subject: "Re: Founding sales at Warp",
+    },
+  );
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+
+  function results() {
+    return screen.findByRole("list", { name: "Published candidates" });
+  }
+
+  async function openConfirm(name: string) {
+    const list = await results();
+    const row = within(list)
+      .getAllByRole("listitem")
+      .find((item) => within(item).queryByText(name) !== null);
+    if (row === undefined) throw new Error(`No row for ${name}`);
+    fireEvent.click(within(row).getByRole("button", { name: `Link ${name}` }));
+    return screen.findByRole("dialog", { name: `Link this reply to ${name}?` });
+  }
+
+  beforeEach(() => {
+    unmatchedActions.searchUnmatchedLinkCandidatesAction.mockResolvedValue({
+      candidates: [jay, jordan],
+      status: "loaded",
+    });
+  });
+
+  it("U1: lists the Role's candidates same address first and narrows by the query", async () => {
+    renderPane(ready(linkable));
+    const list = await results();
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Jay Patel");
+    expect(within(rows[0]!).getByText("Same address")).toBeVisible();
+    expect(rows[0]).toHaveTextContent("SDR II · jpatel.personal@example.test");
+    expect(within(rows[1]!).queryByText("Same address")).toBeNull();
+    expect(screen.getByText("2 published candidates")).toHaveAttribute(
+      "role",
+      "status",
+    );
+    expect(
+      unmatchedActions.searchUnmatchedLinkCandidatesAction,
+    ).toHaveBeenCalledWith({ conversationId, query: null });
+    expect(screen.queryByText("Linking is not available yet.")).toBeNull();
+
+    unmatchedActions.searchUnmatchedLinkCandidatesAction.mockResolvedValue({
+      candidates: [],
+      status: "loaded",
+    });
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search candidates" }),
+      { target: { value: " zed " } },
+    );
+    expect(
+      await screen.findByText(
+        "No published candidate on this Role matches “zed”.",
+        undefined,
+        { timeout: 2_000 },
+      ),
+    ).toBeVisible();
+    expect(
+      unmatchedActions.searchUnmatchedLinkCandidatesAction,
+    ).toHaveBeenLastCalledWith({ conversationId, query: "zed" });
+  });
+
+  it("says when the mailbox belongs to no Role", async () => {
+    unmatchedActions.searchUnmatchedLinkCandidatesAction.mockResolvedValue({
+      status: "role_unresolved",
+    });
+    renderPane(ready(linkable));
+    expect(
+      await screen.findByText(
+        "This reply's mailbox belongs to no Role, so there is nobody to link it to.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("searchbox", { name: "Search candidates" }),
+    ).toBeDisabled();
+  });
+
+  it("U2–U4: confirms, holds while Linking…, then follows the reply to its new thread", async () => {
+    const answer = deferred<unknown>();
+    unmatchedActions.linkUnmatchedReplyAction.mockReturnValue(answer.promise);
+    renderPane(ready(linkable), conversationId);
+    const dialog = await openConfirm("Jay Patel");
+    expect(
+      within(dialog).getByText(
+        "Jay's sequence will be marked replied and stopped, the reply will be labelled, and this address is kept as evidence. This cannot be undone here.",
+      ),
+    ).toBeVisible();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Link" }));
+
+    await waitFor(() =>
+      expect(unmatchedActions.linkUnmatchedReplyAction).toHaveBeenCalledWith({
+        candidacyId: jay.candidacyId,
+        expectedLockVersion: 4,
+        idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+        replyMessageId: inbound.messageId,
+      }),
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Linking…" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toBeDisabled();
+
+    await act(async () => {
+      answer.resolve({ conversationId: linkedId, status: "linked" });
+      await answer.promise;
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const line = screen.getByText("Linked to Jay Patel.");
+    expect(line).toHaveAttribute("role", "status");
+    await waitFor(() => expect(line).toHaveFocus());
+    expect(screen.getByRole("link", { name: "Open thread" })).toHaveAttribute(
+      "href",
+      `/triage?thread=${linkedId}`,
+    );
+  });
+
+  it("keeps the confirmation when the refresh finds the old thread gone", async () => {
+    unmatchedActions.linkUnmatchedReplyAction.mockResolvedValue({
+      conversationId: linkedId,
+      status: "linked",
+    });
+    const view = renderPane(ready(linkable));
+    const dialog = await openConfirm("Jay Patel");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Link" }));
+    expect(await screen.findByText("Linked to Jay Patel.")).toBeVisible();
+    view.rerender(
+      <ThreadPane
+        listHref="/triage?tab=unmatched"
+        thread={{ status: "not_found" }}
+        threadId={conversationId}
+      />,
+    );
+    expect(screen.getByText("Linked to Jay Patel.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open thread" })).toHaveAttribute(
+      "href",
+      `/triage?thread=${linkedId}`,
+    );
+  });
+
+  it("keeps the unmatched thread drawn when other senders' replies stay in it", async () => {
+    unmatchedActions.linkUnmatchedReplyAction.mockResolvedValue({
+      conversationId: linkedId,
+      status: "linked",
+    });
+    const view = renderPane(ready(linkable));
+    const dialog = await openConfirm("Jay Patel");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Link" }));
+    expect(await screen.findByText("Linked to Jay Patel.")).toBeVisible();
+    const remaining = message({
+      body: "Who gave you my address?",
+      direction: "inbound",
+      isReply: true,
+      occurredAt: "2026-09-06T07:00:00.000Z",
+      senderAddress: "someone.else@example.test",
+      senderDisplayName: null,
+      senderKind: "unmatched_sender",
+      stepCount: null,
+      stepPosition: null,
+    });
+    view.rerender(
+      <ThreadPane
+        listHref="/triage?tab=unmatched"
+        thread={ready(
+          { ...linkable, messages: [remaining], triageLockVersion: 5 },
+          "2026-09-16T10:05:00.000Z",
+        )}
+        threadId={conversationId}
+      />,
+    );
+    expect(screen.getByText("Linked to Jay Patel.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open thread" })).toHaveAttribute(
+      "href",
+      `/triage?thread=${linkedId}`,
+    );
+    expect(
+      screen.getByRole("region", { name: "someone.else@example.test" }),
+    ).toBeVisible();
+    expect(
+      within(decisions()).getByRole("button", { name: "Not a candidate" }),
+    ).toBeVisible();
+  });
+
+  it.each([
+    ["candidate_not_published", "Jay Patel is no longer published on Sr SDR."],
+    [
+      "candidate_not_on_role",
+      "Jay Patel is not a candidate on the Role this reply's mailbox belongs to, so it cannot be linked here.",
+    ],
+    [
+      "provider_connection_mismatch",
+      "This reply came through a different Instantly connection from Jay Patel's sequence, so it cannot be linked here.",
+    ],
+    ["unavailable", "That did not save. Try again."],
+  ])("names the refusal %s in the confirm", async (code, text) => {
+    unmatchedActions.linkUnmatchedReplyAction.mockResolvedValue({
+      code,
+      status: "error",
+    });
+    renderPane(ready(linkable));
+    const dialog = await openConfirm("Jay Patel");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Link" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(text);
+  });
+
+  it("a link conflict names the Member and turns the card off", async () => {
+    unmatchedActions.linkUnmatchedReplyAction.mockResolvedValue({
+      lastActorDisplayName: "Omar",
+      status: "conflict",
+      triageLockVersion: 5,
+    });
+    renderPane(ready(linkable));
+    const dialog = await openConfirm("Jay Patel");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Link" }));
+    expect(
+      await within(dialog).findByText(
+        "Omar changed this thread since you opened it. Reload to continue.",
+      ),
+    ).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "Link" })).toBeDisabled();
+    // The modal confirm hides the rest of the page from the tree meanwhile.
+    const dismiss = within(
+      screen.getByRole("group", { hidden: true, name: "Decisions" }),
+    ).getByRole("button", { hidden: true, name: "Not a candidate" });
+    expect(dismiss).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("U5–U6: TS47 has no description, sends the note and closes on Dismissing…'s answer", async () => {
+    const answer = deferred<unknown>();
+    unmatchedActions.dismissUnmatchedReplyAction.mockReturnValue(
+      answer.promise,
+    );
+    renderPane(ready(linkable));
+    fireEvent.click(
+      within(decisions()).getByRole("button", { name: "Not a candidate" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Not a candidate",
+    });
+    expect(dialog).not.toHaveAttribute("aria-describedby");
+    fireEvent.change(
+      within(dialog).getByRole("textbox", { name: "Why (optional)" }),
+      { target: { value: "Another agency's recruiter" } },
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() =>
+      expect(unmatchedActions.dismissUnmatchedReplyAction).toHaveBeenCalledWith(
+        {
+          conversationId,
+          expectedLockVersion: 4,
+          idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+          note: "Another agency's recruiter",
+        },
+      ),
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Dismissing…" }),
+    ).toBeDisabled();
+    await act(async () => {
+      answer.resolve({ status: "dismissed", triageLockVersion: 5 });
+      await answer.promise;
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("moves focus to the next row after a dismissal", async () => {
+    unmatchedActions.dismissUnmatchedReplyAction.mockResolvedValue({
+      status: "dismissed",
+      triageLockVersion: 5,
+    });
+    renderWithIntl(
+      <>
+        <section aria-label="Reply list" data-slot="triage-list">
+          <a data-triage-row={conversationId} href="/triage">
+            J.
+          </a>
+          <a data-triage-row={linkedId} href="/triage">
+            Next reply
+          </a>
+        </section>
+        <ThreadPane
+          listHref="/triage"
+          thread={ready(linkable)}
+          threadId={conversationId}
+        />
+      </>,
+    );
+    fireEvent.click(
+      within(decisions()).getByRole("button", { name: "Not a candidate" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: "Next reply" })).toHaveFocus(),
+    );
+  });
+
+  it("says why a note over 2,000 characters cannot be sent", async () => {
+    renderPane(ready(linkable));
+    fireEvent.click(
+      within(decisions()).getByRole("button", { name: "Not a candidate" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const note = within(dialog).getByRole("textbox", {
+      name: "Why (optional)",
+    });
+    fireEvent.change(note, { target: { value: "x".repeat(2_001) } });
+    expect(note).toHaveAccessibleDescription(
+      "2,001 / 2,000 Keep it to 2,000 characters or fewer.",
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Dismiss" }),
+    ).toBeDisabled();
+  });
+
+  it("keeps the note on a dismissal conflict", async () => {
+    unmatchedActions.dismissUnmatchedReplyAction.mockResolvedValue({
+      lastActorDisplayName: null,
+      status: "conflict",
+      triageLockVersion: 5,
+    });
+    renderPane(ready(linkable));
+    fireEvent.click(
+      within(decisions()).getByRole("button", { name: "Not a candidate" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const note = within(dialog).getByRole("textbox", {
+      name: "Why (optional)",
+    });
+    fireEvent.change(note, { target: { value: "Kept" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Dismiss" }));
+    expect(
+      await within(dialog).findByText(
+        "This thread changed since you opened it. Reload to continue.",
+      ),
+    ).toBeVisible();
+    expect(note).toHaveValue("Kept");
   });
 });
 

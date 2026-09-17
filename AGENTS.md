@@ -218,7 +218,13 @@ close a thread through `private.decline_triage_thread` and
 feedback event and suppresses nobody, while Not interested records a
 person-actored one and suppresses the Person at the Company in the same
 transaction, and the thread reads "Stopping at Instantly…" until Sending's
-read-back settles the queued stop. Submit and Reply stay disabled as not
+read-back settles the queued stop. In the Unmatched workspace an active Member
+searches the published candidates on the receiving mailbox's Role through
+`private.search_unmatched_link_candidates`, same address first, and links the
+reply through `private.link_unmatched_reply`, which moves it to the candidate's
+thread, queues Sending's stop and the reply's classification, and returns the
+surviving thread the pane links to; Not a candidate closes it as Dismissed
+through `private.dismiss_unmatched_reply`. Submit and Reply stay disabled as not
 available yet, and nothing submits or sends a reply. Hosted web deploys forward both gates from
 repository variables.
 

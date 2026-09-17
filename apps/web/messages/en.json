@@ -2891,10 +2891,34 @@
           "description": "Searching published candidates on {role} at {company}.",
           "descriptionNoRole": "Searching published candidates.",
           "searchLabel": "Search candidates",
-          "searchPlaceholder": "Search by name or email"
+          "searchPlaceholder": "Search by name or email",
+          "resultsLabel": "Published candidates",
+          "sameAddress": "Same address",
+          "noAddress": "No email on file",
+          "confirm": "Link",
+          "noResults": "No published candidate on this Role matches “{query}”.",
+          "noCandidates": "No published candidate on this Role yet.",
+          "searchUnavailable": "The candidates could not be loaded.",
+          "roleUnresolved": "This reply's mailbox belongs to no Role, so there is nobody to link it to.",
+          "confirmTitle": "Link this reply to {name}?",
+          "confirmDescription": "{first}'s sequence will be marked replied and stopped, the reply will be labelled, and this address is kept as evidence. This cannot be undone here.",
+          "pending": "Linking…",
+          "notPublished": "{name} is no longer published on {role}.",
+          "connectionMismatch": "This reply came through a different Instantly connection from {name}'s sequence, so it cannot be linked here.",
+          "linked": "Linked to {name}.",
+          "openThread": "Open thread",
+          "notOnRole": "{name} is not a candidate on the Role this reply's mailbox belongs to, so it cannot be linked here.",
+          "linkCandidate": "Link {name}",
+          "resultCount": "{count, plural, one {# published candidate} other {# published candidates}}"
         },
         "notACandidate": "Not a candidate",
-        "linkingNotAvailable": "Linking is not available yet."
+        "linkingNotAvailable": "Linking is not available yet.",
+        "dismiss": {
+          "title": "Not a candidate",
+          "noteLabel": "Why (optional)",
+          "confirm": "Dismiss",
+          "pending": "Dismissing…"
+        }
       },
       "states": {
         "listUnavailable": "The reply list could not be loaded.",

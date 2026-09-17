@@ -4,7 +4,11 @@ import { useEffect, useId, useRef, useState, type RefObject } from "react";
 
 import type { ReplyLabel } from "@provena/domain";
 import type { Route } from "next";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
+
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 import type {
   TagTriageThreadActionState,
@@ -18,6 +22,7 @@ import {
   relabelTriageThreadAction,
   tagTriageThreadAction,
 } from "../triage-actions";
+import { triageSearchParamNames } from "../triage-search-params";
 import {
   toTriageThreadView,
   type TriageDecisionDialogName,
@@ -36,7 +41,7 @@ import {
   type TriageTagSubmission,
 } from "./tag-popover";
 import { ThreadBanners } from "./thread-banners";
-import { ThreadHeader } from "./thread-header";
+import { ThreadBackLink, ThreadHeader } from "./thread-header";
 import { ThreadOverflow } from "./thread-overflow";
 import {
   ThreadLoading,
@@ -46,6 +51,7 @@ import {
 } from "./thread-states";
 import type { ThreadPaneProps } from "./triage-page-props";
 import { useTriageRefresher } from "./triage-refresher";
+import type { UnmatchedLinkOutcome } from "./unmatched-link-card";
 import { UnmatchedWorkspace } from "./unmatched-workspace";
 
 type Intent = { discriminator: string; key: string };
@@ -121,6 +127,7 @@ function ReadyThread({
   focusOnMount,
   headingId,
   listHref,
+  onLinked,
   rendered,
 }: {
   /** TS1 selected this thread; it is drawn but not opened until pressed. */
@@ -128,6 +135,8 @@ function ReadyThread({
   focusOnMount: boolean;
   headingId: string;
   listHref: Route;
+  /** An unmatched reply moved to a candidate's thread. */
+  onLinked: (outcome: UnmatchedLinkOutcome) => void;
   rendered: TriageThreadViewModel;
 }) {
   const t = useTranslations("Product.Triage");
@@ -380,6 +389,9 @@ function ReadyThread({
         headingRef={headingRef}
         history={history}
         model={model}
+        onConflict={setConflict}
+        focusAfterDismiss={() => nextAfterDecision(conversationId)}
+        onLinked={onLinked}
         onReload={reload}
       />
     );
@@ -517,19 +529,37 @@ export function ThreadPane({ listHref, thread, threadId }: ThreadPaneProps) {
   const explicit =
     selection.explicit ||
     (threadId !== null && explicitlyOpenedThreadId === threadId);
-  const ready = thread?.status === "ready" ? thread.view : null;
+  // Held above the thread, because the link can delete the thread it started
+  // on: the refresh that follows reads it as not found.
+  const [linked, setLinked] = useState<
+    (UnmatchedLinkOutcome & { fromThreadId: string }) | null
+  >(null);
+  if (linked !== null && linked.fromThreadId !== threadId) setLinked(null);
+  const linkedHere = linked !== null && linked.fromThreadId === threadId;
+  // A link that moved only this sender's reply leaves the others unmatched in
+  // the thread it started on; that thread stays drawn under the notice. A
+  // thread the link deleted or converted in place gives way to the notice.
+  const keepThread =
+    linkedHere &&
+    linked.conversationId !== threadId &&
+    thread?.status === "ready" &&
+    thread.view.thread.status === "unmatched";
+  const ready =
+    (!linkedHere || keepThread) && thread?.status === "ready"
+      ? thread.view
+      : null;
 
-  let content;
+  let threadContent;
   if (threadId === null && thread === null) {
-    content = <ThreadSelectPrompt />;
+    threadContent = <ThreadSelectPrompt />;
   } else if (thread === null) {
-    content = <ThreadLoading />;
+    threadContent = <ThreadLoading />;
   } else if (thread.status === "unavailable") {
-    content = <ThreadUnavailableWithRetry />;
+    threadContent = <ThreadUnavailableWithRetry />;
   } else if (thread.status === "not_found") {
-    content = <ThreadNotFound backHref={listHref} />;
+    threadContent = <ThreadNotFound backHref={listHref} />;
   } else {
-    content = (
+    threadContent = (
       <ReadyThread
         autoSelected={
           thread.view.thread.conversationId === autoSelectedThreadId
@@ -540,8 +570,34 @@ export function ThreadPane({ listHref, thread, threadId }: ThreadPaneProps) {
         headingId={headingId}
         key={thread.view.thread.conversationId}
         listHref={listHref}
+        onLinked={(outcome) =>
+          setLinked({
+            ...outcome,
+            fromThreadId: thread.view.thread.conversationId,
+          })
+        }
         rendered={thread.view}
       />
+    );
+  }
+
+  let content = threadContent;
+  if (linkedHere) {
+    const notice = (
+      <LinkedNotice
+        candidateName={linked.candidateName}
+        listHref={keepThread ? null : listHref}
+        onOpen={() => setLinked(null)}
+        threadHref={linkedThreadHref(listHref, linked.conversationId)}
+      />
+    );
+    content = keepThread ? (
+      <>
+        {notice}
+        {threadContent}
+      </>
+    ) : (
+      notice
     );
   }
 
@@ -553,6 +609,63 @@ export function ThreadPane({ listHref, thread, threadId }: ThreadPaneProps) {
     >
       {content}
     </section>
+  );
+}
+
+/**
+ * The followed thread's address. The tab is left out so the thread chooses its
+ * own: a linked reply sits in Other until it is labelled.
+ */
+function linkedThreadHref(listHref: Route, conversationId: string): Route {
+  const [path = "/triage", search = ""] = listHref.split("?");
+  const params = new URLSearchParams(search);
+  params.delete(triageSearchParamNames.tab);
+  params.set(triageSearchParamNames.threadId, conversationId);
+  return `${path}?${params.toString()}` as Route;
+}
+
+/** §K after a link: one confirmation line and the way to the thread. */
+function LinkedNotice({
+  candidateName,
+  listHref,
+  onOpen,
+  threadHref,
+}: {
+  candidateName: string;
+  /** Null when the thread the reply left is still drawn with its own. */
+  listHref: Route | null;
+  /**
+   * A reply converted in place keeps its thread's id, so following it must
+   * also put the confirmation away.
+   */
+  onOpen: () => void;
+  threadHref: Route;
+}) {
+  const t = useTranslations("Product.Triage");
+  const lineRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    // The confirm and its Link button are gone; keep focus in the pane.
+    lineRef.current?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <div className="flex shrink-0 flex-col gap-3 p-4">
+      {listHref === null ? null : <ThreadBackLink href={listHref} />}
+      <p
+        className="type-body outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        ref={lineRef}
+        role="status"
+        tabIndex={-1}
+      >
+        {t("unmatched.link.linked", { name: candidateName })}
+      </p>
+      <Link
+        className={cn(buttonVariants({ variant: "outline" }), "self-start")}
+        href={threadHref}
+        onClick={onOpen}
+      >
+        {t("unmatched.link.openThread")}
+      </Link>
+    </div>
   );
 }
 

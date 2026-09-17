@@ -247,17 +247,23 @@ export type SubmitFromTriageActionState =
       | "submission_in_flight"
     >;
 
-/** TRI-11's unmatched workspace. */
+/**
+ * TRI-11's unmatched workspace. The search lists the published candidates on
+ * the Role the receiving mailbox belongs to, same address first.
+ */
 export type SearchUnmatchedLinkCandidatesInput = Readonly<{
   conversationId: string;
-  /** At most 200 characters; null lists the Role's published candidates. */
+  /** At most 200 characters; blank or null lists the Role's candidates. */
   query: string | null;
 }>;
 
 export type UnmatchedLinkCandidate = Readonly<{
+  /** The address we wrote to, when the candidate has one. */
+  address: string | null;
   candidacyId: string;
-  email: string | null;
+  currentTitle: string | null;
   name: string;
+  /** The address normalises to the sender's (§K's Same address pill). */
   sameAddress: boolean;
 }>;
 
@@ -268,8 +274,7 @@ export type SearchUnmatchedLinkCandidatesActionState =
     }>
   /** The receiving mailbox belongs to no Role, so nobody can be linked. */
   | Readonly<{ status: "role_unresolved" }>
-  | TriageStaleActionState
-  | Refusal<CommonRefusalCode>;
+  | Refusal<CommonRefusalCode | "invalid">;
 
 export type LinkUnmatchedReplyInput = Readonly<{
   candidacyId: string;
@@ -280,12 +285,21 @@ export type LinkUnmatchedReplyInput = Readonly<{
 }>;
 
 export type LinkUnmatchedReplyActionState =
-  /** The reply now lives on the candidate's thread, under a new id. */
+  /**
+   * The reply now lives on the candidate's thread under `conversationId`, and
+   * the unmatched thread it left may no longer exist. A retry or a second
+   * Member's link to the same candidate answers the same way.
+   */
   | Readonly<{ conversationId: string; status: "linked" }>
+  /** Includes a link that lost the scope lock and rolled back (`40001`). */
   | TriageConflictActionState
+  /** Already matched elsewhere, closed, or gone: the refresh draws it. */
   | TriageStaleActionState
   | Refusal<
       | CommonRefusalCode
+      /** The candidacy belongs to another Role than the reply's mailbox. */
+      | "candidate_not_on_role"
+      /** On the Role, but no longer published there. */
       | "candidate_not_published"
       | "idempotency_conflict"
       | "invalid"
@@ -296,15 +310,23 @@ export type DismissUnmatchedReplyInput = Readonly<{
   conversationId: string;
   expectedLockVersion: number;
   idempotencyKey: string;
-  /** Why (optional); blank is no note. */
+  /** Why (optional); blank is no note, at most 2,000 once trimmed. */
   note: string;
 }>;
 
 export type DismissUnmatchedReplyActionState =
+  /** Closed as Dismissed, listed under Show closed. */
   | Readonly<{ status: "dismissed"; triageLockVersion: number }>
   | TriageConflictActionState
+  /** Already dismissed, or no longer unmatched. */
   | TriageStaleActionState
-  | Refusal<CommonRefusalCode | "idempotency_conflict" | "invalid">;
+  | Refusal<
+      | CommonRefusalCode
+      | "idempotency_conflict"
+      | "invalid"
+      /** Over 2,000 characters once trimmed; the note is kept. */
+      | "note_too_long"
+    >;
 
 export type LoadMoreTriageInboxInput = Readonly<{
   companyId: string | null;

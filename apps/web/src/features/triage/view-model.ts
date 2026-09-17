@@ -785,7 +785,10 @@ export type TriageThreadFooter =
         /** Decision 8: offered on every Decline and Not interested with reasons. */
         recordedReasons: TriageRecordedReasons | null;
       }>)
-  /** §K. TS59 until linking and dismissal ship. */
+  /**
+   * §K. `linking` governs both the link card and Not a candidate: TS59 while
+   * the read says linking is unavailable, off with the reason on a conflict.
+   */
   | Readonly<{
       kind: "unmatched";
       linking: TriageActionButton;
@@ -922,7 +925,12 @@ function toFooter(
   if (facts.status === "unmatched") {
     return Object.freeze({
       kind: "unmatched",
-      linking: disabled(conflictReason ?? { kind: "not_available_yet" }),
+      linking:
+        conflictReason !== null
+          ? disabled(conflictReason)
+          : availability.unmatchedLinking
+            ? enabled
+            : notAvailableYet,
     });
   }
   if (conflictReason !== null) return allDisabled(conflictReason);

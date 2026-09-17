@@ -724,7 +724,10 @@ with the classifier gate, the shared key and an active prompt. Web reads
 records the reply as not enabled. Decline and Not interested close a thread
 through their protected commands: Decline suppresses nobody, and Not interested
 suppresses the Person at the Company in the same transaction and shows the
-provider stop as pending until Sending's read-back settles it. Submit and Reply
+provider stop as pending until Sending's read-back settles it. An unmatched
+reply can be linked to a published candidate on its mailbox's Role, which moves
+it to that candidate's thread and queues Sending's stop and its classification,
+or dismissed as not a candidate, which closes it as Dismissed. Submit and Reply
 stay disabled; nothing submits or sends a reply. Hosted web deploys forward both gates
 from repository variables.
 

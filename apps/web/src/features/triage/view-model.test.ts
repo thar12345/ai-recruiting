@@ -863,6 +863,33 @@ describe("§F action row, §C label control and §K footer", () => {
     expect(view.statePill).toEqual({ kind: "unmatched", tone: "warning" });
     expect(view.tab).toBe("unmatched");
   });
+
+  it("TS45 offers linking and dismissal once the read says they are available, off on a conflict", () => {
+    const unmatched = thread(
+      {
+        status: "unmatched",
+        currentLabel: null,
+        currentLabelSource: null,
+        classificationState: "not_requested",
+      },
+      { availability: phaseTwo },
+    );
+    expect(toTriageThreadView(unmatched, generatedAt).footer).toEqual({
+      kind: "unmatched",
+      linking: { enabled: true },
+    });
+    expect(
+      toTriageThreadView(unmatched, generatedAt, {
+        conflict: { changedByDisplayName: "Avery Stone" },
+      }).footer,
+    ).toEqual({
+      kind: "unmatched",
+      linking: {
+        enabled: false,
+        reason: { changedByDisplayName: "Avery Stone", kind: "conflict" },
+      },
+    });
+  });
 });
 
 describe("list, counts, badge and scope", () => {

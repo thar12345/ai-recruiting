@@ -1,6 +1,13 @@
 "use client";
 
-import { useId, type ReactNode, type Ref } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from "react";
 
 import type { TriageThreadView } from "@provena/application";
 import type { Route } from "next";
@@ -9,25 +16,22 @@ import { CircleAlertIcon } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 
 import {
   isTriageNameFragment,
+  type TriageThreadConflict,
   type TriageThreadFooter,
   type TriageThreadViewModel,
 } from "../view-model";
-import { ActionReasonLine, ActionRow } from "./action-row";
+import { ActionRow } from "./action-row";
 import { ThreadScrollBody } from "./message-history";
+import { NotACandidateDialog } from "./not-a-candidate-dialog";
 import { TriageStatePillBadge } from "./state-pill";
 import { ThreadBackLink, TriageRawStateCode } from "./thread-header";
+import {
+  UnmatchedLinkCard,
+  type UnmatchedLinkOutcome,
+} from "./unmatched-link-card";
 
 function latestInbound(thread: TriageThreadView) {
   return (
@@ -94,64 +98,16 @@ function UnmatchedMeta({ thread }: { thread: TriageThreadView }) {
 
 type LinkingFooter = Extract<TriageThreadFooter, { kind: "unmatched" }>;
 
-/** TS59: the link card, off until linking ships. */
-function LinkCard({
-  footer,
-  onReload,
-  reasonId,
-  thread,
-}: {
-  footer: LinkingFooter;
-  onReload: () => void;
-  reasonId: string;
-  thread: TriageThreadView;
-}) {
-  const t = useTranslations("Product.Triage");
-  const searchId = useId();
-  const { linking } = footer;
-  const reason = linking.enabled ? null : linking.reason;
-  return (
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle>{t("unmatched.link.title")}</CardTitle>
-        <CardDescription>
-          {thread.roleTitle !== null && thread.companyName !== null
-            ? t("unmatched.link.description", {
-                company: thread.companyName,
-                role: thread.roleTitle,
-              })
-            : t("unmatched.link.descriptionNoRole")}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        <Label className="type-label" htmlFor={searchId}>
-          {t("unmatched.link.searchLabel")}
-        </Label>
-        <Input
-          aria-describedby={reason === null ? undefined : reasonId}
-          disabled={!linking.enabled}
-          id={searchId}
-          placeholder={t("unmatched.link.searchPlaceholder")}
-          type="search"
-        />
-        {reason === null ? null : reason.kind === "not_available_yet" ? (
-          <p className="type-caption text-muted-foreground" id={reasonId}>
-            {t("unmatched.linkingNotAvailable")}
-          </p>
-        ) : (
-          <ActionReasonLine id={reasonId} onReload={onReload} reason={reason} />
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
 /** §K's footer: Not a candidate, described by the link card's reason. */
 function NotACandidateFooter({
+  buttonRef,
   footer,
+  onPress,
   reasonId,
 }: {
+  buttonRef: Ref<HTMLButtonElement>;
   footer: LinkingFooter;
+  onPress: () => void;
   reasonId: string;
 }) {
   const t = useTranslations("Product.Triage");
@@ -170,6 +126,10 @@ function NotACandidateFooter({
         aria-describedby={enabled ? undefined : reasonId}
         aria-disabled={enabled ? undefined : true}
         className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        onClick={() => {
+          if (enabled) onPress();
+        }}
+        ref={buttonRef}
         type="button"
         variant="outline"
       >
@@ -190,19 +150,32 @@ export function UnmatchedWorkspace({
   headingId,
   headingRef,
   history,
+  focusAfterDismiss,
   model,
+  onConflict,
+  onLinked,
   onReload,
 }: {
   backHref: Route;
   banners: ReactNode;
   headingId: string;
-  headingRef: Ref<HTMLHeadingElement>;
+  headingRef: RefObject<HTMLHeadingElement | null>;
   history: ReactNode;
   model: TriageThreadViewModel;
+  /**
+   * Where focus goes after a dismissal, as after any decision: the next row,
+   * else the tab. Null falls back to the thread heading.
+   */
+  focusAfterDismiss: () => HTMLElement | null;
+  onConflict: (conflict: TriageThreadConflict) => void;
+  onLinked: (outcome: UnmatchedLinkOutcome) => void;
   onReload: () => void;
 }) {
   const t = useTranslations("Product.Triage");
   const reasonId = useId();
+  const [dismissOpen, setDismissOpen] = useState(false);
+  const dismissReturnFocus = useRef<HTMLElement | null>(null);
+  const dismissButtonRef = useRef<HTMLButtonElement>(null);
   const { footer, thread } = model;
   return (
     <>
@@ -231,19 +204,48 @@ export function UnmatchedWorkspace({
         {history}
         {banners}
         {footer.kind === "unmatched" ? (
-          <LinkCard
-            footer={footer}
+          <UnmatchedLinkCard
+            linking={footer.linking}
+            model={model}
+            onConflict={onConflict}
+            onLinked={onLinked}
             onReload={onReload}
             reasonId={reasonId}
-            thread={thread}
           />
         ) : null}
       </ThreadScrollBody>
       {footer.kind === "unmatched" ? (
-        <NotACandidateFooter footer={footer} reasonId={reasonId} />
+        <NotACandidateFooter
+          buttonRef={dismissButtonRef}
+          footer={footer}
+          onPress={() => {
+            dismissReturnFocus.current = dismissButtonRef.current;
+            setDismissOpen(true);
+          }}
+          reasonId={reasonId}
+        />
       ) : (
         <ActionRow footer={footer} onReload={onReload} />
       )}
+      <NotACandidateDialog
+        model={model}
+        onConflict={onConflict}
+        onOpenChange={(open) => {
+          if (!open) setDismissOpen(false);
+        }}
+        onReload={onReload}
+        onSettled={(result) => {
+          // The pressed button is replaced by the closed outcome, so a
+          // dismissal moves on like any decision; a stale press stays here.
+          dismissReturnFocus.current =
+            (result === "done" ? focusAfterDismiss() : null) ??
+            headingRef.current;
+          setDismissOpen(false);
+          if (result === "stale") onReload();
+        }}
+        open={footer.kind === "unmatched" && dismissOpen}
+        returnFocusRef={dismissReturnFocus}
+      />
     </>
   );
 }

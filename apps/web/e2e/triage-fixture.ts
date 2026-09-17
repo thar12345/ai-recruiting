@@ -1262,3 +1262,335 @@ export async function readActiveSuppressions(
     return Object.freeze(result.rows.map((row) => Object.freeze(row)));
   });
 }
+
+export type TriageLinkableMembership = Readonly<{
+  candidacyId: string;
+  /** Null for an `email_eligible` membership, which has no enrollment yet. */
+  enrollmentId: string | null;
+  membershipId: string;
+  name: string;
+  personId: string;
+}>;
+
+/**
+ * A published candidate on the Role that the unmatched reply could be linked
+ * to, written the way `createMembersFixture` publishes one: a CPL-approved
+ * candidacy, its email, a publication batch and the membership, then the
+ * `published` transition. `enrolled` adds an active enrollment on the Role's
+ * provider campaign, so the link moves the reply into that enrollment's thread
+ * and Sending's stop cascade runs; `email_eligible` has none, so the link
+ * converts the unmatched thread in place.
+ */
+export async function seedLinkableMembership(
+  roleId: string,
+  memberId: string,
+  person: Readonly<{
+    address: string;
+    name: string;
+    status: "email_eligible" | "enrolled";
+  }>,
+): Promise<TriageLinkableMembership> {
+  const [firstName = person.name, ...rest] = person.name.split(" ");
+  const lastName = rest.join(" ");
+  const seeded = await withMigrator(async (owner) => {
+    const campaign = only(
+      (
+        await owner.query<{ current_version_id: string; id: string }>(
+          "select id, current_version_id from app.campaigns where role_id = $1::uuid",
+          [roleId],
+        )
+      ).rows,
+      "campaign",
+    );
+    const personId = randomUUID();
+    await owner.query(
+      `insert into app.people (id, first_name, last_name, full_name, current_title,
+         current_company_name)
+       values ($1::uuid, $2::text, $3::text, $4::text, 'Account Executive',
+         'Synthetic Company')`,
+      [personId, firstName, lastName, person.name],
+    );
+    const candidacyId = only(
+      (
+        await owner.query<{ candidacy_id: string }>(
+          `select candidacy_id from private.open_candidacy($1::uuid, $2::uuid,
+             'system', null, null, null, null, 'publication_fixture', null, now(),
+             null, null)`,
+          [roleId, personId],
+        )
+      ).rows,
+      "candidacy",
+    ).candidacy_id;
+    await owner.query(
+      `select private.transition_candidate($1::uuid, 'cpl_approved', 'member',
+         $2::uuid, null, null, null, 'review_action', null, null, null, now(),
+         null, null, null)`,
+      [candidacyId, memberId],
+    );
+    const contactId = randomUUID();
+    await owner.query(
+      `insert into app.contact_methods (id, person_id, kind, classification, value,
+         normalized_value, verification_status, verified_at, first_seen_at,
+         last_seen_at)
+       values ($1::uuid, $2::uuid, 'email', 'personal', $3::text, lower($3::text),
+         'verified', now(), now(), now())`,
+      [contactId, personId, person.address],
+    );
+    const batchId = randomUUID();
+    await owner.query(
+      `insert into app.campaign_publication_batches (id, campaign_id,
+         campaign_version_id, published_by_member_id, idempotency_key,
+         confirmed_at, request_hash, excluded_json)
+       values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text, now(),
+         private.campaign_publication_request_hash($6::uuid[]),
+         '{"schemaVersion":1,"excluded":[]}'::jsonb)`,
+      [
+        batchId,
+        campaign.id,
+        campaign.current_version_id,
+        memberId,
+        randomUUID(),
+        [candidacyId],
+      ],
+    );
+    const membershipId = randomUUID();
+    await owner.query(
+      `insert into app.campaign_memberships (id, campaign_id, campaign_version_id,
+         publication_batch_id, candidacy_id, role_id, person_id, status,
+         selected_contact_method_id, published_at)
+       values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
+         $7::uuid, $8::app.campaign_member_status, $9::uuid,
+         now() - interval '6 minutes')`,
+      [
+        membershipId,
+        campaign.id,
+        campaign.current_version_id,
+        batchId,
+        candidacyId,
+        roleId,
+        personId,
+        person.status,
+        contactId,
+      ],
+    );
+    await owner.query(
+      `select private.transition_candidate($1::uuid, 'published', 'member',
+         $2::uuid, null, null, null, 'campaign_membership', $3::uuid, null, null,
+         now(), null, null, null)`,
+      [candidacyId, memberId, membershipId],
+    );
+    return { candidacyId, membershipId, personId };
+  });
+
+  let enrollmentId: string | null = null;
+  if (person.status === "enrolled") {
+    await seedMemberSendingEnrollments(roleId, [
+      { membershipId: seeded.membershipId, state: "active" },
+    ]);
+    enrollmentId = await withMigrator(async (owner) => {
+      // The enrollment seed renames the Person; the search and dialog read
+      // the name this story uses.
+      await owner.query(
+        `update app.people set first_name = $2::text, last_name = $3::text,
+           full_name = $4::text
+         where id = $1::uuid`,
+        [seeded.personId, firstName, lastName, person.name],
+      );
+      return only(
+        (
+          await owner.query<{ id: string }>(
+            `select id from app.sequence_enrollments
+              where campaign_membership_id = $1::uuid`,
+            [seeded.membershipId],
+          )
+        ).rows,
+        "enrollment",
+      ).id;
+    });
+  }
+  return Object.freeze({ ...seeded, enrollmentId, name: person.name });
+}
+
+/**
+ * The candidate stops being published between the search and the confirm: a
+ * suppression blocks the membership, as Sending's cascade would.
+ */
+export async function blockLinkableMembership(
+  membershipId: string,
+): Promise<void> {
+  await withMigrator(async (owner) => {
+    await owner.query(
+      `update app.campaign_memberships
+          set status = 'blocked', blocked_reason = 'suppressed'
+        where id = $1::uuid`,
+      [membershipId],
+    );
+  });
+}
+
+export type TriageUnmatchedLinkRecord = Readonly<{
+  candidacyState: string;
+  /** The conversation the reply now belongs to. */
+  conversationId: string;
+  linkedFromAddress: string | null;
+  matchStatus: string;
+  membershipStatus: string;
+  /** Sending's stop intents queued for the candidate's enrollments. */
+  stopTransitions: number;
+  /** Whether the unmatched conversation the reply started in still exists. */
+  sourceConversationExists: boolean;
+  unattributedTaskStatus: string | null;
+}>;
+
+/** What the link wrote, read back for the assertions. */
+export async function readUnmatchedLink(
+  messageId: string,
+  membership: TriageLinkableMembership,
+  sourceConversationId: string,
+): Promise<TriageUnmatchedLinkRecord> {
+  return withMigrator(async (owner) => {
+    const row = only(
+      (
+        await owner.query<{
+          candidacy_state: string;
+          conversation_id: string;
+          linked_from_address: string | null;
+          match_status: string;
+          membership_status: string;
+          source_exists: boolean;
+          stop_transitions: string;
+          task_status: string | null;
+        }>(
+          `select message.conversation_id,
+                  reply.match_status::text,
+                  reply.linked_from_address,
+                  candidacy.current_pipeline_state::text as candidacy_state,
+                  membership.status::text as membership_status,
+                  (select count(*)::text
+                     from app.enrollment_control_transitions as transition
+                     join app.sequence_enrollments as enrollment
+                       on enrollment.id = transition.sequence_enrollment_id
+                    where enrollment.candidacy_id = candidacy.id) as stop_transitions,
+                  exists (select 1 from app.conversations as source
+                           where source.id = $4::uuid) as source_exists,
+                  (select task.status from app.operator_tasks as task
+                    where task.dedupe_key = 'sending_unattributed_inbound:'
+                      || reply.sending_observation_id::text) as task_status
+             from app.messages as message
+             join app.replies as reply on reply.message_id = message.id
+             join app.candidacies as candidacy on candidacy.id = $2::uuid
+             join app.campaign_memberships as membership
+               on membership.id = $3::uuid
+            where message.id = $1::uuid`,
+          [
+            messageId,
+            membership.candidacyId,
+            membership.membershipId,
+            sourceConversationId,
+          ],
+        )
+      ).rows,
+      "linked reply",
+    );
+    return Object.freeze({
+      candidacyState: row.candidacy_state,
+      conversationId: row.conversation_id,
+      linkedFromAddress: row.linked_from_address,
+      matchStatus: row.match_status,
+      membershipStatus: row.membership_status,
+      sourceConversationExists: row.source_exists,
+      stopTransitions: Number(row.stop_transitions),
+      unattributedTaskStatus: row.task_status,
+    });
+  });
+}
+
+/**
+ * The second Member calls `private.link_unmatched_reply` directly through the
+ * web runtime login, as the Server Action would, bypassing the browser. The
+ * caller passes the version it read before the first call: the command's
+ * request hash includes it, so a replay must repeat it exactly, and reading the
+ * version again after a link would send a new request under the same key.
+ */
+export async function linkUnmatchedReplyAsOtherMember(
+  member: TriageFixtureMember,
+  messageId: string,
+  candidacyId: string,
+  expectedLockVersion: number,
+  idempotencyKey: string,
+): Promise<Readonly<{ conversationId: string | null; outcome: string }>> {
+  const lockVersion = expectedLockVersion;
+  return withWeb(async (web) => {
+    const result = await web.query<{
+      conversation_id: string | null;
+      outcome: string;
+    }>(
+      `select outcome, conversation_id from private.link_unmatched_reply(
+         $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::bigint, $6::uuid,
+         $7::uuid, false)`,
+      [
+        member.memberId,
+        member.authUserId,
+        messageId,
+        candidacyId,
+        lockVersion,
+        idempotencyKey,
+        randomUUID(),
+      ],
+    );
+    const row = only(result.rows, "link");
+    return Object.freeze({
+      conversationId: row.conversation_id,
+      outcome: row.outcome,
+    });
+  });
+}
+
+export type TriageDismissalRecord = Readonly<{
+  closeOutcome: string | null;
+  note: string | null;
+  triageState: string | null;
+  unattributedTaskStatus: string | null;
+}>;
+
+/** What the dismissal wrote, read back for the assertions. */
+export async function readUnmatchedDismissal(
+  conversationId: string,
+  messageId: string,
+): Promise<TriageDismissalRecord> {
+  return withMigrator(async (owner) => {
+    const row = only(
+      (
+        await owner.query<{
+          close_outcome: string | null;
+          note: string | null;
+          task_status: string | null;
+          triage_state: string | null;
+        }>(
+          `select conversation.triage_state::text,
+                  conversation.close_outcome::text,
+                  (select edge.details_json ->> 'detail'
+                     from app.triage_edge_cases as edge
+                    where edge.reply_message_id = reply.message_id
+                      and edge.type = 'not_a_candidate'
+                    order by edge.created_at desc, edge.id desc
+                    limit 1) as note,
+                  (select task.status from app.operator_tasks as task
+                    where task.dedupe_key = 'sending_unattributed_inbound:'
+                      || reply.sending_observation_id::text) as task_status
+             from app.conversations as conversation
+             join app.replies as reply on reply.message_id = $2::uuid
+            where conversation.id = $1::uuid`,
+          [conversationId, messageId],
+        )
+      ).rows,
+      "dismissed thread",
+    );
+    return Object.freeze({
+      closeOutcome: row.close_outcome,
+      note: row.note,
+      triageState: row.triage_state,
+      unattributedTaskStatus: row.task_status,
+    });
+  });
+}
