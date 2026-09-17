@@ -218,6 +218,24 @@ export {
   type UnattributedInboundOutcome,
 } from "./sending-reply-repository.ts";
 export {
+  createTriageClassificationRepository,
+  type TriageClassificationQueryExecutor,
+  type TriageClassificationRepository,
+} from "./triage-classification-repository.ts";
+export {
+  createTriageIntakeRepository,
+  type TriageIntakeQueryExecutor,
+  type TriageIntakeRepository,
+} from "./triage-intake-repository.ts";
+export {
+  createTriageReadRepository,
+  type TriageReadQueryExecutor,
+} from "./triage-read-repository.ts";
+export {
+  createTriageThreadRepository,
+  type TriageThreadQueryExecutor,
+} from "./triage-thread-repository.ts";
+export {
   createSendingSyncRepository,
   SendingSyncRepositoryError,
   sendingSyncStoreFor,

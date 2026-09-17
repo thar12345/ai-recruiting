@@ -100,6 +100,7 @@ const inferredManyRelationCorrections = Object.freeze([
     "strategy_agent_turns_strategy_agent_turns_member_message_id_conversation_id_strategy_id_role_id_company_idTostrategy_messages",
     "strategy_agent_turns",
   ],
+  ["reply_label_events", "reply_label_event_notes", "reply_label_event_notes"],
 ] as const);
 
 interface TopLevelBlock {

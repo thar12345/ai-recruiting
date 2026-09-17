@@ -74,6 +74,12 @@ import type {
   ReplyCaptureStorePort,
   ReplyHandoffAcknowledgementStorePort,
   ReplyHandoffRecoveryStorePort,
+  ReplyClassificationDuePort,
+  ReplyClassificationJobStorePort,
+  ReplyHandoffDuePort,
+  ReplyIntakeStorePort,
+  TriageInboxReadPort,
+  TriageThreadCommandStorePort,
   SendingFactStore,
   RoleSourcingActivationStore,
   SendingConnectionPort,
@@ -250,6 +256,10 @@ import {
   createSendingReplyRepository,
   type SendingReplyStore,
 } from "./sending-reply-repository.ts";
+import { createTriageClassificationRepository } from "./triage-classification-repository.ts";
+import { createTriageIntakeRepository } from "./triage-intake-repository.ts";
+import { createTriageReadRepository } from "./triage-read-repository.ts";
+import { createTriageThreadRepository } from "./triage-thread-repository.ts";
 import {
   createSendingSyncRepository,
   type SendingSyncDatabaseStore,
@@ -393,6 +403,12 @@ export interface Database
     ReplyCaptureStorePort,
     ReplyHandoffAcknowledgementStorePort,
     ReplyHandoffRecoveryStorePort,
+    ReplyIntakeStorePort,
+    ReplyHandoffDuePort,
+    ReplyClassificationJobStorePort,
+    ReplyClassificationDuePort,
+    TriageThreadCommandStorePort,
+    TriageInboxReadPort,
     SendingWebhookStore,
     SendingWebhookMaintenanceStore,
     SendingHistoryCursorStore,
@@ -841,6 +857,22 @@ export function createDatabase(
     executeMemberAccessQuery,
   );
   const sendingReplies = createSendingReplyRepository(executeMemberAccessQuery);
+  const triageIntake = createTriageIntakeRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const triageClassification = createTriageClassificationRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const triageThreads = createTriageThreadRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const triageReads = createTriageReadRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const provisioning = createProvisioningRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -2057,6 +2089,135 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return sendingReplies.backfill(...arguments_);
+    },
+    acceptReplyHandoff: async (
+      ...arguments_: Parameters<ReplyIntakeStorePort["acceptReplyHandoff"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageIntake.acceptReplyHandoff(...arguments_);
+    },
+    listReplyHandoffsDueForTriage: async (
+      ...arguments_: Parameters<
+        ReplyHandoffDuePort["listReplyHandoffsDueForTriage"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageIntake.listReplyHandoffsDueForTriage(...arguments_);
+    },
+    // A Member's "Classify again" is a web command and content arrival is the
+    // worker's, so each runtime may make only its own kind of request.
+    requestReplyClassification: async (
+      ...arguments_: Parameters<
+        ReplyClassificationJobStorePort["requestReplyClassification"]
+      >
+    ) => {
+      const runtime = arguments_[0].triggerKind === "retry" ? "web" : "worker";
+      if (closed || options.runtime !== runtime)
+        throw new RuntimeDatabaseError();
+      return triageClassification.requestReplyClassification(...arguments_);
+    },
+    claimReplyClassification: async (
+      ...arguments_: Parameters<
+        ReplyClassificationJobStorePort["claimReplyClassification"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageClassification.claimReplyClassification(...arguments_);
+    },
+    completeReplyClassification: async (
+      ...arguments_: Parameters<
+        ReplyClassificationJobStorePort["completeReplyClassification"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageClassification.completeReplyClassification(...arguments_);
+    },
+    failReplyClassification: async (
+      ...arguments_: Parameters<
+        ReplyClassificationJobStorePort["failReplyClassification"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageClassification.failReplyClassification(...arguments_);
+    },
+    deadLetterReplyClassification: async (
+      ...arguments_: Parameters<
+        ReplyClassificationJobStorePort["deadLetterReplyClassification"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageClassification.deadLetterReplyClassification(...arguments_);
+    },
+    listRepliesDueForClassification: async (
+      ...arguments_: Parameters<
+        ReplyClassificationDuePort["listRepliesDueForClassification"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageClassification.listRepliesDueForClassification(
+        ...arguments_,
+      );
+    },
+    openTriageThread: async (
+      ...arguments_: Parameters<
+        TriageThreadCommandStorePort["openTriageThread"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageThreads.openTriageThread(...arguments_);
+    },
+    relabelTriageThread: async (
+      ...arguments_: Parameters<
+        TriageThreadCommandStorePort["relabelTriageThread"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageThreads.relabelTriageThread(...arguments_);
+    },
+    annotateReplyLabelEvent: async (
+      ...arguments_: Parameters<
+        TriageThreadCommandStorePort["annotateReplyLabelEvent"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageThreads.annotateReplyLabelEvent(...arguments_);
+    },
+    tagTriageThread: async (
+      ...arguments_: Parameters<TriageThreadCommandStorePort["tagTriageThread"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageThreads.tagTriageThread(...arguments_);
+    },
+    loadTriageInbox: async (
+      ...arguments_: Parameters<TriageInboxReadPort["loadTriageInbox"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageReads.loadTriageInbox(...arguments_);
+    },
+    loadTriageCounts: async (
+      ...arguments_: Parameters<TriageInboxReadPort["loadTriageCounts"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageReads.loadTriageCounts(...arguments_);
+    },
+    loadTriageBadge: async (
+      ...arguments_: Parameters<TriageInboxReadPort["loadTriageBadge"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageReads.loadTriageBadge(...arguments_);
+    },
+    loadTriageThread: async (
+      ...arguments_: Parameters<TriageInboxReadPort["loadTriageThread"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageReads.loadTriageThread(...arguments_);
     },
     loadSendSnapshot: async (
       ...arguments_: Parameters<SendingFactStore["loadSendSnapshot"]>

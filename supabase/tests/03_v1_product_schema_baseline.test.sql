@@ -96,7 +96,9 @@ values
   ('provider_object_mappings'),
   ('replies'),
   ('reply_classification_handoffs'),
+  ('reply_classification_jobs'),
   ('reply_handoff_dispatches'),
+  ('reply_label_event_notes'),
   ('reply_label_events'),
   ('review_actions'),
   ('review_bulk_operations'),
@@ -1689,6 +1691,7 @@ values
   ('message_draft_sources'),
   ('operator_activity_intervals'),
   ('person_profile_snapshots'),
+  ('reply_label_event_notes'),
   ('reply_label_events'),
   ('review_actions'),
   ('role_brain_approvals'),
@@ -1715,7 +1718,8 @@ values
   ('strategy_versions'),
   ('submission_decisions'),
   ('suppression_events'),
-  ('transcript_lines');
+  ('transcript_lines'),
+  ('triage_edge_cases');
 
 create temporary table expected_v1_custom_guard_triggers (
   table_name text primary key,

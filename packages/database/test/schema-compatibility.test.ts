@@ -13,15 +13,15 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts the extracted reply stop cascade after shared Sending history admission", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260917000000");
-    // Company identity requires the primary domain used by the site logo.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260915070000");
-    // Both the worker minimum and global compatibility floor require durable
-    // history admission; an older worker must not bypass the shared budget.
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260916140000");
-    // The reply stop cascade moved into an internal helper with record_reply's
-    // signature and behaviour unchanged, so neither runtime nor the floor moves.
+  it("accepts Triage intake and inbox while preserving shared Sending history admission", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260917010000");
+    // The web Database calls the Triage inbox reads and thread commands.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917010000");
+    // The worker Database calls Triage intake and reply classification.
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917010000");
+    // Triage is additive and the extracted reply stop cascade kept
+    // record_reply's signature and behaviour, so the stored compatibility
+    // floor does not move: an older runtime still reads a database with both.
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260916140000");
   });
   it.each([

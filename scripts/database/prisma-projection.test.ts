@@ -203,6 +203,12 @@ model strategy_messages {
   strategy_agent_turns_strategy_agent_turns_member_message_id_conversation_id_strategy_id_role_id_company_idTostrategy_messages strategy_agent_turns?
 
   @@schema("app")
+}
+
+model reply_label_events {
+  reply_label_event_notes reply_label_event_notes?
+
+  @@schema("app")
 }`;
 
 function schema(...blocks: readonly string[]): string {
@@ -288,12 +294,16 @@ test("normalizes every reviewed many-side relation including historical sourcing
   );
   assert.match(
     sanitized,
+    /reply_label_event_notes\s+reply_label_event_notes\[\]/u,
+  );
+  assert.match(
+    sanitized,
     /model sourcing_run_results \{\n\s+id\s+String\s+@id/u,
   );
   assert.doesNotMatch(sanitized, /sourcing_runs\s+sourcing_runs\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    23,
+    24,
   );
 });
 
