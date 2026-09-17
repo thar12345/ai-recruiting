@@ -1,15 +1,15 @@
 # Chat-driven sourcing implementation plan
 
-| Field                    | Value                                                     |
-| ------------------------ | --------------------------------------------------------- |
-| Status                   | `Draft`                                                   |
-| Owner                    | Shivam Suri                                               |
-| Tracking                 | N/A                                                       |
-| Target                   | N/A                                                       |
-| Target branch            | `main`                                                    |
-| Verified repository base | `051d42ba54abb024827b618e422e31d1c36de701`                |
-| Last verified            | 2026-09-17                                                |
-| Review cadence           | Before each slice starts, and after any rebase onto main. |
+| Field                    | Value                                                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Status                   | `Draft`                                                                                                                              |
+| Owner                    | Shivam Suri                                                                                                                          |
+| Tracking                 | Linear project [Strategy + Sourcing v2](https://linear.app/provena-os/project/strategy-sourcing-v2-f915d21edc6f), PRO-251 to PRO-264 |
+| Target                   | N/A                                                                                                                                  |
+| Target branch            | `main`                                                                                                                               |
+| Verified repository base | `051d42ba54abb024827b618e422e31d1c36de701`                                                                                           |
+| Last verified            | 2026-09-17                                                                                                                           |
+| Review cadence           | Before each slice starts, and after any rebase onto main.                                                                            |
 
 Nothing in this plan is built. It describes a target design; the only checked behaviour today is
 the fixture-backed preview described under **Current evidence**.
@@ -100,7 +100,7 @@ context for **ranking**; the agent may suggest a filter from them but never appl
 
 | Question                                        | Authority                                                    | Consequence for this plan                                                                                                                       |
 | ----------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Does the agent's change wait for confirmation?  | `docs/PRD.md` V1-SRC-21 says changes apply on confirmation.  | Conflict. The owner's direction is apply immediately and gate on approving a version. Recorded under **Open decisions**; the PRD changes in P2. |
+| Does the agent's change wait for confirmation?  | `docs/PRD.md` V1-SRC-21 says changes apply on confirmation.  | Conflict. The owner's direction is apply immediately and gate on approving a version. Recorded under **Open decisions**; the PRD changes in F4. |
 | How large is a run and how many provider calls? | `docs/PRD.md` V1-SRC-7                                       | One bounded request whose `limit` is the chosen size, 100 to 500. No auto-paging.                                                               |
 | Where does schema change come from?             | ADR 0001, ADR 0006                                           | SQL migrations only; reuse the precreated baseline shells before adding tables.                                                                 |
 | How does work reach a worker?                   | ADR 0005, `docs/INNGEST_AND_INTEGRATION_CONTRACTS.md`        | Transactional outbox, registered IDs-only events, the existing generic dispatcher.                                                              |
@@ -201,46 +201,73 @@ nothing runs until a Member approves.
 
 ## Delivery graph
 
+Fourteen sequential features, each one pull request stacked on the previous one. The order builds
+the thinnest end-to-end path first and then improves one stage at a time: after F1, every feature
+changes something visible on the Sourcing tab and leaves the app working.
+
 ```text
-P0 ──► P2 ──► P3 ──► P4
-P1 ──────────┘       │
-P0 ──► P5 ◄──────────┘ ──► P6
-P7 grows alongside P2–P6
+A  chat produces filters        F1 ─► F2 ─► F3 ─► F4 ─► F5
+B  a run returns candidates                              └─► F6 ─► F7
+C  smart agent, one tool each                                      └─► F8 ─► F9 ─► F10 ─► F11 ─► F12
+D  judgement ranking, hardening                                                                   └─► F13 ─► F14
 ```
 
-| ID  | Outcome                                                                  | Branch | Base branch/PR | Base SHA | Depends on | Owner | Status  | PR  |
-| --- | ------------------------------------------------------------------------ | ------ | -------------- | -------- | ---------- | ----- | ------- | --- |
-| P0  | Search spec, field catalog, compiler, diff, display text, signal scorer  | TBD    | `main`         | TBD      | N/A        | TBD   | Planned | N/A |
-| P1  | Identify and autocomplete adapters; search receipt exposes remarks       | TBD    | `main`         | TBD      | N/A        | TBD   | Planned | N/A |
-| P2  | A Member sends a message and gets a persisted strategy version, no tools | TBD    | P0             | TBD      | P0         | TBD   | Planned | N/A |
-| P3  | The agent resolves, explores and previews                                | TBD    | P2             | TBD      | P1, P2     | TBD   | Planned | N/A |
-| P4  | The agent builds company lists and searches the web                      | TBD    | P3             | TBD      | P3         | TBD   | Planned | N/A |
-| P5  | Approve, remove a filter, run, persist, signal ranking, results table    | TBD    | P2             | TBD      | P0, P2     | TBD   | Planned | N/A |
-| P6  | Judgement criteria scored in batches and blended into the rank           | TBD    | P5             | TBD      | P5         | TBD   | Planned | N/A |
-| P7  | Evaluation corpus and guarded live canary                                | TBD    | P2             | TBD      | P2         | TBD   | Planned | N/A |
+| ID  | Outcome                                                                                             | Branch | Base branch/PR | Base SHA | Depends on | Owner | Status  | PR  | Tracking |
+| --- | --------------------------------------------------------------------------------------------------- | ------ | -------------- | -------- | ---------- | ----- | ------- | --- | -------- |
+| F1  | Search spec, field catalog, compiler and diff: pure code pinned by golden tests                     | TBD    | `main`         | TBD      | N/A        | TBD   | Planned | N/A | PRO-251  |
+| F2  | The tab shows the stored strategy instead of fixtures; removing a chip saves a new version          | TBD    | F1             | TBD      | F1         | TBD   | Planned | N/A | PRO-252  |
+| F3  | Chat plumbing with a fake agent: send, thinking bubble, canned reply and chips, failure states      | TBD    | F2             | TBD      | F2         | TBD   | Planned | N/A | PRO-253  |
+| F4  | Real agent with no tools: prompt, OpenAI adapter, Brains as context, eval corpus started            | TBD    | F3             | TBD      | F3         | TBD   | Planned | N/A | PRO-254  |
+| F5  | Approve an exact version; any later change withdraws approval; Run unlocks                          | TBD    | F4             | TBD      | F4         | TBD   | Planned | N/A | PRO-255  |
+| F6  | Run: one people search, persisted People and surfaced Candidacies, real rows in the table           | TBD    | F5             | TBD      | F5         | TBD   | Planned | N/A | PRO-256  |
+| F7  | Code-signal ranking; trajectory and tenure columns from real job history                            | TBD    | F6             | TBD      | F6         | TBD   | Planned | N/A | PRO-257  |
+| F8  | Tool `resolve`: named things become exact dataset values; the bounded tool loop and grounding check | TBD    | F7             | TBD      | F7         | TBD   | Planned | N/A | PRO-258  |
+| F9  | Tool `preview_people`: match count, zero-result self-repair, sample profiles                        | TBD    | F8             | TBD      | F8         | TBD   | Planned | N/A | PRO-259  |
+| F10 | Tool `explore_values`: the agent learns the dataset's real vocabulary                               | TBD    | F9             | TBD      | F9         | TBD   | Planned | N/A | PRO-260  |
+| F11 | Tool `find_companies`: any kind of company becomes an explicit, editable list                       | TBD    | F10            | TBD      | F10        | TBD   | Planned | N/A | PRO-261  |
+| F12 | Tool `web_search`: facts outside the dataset, always resolved before use                            | TBD    | F11            | TBD      | F11        | TBD   | Planned | N/A | PRO-262  |
+| F13 | Judgement criteria scored in batches and blended into the rank by code                              | TBD    | F12            | TBD      | F12        | TBD   | Planned | N/A | PRO-263  |
+| F14 | Live canary, latency measurement, final documentation pass                                          | TBD    | F13            | TBD      | F13        | TBD   | Planned | N/A | PRO-264  |
 
-P2 ships the agent with no tools on purpose: it proves the whole path and shows how far a single
-strict call gets on vague prompts before tools are added. P2 also updates `AGENTS.md`,
-`README.md` and `docs/PRD.md` for the new boundary.
+Why this order:
+
+- **A fake agent before the real one (F3 then F4).** Plumbing bugs and prompt bugs are never
+  mixed.
+- **The run before the tools (F6–F7 before F8–F12).** The whole product works by F7. After that,
+  each tool is a quality upgrade judged against real results and the evaluation corpus.
+- **One tool per feature.** Each has its own adapter, per-turn caps and evaluation cases, so a
+  regression has one suspect.
+
+F4 ships the agent with no tools on purpose: it shows how far a single strict call gets on vague
+prompts before tools are added. F4 also changes `docs/PRD.md` V1-SRC-21 and V1-SCR-7. F3 and F6
+are the largest features; either may split into backend first, interface second. F1, F8 and F10
+are the smallest.
+
+The evaluation corpus is not a feature of its own: it starts in F4 and every later agent feature
+adds its cases. A prompt the agent gets wrong becomes a corpus case, and the fix is a catalog row,
+a change to the method, or a tool — never a special case.
 
 ### Stack rules
 
 - A stacked pull request targets its immediate predecessor, not `main`.
-- Each slice is one vertical outcome with its own tests and documentation; database slices run
-  `pnpm check:foundation`.
-- One worktree and one fresh agent per slice.
+- Every feature has one acceptance sentence, recorded on its ticket, and carries its own
+  migration, tests and documentation. No layer-only pull requests.
+- Database and worker features run `pnpm check:foundation`; all run `pnpm check`.
+- One worktree and one fresh agent per feature.
 
 ## Concurrency and conflict map
 
-| Path or resource                                             | Writers/users | Conflict or side effect                      | Coordination rule                                | Owner |
-| ------------------------------------------------------------ | ------------- | -------------------------------------------- | ------------------------------------------------ | ----- |
-| `supabase/migrations`, Prisma projection, runtime floor      | P2, P5, P6    | Revision ordering                            | Serialize; later slice rebases and re-stamps.    | TBD   |
-| `packages/contracts/src/outbox-events.ts`                    | P2, P5        | Registry and union edits                     | P5 rebases on P2.                                | TBD   |
-| `apps/web/src/features/roles/components/sourcing-screen.tsx` | P2, P5, P6    | One large client component                   | P2 splits it; later slices own separate files.   | TBD   |
-| `apps/web/messages/en.json`                                  | P2, P5, P6    | Shared copy file                             | Rebase; keep keys under `Product.Role.sourcing`. | TBD   |
-| `apps/workflows/src/app/api/inngest/route.ts`                | P2, P5, P6    | Worker registration                          | Rebase.                                          | TBD   |
-| Local Supabase, fixed ports, Docker state                    | All           | `pnpm check:foundation` resets local data    | Serialize destructive runs across worktrees.     | TBD   |
-| Crustdata and OpenAI accounts                                | P1, P7        | Paid calls during fixture capture and canary | Owner-approved, bounded, synthetic inputs only.  | Owner |
+The features are strictly sequential, so file conflicts are resolved by order. What remains is
+shared local and provider state.
+
+| Path or resource                                             | Writers/users               | Conflict or side effect                                         | Coordination rule                                | Owner |
+| ------------------------------------------------------------ | --------------------------- | --------------------------------------------------------------- | ------------------------------------------------ | ----- |
+| `supabase/migrations`, Prisma projection, runtime floor      | F2, F3, F4, F5, F6, F7, F13 | Revision ordering against other lanes landing on `main`         | Rebase and re-stamp the revision before merge.   | TBD   |
+| `packages/contracts/src/outbox-events.ts`                    | F3, F6                      | Registry and union edits by other lanes                         | Rebase.                                          | TBD   |
+| `apps/web/src/features/roles/components/sourcing-screen.tsx` | F2 onward                   | One large client component                                      | F2 splits it; later features own separate files. | TBD   |
+| `apps/web/messages/en.json`                                  | Most features               | Shared copy file                                                | Rebase; keep keys under `Product.Role.sourcing`. | TBD   |
+| Local Supabase, fixed ports, Docker state                    | All                         | `pnpm check:foundation` resets local data                       | Serialize destructive runs across worktrees.     | TBD   |
+| Crustdata and OpenAI accounts                                | F9, F11, F14                | Paid calls during fixture capture, filter probes and the canary | Owner-approved, bounded, synthetic inputs only.  | Owner |
 
 ## Validation evidence
 
@@ -254,16 +281,17 @@ strict call gets on vague prompts before tools are added. P2 also updates `AGENT
 
 ## Open decisions
 
-| Decision                                     | Options/tradeoff                                                                                                     | Owner | Needed by | Status/evidence                    |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----- | --------- | ---------------------------------- |
-| How ranking is executed                      | Code signals only; model only; or both                                                                               | Owner | P0        | Decided 2026-09-17: both, core.    |
-| Apply immediately versus confirm each change | PRD V1-SRC-21 says confirm. Applying immediately is simpler and approval already gates the run.                      | Owner | P2        | Open; plan assumes immediately.    |
-| Where results land                           | Surfaced Candidacies now, Ready-pool approval later; or approve from the results table in this plan                  | Owner | P5        | Open; plan assumes surfaced.       |
-| Restating "young" as early-career            | The agent never infers age and says how it read the word                                                             | Owner | P2        | Open; plan assumes yes.            |
-| Shared dispatcher slot                       | Chat shares the generic dispatcher's single slot with sending and webhook events; a dedicated lane is more machinery | Owner | P2        | Open; measure in P2 before adding. |
+| Decision                                     | Options/tradeoff                                                                                                     | Owner | Needed by | Status/evidence                     |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----- | --------- | ----------------------------------- |
+| How ranking is executed                      | Code signals only; model only; or both                                                                               | Owner | F1        | Decided 2026-09-17: both, core.     |
+| Apply immediately versus confirm each change | PRD V1-SRC-21 says confirm. Applying immediately is simpler and approval already gates the run.                      | Owner | F4        | Open; plan assumes immediately.     |
+| Where results land                           | Surfaced Candidacies now, Ready-pool approval later; or approve from the results table in this plan                  | Owner | F6        | Open; plan assumes surfaced.        |
+| Restating "young" as early-career            | The agent never infers age and says how it read the word                                                             | Owner | F4        | Open; plan assumes yes.             |
+| Shared dispatcher slot                       | Chat shares the generic dispatcher's single slot with sending and webhook events; a dedicated lane is more machinery | Owner | F14       | Open; measure in F14 before adding. |
 
 ## Progress log
 
-| Date       | SHA        | Change or evidence                                | Next step                       |
-| ---------- | ---------- | ------------------------------------------------- | ------------------------------- |
-| 2026-09-17 | `051d42ba` | Plan drafted from a read-only review of the base. | Owner review of open decisions. |
+| Date       | SHA        | Change or evidence                                                                                       | Next step                                 |
+| ---------- | ---------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| 2026-09-17 | `051d42ba` | Plan drafted from a read-only review of the base.                                                        | Owner review of open decisions.           |
+| 2026-09-17 | `f0c3c592` | Delivery split into fourteen sequential features; Linear project and tickets PRO-251 to PRO-264 created. | Owner review of open decisions; start F1. |
