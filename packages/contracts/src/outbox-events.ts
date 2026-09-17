@@ -4,8 +4,6 @@ import {
 } from "@provena/domain";
 import { z } from "zod";
 
-import { sourcingRunEnrichRequestedEventName } from "./sourcing-enrichment.ts";
-
 /**
  * The event registry the outbox dispatcher validates against. An `event_type`
  * stored on a row is untrusted input by the time the dispatcher reads it: it was
@@ -99,116 +97,6 @@ export const roleBrainGenerationRequestedEnvelopeSchema =
 /** Weekly Role Brain diff generation carries only durable A2 aggregate IDs. */
 export const roleBrainDiffRequestedEnvelopeSchema =
   roleBrainGenerationRequestedEnvelopeSchema;
-
-/**
- * Strategy generation carries only the durable job and owning aggregate IDs.
- * `recordId` is the exact A4 `app.job_runs.id`; the worker reloads every Brain,
- * Strategy, prompt, and policy input from PostgreSQL inside its sensitive step.
- */
-export const strategyGenerationRequestedEnvelopeSchema =
-  outboxEventEnvelopeSchema
-    .extend({
-      candidacyId: z.null(),
-      causationId: z.uuid().nullable(),
-      companyId: z.uuid(),
-      outboxEventId: z.uuid(),
-      roleId: z.uuid(),
-    })
-    .strict();
-
-export type StrategyGenerationRequestedEnvelope = z.infer<
-  typeof strategyGenerationRequestedEnvelopeSchema
->;
-
-/**
- * A Strategy agent turn carries only the durable job and owning aggregate IDs.
- * The originating Member message and all private conversation/history content
- * are reloaded from PostgreSQL inside the claimed sensitive step.
- */
-export const strategyAgentRequestedEnvelopeSchema =
-  strategyGenerationRequestedEnvelopeSchema;
-
-export type StrategyAgentRequestedEnvelope = z.infer<
-  typeof strategyAgentRequestedEnvelopeSchema
->;
-
-export const candidateImportExecuteRequestedEventName =
-  "provena/candidate-import.execute.requested.v1" as const;
-
-/**
- * Candidate-import execution carries only the durable Import and aggregate IDs.
- * Raw rows, professional evidence and provider receipts stay in PostgreSQL.
- */
-export const candidateImportExecuteRequestedEnvelopeSchema =
-  outboxEventEnvelopeSchema
-    .extend({
-      candidacyId: z.null(),
-      causationId: z.uuid().nullable(),
-      companyId: z.uuid(),
-      outboxEventId: z.uuid(),
-      roleId: z.uuid(),
-    })
-    .strict();
-
-export type CandidateImportExecuteRequestedEnvelope = z.infer<
-  typeof candidateImportExecuteRequestedEnvelopeSchema
->;
-
-export const sourcingRunExecuteRequestedEventName =
-  "provena/sourcing-run.execute.requested.v1" as const;
-
-export const strategyExpansionGenerateRequestedEventName =
-  "provena/strategy-expansion.generate.requested.v1" as const;
-
-export const strategyFeedbackReviewGenerateRequestedEventName =
-  "provena/strategy-feedback-review.generate.requested.v1" as const;
-
-/** Expansion events carry proposal identity only; private strategy input reloads under claim. */
-export const strategyExpansionGenerateRequestedEnvelopeSchema =
-  strategyGenerationRequestedEnvelopeSchema;
-
-/** Feedback-review events carry identifiers only; private text reloads under claim. */
-export const strategyFeedbackReviewGenerateRequestedEnvelopeSchema =
-  strategyGenerationRequestedEnvelopeSchema;
-
-export type StrategyExpansionGenerateRequestedEnvelope = z.infer<
-  typeof strategyExpansionGenerateRequestedEnvelopeSchema
->;
-
-export type StrategyFeedbackReviewGenerateRequestedEnvelope = z.infer<
-  typeof strategyFeedbackReviewGenerateRequestedEnvelopeSchema
->;
-
-/**
- * Initial sourcing execution carries only its durable Run and owning aggregate
- * IDs. The worker reloads the immutable request, exclusions, policy and account
- * evidence after it claims the Run. `recordId` is the Sourcing Run ID.
- */
-export const sourcingRunExecuteRequestedEnvelopeSchema =
-  outboxEventEnvelopeSchema
-    .extend({
-      candidacyId: z.null(),
-      causationId: z.uuid().nullable(),
-      companyId: z.uuid(),
-      outboxEventId: z.uuid(),
-      roleId: z.uuid(),
-    })
-    .strict();
-
-export type SourcingRunExecuteRequestedEnvelope = z.infer<
-  typeof sourcingRunExecuteRequestedEnvelopeSchema
->;
-
-/**
- * Stage-2 enrichment carries the same Run identifiers. `causationId` is the
- * manual enrichment authorization, or null for the automatic top-K request.
- */
-export const sourcingRunEnrichRequestedEnvelopeSchema =
-  sourcingRunExecuteRequestedEnvelopeSchema;
-
-export type SourcingRunEnrichRequestedEnvelope = z.infer<
-  typeof sourcingRunEnrichRequestedEnvelopeSchema
->;
 
 /**
  * `private.setup_role_sending` is the producer for this event. `recordId` is
@@ -429,7 +317,6 @@ export type ReplyClassificationRequestedEnvelope = z.infer<
 
 export type OutboxEventName =
   | "provena/campaign-copy.draft.requested.v1"
-  | typeof candidateImportExecuteRequestedEventName
   | "provena/company-brain.generate.requested.v1"
   | "provena/enrollment.resume.requested.v1"
   | "provena/enrollment.stop.requested.v1"
@@ -445,14 +332,6 @@ export type OutboxEventName =
   | "provena/role-sending.mailbox.requested.v1"
   | "provena/role-sending.setup.requested.v1"
   | "provena/sending.reconcile.requested.v1"
-  | typeof sourcingRunEnrichRequestedEventName
-  | typeof sourcingRunExecuteRequestedEventName
-  | typeof strategyExpansionGenerateRequestedEventName
-  | typeof strategyFeedbackReviewGenerateRequestedEventName
-  | "provena/strategy-agent.respond.requested.v1"
-  | "provena/strategy.generate.requested.v1"
-  | typeof triageClassificationRunRequestedEventName
-  | typeof triageReplySendRequestedEventName
   | "provena/webhook.process.requested.v1";
 
 export type OutboxEventRegistryEntry = Readonly<{
@@ -473,11 +352,6 @@ export const outboxEventRegistry: Readonly<
   "provena/campaign-copy.draft.requested.v1": Object.freeze({
     lane: "bulk",
     schema: campaignCopyDraftRequestedEnvelopeSchema,
-    schemaVersion: 1,
-  }),
-  [candidateImportExecuteRequestedEventName]: Object.freeze({
-    lane: "bulk",
-    schema: candidateImportExecuteRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/company-brain.generate.requested.v1": Object.freeze({
@@ -555,36 +429,6 @@ export const outboxEventRegistry: Readonly<
     schema: sendingReconcileRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
-  [sourcingRunEnrichRequestedEventName]: Object.freeze({
-    lane: "bulk",
-    schema: sourcingRunEnrichRequestedEnvelopeSchema,
-    schemaVersion: 1,
-  }),
-  [sourcingRunExecuteRequestedEventName]: Object.freeze({
-    lane: "bulk",
-    schema: sourcingRunExecuteRequestedEnvelopeSchema,
-    schemaVersion: 1,
-  }),
-  [strategyExpansionGenerateRequestedEventName]: Object.freeze({
-    lane: "bulk",
-    schema: strategyExpansionGenerateRequestedEnvelopeSchema,
-    schemaVersion: 1,
-  }),
-  [strategyFeedbackReviewGenerateRequestedEventName]: Object.freeze({
-    lane: "bulk",
-    schema: strategyFeedbackReviewGenerateRequestedEnvelopeSchema,
-    schemaVersion: 1,
-  }),
-  "provena/strategy-agent.respond.requested.v1": Object.freeze({
-    lane: "interactive",
-    schema: strategyAgentRequestedEnvelopeSchema,
-    schemaVersion: 1,
-  }),
-  "provena/strategy.generate.requested.v1": Object.freeze({
-    lane: "bulk",
-    schema: strategyGenerationRequestedEnvelopeSchema,
-    schemaVersion: 1,
-  }),
   [triageClassificationRunRequestedEventName]: Object.freeze({
     lane: "interactive",
     schema: triageClassificationRunRequestedEnvelopeSchema,
@@ -616,24 +460,9 @@ export const a3CompanyBrainOutboxEventNames = Object.freeze([
   "provena/company-brain.generate.requested.v1",
 ] as const satisfies readonly OutboxEventName[]);
 
-export const a4StrategyOutboxEventNames = Object.freeze([
-  "provena/strategy-agent.respond.requested.v1",
-  "provena/strategy.generate.requested.v1",
-] as const satisfies readonly OutboxEventName[]);
-
-export const a5SourcingOutboxEventNames = Object.freeze([
-  candidateImportExecuteRequestedEventName,
-  sourcingRunEnrichRequestedEventName,
-  sourcingRunExecuteRequestedEventName,
-  strategyExpansionGenerateRequestedEventName,
-  strategyFeedbackReviewGenerateRequestedEventName,
-] as const satisfies readonly OutboxEventName[]);
-
 const separatelyOwnedEventNames = new Set<OutboxEventName>([
   ...a2OutboxEventNames,
   ...a3CompanyBrainOutboxEventNames,
-  ...a4StrategyOutboxEventNames,
-  ...a5SourcingOutboxEventNames,
 ]);
 
 export const genericOutboxEventNames: readonly OutboxEventName[] =

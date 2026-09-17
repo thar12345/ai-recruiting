@@ -3,6 +3,7 @@ import {
   crustCapabilityApiVersion,
   crustEndpointPaths,
   crustKnownResponseFields,
+  employerFactsAccountRequirementsV1,
   projectContactEnrichmentAccountAccess,
   type ContactEnrichmentDiscoveryErrorCode,
   type CrustAccountCapabilityInventory,
@@ -12,7 +13,6 @@ import {
   type CrustEndpointCapability,
   type CrustFieldEvidence,
 } from "@provena/application";
-import { employerFactsAccountRequirementsV1 } from "@provena/contracts";
 import { z } from "zod";
 
 import { crustSearchFieldPath } from "./search-field-aliases.ts";

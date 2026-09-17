@@ -1,6 +1,5 @@
 import { pathToFileURL } from "node:url";
 
-import { strategyPromptTemplateIsLoadable } from "../../packages/application/src/strategy-prompt-template.js";
 import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
 import { Client, type QueryResultRow } from "pg";
 
@@ -33,213 +32,15 @@ export interface ReviewedPromptExpectation {
   readonly version: number;
 }
 
-export const reviewedLocalStrategyPrompts: readonly ReviewedPromptExpectation[] =
-  Object.freeze([
-    Object.freeze({
-      capability: "strategy_generation",
-      id: "a4000000-0000-4000-8000-00000000000f",
-      model: "gpt-5.6-terra",
-      provider: "openai" as const,
-      schemaHash:
-        "31fba21a84af1d3b9ad27d299908ceeba62b4a804a3c253628b96f820ece223e",
-      templateHash:
-        "cb95d465ee5474c9222d6786c784d2528a274386e0e7f13e3251d4a4e4ca412c",
-      version: 9,
-    }),
-    Object.freeze({
-      capability: "strategy_agent_response",
-      id: "a4000000-0000-4000-8000-000000000010",
-      model: "gpt-5.6-terra",
-      provider: "openai" as const,
-      schemaHash:
-        "3882bac939217d9593ee169845a33976c766e0cb9090178a48aabfd3b77814ab",
-      templateHash:
-        "da8b34cab806eb2d1ad58a0c0be19aaf1d8c2b8e4763b9d67fc046b6cb99e60b",
-      version: 5,
-    }),
-  ]);
-
 /**
- * Route-aware prompts stay out of the default set, which activates one prompt
- * per capability; they are selected only by explicit id until their acceptance.
+ * Every live capability's reviewed prompt (Role Brain generation and weekly
+ * diff, Company Brain generation, campaign-copy drafting) is seeded already
+ * active by its own migration, so there is currently nothing reviewed and
+ * pending a manual activation. This list is the CLI's activation inventory;
+ * add an entry here only when a new prompt version is reviewed and waiting.
  */
-export const reviewedRouteStrategyPrompts: readonly ReviewedPromptExpectation[] =
-  Object.freeze([
-    Object.freeze({
-      capability: "strategy_generation",
-      id: "a4000000-0000-4000-8000-000000000011",
-      model: "gpt-5.6-terra",
-      provider: "openai" as const,
-      schemaHash:
-        "32e30b6380424cef4a6c0bfec82156a11bd808804c621ab774cfb8312756baa0",
-      templateHash:
-        "db8354936467624534056b9d72ebcb2233f0475709967f2f8d29a07f62b52f7c",
-      version: 10,
-    }),
-    Object.freeze({
-      capability: "strategy_agent_response",
-      id: "a4000000-0000-4000-8000-000000000012",
-      model: "gpt-5.6-terra",
-      provider: "openai" as const,
-      schemaHash:
-        "6484c42f19c8bcd1c56cd0e8db934ae63e28bc62edc8f66f575ed333436db1ce",
-      templateHash:
-        "5b06f7237b7c55d7e2bc7adfdd1bd01b01a1906e8b9ea365fa7e775356fedc2b",
-      version: 6,
-    }),
-  ]);
-
-/**
- * Ranked-route prompts are reviewed separately from the named-route set, so
- * activating v10/v6 by id never lets a model propose a ranked route.
- */
-export const reviewedRankedRouteStrategyPrompts: readonly ReviewedPromptExpectation[] =
-  Object.freeze([
-    Object.freeze({
-      capability: "strategy_generation",
-      id: "a4000000-0000-4000-8000-000000000013",
-      model: "gpt-5.6-terra",
-      provider: "openai" as const,
-      schemaHash:
-        "46d2f6dc41851cbe2bbcff773253e9c90602a7302bac75fdfc1371fcadf1bf95",
-      templateHash:
-        "ddade1d9bb3b1bc30fb402e944c20e35ada791b99fb7b3b2dcfbdffb276643d8",
-      version: 11,
-    }),
-    Object.freeze({
-      capability: "strategy_agent_response",
-      id: "a4000000-0000-4000-8000-000000000014",
-      model: "gpt-5.6-terra",
-      provider: "openai" as const,
-      schemaHash:
-        "68d29dd32ce3b00e8b5884058aa76bb37c593950e4bbcc0fcfe47edb7e6bee6f",
-      templateHash:
-        "4e73ce28a3fe032effea0049f8b2e2ba5e754f58b2520ad5aee81cc77728ef54",
-      version: 7,
-    }),
-  ]);
-
-/**
- * Company-first route prompts are their own reviewed activation set, so
- * activating v11/v7 by id never lets a model propose a company cohort route.
- */
-export const reviewedCompanyCohortRouteStrategyPrompts: readonly ReviewedPromptExpectation[] =
-  Object.freeze([
-    Object.freeze({
-      capability: "strategy_generation",
-      id: "a4000000-0000-4000-8000-000000000015",
-      model: "gpt-5.6-terra",
-      provider: "openai" as const,
-      schemaHash:
-        "bf59b7c3359aa7c0c81161e726aed4a9071294d0f6cdc5ea0d0cafa2fa6a0dfc",
-      templateHash:
-        "3e523fb92365cc5555dcda5b2a758fb2922171f346a40d31611dd8d7f747238a",
-      version: 12,
-    }),
-    Object.freeze({
-      capability: "strategy_agent_response",
-      id: "a4000000-0000-4000-8000-000000000016",
-      model: "gpt-5.6-terra",
-      provider: "openai" as const,
-      schemaHash:
-        "422cbab95596a8f479458b6ff2f415ac582d0762040e8729456dec1e8678a7a9",
-      templateHash:
-        "9b787b94d00d4542f6f912d1b54b2f51cb26232572103c70a6ed2d230e20c5f0",
-      version: 8,
-    }),
-  ]);
-
-/**
- * Search-resolvable criteria and stable cohort bound prompts are their own
- * reviewed activation set, so activating v12/v8 by id never changes criteria
- * phrasing or pool-feedback cohort behaviour.
- */
-export const reviewedSearchResolvableStrategyPrompts: readonly ReviewedPromptExpectation[] =
-  Object.freeze([
-    Object.freeze({
-      capability: "strategy_generation",
-      id: "a4000000-0000-4000-8000-000000000017",
-      model: "gpt-5.6-terra",
-      provider: "openai" as const,
-      schemaHash:
-        "bf59b7c3359aa7c0c81161e726aed4a9071294d0f6cdc5ea0d0cafa2fa6a0dfc",
-      templateHash:
-        "6ac42eba097dcaf9bf9d64f727a421ed8172037c381e21d74b51eacf505e96e1",
-      version: 13,
-    }),
-    Object.freeze({
-      capability: "strategy_agent_response",
-      id: "a4000000-0000-4000-8000-000000000018",
-      model: "gpt-5.6-terra",
-      provider: "openai" as const,
-      schemaHash:
-        "422cbab95596a8f479458b6ff2f415ac582d0762040e8729456dec1e8678a7a9",
-      templateHash:
-        "46d13babde426039cf8d20d61127fead7ed5fff1a58ae50e73bedae4e79db127",
-      version: 9,
-    }),
-  ]);
-
-/**
- * Anti-pattern coverage and broad cohort template prompts (PRO-203) are their
- * own reviewed activation set, so the String AI re-runs activate v14/v10 by id
- * instead of a manual transaction.
- */
-export const reviewedCoverageStrategyPrompts: readonly ReviewedPromptExpectation[] =
-  Object.freeze([
-    Object.freeze({
-      capability: "strategy_generation",
-      id: "a4000000-0000-4000-8000-000000000019",
-      model: "gpt-5.6-terra",
-      provider: "openai" as const,
-      schemaHash:
-        "bf59b7c3359aa7c0c81161e726aed4a9071294d0f6cdc5ea0d0cafa2fa6a0dfc",
-      templateHash:
-        "4c29887d4fd1e5017eea78f78bb25a63e7f02ecd46b5895186b5e2e564f94a2a",
-      version: 14,
-    }),
-    Object.freeze({
-      capability: "strategy_agent_response",
-      id: "a4000000-0000-4000-8000-000000000020",
-      model: "gpt-5.6-terra",
-      provider: "openai" as const,
-      schemaHash:
-        "422cbab95596a8f479458b6ff2f415ac582d0762040e8729456dec1e8678a7a9",
-      templateHash:
-        "677d3d3248982557f83bc757b9fb7036e977955fb544aeaae079ca6d31970a12",
-      version: 10,
-    }),
-  ]);
-
-/**
- * Profile-stated criteria prompts (PRO-210) are their own reviewed activation
- * set, so activating v15/v11 by id never changes v14/v10 behaviour.
- */
-export const reviewedProfileStatedStrategyPrompts: readonly ReviewedPromptExpectation[] =
-  Object.freeze([
-    Object.freeze({
-      capability: "strategy_generation",
-      id: "a4000000-0000-4000-8000-000000000021",
-      model: "gpt-5.6-terra",
-      provider: "openai" as const,
-      schemaHash:
-        "bf59b7c3359aa7c0c81161e726aed4a9071294d0f6cdc5ea0d0cafa2fa6a0dfc",
-      templateHash:
-        "f123379f7ee42e37224a705e39dcc6a13e450ca350d07b3b5ce1fb4d31fc6159",
-      version: 15,
-    }),
-    Object.freeze({
-      capability: "strategy_agent_response",
-      id: "a4000000-0000-4000-8000-000000000022",
-      model: "gpt-5.6-terra",
-      provider: "openai" as const,
-      schemaHash:
-        "422cbab95596a8f479458b6ff2f415ac582d0762040e8729456dec1e8678a7a9",
-      templateHash:
-        "fe2b1ec1f95293596713056ba1512179617f2ac84b629b3cf00aef35b30a7264",
-      version: 11,
-    }),
-  ]);
+export const reviewedLocalPrompts: readonly ReviewedPromptExpectation[] =
+  Object.freeze([]);
 
 interface PromptDatabaseRow extends QueryResultRow {
   readonly capability: string;
@@ -269,7 +70,6 @@ export type PromptLifecycleResult =
         | "database_unavailable"
         | "local_ownership_lost"
         | "prompt_mismatch"
-        | "prompt_template_unloadable"
         | "schema_mismatch"
         | "topology_unavailable"
         | "transaction_failed";
@@ -386,25 +186,6 @@ export function planReviewedPromptLifecycle(
   return Object.freeze(plans);
 }
 
-/**
- * A reviewed prompt hash pins the template bytes, not whether a worker can
- * claim them: generation v15 was reviewed and activated with a template its
- * input loader refused. Each selected template must pass that loader rule.
- */
-export function reviewedPromptTemplatesLoad(
-  suppliedRows: readonly unknown[],
-  expectations: readonly ReviewedPromptExpectation[],
-): boolean {
-  return expectations.every((expected) => {
-    const prompt = suppliedRows
-      .filter(isPromptRow)
-      .find((row) => row.id === expected.id);
-    return (
-      prompt !== undefined && strategyPromptTemplateIsLoadable(prompt.template)
-    );
-  });
-}
-
 export async function runPromptLifecycleTransaction(
   mode: PromptLifecycleMode,
   expectations: readonly ReviewedPromptExpectation[],
@@ -436,10 +217,6 @@ export async function runPromptLifecycleTransaction(
     const plans = planReviewedPromptLifecycle(rows, expectations);
     if (plans === null) {
       result = failed("prompt_mismatch");
-      throw new Error(failureMessage);
-    }
-    if (!reviewedPromptTemplatesLoad(rows, expectations)) {
-      result = failed("prompt_template_unloadable");
       throw new Error(failureMessage);
     }
     if (mode === "activate") {
@@ -651,17 +428,9 @@ export function selectReviewedLocalPrompts(arguments_: readonly string[]): {
   if (mode === "activate" && ids.length === 0) return null;
   const selected =
     ids.length === 0
-      ? reviewedLocalStrategyPrompts
+      ? reviewedLocalPrompts
       : ids.map((id) =>
-          [
-            ...reviewedLocalStrategyPrompts,
-            ...reviewedRouteStrategyPrompts,
-            ...reviewedRankedRouteStrategyPrompts,
-            ...reviewedCompanyCohortRouteStrategyPrompts,
-            ...reviewedSearchResolvableStrategyPrompts,
-            ...reviewedCoverageStrategyPrompts,
-            ...reviewedProfileStatedStrategyPrompts,
-          ].find((prompt) => prompt.id === id),
+          reviewedLocalPrompts.find((prompt) => prompt.id === id),
         );
   if (
     selected.some((prompt) => prompt === undefined) ||

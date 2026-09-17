@@ -4,8 +4,8 @@ import {
   crustContactCapabilityFields,
   crustKnownResponseFields,
   crustSearchCapabilityFields,
+  employerFactsAccountRequirementsV1,
 } from "@provena/application";
-import { employerFactsAccountRequirementsV1 } from "@provena/contracts";
 import {
   createCrustCapabilityDiscovery,
   parseCrustAccountCapabilityInventory,

@@ -7,23 +7,17 @@ import {
   crustKnownResponseFields,
   crustSearchCapabilityFields,
 } from "@provena/application";
-import {
-  crustCompanyCohortSearchRequestSchema,
-  sourcingCrustSearchTransportRequestSchema,
-  sourcingProfessionalSearchProjectionV1,
-  strategyCrustdataGoldenVectors,
-  strategyPoolProbeWireRequestSchema,
-} from "@provena/contracts";
 
 import { createCrustCapabilityDiscovery } from "../../src/crust/account.ts";
-import { createCrustCandidateImportLookup } from "../../src/crust/candidate-import-lookup.ts";
 import { createCrustCompanyCohortSearch } from "../../src/crust/company-cohort-search.ts";
 import { createCrustEmployerFacts } from "../../src/crust/company-facts.ts";
 import { createCrustPersonEnrich } from "../../src/crust/person-enrich.ts";
-import { createCrustStrategyPoolProbe } from "../../src/crust/pool-probe.ts";
 import { createCrustProfessionalSearch } from "../../src/crust/professional-search.ts";
-import { createCrustSignalProbe } from "../../src/crust/signal-probe.ts";
-import { createCrustStrategyAutocomplete } from "../../src/crust/strategy-autocomplete.ts";
+import { crustCompanyCohortSearchRequestSchema } from "../../src/crust/company-cohort-search.ts";
+import {
+  crustIndexedSearchRequestSchema,
+  crustProfessionalSearchProjectionV1,
+} from "../../src/crust/professional-search-contract.ts";
 import {
   crustRateWindowCases,
   rateWindowResponse,
@@ -44,21 +38,21 @@ const headlineCondition = {
     { field: "basic_profile.headline", type: "(.)", value: "engineer" },
   ],
 } as const;
-const indexedSearch = sourcingCrustSearchTransportRequestSchema.parse({
+const indexedSearch = crustIndexedSearchRequestSchema.parse({
   filters: { op: "and", conditions: [headlineCondition] },
-  fields: [...sourcingProfessionalSearchProjectionV1],
+  fields: [...crustProfessionalSearchProjectionV1],
   limit: 100,
   sorts: [{ field: "crustdata_person_id", order: "asc" }],
 });
 const rankedSearch = {
-  fields: [...sourcingProfessionalSearchProjectionV1, "fit"],
+  fields: [...crustProfessionalSearchProjectionV1, "fit"],
   filters: indexedSearch.filters,
   limit: 3,
   mode: "exact",
   search: { mode: "hybrid", query: "Backend engineer distributed systems" },
 };
 /** A resolved company cohort route: the person template inside the cohort. */
-const cohortPersonSearch = sourcingCrustSearchTransportRequestSchema.parse({
+const cohortPersonSearch = crustIndexedSearchRequestSchema.parse({
   ...indexedSearch,
   filters: {
     op: "and",
@@ -71,14 +65,6 @@ const cohortPersonSearch = sourcingCrustSearchTransportRequestSchema.parse({
       },
     ],
   },
-});
-const poolProbeFilters = strategyCrustdataGoldenVectors[0]?.expected;
-if (!poolProbeFilters) throw new Error("Expected a Strategy vector");
-const poolProbe = strategyPoolProbeWireRequestSchema.parse({
-  fields: ["crustdata_person_id"],
-  filters: poolProbeFilters,
-  limit: 1,
-  sorts: [{ field: "crustdata_person_id", order: "asc" }],
 });
 const cohortCompanySearch = crustCompanyCohortSearchRequestSchema.parse({
   fields: [
@@ -167,64 +153,6 @@ const adapters: readonly Readonly<{
       };
     },
   })),
-  {
-    adapter: "Strategy pool probe",
-    observe: async (rateCase) => {
-      const fetchApi = answering({ profiles: [], total_count: 24 }, rateCase);
-      const observation = await createCrustStrategyPoolProbe({
-        apiKey,
-        fetchApi,
-        random: zeroJitter,
-      }).probe(poolProbe);
-      return {
-        dispatches: fetchApi.mock.calls.length,
-        retryAfterMs: observation.retryAfterMs,
-        refused: observation.providerErrorCode === "provider_rate_limited",
-      };
-    },
-  },
-  {
-    adapter: "candidate import lookup",
-    observe: async (rateCase) => {
-      const fetchApi = answering({ profiles: [], total_count: 0 }, rateCase);
-      const { receipt } = await createCrustCandidateImportLookup({
-        apiKey,
-        fetchApi,
-        random: zeroJitter,
-      }).lookupExactNameAndCompany({
-        company: "Analytical Engines",
-        fullName: "Synthetic Person",
-        limit: 2,
-        maximumCreditsMilli: 60,
-      });
-      return {
-        dispatches: fetchApi.mock.calls.length,
-        retryAfterMs: receipt.retryAfterMs ?? null,
-        refused: receipt.providerErrorCode === "provider_rate_limited",
-      };
-    },
-  },
-  {
-    adapter: "signal probe",
-    observe: async (rateCase) => {
-      const fetchApi = answering(
-        { profiles: [{ crustdata_person_id: 7 }], total_count: 1 },
-        rateCase,
-      );
-      const result = await createCrustSignalProbe({
-        apiKey,
-        fetchApi,
-        random: zeroJitter,
-      }).probe({ flag: "open_to_work", providerPersonIds: [3, 7] }, context());
-      return {
-        dispatches: fetchApi.mock.calls.length,
-        retryAfterMs: result.metadata.retryAfterMs,
-        refused:
-          result.outcome !== "accepted" &&
-          result.errorCode === "provider_rate_limited",
-      };
-    },
-  },
   ...(["profile", "dev_platform"] as const).map((phase) => ({
     adapter: `Person Enrich (${phase === "profile" ? "Stage 2 and manual profile" : "GitHub follow-up"})`,
     observe: async (rateCase: CrustRateWindowCase) => {
@@ -294,30 +222,6 @@ const adapters: readonly Readonly<{
         refused:
           result.outcome !== "accepted" &&
           result.errorCode === "provider_rate_limited",
-      };
-    },
-  },
-  {
-    adapter: "Strategy indexed-value autocomplete",
-    observe: async (rateCase) => {
-      const fetchApi = vi.fn<typeof fetch>(async () =>
-        rateWindowResponse(
-          { suggestions: [{ value: "Synthetic Engines" }] },
-          rateCase,
-          { "x-credits-used": "0" },
-        ),
-      );
-      const observation = await createCrustStrategyAutocomplete({
-        apiKey,
-        fetchApi,
-      }).check({
-        field: "current_company_name",
-        requestedValue: "Synthetic Engines",
-      });
-      return {
-        dispatches: fetchApi.mock.calls.length,
-        retryAfterMs: observation.retryAfterMs,
-        refused: observation.outcome === "unverified",
       };
     },
   },

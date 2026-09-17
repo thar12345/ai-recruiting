@@ -577,11 +577,10 @@ is deterministic HTTP processing and never calls OpenAI. Role Brain generation
 continues to accept only persisted transcript lines; stored JD text is not added
 to its prompt. The checked Role Brain slice accepts pasted text or validated
 `.txt`, `.md`, and `.vtt` uploads, stores immutable transcript versions and stable source lines,
-and asynchronously extracts a nine-section grounded draft. Four mutually
+and asynchronously extracts a nine-section grounded draft. Two mutually
 exclusive dispatchers drain registered outbox events every minute: the A2 lane
 publishes exactly the two Role Brain events, the A3 lane publishes exactly the
-Company Brain event, the A4 lane publishes exactly the Strategy generation and
-Strategy-agent response events, and the generic lane publishes the remaining
+Company Brain event, and the generic lane publishes the remaining
 registered events. The Role and Company Brain workers consume their respective
 events, and `provision-role-sending-v1` consumes the role-sending events. The
 Role Brain workers reload transcript text inside sensitive
@@ -620,345 +619,6 @@ later edit makes the current version unapproved and relocks the existing tab
 gate. Approval does not activate the Draft Role and invokes no provider or
 Engineer B command; it does append the one campaign-copy drafting request
 described above.
-Every existing and newly created Role now has a Strategy root. Protected
-commands can persist generation or explicit-retry intent only when the Role
-Brain is exactly approved and the current Company Brain has supported schema-v2
-content. They pin immutable Brain, Strategy, prompt, and daily submission-policy
-inputs, append one IDs-only outbox row, and use fenced claim, heartbeat,
-completion, failure, dead-letter, and recovery functions. With an explicitly
-injected test fake, the A4 worker persists one immutable schema-v2 unapproved
-Strategy without approval or Feedback. The production workflow route selects
-the reviewed OpenAI generator or agent independently only when that
-capability's exact-`1`, default-off gate and the shared workflows-only key are
-both present; otherwise it injects the same unavailable port. The reviewed
-Strategy generation prompt v6 and Strategy-agent prompt v2 are seeded inactive;
-their immutable predecessors remain stored. Generation v6 keeps broad
-occupational alternatives and grounded title equivalents, and adds an explicit
-Role Brain inventory pass so every material, schema-expressible search signal is
-considered for a distinct Filter route rather than dropped merely to minimize
-the tree. The worker receives the Role Brain synthesized from the transcript,
-not raw transcript text. Mandatory eligibility remains outside the alternatives,
-and positive ranking criteria cover material Brain requirements. Flexible employer size, preferred technologies,
-and qualitative expectations stay in Criteria. The Filters schema and future
-Crustdata mapping are unchanged, and no new runtime rejection threshold was
-added. Synthetic candidate-cohort tests exercise recall and compatibility;
-live model quality and provider-pool performance remain unmeasured for v6.
-Inactive generation prompt v8 and agent prompt v4 bound retrieval instead: a
-covered location rule must bound every route, individual-contributor routes
-anchor on the current title and founder/executive exclusions are linked hard
-constraints. The workspace warns, without rejecting, when a covered location
-rule leaves a route unbounded. New Run requests read recently updated profiles
-first. An explicit, default-off pool-size estimate (`A4_STRATEGY_POOL_PROBE_ENABLED`
-plus the Crust key) runs one fenced one-row count and keeps only the total for
-24 hours; no probe or regeneration has run against a provider.
-Filters V3 adds closed seniority, job-function and company-status labels,
-years-of-experience, tenure and past-headcount bounds, recency in months,
-open-to-work, recent job change and no-current-employment signals and an
-all-words field of study, and refuses a route that requires contradictory
-leaves. New Runs, imports, pool probes and AI proposals require an approved V3
-Strategy; an approved V1 or V2 Strategy passes the existing zero-warning
-compatibility review first. Generation v9, agent v5, expansion v3 and
-feedback-review v3 prompts are seeded inactive. Bounded account canaries
-checked every V3 filter shape, the recency sort and the pool-size probe against
-Crust, and three consecutive synthetic v9 generations against OpenAI; nothing
-was activated.
-Filters V3 can name one to four retrieval routes, each with an intent, a share
-of the batch and a sort. A Run freezes them, runs one fenced Search per route,
-quarantines a person another route already returned and surfaces once; the
-Sourcing page shows per-route progress. Route-aware generation v10, agent v6,
-expansion v4 and feedback-review v4 prompts are seeded inactive, and behind the
-pool-probe gate generation regenerates at most twice against per-route pool
-counts. A bounded account canary checked route probes and orders and three
-consecutive synthetic v10 generations passed; nothing was activated.
-A route may instead be ranked: a grounded plain query ranks one alternative's
-exact filter pool through Crust hybrid Search, capped at the provider's
-100-result relevance window, and each result keeps the provider's fit tier as
-retrieval context for the Run panel, results and scorer, never as a criterion
-verdict. The Search adapter refuses a ranked request unless the default-off
-`A5_RANKED_ROUTE_ENABLED=1` is set, and ranked-route generation v11 and agent
-v7 prompts are seeded inactive. A bounded account canary checked the request
-shape and three consecutive synthetic v11 generations passed; nothing was
-activated.
-No hosted gate or provider account was activated. Guarded local A14 canaries
-and the A15 live-workflow acceptance
-run contacted the reviewed provider account with synthetic inputs. The final
-Strategy generation and Strategy-agent cases passed the production application
-schema, grounding and semantic checks; earlier failed canary evidence remains
-immutable. These manual calls did not activate prompts, persist product data or
-run through a hosted workflow. The live Role Sourcing page loads that persisted
-workspace through an active-Member-pair-checked read and submits exact generation
-or eligible retry
-commands without accepting a prompt. When a newer generation prompt is active
-than the one behind the current Strategy's nearest generated version, or its
-Filters contract is older than the V3 execution contract that prompt targets,
-the same request is accepted for an exact-current Strategy and the page offers
-Regenerate with the latest Strategy prompt behind a confirmation; the result is
-a new unapproved version and earlier versions stay in history. It distinguishes queued, processing,
-retrying, unreviewed, stale, legacy, inactive, failed, dead-lettered, and
-transport-unavailable states and shows stored version, Brain, prompt, model,
-usage, and grounding-reference provenance without invented names. Its
-post-commit outbox wake is best-effort; durable intent remains canonical. An
-active Member can directly replace exactly one Filters or Criteria block with a
-normalized reason; the sole two-block operation is the bounded hard-exclusion
-bundle. A material edit appends one immutable human-authored schema-v2 version
-and one schema-tagged Feedback Event, while a replay or canonical no-op adds no
-history. Exact-current approval is append-only and supplies a worker-only
-readiness projection; a later edit or changed Brain input makes it not ready
-again. A private Role conversation persists bounded Member and assistant
-messages, exact history cutoffs, grounded sources, turns, and full-after-state
-proposals. Submit and explicit retry enforce the stored twenty-five-per-Member-
-and-Role UTC-day policy and append only an IDs-only A4 event. The fenced worker
-can store a grounded answer, pushback, controlled refusal, or proposal. A
-proposal never applies automatically: an active Member must explicitly confirm
-the exact current base and acknowledge any contradiction warning, producing at
-most one immutable Strategy version and one Feedback Event; reject, replay,
-stale, and no-op paths produce neither. Confirmation preserves every unchanged
-item's inherited provenance and attributes only new or changed items to the
-originating Member message. The page now keeps Strategy, persisted Sourcing Run
-summaries, safe result pages, Candidate imports and Strategy expansion in
-independent loading boundaries. An active Member can explicitly activate a
-Draft Role and request one exact approved-Strategy Run; the request, bounded
-Search receipt, canonical professional snapshots, exclusions, contact-safety
-proofs and eligible evaluation intents are durable. Production Search remains
-unavailable until its acceptance gate, while tests inject a fake provider. The
-batch evaluator and bounded recovery path deliver exact work identities, reuse
-the single-candidate paid-call fence, append immutable completion revisions,
-and expose exact-state Retry missing, Close with failures and Cancel controls.
-Scoring remains behind an inactive prompt and independent default-off gate.
-A5-17 seeds inactive scorer prompt v3 and cost policy v3 for scoring policy 2.
-Once that pair is active, new Runs request Search projection V2 and store
-professional snapshot schema 2 with per-employment seniority, function, tenure,
-company status and headcount facts. Each Run pins a deterministic evidence
-profile per criterion when it is created. A criterion Search evidence cannot
-resolve stays unknown and leaves the score denominator, evidence coverage floors
-cap Tier 1 at 0.50 and Tier 2 at 0.35, and derived current-role and company
-tenure spans join the scoring input. Historical Runs and evaluations keep
-policy 1. Bounded, user-approved live canaries on 2026-09-11 (0.18 Crustdata
-credits and synthetic OpenAI scoring calls) confirmed the V2 projection and
-per-employment facts, and led to reading `normalized_title` through its
-`matched_title` and to letting the OpenAI scorer accept evaluation input schema 2. Nothing was activated.
-
-Candidate imports commit at most fifty explicitly selected private rows and one
-import-sourced Run before their IDs-only worker intent. Accepted evidence enters
-the same safety, evaluation and result pipeline; URL-only lookup remains a
-zero-dispatch A5-15 blocker. Imports neither trigger expansion nor satisfy the
-feedback prerequisite for a later Crust Run.
-
-For the latest successful, fully scored Crust completion, fewer than twenty
-qualified Tier 1/2 results can expose a bounded Strategy expansion request.
-Median positive-criterion evidence coverage below fifty percent, or no eligible
-evidence, yields manual review without an AI call. The request pins the exact
-completion/checksum, approved schema-v2 Strategy and Brain versions. A fenced
-worker validates one complete proposed after-state; the OpenAI adapter is
-selected only by its own exact-`1` workflows gate plus the shared key, and its
-prompt is seeded inactive. Nothing changes until an active Member reviews the
-exact before/after state, supplies a reason and acknowledges any firm-constraint
-warning. Confirming appends one unapproved `expansion_confirmed` Strategy and
-one Feedback Event; reject, replay, stale and no-change paths append no version.
-No action starts a search. The next sequence is optional expansion, approval of
-the current Strategy, A5-13 feedback review, approval of any resulting change,
-then an explicit Run request. Tests use fakes; no A5 provider call or hosted
-activation was made.
-
-The Sourcing page also loads a protected, bounded review of the latest fifty
-eligible feedback events before another Crust Run. A Member explicitly accepts
-an unchanged result or a readable grounded proposal. Changed acceptance appends
-an unapproved `feedback_confirmed` Strategy; that exact version remains readable
-and must be approved before the next Run. Empty feedback creates a free no-change
-review. Paid retry allowance is scoped to the exact completion, approved Strategy
-and frozen input corpus; free outcomes do not consume it. The dedicated feedback
-worker is registered, with an inactive prompt and default-off workflows gate.
-Proposal cost-policy activation and actual account acceptance remain A5-15 gates.
-
-Strategy hard exclusions are retrieval eligibility gates, not scored criteria.
-Candidate scoring projects only weighted criteria at their Strategy ordinals, so
-a hard exclusion anywhere in the Criteria block never reaches the model, the
-score denominator or evidence coverage. Crust Search enforces hard exclusions in
-every route's Filters. Imports bypass Filters, so an import Run's results panel
-lists the pinned hard exclusions as not checked and asks the Member to confirm
-each imported candidate against them.
-
-A5-19 adds employer facts and an attributed company-event feed. When
-`A5_EMPLOYER_FACTS_ENABLED=1` and the workflows Crust key select the adapter,
-`execute-sourcing-run-v1` registers the Run's ranked employers after scoring
-fan-out and resolves them through fenced Company Search (at most fifteen exact
-IDs per call) and at most fifteen Company Enrich calls, reusing the shared
-`company` endpoint permit, token gate, 30-day cache and a pinned 36,000
-milli-credit Run ceiling. The Sourcing page shows "employer facts loaded for N
-of M employers" from persisted request rows. Settings → Company events imports
-an attributed CSV (layoffs.fyi export, WARN notices or a Member CSV) through a
-protected, audited command and lists recent events with their attribution. The
-weekly `ingest-company-events-v1` cron stays inert unless its own feed gate and
-HTTPS feed address are set. Every gate is default-off. A bounded live canary
-verified the Company Search, Company Enrich and account-inventory shapes on
-2026-09-11; the adapter and stored openings windows now match them, and
-admission requires the probe-recorded company-endpoint proof
-(`employerFactsAdmissionV1`) rather than the person Search proof. The openings
-growth unit and the target account's recorded proof remain activation checks,
-and no feed has been called. PRO-205 bounds only consecutive admission waits,
-so ordinary 15 rpm Company Enrich pacing no longer stops a resolution part-way.
-A five-minute `recover-sourcing-employer-facts-v1` cron re-drives idle pending
-requests through the same fenced admission and closes requests stalled for
-thirty minutes. Receptivity signals now compute once, after every employer-fact
-request is loaded, skipped or terminally failed. The summary also shows Company
-Enrich progress and failed requests.
-
-A5-24 adds company-first routes. A Filters V3 route of kind `company_cohort`
-carries a provider-neutral company query (names, domains or industries from the
-Company Brain plus headcount, growth, acquisition and fundraise bounds, at most
-fifty companies) and retrieves people currently at, or recently departed from,
-that cohort. The Run freezes the compiled Company Search and pins
-`batch × 30 + Σ companyLimit × 30` milli-credits; `execute-sourcing-run-v1`
-resolves the cohort in `resolve-company-cohort-r{n}` through one fenced
-Company Search on the shared `company` permit and company admission proof,
-freezes `app.sourcing_run_route_cohorts`, and only then lets that route's
-person Search target the cohort's company identities. An empty or refused
-cohort fails the route instead of searching without it. The route stays
-refused without a provider call unless `A5_COMPANY_COHORT_ROUTE_ENABLED=1` and
-the Crust key select the adapter. Inactive generation prompt v12 and agent
-prompt v8, chained from v11 and v7 as their own activation set, propose at most
-one such route and only from companies a Company Brain item names; a synthetic
-OpenAI canary passed v12 three consecutive times. The
-Run panel shows each cohort's outcome and company names without provider
-identifiers. A bounded account canary verified the Company Search and person
-company-id filter shapes on 2026-09-12.
-
-PRO-186 adds inactive generation prompt v13 and agent prompt v9, chained from
-v12 and v8 as their own activation set: they write each Search-resolvable fact
-(location, seniority level, title, job function, headcount, company status,
-tenure and years of experience) as its own criterion in the phrasings the
-PRO-185 audit verified under classifier v3, keep prose criteria separate, and
-under pool feedback return every company cohort route's company query exactly
-unless that route is too narrow, because a cohort pool count is only an upper
-bound. Regeneration pool evidence now carries each cohort route's company query.
-Inactive expansion and feedback-review prompts v5 carry the company-first route
-schema, so a proposal over a Strategy with ranked or cohort routes can keep
-them; a ranked query word or cohort company outside the Brains or the base
-Strategy is refused. The Run panel's reservation line includes the cohort
-Company Search ceiling. Synthetic OpenAI canary evidence is under
-`docs/plans/a5-crustdata-sourcing/evidence/pro-186/`.
-
-PRO-203 keeps a company cohort route's share and a Strategy generation
-refusal's cause. `execute-sourcing-run-v1` resolves every company cohort before
-the first person Search, counts each resolved cohort's narrowed person request
-with one fenced `limit: 1` probe inside a new pinned 30 milli-credit per-route
-ceiling, and freezes an immutable per-generation route allocation: a cohort
-that matched no company, or fewer people than the 25-row route minimum, gives
-its share to the other routes within their row maximums, and the Run panel
-shows each changed limit and why. A refused generation attempt now stores its
-closed validation sub-code; with pool refinement on, a refused candidate is
-retried within the three-call budget, the job fails with the last refusal's
-codes only when no candidate was valid, and a route kept out of range by a
-refused regeneration says so in the Strategy panel. Inactive generation prompt
-v14 and agent prompt v10 keep anti-pattern coverage above the Criteria limit
-and keep a company cohort's person template to its location boundary and one
-core title family.
-
-PRO-210 pins an immutable route policy on every new Run. Route policy V2
-(`sourcing-run-routes-2026-09-13-v2`) lowers the per-route minimum from 25 to 10
-rows, so four routes in a 100-row batch are planned by their shares instead of
-25 each; earlier Runs keep V1. When a counted company cohort's narrowed pool is
-below that minimum, the worker spends one more fenced `limit: 1` count on the
-cohort condition alone, and the frozen allocation records whether the cohort
-itself had too few people or the route's filters excluded them; the Run panel
-says which. A recently-left cohort's person request now matches the template's
-title includes against past roles, never a current title, so people between
-jobs stay in its pool. A bounded live canary (PRO-213, 0.42 Crustdata credits)
-confirmed that this request returns people and that the account cannot bind the
-cohort's end date to the cohort employment, so any ended employment can meet
-its recency bound. The Strategy and Run panels warn when a run size would
-not follow the route shares. Strategy generation AI runs now record the cost of
-their reported usage. Inactive generation prompt v15 and agent prompt v11 write
-weighted criteria as facts Search snapshots and enriched profiles state, and
-`pnpm local:ai:prompts` can activate v14/v10 and v15/v11 by id.
-
-PRO-216 lets generation v15 load: every Strategy input loader now accepts a
-prompt template of up to 64,000 code points, a pgTAP guard fails when a seeded
-Strategy template exceeds that, and `pnpm local:ai:prompts` refuses to activate
-one. A claimed input a loader refuses fails its job at once with the closed
-cause `strategy_input_invalid` (expansion and feedback review settle as
-`input_invalid`) instead of retrying until it dead-letters with no cause.
-
-A5-18 adds deterministic receptivity signals. After scoring fan-out,
-reconciliation and any gated employer facts and retrieval probe settle,
-`execute-sourcing-run-v1` computes each eligible, currently unsuppressed
-result's eighteen signals in `packages/domain/src/candidate-signals.ts` from
-dated employment (tenure, vesting windows, between jobs, recently left, title
-stagnation, management drift, shutdown status and founder history), profile
-recency, persisted employer facts, attributed layoff events and filter-only
-retrieval flags, in named `compute-candidate-signals-{n}` steps of at most fifty.
-An input that cannot settle a signal leaves it `unknown`, and coverage is
-reported. The receptivity score is the active immutable policy's baseline plus
-met weights, clamped to 0–100; `app.candidate_signal_policies` seeds
-`candidate-signals-2026-09-11-v1` active with a checksum shared with the domain
-constant, and `app.candidate_signal_evaluations` stores one immutable evaluation
-per result and policy. When employer facts were not requested, their four
-signals stay unknown. The results page reads Fit, Receptivity or Quadrant order,
-shows signal chips, a Fit × Receptivity quadrant badge, the needs-enriched-
-evidence badge and a Run summary with each route's own pool, a labelled
-combined figure and median coverage; nothing on it mutates. Signals contact no provider. The open-to-work and
-recently-changed-jobs retrieval probe (fenced `signal_probe` Searches of at
-most 100 accepted identities per flag) runs only behind workflows-only
-`A5_SIGNAL_PROBE_ENABLED=1` plus the Crust key; bounded canaries (0.45 credits)
-proved both flag filters beside an identity list of up to five with
-identity-only, per-match billing. Criterion evidence classifier v2 gives
-relocation or remote clauses their own `relocation` kind, which may be matched
-or unknown but never missed; scorer prompt v4 and cost policy v4 carry that
-rule and are seeded inactive.
-
-A5-21 adds two-stage fit scoring. Candidate evaluations and scoring work carry
-an evidence stage, and each result points at its accepted evaluation (stage 2
-once enriched), which counts, completion revisions, history and the results
-page read; historical evaluations stay valid. Once a Crust Run has completed and
-its receptivity signals have settled, `enrich-sourcing-top-k-v1` enriches at most the active policy's top 60 results
-(quadrant, then score times receptivity, with suppression rechecked) through
-fenced Person Enrich calls on the `profile` endpoint, stores profile-enrich
-snapshots, requests an identity-free GitHub follow-up only for thin engineering
-profiles (at most 30) and rescores them with the existing scorer. A Member can
-request one result's enrichment with one replacement from the Sourcing results
-page. `A5_PERSON_ENRICH_ENABLED` and `A5_GITHUB_ENRICH_ENABLED` are
-workflows-only, exact-`1` and default-off; scorer prompt v5 and cost policy v5
-are seeded inactive. Bounded canaries on 2026-09-12 (5.12 credits) verified the
-Person Enrich shape and prices.
-
-PRO-185 keeps every scoring input inside its reviewed bounds. The evaluation
-input omits whole least-relevant records until it fits the 300-field input
-contract, then trims values to the bytes the pinned prompt and manifest leave;
-an input that still cannot fit ends as `input_too_large` (before a claim, or as
-an undispatched settled attempt) instead of `provider_not_configured`, and the
-results page says so. The results summary lists each retrieval route's own pool
-beside a combined figure that is only a sum of reported route pools. A bounded
-canary (0.18 credits) showed Crust `metadata.updated_at` is the provider's
-refresh time, so signal policy `candidate-signals-2026-09-12-v2` is active and
-gives `profile_updated_within_30d` no weight. New Runs pin criterion evidence
-classifier v3, which resolves structured company-status, tenure and job-function
-phrasings that v2 filed as prose.
-
-PRO-204 fixes the Stage-2 losses of the end-state String AI Run. An unknown
-finding may cite any supplied field with a null or exact value, and a sentence
-may end with closing quotation marks; both rules had refused valid enriched
-output. A failed scoring attempt stores a closed failure sub-code, a definite
-and unbilled provider failure (HTTP 5xx, 409 or a connection never established)
-is retried once inside the same attempt and lease, and a lost connection is
-never re-sent. The results summary reports enriched profiles and Stage-2 scored
-results separately, and a failed rescore explains its cause. New Runs pin
-criterion evidence classifier v4, which lets a title-family criterion such as
-"infrastructure, data or full stack engineer title" resolve on Search.
-
-PRO-211 keeps an unattended Run moving after one Stage-1 transport loss and
-gives Stage 2 its own limits. A connection lost before any response, with no
-usage and no response id, is retried once inside the same attempt; a response
-cut at the output cap and an elapsed deadline store their own closed sub-codes
-and are not retried. Automatic top-K enrichment now starts for a partially
-completed Crust Run over its succeeded Stage-1 results. Inactive cost policy v6
-keeps the Stage-1 limits and pins 8,000 output tokens and 90 seconds for Stage
-2, sized from String AI-sized synthetic measurements. PRO-217 makes a Stage-2
-work item and its attempt reserve that Stage-2 amount (224 milli-USD under v6)
-instead of refusing every Stage-2 claim, and repairs pending Stage-2 work that
-was registered with the Stage-1 amount. The results summary
-reports median evidence coverage per stage and shows a released route with its
-cause and a zero count.
-
 Contacted/In-sequence loads through Sending's protected
 `private.load_role_contact_counts` projection. Each Role's count failure remains
 explicitly unavailable without failing the independently loaded dashboard. Company
@@ -1047,19 +707,14 @@ has no mutation controls. The protected campaign-wide HeyReach operand counts
 current LinkedIn-only Memberships with no export-row lineage independently of
 pagination; bounced manual exports and repeat exports do not alter that count.
 The protected public Publish action on the Members card writes this durable
-intent and contacts no provider in its transaction. The A5 import path creates candidates through the shared pipeline. The registered enrichment parent and child
-are described below. The mutually exclusive generic, A2, A3, A4,
-and A5 durable dispatchers are checked; `pnpm test:integration` proves a
+intent and contacts no provider in its transaction. The registered enrichment parent and child
+are described below. The mutually exclusive generic, A2,
+and A3 durable dispatchers are checked; `pnpm test:integration` proves a
 registered generic row goes `pending → succeeded` through the local Inngest
 server. It also exercises transcript storage, initial Role Brain generation and
-approval, weekly Role Brain diff, Company Brain retry, Strategy generation,
-direct edit, confirmation-only agent application, exact-current approval, and
+approval, weekly Role Brain diff, Company Brain retry, and
 content-bearing readiness through the real local database with test-only fakes.
-Its exact registry assertion includes the A5 Search, import, scoring, expansion, feedback review,
-and recovery functions; focused suites exercise those workers with injected
-providers.
-Duplicate deliveries add no Role Brain version, and the non-ready Strategy
-assertion is content-free. The
+Duplicate deliveries add no Role Brain version. The
 web app adds Google OAuth initiation, a PKCE callback, SSR cookie refresh,
 continuing Member authorization, logout, and an authoritative Settings
 allowlist around the remaining fixture-backed surfaces. The hosted Google
@@ -1375,23 +1030,23 @@ remain separately controlled actions. A committed revocation blocks future
 admissions; it does not cancel an already admitted or in-flight provider
 effect.
 
-| Route                              | Current surface                                                                                           |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `/`                                | redirects to the Roles workspace                                                                          |
-| `/login`                           | sole public human product entry                                                                           |
-| `/not-authorized`                  | generic Auth denial transition with logout                                                                |
-| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                                    |
-| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                                      |
-| `/roles/[roleId]/sourcing`         | live Strategy, A5 Run/results/imports, lifecycle controls, thin-Run expansion and pre-run feedback review |
-| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                                                  |
-| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                                         |
-| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                                       |
-| `/triage`                          | grouped reply list and thread workspace                                                                   |
-| `/companies`                       | live persisted Company listing and detail links                                                           |
-| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                                      |
-| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence                              |
-| `/settings/company-events`         | live attributed company-event CSV import and recent events                                                |
-| `/dev/design-system` (development) | colour, typography, and component reference                                                               |
+| Route                              | Current surface                                                              |
+| ---------------------------------- | ---------------------------------------------------------------------------- |
+| `/`                                | redirects to the Roles workspace                                             |
+| `/login`                           | sole public human product entry                                              |
+| `/not-authorized`                  | generic Auth denial transition with logout                                   |
+| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                       |
+| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                         |
+| `/roles/[roleId]/sourcing`         | fixture-backed preview                                                       |
+| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                     |
+| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                            |
+| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                          |
+| `/triage`                          | grouped reply list and thread workspace                                      |
+| `/companies`                       | live persisted Company listing and detail links                              |
+| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                         |
+| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence |
+| `/settings/company-events`         | live attributed company-event CSV import and recent events                   |
+| `/dev/design-system` (development) | colour, typography, and component reference                                  |
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives
@@ -1574,13 +1229,3 @@ database; ordinary releases continue to require compatible serving applications.
 - [Environments, secrets, and deployment](docs/ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md)
 - [Operations runbooks](docs/OPERATIONS_RUNBOOKS.md)
 - [Architecture decisions](docs/adr/README.md)
-
-### A5 workflow acceptance
-
-The A5 provider-free acceptance journey is wired into `pnpm test:integration`
-and the production browser suite. It creates a Role, generates durable Search
-and scoring work, and resumes from 200 committed evaluations using fresh worker
-connections. Its requirement and fault mapping is in
-[the A5 acceptance evidence](docs/plans/a5-crustdata-sourcing/acceptance-evidence.md).
-This suite uses explicit test-only providers. Actual account acceptance and
-hosted activation remain separate A5-15 gates.

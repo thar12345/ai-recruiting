@@ -99,12 +99,6 @@ model campaign_versions {
   @@schema("app")
 }
 
-model candidate_import_row_revisions {
-  candidate_import_profile_references candidate_import_profile_references?
-
-  @@schema("app")
-}
-
 model roles {
   campaigns     campaigns?
   sourcing_runs sourcing_runs?
@@ -132,12 +126,6 @@ model company_brain_versions {
 
 model person_profile_snapshots {
   people_people_current_profile_snapshot_id_idToperson_profile_snapshots people?
-
-  @@schema("app")
-}
-
-model contact_safety_checks {
-  other_contact_safety_checks contact_safety_checks?
 
   @@schema("app")
 }
@@ -195,12 +183,6 @@ model conversations {
 
 model message_drafts {
   submissions_submissions_source_draft_id_company_id_role_id_candidacy_idTomessage_drafts submissions?
-
-  @@schema("app")
-}
-
-model strategy_messages {
-  strategy_agent_turns_strategy_agent_turns_member_message_id_conversation_id_strategy_id_role_id_company_idTostrategy_messages strategy_agent_turns?
 
   @@schema("app")
 }
@@ -290,10 +272,6 @@ test("normalizes every reviewed many-side relation including historical sourcing
   assert.match(sanitized, /sequence_send_plans\s+sequence_send_plans\[\]/u);
   assert.match(
     sanitized,
-    /strategy_agent_turns_strategy_agent_turns_member_message_id_conversation_id_strategy_id_role_id_company_idTostrategy_messages\s+strategy_agent_turns\[\]/u,
-  );
-  assert.match(
-    sanitized,
     /reply_label_event_notes\s+reply_label_event_notes\[\]/u,
   );
   assert.match(
@@ -303,7 +281,7 @@ test("normalizes every reviewed many-side relation including historical sourcing
   assert.doesNotMatch(sanitized, /sourcing_runs\s+sourcing_runs\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    24,
+    21,
   );
 });
 

@@ -1,12 +1,10 @@
-import {
-  sourcingCrustSearchTransportRequestSchema,
-  sourcingProfessionalSearchProjectionV1,
-} from "@provena/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createCrustProfessionalSearch } from "../../src/crust/professional-search.ts";
 import {
+  crustIndexedSearchRequestSchema,
   crustProfessionalSearchApiVersion,
+  crustProfessionalSearchProjectionV1,
   crustProfessionalSearchUrl,
   parseCrustProfessionalSearchResponse,
 } from "../../src/crust/professional-search-contract.ts";
@@ -14,7 +12,7 @@ import {
 vi.mock("server-only", () => ({}));
 
 function request(limit = 300) {
-  return sourcingCrustSearchTransportRequestSchema.parse({
+  return crustIndexedSearchRequestSchema.parse({
     filters: {
       op: "and",
       conditions: [
@@ -30,7 +28,7 @@ function request(limit = 300) {
         },
       ],
     },
-    fields: [...sourcingProfessionalSearchProjectionV1],
+    fields: [...crustProfessionalSearchProjectionV1],
     limit,
     sorts: [{ field: "crustdata_person_id", order: "asc" }],
   });
@@ -147,7 +145,7 @@ describe("Crust Professional Search", () => {
 
   function rankedRequest() {
     return {
-      fields: [...sourcingProfessionalSearchProjectionV1, "fit"],
+      fields: [...crustProfessionalSearchProjectionV1, "fit"],
       filters: request().filters,
       limit: 3,
       mode: "exact",

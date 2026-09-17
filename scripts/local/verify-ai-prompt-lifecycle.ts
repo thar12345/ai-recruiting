@@ -8,7 +8,6 @@ import {
 import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
 import {
   createLocalPromptLifecycleSavepointRepository,
-  reviewedLocalStrategyPrompts,
   runPromptLifecycleTransaction,
   type PromptLifecycleResult,
   type ReviewedPromptExpectation,
@@ -18,6 +17,18 @@ const capability = "local_prompt_lifecycle_verification";
 const priorPromptId = "fa100000-0000-4000-8000-000000000001";
 const targetPromptId = "fa100000-0000-4000-8000-000000000002";
 const promptIds = Object.freeze([priorPromptId, targetPromptId]);
+/**
+ * A second, unrelated capability seeded alongside the exercised pair. Its one
+ * prompt must stay exactly as seeded throughout: proof that the lifecycle
+ * lock and its retire/activate predicates never cross a capability boundary.
+ */
+const controlCapability = "local_prompt_lifecycle_control";
+const controlPromptId = "fa100000-0000-4000-8000-000000000003";
+const allSyntheticIds = Object.freeze([
+  priorPromptId,
+  targetPromptId,
+  controlPromptId,
+]);
 const schemaJson = '{"type":"object"}';
 const schemaHash =
   "ff419ebbeba438f66900abe77818ce940702bdfe70fa173cb94beecee8d3f112";
@@ -96,10 +107,20 @@ async function seedSyntheticPrompts(client: Client): Promise<boolean> {
          ($1::uuid,$2,1,'openai','synthetic-model','synthetic-prior-template-v1',
           $3::jsonb,$4,pg_catalog.transaction_timestamp()),
          ($5::uuid,$2,2,'openai','synthetic-model','synthetic-reviewed-template-v2',
+          $3::jsonb,$4,null),
+         ($6::uuid,$7,1,'openai','synthetic-model','synthetic-control-template-v1',
           $3::jsonb,$4,null)`,
-    [priorPromptId, capability, schemaJson, schemaHash, targetPromptId],
+    [
+      priorPromptId,
+      capability,
+      schemaJson,
+      schemaHash,
+      targetPromptId,
+      controlPromptId,
+      controlCapability,
+    ],
   );
-  return result.rowCount === 2;
+  return result.rowCount === 3;
 }
 
 async function stillOwnsLocalTarget(
@@ -126,24 +147,25 @@ function matchesResult(
   );
 }
 
+function controlUndisturbed(actual: readonly LifecycleRow[] | null): boolean {
+  return matchesLifecycle(actual, [
+    { active: false, id: controlPromptId, retired: false },
+  ]);
+}
+
 async function exerciseLifecycle(
   client: Client,
   runtime: ActiveLocalSupabaseRuntime,
 ): Promise<boolean> {
-  const reviewedIds = reviewedLocalStrategyPrompts.map((prompt) => prompt.id);
-  const reviewedBefore = await loadLifecycle(client, reviewedIds);
-  const syntheticBefore = await loadLifecycle(client, promptIds);
-  if (
-    reviewedBefore === null ||
-    reviewedBefore.length !== reviewedIds.length ||
-    reviewedBefore.some((row) => row.active || row.retired) ||
-    syntheticBefore === null ||
-    syntheticBefore.length !== 0
-  ) {
-    return failAt("reviewed_prompt_preflight");
+  const before = await loadLifecycle(client, allSyntheticIds);
+  if (before === null || before.length !== 0) {
+    return failAt("synthetic_preflight");
   }
   if (!(await seedSyntheticPrompts(client))) {
     return failAt("synthetic_seed");
+  }
+  if (!controlUndisturbed(await loadLifecycle(client, [controlPromptId]))) {
+    return failAt("control_prompt_seeded_state");
   }
   const activate = await runPromptLifecycleTransaction(
     "activate",
@@ -164,6 +186,9 @@ async function exerciseLifecycle(
   ) {
     return failAt("synthetic_activation_state");
   }
+  if (!controlUndisturbed(await loadLifecycle(client, [controlPromptId]))) {
+    return failAt("control_prompt_disturbed_by_activation");
+  }
   const replay = await runPromptLifecycleTransaction(
     "activate",
     [expectation],
@@ -175,12 +200,9 @@ async function exerciseLifecycle(
       `synthetic_replay_${"failure" in replay ? replay.failure : "result"}`,
     );
   }
-  return matchesLifecycle(
-    await loadLifecycle(client, reviewedIds),
-    reviewedBefore,
-  )
+  return controlUndisturbed(await loadLifecycle(client, [controlPromptId]))
     ? true
-    : failAt("reviewed_prompt_postflight");
+    : failAt("control_prompt_disturbed_by_replay");
 }
 
 async function verifyAiPromptLifecycle(): Promise<boolean> {
@@ -225,15 +247,8 @@ async function verifyAiPromptLifecycle(): Promise<boolean> {
       }
       if (connected && rolledBack) {
         try {
-          const synthetic = await loadLifecycle(client, promptIds);
-          const reviewed = await loadLifecycle(
-            client,
-            reviewedLocalStrategyPrompts.map((prompt) => prompt.id),
-          );
-          databaseClean =
-            synthetic?.length === 0 &&
-            reviewed?.length === reviewedLocalStrategyPrompts.length &&
-            reviewed.every((row) => !row.active && !row.retired);
+          const synthetic = await loadLifecycle(client, allSyntheticIds);
+          databaseClean = synthetic?.length === 0;
         } catch {
           failAt("post_rollback_check");
         }

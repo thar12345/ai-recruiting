@@ -1,31 +1,21 @@
 import "server-only";
 
-import {
-  unavailableEmployerFacts,
-  type EmployerFactsCallContext,
-  type EmployerFactsErrorCode,
-  type EmployerFactsMetadata,
-  type EmployerFactsOutcome,
-  type EmployerFactsPort,
-} from "@provena/application";
-import {
-  employerFactEnrichObservationSchema,
-  employerFactSearchObservationSchema,
-  employerFactsPolicyV1,
-  type EmployerFactEnrichObservation,
-  type EmployerFactSearchObservation,
-  type EmployerFundingRound,
-} from "@provena/contracts";
-import { canonicalStrategyJson } from "@provena/domain";
+import { z } from "zod";
 
 import {
+  crustProfessionalSearchHttpFailure,
+  type ProfessionalSearchCallContext,
+  type ProfessionalSearchErrorCode,
+  type ProfessionalSearchMetadata,
+} from "./professional-search-contract.ts";
+import {
   BodySizeLimitError,
+  crustResponseChecksum,
   DeadlineError,
   MalformedBodyError,
   readJson,
 } from "./http.ts";
 import { readCrustReceiptMetadata } from "./metadata.ts";
-import { crustProfessionalSearchHttpFailure } from "./professional-search-contract.ts";
 
 export const crustCompanySearchUrl =
   "https://api.crustdata.com/company/search" as const;
@@ -60,12 +50,75 @@ const searchResponseByteLimit = 2 * 1024 * 1024;
 // breakdowns; the bound leaves room for large employers whose call is billed.
 const enrichResponseByteLimit = 4 * 1024 * 1024;
 
+/** Company Search accepts at most this many exact IDs in one `in` filter. */
+const crustCompanySearchCompaniesPerCallMaximum = 15;
+
 type ContractResult<T> =
   | Readonly<{ ok: true; value: T }>
-  | Readonly<{ ok: false; errorCode: EmployerFactsErrorCode }>;
+  | Readonly<{ ok: false; errorCode: ProfessionalSearchErrorCode }>;
 
-const providerIdSchema =
-  employerFactSearchObservationSchema.shape.providerCompanyId;
+const crustProviderCompanyIdSchema = z.number().int().positive();
+
+const crustEmployerFactBasisPointsSchema = z
+  .number()
+  .int()
+  .min(-10_000)
+  .max(1_000_000)
+  .nullable();
+const crustEmployerFactTokenSchema = z.string().min(1).max(80).nullable();
+const crustEmployerFactTextSchema = z.string().min(1).nullable();
+const crustEmployerFactIsoDateSchema = z.string().min(1).nullable();
+const crustEmployerFactNonnegativeIntegerSchema = z
+  .number()
+  .int()
+  .min(0)
+  .nullable();
+
+const crustEmployerFactBaseObservationShape = {
+  acquisitionStatus: crustEmployerFactTokenSchema,
+  companyName: crustEmployerFactTextSchema,
+  headcountGrowth12mBp: crustEmployerFactBasisPointsSchema,
+  headcountGrowth1mBp: crustEmployerFactBasisPointsSchema,
+  headcountGrowth3mBp: crustEmployerFactBasisPointsSchema,
+  headcountGrowth6mBp: crustEmployerFactBasisPointsSchema,
+  headcountTotal: crustEmployerFactNonnegativeIntegerSchema,
+  lastFundingRoundType: crustEmployerFactTokenSchema,
+  lastFundraiseOn: crustEmployerFactIsoDateSchema,
+  providerCompanyId: crustProviderCompanyIdSchema,
+};
+
+/** Company-level facts only: never employee reviews, news bodies or people. */
+export const crustEmployerFactSearchObservationSchema = z
+  .object(crustEmployerFactBaseObservationShape)
+  .strict();
+export type CrustEmployerFactSearchObservation = z.output<
+  typeof crustEmployerFactSearchObservationSchema
+>;
+
+const crustEmployerFundingRoundSchema = z
+  .object({
+    amountUsd: crustEmployerFactNonnegativeIntegerSchema,
+    announcedOn: crustEmployerFactIsoDateSchema,
+    roundType: crustEmployerFactTokenSchema,
+  })
+  .strict();
+export type CrustEmployerFundingRound = z.output<
+  typeof crustEmployerFundingRoundSchema
+>;
+
+export const crustEmployerFactEnrichObservationSchema = z
+  .object({
+    ...crustEmployerFactBaseObservationShape,
+    fundingRounds: z.array(crustEmployerFundingRoundSchema).nullable(),
+    jobOpeningsCount: crustEmployerFactNonnegativeIntegerSchema,
+    jobOpeningsGrowth12mBp: crustEmployerFactBasisPointsSchema,
+    jobOpeningsGrowth3mBp: crustEmployerFactBasisPointsSchema,
+    newsTitles: z.array(z.string()).nullable(),
+  })
+  .strict();
+export type CrustEmployerFactEnrichObservation = z.output<
+  typeof crustEmployerFactEnrichObservationSchema
+>;
 
 /** Closed Company Search request: one exact-ID `in` filter, at most fifteen IDs. */
 export function parseCrustCompanySearchRequest(input: unknown): ContractResult<
@@ -89,9 +142,9 @@ export function parseCrustCompanySearchRequest(input: unknown): ContractResult<
   if (
     !Array.isArray(ids) ||
     ids.length < 1 ||
-    ids.length > employerFactsPolicyV1.searchCompaniesPerCallMaximum ||
+    ids.length > crustCompanySearchCompaniesPerCallMaximum ||
     new Set(ids).size !== ids.length ||
-    ids.some((id) => !providerIdSchema.safeParse(id).success)
+    ids.some((id) => !crustProviderCompanyIdSchema.safeParse(id).success)
   )
     return { ok: false, errorCode: "provider_invalid_request" };
   return {
@@ -119,7 +172,7 @@ export function parseCrustCompanyEnrichRequest(input: unknown): ContractResult<
     typeof input !== "object" ||
     input === null ||
     Object.keys(input).join(",") !== "providerCompanyId" ||
-    !providerIdSchema.safeParse(
+    !crustProviderCompanyIdSchema.safeParse(
       (input as { providerCompanyId: unknown }).providerCompanyId,
     ).success
   )
@@ -242,8 +295,8 @@ function baseObservation(
 
 function searchObservation(
   company: unknown,
-): EmployerFactSearchObservation | null {
-  const candidate = employerFactSearchObservationSchema.safeParse(
+): CrustEmployerFactSearchObservation | null {
+  const candidate = crustEmployerFactSearchObservationSchema.safeParse(
     baseObservation(company, searchGrowthKeys),
   );
   return candidate.success ? candidate.data : null;
@@ -254,10 +307,12 @@ function searchObservation(
  * is a fund the company raised as an investor, not a round it took. Investor
  * names and permalinks are never read.
  */
-function fundingRounds(value: unknown): readonly EmployerFundingRound[] | null {
+function fundingRounds(
+  value: unknown,
+): readonly CrustEmployerFundingRound[] | null {
   if (value === undefined || value === null) return null;
   if (!Array.isArray(value)) return null;
-  const rounds = value.flatMap((round): EmployerFundingRound[] => {
+  const rounds = value.flatMap((round): CrustEmployerFundingRound[] => {
     if (record(round) === null || path(round, ["is_fund"]) === true) return [];
     return [
       {
@@ -325,9 +380,9 @@ export function fractionToBasisPoints(value: unknown): number | null {
 
 function enrichObservation(
   company: unknown,
-): EmployerFactEnrichObservation | null {
+): CrustEmployerFactEnrichObservation | null {
   const openingsGrowth = path(company, ["hiring", "openings_growth_percent"]);
-  const candidate = employerFactEnrichObservationSchema.safeParse({
+  const candidate = crustEmployerFactEnrichObservationSchema.safeParse({
     ...baseObservation(company, enrichGrowthKeys),
     fundingRounds: fundingRounds(path(company, ["funding", "milestones"])),
     jobOpeningsCount: nonnegativeInteger(
@@ -368,7 +423,7 @@ function projectCompanies<T extends { providerCompanyId: number }>(
 export function parseCrustCompanySearchResponse(
   body: unknown,
   requested: readonly number[],
-): ContractResult<readonly EmployerFactSearchObservation[]> {
+): ContractResult<readonly CrustEmployerFactSearchObservation[]> {
   const companies = path(body, ["companies"]);
   if (!Array.isArray(companies))
     return { ok: false, errorCode: "provider_response_malformed" };
@@ -382,7 +437,7 @@ export function parseCrustCompanySearchResponse(
 export function parseCrustCompanyEnrichResponse(
   body: unknown,
   requested: readonly number[],
-): ContractResult<readonly EmployerFactEnrichObservation[]> {
+): ContractResult<readonly CrustEmployerFactEnrichObservation[]> {
   if (!Array.isArray(body))
     return { ok: false, errorCode: "provider_response_malformed" };
   if (body.length > requested.length)
@@ -409,22 +464,70 @@ export type CrustEmployerFactsOptions = Readonly<{
   random?: () => number;
 }>;
 
-const unknownMetadata: EmployerFactsMetadata = Object.freeze({
+export type CrustEmployerFactsReceipt<T> = Readonly<{
+  observations: readonly T[];
+  responseBytes: number;
+  responseChecksum: string;
+}>;
+
+export type CrustEmployerFactsOutcome<T> =
+  | Readonly<{
+      outcome: "accepted";
+      value: CrustEmployerFactsReceipt<T>;
+      metadata: ProfessionalSearchMetadata;
+      dispatched: true;
+    }>
+  | Readonly<{
+      outcome: "failed";
+      errorCode: ProfessionalSearchErrorCode;
+      metadata: ProfessionalSearchMetadata;
+      dispatched: boolean;
+    }>
+  | Readonly<{
+      outcome: "ambiguous";
+      errorCode: "provider_timeout" | "provider_unavailable";
+      metadata: ProfessionalSearchMetadata;
+      dispatched: true;
+    }>;
+
+export interface CrustEmployerFactsPort {
+  readonly provider: "crust";
+  readonly searchCompanies: (
+    request: unknown,
+    context: ProfessionalSearchCallContext,
+  ) => Promise<CrustEmployerFactsOutcome<CrustEmployerFactSearchObservation>>;
+  readonly enrichCompany: (
+    request: unknown,
+    context: ProfessionalSearchCallContext,
+  ) => Promise<CrustEmployerFactsOutcome<CrustEmployerFactEnrichObservation>>;
+}
+
+const unknownMetadata: ProfessionalSearchMetadata = Object.freeze({
   creditsUsedMilli: null,
   privateRequestId: null,
   rateRemaining: null,
   retryAfterMs: null,
 });
 
-async function sha256(value: unknown): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(canonicalStrategyJson(value)),
-  );
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-}
+export const unavailableEmployerFacts: CrustEmployerFactsPort = Object.freeze({
+  provider: "crust",
+  searchCompanies: async (): Promise<
+    CrustEmployerFactsOutcome<CrustEmployerFactSearchObservation>
+  > => ({
+    outcome: "failed",
+    errorCode: "provider_not_configured",
+    dispatched: false,
+    metadata: unknownMetadata,
+  }),
+  enrichCompany: async (): Promise<
+    CrustEmployerFactsOutcome<CrustEmployerFactEnrichObservation>
+  > => ({
+    outcome: "failed",
+    errorCode: "provider_not_configured",
+    dispatched: false,
+    metadata: unknownMetadata,
+  }),
+});
 
 async function dispatch<T>(
   options: CrustEmployerFactsOptions,
@@ -436,8 +539,8 @@ async function dispatch<T>(
     tier: "search" | "enrich";
     parse: (body: unknown) => ContractResult<readonly T[]>;
   }>,
-  context: EmployerFactsCallContext,
-): Promise<EmployerFactsOutcome<T>> {
+  context: ProfessionalSearchCallContext,
+): Promise<CrustEmployerFactsOutcome<T>> {
   const now = options.now ?? Date.now;
   const startedAt = now();
   const suppliedDeadline =
@@ -549,7 +652,7 @@ async function dispatch<T>(
       value: Object.freeze({
         observations: parsed.value,
         responseBytes,
-        responseChecksum: await sha256({
+        responseChecksum: await crustResponseChecksum({
           observations: parsed.value,
           tier: input.tier,
         }),
@@ -591,10 +694,10 @@ async function dispatch<T>(
  */
 export function createCrustEmployerFacts(
   options: CrustEmployerFactsOptions,
-): EmployerFactsPort {
+): CrustEmployerFactsPort {
   const apiKey = options.apiKey?.trim();
   if (!apiKey) return unavailableEmployerFacts;
-  const port: EmployerFactsPort = {
+  const port: CrustEmployerFactsPort = {
     provider: "crust",
     async searchCompanies(request, context) {
       const parsed = parseCrustCompanySearchRequest(request);

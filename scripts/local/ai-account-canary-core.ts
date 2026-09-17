@@ -4,13 +4,7 @@ export type CanaryCaseId =
   | "role-brain-diff-synthetic-v1"
   | "company-brain-public-openai-v1"
   | "company-brain-public-openai-grounding-v2"
-  | "company-brain-honest-unknown-v1"
-  | "strategy-generation-synthetic-v1"
-  | "strategy-generation-normalized-v2"
-  | "strategy-generation-grounded-v3"
-  | "strategy-generation-partitioned-v4"
-  | "strategy-agent-synthetic-v1"
-  | "strategy-agent-grounded-v2";
+  | "company-brain-honest-unknown-v1";
 
 export interface CanaryCasePlan {
   readonly a15Jobs: number;
@@ -64,26 +58,6 @@ export const canaryCases = Object.freeze([
     requestByteLimit: 4_096,
     toolCallLimit: 4,
   },
-  {
-    a15Jobs: 1,
-    capability: "strategy_generation",
-    id: "strategy-generation-synthetic-v1",
-    inputTokenLimit: 32_768,
-    model: "gpt-5.6-terra",
-    outputTokenLimit: 65_536,
-    requestByteLimit: 32_768,
-    toolCallLimit: 0,
-  },
-  {
-    a15Jobs: 1,
-    capability: "strategy_agent_response",
-    id: "strategy-agent-synthetic-v1",
-    inputTokenLimit: 40_960,
-    model: "gpt-5.6-terra",
-    outputTokenLimit: 32_768,
-    requestByteLimit: 40_960,
-    toolCallLimit: 0,
-  },
 ] as const satisfies readonly CanaryCasePlan[]);
 
 export const continuationCanaryCases = Object.freeze(canaryCases.slice(2));
@@ -94,41 +68,16 @@ export const resolutionCanaryCases = Object.freeze([
   }),
   ...canaryCases.slice(3),
 ] satisfies readonly CanaryCasePlan[]);
-export const strategyResolutionCanaryCases = Object.freeze([
-  Object.freeze({
-    ...canaryCases[4],
-    id: "strategy-generation-normalized-v2" as const,
-  }),
-  canaryCases[5],
-] satisfies readonly CanaryCasePlan[]);
-export const promptResolutionCanaryCases = Object.freeze([
-  Object.freeze({
-    ...canaryCases[4],
-    id: "strategy-generation-grounded-v3" as const,
-  }),
-  canaryCases[5],
-] satisfies readonly CanaryCasePlan[]);
-export const partitionResolutionCanaryCases = Object.freeze([
-  Object.freeze({
-    ...canaryCases[4],
-    id: "strategy-generation-partitioned-v4" as const,
-  }),
-  canaryCases[5],
-] satisfies readonly CanaryCasePlan[]);
-export const agentResolutionCanaryCases = Object.freeze([
-  Object.freeze({
-    ...canaryCases[5],
-    id: "strategy-agent-grounded-v2" as const,
-  }),
-] satisfies readonly CanaryCasePlan[]);
+// The Role and Company Brain workflow-layer acceptance run: the same four
+// cases as resolution, plus the two Role Brain cases resolution does not
+// repeat, all driven through the application-layer workflow rather than the
+// raw provider adapter.
 export const workflowAcceptanceCases = Object.freeze([
   canaryCases[0]!,
   canaryCases[1]!,
-  resolutionCanaryCases[0]!,
-  canaryCases[3]!,
-  partitionResolutionCanaryCases[0]!,
-  agentResolutionCanaryCases[0]!,
+  ...resolutionCanaryCases,
 ] satisfies readonly CanaryCasePlan[]);
+
 export interface CanaryUsage {
   readonly inputTokens: number;
   readonly outputTokens: number;
@@ -210,10 +159,6 @@ const prices = Object.freeze({
 export const canaryCapUsd = 40;
 export const continuationCanaryCapUsd = 45;
 export const resolutionCanaryCapUsd = 45;
-export const strategyResolutionCanaryCapUsd = 45;
-export const promptResolutionCanaryCapUsd = 45;
-export const partitionResolutionCanaryCapUsd = 45;
-export const agentResolutionCanaryCapUsd = 45;
 export const workflowAcceptanceCapUsd = 45;
 const longContextThreshold = 272_000;
 const workflowAttempts = 6;
@@ -271,21 +216,6 @@ export const canaryReservation = Object.freeze({
 });
 const priorObservedUsd = 0.000_609_6 + 0.000_219_4;
 const resolutionPriorObservedUsd = roundedUsd(priorObservedUsd + 0.013_699_8);
-const strategyResolutionPriorObservedUsd = roundedUsd(
-  resolutionPriorObservedUsd + 0.045_371_6,
-);
-const promptResolutionPriorObservedUsd = roundedUsd(
-  strategyResolutionPriorObservedUsd + 0.018_978,
-);
-const partitionResolutionPriorObservedUsd = roundedUsd(
-  promptResolutionPriorObservedUsd + 0.016_496,
-);
-const agentResolutionPriorObservedUsd = roundedUsd(
-  partitionResolutionPriorObservedUsd + 0.031_57,
-);
-const workflowAcceptancePriorObservedUsd = roundedUsd(
-  agentResolutionPriorObservedUsd + 0.016_334,
-);
 const priorUnknownMaximumUsd = cost(
   canaryCases[2].model,
   canaryCases[2].inputTokenLimit,
@@ -294,58 +224,6 @@ const priorUnknownMaximumUsd = cost(
 );
 const continuationA14Usd = roundedUsd(
   continuationCanaryCases.reduce(
-    (sum, item) =>
-      sum +
-      cost(
-        item.model,
-        item.inputTokenLimit,
-        item.outputTokenLimit,
-        item.toolCallLimit,
-      ),
-    0,
-  ),
-);
-const strategyResolutionA14Usd = roundedUsd(
-  strategyResolutionCanaryCases.reduce(
-    (sum, item) =>
-      sum +
-      cost(
-        item.model,
-        item.inputTokenLimit,
-        item.outputTokenLimit,
-        item.toolCallLimit,
-      ),
-    0,
-  ),
-);
-const promptResolutionA14Usd = roundedUsd(
-  promptResolutionCanaryCases.reduce(
-    (sum, item) =>
-      sum +
-      cost(
-        item.model,
-        item.inputTokenLimit,
-        item.outputTokenLimit,
-        item.toolCallLimit,
-      ),
-    0,
-  ),
-);
-const partitionResolutionA14Usd = roundedUsd(
-  partitionResolutionCanaryCases.reduce(
-    (sum, item) =>
-      sum +
-      cost(
-        item.model,
-        item.inputTokenLimit,
-        item.outputTokenLimit,
-        item.toolCallLimit,
-      ),
-    0,
-  ),
-);
-const agentResolutionA14Usd = roundedUsd(
-  agentResolutionCanaryCases.reduce(
     (sum, item) =>
       sum +
       cost(
@@ -406,101 +284,25 @@ export const resolutionCanaryRunPlan = Object.freeze({
     ),
   }),
 } satisfies CanaryRunPlan);
-export const strategyResolutionCanaryRunPlan = Object.freeze({
-  cases: strategyResolutionCanaryCases,
-  requiresPredecessorEvidence: true,
-  reservation: Object.freeze({
-    a14Usd: strategyResolutionA14Usd,
-    a15LogicalJobs: canaryReservation.a15LogicalJobs,
-    a15MaximumProviderExecutions:
-      canaryReservation.a15MaximumProviderExecutions,
-    a15Usd: canaryReservation.a15Usd,
-    capUsd: strategyResolutionCanaryCapUsd,
-    priorObservedUsd: strategyResolutionPriorObservedUsd,
-    priorUnknownMaximumUsd,
-    totalUsd: roundedUsd(
-      strategyResolutionPriorObservedUsd +
-        priorUnknownMaximumUsd +
-        strategyResolutionA14Usd +
-        canaryReservation.a15Usd,
-    ),
-  }),
-} satisfies CanaryRunPlan);
-export const promptResolutionCanaryRunPlan = Object.freeze({
-  cases: promptResolutionCanaryCases,
-  requiresPredecessorEvidence: true,
-  reservation: Object.freeze({
-    a14Usd: promptResolutionA14Usd,
-    a15LogicalJobs: canaryReservation.a15LogicalJobs,
-    a15MaximumProviderExecutions:
-      canaryReservation.a15MaximumProviderExecutions,
-    a15Usd: canaryReservation.a15Usd,
-    capUsd: promptResolutionCanaryCapUsd,
-    priorObservedUsd: promptResolutionPriorObservedUsd,
-    priorUnknownMaximumUsd,
-    totalUsd: roundedUsd(
-      promptResolutionPriorObservedUsd +
-        priorUnknownMaximumUsd +
-        promptResolutionA14Usd +
-        canaryReservation.a15Usd,
-    ),
-  }),
-} satisfies CanaryRunPlan);
-export const partitionResolutionCanaryRunPlan = Object.freeze({
-  cases: partitionResolutionCanaryCases,
-  requiresPredecessorEvidence: true,
-  reservation: Object.freeze({
-    a14Usd: partitionResolutionA14Usd,
-    a15LogicalJobs: canaryReservation.a15LogicalJobs,
-    a15MaximumProviderExecutions:
-      canaryReservation.a15MaximumProviderExecutions,
-    a15Usd: canaryReservation.a15Usd,
-    capUsd: partitionResolutionCanaryCapUsd,
-    priorObservedUsd: partitionResolutionPriorObservedUsd,
-    priorUnknownMaximumUsd,
-    totalUsd: roundedUsd(
-      partitionResolutionPriorObservedUsd +
-        priorUnknownMaximumUsd +
-        partitionResolutionA14Usd +
-        canaryReservation.a15Usd,
-    ),
-  }),
-} satisfies CanaryRunPlan);
-export const agentResolutionCanaryRunPlan = Object.freeze({
-  cases: agentResolutionCanaryCases,
-  requiresPredecessorEvidence: true,
-  reservation: Object.freeze({
-    a14Usd: agentResolutionA14Usd,
-    a15LogicalJobs: canaryReservation.a15LogicalJobs,
-    a15MaximumProviderExecutions:
-      canaryReservation.a15MaximumProviderExecutions,
-    a15Usd: canaryReservation.a15Usd,
-    capUsd: agentResolutionCanaryCapUsd,
-    priorObservedUsd: agentResolutionPriorObservedUsd,
-    priorUnknownMaximumUsd,
-    totalUsd: roundedUsd(
-      agentResolutionPriorObservedUsd +
-        priorUnknownMaximumUsd +
-        agentResolutionA14Usd +
-        canaryReservation.a15Usd,
-    ),
-  }),
-} satisfies CanaryRunPlan);
+// Chained directly off resolution: this exact, narrowed four-case set has no
+// recorded prior execution of its own, so its prior-observed figure carries
+// forward resolution's total rather than inventing one.
 export const workflowAcceptanceRunPlan = Object.freeze({
   cases: workflowAcceptanceCases,
   requiresPredecessorEvidence: true,
   reservation: Object.freeze({
-    a14Usd: 0,
+    a14Usd: continuationA14Usd,
     a15LogicalJobs: canaryReservation.a15LogicalJobs,
     a15MaximumProviderExecutions:
       canaryReservation.a15MaximumProviderExecutions,
     a15Usd: canaryReservation.a15Usd,
     capUsd: workflowAcceptanceCapUsd,
-    priorObservedUsd: workflowAcceptancePriorObservedUsd,
+    priorObservedUsd: resolutionPriorObservedUsd,
     priorUnknownMaximumUsd,
     totalUsd: roundedUsd(
-      workflowAcceptancePriorObservedUsd +
+      resolutionPriorObservedUsd +
         priorUnknownMaximumUsd +
+        continuationA14Usd +
         canaryReservation.a15Usd,
     ),
   }),

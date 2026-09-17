@@ -68,8 +68,8 @@ export type CrustReceiptMetadata = Readonly<{
 }>;
 
 /**
- * Receipt metadata for one sourcing Crust response: exact milli-credits, the
- * private request ID and only the cooldown the shared gates must enforce.
+ * Receipt metadata for one Crust response: exact milli-credits, the private
+ * request ID and only the cooldown the shared gates must enforce.
  */
 export function readCrustReceiptMetadata(
   headers: Headers,

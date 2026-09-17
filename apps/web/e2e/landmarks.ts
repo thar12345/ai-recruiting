@@ -54,10 +54,10 @@ export function roleOverview(page: Page): Locator {
 /**
  * The workspace's `main` element, for a screen whose cards are `div`s with no
  * landmark role of their own -- the Company Brain panel, the Company
- * suppression card, the Strategy panel and the Settings cards are all `Card`,
- * which carries a `data-slot` and no role, so there is no named region to scope
- * to. Giving those cards a landmark role and an accessible name is a product
- * change rather than a test one.
+ * suppression card and the Settings cards are all `Card`, which carries a
+ * `data-slot` and no role, so there is no named region to scope to. Giving
+ * those cards a landmark role and an accessible name is a product change
+ * rather than a test one.
  *
  * `main` still excludes the streaming container, which is appended to `body`,
  * so scoping through it cannot match staged copy. It is part of the shell

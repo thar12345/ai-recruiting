@@ -51,3 +51,52 @@ export async function readJson(
     reader.releaseLock();
   }
 }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function compareUtf8(left: string, right: string): number {
+  const encoder = new TextEncoder();
+  const leftBytes = encoder.encode(left);
+  const rightBytes = encoder.encode(right);
+  const length = Math.min(leftBytes.length, rightBytes.length);
+  for (let index = 0; index < length; index += 1) {
+    const difference = leftBytes[index]! - rightBytes[index]!;
+    if (difference !== 0) return difference;
+  }
+  return leftBytes.length - rightBytes.length;
+}
+
+/** Recursively renders JSON with UTF-8/C-ordered object keys and compact syntax. */
+export function canonicalCrustJson(value: unknown): string {
+  if (value === null || typeof value === "boolean")
+    return JSON.stringify(value);
+  if (typeof value === "number") {
+    if (!Number.isFinite(value))
+      throw new TypeError("Non-finite canonical number");
+    return JSON.stringify(Object.is(value, -0) ? 0 : value);
+  }
+  if (typeof value === "string") return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalCrustJson(item)).join(",")}]`;
+  }
+  if (isRecord(value)) {
+    const keys = Object.keys(value).sort(compareUtf8);
+    return `{${keys
+      .map((key) => `${JSON.stringify(key)}:${canonicalCrustJson(value[key])}`)
+      .join(",")}}`;
+  }
+  throw new TypeError("Unsupported canonical JSON value");
+}
+
+/** A response's deterministic checksum, hashed over its canonical JSON form. */
+export async function crustResponseChecksum(value: unknown): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(canonicalCrustJson(value)),
+  );
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}

@@ -10,13 +10,13 @@ import {
   type LocalAiStatusDependencies,
 } from "./ai-status.js";
 
-test("classifies Strategy validation failures without matching strategy as rate", () => {
+test("classifies Brain validation failures without matching rate limits", () => {
   assert.equal(
-    categorizeLocalAiErrorCode("strategy_output_invalid"),
+    categorizeLocalAiErrorCode("role_brain_output_invalid"),
     "invalid_output",
   );
   assert.equal(
-    categorizeLocalAiErrorCode("strategy_sources_invalid"),
+    categorizeLocalAiErrorCode("company_brain_sources_invalid"),
     "invalid_output",
   );
   assert.equal(
@@ -50,20 +50,6 @@ const readyPrompts = localAiPromptExpectations.map(
     model,
   }),
 );
-test("tracks the final reviewed Strategy prompt identities", () => {
-  assert.deepEqual(localAiPromptExpectations.slice(-2), [
-    [
-      "strategy_generation",
-      "a4000000-0000-4000-8000-00000000000d",
-      "gpt-5.6-terra",
-    ],
-    [
-      "strategy_agent_response",
-      "a4000000-0000-4000-8000-00000000000e",
-      "gpt-5.6-terra",
-    ],
-  ]);
-});
 function databaseSnapshot(
   currentRevision = "20260904090000",
   prompts = readyPrompts,
@@ -96,8 +82,7 @@ function fixture(options: FixtureOptions = {}): {
     ["/repo/.env.local", options.root ?? null],
     [
       "/repo/apps/workflows/.env.local",
-      options.workflows ??
-        "APP_ENV=local\nOPENAI_API_KEY=fake-test-only\nA4_STRATEGY_GENERATION_AI_ENABLED=1\nA4_STRATEGY_AGENT_AI_ENABLED=1\n",
+      options.workflows ?? "APP_ENV=local\nOPENAI_API_KEY=fake-test-only\n",
     ],
   ]);
   return {
@@ -155,21 +140,17 @@ test("distinguishes absent, blank, root-only, and workflows credentials", async 
   }
 });
 
-test("reports switches and prompt lifecycle as independent blockers", async () => {
+test("reports an inactive prompt as an independent blocker", async () => {
   const prompts = databaseSnapshot().prompts.map((prompt) =>
-    prompt.capability === "strategy_generation"
+    prompt.capability === "role_brain_generation"
       ? { ...prompt, lifecycle: "inactive" as const }
       : prompt,
   );
   const { dependencies } = fixture({
     database: databaseSnapshot(undefined, prompts),
-    workflows:
-      "APP_ENV=local\nOPENAI_API_KEY=fake\nA4_STRATEGY_AGENT_AI_ENABLED=1\n",
   });
   const status = await collectLocalAiStatus(dependencies, "/repo");
-  assert.equal(status.configuration.strategyGeneration, "disabled");
-  assert(status.blockers.includes("strategy_generation_switch_disabled"));
-  assert(status.blockers.includes("strategy_generation_prompt_not_ready"));
+  assert(status.blockers.includes("role_brain_generation_prompt_not_ready"));
 });
 
 test("keeps unreachable services separate from schema incompatibility", async () => {

@@ -74,10 +74,10 @@ function options(
 
 test("updates only the workflows credential assignment and preserves comments", () => {
   const source =
-    "# before\nOTHER=value\nexport OPENAI_API_KEY=old # keep this\nA4_STRATEGY_AGENT_AI_ENABLED=\n";
+    "# before\nOTHER=value\nexport OPENAI_API_KEY=old # keep this\nOTHER_FLAG=\n";
   assert.equal(
     renderWorkflowsAiConfiguration(source, credential),
-    `# before\nOTHER=value\nexport OPENAI_API_KEY=${credential} # keep this\nA4_STRATEGY_AGENT_AI_ENABLED=\n`,
+    `# before\nOTHER=value\nexport OPENAI_API_KEY=${credential} # keep this\nOTHER_FLAG=\n`,
   );
   assert.equal(
     renderWorkflowsAiConfiguration("OTHER=value", credential),

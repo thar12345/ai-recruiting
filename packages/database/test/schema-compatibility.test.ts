@@ -13,16 +13,14 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts Triage intake and inbox while preserving shared Sending history admission", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260917010000");
-    // The web Database calls the Triage inbox reads and thread commands.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917010000");
-    // The worker Database calls Triage intake and reply classification.
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917010000");
-    // Triage is additive and the extracted reply stop cascade kept
-    // record_reply's signature and behaviour, so the stored compatibility
-    // floor does not move: an older runtime still reads a database with both.
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260916140000");
+  it("requires the revision that removed the Strategy and Sourcing lanes", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260917042941");
+    // Web and worker code no longer references the dropped Strategy/Sourcing
+    // tables and functions, so both floors move to the removal revision; it
+    // follows the additive Triage intake and inbox revision (20260917010000).
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917042941");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917042941");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260917042941");
   });
   it.each([
     {

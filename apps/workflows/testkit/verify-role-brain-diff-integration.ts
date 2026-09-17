@@ -402,11 +402,6 @@ async function removeFixture(owner: Client, input: DiffFixture): Promise<void> {
       "delete from app.intake_transcripts where role_id = $1::uuid",
       [input.roleId],
     );
-    const deletedStrategy = await owner.query(
-      "delete from app.strategies where role_id = $1::uuid returning id",
-      [input.roleId],
-    );
-    if (deletedStrategy.rowCount !== 1) fail();
     await owner.query("delete from app.roles where id = $1::uuid", [
       input.roleId,
     ]);

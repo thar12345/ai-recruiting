@@ -88,42 +88,6 @@ export {
   type SendingSyncStoreErrorCode,
 } from "./sending-sync-fakes.ts";
 export {
-  createStrategyAgentFake,
-  createSyntheticStrategyAgentInput,
-  createStrategyGeneratorFake,
-  strategyAgentFakeScenarios,
-  syntheticStrategyAgentOutcomes,
-  syntheticStrategyContent,
-  syntheticStrategyGenerationOutput,
-  syntheticStrategyGrounding,
-  type StrategyGeneratorFake,
-  type StrategyGeneratorFakeOptions,
-  type StrategyAgentFake,
-  type StrategyAgentFakeOptions,
-  type StrategyAgentFakeScenario,
-} from "./strategy-fakes.ts";
-export {
-  buildRoutedStrategyGenerationInput,
-  createStrategyGenerationRefinementStoreFake,
-  createStrategyPoolProbeProviderFake,
-  routedStrategyGenerationIds,
-  routedStrategyGenerationOutput,
-  type StrategyPoolProbeProviderFake,
-} from "./strategy-refinement-fakes.ts";
-export {
-  sourcingCrustSearchCompilerInputFixture,
-  sourcingCrustSearchRequestFixture,
-  sourcingEngineerProfileV2Fixture,
-  sourcingImportResolutionFixtures,
-  sourcingProfessionalProfileFixtures,
-  sourcingReceiptConformanceFixtures,
-  sourcingScoringArithmeticFixtures,
-  sourcingScoringBoundaryFixtures,
-  sourcingProfessionalProfileV2Fixtures,
-  sourcingScoringPolicyV2ArithmeticFixtures,
-  sourcingStringAiCriterionEvidenceFixture,
-} from "./sourcing-fixtures.ts";
-export {
   FakeWebhookRouter,
   InMemoryWebhookInbox,
   type RoutedObservation,

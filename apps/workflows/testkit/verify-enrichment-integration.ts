@@ -1081,8 +1081,7 @@ async function exercise(
     ).rows[0]?.status;
   assert.equal(await carriedStatus(), "pending");
 
-  // A2 is the foil because its claim is pure; A4's would run a Strategy
-  // recovery scan against shared rows this lane does not own.
+  // A2 is the foil because its claim is pure and never touches this row.
   const capabilityLane = await scan(
     createA2OutboxDispatcher(client(), database, dispatcherDependencies),
   );

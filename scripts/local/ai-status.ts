@@ -23,7 +23,7 @@ import { localSupabaseIdentity } from "../database/supabase-identity.js";
 
 function expectedPrompt(
   capability: string,
-  family: "a2" | "a3" | "a4",
+  family: "a2" | "a3",
   ordinal: string,
   model: "luna" | "terra",
 ): readonly [string, string, string] {
@@ -38,22 +38,16 @@ export const localAiPromptExpectations = Object.freeze([
   expectedPrompt("role_brain_generation", "a2", "1", "luna"),
   expectedPrompt("role_brain_weekly_diff", "a2", "2", "luna"),
   expectedPrompt("company_brain_generation", "a3", "1", "luna"),
-  expectedPrompt("strategy_generation", "a4", "d", "terra"),
-  expectedPrompt("strategy_agent_response", "a4", "e", "terra"),
 ]);
 const aiJobTypes = [
   "generate-role-brain-v1",
   "generate-role-brain-diff-v1",
   "generate-company-brain-v1",
-  "generate-strategy-v1",
-  "respond-to-strategy-message-v1",
 ] as const;
 const aiEventTypes = [
   "provena/role-brain.generate.requested.v1",
   "provena/role-brain.diff.requested.v1",
   "provena/company-brain.generate.requested.v1",
-  "provena/strategy.generate.requested.v1",
-  "provena/strategy-agent.respond.requested.v1",
 ] as const;
 
 // The initial Role Brain seed hashes its raw schema literal. Later prompt seeds
@@ -112,9 +106,6 @@ export interface LocalAiStatus {
   readonly configuration: {
     readonly credential:
       "absent" | "blank" | "root_only" | "configured_restart_unknown";
-    readonly strategyAgent: "disabled" | "enabled_restart_unknown" | "invalid";
-    readonly strategyGeneration:
-      "disabled" | "enabled_restart_unknown" | "invalid";
   };
   readonly database: DatabaseStatus;
   readonly blockers: readonly string[];
@@ -150,16 +141,6 @@ function assignments(contents: string | null): ReadonlyMap<string, string> {
     result.set(match[1] ?? "", value.trim());
   }
   return result;
-}
-
-function switchStatus(
-  value: string | undefined,
-): "disabled" | "enabled_restart_unknown" | "invalid" {
-  return value === "1"
-    ? "enabled_restart_unknown"
-    : value === undefined || value === ""
-      ? "disabled"
-      : "invalid";
 }
 
 function emptyDatabase(): DatabaseStatus {
@@ -270,14 +251,6 @@ function blockersFor(
     if (state !== "reachable") blockers.push(`${service}_${state}`);
   if (status.configuration.credential !== "configured_restart_unknown")
     blockers.push(`credential_${status.configuration.credential}`);
-  if (status.configuration.strategyGeneration !== "enabled_restart_unknown")
-    blockers.push(
-      `strategy_generation_switch_${status.configuration.strategyGeneration}`,
-    );
-  if (status.configuration.strategyAgent !== "enabled_restart_unknown")
-    blockers.push(
-      `strategy_agent_switch_${status.configuration.strategyAgent}`,
-    );
   if (status.database.compatibility !== "compatible")
     blockers.push(`database_${status.database.compatibility}`);
   for (const [capability, id, model] of localAiPromptExpectations)
@@ -321,10 +294,6 @@ export async function collectLocalAiStatus(
         : "configured_restart_unknown";
   const configuration = Object.freeze({
     credential,
-    strategyGeneration: switchStatus(
-      workflows.get("A4_STRATEGY_GENERATION_AI_ENABLED"),
-    ),
-    strategyAgent: switchStatus(workflows.get("A4_STRATEGY_AGENT_AI_ENABLED")),
   });
   const uncheckedServices = Object.freeze({
     web: "unchecked",

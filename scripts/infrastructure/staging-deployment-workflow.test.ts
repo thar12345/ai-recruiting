@@ -227,8 +227,8 @@ test("authenticates cloud Inngest registry probes", () => {
   );
   assertSignedRegistryProbe(candidate);
   assertSignedRegistryProbe(canonical);
-  assert.match(candidate, /[.]function_count == 50/u);
-  assert.match(canonical, /[.]function_count == 50/u);
+  assert.match(candidate, /[.]function_count == 29/u);
+  assert.match(canonical, /[.]function_count == 29/u);
   assert.doesNotMatch(
     step(
       "Preflight serving workflow deployment compatibility",
@@ -621,20 +621,6 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     (match) => match[1],
   );
   assert.deepEqual(runtimeNames.sort(), [
-    "A4_STRATEGY_AGENT_AI_ENABLED",
-    "A4_STRATEGY_GENERATION_AI_ENABLED",
-    "A4_STRATEGY_POOL_PROBE_ENABLED",
-    "A5_CANDIDATE_SCORING_AI_ENABLED",
-    "A5_COMPANY_COHORT_ROUTE_ENABLED",
-    "A5_COMPANY_EVENTS_FEED_ENABLED",
-    "A5_COMPANY_EVENTS_FEED_URL",
-    "A5_EMPLOYER_FACTS_ENABLED",
-    "A5_PERSON_ENRICH_ENABLED",
-    "A5_RANKED_ROUTE_ENABLED",
-    "A5_SIGNAL_PROBE_ENABLED",
-    "A5_SOURCING_SEARCH_ENABLED",
-    "A5_STRATEGY_EXPANSION_AI_ENABLED",
-    "A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED",
     "APP_ENV",
     "APP_ORIGIN",
     "APP_VERSION",
@@ -695,38 +681,6 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
   assert.match(
     deployment,
     /CRUSTDATA_API_KEY: \$\{\{ secrets[.]CRUSTDATA_API_KEY \}\}/u,
-  );
-  assert.match(
-    deployment,
-    /A4_STRATEGY_GENERATION_AI_ENABLED: \$\{\{ vars[.]A4_STRATEGY_GENERATION_AI_ENABLED \}\}/u,
-  );
-  assert.match(
-    deployment,
-    /A4_STRATEGY_AGENT_AI_ENABLED: \$\{\{ vars[.]A4_STRATEGY_AGENT_AI_ENABLED \}\}/u,
-  );
-  assert.match(
-    deployment,
-    /A5_SOURCING_SEARCH_ENABLED: \$\{\{ vars[.]A5_SOURCING_SEARCH_ENABLED \}\}/u,
-  );
-  assert.match(
-    deployment,
-    /A5_CANDIDATE_SCORING_AI_ENABLED: \$\{\{ vars[.]A5_CANDIDATE_SCORING_AI_ENABLED \}\}/u,
-  );
-  assert.match(
-    deployment,
-    /A5_PERSON_ENRICH_ENABLED: \$\{\{ vars[.]A5_PERSON_ENRICH_ENABLED \}\}/u,
-  );
-  assert.match(
-    deployment,
-    /A5_STRATEGY_EXPANSION_AI_ENABLED: \$\{\{ vars[.]A5_STRATEGY_EXPANSION_AI_ENABLED \}\}/u,
-  );
-  assert.match(
-    deployment,
-    /A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: \$\{\{ vars[.]A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED \}\}/u,
-  );
-  assert.doesNotMatch(
-    deployment,
-    /(?:A4_STRATEGY_(?:GENERATION|AGENT)|A5_(?:CANDIDATE_SCORING|STRATEGY_EXPANSION))_AI_ENABLED: \$\{\{ secrets[.]/u,
   );
   assert.match(
     deployment,
@@ -816,10 +770,7 @@ test("verifies the resolved web sending gate before and after cutover", () => {
       "Check staging web candidate readiness",
       "Record staging web candidate identity",
     ),
-    step(
-      "Check canonical staging web readiness",
-      "Activate reviewed staging Strategy prompts",
-    ),
+    step("Check canonical staging web readiness", "Record deployment evidence"),
   ]) {
     assert.match(
       readiness,
@@ -873,10 +824,10 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "staging"/u);
   assert.match(sync, /X-Inngest-Env: \$\{INNGEST_ENVIRONMENT\}/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
-  assert.match(sync, /\.data[.]functionCount == 50/u);
+  assert.match(sync, /\.data[.]functionCount == 29/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /functions\?limit=50/u);
-  assert.match(sync, /\([.]data \| length\) == 50/u);
+  assert.match(sync, /functions\?limit=29/u);
+  assert.match(sync, /\([.]data \| length\) == 29/u);
   assert.match(sync, /app_verified=false/u);
   assert.match(sync, /test "\$\{app_verified\}" = true/u);
   assert.match(sync, /functions_verified=false/u);
@@ -895,35 +846,21 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
     /\(\[[.]data\[\][.]id\] \| sort\) == \[([\s\S]*?)\n\s+\] and/u,
   )?.[1];
   assert.ok(expectedFunctionIds);
-  assert.equal(expectedFunctionIds.match(/^\s+"/gmu)?.length, 50);
+  assert.equal(expectedFunctionIds.match(/^\s+"/gmu)?.length, 29);
   assert.match(
     sync,
-    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-a4-strategy-outbox-v1",\s*"dispatch-a5-sourcing-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"enrich-sourcing-top-k-v1",\s*"enrich-sourcing-top-k-v1-failure",\s*"evaluate-sourcing-result-v1",\s*"evaluate-sourcing-result-v1-failure",\s*"execute-candidate-import-v1",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"generate-strategy-expansion-v1",\s*"generate-strategy-expansion-v1-failure",\s*"generate-strategy-feedback-review-v1",\s*"generate-strategy-feedback-review-v1-failure",\s*"generate-strategy-v1",\s*"generate-strategy-v1-failure",\s*"infrastructure-canary",\s*"ingest-company-events-v1",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-a5-sourcing-v1",\s*"recover-sourcing-employer-facts-v1",\s*"recover-sourcing-enrichment-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"respond-to-strategy-message-v1",\s*"respond-to-strategy-message-v1-failure",\s*"stop-enrollment-v1"\s*\]/u,
+    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"infrastructure-canary",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"stop-enrollment-v1"\s*\]/u,
   );
   assert.match(sync, /\["dispatch-a2-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-a3-company-brain-outbox-v1", 2\]/u);
-  assert.match(sync, /\["dispatch-a4-strategy-outbox-v1", 2\]/u);
-  assert.match(sync, /\["dispatch-a5-sourcing-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-outbox-v1", 2\]/u);
   assert.match(sync, /\["enqueue-due-company-brain-refreshes-v1", 1\]/u);
-  assert.match(sync, /\["execute-candidate-import-v1", 1\]/u);
-  assert.match(sync, /\["generate-strategy-expansion-v1", 1\]/u);
-  assert.match(sync, /\["generate-strategy-expansion-v1-failure", 1\]/u);
-  assert.match(sync, /\["generate-strategy-feedback-review-v1", 1\]/u);
-  assert.match(sync, /\["generate-strategy-feedback-review-v1-failure", 1\]/u);
   assert.match(sync, /\["enrich-campaign-member-v1", 1\]/u);
   assert.match(sync, /\["enrich-campaign-member-v1-failure", 1\]/u);
   assert.match(sync, /\["enrich-publication-v1", 1\]/u);
-  assert.match(sync, /\["evaluate-sourcing-result-v1", 1\]/u);
-  assert.match(sync, /\["evaluate-sourcing-result-v1-failure", 1\]/u);
-  assert.match(sync, /\["execute-candidate-import-v1", 1\]/u);
   assert.match(sync, /\["execute-provider-command-v1", 1\]/u);
   assert.match(sync, /\["execute-provider-command-v1-failure", 1\]/u);
-  assert.match(sync, /\["execute-sourcing-run-v1", 1\]/u);
-  assert.match(sync, /\["execute-sourcing-run-v1-failure", 1\]/u);
   assert.match(sync, /\["generate-company-brain-v1", 1\]/u);
-  assert.match(sync, /\["generate-strategy-v1", 1\]/u);
-  assert.match(sync, /\["generate-strategy-v1-failure", 1\]/u);
   assert.match(sync, /\["infrastructure-canary", 0\]/u);
   assert.match(sync, /\["join-ready-sending-mailboxes-v1", 1\]/u);
   assert.match(sync, /\["launch-campaign-v1", 1\]/u);
@@ -933,14 +870,11 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /\["reconcile-provider-v1", 2\]/u);
   assert.match(sync, /\["reconcile-sending-v1", 2\]/u);
   assert.doesNotMatch(sync, /recover-enrollment-controls-v1/u);
-  assert.match(sync, /\["recover-a5-sourcing-v1", 2\]/u);
   assert.match(sync, /\["redact-webhook-payloads-v1", 1\]/u);
   assert.match(sync, /\["release-sends-v1", 1\]/u);
   assert.doesNotMatch(sync, /dispatch-reply-handoffs-v1/u);
   assert.match(sync, /\["renew-sending-days-v1", 1\]/u);
   assert.match(sync, /\["execute-provider-command-v1", 1\]/u);
-  assert.match(sync, /\["respond-to-strategy-message-v1", 1\]/u);
-  assert.match(sync, /\["respond-to-strategy-message-v1-failure", 1\]/u);
   assert.match(sync, /\["stop-enrollment-v1", 2\]/u);
   assert.match(sync, /\([.]page[.]hasMore \/\/ false\) == false/u);
 
@@ -981,38 +915,6 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   assert.match(
     preflight,
     /CRUSTDATA_API_KEY: \$\{\{ secrets[.]CRUSTDATA_API_KEY \}\}/u,
-  );
-  assert.match(
-    preflight,
-    /A4_STRATEGY_GENERATION_AI_ENABLED: \$\{\{ vars[.]A4_STRATEGY_GENERATION_AI_ENABLED \}\}/u,
-  );
-  assert.match(
-    preflight,
-    /A4_STRATEGY_AGENT_AI_ENABLED: \$\{\{ vars[.]A4_STRATEGY_AGENT_AI_ENABLED \}\}/u,
-  );
-  assert.match(
-    preflight,
-    /A5_SOURCING_SEARCH_ENABLED: \$\{\{ vars[.]A5_SOURCING_SEARCH_ENABLED \}\}/u,
-  );
-  assert.match(
-    preflight,
-    /A5_CANDIDATE_SCORING_AI_ENABLED: \$\{\{ vars[.]A5_CANDIDATE_SCORING_AI_ENABLED \}\}/u,
-  );
-  assert.match(
-    preflight,
-    /A5_PERSON_ENRICH_ENABLED: \$\{\{ vars[.]A5_PERSON_ENRICH_ENABLED \}\}/u,
-  );
-  assert.match(
-    preflight,
-    /A5_STRATEGY_EXPANSION_AI_ENABLED: \$\{\{ vars[.]A5_STRATEGY_EXPANSION_AI_ENABLED \}\}/u,
-  );
-  assert.match(
-    preflight,
-    /A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: \$\{\{ vars[.]A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED \}\}/u,
-  );
-  assert.doesNotMatch(
-    preflight,
-    /test -n "\$\{(?:A4_STRATEGY_(?:GENERATION|AGENT)|A5_(?:CANDIDATE_SCORING|STRATEGY_EXPANSION))_AI_ENABLED\}"/u,
   );
   assert.match(
     preflight,

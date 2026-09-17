@@ -1,11 +1,9 @@
 # Integration API Readiness and F5 Spike Dossier
 
 - Status: mixed current-boundary and future-provider readiness dossier
-- Last verified: 2026-09-09 for the A5 Search/scoring/import/Strategy-expansion
-  contracts and shared provider-free Crust capability/pacing controls; 2026-09-04 for the checked A4 Strategy generation,
-  review, confirmation-only agent, and default-off OpenAI adapter paths;
-  2026-09-03 for A3 Company Brain; 2026-09-02 for the Instantly observation;
-  2026-08-30 elsewhere
+- Last verified: 2026-09-17 for the removal of the Strategy/Sourcing engine and
+  its provider-free Crust capability/pacing controls; 2026-09-03 for A3 Company
+  Brain; 2026-09-02 for the Instantly observation; 2026-08-30 elsewhere
 - Scope: Provena OS V1 sourcing, enrichment, outreach, reply sync, and Slack
   approval integrations
 
@@ -77,10 +75,7 @@ implementation now includes narrow live slices. Google-only OAuth/SSR,
 continuing active-Member authorization, Settings Member administration, Role
 intake/Role Brain work, Role sending setup, Company suppression, and the stored
 Company detail route use protected PostgreSQL functions. The Role Sourcing page
-now uses protected Strategy generation/retry, workspace, direct-edit,
-exact-current approval, private conversation, Sourcing Run/results,
-Candidate-import, and Strategy-expansion contracts. Worker-only reads and claims
-expose exact approved content only while every readiness operand remains current.
+is fixture-backed pending a new sourcing/candidate-review command.
 Hosted Auth and provider-account activation remain separate release decisions.
 
 For A3 specifically, inline Company creation persists one IDs-only Company
@@ -95,48 +90,23 @@ CPL-owned sections through exact pointer/lock fencing. Local and CI coverage
 uses injected fakes. No hosted A3 rollout or live OpenAI call was performed by
 the implementation stack.
 
-The generic, A2, A3, A4, and A5 dispatchers are mutually exclusive. The complete
-checked Inngest route registers 34 functions: the five dispatchers; the two Role
-Brain generators; Company Brain, Strategy, Strategy-agent, campaign-copy,
-enrichment, bounded Search, Candidate-import, Candidate-scoring,
-Strategy-expansion, feedback-review and A5-recovery workers; eleven derived failure handlers; the
+The generic, A2, and A3 dispatchers are mutually exclusive. The complete
+checked Inngest route registers 29 functions: the two dispatchers; the two Role
+Brain generators; Company Brain,
+campaign-copy and
+enrichment workers; seven derived failure handlers; the
 Company refresh scheduler; Instantly reconciler and sending provisioner; and the
-infrastructure canary. A4 owns
-exactly two IDs-only events: Strategy generation and agent response. Its workers
-reload pinned inputs inside sensitive steps and are exercised against the real
-local database only with injected test fakes. Production composition selects
-each reviewed OpenAI port independently only when that capability's exact-`1`,
-default-off gate and the shared workflows key are both present; otherwise it
-injects the corresponding unavailable port. Both prompt rows remain inactive,
-no hosted gate was enabled, and no A4 provider call was made.
+infrastructure canary.
 Role-sending events are published by the generic lane and consumed by
 `provision-role-sending-v1`. The Settings Instantly connection card reads the
 stored global connection and mailbox warm-up summary; HeyReach and Slack remain
 placeholders. No Crustdata, Clay, Slack, HeyReach, or Crunchbase adapter is
-activated by these slices.
-
-A5-01 froze the server-safe version-1 request/profile/scoring schemas, synthetic
-conformance fixtures, complete Strategy-leaf capability matrix and inert manual
-probe. Later A5 revisions add the compiler, durable Run/search/scoring/import and
-Strategy-expansion boundaries described here. Registration is still not evidence
-that a production provider adapter is selected or a hosted gate is active.
-
-A5-02 replaces Contact-only account discovery in the existing reconciler and
-publication preflight with one neutral, bounded Search/Profile/Contact inventory
-plus credits read. Missing `CRUSTDATA_API_KEY` remains inert. Validated evidence
-is stored as independent current proofs, legacy Contact consumers keep their
-existing DTO, and a reported aggregate token cap is coordinated across free
-discovery, future A endpoints and B Contact calls without merging their physical
-permits or business budgets. Discovery stages one exact expiring permit on the
-shared token row, blocking all credentialed A/B admissions across both account
-reads. The transport paces the second read from the first read's actual dispatch
-using the strictest durable or newly observed cap, honors a successful first
-read's Retry-After before the second dispatch, and refuses when either boundary
-cannot fit the shared deadline. A successful Retry-After also extends the
-same shared A/B cooldown, and the retained legacy Contact adapter/settlement
-uses the same cap and exact permit lifecycle. Settings can read the three capability outcomes
-independently. No Sourcing Run, Search/Profile call, new workflow registration,
-provider activation or live account request is added by this slice.
+activated by these slices. The account-discovery coordinator that Contact
+Enrichment's reconciler and publication preflight share performs one neutral,
+bounded Search/Profile/Contact inventory plus credits read whenever
+`CRUSTDATA_API_KEY` is configured, so that shared proof stays available to any
+future Search/Profile consumer without merging its physical permits or business
+budgets into Contact Enrichment's own.
 
 ### V1 integration responsibilities
 
@@ -362,7 +332,7 @@ The documented request contains:
 | post_processing | Can exclude profile URLs or names.                                          |
 | preview         | Premium capability; not required for V1.                                    |
 
-A5 request policy version 1 narrows that provider envelope deliberately. One
+A reviewed request policy narrows that provider envelope deliberately. One
 Run sends exactly one indexed request with `limit` 100–500, the fixed
 `crustdata_person_id` ascending sort, the checked professional projection and,
 when present, only bounded `post_processing.exclude_profiles`. It never sends
@@ -452,24 +422,6 @@ and the conflicting
 
 ### Product-relevant filters
 
-The 2026-09-06 Strategy generation review keeps the existing Person Search
-mapping. Generation prompt v5 uses explicit alternative occupational routes,
-grounded conventional title equivalents, and person-location eligibility outside
-those alternatives. It leaves flexible employer characteristics and preferred
-skills in the ranking rubric. More filter leaves are not a quality target:
-additional conjunctions can remove qualified candidates before scoring.
-
-The synthetic cohort in
-`packages/integrations/test/strategy/strategy-generation-recall.test.ts`
-checks the application output contract and mapped Boolean/text/set behavior.
-It exercises varied engineering titles, unconventional titles supported by role
-descriptions, unrelated Staff titles, and eligibility across every alternative.
-The test matcher intentionally covers only its fixture operations; it is not a
-production compiler or evidence of live provider recall. A5 still needs account
-entitlement, indexed-value, tokenization, count, and cohort measurements before
-executing a reviewed Strategy. Historical paid Strategy canaries used earlier
-prompts and do not establish v5 model quality.
-
 The documented catalog is broad enough for V1:
 
 | Requirement        | Representative documented fields                                                                                                                | Caveat                                                                                                                                                                             |
@@ -489,145 +441,15 @@ and returns ranked matches with confidence and stable company IDs. A tied name
 match still requires disambiguation. See
 [Company Identify](https://docs.crustdata.com/company-docs/identify/introduction).
 
-### A4 Strategy contract
-
-The A4 contract review on September 3, 2026 pins the provider-neutral
-`StrategyFiltersV1` mapping to
-`crust-person-search-2025-11-01.strategy-filters-v1`. The canonical Strategy
-stores Provena fields and operations, never Crustdata paths or request syntax.
-The data-only mapping manifest and complete full-wire conformance vectors live
-in `packages/contracts/src/strategy-crustdata.ts`; A5 owns any executable
-compiler and network client.
-
-The A5-01 response-alias manifest separately pins the asymmetric names the
-future normalizer must honor: employment `company_id`/`company_name`/
-`company_website_domain` filter concepts return as `crustdata_company_id`/
-`name`/`company_website`, and `position_id` remains an observed provider value
-rather than a Provena-generated identifier. The normalized profile schema is
-strict and contact-free; the raw response envelope tolerates additive metadata
-while retaining its 500-profile ceiling.
-
-P3 review remains provider-independent. An ordinary direct edit replaces one
-Filters or Criteria block, while the bounded hard-exclusion bundle is the sole
-two-block shape and preserves every non-hard Criterion's relative order and
-semantic fields. Each material
-edit carries a normalized reason and creates one immutable version plus one
-Feedback Event; exact approval and the worker readiness read make no provider
-request. The protected readiness seam does not compile a query or start a
-Sourcing Run.
-
-P4's Strategy agent remains provider-neutral and confirmation-only. Its durable
-conversation can persist a grounded explanation, contradiction pushback,
-server-scoped refusal, or exact full-after-state proposal against a pinned
-Strategy/Brain/history snapshot. It cannot execute a search, mutate a Brain, or
-apply conversational text such as “yes.” Only the protected proposal-confirm
-command can create a version, after current-base CAS and any required warning
-acknowledgement. The checked workflows route now selects the reviewed OpenAI
-agent only when `A4_STRATEGY_AGENT_AI_ENABLED=1` and the shared key are both
-present; the generation port has the independent
-`A4_STRATEGY_GENERATION_AI_ENABLED` gate. The reviewed prompts remain inactive,
-so checked default behavior still makes no A4 provider request.
-
-A5 scoring uses a separate, inactive capability and exact-`1` runtime gate. Its
-candidate adapter pins
-[`gpt-5.6-terra`](https://developers.openai.com/api/docs/models/gpt-5.6-terra),
-one foreground Responses request, strict Structured Outputs, no tools,
-`reasoning.effort: low`, `store: false`, zero SDK retries, a 30-second deadline,
-and 4,000 maximum output tokens. The server bounds the complete prompt plus
-professional-only evidence envelope to 64,000 UTF-8 bytes and reserves a
-conservative 64,000 input tokens.
-The immutable policy records OpenAI's
-[July 30, 2026 rate change](https://openai.com/index/advancing-the-price-performance-frontier-with-gpt-5-6/):
-$2 per million input tokens and $12 per million output tokens, for a maximum
-176 milli-USD reservation per attempt. Names, photos, contact data and provider
-instructions are excluded; missing, withheld and truncated facts retain their
-availability state. Exact snapshot/rubric evidence is validated and arithmetic
-is recomputed in code. `A5_CANDIDATE_SCORING_AI_ENABLED` and a key merely select
-the adapter; inactive prompt admission still prevents a request. Synthetic
-tests make no provider call, and live account/quality proof remains A5-15.
-
-A5 Strategy expansion uses a distinct inactive prompt and exact-`1` runtime
-gate. Its adapter pins `gpt-5-mini` from prompt version 1, one foreground
-Responses request, strict Structured Outputs, no tools,
-`reasoning.effort: low`, `store: false`, zero SDK retries, a 30-second deadline,
-and 4,000 maximum output tokens. It receives the exact approved schema-v2
-Strategy, pinned Role and Company Brain items, and immutable aggregate completion
-counts; raw transcripts, Candidate rows, profile/contact data and provider
-Search output are not sent. It must return a complete after-state, actual changed
-Filters/Criteria, one to twenty references to supplied Strategy items, Brain
-stable keys or aggregate names, and at most ten visible warnings. Application
-and database validation precede settlement. A live two-minute claim prevents a
-second call; an expired processing claim fails closed as
-`provider_call_ambiguous`, and the exact run-fenced failure handler records
-retry exhaustion. `A5_STRATEGY_EXPANSION_AI_ENABLED=1`, `OPENAI_API_KEY`, and an
-active pinned prompt are all required before a request can reach the adapter.
-The checked prompt and gate remain inactive, tests inject fakes, and A5-12 made
-no provider request.
-
-A5 feedback review uses a separate inactive prompt and exact-`1` runtime gate.
-The protected request freezes the exact preceding Crust completion and latest
-at most fifty eligible Feedback Event IDs before any worker runs; an empty set
-produces a stored explicit no-change review without a model call. The adapter
-receives only the exact approved compiler-ready Strategy plus the bounded
-private feedback records reloaded inside its two-minute claimed step. It makes
-one foreground, tool-free Responses request with `store: false`, no SDK retry,
-a 30-second deadline and 4,000 maximum output tokens. Output must cite only the
-persisted event IDs, carry a complete supported after-state, match its actual
-changed blocks, and show an acknowledgement warning for any firm-constraint
-change. `A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED=1`, `OPENAI_API_KEY`, and the
-active pinned prompt are all required. The checked prompt/gate remain inactive,
-tests inject fakes, and A5-13 made no provider request.
-
-The supported A4 subset is deliberately closed:
-
-- current, past, or any title text and exact sets;
-- current, past, or any company name, bare domain, and industry sets, plus
-  current company type and headcount bounds;
-- full-label person country, region, and city sets;
-- profile headline, summary, current-role description, and skill text;
-- current-role tenure bounds derived from an explicit UTC `asOfDate` with
-  calendar-month clamping;
-- labelled or explicit-coordinate location radii and the current-primary-role
-  boolean; and
-- explicit document `all`/`any` groups plus correlated, positive
-  same-employment groups.
-
-Negative text is phrase-only and every negative or outside-radius leaf is a
-top-level hard constraint. A positive employment hard constraint uses one
-correlated group so a title and company fact must match the same employment
-record. Unsupported remote semantics, normalized-title beta fields, semantic
-search, regex, pipe syntax, provider IDs, raw dates, cursors, sorts, limits, and
-projections fail validation rather than disappearing or compiling loosely.
-
-The frozen vectors cover every accepted scalar mapping, all four reversed
-tenure comparisons, leap/month-end clamping, root conjunction/disjunction,
-scalar and correlated hard constraints, and exact case-distinct values such as
-`VP` and `vp`. A5 must reproduce the complete expected JSON, validate the same
-mapping ID and API version, and prove the selected account's endpoint,
-permission, rate, and indexed-value behavior before a search. Autocomplete may
-validate an already approved literal only when its UTF-8 bytes are identical;
-it may not silently substitute another value.
-
-The dedicated reference currently describes `(.)` as a case-insensitive
-all-words match and plain `and` over one nested employment array as a same-entry
-match. The introductory recipe still calls `(.)` a regex/contains match. That
-public-page conflict remains an explicit A5 activation blocker for affected
-queries even though it does not prevent freezing the stricter A4 semantic
-contract. Recheck the
-[Person Search reference](https://docs.crustdata.com/person-docs/search/reference),
-[Autocomplete contract](https://docs.crustdata.com/api-reference/person-apis/get-autocomplete-suggestions-for-person-search-fields),
-and [account permissions](https://docs.crustdata.com/general/permissions) before
-implementing or activating A5.
-
 ### Search output versus Profile Enrich
 
 Search returns a lightweight identity/profile/employment/education view. Summary,
 skills, certifications, honors, developer evidence and some searchable signals
-are not necessarily returned. A normal A5 score uses only the returned
-professional snapshot and explicit availability metadata; it does not silently
-buy Profile Enrich or turn withheld evidence into a negative finding. A6 owns
-bounded Tier-1 Profile Enrich for richer review evidence, while A5 import lookup
-is the explicit per-person exception.
+are not necessarily returned. A candidate score must use only the returned
+professional snapshot and explicit availability metadata; it must never silently
+buy Profile Enrich or turn withheld evidence into a negative finding. A future
+candidate-review capability owns bounded Tier-1 Profile Enrich for richer review
+evidence.
 
 Profile Enrich:
 
@@ -700,11 +522,9 @@ What the review card needs, mapped to where it comes from:
 The selected MCP account's free metadata reports current and past role
 descriptions disabled in Search but enabled in Profile Enrich; its photo field is
 enabled but nullable. This is dated response-entitlement evidence, not proof for
-the workflows-selected key and not a filter grant. A5 therefore keeps
-descriptions in the searchable compatibility matrix while excluding them from
-the unconditional request projection. A5-02 obtains fresh selected-key
-endpoint/projection proof before a paid call, and A5-15 must calibrate actual
-sparse-profile scoring quality before activation.
+the workflows-selected key and not a filter grant. Any future consumer must
+obtain fresh selected-key endpoint/projection proof before a paid call, and
+calibrate actual sparse-profile scoring quality before activation.
 
 ### Personal-email contract
 
@@ -910,8 +730,8 @@ include:
 - an exact allowlist of filter paths, sortable fields, and field projections;
 - a recursive filter union with value types discriminated by operator;
 - strict outbound PersonSearchRequest validation: the provider permits 1–1000,
-  while A5 contract version 1 permits only 100–500, one fixed sort, no cursor or
-  count, a fixed professional projection and bounded URL exclusions;
+  while a reviewed request contract permits only 100–500, one fixed sort, no
+  cursor or count, a fixed professional projection and bounded URL exclusions;
 - tolerant inbound PersonSearchResponse with optional/nullable nested fields;
 - PersonEnrichRequest with 1–25 URL and profile-field constraints;
 - a generic match envelope and optional confidence;
@@ -1819,24 +1639,13 @@ in [Environments, Secrets, and Deployment](ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.m
 [Operations Runbooks](OPERATIONS_RUNBOOKS.md); the sections below surface the
 integration decisions and current blockers relevant to feature work.
 
-### OpenAI: structured extraction, triage, Company Brain, and Strategy
+### OpenAI: structured extraction, triage, and Company Brain
 
-The checked Role Brain, Company Brain, and default-off A4 Strategy adapters are
+The checked Role Brain and Company Brain adapters are
 the repository's AI paths that can make provider network requests. The Company
 adapter implements the bounded Responses/web-search contract described below;
-tests inject fake responses and the missing-key path makes no network call. A4
-has reviewed generator and agent adapters behind independent exact-`1` gates
-plus the shared key. Each makes one non-streaming, tool-free Responses request
-with `store: false`, a 30-second timeout, zero SDK retries, and a strict schema;
-the prompt-pinned `gpt-5.6-terra` candidate has output ceilings of 65,536 tokens
-for generation and 32,768 for an agent response. Its prompt rows are inactive,
-the gates default off, and deterministic fakes remain test-only. Web
-generation/retry and agent actions persist database intent only, while direct
-edit, proposal resolution, approval, and readiness stay inside the
-database/application boundary. This repository change did not activate a hosted
-gate or provider account or execute a live request. Model entitlement and
-quality, account retention/region controls, and approved spend limits remain
-activation blockers. Triage and other proposed OpenAI workloads in this section
+tests inject fake responses and the missing-key path makes no network call.
+Triage and other proposed OpenAI workloads in this section
 remain targets.
 
 Use the Responses API with Structured Outputs for runtime-validated drafts.

@@ -54,30 +54,6 @@
       "disposition": "exported"
     },
     {
-      "name": "app.candidate_import_jobs",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.candidate_import_lookup_receipts",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.candidate_import_profile_references",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.candidate_import_row_revisions",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.candidate_signal_evaluations",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.candidate_signal_policies",
-      "disposition": "migration-recreated"
-    },
-    {
       "name": "app.candidate_state_events",
       "disposition": "exported"
     },
@@ -99,10 +75,6 @@
     },
     {
       "name": "app.company_brains",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.company_events",
       "disposition": "exported"
     },
     {
@@ -143,14 +115,6 @@
     },
     {
       "name": "app.crust_token_rate_gate",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.employer_fact_requests",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.employer_facts",
       "disposition": "exported"
     },
     {
@@ -303,10 +267,6 @@
     },
     {
       "name": "app.person_identifiers",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.person_identity_subjects",
       "disposition": "exported"
     },
     {
@@ -510,87 +470,7 @@
       "disposition": "exported"
     },
     {
-      "name": "app.sourcing_batch_runtime_policy",
-      "disposition": "migration-recreated"
-    },
-    {
-      "name": "app.sourcing_endpoint_call_gates",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_enrichment_authorizations",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_enrichment_policies",
-      "disposition": "migration-recreated"
-    },
-    {
-      "name": "app.sourcing_enrichment_work_items",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_evaluation_attempts",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_evaluation_call_permits",
-      "disposition": "migration-recreated"
-    },
-    {
-      "name": "app.sourcing_evaluation_replacement_authorizations",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_evaluation_work_items",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_provider_attempts",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_run_completion_revisions",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_run_continuations",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_run_jobs",
-      "disposition": "exported"
-    },
-    {
       "name": "app.sourcing_run_results",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_run_retry_authorizations",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_run_retry_items",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_run_route_allocations",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_run_route_cohorts",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_run_route_policies",
-      "disposition": "migration-recreated"
-    },
-    {
-      "name": "app.sourcing_run_routes",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_run_terminal_actions",
       "disposition": "exported"
     },
     {
@@ -598,79 +478,15 @@
       "disposition": "exported"
     },
     {
-      "name": "app.sourcing_scoring_cost_policies",
-      "disposition": "migration-recreated"
-    },
-    {
-      "name": "app.sourcing_search_profile_references",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_search_quarantines",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_search_receipt_rows",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_search_receipts",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_search_replacement_authorizations",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_search_settlements",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_signal_probes",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.sourcing_strategy_ai_invocation_policies",
-      "disposition": "migration-recreated"
-    },
-    {
       "name": "app.strategies",
       "disposition": "exported"
-    },
-    {
-      "name": "app.strategy_agent_turns",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.strategy_ai_submission_buckets",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.strategy_ai_submission_policies",
-      "disposition": "migration-recreated"
     },
     {
       "name": "app.strategy_approvals",
       "disposition": "exported"
     },
     {
-      "name": "app.strategy_change_proposals",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.strategy_content_sources",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.strategy_conversations",
-      "disposition": "exported"
-    },
-    {
       "name": "app.strategy_criteria",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.strategy_criterion_evidence_profiles",
       "disposition": "exported"
     },
     {
@@ -683,46 +499,6 @@
     },
     {
       "name": "app.strategy_feedback_reviews",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.strategy_generation_attempt_refusals",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.strategy_generation_candidates",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.strategy_generation_jobs",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.strategy_generation_refinement_advances",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.strategy_generation_route_pools",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.strategy_indexed_value_attempts",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.strategy_indexed_value_checks",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.strategy_message_sources",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.strategy_messages",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.strategy_pool_probes",
       "disposition": "exported"
     },
     {

@@ -72,7 +72,7 @@ Inngest Cloud stores orchestration state and invokes Provena-owned HTTP handlers
 | Boundary                    | Responsibility                                                                                                         |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Vercel web                  | UI, authenticated commands, OAuth callbacks, signed webhook ingress, and shallow liveness                              |
-| Vercel workflow handlers    | Bounded AI, sourcing, enrichment, provider actions, polling, reconciliation, and outbox dispatch                       |
+| Vercel workflow handlers    | Bounded AI, enrichment, provider actions, polling, reconciliation, and outbox dispatch                                 |
 | Inngest Cloud               | Scheduling, durable execution state, retries, waits, concurrency, and signed handler invocation                        |
 | Supabase                    | PostgreSQL source of truth, Google Auth, private Storage, backups, and managed data services                           |
 | Optional Railway connector  | A narrowly scoped persistent integration transport; no canonical state                                                 |
@@ -126,7 +126,7 @@ External provider calls never run inside database transactions. PostgreSQL remai
 Use separate Inngest functions and concurrency controls so expensive work cannot block client-facing actions:
 
 - **Interactive:** Slack decisions, Triage actions, submissions, and operator follow-ups. Optimize for low latency.
-- **Bulk:** sourcing batches, profile evaluation, Company/Role Brain generation, and campaign copy drafting. Bound by model/provider and Role.
+- **Bulk:** Company/Role Brain generation and campaign copy drafting. Bound by model/provider and Role.
 - **Integration:** provider polling, webhook normalization, exports, and send/stop commands. Bound by provider connection and Company.
 - **Recovery:** outbox/inbox reclamation, cursor reconciliation, and consistency checks. Low priority but continuously observable.
 

@@ -3,7 +3,6 @@
   "private": true,
   "packageManager": "pnpm@11.24.0+sha512.bd27e345e976dcb0be0b7a1228217b049a817e21b1f355c90dbe7dc46671895a8bc1e6d06c24554505ea93ea0b45f489a27ec1bfbc8de6a9659fca0f16fa0000",
   "scripts": {
-    "benchmark:sourcing": "tsx scripts/performance/run-sourcing-benchmark.ts",
     "dev": "pnpm db:generate && pnpm --workspace-root run --parallel \"/^dev:(?:web|workflows|inngest)$/\"",
     "dev:web": "pnpm local:members:sync && pnpm --filter @provena/web dev",
     "dev:workflows": "pnpm --filter @provena/workflows dev",
@@ -48,17 +47,14 @@
     "test:ai-prompt-foundation": "tsx scripts/local/verify-ai-prompt-lifecycle.ts",
     "test:campaign-sequence-concurrency-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-campaign-sequence-concurrency.ts",
     "test:local-outreach-acceptance-concurrency": "pnpm local:members:require-empty && tsx scripts/local/verify-local-outreach-acceptance-concurrency.ts",
-    "test:strategy-review-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-strategy-review-concurrency.ts",
     "test:sending-launch-recovery": "tsx scripts/local/verify-sending-launch-recovery.ts",
     "test:enrollment-control-concurrency": "tsx scripts/local/verify-enrollment-control-concurrency.ts --database-port=54322 && tsx scripts/local/verify-reply-handoff-concurrency.ts --database-port=54322 --confirm-disposable-local",
     "test:sending-release-authority-concurrency": "tsx scripts/local/verify-sending-release-authority-concurrency.ts",
     "test:sending-release-effect-admission-concurrency": "tsx scripts/local/verify-sending-release-effect-admission-concurrency.ts",
     "test:staging-ready-pool-admission-concurrency": "tsx scripts/local/verify-staging-ready-pool-admission-concurrency.ts",
     "test:sending-observation-concurrency": "tsx scripts/local/verify-sending-observation-concurrency.ts --database-port=54322",
-    "test:sourcing-run-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-sourcing-run-concurrency.ts",
-    "test:sourcing-surface-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-sourcing-run-concurrency.ts --surface",
     "test:worker-foundation": "tsx scripts/local/verify-worker-database-access.ts",
-    "test:integration": "pnpm build:workflows:test && pnpm build:test && tsx scripts/local/verify-workflow-runtime.ts",
+    "test:integration": "pnpm build:workflows:test && tsx scripts/local/verify-workflow-runtime.ts",
     "test:scripts": "tsx --test scripts/**/*.test.ts",
     "test:watch": "pnpm --parallel --recursive --if-present run test:watch",
     "test:e2e": "tsx scripts/test/require-provider-free-ports.ts && pnpm local:members:require-empty && pnpm --filter @provena/web test:e2e",
@@ -80,7 +76,7 @@
     "format": "prettier . --write",
     "format:check": "prettier . --check",
     "check": "pnpm db:generate:check && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build:test && pnpm build:workflows:test",
-    "check:foundation": "pnpm check && pnpm local:setup && pnpm local:health && pnpm test:auth-foundation && pnpm test:worker-foundation && pnpm test:ai-prompt-foundation && pnpm db:test && pnpm test:staging-ready-pool-admission-concurrency --confirm-disposable-local && pnpm test:sending-release-authority-concurrency --confirm-disposable-local && pnpm test:sending-release-effect-admission-concurrency --confirm-disposable-local && pnpm test:local-outreach-acceptance-concurrency && pnpm test:campaign-sequence-concurrency-foundation && pnpm test:strategy-review-foundation && pnpm test:sourcing-run-foundation && pnpm test:sourcing-surface-foundation && pnpm db:drift && pnpm local:setup && pnpm test:sending-observation-concurrency && pnpm backup:recovery:smoke && pnpm local:setup && pnpm test:integration && pnpm test:enrollment-control-concurrency"
+    "check:foundation": "pnpm check && pnpm local:setup && pnpm local:health && pnpm test:auth-foundation && pnpm test:worker-foundation && pnpm test:ai-prompt-foundation && pnpm db:test && pnpm test:staging-ready-pool-admission-concurrency --confirm-disposable-local && pnpm test:sending-release-authority-concurrency --confirm-disposable-local && pnpm test:sending-release-effect-admission-concurrency --confirm-disposable-local && pnpm test:local-outreach-acceptance-concurrency && pnpm test:campaign-sequence-concurrency-foundation && pnpm db:drift && pnpm local:setup && pnpm test:sending-observation-concurrency && pnpm backup:recovery:smoke && pnpm local:setup && pnpm test:integration && pnpm test:enrollment-control-concurrency"
   },
   "engines": {
     "node": ">=24.19.0 <25",

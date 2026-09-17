@@ -2,14 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { unavailableSourcingPersonEnrich } from "@provena/application";
-
 import {
   createCrustPersonEnrich,
   crustPersonEnrichFieldsV1,
   crustPersonEnrichUrl,
   parseCrustPersonEnrichRequest,
   parseCrustPersonEnrichResponse,
+  unavailableCrustPersonEnrich,
 } from "../../src/crust/person-enrich.ts";
 
 const profileUrl = "https://www.linkedin.com/in/synthetic-candidate";
@@ -208,7 +207,7 @@ describe("Crust Person Enrich response", () => {
 describe("Crust Person Enrich adapter", () => {
   it("fails closed without a key", () => {
     expect(createCrustPersonEnrich({ apiKey: " ", fetchApi: vi.fn() })).toBe(
-      unavailableSourcingPersonEnrich,
+      unavailableCrustPersonEnrich,
     );
   });
 

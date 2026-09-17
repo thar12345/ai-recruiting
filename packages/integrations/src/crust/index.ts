@@ -1,29 +1,4 @@
 export {
-  createCrustEmployerFacts,
-  crustCompanyApiVersion,
-  crustCompanyEnrichFieldsV1,
-  crustCompanyEnrichUrl,
-  crustCompanySearchFieldsV1,
-  crustCompanySearchUrl,
-  fractionToBasisPoints,
-  parseCrustCompanyEnrichRequest,
-  parseCrustCompanyEnrichResponse,
-  parseCrustCompanySearchRequest,
-  parseCrustCompanySearchResponse,
-  percentToBasisPoints,
-  type CrustEmployerFactsOptions,
-} from "./company-facts.ts";
-export {
-  createCrustCompanyCohortSearch,
-  crustCompanyCohortSearchUrl,
-  parseCrustCompanyCohortSearchResponse,
-  type CrustCompanyCohortSearchOptions,
-} from "./company-cohort-search.ts";
-export {
-  createCrustCandidateImportLookup,
-  parseCrustImportNameSearchRequest,
-} from "./candidate-import-lookup.ts";
-export {
   createCrustCapabilityDiscovery,
   type CrustCapabilityDiscoveryOptions,
 } from "./account.ts";
@@ -58,11 +33,6 @@ export {
   parseCrustProfessionalSearchResponse,
   type ProfessionalSearchContractResult,
 } from "./professional-search-contract.ts";
-export { createCrustStrategyAutocomplete } from "./strategy-autocomplete.ts";
-export {
-  createCrustStrategyPoolProbe,
-  parseCrustPoolProbeRequest,
-} from "./pool-probe.ts";
 export {
   createCrustPersonEnrich,
   crustPersonEnrichApiVersion,
@@ -75,7 +45,23 @@ export {
   type CrustPersonEnrichWireRequest,
 } from "./person-enrich.ts";
 export {
-  createCrustSignalProbe,
-  parseCrustSignalProbeRequest,
-  projectCrustSignalProbeProfiles,
-} from "./signal-probe.ts";
+  createCrustEmployerFacts,
+  crustCompanyApiVersion,
+  crustCompanyEnrichFieldsV1,
+  crustCompanyEnrichUrl,
+  crustCompanySearchFieldsV1,
+  crustCompanySearchUrl,
+  fractionToBasisPoints,
+  parseCrustCompanyEnrichRequest,
+  parseCrustCompanyEnrichResponse,
+  parseCrustCompanySearchRequest,
+  parseCrustCompanySearchResponse,
+  percentToBasisPoints,
+  type CrustEmployerFactsOptions,
+} from "./company-facts.ts";
+export {
+  createCrustCompanyCohortSearch,
+  crustCompanyCohortSearchUrl,
+  parseCrustCompanyCohortSearchResponse,
+  type CrustCompanyCohortSearchOptions,
+} from "./company-cohort-search.ts";

@@ -1,10 +1,3 @@
-import {
-  employerFactsAccountRequirementsV1,
-  sourcingCapabilityGatedSearchProjectionV1,
-  sourcingProfessionalSearchProjectionV1,
-  strategyCrustdataMappingContractId,
-} from "@provena/contracts";
-
 import type { ContactEnrichmentMetadata } from "./contact-enrichment-port.ts";
 import type {
   ContactEnrichmentAccountAccess,
@@ -38,6 +31,82 @@ import {
   enrichmentTimestamp,
   enrichmentUuid,
 } from "./enrichment-values.ts";
+
+/**
+ * The professional Search projection and mapping contract identity the
+ * deleted A5 Sourcing lane pinned. The shared Crust capability probe and the
+ * kept contact-enrichment admission proof still compare an observed Search
+ * response against this exact projection, so the literal values are kept
+ * here rather than resurrecting the lane's contract module.
+ */
+const sourcingProfessionalSearchProjectionV1 = Object.freeze([
+  "crustdata_person_id",
+  "basic_profile.name",
+  "basic_profile.headline",
+  "basic_profile.current_title",
+  "basic_profile.location",
+  "professional_network.profile_picture_permalink",
+  "social_handles.professional_network_identifier.profile_url",
+  "experience.employment_details.current",
+  "experience.employment_details.past",
+  "education.schools",
+] as const);
+
+const sourcingCapabilityGatedSearchProjectionV1 = Object.freeze([
+  "experience.employment_details.current.description",
+  "experience.employment_details.past.description",
+] as const);
+
+const strategyCrustdataMappingContractId =
+  "crust-person-search-2025-11-01.strategy-filters-v1" as const;
+
+/**
+ * Employer-facts account requirements the deleted A5-19 employer-facts slice
+ * pinned. `admitEmployerFactsAdmissionProof` below still measures Company
+ * Search/Enrich capability against this exact tier shape, so the literal
+ * requirement fields are kept here rather than resurrecting the lane's
+ * contract module.
+ */
+export const employerFactsAccountRequirementsV1 = Object.freeze({
+  search: Object.freeze({
+    path: "/company/search",
+    minimumRateLimitRpm: 30,
+    responseFields: Object.freeze([
+      "companies.crustdata_company_id",
+      "companies.basic_info.name",
+      "companies.headcount.total",
+      "companies.headcount.growth_percent.1m",
+      "companies.headcount.growth_percent.3m",
+      "companies.headcount.growth_percent.6m",
+      "companies.headcount.growth_percent.12m",
+      "companies.funding.last_round_type",
+      "companies.funding.last_fundraise_date",
+      "companies.revenue.acquisition_status",
+    ] as const),
+  }),
+  enrich: Object.freeze({
+    path: "/company/enrich",
+    minimumRateLimitRpm: 15,
+    responseFields: Object.freeze([
+      "crustdata_company_id",
+      "basic_info.name",
+      "headcount.total",
+      "headcount.growth_percent",
+      "funding.last_round_type",
+      "funding.last_fundraise_date",
+      "funding.milestones.round_type",
+      "funding.milestones.funding_date",
+      "funding.milestones.date",
+      "funding.milestones.amount_usd",
+      "funding.milestones.is_fund",
+      "revenue.acquisition_status",
+      "hiring.openings_count",
+      "hiring.openings_growth_percent",
+      "news.article_title",
+      "news.article_publish_date",
+    ] as const),
+  }),
+} as const);
 
 export const crustCapabilityApiVersion = "2025-11-01" as const;
 

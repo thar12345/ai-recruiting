@@ -61,25 +61,10 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "INNGEST_SIGNING_KEY",
   "INNGEST_SIGNING_KEY_FALLBACK",
   "OPENAI_API_KEY",
-  "A4_STRATEGY_GENERATION_AI_ENABLED",
-  "A4_STRATEGY_AGENT_AI_ENABLED",
-  "A4_STRATEGY_POOL_PROBE_ENABLED",
   "SND06_INACTIVE_CAMPAIGN_ENABLED",
   "SENDING_RELEASE_ENABLED",
   "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
   "CONTACT_ENRICHMENT_ENABLED",
-  "A5_SOURCING_SEARCH_ENABLED",
-  "A5_CANDIDATE_SCORING_AI_ENABLED",
-  "A5_STRATEGY_EXPANSION_AI_ENABLED",
-  "A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED",
-  "A5_EMPLOYER_FACTS_ENABLED",
-  "A5_COMPANY_EVENTS_FEED_ENABLED",
-  "A5_COMPANY_EVENTS_FEED_URL",
-  "A5_SIGNAL_PROBE_ENABLED",
-  "A5_PERSON_ENRICH_ENABLED",
-  "A5_GITHUB_ENRICH_ENABLED",
-  "A5_RANKED_ROUTE_ENABLED",
-  "A5_COMPANY_COHORT_ROUTE_ENABLED",
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
   "INSTANTLY_API_KEY",
@@ -95,27 +80,6 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
 const optionalEnabledSchema = z.preprocess(
   (value) => (value === "" ? undefined : value),
   z.literal("1").optional(),
-);
-
-const optionalHttpsUrlSchema = z.preprocess(
-  (value) => (value === "" ? undefined : value),
-  z
-    .string()
-    .max(2000)
-    .refine((value) => {
-      try {
-        const url = new URL(value);
-        return (
-          url.protocol === "https:" &&
-          url.username === "" &&
-          url.password === "" &&
-          url.hash === ""
-        );
-      } catch {
-        return false;
-      }
-    })
-    .optional(),
 );
 
 const webServerSchema = z.object({
@@ -150,25 +114,10 @@ const workflowsSchema = z.object({
   INNGEST_SIGNING_KEY: nonEmptyStringSchema,
   INNGEST_SIGNING_KEY_FALLBACK: optionalStringSchema,
   OPENAI_API_KEY: optionalStringSchema,
-  A4_STRATEGY_GENERATION_AI_ENABLED: optionalEnabledSchema,
-  A4_STRATEGY_AGENT_AI_ENABLED: optionalEnabledSchema,
-  A4_STRATEGY_POOL_PROBE_ENABLED: optionalEnabledSchema,
   SND06_INACTIVE_CAMPAIGN_ENABLED: optionalEnabledSchema,
   SENDING_RELEASE_ENABLED: optionalEnabledSchema,
   INSTANTLY_PROVIDER_EXECUTION_ENABLED: optionalEnabledSchema,
   CONTACT_ENRICHMENT_ENABLED: optionalEnabledSchema,
-  A5_SOURCING_SEARCH_ENABLED: optionalEnabledSchema,
-  A5_CANDIDATE_SCORING_AI_ENABLED: optionalEnabledSchema,
-  A5_STRATEGY_EXPANSION_AI_ENABLED: optionalEnabledSchema,
-  A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: optionalEnabledSchema,
-  A5_EMPLOYER_FACTS_ENABLED: optionalEnabledSchema,
-  A5_COMPANY_EVENTS_FEED_ENABLED: optionalEnabledSchema,
-  A5_COMPANY_EVENTS_FEED_URL: optionalHttpsUrlSchema,
-  A5_SIGNAL_PROBE_ENABLED: optionalEnabledSchema,
-  A5_PERSON_ENRICH_ENABLED: optionalEnabledSchema,
-  A5_GITHUB_ENRICH_ENABLED: optionalEnabledSchema,
-  A5_RANKED_ROUTE_ENABLED: optionalEnabledSchema,
-  A5_COMPANY_COHORT_ROUTE_ENABLED: optionalEnabledSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
   INSTANTLY_API_KEY: optionalStringSchema,
@@ -222,25 +171,10 @@ export interface WorkflowsConfig {
   readonly inngestSigningKey: string;
   readonly inngestSigningKeyFallback?: string;
   readonly openAiApiKey?: string;
-  readonly a4StrategyGenerationAiEnabled: boolean;
-  readonly a4StrategyAgentAiEnabled: boolean;
-  readonly a4StrategyPoolProbeEnabled: boolean;
   readonly snd06InactiveCampaignEnabled: boolean;
   readonly sendingReleaseEnabled: boolean;
   readonly instantlyProviderExecutionEnabled: boolean;
   readonly contactEnrichmentEnabled: boolean;
-  readonly a5SourcingSearchEnabled: boolean;
-  readonly a5CandidateScoringAiEnabled: boolean;
-  readonly a5StrategyExpansionAiEnabled: boolean;
-  readonly a5StrategyFeedbackReviewAiEnabled: boolean;
-  readonly a5EmployerFactsEnabled: boolean;
-  readonly a5CompanyEventsFeedEnabled: boolean;
-  readonly a5CompanyEventsFeedUrl?: string;
-  readonly a5SignalProbeEnabled: boolean;
-  readonly a5PersonEnrichEnabled: boolean;
-  readonly a5GithubEnrichEnabled: boolean;
-  readonly a5RankedRouteEnabled: boolean;
-  readonly a5CompanyCohortRouteEnabled: boolean;
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
   readonly instantlyApiKey?: string;
@@ -491,32 +425,12 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     INNGEST_SIGNING_KEY: environment.INNGEST_SIGNING_KEY,
     INNGEST_SIGNING_KEY_FALLBACK: environment.INNGEST_SIGNING_KEY_FALLBACK,
     OPENAI_API_KEY: environment.OPENAI_API_KEY,
-    A4_STRATEGY_GENERATION_AI_ENABLED:
-      environment.A4_STRATEGY_GENERATION_AI_ENABLED,
-    A4_STRATEGY_AGENT_AI_ENABLED: environment.A4_STRATEGY_AGENT_AI_ENABLED,
-    A4_STRATEGY_POOL_PROBE_ENABLED: environment.A4_STRATEGY_POOL_PROBE_ENABLED,
     SND06_INACTIVE_CAMPAIGN_ENABLED:
       environment.SND06_INACTIVE_CAMPAIGN_ENABLED,
     SENDING_RELEASE_ENABLED: environment.SENDING_RELEASE_ENABLED,
     INSTANTLY_PROVIDER_EXECUTION_ENABLED:
       environment.INSTANTLY_PROVIDER_EXECUTION_ENABLED,
     CONTACT_ENRICHMENT_ENABLED: environment.CONTACT_ENRICHMENT_ENABLED,
-    A5_SOURCING_SEARCH_ENABLED: environment.A5_SOURCING_SEARCH_ENABLED,
-    A5_CANDIDATE_SCORING_AI_ENABLED:
-      environment.A5_CANDIDATE_SCORING_AI_ENABLED,
-    A5_STRATEGY_EXPANSION_AI_ENABLED:
-      environment.A5_STRATEGY_EXPANSION_AI_ENABLED,
-    A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED:
-      environment.A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED,
-    A5_EMPLOYER_FACTS_ENABLED: environment.A5_EMPLOYER_FACTS_ENABLED,
-    A5_COMPANY_EVENTS_FEED_ENABLED: environment.A5_COMPANY_EVENTS_FEED_ENABLED,
-    A5_COMPANY_EVENTS_FEED_URL: environment.A5_COMPANY_EVENTS_FEED_URL,
-    A5_SIGNAL_PROBE_ENABLED: environment.A5_SIGNAL_PROBE_ENABLED,
-    A5_PERSON_ENRICH_ENABLED: environment.A5_PERSON_ENRICH_ENABLED,
-    A5_GITHUB_ENRICH_ENABLED: environment.A5_GITHUB_ENRICH_ENABLED,
-    A5_RANKED_ROUTE_ENABLED: environment.A5_RANKED_ROUTE_ENABLED,
-    A5_COMPANY_COHORT_ROUTE_ENABLED:
-      environment.A5_COMPANY_COHORT_ROUTE_ENABLED,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
     INSTANTLY_API_KEY: environment.INSTANTLY_API_KEY,
@@ -685,32 +599,12 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     ...(parsed.OPENAI_API_KEY === undefined
       ? {}
       : { openAiApiKey: parsed.OPENAI_API_KEY }),
-    a4StrategyGenerationAiEnabled:
-      parsed.A4_STRATEGY_GENERATION_AI_ENABLED === "1",
-    a4StrategyAgentAiEnabled: parsed.A4_STRATEGY_AGENT_AI_ENABLED === "1",
-    a4StrategyPoolProbeEnabled: parsed.A4_STRATEGY_POOL_PROBE_ENABLED === "1",
     snd06InactiveCampaignEnabled:
       parsed.SND06_INACTIVE_CAMPAIGN_ENABLED === "1",
     sendingReleaseEnabled: parsed.SENDING_RELEASE_ENABLED === "1",
     instantlyProviderExecutionEnabled:
       parsed.INSTANTLY_PROVIDER_EXECUTION_ENABLED === "1",
     contactEnrichmentEnabled: parsed.CONTACT_ENRICHMENT_ENABLED === "1",
-    a5SourcingSearchEnabled: parsed.A5_SOURCING_SEARCH_ENABLED === "1",
-    a5CandidateScoringAiEnabled: parsed.A5_CANDIDATE_SCORING_AI_ENABLED === "1",
-    a5StrategyExpansionAiEnabled:
-      parsed.A5_STRATEGY_EXPANSION_AI_ENABLED === "1",
-    a5StrategyFeedbackReviewAiEnabled:
-      parsed.A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED === "1",
-    a5EmployerFactsEnabled: parsed.A5_EMPLOYER_FACTS_ENABLED === "1",
-    a5CompanyEventsFeedEnabled: parsed.A5_COMPANY_EVENTS_FEED_ENABLED === "1",
-    ...(parsed.A5_COMPANY_EVENTS_FEED_URL === undefined
-      ? {}
-      : { a5CompanyEventsFeedUrl: parsed.A5_COMPANY_EVENTS_FEED_URL }),
-    a5SignalProbeEnabled: parsed.A5_SIGNAL_PROBE_ENABLED === "1",
-    a5PersonEnrichEnabled: parsed.A5_PERSON_ENRICH_ENABLED === "1",
-    a5GithubEnrichEnabled: parsed.A5_GITHUB_ENRICH_ENABLED === "1",
-    a5RankedRouteEnabled: parsed.A5_RANKED_ROUTE_ENABLED === "1",
-    a5CompanyCohortRouteEnabled: parsed.A5_COMPANY_COHORT_ROUTE_ENABLED === "1",
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
     ...(parsed.INSTANTLY_API_KEY === undefined

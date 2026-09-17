@@ -29,28 +29,13 @@ test("builds validated web and worker environment projections", () => {
   assert.equal("WORKER_DATABASE_URL" in bundle.web, false);
   assert.equal(bundle.workflows.WORKER_DATABASE_URL, localWorkerDatabaseUrl);
   assert.equal(bundle.workflows.OPENAI_API_KEY, "");
-  assert.equal(bundle.workflows.A4_STRATEGY_GENERATION_AI_ENABLED, "");
-  assert.equal(bundle.workflows.A4_STRATEGY_AGENT_AI_ENABLED, "");
   assert.equal(bundle.workflows.SND06_INACTIVE_CAMPAIGN_ENABLED, "");
-  assert.equal(bundle.workflows.A5_STRATEGY_EXPANSION_AI_ENABLED, "");
-  assert.equal(bundle.workflows.A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED, "");
   assert.equal("OPENAI_API_KEY" in bundle.web, false);
-  assert.equal("A4_STRATEGY_GENERATION_AI_ENABLED" in bundle.web, false);
-  assert.equal("A4_STRATEGY_AGENT_AI_ENABLED" in bundle.web, false);
   assert.equal("SND06_INACTIVE_CAMPAIGN_ENABLED" in bundle.web, false);
-  assert.equal(bundle.workflows.A5_CANDIDATE_SCORING_AI_ENABLED, "");
-  assert.equal("A5_CANDIDATE_SCORING_AI_ENABLED" in bundle.web, false);
-  assert.equal("A5_STRATEGY_EXPANSION_AI_ENABLED" in bundle.web, false);
-  assert.equal("A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED" in bundle.web, false);
   assert.equal("DATABASE_URL" in bundle.workflows, false);
   assert.equal(bundle.root.DATABASE_URL, localWebDatabaseUrl);
   assert.equal(bundle.root.WORKER_DATABASE_URL, localWorkerDatabaseUrl);
-  assert.equal(bundle.root.A4_STRATEGY_GENERATION_AI_ENABLED, "");
-  assert.equal(bundle.root.A4_STRATEGY_AGENT_AI_ENABLED, "");
   assert.equal(bundle.root.SND06_INACTIVE_CAMPAIGN_ENABLED, "");
-  assert.equal(bundle.root.A5_CANDIDATE_SCORING_AI_ENABLED, "");
-  assert.equal(bundle.root.A5_STRATEGY_EXPANSION_AI_ENABLED, "");
-  assert.equal(bundle.root.A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED, "");
 });
 
 test("writes ignored environment files once with private permissions", () => {
@@ -81,31 +66,7 @@ test("writes ignored environment files once with private permissions", () => {
     assert.match(readFileSync(workflowsPath, "utf8"), /WORKER_DATABASE_URL=/u);
     assert.match(
       readFileSync(workflowsPath, "utf8"),
-      /A4_STRATEGY_GENERATION_AI_ENABLED=/u,
-    );
-    assert.match(
-      readFileSync(workflowsPath, "utf8"),
-      /A4_STRATEGY_AGENT_AI_ENABLED=/u,
-    );
-    assert.match(
-      readFileSync(workflowsPath, "utf8"),
       /SND06_INACTIVE_CAMPAIGN_ENABLED=/u,
-    );
-    assert.match(
-      readFileSync(workflowsPath, "utf8"),
-      /A5_CANDIDATE_SCORING_AI_ENABLED=/u,
-    );
-    assert.match(
-      readFileSync(workflowsPath, "utf8"),
-      /A5_STRATEGY_EXPANSION_AI_ENABLED=/u,
-    );
-    assert.match(
-      readFileSync(workflowsPath, "utf8"),
-      /A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED=/u,
-    );
-    assert.doesNotMatch(
-      readFileSync(webPath, "utf8"),
-      /(?:A4_STRATEGY_(?:GENERATION|AGENT)|A5_(?:CANDIDATE_SCORING|STRATEGY_(?:EXPANSION|FEEDBACK_REVIEW)))_AI_ENABLED=/u,
     );
     assert.doesNotMatch(
       readFileSync(workflowsPath, "utf8"),

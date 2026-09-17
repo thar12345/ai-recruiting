@@ -457,9 +457,6 @@ async function cleanup(owner: Client, input: Fixture): Promise<void> {
         [input.providerConnectionId],
       );
     }
-    await owner.query("delete from app.strategies where role_id=$1::uuid", [
-      input.roleId,
-    ]);
     await owner.query("delete from app.roles where id=$1::uuid", [
       input.roleId,
     ]);

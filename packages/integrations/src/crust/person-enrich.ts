@@ -1,19 +1,10 @@
 import "server-only";
 
-import {
-  unavailableSourcingPersonEnrich,
-  type SourcingPersonEnrichCallContext,
-  type SourcingPersonEnrichErrorCode,
-  type SourcingPersonEnrichMetadata,
-  type SourcingPersonEnrichOutcome,
-  type SourcingPersonEnrichPort,
-  type SourcingPersonEnrichReceipt,
-} from "@provena/application";
-import type { SourcingEnrichmentPhase } from "@provena/contracts";
 import { normalizeSuppressionLinkedInUrl } from "@provena/domain";
 
 import {
   BodySizeLimitError,
+  crustResponseChecksum,
   DeadlineError,
   MalformedBodyError,
   readJson,
@@ -24,6 +15,9 @@ import { crustProfessionalSearchHttpFailure } from "./professional-search-contra
 export const crustPersonEnrichUrl =
   "https://api.crustdata.com/person/enrich" as const;
 export const crustPersonEnrichApiVersion = "2025-11-01" as const;
+
+/** The two reviewed evidence phases this adapter requests. */
+type CrustPersonEnrichPhase = "profile" | "dev_platform";
 
 /**
  * The reviewed projections (live account inventory, 2026-09-12). The
@@ -63,15 +57,29 @@ export const crustPersonEnrichFieldsV1 = Object.freeze({
     "dev_platform_profiles.repos.topics",
   ] as const),
 } as const satisfies Readonly<
-  Record<SourcingEnrichmentPhase, readonly string[]>
+  Record<CrustPersonEnrichPhase, readonly string[]>
 >);
 
 /** A single profile is far below this; the bound caps an unexpected answer. */
 const responseByteLimit = 4 * 1024 * 1024;
 
+export type CrustPersonEnrichErrorCode =
+  | "provider_not_configured"
+  | "provider_invalid_request"
+  | "provider_authentication_failed"
+  | "provider_credits_exhausted"
+  | "provider_not_entitled"
+  | "provider_rate_limited"
+  | "provider_unavailable"
+  | "provider_timeout"
+  | "provider_response_malformed"
+  | "provider_response_oversized"
+  | "provider_response_over_cardinality"
+  | "provider_identity_ambiguous";
+
 type ContractResult<T> =
   | Readonly<{ ok: true; value: T }>
-  | Readonly<{ ok: false; errorCode: SourcingPersonEnrichErrorCode }>;
+  | Readonly<{ ok: false; errorCode: CrustPersonEnrichErrorCode }>;
 
 export type CrustPersonEnrichOptions = Readonly<{
   apiKey: string | null;
@@ -208,28 +216,83 @@ export function parseCrustPersonEnrichResponse(
   return { ok: true, value: { matchStatus: "matched", personData } };
 }
 
-const unknownMetadata: SourcingPersonEnrichMetadata = Object.freeze({
+export type CrustPersonEnrichMetadata = Readonly<{
+  creditsUsedMilli: number | null;
+  privateRequestId: string | null;
+  rateRemaining: number | null;
+  retryAfterMs: number | null;
+}>;
+
+export type CrustPersonEnrichCallContext = Readonly<{
+  correlationId: string;
+  deadline: Date;
+}>;
+
+export type CrustPersonEnrichReceipt =
+  | Readonly<{
+      matchStatus: "matched";
+      personData: Record<string, unknown>;
+      responseBytes: number;
+      responseChecksum: string;
+    }>
+  | Readonly<{
+      matchStatus: "not_found" | "redacted";
+      personData: null;
+      responseBytes: number;
+      responseChecksum: string;
+    }>;
+
+export type CrustPersonEnrichOutcome =
+  | Readonly<{
+      outcome: "accepted";
+      value: CrustPersonEnrichReceipt;
+      metadata: CrustPersonEnrichMetadata;
+      dispatched: true;
+    }>
+  | Readonly<{
+      outcome: "failed";
+      errorCode: CrustPersonEnrichErrorCode;
+      metadata: CrustPersonEnrichMetadata;
+      dispatched: boolean;
+    }>
+  | Readonly<{
+      outcome: "ambiguous";
+      errorCode: "provider_timeout" | "provider_unavailable";
+      metadata: CrustPersonEnrichMetadata;
+      dispatched: true;
+    }>;
+
+export interface CrustPersonEnrichPort {
+  readonly provider: "crust";
+  readonly enrich: (
+    request: unknown,
+    context: CrustPersonEnrichCallContext,
+  ) => Promise<CrustPersonEnrichOutcome>;
+}
+
+const unknownMetadata: CrustPersonEnrichMetadata = Object.freeze({
   creditsUsedMilli: null,
   privateRequestId: null,
   rateRemaining: null,
   retryAfterMs: null,
 });
 
-async function sha256(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(value),
-  );
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-}
+export const unavailableCrustPersonEnrich: CrustPersonEnrichPort =
+  Object.freeze({
+    provider: "crust",
+    enrich: async (): Promise<CrustPersonEnrichOutcome> => ({
+      outcome: "failed",
+      errorCode: "provider_not_configured",
+      dispatched: false,
+      metadata: unknownMetadata,
+    }),
+  });
 
 function failed(
-  errorCode: SourcingPersonEnrichErrorCode,
+  errorCode: CrustPersonEnrichErrorCode,
   dispatched: boolean,
-  receiptMetadata: SourcingPersonEnrichMetadata,
-): SourcingPersonEnrichOutcome {
+  receiptMetadata: CrustPersonEnrichMetadata,
+): CrustPersonEnrichOutcome {
   return Object.freeze({
     outcome: "failed" as const,
     errorCode,
@@ -244,16 +307,16 @@ function failed(
  */
 export function createCrustPersonEnrich(
   options: CrustPersonEnrichOptions,
-): SourcingPersonEnrichPort {
+): CrustPersonEnrichPort {
   const apiKey = options.apiKey?.trim();
-  if (!apiKey) return unavailableSourcingPersonEnrich;
+  if (!apiKey) return unavailableCrustPersonEnrich;
   const now = options.now ?? Date.now;
-  const port: SourcingPersonEnrichPort = {
+  const port: CrustPersonEnrichPort = {
     provider: "crust",
     async enrich(
       input: unknown,
-      context: SourcingPersonEnrichCallContext,
-    ): Promise<SourcingPersonEnrichOutcome> {
+      context: CrustPersonEnrichCallContext,
+    ): Promise<CrustPersonEnrichOutcome> {
       const request = parseCrustPersonEnrichRequest(input);
       if (!request.ok) return failed(request.errorCode, false, unknownMetadata);
       const startedAt = now();
@@ -348,13 +411,11 @@ export function createCrustPersonEnrich(
           request.value.profileUrl,
         );
         if (!parsed.ok) return failed(parsed.errorCode, true, receiptMetadata);
-        const responseChecksum = await sha256(
-          JSON.stringify({
-            matchStatus: parsed.value.matchStatus,
-            personData: parsed.value.personData,
-          }),
-        );
-        const value: SourcingPersonEnrichReceipt =
+        const responseChecksum = await crustResponseChecksum({
+          matchStatus: parsed.value.matchStatus,
+          personData: parsed.value.personData,
+        });
+        const value: CrustPersonEnrichReceipt =
           parsed.value.matchStatus === "matched"
             ? Object.freeze({
                 matchStatus: "matched" as const,

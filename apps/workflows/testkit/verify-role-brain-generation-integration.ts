@@ -464,11 +464,6 @@ async function removeFixture(
     await owner.query("delete from app.role_brains where id = $1::uuid", [
       input.brainId,
     ]);
-    const deletedStrategy = await owner.query(
-      "delete from app.strategies where role_id = $1::uuid returning id",
-      [input.roleId],
-    );
-    if (deletedStrategy.rowCount !== 1) fail();
     await owner.query("delete from app.roles where id = $1::uuid", [
       input.roleId,
     ]);

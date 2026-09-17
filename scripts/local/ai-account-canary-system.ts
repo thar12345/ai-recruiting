@@ -6,13 +6,9 @@ import path from "node:path";
 
 import type {
   CompanyBrainResearchPort,
-  ExactStrategyAgentInput,
-  ExactStrategyGenerationInput,
   RoleBrainDiffExtractorPort,
   RoleBrainExtractorPort,
 } from "@provena/application";
-import { strategyCrustdataMappingContractId } from "@provena/contracts";
-import { createSyntheticStrategyAgentInput } from "@provena/testkit";
 import { Client, type QueryResultRow } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
@@ -27,19 +23,10 @@ import {
   normalizeOpenAiCredential,
 } from "./ai-config.js";
 import {
-  agentResolutionCanaryCapUsd,
-  agentResolutionCanaryCases,
   canaryCapUsd,
   canaryCases,
   continuationCanaryCapUsd,
-  partitionResolutionCanaryCapUsd,
-  partitionResolutionCanaryCases,
-  promptResolutionCanaryCapUsd,
-  promptResolutionCanaryCases,
-  resolutionCanaryCases,
   resolutionCanaryCapUsd,
-  strategyResolutionCanaryCases,
-  strategyResolutionCanaryCapUsd,
   workflowAcceptanceCapUsd,
   type CanaryCaseId,
   type CanaryPreflight,
@@ -60,11 +47,9 @@ type RoleRequest = Parameters<RoleBrainExtractorPort["extract"]>[0];
 type DiffRequest = Parameters<RoleBrainDiffExtractorPort["extractDiff"]>[0];
 type CompanyRequest = Parameters<CompanyBrainResearchPort["research"]>[0];
 export type LocalAiCanaryContext = Readonly<{
-  agentInput: ExactStrategyAgentInput;
   companyPositive: CompanyRequest;
   companyUnknown: CompanyRequest;
   diffRequest: DiffRequest;
-  generationInput: ExactStrategyGenerationInput;
   roleRequest: RoleRequest;
 }>;
 
@@ -83,26 +68,6 @@ export const localAiCanaryResolutionEvidencePath = path.join(
   "docs",
   "LOCAL_AI_ACCOUNT_CANARY_RESOLUTION_EVIDENCE.json",
 );
-export const localAiCanaryStrategyResolutionEvidencePath = path.join(
-  localSupabaseIdentity.workdir,
-  "docs",
-  "LOCAL_AI_ACCOUNT_CANARY_STRATEGY_RESOLUTION_EVIDENCE.json",
-);
-export const localAiCanaryPromptResolutionEvidencePath = path.join(
-  localSupabaseIdentity.workdir,
-  "docs",
-  "LOCAL_AI_ACCOUNT_CANARY_PROMPT_RESOLUTION_EVIDENCE.json",
-);
-export const localAiCanaryPartitionResolutionEvidencePath = path.join(
-  localSupabaseIdentity.workdir,
-  "docs",
-  "LOCAL_AI_ACCOUNT_CANARY_PARTITION_RESOLUTION_EVIDENCE.json",
-);
-export const localAiCanaryAgentResolutionEvidencePath = path.join(
-  localSupabaseIdentity.workdir,
-  "docs",
-  "LOCAL_AI_ACCOUNT_CANARY_AGENT_RESOLUTION_EVIDENCE.json",
-);
 export const localAiWorkflowAcceptanceEvidencePath = path.join(
   localSupabaseIdentity.workdir,
   "docs",
@@ -114,37 +79,18 @@ export const localAiCanaryContinuationEvidenceSha256 =
   "5d931c2204790b064029c49772f94e3380a6a564925bb57d39cacc638186f8ce";
 export const localAiCanaryResolutionEvidenceSha256 =
   "c4255575f29c457e7fc1cd2d53c56346ad205eabb4e26c10573893a28fb1d9a8";
-export const localAiCanaryStrategyResolutionEvidenceSha256 =
-  "2af9952a574e185e7dff8d32b1a1da4477bac6a5f6e4cfd493b579ca076b223a";
-export const localAiCanaryPromptResolutionEvidenceSha256 =
-  "d8bb6081f4130ac67e604e1804feb710111b0106938de316a0f5fe84c61e0b91";
-export const localAiCanaryPartitionResolutionEvidenceSha256 =
-  "91a38ddac26b71c895afeae0938def244fa001b5b89931dd860e4bec8001daea";
-export const localAiCanaryAgentResolutionEvidenceSha256 =
-  "575f5f688e281fb492ea9c0c5771695f4e0316bc0413973bef79ece5faa8ae98";
 export type LocalAiCanaryPhase =
-  | "agent_resolution"
-  | "continuation"
-  | "initial"
-  | "partition_resolution"
-  | "prompt_resolution"
-  | "resolution"
-  | "strategy_resolution"
-  | "workflow_acceptance";
+  "continuation" | "initial" | "resolution" | "workflow_acceptance";
 const promptIds = [
   "a2000000-0000-4000-8000-000000000001",
   "a2000000-0000-4000-8000-000000000002",
   "a3000000-0000-4000-8000-000000000001",
-  "a4000000-0000-4000-8000-000000000008",
-  "a4000000-0000-4000-8000-000000000007",
 ] as const;
 // prettier-ignore
 const promptExpectations = Object.freeze([
   ["role_brain_generation", promptIds[0], "gpt-5.6-luna", "153196663c4799b3fc9543e49ef11cacbd42b11beaa5f1969517caa13593d865", "1ea9c939e35483279bcfe5b9416c367b7b1bdcbc318d36d36eedcdc1956bdbcd", "b08b3070693d53f47c048eb4288228dacf846f3f57d0dbe195ceaa1a82361270", 1],
   ["role_brain_weekly_diff", promptIds[1], "gpt-5.6-luna", "ae43df6c438a030e05a0e493e75c6b14d469940b940e1b4a66f97f6409dfda82", "ae43df6c438a030e05a0e493e75c6b14d469940b940e1b4a66f97f6409dfda82", "185557d94aeced4a2893162ec2163668b150cb2c1e1324a934c75de17eea37ef", 1],
   ["company_brain_generation", promptIds[2], "gpt-5.6-luna", "bd7be4d5304fa6ffd5265231b17adeb9c6bfc57b0636e20af947cf0f1897b87f", "bd7be4d5304fa6ffd5265231b17adeb9c6bfc57b0636e20af947cf0f1897b87f", "61a553c1306b5316445e61bb83662d808133cdfdd761349dc3318b1d9ac19351", 1],
-  ["strategy_generation", promptIds[3], "gpt-5.6-terra", "a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf", "a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf", "4774f995d994da30d861ea93cc3062f7063d799ab4880c4fdfa9475b776c9147", 4],
-  ["strategy_agent_response", promptIds[4], "gpt-5.6-terra", "a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395", "a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395", "4aae4adafd570c893069a8c8eeaacda05b946136b585f582834bd43b6a3e46ee", 2],
 ] as const);
 export const localAiCanaryPromptPins = Object.freeze(
   promptExpectations.map(
@@ -233,20 +179,7 @@ function promptsMatch(rows: readonly PromptRow[]): boolean {
   );
 }
 
-function promptInput(row: PromptRow) {
-  return Object.freeze({
-    id: row.id,
-    model: row.model,
-    outputSchema: row.outputSchema,
-    schemaHash: row.schemaHash,
-    schemaVersion: 1 as const,
-    template: row.promptTemplate,
-  });
-}
-
-async function buildContext(
-  rows: readonly PromptRow[],
-): Promise<LocalAiCanaryContext> {
+function buildContext(rows: readonly PromptRow[]): LocalAiCanaryContext {
   const prompt = (capability: string) => {
     const row = rows.find((candidate) => candidate.capability === capability);
     if (row === undefined) throw new Error("Local AI canary preflight failed.");
@@ -255,12 +188,6 @@ async function buildContext(
   const role = prompt("role_brain_generation");
   const diff = prompt("role_brain_weekly_diff");
   const company = prompt("company_brain_generation");
-  const strategy = prompt("strategy_generation");
-  const agent = prompt("strategy_agent_response");
-  const base = await createSyntheticStrategyAgentInput();
-  if (base.strategy.mappingContractId !== strategyCrustdataMappingContractId) {
-    throw new Error("Local AI canary preflight failed.");
-  }
   const companyRequest = (
     companyIdentity: CompanyRequest["company"],
   ): CompanyRequest =>
@@ -273,7 +200,6 @@ async function buildContext(
       schemaVersion: 1,
     });
   return Object.freeze({
-    agentInput: Object.freeze({ ...base, prompt: promptInput(agent) }),
     companyPositive: companyRequest({ domain: "openai.com", name: "OpenAI" }),
     companyUnknown: companyRequest({
       domain: null,
@@ -286,19 +212,6 @@ async function buildContext(
       promptTemplate: diff.promptTemplate,
       schemaVersion: 1,
       transcriptLines: diffLines,
-    }),
-    generationInput: Object.freeze({
-      asOfDate: base.asOfDate,
-      company: base.company,
-      companyBrain: base.companyBrain,
-      prompt: promptInput(strategy),
-      role: base.role,
-      roleBrain: base.roleBrain,
-      schemaVersion: 1,
-      strategy: {
-        id: base.strategy.id,
-        mappingContractId: base.strategy.mappingContractId,
-      },
     }),
     roleRequest: Object.freeze({
       model: role.model,
@@ -314,22 +227,11 @@ function contextSizeMatches(context: LocalAiCanaryContext): boolean {
   const input = (id: CanaryCaseId): unknown => {
     if (id === "role-brain-initial-synthetic-v1") return context.roleRequest;
     if (id === "role-brain-diff-synthetic-v1") return context.diffRequest;
-    if (id.startsWith("strategy-generation-")) return context.generationInput;
-    if (id.startsWith("strategy-agent-")) return context.agentInput;
     return id === "company-brain-honest-unknown-v1"
       ? context.companyUnknown
-      : id.startsWith("company-brain-")
-        ? context.companyPositive
-        : undefined;
+      : context.companyPositive;
   };
-  return [
-    ...canaryCases,
-    ...resolutionCanaryCases,
-    ...strategyResolutionCanaryCases,
-    ...promptResolutionCanaryCases,
-    ...partitionResolutionCanaryCases,
-    ...agentResolutionCanaryCases,
-  ].every(
+  return canaryCases.every(
     (item) =>
       Buffer.byteLength(JSON.stringify(input(item.id)), "utf8") <=
       item.requestByteLimit,
@@ -458,13 +360,9 @@ export async function collectLocalAiCanaryPreflight(
   phase: LocalAiCanaryPhase = "initial",
 ): Promise<LocalAiCanaryPreflight> {
   const remainingBudgetUsd = {
-    agent_resolution: agentResolutionCanaryCapUsd,
     continuation: continuationCanaryCapUsd,
     initial: canaryCapUsd,
-    partition_resolution: partitionResolutionCanaryCapUsd,
-    prompt_resolution: promptResolutionCanaryCapUsd,
     resolution: resolutionCanaryCapUsd,
-    strategy_resolution: strategyResolutionCanaryCapUsd,
     workflow_acceptance: workflowAcceptanceCapUsd,
   }[phase];
   const failed = (): LocalAiCanaryPreflight => ({
@@ -510,15 +408,11 @@ export async function collectLocalAiCanaryPreflight(
           "generate-role-brain-v1",
           "generate-role-brain-diff-v1",
           "generate-company-brain-v1",
-          "generate-strategy-v1",
-          "respond-to-strategy-message-v1",
         ],
         [
           "provena/role-brain.generate.requested.v1",
           "provena/role-brain.diff.requested.v1",
           "provena/company-brain.generate.requested.v1",
-          "provena/strategy.generate.requested.v1",
-          "provena/strategy-agent.respond.requested.v1",
         ],
       ],
     );
@@ -528,7 +422,7 @@ export async function collectLocalAiCanaryPreflight(
         ? count
         : -1;
     const prompts = promptResult.rows.filter(isPromptRow);
-    const context = await buildContext(prompts);
+    const context = buildContext(prompts);
     const promptsVerified =
       prompts.length === promptExpectations.length &&
       promptsMatch(prompts) &&
@@ -539,13 +433,9 @@ export async function collectLocalAiCanaryPreflight(
       consumersStopped &&
       trackedCodeMatches(expectedCommit);
     const evidencePath = {
-      agent_resolution: localAiCanaryAgentResolutionEvidencePath,
       continuation: localAiCanaryContinuationEvidencePath,
       initial: localAiCanaryEvidencePath,
-      partition_resolution: localAiCanaryPartitionResolutionEvidencePath,
-      prompt_resolution: localAiCanaryPromptResolutionEvidencePath,
       resolution: localAiCanaryResolutionEvidencePath,
-      strategy_resolution: localAiCanaryStrategyResolutionEvidencePath,
       workflow_acceptance: localAiWorkflowAcceptanceEvidencePath,
     }[phase];
     const predecessor =
@@ -561,30 +451,10 @@ export async function collectLocalAiCanaryPreflight(
                 path: localAiCanaryContinuationEvidencePath,
                 sha256: localAiCanaryContinuationEvidenceSha256,
               })
-            : phase === "strategy_resolution"
-              ? Object.freeze({
-                  path: localAiCanaryResolutionEvidencePath,
-                  sha256: localAiCanaryResolutionEvidenceSha256,
-                })
-              : phase === "prompt_resolution"
-                ? Object.freeze({
-                    path: localAiCanaryStrategyResolutionEvidencePath,
-                    sha256: localAiCanaryStrategyResolutionEvidenceSha256,
-                  })
-                : phase === "partition_resolution"
-                  ? Object.freeze({
-                      path: localAiCanaryPromptResolutionEvidencePath,
-                      sha256: localAiCanaryPromptResolutionEvidenceSha256,
-                    })
-                  : phase === "agent_resolution"
-                    ? Object.freeze({
-                        path: localAiCanaryPartitionResolutionEvidencePath,
-                        sha256: localAiCanaryPartitionResolutionEvidenceSha256,
-                      })
-                    : Object.freeze({
-                        path: localAiCanaryAgentResolutionEvidencePath,
-                        sha256: localAiCanaryAgentResolutionEvidenceSha256,
-                      });
+            : Object.freeze({
+                path: localAiCanaryResolutionEvidencePath,
+                sha256: localAiCanaryResolutionEvidenceSha256,
+              });
     const [predecessorVerified, priorExecution] = await Promise.all([
       predecessor === null
         ? Promise.resolve(true)

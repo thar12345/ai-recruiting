@@ -15,11 +15,6 @@ const prismaSpaceSeparator = /^\p{Zs}$/u;
 const inferredManyRelationCorrections = Object.freeze([
   ["sequence_enrollments", "sequence_send_plans", "sequence_send_plans"],
   [
-    "candidate_import_row_revisions",
-    "candidate_import_profile_references",
-    "candidate_import_profile_references",
-  ],
-  [
     "campaign_versions",
     "campaigns_campaigns_current_version_id_id_company_idTocampaign_versions",
     "campaigns",
@@ -46,11 +41,6 @@ const inferredManyRelationCorrections = Object.freeze([
     "person_profile_snapshots",
     "people_people_current_profile_snapshot_id_idToperson_profile_snapshots",
     "people",
-  ],
-  [
-    "contact_safety_checks",
-    "other_contact_safety_checks",
-    "contact_safety_checks",
   ],
   ["sourcing_run_results", "review_actions", "review_actions"],
   [
@@ -94,11 +84,6 @@ const inferredManyRelationCorrections = Object.freeze([
     "message_drafts",
     "submissions_submissions_source_draft_id_company_id_role_id_candidacy_idTomessage_drafts",
     "submissions",
-  ],
-  [
-    "strategy_messages",
-    "strategy_agent_turns_strategy_agent_turns_member_message_id_conversation_id_strategy_id_role_id_company_idTostrategy_messages",
-    "strategy_agent_turns",
   ],
   ["reply_label_events", "reply_label_event_notes", "reply_label_event_notes"],
 ] as const);

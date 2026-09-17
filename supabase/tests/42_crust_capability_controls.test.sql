@@ -112,14 +112,13 @@ grant execute on function pg_temp.a5_denied_bundle(jsonb),pg_temp.a5_tighter_bun
 select ok(exists(select 1 from app.schema_revisions where revision='20260908020500'
   and minimum_runtime_revision='20260907221500'),'A5-02 is additive over the current M7 runtime floor');
 select is((select count(*)::integer from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
-  where n.nspname='app' and c.relname in ('sourcing_provider_attempts','sourcing_endpoint_call_gates','crust_token_rate_gate')
-    and c.relrowsecurity),3,'all three A5-02 ledgers are RLS protected');
+  where n.nspname='app' and c.relname='crust_token_rate_gate'
+    and c.relrowsecurity),1,'the shared Crust token gate is RLS protected');
 select ok(not exists(select 1 from pg_catalog.unnest(array[
-  'private.lock_sourcing_endpoint_permit(text)','private.release_sourcing_endpoint_permit(text,uuid,uuid,bigint,uuid,uuid,bigint)',
   'private.admit_crust_token_rate(uuid,text,numeric,boolean)','private.sourcing_search_admission_proof(jsonb,timestamp with time zone)',
   'private.sourcing_profile_admission_proof(jsonb,timestamp with time zone)']) f(signature)
   cross join pg_catalog.unnest(array['anon','authenticated','provena_web','provena_worker','provena_backup']) r(role_name)
-  where pg_catalog.has_function_privilege(r.role_name,f.signature,'EXECUTE')),'A permit/proof helpers remain ungranted');
+  where pg_catalog.has_function_privilege(r.role_name,f.signature,'EXECUTE')),'the token gate and A admission-proof helpers remain ungranted');
 select ok(pg_catalog.has_function_privilege('provena_worker','private.reserve_crust_capability_probe(uuid,uuid,text)','EXECUTE')
   and pg_catalog.has_function_privilege('provena_worker','private.record_crust_capability_probe(uuid,uuid,uuid,jsonb)','EXECUTE')
   and not pg_catalog.has_function_privilege('provena_web','private.record_crust_capability_probe(uuid,uuid,uuid,jsonb)','EXECUTE'),
@@ -365,34 +364,6 @@ update app.crust_token_rate_gate set next_allowed_at='-infinity',cooldown_until=
 select is((private.admit_crust_token_rate(pg_temp.a5_id(31),'contact',60,true)->>'outcome'),'admitted','B Contact consumes the aggregate token gate');
 select is((private.admit_crust_token_rate(pg_temp.a5_id(32),'search',60,true)->>'outcome'),'waiting','A search cannot overtake B Contact pacing');
 select is((select count(*)::integer from app.crust_token_rate_gate),1,'token pacing is one exported singleton');
-select is((select count(*)::integer from app.sourcing_provider_attempts),0,'A5-02 creates no business attempt without a future A5-06 wrapper');
-select is((select count(*)::integer from app.sourcing_endpoint_call_gates),0,'A5-02 creates no endpoint permit without a future A5-06 wrapper');
-
--- Future A5 wrappers will create these rows transactionally. A synthetic row
--- here proves release requires every endpoint/attempt/work/generation/claim/
--- permit fence and cannot clear a neighbor with one mismatched value.
-insert into app.companies(id,name,slug,created_by_member_id)
-values(pg_temp.a5_id(40),'Synthetic Fence Company','synthetic-fence-company',pg_temp.a5_id(11));
-insert into app.imports(id,type,company_id,status,row_count,created_by_member_id)
-values(pg_temp.a5_id(41),'do_not_contact_csv',pg_temp.a5_id(40),'pending',1,pg_temp.a5_id(11));
-insert into app.import_rows(id,import_id,row_number,status)
-values(pg_temp.a5_id(42),pg_temp.a5_id(41),1,'pending');
-insert into app.sourcing_provider_attempts(id,provider_connection_id,endpoint,work_kind,work_id,import_row_id,
-  generation,attempt_number,idempotency_key,request_hash,request_cardinality,max_credits_milli,claim_token,permit_id,lease_expires_at)
-select pg_temp.a5_id(43),id,'search','import_row',pg_temp.a5_id(42),pg_temp.a5_id(42),3,1,
-  'a5-fence-attempt',pg_catalog.repeat('a',64),1,1000,pg_temp.a5_id(44),pg_temp.a5_id(45),
-  pg_catalog.clock_timestamp()+interval '5 minutes' from app.provider_connections where provider='crust';
-insert into app.sourcing_endpoint_call_gates(endpoint,permit_id,attempt_id,work_id,generation,claim_token,acquired_at,expires_at)
-values('search',pg_temp.a5_id(45),pg_temp.a5_id(43),pg_temp.a5_id(42),3,pg_temp.a5_id(44),
-  pg_catalog.clock_timestamp(),pg_catalog.clock_timestamp()+interval '1 minute');
-select ok(not private.release_sourcing_endpoint_permit('search',pg_temp.a5_id(43),pg_temp.a5_id(42),3,
-  pg_temp.a5_id(44),pg_temp.a5_id(46),null),'a mismatched exact permit fence releases nothing');
-select ok((select permit_id=pg_temp.a5_id(45) from app.sourcing_endpoint_call_gates where endpoint='search'),
-  'the mismatched release preserves the physical permit');
-select ok(private.release_sourcing_endpoint_permit('search',pg_temp.a5_id(43),pg_temp.a5_id(42),3,
-  pg_temp.a5_id(44),pg_temp.a5_id(45),250),'the complete exact fence releases its own permit');
-select ok((select permit_id is null and cooldown_until>pg_catalog.clock_timestamp()
-  from app.sourcing_endpoint_call_gates where endpoint='search'),'exact release clears the permit and propagates endpoint cooldown');
 
 select * from finish();
 rollback;

@@ -1,7 +1,7 @@
 # Provena OS TypeScript Architecture
 
-**Status:** Accepted target contract; both deployables and the workspace/config/import boundaries are implemented across the live feature-owned slices through A5 Strategy expansion. Remaining target behavior and fixture/live route status are owned by the README and feature contracts.<br>
-**Last updated:** September 9, 2026<br>
+**Status:** Accepted target contract; both deployables and the workspace/config/import boundaries are implemented across the live feature-owned slices through A3 Company Brain. Remaining target behavior and fixture/live route status are owned by the README and feature contracts.<br>
+**Last updated:** September 17, 2026<br>
 **Authority:** [MVP PRD](./PRD.md), then accepted [ADRs](./adr/README.md)
 
 This document makes the TypeScript modular-monolith boundary executable. A new engineer should be able to scaffold packages, place code, and review imports without inventing another architecture.
@@ -12,7 +12,7 @@ that owns that capability. The checked Auth and Member-administration slices
 provide normalized Member identity types, application authorization, binding and
 allowlist operations, protected database adapters, SSR session handling,
 callback/actions, continuing page guards, and the authoritative Settings member
-surface. Later A2–A5 slices follow the same domain/contract/application port,
+surface. Later A2–A3 slices follow the same domain/contract/application port,
 database/integration adapter and thin-app composition boundaries; their current
 behavior belongs in the feature contract rather than this package map. A
 remaining target file or route shown below should not be created early merely
@@ -250,7 +250,7 @@ The existing frontend policies remain mandatory:
 - Colours come from the semantic tokens and page/component registry described in [Colour System](./COLOUR_SYSTEM.md). No arbitrary colour strings enter product code.
 - shadcn/ui primitives remain in `apps/web/src/components/ui`; shared shell/header/brand composition lives in `apps/web/src/components/product`; screen composition lives with its feature under `apps/web/src/features`.
 - Thin App Router pages select a feature screen. The live slices listed in the
-  README, including the A5 Sourcing workspace, replace their fixtures with
+  README, including the Role Outreach tab, replace their fixtures with
   authorized Server Component data and Server Actions without embedding
   business logic in the screen. Remaining fixture surfaces still expose only
   layout, empty/loading/status states and interaction affordances.
