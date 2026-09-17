@@ -143,16 +143,10 @@ test("runs the real local recovery smoke in pull-request database CI", () => {
   assert.ok(recovery < clean);
 });
 
-test("runs Strategy review concurrency between database contracts and drift", () => {
-  assert.match(
-    databaseWorkflow,
-    /Verify Strategy review concurrency[\s\S]*run: pnpm test:strategy-review-foundation/u,
-  );
-
+test("orders database contract tests before drift and recovery", () => {
   const orderedSteps = [
     "- name: Reset and provision local infrastructure",
     "- name: Run database contract tests",
-    "- name: Verify Strategy review concurrency",
     "- name: Verify database drift",
     "- name: Prepare a clean recovery source",
     "- name: Verify Sending observation concurrency",

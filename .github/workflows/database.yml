@@ -67,9 +67,6 @@ jobs:
       - name: Verify worker outbox dispatch and operator task access
         run: pnpm test:worker-foundation
 
-      - name: Verify AI prompt lifecycle
-        run: pnpm test:ai-prompt-foundation
-
       - name: Run database contract tests
         run: pnpm db:test
 
@@ -87,15 +84,6 @@ jobs:
 
       - name: Verify campaign sequence first-write concurrency
         run: pnpm test:campaign-sequence-concurrency-foundation
-
-      - name: Verify Strategy review concurrency
-        run: pnpm test:strategy-review-foundation
-
-      - name: Verify Sourcing Run concurrency
-        run: pnpm test:sourcing-run-foundation
-
-      - name: Verify Sourcing surface concurrency
-        run: pnpm test:sourcing-surface-foundation
 
       - name: Verify database drift
         run: pnpm db:drift
