@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { outboxEventRegistry } from "../../packages/contracts/src/outbox-events.ts";
@@ -89,7 +90,8 @@ function registeredKeys(eventName: string): ReadonlySet<string> | null {
 }
 
 /**
- * The `insert into app.outbox_events ...;` statements only.
+ * The `insert into app.outbox_events ...;` statements only, with where each
+ * starts.
  *
  * An earlier version matched the event name anywhere, which caught it in
  * `where outbox_row.event_type = '...'` reads and then attached whichever
@@ -97,25 +99,113 @@ function registeredKeys(eventName: string): ReadonlySet<string> | null {
  * It reported two mismatches that were not mismatches, in a file it had no
  * business flagging. A checker with false positives teaches people to skim it.
  */
-function producerStatements(code: string): readonly string[] {
-  const statements: string[] = [];
+function producerStatements(
+  code: string,
+): readonly { readonly start: number; readonly text: string }[] {
+  const statements: { start: number; text: string }[] = [];
   let from = 0;
   for (;;) {
     const start = code.indexOf("insert into app.outbox_events", from);
     if (start < 0) break;
     const end = code.indexOf(";", start);
-    statements.push(code.slice(start, end < 0 ? code.length : end));
+    statements.push({
+      start,
+      text: code.slice(start, end < 0 ? code.length : end),
+    });
     from = end < 0 ? code.length : end;
   }
   return statements;
+}
+
+const functionDefinitionPattern =
+  /\bcreate\s+(?:or\s+replace\s+)?function\s+([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*)/giu;
+
+/**
+ * A `drop function` naming no argument list removes the only overload of that
+ * name. One that names an argument list removes a single overload, which this
+ * cannot match to a definition, so it is ignored: the producer keeps being
+ * checked, which errs toward reporting rather than silence.
+ */
+const functionDropPattern =
+  /\bdrop\s+function\s+(?:if\s+exists\s+)?([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*)(?![a-z0-9_]|\s*\()/giu;
+
+/** The dollar-quoted body of each function a migration defines. */
+function functionBodies(code: string): readonly {
+  readonly name: string;
+  readonly start: number;
+  readonly end: number;
+}[] {
+  const bodies: { name: string; start: number; end: number }[] = [];
+  for (const match of code.matchAll(functionDefinitionPattern)) {
+    const header = (match.index ?? 0) + match[0].length;
+    const opener = /\$([a-z_][a-z0-9_]*)?\$/giu;
+    opener.lastIndex = header;
+    const open = opener.exec(code);
+    if (open === null) continue;
+    const start = open.index + open[0].length;
+    const end = code.indexOf(open[0], start);
+    if (end < 0) continue;
+    bodies.push({ name: (match[1] ?? "").toLowerCase(), start, end });
+  }
+  return bodies;
+}
+
+/**
+ * Functions a later migration drops and nothing re-creates. A producer inside
+ * one cannot enqueue anything after a full replay, so a registry entry removed
+ * together with it is not a mismatch; the removal migration is the owner of
+ * that pair, and it deletes the queued rows itself.
+ */
+function droppedFunctions(
+  migrations: readonly { readonly sql: string }[],
+): ReadonlySet<string> {
+  const events: { name: string; dropped: boolean; at: number }[] = [];
+  migrations.forEach(({ sql }, order) => {
+    const code = withoutComments(sql);
+    for (const match of code.matchAll(functionDefinitionPattern)) {
+      events.push({
+        name: (match[1] ?? "").toLowerCase(),
+        dropped: false,
+        at: order * 1e9 + (match.index ?? 0),
+      });
+    }
+    for (const match of code.matchAll(functionDropPattern)) {
+      events.push({
+        name: (match[1] ?? "").toLowerCase(),
+        dropped: true,
+        at: order * 1e9 + (match.index ?? 0),
+      });
+    }
+  });
+  const finalState = new Map<string, boolean>();
+  for (const event of events.sort((left, right) => left.at - right.at)) {
+    finalState.set(event.name, event.dropped);
+  }
+  return new Set(
+    [...finalState].filter(([, dropped]) => dropped).map(([name]) => name),
+  );
 }
 
 export function findProducerMismatches(
   migrations: readonly { readonly filename: string; readonly sql: string }[],
 ): readonly ProducerMismatch[] {
   const mismatches: ProducerMismatch[] = [];
-  for (const { filename, sql } of migrations) {
-    const code = producerStatements(withoutComments(sql)).join("\n");
+  const replayOrder = [...migrations].sort((left, right) =>
+    basename(left.filename).localeCompare(basename(right.filename)),
+  );
+  const dropped = droppedFunctions(replayOrder);
+  for (const { filename, sql } of replayOrder) {
+    const stripped = withoutComments(sql);
+    const bodies = functionBodies(stripped);
+    const code = producerStatements(stripped)
+      .filter(({ start }) => {
+        const enclosing = bodies
+          .filter((body) => body.start <= start && start < body.end)
+          .at(-1);
+        return enclosing === undefined || !dropped.has(enclosing.name);
+      })
+      .map(({ text }) => text)
+      .join("\n");
     const seen = new Set<string>();
     for (const match of code.matchAll(eventNamePattern)) {
       const eventName = match[1] ?? "";

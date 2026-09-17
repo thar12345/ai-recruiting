@@ -151,7 +151,7 @@ returns uuid language plpgsql as $fn$
 declare inbox_id uuid:=pg_catalog.gen_random_uuid(); result_id uuid; dedupe_id uuid;
 begin
   insert into app.webhook_dedupe_keys(provider_connection_id,event_type,payload_sha256,dedupe_key,expires_at)
-  values(pg_temp.s15(51),'email_sent',digest,digest,occurred+interval '7 days') returning id into dedupe_id;
+  values(pg_temp.s15(51),'email_sent',digest,digest,pg_catalog.now()+interval '7 days') returning id into dedupe_id;
   insert into app.webhook_inbox(id,provider_connection_id,provider,webhook_dedupe_key_id,event_type,
     payload_json,payload_sha256,signature_verified_at,received_at,next_attempt_at,retention_expires_at,correlation_id)
   values(inbox_id,pg_temp.s15(51),'instantly',dedupe_id,'email_sent','{}',digest,
