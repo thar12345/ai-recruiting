@@ -35,19 +35,10 @@ function childValues(environment: NodeJS.ProcessEnv): readonly string[] {
 
 test("hostile provider values are blank through child and grandchild processes", () => {
   const inherited = {
-    A4_STRATEGY_AGENT_AI_ENABLED: "1",
-    A4_STRATEGY_GENERATION_AI_ENABLED: "1",
-    A4_STRATEGY_POOL_PROBE_ENABLED: "1",
     SND06_INACTIVE_CAMPAIGN_ENABLED: "1",
     SENDING_RELEASE_ENABLED: "1",
     INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1",
     CONTACT_ENRICHMENT_ENABLED: "1",
-    A5_CANDIDATE_SCORING_AI_ENABLED: "1",
-    A5_SOURCING_SEARCH_ENABLED: "1",
-    A5_STRATEGY_EXPANSION_AI_ENABLED: "1",
-    A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: "1",
-    A5_PERSON_ENRICH_ENABLED: "1",
-    A5_GITHUB_ENRICH_ENABLED: "1",
     INSTANTLY_API_KEY: "synthetic-instantly-secret",
     INSTANTLY_WEBHOOK_SECRET: "synthetic-instantly-webhook-secret",
     CRUSTDATA_API_KEY: "synthetic-crust-secret",
@@ -60,7 +51,7 @@ test("hostile provider values are blank through child and grandchild processes",
     childValues(isolated),
     providerNames.map(() => ""),
   );
-  assert.equal(providerNames.length, 23);
+  assert.equal(providerNames.length, 8);
   assert.equal(isolated.REQUIRED_LOCAL_VALUE, "preserved");
   assert.equal(inherited.OPENAI_API_KEY, "synthetic-openai-secret");
   assert.equal(inherited.CRUSTDATA_API_KEY, "synthetic-crust-secret");
@@ -89,7 +80,7 @@ test("blank child overrides take precedence over Next local environment files", 
   try {
     await writeFile(
       path.join(directory, ".env.local"),
-      "OPENAI_API_KEY=synthetic-file-openai\nINSTANTLY_API_KEY=synthetic-file-instantly\nINSTANTLY_WEBHOOK_SECRET=synthetic-file-instantly-webhook\nCRUSTDATA_API_KEY=synthetic-file-crust\nA4_STRATEGY_GENERATION_AI_ENABLED=1\nA4_STRATEGY_AGENT_AI_ENABLED=1\nA4_STRATEGY_POOL_PROBE_ENABLED=1\nSND06_INACTIVE_CAMPAIGN_ENABLED=1\nSENDING_RELEASE_ENABLED=1\nINSTANTLY_PROVIDER_EXECUTION_ENABLED=1\nCONTACT_ENRICHMENT_ENABLED=1\nA5_CANDIDATE_SCORING_AI_ENABLED=1\nA5_SOURCING_SEARCH_ENABLED=1\nA5_STRATEGY_EXPANSION_AI_ENABLED=1\nA5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED=1\n",
+      "OPENAI_API_KEY=synthetic-file-openai\nINSTANTLY_API_KEY=synthetic-file-instantly\nINSTANTLY_WEBHOOK_SECRET=synthetic-file-instantly-webhook\nCRUSTDATA_API_KEY=synthetic-file-crust\nSND06_INACTIVE_CAMPAIGN_ENABLED=1\nSENDING_RELEASE_ENABLED=1\nINSTANTLY_PROVIDER_EXECUTION_ENABLED=1\nCONTACT_ENRICHMENT_ENABLED=1\n",
     );
     const source = `
       const { loadEnvConfig } = require("@next/env");
@@ -113,21 +104,6 @@ test("blank child overrides take precedence over Next local environment files", 
       "1",
       "1",
       "1",
-      "1",
-      "1",
-      "1",
-      "1",
-      "1",
-      "1",
-      "1",
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
       "synthetic-file-instantly",
       "synthetic-file-instantly-webhook",
       "synthetic-file-crust",
@@ -161,11 +137,9 @@ test("routine root commands use isolation without changing release builds", asyn
     packageJson.scripts["test:integration"] ?? "",
     /build:workflows:test/u,
   );
-  // The sourcing browser journey starts a prebuilt web app, so the web build
-  // must finish before the smoke rather than inside Playwright's startup budget.
   assert.match(
     packageJson.scripts["test:integration"] ?? "",
-    /pnpm build:test && tsx scripts\/local\/verify-workflow-runtime\.ts$/u,
+    /^pnpm build:workflows:test && tsx scripts\/local\/verify-workflow-runtime\.ts$/u,
   );
   for (const command of [
     "test:e2e",

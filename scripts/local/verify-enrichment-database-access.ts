@@ -572,9 +572,6 @@ async function clean(
       "delete from app.provider_connections where id=$1::uuid",
       [providerId],
     );
-    await owner.query(
-      "delete from app.sourcing_endpoint_call_gates where endpoint in ('search','profile') and permit_id is null",
-    );
     await owner.query("delete from app.crust_token_rate_gate where singleton");
     await owner.query("reset role");
     for (const f of fixtures)

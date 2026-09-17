@@ -27,9 +27,8 @@ import {
  * `provision-role-sending-v1`, which without a provider key records the
  * synthetic sending domain as `failed`/`provider_not_configured`, and
  * `reconcile-provider-v1` without keys records both canonical connections as
- * disconnected and not configured without an enrichment grant or paid attempt. It also executes the real A4 dispatcher
- * and generator over synthetic PostgreSQL prerequisites through the test-only
- * Strategy fake. The outbox rows carry UUIDs only; the fixtures use generated
+ * disconnected and not configured without an enrichment grant or paid attempt.
+ * The outbox rows carry UUIDs only; the fixtures use generated
  * identifiers and a synthetic Company, Role, domain and mailbox on
  * `example.invalid`, and every row the lane writes is removed before it
  * exits. Provider-free A2 checks carry protected transcript/generation and
@@ -53,16 +52,14 @@ const dispatchTimeoutMilliseconds = 60_000;
  * proof rather than an obstacle to it, and they do not fit the shared budget.
  */
 const enrichmentIntegrationTimeoutMilliseconds = 240_000;
-const strategyCleanupTimeoutMilliseconds = 75_000;
+const enrichmentCleanupTimeoutMilliseconds = 75_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 50;
+export const workflowRuntimeFunctionCount = 29;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
-const strategyIntegrationScript =
-  "apps/workflows/testkit/verify-strategy-generation-integration.ts";
 const companyBrainRetryIntegrationModule =
   "./apps/workflows/testkit/verify-company-brain-retry-dispatch-integration.ts";
 const roleBrainGenerationIntegrationModule =
@@ -85,8 +82,6 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
   Object.freeze([
     ["dispatch-a2-outbox-v1", 2],
     ["dispatch-a3-company-brain-outbox-v1", 2],
-    ["dispatch-a4-strategy-outbox-v1", 2],
-    ["dispatch-a5-sourcing-outbox-v1", 2],
     ["dispatch-outbox-v1", 2],
     ["draft-campaign-copy-v1", 1],
     ["draft-campaign-copy-v1-failure", 1],
@@ -94,29 +89,15 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["enrich-campaign-member-v1", 1],
     ["enrich-campaign-member-v1-failure", 1],
     ["enrich-publication-v1", 1],
-    ["enrich-sourcing-top-k-v1", 1],
-    ["enrich-sourcing-top-k-v1-failure", 1],
-    ["evaluate-sourcing-result-v1", 1],
-    ["evaluate-sourcing-result-v1-failure", 1],
-    ["execute-candidate-import-v1", 1],
     ["execute-provider-command-v1", 1],
     ["execute-provider-command-v1-failure", 1],
-    ["execute-sourcing-run-v1", 1],
-    ["execute-sourcing-run-v1-failure", 1],
     ["generate-company-brain-v1", 1],
     ["generate-company-brain-v1-failure", 1],
     ["generate-role-brain-diff-v1", 1],
     ["generate-role-brain-diff-v1-failure", 1],
     ["generate-role-brain-v1", 1],
     ["generate-role-brain-v1-failure", 1],
-    ["generate-strategy-expansion-v1", 1],
-    ["generate-strategy-expansion-v1-failure", 1],
-    ["generate-strategy-feedback-review-v1", 1],
-    ["generate-strategy-feedback-review-v1-failure", 1],
-    ["generate-strategy-v1", 1],
-    ["generate-strategy-v1-failure", 1],
     ["infrastructure-canary", 0],
-    ["ingest-company-events-v1", 1],
     ["join-ready-sending-mailboxes-v1", 1],
     ["launch-campaign-v1", 1],
     ["launch-campaign-v1-failure", 1],
@@ -124,14 +105,9 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["provision-role-sending-v1", 2],
     ["reconcile-provider-v1", 2],
     ["reconcile-sending-v1", 2],
-    ["recover-a5-sourcing-v1", 2],
-    ["recover-sourcing-employer-facts-v1", 1],
-    ["recover-sourcing-enrichment-v1", 1],
     ["redact-webhook-payloads-v1", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],
-    ["respond-to-strategy-message-v1", 1],
-    ["respond-to-strategy-message-v1-failure", 1],
     ["stop-enrollment-v1", 2],
   ]);
 
@@ -806,20 +782,8 @@ async function removeDispatchFixture(
        where domain_row.id = $1::uuid`,
       [fixture.aggregateId],
     );
-    // A Role insert now creates one immutable Strategy root. This lane owns the
-    // random-ID graph, so remove only that exact root while triggers are off,
-    // then restore normal constraint enforcement for the remaining cleanup.
-    await owner.query("reset role");
-    await owner.query("set local session_replication_role = replica");
-    await owner.query("set local role provena_migrator");
-    const deletedStrategy = await owner.query<{ readonly id: string }>(
-      `delete from app.strategies as strategy_row
-       where strategy_row.role_id = $1::uuid
-         and strategy_row.company_id = $2::uuid
-       returning strategy_row.id::text`,
-      [fixture.roleId, fixture.companyId],
-    );
-    if (deletedStrategy.rowCount !== 1) throw new Error(failureMessage);
+    // Restore normal constraint enforcement so the remaining cleanup cascades
+    // through every dependent row instead of leaving them orphaned.
     await owner.query("reset role");
     await owner.query("set local session_replication_role = origin");
     await owner.query("set local role provena_migrator");
@@ -1016,10 +980,6 @@ async function openProviderReconcileFixture() {
             and (last_endpoint is null or last_endpoint='discovery')
             and next_allowed_at<=clock_timestamp()
             and not exists(
-              select 1 from app.sourcing_endpoint_call_gates
-              where permit_id is not null
-            )
-            and not exists(
               select 1 from app.enrichment_call_gate
               where permit_id is not null
             )`);
@@ -1185,7 +1145,7 @@ interface IntegrationChildOptions {
 }
 
 /**
- * The Company Brain, Role Brain and Strategy lanes need test-only fakes and
+ * The Company Brain and Role Brain lanes need test-only fakes and
  * Inngest's function engine, neither of which is reachable from the production
  * composition root. Each runs under React's server condition, and only its exit
  * status and its one closed failure marker cross back to this process.
@@ -1250,14 +1210,6 @@ function integrationModuleArguments(
     "--eval",
     `const check = await import("${modulePath}"); await check.${exportName}();`,
   ];
-}
-
-async function verifyStrategyGeneration(): Promise<void> {
-  await runWorkflowRuntimeIntegrationChild(
-    "strategy-generation",
-    [strategyIntegrationScript],
-    { gracefulStopMilliseconds: strategyCleanupTimeoutMilliseconds },
-  );
 }
 
 /** Run the protected Company retry through its real SQL producer and A3 port. */
@@ -1351,7 +1303,7 @@ async function verifyEnrichment(): Promise<void> {
     if (diagnosticTail !== "") console.error(diagnosticTail);
   };
   if (result === null) {
-    await stopChild(child, strategyCleanupTimeoutMilliseconds);
+    await stopChild(child, enrichmentCleanupTimeoutMilliseconds);
     report(
       `exceeded ${enrichmentIntegrationTimeoutMilliseconds}ms at ${failureStage ?? "an unreported stage"}`,
     );
@@ -1527,7 +1479,6 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyCompanyBrainRetryDispatch();
     await verifyRoleBrainGeneration();
     await verifyRoleBrainDiff();
-    await verifyStrategyGeneration();
     await verifyEnrichment();
     await verifyEnrollmentControl();
     await verifySendingWebhook();
@@ -1614,38 +1565,6 @@ export async function runLocalWorkflowRuntimeCli(
   }
   try {
     await verifyLocalWorkflowRuntime();
-    // The A5 journey creates its Role through the browser, then executes the
-    // registered workers against PostgreSQL in an isolated provider-free child.
-    // Run after the dev server shuts down so its cron cannot claim that intent.
-    await runWorkflowRuntimeCheck("sourcing-port-available", () =>
-      requireAvailableLocalPorts([3_100]),
-    );
-    const sourcingJourney = startPnpm([
-      "--filter",
-      "@provena/web",
-      "exec",
-      "playwright",
-      "test",
-      "sourcing-workflow.spec.ts",
-    ]);
-    try {
-      // The single-attempt journey allows an eight-minute test. `pnpm
-      // test:integration` builds the web app before this script, so the
-      // browser suite only starts that build; leave separate time for startup,
-      // fixture cleanup and the failure report before terminating the child.
-      const reason = childExitFailureReason(
-        await waitForChildExit(sourcingJourney, 720_000),
-      );
-      if (reason !== null)
-        refuseWorkflowRuntimeCheck({
-          cause: null,
-          check: "sourcing-browser-journey",
-          reason,
-          stage: null,
-        });
-    } finally {
-      await stopChild(sourcingJourney);
-    }
     console.log("Local workflow runtime smoke test passed.");
     return 0;
   } catch {

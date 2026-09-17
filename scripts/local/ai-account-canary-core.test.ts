@@ -2,17 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
-  agentResolutionCanaryRunPlan,
   canaryCases,
   canaryCapUsd,
   canaryReservation,
   continuationCanaryRunPlan,
-  partitionResolutionCanaryRunPlan,
-  promptResolutionCanaryRunPlan,
   resolutionCanaryRunPlan,
   runCanary,
-  strategyResolutionCanaryRunPlan,
-  workflowAcceptanceRunPlan,
   type CanaryCaseId,
   type CanaryDependencies,
   type CanaryInvocation,
@@ -74,13 +69,13 @@ function dependencies(
 }
 
 describe("local AI account canary core", () => {
-  it("reserves all direct calls and all six attempts for six UI jobs", () => {
-    assert.equal(canaryCases.length, 6);
-    assert.equal(canaryReservation.a15LogicalJobs, 6);
-    assert.equal(canaryReservation.a15MaximumProviderExecutions, 36);
+  it("reserves all direct calls and all six attempts for four UI jobs", () => {
+    assert.equal(canaryCases.length, 4);
+    assert.equal(canaryReservation.a15LogicalJobs, 4);
+    assert.equal(canaryReservation.a15MaximumProviderExecutions, 24);
     assert.equal(
       Number((canaryReservation.a14Usd + canaryReservation.a15Usd).toFixed(6)),
-      39.496397,
+      30.206669,
     );
     assert(canaryReservation.a14Usd + canaryReservation.a15Usd < canaryCapUsd);
     assert.deepEqual(
@@ -97,30 +92,6 @@ describe("local AI account canary core", () => {
     );
   });
 
-  it("reserves the final six workflows after all observed A14 usage", () => {
-    assert.deepEqual(
-      workflowAcceptanceRunPlan.cases.map(({ id }) => id),
-      [
-        "role-brain-initial-synthetic-v1",
-        "role-brain-diff-synthetic-v1",
-        "company-brain-public-openai-grounding-v2",
-        "company-brain-honest-unknown-v1",
-        "strategy-generation-partitioned-v4",
-        "strategy-agent-grounded-v2",
-      ],
-    );
-    assert.deepEqual(workflowAcceptanceRunPlan.reservation, {
-      a14Usd: 0,
-      a15LogicalJobs: 6,
-      a15MaximumProviderExecutions: 36,
-      a15Usd: 33.8540544,
-      capUsd: 45,
-      priorObservedUsd: 0.1432784,
-      priorUnknownMaximumUsd: 2.1472,
-      totalUsd: 36.1445328,
-    });
-  });
-
   it("keeps preview provider-free even when a credential is available", async () => {
     const harness = dependencies(ready());
     const result = await runCanary(
@@ -134,20 +105,20 @@ describe("local AI account canary core", () => {
     assert.deepEqual(harness.records, []);
   });
 
-  it("reserves prior uncertainty and only the four unfinished continuation cases", () => {
+  it("reserves prior uncertainty and only the two unfinished continuation cases", () => {
     assert.deepEqual(
       continuationCanaryRunPlan.cases.map(({ id }) => id),
       canaryCases.slice(2).map(({ id }) => id),
     );
     assert.deepEqual(continuationCanaryRunPlan.reservation, {
-      a14Usd: 5.621504,
-      a15LogicalJobs: 6,
-      a15MaximumProviderExecutions: 36,
-      a15Usd: 33.8540544,
+      a14Usd: 4.2944,
+      a15LogicalJobs: 4,
+      a15MaximumProviderExecutions: 24,
+      a15Usd: 25.891430400000004,
       capUsd: 45,
       priorObservedUsd: 0.000829,
       priorUnknownMaximumUsd: 2.1472,
-      totalUsd: 41.6235874,
+      totalUsd: 32.3338594,
     });
   });
 
@@ -157,87 +128,17 @@ describe("local AI account canary core", () => {
       [
         "company-brain-public-openai-grounding-v2",
         "company-brain-honest-unknown-v1",
-        "strategy-generation-synthetic-v1",
-        "strategy-agent-synthetic-v1",
       ],
     );
     assert.deepEqual(resolutionCanaryRunPlan.reservation, {
-      a14Usd: 5.621504,
-      a15LogicalJobs: 6,
-      a15MaximumProviderExecutions: 36,
-      a15Usd: 33.8540544,
+      a14Usd: 4.2944,
+      a15LogicalJobs: 4,
+      a15MaximumProviderExecutions: 24,
+      a15Usd: 25.891430400000004,
       capUsd: 45,
       priorObservedUsd: 0.0145288,
       priorUnknownMaximumUsd: 2.1472,
-      totalUsd: 41.6372872,
-    });
-  });
-
-  it("reserves observed resolution usage and only the untouched Strategy calls", () => {
-    assert.deepEqual(
-      strategyResolutionCanaryRunPlan.cases.map(({ id }) => id),
-      ["strategy-generation-normalized-v2", "strategy-agent-synthetic-v1"],
-    );
-    assert.deepEqual(strategyResolutionCanaryRunPlan.reservation, {
-      a14Usd: 1.327104,
-      a15LogicalJobs: 6,
-      a15MaximumProviderExecutions: 36,
-      a15Usd: 33.8540544,
-      capUsd: 45,
-      priorObservedUsd: 0.0599004,
-      priorUnknownMaximumUsd: 2.1472,
-      totalUsd: 37.3882588,
-    });
-  });
-
-  it("reserves the failed generation usage and a new prompt-bound cohort", () => {
-    assert.deepEqual(
-      promptResolutionCanaryRunPlan.cases.map(({ id }) => id),
-      ["strategy-generation-grounded-v3", "strategy-agent-synthetic-v1"],
-    );
-    assert.deepEqual(promptResolutionCanaryRunPlan.reservation, {
-      a14Usd: 1.327104,
-      a15LogicalJobs: 6,
-      a15MaximumProviderExecutions: 36,
-      a15Usd: 33.8540544,
-      capUsd: 45,
-      priorObservedUsd: 0.0788784,
-      priorUnknownMaximumUsd: 2.1472,
-      totalUsd: 37.4072368,
-    });
-  });
-
-  it("reserves the partition failure usage and only the untouched Strategy calls", () => {
-    assert.deepEqual(
-      partitionResolutionCanaryRunPlan.cases.map(({ id }) => id),
-      ["strategy-generation-partitioned-v4", "strategy-agent-synthetic-v1"],
-    );
-    assert.deepEqual(partitionResolutionCanaryRunPlan.reservation, {
-      a14Usd: 1.327104,
-      a15LogicalJobs: 6,
-      a15MaximumProviderExecutions: 36,
-      a15Usd: 33.8540544,
-      capUsd: 45,
-      priorObservedUsd: 0.0953744,
-      priorUnknownMaximumUsd: 2.1472,
-      totalUsd: 37.4237328,
-    });
-  });
-
-  it("reserves observed partition usage and only the rejected agent call", () => {
-    assert.deepEqual(
-      agentResolutionCanaryRunPlan.cases.map(({ id }) => id),
-      ["strategy-agent-grounded-v2"],
-    );
-    assert.deepEqual(agentResolutionCanaryRunPlan.reservation, {
-      a14Usd: 0.475136,
-      a15LogicalJobs: 6,
-      a15MaximumProviderExecutions: 36,
-      a15Usd: 33.8540544,
-      capUsd: 45,
-      priorObservedUsd: 0.1269444,
-      priorUnknownMaximumUsd: 2.1472,
-      totalUsd: 36.6033348,
+      totalUsd: 32.3475592,
     });
   });
 
@@ -257,7 +158,7 @@ describe("local AI account canary core", () => {
     assert.deepEqual(harness.records, []);
   });
 
-  it("continues with exactly four cases and never replays completed Role calls", async () => {
+  it("continues with exactly two cases and never replays completed Role calls", async () => {
     const harness = dependencies(ready({ remainingBudgetUsd: 45 }));
     const result = await runCanary(
       "execute",
@@ -267,15 +168,15 @@ describe("local AI account canary core", () => {
       continuationCanaryRunPlan,
     );
     assert.equal(result.status, "passed");
-    assert.equal(harness.calls(), 4);
+    assert.equal(harness.calls(), 2);
     assert.deepEqual(
       harness.caseIds,
       canaryCases.slice(2).map(({ id }) => id),
     );
-    assert.equal(harness.records.length, 6);
+    assert.equal(harness.records.length, 4);
   });
 
-  it("resolves with exactly four cases and never replays either prior public case", async () => {
+  it("resolves with exactly two cases and never replays either prior public case", async () => {
     const harness = dependencies(ready({ remainingBudgetUsd: 45 }));
     const result = await runCanary(
       "execute",
@@ -288,77 +189,10 @@ describe("local AI account canary core", () => {
     assert.deepEqual(harness.caseIds, [
       "company-brain-public-openai-grounding-v2",
       "company-brain-honest-unknown-v1",
-      "strategy-generation-synthetic-v1",
-      "strategy-agent-synthetic-v1",
     ]);
     assert(!harness.caseIds.includes("company-brain-public-openai-v1"));
     assert(!harness.caseIds.includes("role-brain-initial-synthetic-v1"));
     assert(!harness.caseIds.includes("role-brain-diff-synthetic-v1"));
-  });
-
-  it("resolves Strategy with a new generation case and the untouched agent case", async () => {
-    const harness = dependencies(ready({ remainingBudgetUsd: 45 }));
-    const result = await runCanary(
-      "execute",
-      commit,
-      authorization,
-      harness.value,
-      strategyResolutionCanaryRunPlan,
-    );
-    assert.equal(result.status, "passed");
-    assert.deepEqual(harness.caseIds, [
-      "strategy-generation-normalized-v2",
-      "strategy-agent-synthetic-v1",
-    ]);
-    assert(!harness.caseIds.includes("strategy-generation-synthetic-v1"));
-  });
-
-  it("resolves the prompt with a new generation case and the untouched agent case", async () => {
-    const harness = dependencies(ready({ remainingBudgetUsd: 45 }));
-    const result = await runCanary(
-      "execute",
-      commit,
-      authorization,
-      harness.value,
-      promptResolutionCanaryRunPlan,
-    );
-    assert.equal(result.status, "passed");
-    assert.deepEqual(harness.caseIds, [
-      "strategy-generation-grounded-v3",
-      "strategy-agent-synthetic-v1",
-    ]);
-    assert(!harness.caseIds.includes("strategy-generation-normalized-v2"));
-  });
-
-  it("resolves the hard-leaf partition with a fresh generation case", async () => {
-    const harness = dependencies(ready({ remainingBudgetUsd: 45 }));
-    const result = await runCanary(
-      "execute",
-      commit,
-      authorization,
-      harness.value,
-      partitionResolutionCanaryRunPlan,
-    );
-    assert.equal(result.status, "passed");
-    assert.deepEqual(harness.caseIds, [
-      "strategy-generation-partitioned-v4",
-      "strategy-agent-synthetic-v1",
-    ]);
-    assert(!harness.caseIds.includes("strategy-generation-grounded-v3"));
-  });
-
-  it("resolves the agent without replaying accepted Strategy generation", async () => {
-    const harness = dependencies(ready({ remainingBudgetUsd: 45 }));
-    const result = await runCanary(
-      "execute",
-      commit,
-      authorization,
-      harness.value,
-      agentResolutionCanaryRunPlan,
-    );
-    assert.equal(result.status, "passed");
-    assert.deepEqual(harness.caseIds, ["strategy-agent-grounded-v2"]);
-    assert(!harness.caseIds.includes("strategy-generation-partitioned-v4"));
   });
 
   for (const [name, state, expected] of [
@@ -371,7 +205,7 @@ describe("local AI account canary core", () => {
       "credential_unavailable",
     ],
     ["prior execution", { priorExecution: true }, "cohort_already_attempted"],
-    ["exhausted budget", { remainingBudgetUsd: 39 }, "budget_exhausted"],
+    ["exhausted budget", { remainingBudgetUsd: 29 }, "budget_exhausted"],
   ] as const) {
     it(`blocks ${name} before dispatch`, async () => {
       const harness = dependencies(ready(state));
@@ -400,7 +234,7 @@ describe("local AI account canary core", () => {
     assert.equal(harness.calls(), 0);
   });
 
-  it("runs six cases sequentially and records metadata without provider output", async () => {
+  it("runs four cases sequentially and records metadata without provider output", async () => {
     const harness = dependencies(ready());
     const result = await runCanary(
       "execute",
@@ -409,8 +243,8 @@ describe("local AI account canary core", () => {
       harness.value,
     );
     assert.equal(result.status, "passed");
-    assert.equal(harness.calls(), 6);
-    assert.equal(result.cases.length, 6);
+    assert.equal(harness.calls(), 4);
+    assert.equal(result.cases.length, 4);
     assert.deepEqual(Object.keys(result.cases[0] ?? {}).sort(), [
       "caseId",
       "elapsedMs",
@@ -420,7 +254,7 @@ describe("local AI account canary core", () => {
       "semanticAccepted",
       "usage",
     ]);
-    assert.equal(harness.records.length, 8);
+    assert.equal(harness.records.length, 6);
   });
 
   it("records and stops after the first failed request", async () => {

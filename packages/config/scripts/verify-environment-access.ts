@@ -88,71 +88,6 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
-    "scripts/providers/a5-import-canary.ts",
-    new Set(["argv", "exitCode", "getuid", "stdout"]),
-  ],
-  [
-    "scripts/providers/a5-scoring-canary.ts",
-    new Set(["argv", "exitCode", "getuid", "stdout"]),
-  ],
-  [
-    "scripts/providers/a5-search-canary.ts",
-    new Set(["argv", "exitCode", "getuid", "stdout"]),
-  ],
-  [
-    "scripts/providers/a5-signal-probe-canary.ts",
-    new Set(["argv", "exitCode", "getuid", "stdout"]),
-  ],
-  [
-    "scripts/providers/a5-company-canary.ts",
-    new Set(["argv", "exitCode", "getuid", "stdout"]),
-  ],
-  [
-    "scripts/providers/a5-filters-v3-canary.ts",
-    new Set(["argv", "exitCode", "getuid", "stdout"]),
-  ],
-  [
-    "scripts/providers/a5-person-enrich-canary.ts",
-    new Set(["argv", "exitCode", "getuid", "stdout"]),
-  ],
-  [
-    "scripts/providers/a5-routes-canary.ts",
-    new Set(["argv", "exitCode", "getuid", "stdout"]),
-  ],
-  [
-    "scripts/providers/a5-company-cohort-canary.ts",
-    new Set(["argv", "exitCode", "getuid", "stdout"]),
-  ],
-  [
-    "scripts/providers/a5-cohort-person-probe-canary.ts",
-    new Set(["argv", "exitCode", "getuid", "stdout"]),
-  ],
-  [
-    "scripts/providers/a5-recently-left-cohort-canary.ts",
-    new Set(["argv", "exitCode", "getuid", "stdout"]),
-  ],
-  [
-    "scripts/providers/a5-profile-updated-canary.ts",
-    new Set(["argv", "exitCode", "getuid", "stdout"]),
-  ],
-  [
-    "scripts/providers/a5-strategy-pacing-canary.ts",
-    new Set(["argv", "exitCode", "getuid", "stdout"]),
-  ],
-  [
-    "scripts/providers/a5-rate-window-canary.ts",
-    new Set(["argv", "exitCode", "getuid", "stdout"]),
-  ],
-  [
-    "scripts/providers/a5-employer-facts-pacing-canary.ts",
-    new Set(["argv", "exitCode", "getuid", "stdout"]),
-  ],
-  [
-    "scripts/providers/a5-crustdata-probe.ts",
-    new Set(["argv", "exitCode", "getuid", "stdout"]),
-  ],
-  ["scripts/providers/a5-crustdata-probe.test.ts", new Set(["execPath"])],
-  [
     "scripts/providers/crustdata-probe.ts",
     new Set(["argv", "exitCode", "stdin", "stdout"]),
   ],
@@ -163,27 +98,6 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["execPath"]),
   ],
   // Opt-in local-only Sourcing benchmark; no provider configuration reads.
-  ["apps/web/e2e/sourcing-benchmark-cold.ts", new Set(["execPath"])],
-  ["apps/web/e2e/sourcing-benchmark-web-settings.mts", new Set(["stdout"])],
-  ["apps/web/e2e/sourcing-benchmark-fault-harness.mts", new Set(["stdout"])],
-  ["apps/web/e2e/sourcing-benchmark-evidence.ts", new Set(["execPath"])],
-  [
-    "apps/web/e2e/sourcing-benchmark-memory.ts",
-    new Set(["memoryUsage", "pid", "resourceUsage"]),
-  ],
-  [
-    "apps/web/e2e/sourcing-benchmark.spec.ts",
-    new Set(["version", "platform", "arch", "execPath"]),
-  ],
-  ["scripts/performance/nested-sourcing-plan.mts", new Set(["argv", "stdout"])],
-  [
-    "scripts/performance/compare-sourcing-results.mts",
-    new Set(["argv", "stdout"]),
-  ],
-  [
-    "scripts/performance/run-sourcing-benchmark.ts",
-    new Set(["argv", "exitCode"]),
-  ],
   ["apps/web/e2e/authenticated-test.ts", new Set(["cwd"])],
   ["apps/web/e2e/campaign-control-worker-fixture.ts", new Set(["cwd"])],
   ["apps/web/e2e/company-brain-harness-client.ts", new Set(["cwd"])],
@@ -192,19 +106,9 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "apps/web/e2e/outreach-enrichment-worker-fixture.ts",
     new Set(["exit", "kill", "once", "pid", "send"]),
   ],
-  ["apps/web/e2e/sourcing-workflow-client.ts", new Set(["cwd"])],
-  ["apps/web/e2e/sourcing-run-harness-client.ts", new Set(["cwd"])],
-  ["apps/web/e2e/sourcing-company-cohort-harness-client.ts", new Set(["cwd"])],
-  ["apps/web/e2e/sourcing-run-harness.ts", new Set(["exit", "once", "send"])],
-  ["apps/web/e2e/strategy-harness-client.ts", new Set(["cwd"])],
-  ["apps/web/e2e/strategy-harness.ts", new Set(["exit", "once", "send"])],
   [
     "apps/workflows/testkit/sending-campaign-browser-worker.ts",
     new Set(["argv", "exit", "on", "once", "send"]),
-  ],
-  [
-    "apps/workflows/testkit/verify-strategy-generation-integration.ts",
-    new Set(["argv", "exitCode", "once", "removeListener"]),
   ],
   [
     "apps/workflows/testkit/verify-enrichment-integration.ts",
@@ -263,10 +167,6 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "scripts/infrastructure/create-inngest-get-signature.ts",
     new Set(["argv", "exitCode"]),
   ],
-  [
-    "scripts/infrastructure/activate-staging-strategy-prompts.ts",
-    new Set(["argv", "exitCode"]),
-  ],
   ["scripts/database/local-supabase-cli.ts", new Set(["argv", "exitCode"])],
   ["scripts/database/verify-drift.ts", new Set(["argv", "exitCode"])],
   [
@@ -288,51 +188,6 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/local/ai-account-canary-system.ts", new Set(["getuid"])],
   ["scripts/local/ai-account-canary.ts", new Set(["argv", "exitCode", "pid"])],
   [
-    "scripts/local/strategy-generation-v9-canary.ts",
-    new Set(["argv", "exitCode", "stdout"]),
-  ],
-  [
-    "scripts/local/strategy-generation-v10-canary.ts",
-    new Set(["argv", "exitCode", "stdout"]),
-  ],
-  [
-    "scripts/local/strategy-generation-v11-canary.ts",
-    new Set(["argv", "exitCode", "stdout"]),
-  ],
-  [
-    "scripts/local/strategy-generation-v12-canary.ts",
-    new Set(["argv", "exitCode", "stdout"]),
-  ],
-  [
-    "scripts/local/strategy-generation-v13-canary.ts",
-    new Set(["argv", "exitCode", "stdout"]),
-  ],
-  [
-    "scripts/local/strategy-generation-v14-canary.ts",
-    new Set(["argv", "exitCode", "stdout"]),
-  ],
-  [
-    "scripts/local/strategy-agent-v10-canary.ts",
-    new Set(["argv", "exitCode", "stdout"]),
-  ],
-  [
-    "scripts/local/strategy-generation-v15-canary.ts",
-    new Set(["argv", "exitCode", "stdout"]),
-  ],
-  [
-    "scripts/local/strategy-agent-v11-canary.ts",
-    new Set(["argv", "exitCode", "stdout"]),
-  ],
-  [
-    "scripts/local/strategy-proposal-v5-canary.ts",
-    new Set(["argv", "exitCode", "stdout"]),
-  ],
-  [
-    "scripts/local/strategy-proposal-latency-canary.ts",
-    new Set(["argv", "exitCode", "stdout"]),
-  ],
-  ["scripts/local/verify-ai-prompt-lifecycle.ts", new Set(["exitCode"])],
-  [
     "scripts/local/ai-config.ts",
     new Set(["argv", "exitCode", "getuid", "pid", "stdin", "stdout"]),
   ],
@@ -349,10 +204,6 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
     "scripts/local/verify-local-outreach-acceptance-concurrency.ts",
     new Set(["argv", "exitCode", "stderr", "stdout"]),
-  ],
-  [
-    "scripts/local/verify-strategy-review-concurrency.ts",
-    new Set(["argv", "exitCode"]),
   ],
   [
     "scripts/local/verify-sending-launch-recovery.ts",
@@ -383,20 +234,8 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
-    "scripts/local/verify-sourcing-run-concurrency.ts",
-    new Set(["argv", "exitCode"]),
-  ],
-  [
-    "scripts/local/verify-sourcing-surface-concurrency.ts",
-    new Set(["argv", "exitCode"]),
-  ],
-  [
     "scripts/local/verify-worker-database-access.ts",
     new Set(["argv", "exitCode"]),
-  ],
-  [
-    "scripts/local/verify-sourcing-workflow.ts",
-    new Set(["argv", "exitCode", "once", "send", "disconnect"]),
   ],
   [
     "scripts/local/verify-workflow-runtime.ts",
@@ -491,13 +330,9 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["dispatchEvent"]),
   ],
   ["apps/web/src/hooks/use-mobile.ts", new Set(["matchMedia"])],
-  ["packages/application/src/candidate-import.ts", new Set(["crypto"])],
-  ["packages/domain/src/candidate-import.ts", new Set(["crypto"])],
   ["packages/domain/src/publication-validation.ts", new Set(["crypto"])],
   ["packages/domain/src/role-brain-transcript.ts", new Set(["crypto"])],
   ["packages/domain/src/sending/webhook-identity.ts", new Set(["crypto"])],
-  ["packages/domain/src/strategy-agent.ts", new Set(["crypto"])],
-  ["packages/domain/src/strategy.ts", new Set(["crypto"])],
   ["packages/config/src/internal/web-public-env.ts", new Set(["atob"])],
 ]);
 
@@ -511,18 +346,6 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   ["packages/config/src/a5-scoring-probe.ts", new Set(["OPENAI_API_KEY"])],
   ["packages/config/src/crust-probe.ts", new Set(["CRUSTDATA_API_KEY"])],
   ["apps/web/playwright.shared.ts", new Set(["CI"])],
-  // Benchmark refuses nonblank external telemetry; no values are emitted.
-  [
-    "apps/web/playwright.benchmark.config.ts",
-    new Set([
-      "SENTRY_DSN",
-      "NEXT_PUBLIC_SENTRY_DSN",
-      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
-      "OTEL_EXPORTER_OTLP_ENDPOINT",
-      "OTEL_EXPORTER_OTLP_HEADERS",
-      "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
-    ]),
-  ],
   [
     "apps/web/src/instrumentation-client.ts",
     new Set(["NEXT_PUBLIC_APP_ENV", "NEXT_PUBLIC_SENTRY_DSN"]),

@@ -113,7 +113,7 @@ test("an integration child past its deadline is stopped and named", async () => 
   const reported: string[] = [];
   await assert.rejects(
     runWorkflowRuntimeIntegrationChild(
-      "strategy-generation",
+      "enrichment",
       evalChild("setInterval(() => undefined, 1_000);"),
       {
         gracefulStopMilliseconds: 2_000,
@@ -124,12 +124,12 @@ test("an integration child past its deadline is stopped and named", async () => 
     WorkflowRuntimeCheckFailure,
   );
   assert.deepEqual(reported, [
-    "Workflow runtime check failed: check=strategy-generation reason=deadline_exceeded.",
+    "Workflow runtime check failed: check=enrichment reason=deadline_exceeded.",
   ]);
 });
 
 test("local workflow smoke expects the current function registry", () => {
-  assert.equal(workflowRuntimeFunctionCount, 50);
+  assert.equal(workflowRuntimeFunctionCount, 29);
   assert.equal(
     workflowRuntimeExpectedFunctions.length,
     workflowRuntimeFunctionCount,

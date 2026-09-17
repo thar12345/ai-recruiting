@@ -19,7 +19,6 @@ export const workflowRuntimeChecks = [
   "company-brain-retry-dispatch",
   "role-brain-generation",
   "role-brain-diff",
-  "strategy-generation",
   "enrichment",
   "enrollment-control",
   "sending-webhook",
@@ -33,8 +32,6 @@ export const workflowRuntimeChecks = [
   "provider-reconcile",
   "owned-ports-released",
   "provider-reconcile-cleanup",
-  "sourcing-port-available",
-  "sourcing-browser-journey",
 ] as const;
 export type WorkflowRuntimeCheck = (typeof workflowRuntimeChecks)[number];
 

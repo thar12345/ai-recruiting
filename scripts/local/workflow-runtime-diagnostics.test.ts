@@ -101,11 +101,11 @@ test("the formatted diagnostic names check, reason, stage and cause only", () =>
   assert.equal(
     formatWorkflowRuntimeFailure({
       cause: null,
-      check: "sourcing-browser-journey",
+      check: "outbox-dispatch",
       reason: "deadline_exceeded",
       stage: null,
     }),
-    "Workflow runtime check failed: check=sourcing-browser-journey reason=deadline_exceeded.",
+    "Workflow runtime check failed: check=outbox-dispatch reason=deadline_exceeded.",
   );
   assert.equal(
     formatWorkflowRuntimeFailure({
