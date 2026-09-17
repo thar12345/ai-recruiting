@@ -65,3 +65,10 @@ test("the checked enrollment-control lane executes reply/Resume and Triage decis
     "tsx scripts/local/verify-enrollment-control-concurrency.ts --database-port=54322 && tsx scripts/local/verify-reply-handoff-concurrency.ts --database-port=54322 --confirm-disposable-local && tsx scripts/local/verify-triage-decision-concurrency.ts --database-port=54322 --confirm-disposable-local",
   );
 });
+
+test("the Triage acceptance lane runs the phase 1 stories against the local database", () => {
+  assert.equal(
+    packageJson.scripts["test:triage-acceptance"],
+    "tsx scripts/local/verify-triage-phase1-acceptance.ts --database-port=54322 --confirm-disposable-local",
+  );
+});

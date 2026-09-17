@@ -112,6 +112,9 @@ jobs:
       - name: Verify enrollment-control concurrency
         run: pnpm test:enrollment-control-concurrency
 
+      - name: Verify Triage phase 1 acceptance stories
+        run: pnpm test:triage-acceptance
+
       - name: Upload acceptance Playwright HTML report
         if: ${{ failure() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

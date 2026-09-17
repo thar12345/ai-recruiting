@@ -955,6 +955,99 @@ Provider observation may open `sending_webhook:resume_required:<provider-connect
 3. Require outcome `completed`. `conflict` means the task, connection, scope, lifecycle, or prior transition no longer matches; stop and re-inspect rather than substituting another identifier.
 4. Run the normal reconciliation workflow. It will use the completed task as the immutable resume-effect subject, verify the provider readback, and consume that exact transition. Confirm the task is no longer offered and webhook lifecycle is active before lifting containment.
 
+## Runbook: Triage phase 1 enablement
+
+**Status:** checked procedure, not executed in any hosted environment. Phase 1
+is reply intake, classification and the Triage tab. Both gates are
+operator-owned release decisions; this procedure does not authorize flipping
+them. The local and CI evidence is `pnpm test:triage-acceptance`, the five
+cross-project stories in `apps/workflows/testkit/verify-triage-phase1-acceptance.ts`
+with a fake classifier. The staging week of labels and corrections required
+before phase 2 is still to be recorded by an operator.
+
+### Enable, in this order
+
+1. **Deploy the workflows app first, both gates off.** `accept-reply-v1` runs
+   whenever it is registered, so from this deploy every reply handoff is
+   accepted and acknowledged instead of ageing into `failed`. Confirm the
+   Inngest app lists `accept-reply-v1` and `classify-reply-v1`.
+2. **Let the sweep catch up.** Each five-minute `reconcile-sending-v1` run
+   accepts at most fifty handoffs Sending would treat as due (pending and
+   published at least five minutes ago, or failed) through
+   `private.list_reply_handoffs_due_for_triage`, one transaction per reply. It
+   never calls `private.backfill_reply_classification_handoff`, so it spends
+   none of Sending's backfill or dispatch budget. The run's completion log
+   carries counts only: `triage_handoff_scanned_count`,
+   `triage_handoff_accepted_count`, `triage_handoff_acknowledged_count` and
+   `triage_handoff_accept_failure_count`. The sweep is complete when a run scans
+   zero. `pnpm triage:backfill` runs the same pass against a disposable local
+   database only.
+3. **Enable the inbox.** Set `TRIAGE_INBOX_ENABLED=1` on the web app and release
+   it. Rollback is the gate off: the tab returns to its unavailable screen and no
+   badge read is made, while intake keeps accepting replies.
+4. **Confirm the classifier prompt is active.** Migration `20260917060000`
+   activates `reply_classification` v1. With read-only access:
+
+   ```sql
+   select id, version_number, model_default, activated_at, retired_at
+   from app.ai_prompt_versions
+   where capability = 'reply_classification';
+   ```
+
+   Require exactly one row, id `b7000000-0000-4000-8000-000000000001`, with
+   `activated_at` set and `retired_at` null. Anything else stops here: intake
+   would record `prompt_unavailable` and request nothing.
+
+5. **Enable classification.** Confirm the workflows environment holds
+   `OPENAI_API_KEY`, set `TRIAGE_CLASSIFIER_ENABLED=1` on workflows and release
+   it, and only then set it on web for Classify again. The next reconcile runs
+   request a classification for replies accepted as `not_enabled` while the gate
+   was off, at most fifty per run. Rollback is the gate off on both apps: new
+   intake records `not_enabled`, a job already queued fails closed as
+   `configuration_unavailable` without a provider call, and Members label by
+   hand. The prompt stays active; its lifecycle is one-way and is not the switch.
+
+A Triage rollback never reverts a migration.
+
+### Operator tasks a thread can show
+
+The thread read reports each of these as an open flag. Resolve the cause; never
+update `app.operator_tasks` directly.
+
+| Flag                         | Dedupe key                                        | Meaning and action                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `intakeFailedOpen`           | `triage_intake_failed:<message id>`               | `accept-reply-v1` exhausted its retries on a database failure. The handoff stays pending and Sending redelivers it; the next accepted delivery or sweep completes the task. Investigate the database error if it recurs.                                                                                                                                                                                                                                                                               |
+| `handoffBudgetExhaustedOpen` | `reply_handoff:<message id>`                      | Sending's recovery failed the handoff after eight dispatch attempts. Fix the publication cause through the outbox/inbox backlog runbook. The sweep still accepts the reply into Triage; if no generation was ever published it raises the next row's task.                                                                                                                                                                                                                                             |
+| `acknowledgementRefusedOpen` | `triage_ack_refused:<message id>`                 | Triage accepted a failed handoff with no published generation, so nothing could be acknowledged. From the operator shell with the worker login run `select * from private.backfill_reply_classification_handoff('<message id>'::uuid, pg_catalog.transaction_timestamp(), '<new correlation uuid>'::uuid);` and require `queued`; `backfill_budget_exhausted` means both backfills are spent, so open an incident. The published generation is acknowledged by its delivery, which completes the task. |
+| `unattributedInboundOpen`    | `sending_unattributed_inbound:<observation id>`   | An unmatched reply. A Member links or dismisses it in Triage, which completes the task.                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `threadIdentityConflictOpen` | `reply_thread_identity_conflict:<observation id>` | Sending could not bind the provider thread. Follow Sending's reconciliation; the reply stays on its own Triage thread.                                                                                                                                                                                                                                                                                                                                                                                 |
+| `stopUnconfirmedOpen`        | `enrollment_stop_unconfirmed:<transition id>`     | A suppression's provider stop is unconfirmed. Follow the suppression or unintended-send runbook; the thread shows the stop as pending.                                                                                                                                                                                                                                                                                                                                                                 |
+
+### Reopen a dismissed unmatched reply
+
+A dismissal is reversed only by an operator, never from the web. This is a
+hosted database mutation: it needs explicit approval and a verified target.
+
+1. Record the conversation id from the thread URL and confirm with a read that
+   the conversation has `status = 'unmatched'`, `triage_state = 'handled'` and
+   `close_outcome = 'dismissed'`.
+2. In an administrator session:
+
+   ```sql
+   begin;
+   set local role provena_migrator;
+   select * from private.reopen_dismissed_unmatched_reply(
+     '<conversation uuid>'::uuid, '<new correlation uuid>'::uuid);
+   commit;
+   ```
+
+3. Require `reopened`. `not_dismissed` means the conversation is not a dismissed
+   unmatched thread and `not_found` means it is not a thread; stop and
+   re-inspect rather than substituting another id.
+4. The thread is `unread` again with `reopened_from_outcome = 'dismissed'`, its
+   `sending_unattributed_inbound:` task is raised again and the audit row is
+   `triage.unmatched_reply_reopened`. A Member can now link it.
+
 ## Restore and incident exercises
 
 - Monthly: synthetic expired lease, lost immediate wake, duplicate webhook, provider `429`, revoked credential, and suppression-before-send drills in staging.

@@ -27,15 +27,13 @@ import {
  * so My roles lists exactly these threads and the badge counts exactly them.
  * Like `outreach-fixture.ts` there is no teardown of product history: replies,
  * label events and audit rows are append-only, and CI rebuilds the database.
- * What this file does restore is shared state: the `reply_classification`
- * prompt is activated only inside `withReplyClassificationPromptActive` and put
- * back afterwards, and the second Member is removed.
+ * What this file does restore is shared state: the second Member is removed.
+ * The `reply_classification` prompt has been active since migration
+ * 20260917060000, so Classify again needs no fixture of its own.
  *
  * Nothing contacts a provider. The suite's server has no `OPENAI_API_KEY` and
  * no worker runs, so a Classify again request stays queued.
  */
-
-const replyClassificationPromptId = "b7000000-0000-4000-8000-000000000001";
 
 export type TriageFixtureThread = Readonly<{
   candidateName: string;
@@ -701,62 +699,4 @@ export async function tagThreadAsOtherMember(
       throw new Error("Synthetic concurrent tag was not written");
     }
   });
-}
-
-/**
- * Classify again needs the seeded `reply_classification` prompt active. It is
- * activated for `operation` alone and put back exactly as it was, even when
- * the operation throws, so no other suite sees it active.
- */
-export async function withReplyClassificationPromptActive<T>(
-  operation: () => Promise<T>,
-): Promise<T> {
-  const previous = await withMigrator(async (owner) => {
-    const lifecycle = only(
-      (
-        await owner.query<{
-          activated_at: Date | null;
-          retired_at: Date | null;
-        }>(
-          "select activated_at, retired_at from app.ai_prompt_versions where id = $1::uuid",
-          [replyClassificationPromptId],
-        )
-      ).rows,
-      "reply classification prompt",
-    );
-    if (lifecycle.retired_at !== null) {
-      throw new Error("The reply classification prompt is retired");
-    }
-    await owner.query(
-      `update app.ai_prompt_versions
-          set activated_at = coalesce(activated_at, clock_timestamp())
-        where id = $1::uuid`,
-      [replyClassificationPromptId],
-    );
-    return lifecycle;
-  });
-  try {
-    return await operation();
-  } finally {
-    await withClient(
-      resolveLocalDatabaseConnectionUrl(),
-      "provena_e2e_triage_prompt_restore",
-      [
-        "set local session_replication_role = replica",
-        "set local role provena_migrator",
-      ],
-      async (owner) => {
-        await owner.query(
-          `update app.ai_prompt_versions
-              set activated_at = $2::timestamptz, retired_at = $3::timestamptz
-            where id = $1::uuid`,
-          [
-            replyClassificationPromptId,
-            previous.activated_at,
-            previous.retired_at,
-          ],
-        );
-      },
-    );
-  }
 }

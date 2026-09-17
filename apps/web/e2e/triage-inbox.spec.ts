@@ -12,7 +12,6 @@ import {
   readTriageThread,
   removeOtherTriageMember,
   tagThreadAsOtherMember,
-  withReplyClassificationPromptActive,
   type TriageFixture,
   type TriageFixtureThread,
 } from "./triage-fixture";
@@ -534,43 +533,41 @@ test.describe("Triage tab", () => {
       )
       .toBe("alternate_email");
 
-    // L6: Classify again on a thread waiting for a label. The prompt is active
-    // only for this press; nothing runs the job.
-    await withReplyClassificationPromptActive(async () => {
-      const waiting = await openThread(
-        page,
-        needsLabel.conversationId,
-        needsLabel.candidateName,
-      );
-      await expect(
-        waiting.getByText(triage.pills.needs_label, { exact: true }),
-      ).toBeVisible();
-      await expect(
-        waiting.getByText(triage.banners.notEnabled, { exact: true }),
-      ).toBeVisible();
-      await waiting
-        .getByRole("button", {
-          exact: true,
-          name: triage.thread.overflow.label,
-        })
-        .click();
-      await page
-        .getByRole("menu")
-        .getByRole("menuitem", {
-          exact: true,
-          name: triage.thread.overflow.classifyAgain,
-        })
-        .click();
-      await expect(
-        waiting.getByText(triage.banners.classifying, { exact: true }),
-      ).toBeVisible();
-      await expect
-        .poll(() => readTriageThread(needsLabel.conversationId))
-        .toMatchObject({
-          classificationState: "requested",
-          liveClassificationJobs: 1,
-        });
-    });
+    // L6: Classify again on a thread waiting for a label. The prompt is active;
+    // nothing runs the job.
+    const waiting = await openThread(
+      page,
+      needsLabel.conversationId,
+      needsLabel.candidateName,
+    );
+    await expect(
+      waiting.getByText(triage.pills.needs_label, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      waiting.getByText(triage.banners.notEnabled, { exact: true }),
+    ).toBeVisible();
+    await waiting
+      .getByRole("button", {
+        exact: true,
+        name: triage.thread.overflow.label,
+      })
+      .click();
+    await page
+      .getByRole("menu")
+      .getByRole("menuitem", {
+        exact: true,
+        name: triage.thread.overflow.classifyAgain,
+      })
+      .click();
+    await expect(
+      waiting.getByText(triage.banners.classifying, { exact: true }),
+    ).toBeVisible();
+    await expect
+      .poll(() => readTriageThread(needsLabel.conversationId))
+      .toMatchObject({
+        classificationState: "requested",
+        liveClassificationJobs: 1,
+      });
   });
 
   test("names the Member who changed the thread first and reloads to continue", async ({

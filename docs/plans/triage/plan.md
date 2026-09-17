@@ -295,18 +295,21 @@ positions below.
 
 **Outcome:** Phase 1 is proven end to end and enabled in staging.
 **Phase:** 1. **Depends on:** TRI-03, 04, 06; SND-T2a, SND-T3a, SND-T4.
-**Owned paths:** `apps/web/e2e/triage-*.spec.ts` cross-project stories; runbook entry; prompt activation seed migration for `reply_classification`; staging gate record.
+**Owned paths:** cross-project stories in `apps/workflows/testkit/verify-triage-phase1-acceptance.ts` (run by `pnpm test:triage-acceptance`, a Database workflow step); runbook entry; prompt activation seed migration for `reply_classification` (`20260917060000_activate_triage_reply_classification_prompt`, pgTAP `143`); staging gate record.
 
 **Acceptance:**
 
-- [ ] Duplicate webhook + poll for one reply yields one thread, one accepted handoff, one classification.
-- [ ] A relabel made before a slow classification completes is preserved.
-- [ ] A late reply after completion/stop reopens the thread as unread and the badge counts it.
-- [ ] A body-less reply shows TS7/TS21 and is classified once its body arrives (via SND-T2a).
-- [ ] The sweep accepts a set of pre-existing pending and failed handoffs in staging without touching Sending's budget.
-- [ ] Staging: `TRIAGE_INBOX_ENABLED=1` and `TRIAGE_CLASSIFIER_ENABLED=1` with synthetic replies; one week of labels and corrections recorded before phase 2 assignment.
+The stories drive the real webhook route and inbox processor, the history poll's inbound reducer, the generic outbox dispatcher and publisher (sender captured), `accept-reply-v1`, `classify-reply-v1` and `reconcile-sending-v1` over the worker and web repositories, with the testkit fake classifier; no provider is called.
 
-**Validation:** `pnpm test:e2e`, `pnpm check:foundation`, staging evidence with ids only.
+- [x] Duplicate webhook + poll for one reply yields one thread, one accepted handoff, one classification (story 1; redelivered handoff and classification events included).
+- [x] A relabel made before a slow classification completes is preserved (story 2: the relabel lands while the job is claimed; the AI label is recorded as predicted only).
+- [x] A late reply after completion/stop reopens the thread as unread and the badge counts it (story 3: declined thread, stopped enrollment; the enrollment and candidacy are untouched).
+- [x] A body-less reply shows TS7/TS21 and is classified once its body arrives (via SND-T2a) (story 4 proves the thread facts those states render from — `awaiting_content`, body unavailable — and the content-arrived hook's single `content_arrived` job; the rendering itself is `view-model.test.ts` TS21 and `inbox-row.test.tsx` TS7).
+- [x] The due list accepts pre-existing pending and failed handoffs through reconcile without touching Sending's backfill or dispatch budget (story 5, local database).
+- [ ] The same sweep over a set of pre-existing handoffs in staging. _Needs an operator._
+- [ ] Staging: `TRIAGE_INBOX_ENABLED=1` and `TRIAGE_CLASSIFIER_ENABLED=1` with synthetic replies; one week of labels and corrections recorded before phase 2 assignment. _Needs an operator; procedure in `docs/OPERATIONS_RUNBOOKS.md` § Runbook: Triage phase 1 enablement._
+
+**Validation:** `pnpm test:triage-acceptance`, `pnpm check:foundation`, staging evidence with ids only.
 
 ### TRI-08 — Migration 2: decisions, submission, drafts, Unmatched
 
@@ -526,6 +529,7 @@ Owner items:
 - 2026-09-17 — TRI-06 implemented on `feat/triage-tab` (stacked on `feat/triage-classifier`, merging `feat/triage-loaders`): the gated Triage tab, list, thread, open/relabel/note/tag/Classify again, badge and touchpoints; CI `Verify` ran the Triage browser suite green (C1–C6, L1–L6, deep link, badge, axe at four widths and 200 %). Phase-1 decisions: sections instead of nested landmarks, Open Company page and Open candidate hidden until phase 2, drafted copy awaiting owner approval (listed in the PR). Next: TRI-07 after SND-T2a, SND-T3a and SND-T4 merge.
 - 2026-09-17 — TRI-08 implemented on `feat/triage-decisions-migration` (stacked on PR #496's `feat/sending-late-reply-content`): migration `20260917050000_triage_decisions_and_submission`, pgTAP 140/141/142, repositories, ports and domain, Prisma projection, the Triage decision concurrency verifier, architecture revision 4. Private rehearsal cluster (shared stack untouched): 191 migrations replayed, 155 pgTAP suites / 6,625 tests passed, ledger and Prisma drift match, static verifiers and all five concurrency verifiers (including the new one) passed. Merge waits for the TRI-07 phase gate.
 - 2026-09-17 — TRI-08 review fixes: link scope re-checked under its locks (retry-safe `triage_conflict`), draft requests serialised per candidacy, mixed-sender unmatched conversations split on link, `provider_connection_mismatch` and `draft_already_submitted` refusals, normalised LinkedIn snapshots, linked-from addresses suppressed by Not interested, the dismissal reopen made operator-only, stale draft claims cancelled, `not valid` then `validate` on populated tables, and the compatibility floor kept with only the web minimum raised. Each has a pgTAP or verifier regression that fails without it.
+- 2026-09-17 — TRI-07 authored on `feat/triage-phase1-acceptance` (base `feat/triage-phase2-base`): five cross-project stories, `reply_classification` v1 activated by migration `20260917060000` (floor kept at `20260917042941`; `MAX` only), runbook entry. Staging boxes remain for an operator.
 
 ## Completion and archive
 

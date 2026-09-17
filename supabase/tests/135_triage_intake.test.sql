@@ -136,6 +136,15 @@ select is(
 -- The classification prompt is seeded inactive
 -- ---------------------------------------------------------------------------
 
+-- Migration 20260917060000 activates v1 (suite 143). This suite proves intake
+-- before that activation as well as after it, so it returns v1 to its seeded
+-- lifecycle inside its own rolled-back transaction, as suite 25 rewinds a
+-- Strategy prompt, and activates it again below.
+alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
+update app.ai_prompt_versions set activated_at = null
+where id = 'b7000000-0000-4000-8000-000000000001';
+alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
+
 select is(
   (select pg_catalog.count(*)::integer from app.ai_prompt_versions
    where id = 'b7000000-0000-4000-8000-000000000001'
@@ -143,7 +152,7 @@ select is(
      and provider = 'openai' and model_default = 'gpt-5.6-luna'
      and activated_at is null and retired_at is null),
   1,
-  'reply_classification v1 is seeded exactly once and inactive');
+  'reply_classification v1 is seeded exactly once and starts this suite inactive');
 
 select is(
   (select output_schema_json from app.ai_prompt_versions

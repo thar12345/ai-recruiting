@@ -13,19 +13,17 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts Triage decisions and submission after late reply content", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260917050000");
-    // The web reads the widened Triage thread document and calls the decision,
-    // submission, drafting and unmatched-reply commands this revision adds, so
-    // a web runtime cannot run against an older database.
+  it("accepts the reply classification prompt activation after Triage decisions", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260917060000");
+    // Activating the reviewed prompt changes a lifecycle timestamp only, so the
+    // web minimum stays at Triage decisions and submission.
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917050000");
     // The worker attaches late reply content through a command the late reply
-    // content revision adds; nothing it runs today needs this revision.
+    // content revision adds; nothing it runs today needs a later revision.
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917044000");
-    // Only the web reads the widened thread document, so the stored
+    // Only the web and worker minimums carry these raises, so the stored
     // compatibility floor does not move past the Strategy and Sourcing removal:
-    // an older worker still reads the newer database, and the web's own
-    // minimum carries the raise.
+    // an older runtime still reads the newer database.
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260917042941");
   });
   it.each([

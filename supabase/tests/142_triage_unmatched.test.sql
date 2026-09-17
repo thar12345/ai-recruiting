@@ -381,9 +381,7 @@ select pg_temp.keep_thread('c' || label, pg_temp.conv(pg_temp.m(label)))
 from pg_catalog.unnest(array['u1', 'u1z', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8', 'u9', 'u10', 'unrouted', 'r5']) as label;
 insert into tsnap values ('participants-u1', pg_temp.participants(pg_temp.m('u1')));
 
--- The classifier prompt's activation is a later seed.
-update app.ai_prompt_versions set activated_at = now()
-where capability = 'reply_classification' and version_number = 1;
+-- The classifier prompt has been active since migration 20260917060000.
 
 select ok(
   pg_temp.dv('suppress-7', 'outcome') = 'created'
