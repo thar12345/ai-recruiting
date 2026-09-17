@@ -115,7 +115,15 @@ export async function createSourcingFixture(
 ): Promise<SourcingFixture> {
   const role = await createStoredRoleFixture(memberId);
   await withOwnerClient("provena_e2e_sourcing_brain_approve", async (owner) => {
-    await ensureApprovedRoleBrain(owner, role.roleId, memberId);
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      await ensureApprovedRoleBrain(owner, role.roleId, memberId);
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      throw error;
+    }
   });
   return Object.freeze({ ...role, memberId });
 }

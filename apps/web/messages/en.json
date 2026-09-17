@@ -727,7 +727,7 @@
         "results": {
           "title": "Candidates",
           "emptyTitle": "No candidates yet",
-          "emptyDescription": "Running a search isn't available yet."
+          "emptyDescription": "Candidates appear here once a run is available."
         },
         "unavailableTitle": "The Sourcing tab isn't available right now",
         "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
