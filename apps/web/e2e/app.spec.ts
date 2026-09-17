@@ -306,26 +306,31 @@ test.describe("application shell", () => {
     await page.goto(`/roles/${storedRole.roleId}/sourcing`);
     await expect(
       page.getByRole("heading", {
-        name: role.sourcing.preview.title,
+        name: role.sourcing.chat.title,
         exact: true,
       }),
     ).toBeVisible();
     await expect(
-      page.getByText(role.sourcing.preview.disabledReason, { exact: true }),
+      page.getByText(role.sourcing.preview.note, { exact: true }),
     ).toBeVisible();
-    const preview = page.locator('[data-slot="sourcing-preview"]');
-    await expect(preview.locator("form, a[href]")).toHaveCount(0);
-    const previewControls = preview.locator(
-      'button, input:not([aria-hidden="true"]), textarea, select',
-    );
-    expect(await previewControls.count()).toBeGreaterThan(0);
-    const controlDescription = `${role.sourcing.preview.description} ${role.sourcing.preview.disabledReason}`;
-    for (let index = 0; index < (await previewControls.count()); index += 1) {
-      await expect(previewControls.nth(index)).toBeDisabled();
-      await expect(previewControls.nth(index)).toHaveAccessibleDescription(
-        controlDescription,
-      );
-    }
+    const run = page.getByRole("button", {
+      name: role.sourcing.run.run,
+      exact: true,
+    });
+    await expect(run).toBeDisabled();
+    await page
+      .getByRole("tab", { name: new RegExp(role.sourcing.strategy.rankingTab) })
+      .click();
+    await expect(
+      page.getByRole("list", { name: role.sourcing.strategy.rankingListLabel }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: role.sourcing.approval.approve })
+      .click();
+    await run.click();
+    await expect(
+      page.getByRole("table").getByText("Avery Lindqvist", { exact: true }),
+    ).toBeVisible();
   });
 
   test("keeps the unavailable Triage boundary truthful, contained and accessible", async ({

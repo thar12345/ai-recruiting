@@ -601,46 +601,92 @@
         }
       },
       "sourcing": {
-        "actions": {
-          "approve": "Approve",
-          "dismiss": "Dismiss",
-          "edit": "Edit"
-        },
         "preview": {
-          "title": "Future sourcing results — sample data, not saved.",
-          "description": "Candidate results, expansion, review, and imports below are static examples; the persisted run request above is separate.",
           "badge": "Sample data",
-          "disabledReason": "These result and import controls remain disabled until their owning slices are implemented.",
-          "expansionTitle": "Sample expansion suggestion",
-          "expansionDescription": "This sample shows how an expansion could appear after a run returns {count, number} net-new qualified profiles."
+          "note": "Preview with sample data. Nothing is saved and no search is sent to Crustdata."
         },
-        "import": {
-          "title": "Import candidates",
-          "description": "This sample shows how externally sourced profiles could enter a future scoring and suppression workflow.",
-          "csvLabel": "Candidate CSV",
-          "csvHelp": "A future CSV import would accept names, companies, roles, and LinkedIn URLs.",
-          "linkedinLabel": "LinkedIn URLs",
-          "linkedinPlaceholder": "Paste one LinkedIn URL per line",
-          "linkedinHelp": "A future import would check every profile against company suppression.",
-          "queueHint": "A future import would queue a new sourcing run.",
-          "action": "Import and score"
+        "chat": {
+          "title": "Sourcing agent",
+          "contextLabel": "Context",
+          "roleBrain": "Role Brain",
+          "companyBrain": "Company Brain",
+          "logLabel": "Conversation with the sourcing agent",
+          "you": "You",
+          "agent": "Agent",
+          "thinking": "Updating the filters…",
+          "inputLabel": "Message the sourcing agent",
+          "inputPlaceholder": "Describe who you want, e.g. founding AEs who worked at Ramp, based in NYC",
+          "inputHint": "Enter to send · Shift+Enter for a new line",
+          "send": "Send",
+          "changes": "{count, plural, one {Updated # filter} other {Updated # filters}}",
+          "seed": {
+            "greeting": "The Role Brain and Company Brain are attached. Tell me who you want to find and I'll write the filters and the ranking.",
+            "prompt": "I want founding AEs who've previously worked at Ramp, based in NYC",
+            "reply": "Done. I searched for founding and early account executives in the New York City area who have Ramp in their work history, and left out anyone still at Ramp. From the Role Brain, I rank people higher if they were among the first sellers at a seed or Series A startup and sold to finance teams.",
+            "previewReply": "This preview isn't connected to the agent yet. When it is, I'll change the filters and ranking on the right from your message."
+          }
+        },
+        "strategy": {
+          "tabsLabel": "Search strategy",
+          "filtersTab": "Filters",
+          "rankingTab": "Ranking",
+          "filtersDescription": "Who the search returns. Ask the agent to change them.",
+          "rankingDescription": "How the returned people are ordered, most important first.",
+          "include": "Include",
+          "exclude": "Exclude",
+          "excludedValue": "Excluded: {value}",
+          "removeFilter": "Remove {value}",
+          "filtersEmpty": "No filters yet. Describe who you want in the chat.",
+          "groups": {
+            "currentTitle": "Current title",
+            "pastCompany": "Past company",
+            "location": "Location",
+            "companyHeadcount": "Company size",
+            "experience": "Experience",
+            "currentCompany": "Current company"
+          },
+          "weight": {
+            "high": "High",
+            "medium": "Medium",
+            "low": "Low"
+          },
+          "rankingListLabel": "Ranking criteria",
+          "rank": "{rank, number}"
+        },
+        "approval": {
+          "title": "Approve the strategy",
+          "pending": "Check the filters and ranking, then approve them to run the search.",
+          "approved": "Approved. Changing the filters in the chat will ask you to approve again.",
+          "approve": "Approve strategy",
+          "approvedBadge": "Approved",
+          "undo": "Undo approval"
+        },
+        "run": {
+          "title": "Run the search",
+          "sizeLabel": "People to return",
+          "sizeOption": "{count, number} people",
+          "run": "Run",
+          "running": "Running…",
+          "blocked": "Approve the strategy before you run it."
         },
         "results": {
-          "previewTitle": "Sample ranked candidates",
-          "summary": "{pulled, number} pulled · {suppressed, number} suppressed · {tierOne, number} Tier 1 · {tierTwo, number} Tier 2 · {tierThree, number} Tier 3",
-          "reviewBatch": "Review {count, number}",
-          "tableCaption": "Candidates from the selected sourcing run",
+          "title": "Candidates",
+          "description": "{count, number} people returned, in ranked order",
+          "runningDescription": "Searching for {count, number} people…",
+          "tableCaption": "Candidates returned by the search",
+          "visibleSummary": "Showing {shown, number} of {total, number}",
           "columns": {
-            "candidate": "Candidate",
-            "currentRole": "Current role",
-            "tier": "Tier",
-            "score": "Score",
-            "why": "Why"
+            "name": "Name",
+            "linkedin": "LinkedIn",
+            "title": "Current title",
+            "location": "Location",
+            "company": "Current company",
+            "education": "Education",
+            "trajectory": "Growth trajectory",
+            "tenure": "Tenure at company"
           },
-          "currentRole": "{role} · {company}",
-          "tier": "Tier {tier, number}",
-          "visibleSummary": "Showing {shown, number} representative candidates of {total, number} results",
-          "showTierThree": "Show {shown, number} of {total, number} Tier 3 candidates"
+          "tenure": "{years, plural, =0 {} one {# yr } other {# yrs }}{months, plural, =0 {} one {# mo} other {# mos}}",
+          "openProfile": "Open the LinkedIn profile of {name}"
         }
       },
       "review": {
