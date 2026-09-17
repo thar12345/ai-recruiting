@@ -430,10 +430,12 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and both runtime minimums are `20260917010000`, because
-the web and worker runtimes call the Triage intake and inbox functions; the
-database compatibility floor stays `20260916140000`. The Triage and reply stop
-cascade revisions are additive and do not move the floor. The email-history
+The checked maximum and the web runtime minimum are `20260917213106`, because
+the web runtime calls the Sourcing workspace read and strategy-edit functions;
+the worker runtime minimum and the database compatibility floor are
+`20260917042941`, the strategy and sourcing lane removal. The Sourcing
+workspace, Triage and reply stop cascade revisions are additive and do not move
+the floor. The email-history
 budget revision advances the floor because older workers lack its mandatory durable
 admission and could bypass the shared limit. It requires a coordinated runtime
 upgrade and is not eligible for the ordinary additive hosted rollout. The checked
