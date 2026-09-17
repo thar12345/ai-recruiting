@@ -1,7 +1,7 @@
 # Provena OS Local Development and Testing
 
-**Status:** Current local database/application/workflow runbook; checked Auth/Member procedures, private three-operator development sync, provider-free feature tests, and default-off AI gates through A5 Strategy expansion are identified below<br>
-**Last updated:** September 9, 2026
+**Status:** Current local database/application/workflow runbook; checked Auth/Member procedures, private three-operator development sync, and provider-free feature tests are identified below<br>
+**Last updated:** September 17, 2026
 
 The completed foundation must be runnable from a clean clone without Supabase, Inngest, Slack, Crust, Instantly, HeyReach, Clay, OpenAI, Vercel, Railway, Sentry, or AWS accounts. Docker-hosted Supabase and local service emulators provide the generic foundation path.
 
@@ -102,7 +102,6 @@ Database arrays contain only prompt metadata and aggregate counts/ages.
 | ------------------------------------------ | -------------------------------------------- |
 | `credential_absent`, `credential_blank`    | configure the workflows file under A03/H2    |
 | `credential_root_only`                     | move the private key to the workflows source |
-| `*_switch_disabled`, `*_switch_invalid`    | correct A4 configuration after approval      |
 | `*_prompt_not_ready`                       | use the A10 reviewed lifecycle procedure     |
 | `database_incompatible`                    | replay the checked local migration stack     |
 | `*_unreachable`, `local_ownership_unknown` | repair the named service or ownership proof  |
@@ -117,9 +116,7 @@ Configure a separately approved OpenAI development credential only from a TTY:
 3. Run `pnpm local:ai:configure`. It reads without terminal echo, writes only
    `apps/workflows/.env.local`, preserves comments and unrelated settings, and
    refuses unsafe files. It does not restart a process or test the provider.
-4. Keep both A4 switches and the independent A5 Candidate-scoring and
-   Strategy-expansion switches blank until their separate prompt/switch
-   approvals. Restart only the owned workflows process, then rerun
+4. Restart only the owned workflows process, then rerun
    `pnpm local:ai:status`.
 
 The command returns `0` after an atomic private-file update, `1` without a
@@ -160,25 +157,23 @@ cohort and reservation. It does not inspect a credential, query PostgreSQL,
 write evidence or import a provider adapter. Routine setup, checks, integration
 tests, browser tests and CI never invoke the paid command.
 
-The reviewed live cohort is exactly six sequential direct-adapter calls: Role
-Brain initial extraction and weekly diff; Company Brain public positive and
-honest-unknown research; Strategy generation and Strategy agent response. Each
-call has one attempt, stops the cohort on failure and uses the prompt, schema,
-model and synthetic/public input pinned by the committed runner. The Company
-reservation allows four searches plus five full 1.05-million-token contexts per
-request because search content is billed at model input rates. A15 is reduced
-from twelve to six named logical jobs, one per case, while retaining all six
-effective workflow attempts. At the pricing links embedded in the report, A14
-reserves US$5.6423424 and A15 reserves US$33.8540544, for US$39.4963968 under
-the reviewed US$40 H3 cap.
+The reviewed live cohort is exactly four sequential direct-adapter calls: Role
+Brain initial extraction and weekly diff, and Company Brain public positive and
+honest-unknown research. Each call has one attempt, stops the cohort on failure
+and uses the prompt, schema, model and synthetic/public input pinned by the
+committed runner. The Company reservation allows four searches plus five full
+1.05-million-token contexts per request because search content is billed at
+model input rates. A15 retains one named logical job per case, with all six
+effective workflow attempts per job. At the pricing links embedded in the
+report, A14 reserves US$4.3152384 and A15 reserves US$25.8914304, for
+US$30.2066688 under the reviewed US$40 H3 cap.
 
 Before execution, reserve the local database lane and stop workflows and the
 Inngest Dev Server. Run `pnpm local:ai:status` and require empty AI job and
-outbox arrays, the exact five prompt hashes and the verified local topology.
+outbox arrays, the exact three prompt hashes and the verified local topology.
 Review H2 account billing, model and web-search permission; H3's exact cohort,
-retention, stop procedure and US$40 cap; and H4's local prompt policy. A4
-prompts may stay inactive and both A4 switches stay disabled because this
-command invokes adapters directly. Commit the tooling, then run exactly:
+retention, stop procedure and US$40 cap; and H4's local prompt policy. Commit
+the tooling, then run exactly:
 
 ```sh
 pnpm local:ai:canary -- execute --confirm-reviewed-a14 "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
@@ -268,138 +263,7 @@ content invariant before emitting that order. The application and canary now
 share this production normalization boundary; invalid content or lineage still
 fails closed.
 
-The Strategy resolution contains exactly two sequential calls: a new versioned
-Strategy generation case and the previously untouched Strategy agent case. It
-reserves the first failed Company's unknown usage at US$2.1472, all observed
-usage at US$0.0599004, these two direct calls at US$1.327104, and all six A15
-logical jobs at US$33.8540544. The US$37.3882588 worst case remains below the
-US$45 H3 cap.
-
-After the normalization fix and Strategy-resolution tooling are committed and
-their checks pass, keep consumers stopped and run exactly:
-
-```sh
-pnpm local:ai:canary -- resolve-strategy --confirm-reviewed-a14-strategy-resolution "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
-```
-
-This preflight requires the resolution evidence file to match its fixed SHA-256
-digest. It creates
-`docs/LOCAL_AI_ACCOUNT_CANARY_STRATEGY_RESOLUTION_EVIDENCE.json` before the new
-generation request and cannot replay any prior Role, Company or Strategy
-generation case.
-
-That request passed OpenAI's structural output schema but still failed the
-application domain normalizer. The immutable report records 3,507 input tokens,
-997 output tokens, no tool calls, 10,731 ms and an estimated US$0.018978. Raw
-provider output was never persisted, so the evidence cannot identify one exact
-failed rule. Review confirmed that employment correlation, zero-based ordinals,
-hard-exclusion partitioning and exact grounding coverage cannot be expressed by
-the provider JSON Schema. The replacement keeps those application invariants
-strict, adds a reviewed inactive generation prompt v2 that states each closure
-rule explicitly, and records only a fixed domain validation category if another
-attempt fails.
-
-The prompt resolution again contains exactly two sequential calls: the new
-`strategy-generation-grounded-v3` case pinned to generation prompt v2, followed
-only on success by the untouched Strategy-agent case. It reserves the first
-Company request's unknown usage at US$2.1472, all observed usage at
-US$0.0788784, the two direct calls at US$1.327104 and all six A15 logical jobs
-at US$33.8540544. The US$37.4072368 worst case remains below the US$45 H3 cap.
-
-After this immutable prompt refinement and continuation tooling are committed
-and their checks pass, keep consumers stopped and run exactly:
-
-```sh
-pnpm local:ai:canary -- resolve-prompt --confirm-reviewed-a14-prompt-resolution "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
-```
-
-The preflight requires
-`docs/LOCAL_AI_ACCOUNT_CANARY_STRATEGY_RESOLUTION_EVIDENCE.json` to match SHA-256
-`2af9952a574e185e7fc1cd2d53c56346ad205eabb4e26c10573893a28fb1d9a8`.
-It creates `docs/LOCAL_AI_ACCOUNT_CANARY_PROMPT_RESOLUTION_EVIDENCE.json` before
-the new generation request and cannot replay a recorded cohort.
-
-That request passed the provider schema and failed closed in the application
-normalizer with the content-free category
-`strategy_validation:strategy_hard_leaf_partition_invalid`. Its immutable
-report records 3,718 input tokens, 755 output tokens, no tool calls, 11,053 ms,
-and an estimated US$0.016496. The Strategy-agent case was not called. Inspection
-of the checked domain contract found the prompt defect: v2 required every
-correlated predicate leaf in `hardLeafIds`, but leaves beneath an `any` ancestor
-must be omitted. Generation prompt v3 defines the logical hard IDs for ordinary
-and correlated constraints without changing the provider schema or weakening
-application validation.
-
-The partition-resolution cohort contains the new
-`strategy-generation-partitioned-v4` case pinned to generation prompt v3 and,
-only after it passes, the still-untouched Strategy-agent case. It reserves the
-first Company request's unknown usage at US$2.1472, all observed usage at
-US$0.0953744, the two direct calls at US$1.327104, and all six A15 logical jobs
-at US$33.8540544. Its US$37.4237328 worst case remains below the US$45 H3 cap.
-
-After the v3 migration and continuation tooling are committed and their checks
-pass, keep consumers stopped and run exactly:
-
-```sh
-pnpm local:ai:canary -- resolve-partition --confirm-reviewed-a14-partition-resolution "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
-```
-
-The preflight requires
-`docs/LOCAL_AI_ACCOUNT_CANARY_PROMPT_RESOLUTION_EVIDENCE.json` to match SHA-256
-`d8bb6081f4130ac67e604e1804feb710111b0106938de316a0f5fe84c61e0b91`.
-It creates `docs/LOCAL_AI_ACCOUNT_CANARY_PARTITION_RESOLUTION_EVIDENCE.json`
-before the request and cannot replay any earlier cohort.
-
-The partition-resolution generation case passed provider schema and application
-semantic review. The first Strategy-agent canary then passed its provider schema
-but failed the exact semantic review, so the cohort stopped. The immutable report
-records 3,784 input and 636 output tokens for generation at US$0.0152, then 5,725
-input and 410 output tokens for the agent at US$0.01637; neither call used tools.
-No provider output is retained. The checked request requires a representable
-one-level Criteria increase plus citations to both the requesting Member message
-and the existing Strategy item. Agent prompt v1 did not state that after-state and
-source closure precisely. Inactive agent prompt v2 does, while reusing the exact
-reviewed provider schema and preserving application validation.
-
-The agent-resolution cohort contains only `strategy-agent-grounded-v2`; it never
-replays the accepted Strategy generation request. It reserves the first Company
-request's unknown usage at US$2.1472, all observed usage at US$0.1269444, the one
-direct agent call at US$0.475136, and all six A15 logical jobs at US$33.8540544.
-Its US$36.6033348 worst case remains below the US$45 H3 cap.
-
-After the agent v2 migration and continuation tooling are committed and their
-checks pass, keep consumers stopped and run exactly:
-
-```sh
-pnpm local:ai:canary -- resolve-agent --confirm-reviewed-a14-agent-resolution "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
-```
-
-The preflight requires
-`docs/LOCAL_AI_ACCOUNT_CANARY_PARTITION_RESOLUTION_EVIDENCE.json` to match
-SHA-256 `91a38ddac26b71c895afeae0938def244fa001b5b89931dd860e4bec8001daea`.
-It creates `docs/LOCAL_AI_ACCOUNT_CANARY_AGENT_RESOLUTION_EVIDENCE.json` before
-the request and cannot replay any earlier case.
-
-The authorized run on commit `7ea483805007b291e320997014aa96e101c77ff1`
-passed provider schema and exact semantic review in 7.7 seconds with 5,977 input
-tokens, 365 output tokens, zero tools, and estimated cost US$0.016334. Its
-content-free evidence SHA-256 is
-`575f5f688e281fb492ea9c0c5771695f4e0316bc0413973bef79ece5faa8ae98`.
-All six A14 capability requests now have passing account evidence; prompt v2
-remains inactive outside the guarded request.
-
-Strategy generation prompt v5 is the latest inactive default, with the same
-reviewed provider schema. It replaces minimum-output guidance with broad relevant
-retrieval, conventional title equivalents, and a complete ranking rubric. It
-retains the application requirements that every Role
-Brain anti-pattern support a negative Criterion and every coordinate or source
-reference match the exact cited Brain item. The application derives criterion
-ordinals and source checksum/kind metadata from the model's array order and
-chosen per-request source alias; unknown aliases still fail closed. The synthetic
-`strategy-generation-recall.test.ts` cohort checks representative output against
-the real application and Crustdata mapping contracts. These are deterministic
-regressions, not paid model evaluations. Historical A14/A15 runs keep their exact
-old prompt pins and do not establish v5 quality.
+All four A14 capability requests now have passing account evidence.
 
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes
@@ -508,12 +372,6 @@ validation error naming the missing variable. Each app's config schema rejects
 a variable that belongs exclusively to the other deployment when `APP_ENV` is
 hosted; local files may contain shared fake values only when the test harness
 needs them.
-
-The workflows projection recognizes independent exact-`1` gates for A4
-generation, A4 agent response, A5 Candidate scoring, and A5 Strategy expansion.
-Local setup and provider-free checks leave all four blank; adding a shared
-OpenAI key alone does not enable any of them or activate their separately stored
-prompt rows.
 
 ## Feature-owned local authentication contract
 
@@ -642,18 +500,14 @@ work around a failed local migration by editing the local database or revision
 rows manually; update migration/seed SQL and reset.
 
 The neutral workflow runtime registers exactly one triggerless infrastructure
-canary. `pnpm test:integration` builds the production workflow and web apps
-before the smoke starts, so the A5 browser journey's Playwright server only
-starts the existing web build. It then starts the production workflow app
-and local Inngest server, verifies liveness and authenticated worker database
-readiness, verifies the registered app/function identity, invokes the canary,
-and waits for its exact non-sensitive output. It first refuses any database with
-an active Member, because its fixtures activate synthetic prompts that a real
-request could pin; run `pnpm local:setup` immediately before it. Prompt rows a
-test inserts take versions from the reserved range in
-`scripts/local/synthetic-prompt-versions.ts`, since a retired prompt row cannot
-be deleted and a next-reviewed number would collide with a later seed
-migration. When a check refuses, the command prints one content-free line,
+canary. `pnpm test:integration` builds the production workflow app before the
+smoke starts. It then starts the production workflow app and local Inngest
+server, verifies liveness and authenticated worker database readiness,
+verifies the registered app/function identity, invokes the canary, and waits
+for its exact non-sensitive output. It first refuses any database with an
+active Member, because its fixtures activate synthetic prompts that a real
+request could pin; run `pnpm local:setup` immediately before it. When a check
+refuses, the command prints one content-free line,
 `Workflow runtime check failed: check=<name> reason=<reason>`, adding the child
 stage and the redacted error class and SQLSTATE when a child lane reports them.
 `pnpm db:drift` starts Supabase if

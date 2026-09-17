@@ -1,7 +1,7 @@
 # Provena OS Technology Stack
 
 **Status:** Approved foundations; provider capabilities and the accepted Slack topology require pre-launch validation<br>
-**Last updated:** August 29, 2026
+**Last updated:** September 17, 2026
 
 Provena OS is an internal recruiting operations product with Slack as its client surface. The [MVP PRD](./PRD.md) is authoritative. The application begins as a TypeScript modular monolith with typed adapters around every external provider. [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md) defines service boundaries; the executable foundation is specified by [TypeScript Architecture](./TYPESCRIPT_ARCHITECTURE.md), [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md), and the accepted [ADRs](./adr/README.md).
 
@@ -11,7 +11,7 @@ This document records technology and ownership boundaries, not delivery order. P
 
 **Supabase PostgreSQL is the source of truth.** Crust Data, Instantly, HeyReach, Slack, Clay, and AI providers execute or present work; they never own canonical identities, campaigns, pipeline state, messages, decisions, suppression rules, versions, or audit history.
 
-Human approval gates Brain and Strategy use, constraint expansion, outreach publication, client submission, and post-approval introduction. External side effects run asynchronously and idempotently after state is committed.
+Human approval gates Brain use, outreach publication, client submission, and post-approval introduction. External side effects run asynchronously and idempotently after state is committed.
 
 ```mermaid
 flowchart LR
@@ -51,7 +51,7 @@ Inngest Cloud persists orchestration state and invokes Provena-owned handlers; t
 | Files                   | Private Supabase Storage buckets                       | Transcript and CSV uploads plus durable integration artifacts                                             |
 | Workflow orchestration  | Inngest Cloud                                          | Durable steps, retries, schedules, concurrency, event waits, and polling; invokes handlers on our compute |
 | Application compute     | Vercel; Railway only when persistent compute is needed | Runs Next.js and bounded Inngest handlers; optionally runs a continuous integration connector             |
-| AI                      | OpenAI Responses API with Structured Outputs           | Brain extraction, strategy generation, profile evaluation, classification, and drafts                     |
+| AI                      | OpenAI Responses API with Structured Outputs           | Brain extraction and drafts                                                                               |
 | Candidate data          | Crust Data                                             | V1 profile search and publish-time person enrichment                                                      |
 | Conditional enrichment  | Clay behind an enrichment adapter                      | Optional fallback only if the PRD's measured Crust threshold is missed                                    |
 | Email infrastructure    | Instantly                                              | DFY domains and inboxes, warmup, caps, email execution, and webhooks                                      |
@@ -63,7 +63,7 @@ Inngest Cloud persists orchestration state and invokes Provena-owned handlers; t
 | CI/CD                   | GitHub Actions                                         | Verification, database replay, controlled migrations, release checks, and smoke tests                     |
 | Testing                 | Vitest, Testing Library, Playwright, axe-core          | Unit, component, browser-contract, and accessibility-regression coverage                                  |
 
-Next.js handles the internal UI and short application requests. Inngest orchestrates long-running sourcing, AI, enrichment, synchronization, and follow-ups through handlers deployed on Provena compute. Redis and ARQ are deliberately not part of V1: PostgreSQL owns durable intent and Inngest owns workflow orchestration. shadcn/ui is the canonical design system; product components are composed from its primitives.
+Next.js handles the internal UI and short application requests. Inngest orchestrates long-running AI, enrichment, synchronization, and follow-ups through handlers deployed on Provena compute. Redis and ARQ are deliberately not part of V1: PostgreSQL owns durable intent and Inngest owns workflow orchestration. shadcn/ui is the canonical design system; product components are composed from its primitives.
 
 ## Supabase boundary
 
@@ -75,7 +75,7 @@ Supabase combines three responsibilities:
 
 The internal model separates a stable **Person** identity from a role-specific **Candidacy**, which the PRD and UI call a Candidate. This supports company-wide suppression, cross-role 90-day deduplication, and future multi-role history without changing the product language.
 
-Company Brains, Role Brains, Strategies, sourcing inputs, agent configurations, structured outputs, evidence, and human edits are versioned. A sourcing run points to immutable Brain and Strategy versions. Candidate state changes and Feedback Events are append-only, timestamped records; dashboards and future analytics derive from them rather than parallel counters.
+Company Brains, Role Brains, structured outputs, evidence, and human edits are versioned. Candidate state changes and Feedback Events are append-only, timestamped records; dashboards and future analytics derive from them rather than parallel counters.
 
 The PRD's exact commercial Candidate funnel is one state machine. Enrichment, channel eligibility, sequence, bounce, suppression, and background-job statuses are orthogonal dimensions; they can trigger valid funnel transitions but never add or overload funnel states.
 
@@ -139,7 +139,7 @@ Inngest Cloud orchestrates durable provider workflows and invokes signed handler
 
 A transactional outbox publishes only committed changes. Dispatch happens after the database transaction closes, so no external network call is held inside a business transaction. If an outbox-to-Inngest handoff is lost, its lease expires and the dispatcher or reconciliation job republishes it; idempotent consumers make duplicate delivery safe. An inbox deduplicates external events, idempotency keys make commands and side effects retry-safe, and reconciliation repairs missed callbacks or polling windows. Provider IDs and raw payload provenance are retained beside normalized records.
 
-Interactive Slack, Triage, and operator follow-up workflows use a separate concurrency lane from bulk sourcing and AI evaluation. Provider polling/reconciliation has its own bounded lane. Limits are keyed by the relevant provider, Company, or Role so bulk work cannot starve client-facing actions or exceed provider quotas.
+Interactive Slack, Triage, and operator follow-up workflows use a separate concurrency lane from bulk AI evaluation. Provider polling/reconciliation has its own bounded lane. Limits are keyed by the relevant provider, Company, or Role so bulk work cannot starve client-facing actions or exceed provider quotas.
 
 Human-facing pages and application routes require a signed-in, allowlisted Supabase user. Slack interactions, Instantly webhooks, OAuth callbacks, and scheduled provider work are explicit machine-route exceptions: they use provider signatures or scoped credentials, replay protection, rate limits, and no browser session. Short-lived ingress verifies and durably accepts the callback through a narrow web-role command; worker handlers exclusively own asynchronous normalization and provider state changes.
 

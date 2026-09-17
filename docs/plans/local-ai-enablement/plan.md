@@ -7,8 +7,8 @@ This preserves the original planning baseline, not an outstanding implementation
 queue. The merged work and permanent documentation now own implementation status
 and operating procedures:
 
-- [README](../../../README.md) records the current Role Brain, Company Brain and
-  Strategy boundaries, including A14 canaries and A15 live-workflow acceptance.
+- [README](../../../README.md) records the current Role Brain and Company Brain
+  boundaries, including A14 canaries and A15 live-workflow acceptance.
 - [Local development](../../LOCAL_DEVELOPMENT_AND_TESTING.md) owns the checked
   configuration, prompt and canary commands and the recorded account evidence.
 - [Operations runbooks](../../OPERATIONS_RUNBOOKS.md) and

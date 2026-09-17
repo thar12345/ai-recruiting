@@ -290,8 +290,9 @@ development identities; do not copy local operator files into the cloud cache.
 
 ## Provider boundary
 
-Bootstrap commands blank OpenAI, Instantly, and A4 capability values in their
-child processes. Generated local files also default those values to empty.
+Bootstrap commands blank OpenAI and Instantly credential and capability values
+in their child processes. Generated local files also default those values to
+empty.
 Keep real provider credentials out of the standard cloud environment settings
 and cache. Existing files are preserved, so these scripts are not a tool for
 sanitizing a checkout that already contains private configuration.
