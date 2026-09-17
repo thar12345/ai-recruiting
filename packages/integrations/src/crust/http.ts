@@ -70,7 +70,8 @@ function compareUtf8(left: string, right: string): number {
 
 /** Recursively renders JSON with UTF-8/C-ordered object keys and compact syntax. */
 export function canonicalCrustJson(value: unknown): string {
-  if (value === null || typeof value === "boolean") return JSON.stringify(value);
+  if (value === null || typeof value === "boolean")
+    return JSON.stringify(value);
   if (typeof value === "number") {
     if (!Number.isFinite(value))
       throw new TypeError("Non-finite canonical number");

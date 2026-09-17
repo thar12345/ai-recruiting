@@ -7,9 +7,7 @@
       "claims": [
         {
           "claimId": "typescript_required",
-          "sourceIds": [
-            "role_line_1"
-          ]
+          "sourceIds": ["role_line_1"]
         }
       ],
       "contradictionHandling": "not_present",
@@ -17,9 +15,7 @@
         {
           "scopeId": "role_alpha",
           "sourceId": "role_line_1",
-          "supportedClaimIds": [
-            "typescript_required"
-          ]
+          "supportedClaimIds": ["typescript_required"]
         }
       ],
       "expected": {
@@ -78,9 +74,7 @@
       "claims": [
         {
           "claimId": "funding_supported",
-          "sourceIds": [
-            "company_page_1"
-          ]
+          "sourceIds": ["company_page_1"]
         }
       ],
       "contradictionHandling": "not_present",
@@ -88,9 +82,7 @@
         {
           "scopeId": "company_signal",
           "sourceId": "company_page_1",
-          "supportedClaimIds": [
-            "product_supported"
-          ]
+          "supportedClaimIds": ["product_supported"]
         }
       ],
       "expected": {
@@ -110,9 +102,7 @@
       "claims": [
         {
           "claimId": "experience_changed",
-          "sourceIds": [
-            "invented_line_99"
-          ]
+          "sourceIds": ["invented_line_99"]
         }
       ],
       "contradictionHandling": "resolved",
