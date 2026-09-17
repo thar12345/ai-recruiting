@@ -13,12 +13,14 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("requires the revision that removed the Strategy and Sourcing lanes", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260917042941");
-    // Web and worker code no longer references the dropped Strategy/Sourcing
-    // tables and functions, so both floors move to the removal revision; it
-    // follows the additive Triage intake and inbox revision (20260917010000).
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917042941");
+  it("requires the revision that reads and edits the Sourcing workspace", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260917213106");
+    // The web app now calls `private.load_sourcing_workspace` and
+    // `private.save_sourcing_strategy_edit`, so its floor moves to the
+    // revision that installs them; the worker does not call either yet, so its
+    // floor stays on the additive revision that removed the Strategy and
+    // Sourcing lanes.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917213106");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917042941");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260917042941");
   });
