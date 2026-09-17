@@ -119,6 +119,7 @@ describe("web authorization inventory", () => {
       "features/roles/role-intake-actions.ts",
       "features/settings/member-actions.ts",
       "features/triage/triage-actions.ts",
+      "features/triage/triage-decision-actions.ts",
       "lib/auth/actions.ts",
     ]);
   });
@@ -147,6 +148,7 @@ describe("web authorization inventory", () => {
       "features/roles/role-intake-actions.ts",
       "features/settings/member-actions.ts",
       "features/triage/triage-actions.ts",
+      "features/triage/triage-decision-actions.ts",
     ]) {
       const source = readFileSync(path.join(sourceDirectory, file), "utf8");
       expect(source, file).toContain(

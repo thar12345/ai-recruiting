@@ -2,17 +2,11 @@
 
 import "server-only";
 
-import { randomUUID } from "node:crypto";
-
-import { triageInboxScopes, type TriageActor } from "@provena/application";
-import { loadWebServerConfig } from "@provena/config/web-server";
-import { createDatabase, type Database } from "@provena/database";
+import { triageInboxScopes } from "@provena/application";
 import { replyLabels, triageEdgeTags, triageInboxTabs } from "@provena/domain";
-import { refresh, revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
-import { webLogger } from "@/observability";
 import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
 
 import { loadTriageBadgeData } from "./badge-data";
@@ -27,6 +21,13 @@ import type {
   RelabelTriageThreadActionState,
   TagTriageThreadActionState,
 } from "./triage-action-state";
+import {
+  notEnabled,
+  refreshTriage,
+  refused,
+  runTriageCommand,
+  stale,
+} from "./triage-command-runner.server";
 import {
   parseTriageInboxCursor,
   triageSearchMaxLength,
@@ -47,9 +48,6 @@ import { toTriageBadgeCount } from "./view-model";
  * Every action refuses with `not_enabled` while `TRIAGE_INBOX_ENABLED` is off,
  * before any database handle is opened.
  */
-
-type TriageOperation =
-  "annotate" | "classify_again" | "open" | "relabel" | "tag";
 
 // Any 8-4-4-4-12 hexadecimal id, as the address and the list cursor accept:
 // a thread the page can open is one every action can name.
@@ -121,62 +119,6 @@ const loadMoreSchema = z
     tab: z.enum(triageInboxTabs),
   })
   .strict();
-
-const notEnabled = Object.freeze({
-  code: "not_enabled",
-  status: "error",
-} as const);
-
-function refused<Code extends string>(
-  code: Code,
-): Readonly<{ code: Code; status: "error" }> {
-  return Object.freeze({ code, status: "error" as const });
-}
-
-const stale = Object.freeze({ status: "stale" } as const);
-
-/** The row, tab counts and the shell's badge all read the thread again. */
-function refreshTriage(): void {
-  revalidatePath("/triage");
-  refresh();
-}
-
-/**
- * Runs one command against a web database handle. A thrown error is logged
- * with the correlation id and the operation only, never the input, and the
- * screen is told only that it did not save.
- */
-async function runTriageCommand<State>(
-  member: Awaited<ReturnType<typeof requireActiveMember>>,
-  operation: TriageOperation,
-  command: (
-    database: Database,
-    actor: TriageActor,
-    correlationId: string,
-  ) => Promise<State>,
-  onThrow: State,
-): Promise<State> {
-  const correlationId = randomUUID();
-  let database: Database | undefined;
-  try {
-    database = createDatabase(loadWebServerConfig().databaseUrl, {
-      runtime: "web",
-    });
-    return await command(
-      database,
-      { actorAuthUserId: member.authUserId, actorMemberId: member.id },
-      correlationId,
-    );
-  } catch {
-    webLogger.error(
-      { correlation_id: correlationId, operation },
-      "triage_command_failed",
-    );
-    return onThrow;
-  } finally {
-    await database?.close().catch(() => undefined);
-  }
-}
 
 /** Marks an unread thread open. Not a decision: no version, never a conflict. */
 export async function openTriageThreadAction(

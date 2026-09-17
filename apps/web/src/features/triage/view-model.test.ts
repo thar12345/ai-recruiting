@@ -13,11 +13,20 @@ import {
   toTriageStatePill,
   toTriageTabs,
   toTriageThreadView,
+  triageCandidateFirstName,
   type TriageCountsView,
   type TriageRegionData,
 } from "./view-model";
 
 const generatedAt = "2026-09-16T10:00:00.000000+00:00";
+
+/** What migration 2's thread read says is available. */
+const phaseTwo = Object.freeze({
+  closingDetails: true,
+  replySend: false,
+  submission: true,
+  unmatchedLinking: true,
+});
 
 function facts(overrides: Partial<TriageThreadFacts> = {}): TriageThreadFacts {
   return {
@@ -518,17 +527,33 @@ describe("§E banners", () => {
   it("TS25 reopened after Not interested carries the suppression fact", () => {
     const base = reopenedFrom("not_interested");
     const view = toTriageThreadView(
-      { ...base, candidate: { ...base.candidate!, suppressed: true } },
+      {
+        ...base,
+        availability: phaseTwo,
+        candidate: { ...base.candidate!, suppressed: true },
+      },
       generatedAt,
     );
     expect(view.banners).toEqual([
       expect.objectContaining({
         companyId: base.companyId,
         companyName: "Synthetic Co",
+        companySlug: null,
         kind: "reopened_after_not_interested",
         suppressed: true,
       }),
     ]);
+    // Reply stays off, and Not interested says why it is off (TS25).
+    expect(view.footer).toMatchObject({
+      buttons: {
+        not_interested: {
+          enabled: false,
+          reason: { companyName: "Synthetic Co", kind: "already_suppressed" },
+        },
+        reply: { enabled: false, reason: { kind: "not_available_yet" } },
+      },
+      kind: "action_row",
+    });
   });
 
   it("TS26 closed as Submitted and reopened after it", () => {
@@ -542,11 +567,25 @@ describe("§E banners", () => {
         generatedAt,
       ).banners,
     ).toEqual([
-      { handledAt: generatedAt, handledByDisplayName: null, kind: "submitted" },
+      {
+        handledAt: generatedAt,
+        handledByDisplayName: null,
+        kind: "submitted",
+        note: null,
+      },
     ]);
+    const reopened = reopenedFrom("submitted");
     expect(
-      toTriageThreadView(reopenedFrom("submitted"), generatedAt).banners,
-    ).toEqual([expect.objectContaining({ kind: "submitted" })]);
+      toTriageThreadView(
+        {
+          ...reopened,
+          closing: { ...reopened.closing, submissionNote: "Strong SDR." },
+        },
+        generatedAt,
+      ).banners,
+    ).toEqual([
+      expect.objectContaining({ kind: "submitted", note: "Strong SDR." }),
+    ]);
   });
 
   it("TS27 stopping, and TS28 in its place once the stop is unconfirmed", () => {
@@ -670,7 +709,139 @@ describe("§F action row, §C label control and §K footer", () => {
       handledByDisplayName: "Hayk",
       kind: "closed",
       outcome: "declined",
+      reason: null,
+      recordedReasons: null,
     });
+  });
+
+  it("TS35 names the close reason and offers every recorded reason", () => {
+    const base = thread(closed, {
+      availability: { ...phaseTwo },
+    });
+    const withReasons = (
+      closing: Partial<TriageThreadView["closing"]>,
+      closeOutcome: "declined" | "not_interested" | "submitted" = "declined",
+    ) =>
+      toTriageThreadView(
+        {
+          ...base,
+          closing: { ...base.closing, closeOutcome, ...closing },
+          facts: { ...base.facts, closeOutcome },
+        },
+        generatedAt,
+      ).footer;
+
+    expect(
+      withReasons({
+        chips: [
+          { code: "too_senior", kind: "standard", label: null },
+          {
+            code: "c0000000-0000-4000-8000-000000000009",
+            kind: "anti_pattern",
+            label: "Agency background only",
+          },
+          { code: "retired_code", kind: "standard", label: null },
+        ],
+        closeReasonSource: "chip",
+        closeReasonSummary: "too_senior",
+        text: "  Strong AE, the Role needs an SDR.  ",
+      }),
+    ).toMatchObject({
+      reason: { code: "too_senior", kind: "chip" },
+      recordedReasons: {
+        chips: [
+          { code: "too_senior", kind: "standard" },
+          { kind: "anti_pattern", label: "Agency background only" },
+        ],
+        text: "Strong AE, the Role needs an SDR.",
+      },
+    });
+    expect(
+      withReasons({
+        chips: [],
+        closeReasonSource: "brain_item",
+        closeReasonSummary: "Agency background only",
+      }),
+    ).toMatchObject({
+      reason: { kind: "brain_item", text: "Agency background only" },
+      recordedReasons: null,
+    });
+    expect(
+      withReasons(
+        {
+          chips: [],
+          closeReasonSource: "text",
+          closeReasonSummary: "Happy where I am",
+          text: "Happy where I am",
+        },
+        "not_interested",
+      ),
+    ).toMatchObject({
+      reason: { kind: "text", text: "Happy where I am" },
+      recordedReasons: { chips: [], text: "Happy where I am" },
+    });
+    // A chip code the screen cannot label is not echoed.
+    expect(
+      withReasons({ closeReasonSource: "chip", closeReasonSummary: "unknown" }),
+    ).toMatchObject({ reason: null });
+    // Submitted records a note, not reasons.
+    expect(
+      withReasons(
+        { closeReasonSource: null, closeReasonSummary: null, text: "Note" },
+        "submitted",
+      ),
+    ).toMatchObject({ reason: null, recordedReasons: null });
+  });
+
+  it("phase 2 offers Decline and Not interested; Submit waits for its dialog", () => {
+    const off = { enabled: false, reason: { kind: "not_available_yet" } };
+    for (const submissionInFlight of [false, true]) {
+      const view = toTriageThreadView(
+        thread(
+          {},
+          {
+            actionRow: { ...thread().actionRow, submissionInFlight },
+            availability: phaseTwo,
+          },
+        ),
+        generatedAt,
+      );
+      expect(view.footer).toEqual({
+        kind: "action_row",
+        buttons: {
+          decline: { enabled: true },
+          not_interested: { enabled: true },
+          reply: off,
+          submit: off,
+        },
+      });
+    }
+
+    const conflicted = toTriageThreadView(
+      thread({}, { availability: phaseTwo }),
+      generatedAt,
+      { conflict: { changedByDisplayName: null } },
+    );
+    const conflict = {
+      enabled: false,
+      reason: { changedByDisplayName: null, kind: "conflict" },
+    };
+    expect(conflicted.footer).toEqual({
+      kind: "action_row",
+      buttons: {
+        decline: conflict,
+        not_interested: conflict,
+        reply: conflict,
+        submit: conflict,
+      },
+    });
+  });
+
+  it("first names come from the full name's first word", () => {
+    expect(triageCandidateFirstName(" Dana  Fox ")).toBe("Dana");
+    expect(triageCandidateFirstName("Cher")).toBe("Cher");
+    expect(triageCandidateFirstName("  ")).toBeNull();
+    expect(triageCandidateFirstName(null)).toBeNull();
   });
 
   it("TS59 an unmatched thread has no label control and linking is not available yet", () => {

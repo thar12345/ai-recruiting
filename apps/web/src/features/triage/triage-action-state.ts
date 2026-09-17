@@ -2,6 +2,7 @@ import type { TriageInboxCursor } from "@provena/application";
 import type { ReplyLabel, TriageEdgeTag } from "@provena/domain";
 
 import type {
+  TriageClassificationFailureReason,
   TriageInboxView,
   TriageRegionData,
   TriageThreadConflict,
@@ -129,6 +130,181 @@ export type ClassifyAgainActionState =
    */
   | TriageStaleActionState
   | Refusal<CommonRefusalCode | "retry_limit_reached">;
+
+/**
+ * Decline and Not interested (§G, §H). Chips are the domain's closed codes; a
+ * Decline may also carry the Role Brain's current anti-pattern item ids.
+ */
+export type TriageClosingDecisionInput = Readonly<{
+  /** At most 32, each unique. */
+  chips: readonly string[];
+  conversationId: string;
+  expectedLockVersion: number;
+  idempotencyKey: string;
+  /** At most 2,000 characters after trimming; blank is no text. */
+  text: string;
+}>;
+
+type ClosingDecisionRefusalCode =
+  | CommonRefusalCode
+  | "idempotency_conflict"
+  /** A malformed request or a duplicate chip. */
+  | "invalid"
+  /** Neither a chip nor text: the client keeps the confirm off, so rare. */
+  | "reason_required"
+  /** Over 2,000 characters once trimmed; the text is kept. */
+  | "text_too_long"
+  /** An anti-pattern the Role Brain no longer carries. */
+  | "stale_reason";
+
+export type DeclineTriageThreadActionState =
+  /** TS35 after the refresh. Nobody is suppressed. */
+  | Readonly<{ status: "declined"; triageLockVersion: number }>
+  | TriageConflictActionState
+  /** `thread_closed`, `thread_unmatched`. */
+  | TriageStaleActionState
+  | Refusal<ClosingDecisionRefusalCode>;
+
+export type CloseTriageThreadNotInterestedActionState =
+  /** TS35 and TS27 after the refresh, until Sending's read-back settles. */
+  | Readonly<{ status: "closed_not_interested"; triageLockVersion: number }>
+  | TriageConflictActionState
+  | TriageStaleActionState
+  | Refusal<
+      | ClosingDecisionRefusalCode
+      /** The Person has no email or profile to suppress; nothing was written. */
+      | "no_suppression_identifier"
+    >;
+
+/**
+ * TRI-10's Submit. The draft read is polled while the dialog is open and a job
+ * is live; a request is made only when there is neither a job nor a draft.
+ */
+export type SubmitNoteDraftFailureReason =
+  | TriageClassificationFailureReason
+  /** The draft made a claim the profile and reply do not support. */
+  | "grounding_refused"
+  /** No stored profile to ground a draft in; there is no Try again. */
+  | "no_profile";
+
+export type SubmitNoteDraftView =
+  | Readonly<{ kind: "drafting" }>
+  | Readonly<{
+      draftId: string;
+      kind: "ready";
+      sources: readonly ("profile" | "reply")[];
+      text: string;
+    }>
+  | Readonly<{ kind: "failed"; reason: SubmitNoteDraftFailureReason }>
+  /** Nothing requested yet, or the Member chose Write it myself. */
+  | Readonly<{ kind: "hand" }>;
+
+export type LoadSubmitNoteDraftStateActionState =
+  | Readonly<{ draft: SubmitNoteDraftView; status: "loaded" }>
+  | TriageStaleActionState
+  | Refusal<CommonRefusalCode>;
+
+export type RequestSubmitNoteDraftInput = Readonly<{
+  /** Null asks for the first draft; a regeneration names what it replaces. */
+  complaint: Readonly<{
+    chips: readonly string[];
+    text: string;
+    wanted: string;
+  }> | null;
+  conversationId: string;
+  idempotencyKey: string;
+  previousDraftId: string | null;
+}>;
+
+export type RequestSubmitNoteDraftActionState =
+  /** `created`, `replayed` or `draft_in_progress`: TS39 until the poll answers. */
+  | Readonly<{ status: "drafting" }>
+  | Readonly<{ reason: SubmitNoteDraftFailureReason; status: "failed" }>
+  | TriageStaleActionState
+  | Refusal<CommonRefusalCode | "idempotency_conflict" | "invalid">;
+
+export type SubmitFromTriageInput = Readonly<{
+  conversationId: string;
+  expectedLockVersion: number;
+  idempotencyKey: string;
+  /** 1 to 4,000 characters after trimming. */
+  noteText: string;
+  /** The draft the note started from, even when edited; null by hand. */
+  sourceDraftId: string | null;
+}>;
+
+export type SubmitFromTriageActionState =
+  /** TS26 and TS35 after the refresh. */
+  | Readonly<{ status: "submitted"; triageLockVersion: number }>
+  | TriageConflictActionState
+  | TriageStaleActionState
+  | Refusal<
+      | CommonRefusalCode
+      | "draft_not_usable"
+      | "idempotency_conflict"
+      | "invalid"
+      | "role_brain_unapproved"
+      | "submission_in_flight"
+    >;
+
+/** TRI-11's unmatched workspace. */
+export type SearchUnmatchedLinkCandidatesInput = Readonly<{
+  conversationId: string;
+  /** At most 200 characters; null lists the Role's published candidates. */
+  query: string | null;
+}>;
+
+export type UnmatchedLinkCandidate = Readonly<{
+  candidacyId: string;
+  email: string | null;
+  name: string;
+  sameAddress: boolean;
+}>;
+
+export type SearchUnmatchedLinkCandidatesActionState =
+  | Readonly<{
+      candidates: readonly UnmatchedLinkCandidate[];
+      status: "loaded";
+    }>
+  /** The receiving mailbox belongs to no Role, so nobody can be linked. */
+  | Readonly<{ status: "role_unresolved" }>
+  | TriageStaleActionState
+  | Refusal<CommonRefusalCode>;
+
+export type LinkUnmatchedReplyInput = Readonly<{
+  candidacyId: string;
+  expectedLockVersion: number;
+  idempotencyKey: string;
+  /** `TriageThreadView.latestReplyMessageId`. */
+  replyMessageId: string;
+}>;
+
+export type LinkUnmatchedReplyActionState =
+  /** The reply now lives on the candidate's thread, under a new id. */
+  | Readonly<{ conversationId: string; status: "linked" }>
+  | TriageConflictActionState
+  | TriageStaleActionState
+  | Refusal<
+      | CommonRefusalCode
+      | "candidate_not_published"
+      | "idempotency_conflict"
+      | "invalid"
+      | "provider_connection_mismatch"
+    >;
+
+export type DismissUnmatchedReplyInput = Readonly<{
+  conversationId: string;
+  expectedLockVersion: number;
+  idempotencyKey: string;
+  /** Why (optional); blank is no note. */
+  note: string;
+}>;
+
+export type DismissUnmatchedReplyActionState =
+  | Readonly<{ status: "dismissed"; triageLockVersion: number }>
+  | TriageConflictActionState
+  | TriageStaleActionState
+  | Refusal<CommonRefusalCode | "idempotency_conflict" | "invalid">;
 
 export type LoadMoreTriageInboxInput = Readonly<{
   companyId: string | null;

@@ -2668,7 +2668,9 @@
       },
       "people": {
         "someMember": "a Member",
-        "theCandidate": "the candidate"
+        "theCandidate": "the candidate",
+        "thisCompany": "this Company",
+        "thisRole": "this Role"
       },
       "thread": {
         "regionUnnamed": "Thread",
@@ -2776,7 +2778,10 @@
         "taggedAlternate": "Tagged: alternate address · Reply to {address} by hand if you want to continue there.",
         "taggedAlternateNoAddress": "Tagged: alternate address.",
         "tagged": "Tagged: {tag}.",
-        "changeTag": "Change tag"
+        "changeTag": "Change tag",
+        "openCompanyPage": "Open Company page",
+        "viewNote": "View note",
+        "noteTitle": "Submit note"
       },
       "actions": {
         "region": "Decisions",
@@ -2789,7 +2794,9 @@
           "not_available_yet": "Not available yet.",
           "conflict": "Changed by {name} just now. Reload to continue.",
           "conflictUnnamed": "Changed just now. Reload to continue.",
-          "unknown_state": "Decisions are off until this thread's state is known."
+          "unknown_state": "Decisions are off until this thread's state is known.",
+          "submission_in_flight": "Submit is off: a submission is already with the client.",
+          "already_suppressed": "Already suppressed at {company}."
         },
         "reload": "Reload",
         "closed": {
@@ -2803,6 +2810,74 @@
           "declined": "Declined by {name}",
           "not_interested": "Not interested · {name}",
           "dismissed": "Dismissed by {name}"
+        },
+        "closedWithReason": {
+          "declined": "Declined by {name} · {date} · {reason}",
+          "not_interested": "Not interested · {name} · {date} · {reason}"
+        },
+        "closedWithReasonNoDate": {
+          "declined": "Declined by {name} · {reason}",
+          "not_interested": "Not interested · {name} · {reason}"
+        },
+        "viewReasons": "View reasons",
+        "reasonsTitle": "Reasons recorded"
+      },
+      "decisions": {
+        "chips": {
+          "too_senior": "Too senior",
+          "too_junior": "Too junior",
+          "wrong_domain_or_industry": "Wrong domain or industry",
+          "location_does_not_work": "Location does not work",
+          "comp_expectations_too_far_apart": "Comp expectations too far apart",
+          "not_a_fit_for_role": "Not a fit for this Role",
+          "comp_too_low": "Comp too low",
+          "happy_where_they_are": "Happy where they are",
+          "not_looking": "Not looking",
+          "wrong_location": "Wrong location",
+          "wrong_seniority": "Wrong seniority",
+          "bad_timing": "Bad timing"
+        },
+        "chipsInline": {
+          "too_senior": "too senior",
+          "too_junior": "too junior",
+          "wrong_domain_or_industry": "wrong domain or industry",
+          "location_does_not_work": "location does not work",
+          "comp_expectations_too_far_apart": "comp expectations too far apart",
+          "not_a_fit_for_role": "not a fit for this Role",
+          "comp_too_low": "comp too low",
+          "happy_where_they_are": "happy where they are",
+          "not_looking": "not looking",
+          "wrong_location": "wrong location",
+          "wrong_seniority": "wrong seniority",
+          "bad_timing": "bad timing"
+        },
+        "cancel": "Cancel",
+        "reasonRequired": "Pick a reason or write one.",
+        "characterCount": "{count, number} / {max, number}",
+        "conflict": "{name} changed this thread since you opened it. Reload to continue.",
+        "conflictUnnamed": "This thread changed since you opened it. Reload to continue.",
+        "staleReason": "A reason from the Role Brain changed. Reload to pick again.",
+        "noSuppressionIdentifier": "{candidate} has no email or LinkedIn on file to suppress, so this cannot close as not interested. Decline instead.",
+        "textTooLong": "Keep it to 2,000 characters or fewer.",
+        "decline": {
+          "title": "Decline {candidate} for {role}",
+          "description": "A good reply, but not for this Role. {first} stays contactable for other Roles at {company}. Say why so the next person sees it.",
+          "reasonLegend": "Reason",
+          "fromRoleBrain": "From the Role Brain",
+          "textLabel": "Anything else",
+          "textPlaceholder": "Optional if you picked a reason above",
+          "confirm": "Decline",
+          "pending": "Declining…"
+        },
+        "notInterested": {
+          "title": "Close as not interested",
+          "description": "{first} said no. This closes the thread and suppresses {first} across every {company} Role. Record what they said, in their words.",
+          "reasonLegend": "What they said",
+          "textLabel": "In their words",
+          "textPlaceholder": "Quote or paraphrase what they said",
+          "stopLine": "Sending to {first} stops now at {company}. Instantly will confirm the stop shortly.",
+          "confirm": "Close and suppress",
+          "pending": "Closing and suppressing…"
         }
       },
       "unmatched": {

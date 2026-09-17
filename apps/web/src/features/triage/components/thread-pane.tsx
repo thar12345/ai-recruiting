@@ -20,12 +20,16 @@ import {
 } from "../triage-actions";
 import {
   toTriageThreadView,
+  type TriageDecisionDialogName,
   type TriageThreadConflict,
   type TriageThreadViewModel,
 } from "../view-model";
 import { ActionRow } from "./action-row";
+import { DeclineDialog } from "./decline-dialog";
 import { LabelControl, type TriageRelabelConfirmation } from "./label-control";
 import { MessageHistory, ThreadScrollBody } from "./message-history";
+import { NotInterestedDialog } from "./not-interested-dialog";
+import { SubmitDialog } from "./submit-dialog";
 import {
   TagPopover,
   type TriageTagDraft,
@@ -58,6 +62,35 @@ function intentKey(
     intent.current = { discriminator, key: crypto.randomUUID() };
   }
   return intent.current.key;
+}
+
+function isShown(element: HTMLElement): boolean {
+  return (
+    element.closest("[hidden]") === null &&
+    (element.checkVisibility?.() ?? true)
+  );
+}
+
+/**
+ * Where focus goes after a successful Decline or Not interested (screens,
+ * "Keyboard, focus, landmarks, motion"): the next row in the list, or the
+ * selected tab when there is none. Null when neither is on screen.
+ */
+function nextAfterDecision(conversationId: string): HTMLElement | null {
+  const rows = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '[data-slot="triage-list"] [data-triage-row]',
+    ),
+  ).filter(isShown);
+  const index = rows.findIndex(
+    (row) => row.dataset.triageRow === conversationId,
+  );
+  const next = index === -1 ? undefined : rows[index + 1];
+  if (next !== undefined) return next;
+  const tab = document.querySelector<HTMLElement>(
+    '[role="tab"][aria-selected="true"]',
+  );
+  return tab !== null && isShown(tab) ? tab : null;
 }
 
 function newerView(
@@ -108,6 +141,10 @@ function ReadyThread({
   const [classifyPending, setClassifyPending] = useState(false);
   const [threadError, setThreadError] = useState<string | null>(null);
   const [tagOpen, setTagOpen] = useState(false);
+  const [decision, setDecision] = useState<TriageDecisionDialogName | null>(
+    null,
+  );
+  const decisionReturnFocus = useRef<HTMLElement | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const overflowRef = useRef<HTMLButtonElement>(null);
   const changeTagRef = useRef<HTMLButtonElement>(null);
@@ -349,6 +386,30 @@ function ReadyThread({
   }
 
   const footer = model.footer;
+  // A decision is offered only from the row: once a refresh closes the thread
+  // under an open dialog, the dialog goes with the row.
+  const openDecision = footer.kind === "action_row" ? decision : null;
+
+  function decide(name: TriageDecisionDialogName, trigger: HTMLElement) {
+    decisionReturnFocus.current = trigger;
+    setDecision(name);
+  }
+
+  function settleDecision(result: "done" | "stale") {
+    // The pressed button is replaced by the outcome or redrawn by the read. A
+    // decision moves the Member on to the next row, else to the tab; a stale
+    // press stays with the thread it was about.
+    decisionReturnFocus.current =
+      (result === "done" ? nextAfterDecision(conversationId) : null) ??
+      headingRef.current;
+    setDecision(null);
+    if (result === "stale") refreshNow();
+  }
+
+  function closeDecision(open: boolean) {
+    if (!open) setDecision(null);
+  }
+
   return (
     <>
       <div className="shrink-0 px-4 pt-4">
@@ -405,8 +466,35 @@ function ReadyThread({
         {threadErrorLine}
       </ThreadScrollBody>
       {footer.kind === "unmatched" ? null : (
-        <ActionRow footer={footer} onReload={reload} />
+        <ActionRow footer={footer} onDecide={decide} onReload={reload} />
       )}
+      <SubmitDialog
+        model={model}
+        onConflict={setConflict}
+        onOpenChange={closeDecision}
+        onReload={reload}
+        onSettled={settleDecision}
+        open={openDecision === "submit"}
+        returnFocusRef={decisionReturnFocus}
+      />
+      <DeclineDialog
+        model={model}
+        onConflict={setConflict}
+        onOpenChange={closeDecision}
+        onReload={reload}
+        onSettled={settleDecision}
+        open={openDecision === "decline"}
+        returnFocusRef={decisionReturnFocus}
+      />
+      <NotInterestedDialog
+        model={model}
+        onConflict={setConflict}
+        onOpenChange={closeDecision}
+        onReload={reload}
+        onSettled={settleDecision}
+        open={openDecision === "not_interested"}
+        returnFocusRef={decisionReturnFocus}
+      />
     </>
   );
 }

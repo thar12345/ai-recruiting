@@ -212,10 +212,15 @@ noting why, tagging it and Classify again write PostgreSQL through their
 protected commands. Classify again appends an outbox row that reaches OpenAI
 through `classify-reply-v1` only with the classifier gate, the shared key and an
 active prompt; web reads `TRIAGE_CLASSIFIER_ENABLED` for it, and with that gate
-off the press records the reply as not enabled. Submit, Decline,
-Reply and Not interested stay disabled as not available yet, and nothing
-closes a thread, stops at the provider or sends a reply. Hosted web deploys
-forward both gates from repository variables.
+off the press records the reply as not enabled. Decline and Not interested
+close a thread through `private.decline_triage_thread` and
+`private.close_triage_thread_not_interested`: Decline records a Member-actored
+feedback event and suppresses nobody, while Not interested records a
+person-actored one and suppresses the Person at the Company in the same
+transaction, and the thread reads "Stopping at Instantly…" until Sending's
+read-back settles the queued stop. Submit and Reply stay disabled as not
+available yet, and nothing submits or sends a reply. Hosted web deploys forward both gates from
+repository variables.
 
 An active Member can request an exact Role-and-enrollment-bound Stop or resume an enrollment
 paused only because its mailbox was unusable. Both append scoped, immutable

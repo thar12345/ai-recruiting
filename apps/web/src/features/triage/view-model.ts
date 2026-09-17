@@ -19,8 +19,10 @@ import {
   replyLabels,
   triageCloseOutcomes,
   triageConversationStatuses,
+  triageDeclineChips,
   triageEdgeTags,
   triageInboxTabs,
+  triageNotInterestedChips,
   triageThreadStates,
   type ReplyLabel,
   type ReplyLabelSource,
@@ -545,11 +547,17 @@ export type TriageBanner =
         candidateName: string | null;
         companyId: string | null;
         companyName: string | null;
+        /** Open Company page; absent when the read resolved no Company. */
+        companySlug: string | null;
         kind: "reopened_after_not_interested";
         suppressed: boolean;
       }>)
-  /** TS26: closed as Submitted, or reopened after it. */
-  | (ClosingFacts & Readonly<{ kind: "submitted" }>)
+  /** TS26: closed as Submitted, or reopened after it; `note` is View note's. */
+  | (ClosingFacts &
+      Readonly<{
+        kind: "submitted";
+        note: string | null;
+      }>)
   /** TS27. */
   | Readonly<{ kind: "stopping_at_provider" }>
   /** TS28. */
@@ -610,6 +618,7 @@ function decisionBanners(thread: TriageThreadView): TriageBanner[] {
     handledAt: closing.handledAt,
     handledByDisplayName: closing.handledByDisplayName,
   };
+  const note = closing.submissionNote;
   const banners: TriageBanner[] = [];
   if (isTriageThreadReopened(facts)) {
     const outcome = closing.reopenedFromOutcome ?? facts.closeOutcome;
@@ -629,12 +638,13 @@ function decisionBanners(thread: TriageThreadView): TriageBanner[] {
           candidateName: thread.candidate?.name ?? null,
           companyId: thread.companyId,
           companyName: thread.companyName,
+          companySlug: thread.companySlug,
           kind: "reopened_after_not_interested",
           suppressed: thread.candidate?.suppressed ?? false,
         });
         break;
       case "submitted":
-        banners.push({ ...closingFacts, kind: "submitted" });
+        banners.push({ ...closingFacts, kind: "submitted", note });
         break;
       // Reopened with no recorded outcome: say nothing rather than guess.
       case null:
@@ -646,7 +656,7 @@ function decisionBanners(thread: TriageThreadView): TriageBanner[] {
     isTriageThreadClosed(facts) &&
     facts.closeOutcome === "submitted"
   ) {
-    banners.push({ ...closingFacts, kind: "submitted" });
+    banners.push({ ...closingFacts, kind: "submitted", note });
   }
   if (isOpenTask(thread.operatorTasks.stopUnconfirmedOpen)) {
     banners.push({ kind: "stop_unconfirmed" });
@@ -703,11 +713,14 @@ export type TriageActionDisabledReason =
   /** TS33. */
   | Readonly<{ changedByDisplayName: string | null; kind: "conflict" }>
   /**
-   * Phase 1 has no Decline, Not interested, Submit or Reply command. The §F
-   * reasons that need Sending and Submission facts join this union with the
-   * tickets that land those facts (TRI-09, TRI-10 and the reply send).
+   * A decision this read cannot offer yet: Reply until reply sending lands,
+   * and any decision whose facts an older read marks unavailable.
    */
-  | Readonly<{ kind: "not_available_yet" }>;
+  | Readonly<{ kind: "not_available_yet" }>
+  /** §F Submit: a submission for this candidacy is already with the client. */
+  | Readonly<{ kind: "submission_in_flight" }>
+  /** §F Not interested: the Person is already suppressed at the Company. */
+  | Readonly<{ companyName: string | null; kind: "already_suppressed" }>;
 
 export type TriageActionButton =
   | Readonly<{ enabled: true }>
@@ -722,13 +735,56 @@ export const triageActionButtons = Object.freeze([
 
 export type TriageActionButtonName = (typeof triageActionButtons)[number];
 
+/** A decision that resolves inside its own dialog (TS34). */
+export type TriageDecisionDialogName = Exclude<TriageActionButtonName, "reply">;
+
+type StandardClosingChip =
+  | (typeof triageDeclineChips)[number]
+  | (typeof triageNotInterestedChips)[number];
+
+const standardClosingChips: readonly string[] = Object.freeze([
+  ...triageDeclineChips,
+  ...triageNotInterestedChips,
+]);
+
+function isStandardClosingChip(code: string): code is StandardClosingChip {
+  return standardClosingChips.includes(code);
+}
+
+/**
+ * TS35's one-line reason. A standard chip is a code the screen labels itself;
+ * an anti-pattern is the Role Brain item's text as it stood; otherwise the
+ * start of the Member's own words.
+ */
+export type TriageCloseReason =
+  | Readonly<{ code: StandardClosingChip; kind: "chip" }>
+  | Readonly<{ kind: "brain_item"; text: string }>
+  | Readonly<{ kind: "text"; text: string }>;
+
+export type TriageRecordedClosingChip =
+  | Readonly<{ code: StandardClosingChip; kind: "standard" }>
+  | Readonly<{ kind: "anti_pattern"; label: string }>;
+
+/** Everything a Decline or Not interested recorded, for View reasons. */
+export type TriageRecordedReasons = Readonly<{
+  chips: readonly TriageRecordedClosingChip[];
+  text: string | null;
+}>;
+
 export type TriageThreadFooter =
   | Readonly<{
       buttons: Readonly<Record<TriageActionButtonName, TriageActionButton>>;
       kind: "action_row";
     }>
   /** TS35: the row is replaced by the outcome. */
-  | (ClosingFacts & Readonly<{ kind: "closed"; outcome: TriageCloseOutcome }>)
+  | (ClosingFacts &
+      Readonly<{
+        kind: "closed";
+        outcome: TriageCloseOutcome;
+        reason: TriageCloseReason | null;
+        /** Decision 8: offered on every Decline and Not interested with reasons. */
+        recordedReasons: TriageRecordedReasons | null;
+      }>)
   /** §K. TS59 until linking and dismissal ship. */
   | Readonly<{
       kind: "unmatched";
@@ -774,16 +830,66 @@ function disabled(reason: TriageActionDisabledReason): TriageActionButton {
   return Object.freeze({ enabled: false, reason: Object.freeze(reason) });
 }
 
-function actionRow(reason: TriageActionDisabledReason): TriageThreadFooter {
+function actionRow(
+  buttons: Record<TriageActionButtonName, TriageActionButton>,
+): TriageThreadFooter {
+  return Object.freeze({ buttons: Object.freeze(buttons), kind: "action_row" });
+}
+
+function allDisabled(reason: TriageActionDisabledReason): TriageThreadFooter {
   const button = disabled(reason);
+  return actionRow({
+    decline: button,
+    not_interested: button,
+    reply: button,
+    submit: button,
+  });
+}
+
+const enabled: TriageActionButton = Object.freeze({ enabled: true });
+const notAvailableYet = disabled({ kind: "not_available_yet" });
+
+function toCloseReason(
+  closing: TriageThreadView["closing"],
+): TriageCloseReason | null {
+  const summary = closing.closeReasonSummary?.trim() ?? "";
+  if (summary === "") return null;
+  switch (closing.closeReasonSource) {
+    case "chip":
+      return isStandardClosingChip(summary)
+        ? Object.freeze({ code: summary, kind: "chip" })
+        : null;
+    case "brain_item":
+      return Object.freeze({ kind: "brain_item", text: summary });
+    case "text":
+      return Object.freeze({ kind: "text", text: summary });
+    case null:
+      return null;
+    default:
+      return unhandled(closing.closeReasonSource, null);
+  }
+}
+
+function toRecordedReasons(
+  thread: TriageThreadView,
+  outcome: TriageCloseOutcome,
+): TriageRecordedReasons | null {
+  if (outcome !== "declined" && outcome !== "not_interested") return null;
+  const chips: TriageRecordedClosingChip[] = [];
+  for (const chip of thread.closing.chips ?? []) {
+    if (chip.kind === "anti_pattern") {
+      if (chip.label.trim() !== "") {
+        chips.push(Object.freeze({ kind: "anti_pattern", label: chip.label }));
+      }
+    } else if (isStandardClosingChip(chip.code)) {
+      chips.push(Object.freeze({ code: chip.code, kind: "standard" }));
+    }
+  }
+  const text = thread.closing.text?.trim() ?? "";
+  if (chips.length === 0 && text === "") return null;
   return Object.freeze({
-    buttons: Object.freeze({
-      decline: button,
-      not_interested: button,
-      reply: button,
-      submit: button,
-    }),
-    kind: "action_row",
+    chips: Object.freeze(chips),
+    text: text === "" ? null : text,
   });
 }
 
@@ -793,28 +899,49 @@ function toFooter(
   conflict: TriageThreadConflict | null,
 ): TriageThreadFooter {
   if (recognition.kind === "unrecognised") {
-    return actionRow({ kind: "unknown_state" });
+    return allDisabled({ kind: "unknown_state" });
   }
-  const { facts } = thread;
+  const { availability, facts } = thread;
   if (isTriageThreadClosed(facts) && facts.closeOutcome !== null) {
     return Object.freeze({
       handledAt: thread.closing.handledAt,
       handledByDisplayName: thread.closing.handledByDisplayName,
       kind: "closed",
       outcome: facts.closeOutcome,
+      reason: toCloseReason(thread.closing),
+      recordedReasons: toRecordedReasons(thread, facts.closeOutcome),
     });
   }
-  const reason: TriageActionDisabledReason =
+  const conflictReason: TriageActionDisabledReason | null =
     conflict === null
-      ? { kind: "not_available_yet" }
+      ? null
       : {
           changedByDisplayName: conflict.changedByDisplayName,
           kind: "conflict",
         };
   if (facts.status === "unmatched") {
-    return Object.freeze({ kind: "unmatched", linking: disabled(reason) });
+    return Object.freeze({
+      kind: "unmatched",
+      linking: disabled(conflictReason ?? { kind: "not_available_yet" }),
+    });
   }
-  return actionRow(reason);
+  if (conflictReason !== null) return allDisabled(conflictReason);
+  return actionRow({
+    decline: availability.closingDetails ? enabled : notAvailableYet,
+    not_interested: !availability.closingDetails
+      ? notAvailableYet
+      : thread.candidate?.suppressed === true
+        ? disabled({
+            companyName: thread.companyName,
+            kind: "already_suppressed",
+          })
+        : enabled,
+    // Reply sending is phase 3.
+    reply: notAvailableYet,
+    // Off until TRI-10's dialog lands; it then gates on
+    // `availability.submission` and `actionRow.submissionInFlight`.
+    submit: notAvailableYet,
+  });
 }
 
 function toLabelControl(
@@ -897,4 +1024,13 @@ export function isTriageNameFragment(name: string): boolean {
   return (
     [...trimmed].length <= 2 || (!/\s/u.test(trimmed) && trimmed.endsWith("."))
   );
+}
+
+/**
+ * The dialogs address a candidate by first name (§G, §H). The read carries the
+ * full name only, so the first word stands in; null when there is no name.
+ */
+export function triageCandidateFirstName(name: string | null): string | null {
+  const first = name?.trim().split(/\s+/u)[0] ?? "";
+  return first === "" ? null : first;
 }

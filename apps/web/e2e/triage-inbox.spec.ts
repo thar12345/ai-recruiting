@@ -132,7 +132,7 @@ async function chooseOption(
   await page.getByRole("option", { exact: true, name: option }).click();
 }
 
-const phaseOneDecisions = [
+const allDecisions = [
   triage.actions.submit,
   triage.actions.decline,
   triage.actions.reply,
@@ -616,7 +616,7 @@ test.describe("Triage tab", () => {
           { exact: true },
         ),
       ).toBeVisible();
-      for (const name of phaseOneDecisions) {
+      for (const name of allDecisions) {
         await expect(
           decisions.getByRole("button", { exact: true, name }),
         ).toBeDisabled();
@@ -709,7 +709,7 @@ test.describe("Triage tab", () => {
     await expect(page).toHaveURL(/\/triage(?:\?|$)/u);
   });
 
-  test("shows the unmatched workspace, a closed thread and phase-1 decisions as not available", async ({
+  test("shows the unmatched workspace, a closed thread and Submit and Reply as not available yet", async ({
     page,
     member,
   }) => {
@@ -770,7 +770,15 @@ test.describe("Triage tab", () => {
       interested.candidateName,
     );
     const decisions = decisionsRegion(open);
-    for (const name of phaseOneDecisions) {
+    for (const name of [
+      triage.actions.decline,
+      triage.actions.not_interested,
+    ]) {
+      await expect(
+        decisions.getByRole("button", { exact: true, name }),
+      ).toBeEnabled();
+    }
+    for (const name of [triage.actions.submit, triage.actions.reply]) {
       const button = decisions.getByRole("button", { exact: true, name });
       await expect(button).toBeDisabled();
       await expect(button).toHaveAccessibleDescription(

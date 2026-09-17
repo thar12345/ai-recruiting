@@ -721,9 +721,12 @@ relabelling, a label note, a tag and Classify again write PostgreSQL; Classify
 again appends an outbox row that reaches OpenAI through `classify-reply-v1` only
 with the classifier gate, the shared key and an active prompt. Web reads
 `TRIAGE_CLASSIFIER_ENABLED` for Classify again, and with it off the press
-records the reply as not enabled. Submit, Decline, Reply and Not interested stay disabled; nothing closes a
-thread, stops at the provider or sends a reply. Hosted web deploys forward both
-gates from repository variables.
+records the reply as not enabled. Decline and Not interested close a thread
+through their protected commands: Decline suppresses nobody, and Not interested
+suppresses the Person at the Company in the same transaction and shows the
+provider stop as pending until Sending's read-back settles it. Submit and Reply
+stay disabled; nothing submits or sends a reply. Hosted web deploys forward both gates
+from repository variables.
 
 The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,

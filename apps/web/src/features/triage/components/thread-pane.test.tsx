@@ -25,6 +25,11 @@ const actions = vi.hoisted(() => ({
   tagTriageThreadAction: vi.fn(),
 }));
 vi.mock("@/features/triage/triage-actions", () => actions);
+const decisionActions = vi.hoisted(() => ({
+  closeTriageThreadNotInterestedAction: vi.fn(),
+  declineTriageThreadAction: vi.fn(),
+}));
+vi.mock("@/features/triage/triage-decision-actions", () => decisionActions);
 
 const refresher = vi.hoisted(() => ({
   autoSelectedThreadId: null as string | null,
@@ -880,5 +885,571 @@ describe("the Unmatched workspace (§K, TS59)", () => {
     expect(dismiss).toHaveAccessibleDescription(
       "Linking is not available yet.",
     );
+  });
+});
+
+describe("phase-2 decisions in the thread (§F, TS25, TS26, TS35)", () => {
+  const phaseTwo = {
+    closingDetails: true,
+    replySend: false,
+    submission: true,
+    unmatchedLinking: true,
+  } as const;
+  const closedAt = "2026-09-04T09:00:00.000Z";
+
+  it("offers Decline and Not interested and keeps Submit and Reply off", () => {
+    renderPane(
+      ready(
+        thread(
+          {},
+          {
+            actionRow: { ...thread().actionRow, submissionInFlight: false },
+            availability: phaseTwo,
+          },
+        ),
+      ),
+    );
+    const region = decisions();
+    for (const name of ["Decline", "Not interested"]) {
+      const button = within(region).getByRole("button", { name });
+      expect(button).not.toHaveAttribute("aria-disabled");
+      expect(button).not.toHaveAccessibleDescription();
+    }
+    for (const name of ["Submit", "Reply"]) {
+      const button = within(region).getByRole("button", { name });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).toHaveAccessibleDescription("Not available yet.");
+      // A disabled decision opens nothing.
+      fireEvent.click(button);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    }
+    // Not interested is last, set apart and never Decline's twin (V1-TRI-6).
+    const buttons = within(region).getAllByRole("button");
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      "Submit",
+      "Decline",
+      "Reply",
+      "Not interested",
+    ]);
+    expect(buttons[3]).toHaveClass("ml-4", "text-destructive");
+    expect(buttons[1]).not.toHaveClass("text-destructive");
+  });
+
+  it("says why Not interested is off", () => {
+    renderPane(
+      ready(
+        thread(
+          {},
+          {
+            availability: phaseTwo,
+            candidate: { ...thread().candidate!, suppressed: true },
+          },
+        ),
+      ),
+    );
+    const region = decisions();
+    expect(
+      within(region).getByRole("button", { name: "Not interested" }),
+    ).toHaveAccessibleDescription("Already suppressed at Warp.");
+    expect(
+      within(region).getByRole("button", { name: "Decline" }),
+    ).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("closes with the reason and shows every recorded reason (TS35)", async () => {
+    renderPane(
+      ready(
+        thread(
+          {
+            closeOutcome: "not_interested",
+            currentLabelSource: "member",
+            handledAt: closedAt,
+            triageState: "handled",
+          },
+          {
+            availability: phaseTwo,
+            closing: {
+              ...thread().closing,
+              chips: [
+                { code: "happy_where_they_are", kind: "standard", label: null },
+                { code: "bad_timing", kind: "standard", label: null },
+              ],
+              closeOutcome: "not_interested",
+              closeReasonSource: "chip",
+              closeReasonSummary: "happy_where_they_are",
+              handledAt: closedAt,
+              handledByDisplayName: "Hayk",
+              text: "Just started a new role in June.",
+            },
+          },
+        ),
+      ),
+    );
+    const region = decisions();
+    expect(region).toHaveTextContent(
+      "Not interested · Hayk · Sep 4 · happy where they are",
+    );
+    fireEvent.click(
+      within(region).getByRole("button", { name: "View reasons" }),
+    );
+    const popover = await screen.findByRole("dialog", {
+      name: "Reasons recorded",
+    });
+    expect(within(popover).getByText("Happy where they are")).toBeVisible();
+    expect(within(popover).getByText("Bad timing")).toBeVisible();
+    expect(
+      within(popover).getByText("Just started a new role in June."),
+    ).toBeVisible();
+  });
+
+  it("links a reopened Not interested thread to the Company page (TS25)", () => {
+    renderPane(
+      ready(
+        thread(
+          {
+            closeOutcome: "not_interested",
+            handledAt: closedAt,
+            reopenedAt: generatedAt,
+            triageState: "unread",
+          },
+          {
+            availability: phaseTwo,
+            candidate: { ...thread().candidate!, suppressed: true },
+            closing: {
+              ...thread().closing,
+              closeOutcome: "not_interested",
+              handledAt: closedAt,
+              handledByDisplayName: "Hayk",
+              reopenedAt: generatedAt,
+              reopenedFromOutcome: "not_interested",
+            },
+            companySlug: "warp",
+          },
+        ),
+      ),
+    );
+    expect(
+      screen.getByText(
+        "Closed as Not interested by Hayk on Sep 4. Dana Fox is suppressed at Warp, so replies are off. Revoke the suppression on the Company page to write again.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Open Company page" }),
+    ).toHaveAttribute("href", "/companies/warp");
+    const region = decisions();
+    expect(
+      within(region).getByRole("button", { name: "Reply" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      within(region).getByRole("button", { name: "Not interested" }),
+    ).toHaveAccessibleDescription("Already suppressed at Warp.");
+  });
+
+  it("shows the submitted note from the banner (TS26)", async () => {
+    renderPane(
+      ready(
+        thread(
+          {
+            closeOutcome: "submitted",
+            currentLabelSource: "member",
+            handledAt: closedAt,
+            triageState: "handled",
+          },
+          {
+            availability: phaseTwo,
+            closing: {
+              ...thread().closing,
+              closeOutcome: "submitted",
+              handledAt: closedAt,
+              handledByDisplayName: "Hayk",
+              submissionId: "c0000000-0000-4000-8000-000000000010",
+              submissionNote: "Dana has run an SDR team of four.",
+            },
+          },
+        ),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "View note" }));
+    const popover = await screen.findByRole("dialog", { name: "Submit note" });
+    expect(
+      within(popover).getByText("Dana has run an SDR team of four."),
+    ).toBeVisible();
+    expect(within(decisions()).queryByRole("button")).toBeNull();
+  });
+});
+
+describe("Decline and Not interested (§G, §H, flows D1–D5, N1–N3)", () => {
+  const phaseTwo = {
+    closingDetails: true,
+    replySend: false,
+    submission: true,
+    unmatchedLinking: true,
+  } as const;
+  const antiPatternId = "c0000000-0000-4000-8000-0000000000a1";
+
+  function decidable(overrides: Partial<TriageThreadView> = {}) {
+    return thread(
+      {},
+      {
+        actionRow: { ...thread().actionRow, submissionInFlight: false },
+        availability: phaseTwo,
+        declineAntiPatterns: [
+          { itemId: antiPatternId, text: "Agency background only" },
+        ],
+        ...overrides,
+      },
+    );
+  }
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+
+  async function openDecision(name: "Decline" | "Not interested") {
+    fireEvent.click(within(decisions()).getByRole("button", { name }));
+    return screen.findByRole("dialog");
+  }
+
+  it("TS36 offers the six reasons and the Role Brain's, off until one is given", async () => {
+    renderPane(ready(decidable()));
+    const dialog = await openDecision("Decline");
+    expect(dialog).toHaveAccessibleName("Decline Dana Fox for Sr SDR");
+    expect(dialog).toHaveAccessibleDescription(
+      "A good reply, but not for this Role. Dana stays contactable for other Roles at Warp. Say why so the next person sees it.",
+    );
+    const reasons = within(dialog).getByRole("group", { name: "Reason" });
+    for (const label of [
+      "Too senior",
+      "Too junior",
+      "Wrong domain or industry",
+      "Location does not work",
+      "Comp expectations too far apart",
+      "Not a fit for this Role",
+    ]) {
+      expect(
+        within(reasons).getByRole("checkbox", { name: label }),
+      ).toBeVisible();
+    }
+    expect(
+      within(
+        within(dialog).getByRole("group", { name: "From the Role Brain" }),
+      ).getByRole("checkbox", { name: "Agency background only" }),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByRole("textbox", { name: "Anything else" }),
+    ).toHaveAttribute("placeholder", "Optional if you picked a reason above");
+    const confirm = within(dialog).getByRole("button", { name: "Decline" });
+    expect(confirm).toBeDisabled();
+    expect(confirm).toHaveAccessibleDescription("Pick a reason or write one.");
+    expect(within(dialog).queryByText(/suppress/u)).toBeNull();
+
+    fireEvent.change(
+      within(dialog).getByRole("textbox", { name: "Anything else" }),
+      { target: { value: "  Needs an SDR  " } },
+    );
+    expect(confirm).toBeEnabled();
+    expect(within(dialog).getByText("12 / 2,000")).toBeVisible();
+  });
+
+  function renderWithList(rowIds: readonly string[]) {
+    return renderWithIntl(
+      <>
+        <div role="tablist" aria-label="Reply categories">
+          <a aria-selected="true" href="/triage" role="tab">
+            Interested
+          </a>
+        </div>
+        <section aria-label="Reply list" data-slot="triage-list">
+          {rowIds.map((id) => (
+            <a data-triage-row={id} href={`/triage?thread=${id}`} key={id}>
+              {id === conversationId ? "Dana Fox" : "Next candidate"}
+            </a>
+          ))}
+        </section>
+        <ThreadPane
+          listHref="/triage"
+          thread={ready(decidable())}
+          threadId={conversationId}
+        />
+      </>,
+    );
+  }
+
+  async function declineWithReason() {
+    decisionActions.declineTriageThreadAction.mockResolvedValue({
+      status: "declined",
+      triageLockVersion: 5,
+    });
+    const dialog = await openDecision("Decline");
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Too senior" }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  }
+
+  it("moves focus to the next row after a decision", async () => {
+    renderWithList([conversationId, "c0000000-0000-4000-8000-0000000000b2"]);
+    await declineWithReason();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("link", { name: "Next candidate" }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("moves focus to the tab when no row follows", async () => {
+    renderWithList(["c0000000-0000-4000-8000-0000000000b0", conversationId]);
+    await declineWithReason();
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "Interested" })).toHaveFocus(),
+    );
+  });
+
+  it("says why text over 2,000 characters cannot be sent", async () => {
+    renderPane(ready(decidable()));
+    const dialog = await openDecision("Decline");
+    const words = within(dialog).getByRole("textbox", {
+      name: "Anything else",
+    });
+    fireEvent.change(words, { target: { value: "x".repeat(2_001) } });
+    expect(words).toHaveAttribute("aria-invalid", "true");
+    expect(words).toHaveAccessibleDescription(
+      "2,001 / 2,000 Keep it to 2,000 characters or fewer.",
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Decline" }),
+    ).toBeDisabled();
+  });
+
+  it("omits the Role Brain group when the Brain has no anti-patterns", async () => {
+    renderPane(ready(decidable({ declineAntiPatterns: [] })));
+    const dialog = await openDecision("Decline");
+    expect(within(dialog).queryByText("From the Role Brain")).toBeNull();
+  });
+
+  it("flows D2–D3: sends the reasons in listed order, holds the dialog while Declining…", async () => {
+    const answer = deferred<unknown>();
+    decisionActions.declineTriageThreadAction.mockReturnValue(answer.promise);
+    renderPane(ready(decidable()));
+    const dialog = await openDecision("Decline");
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Agency background only" }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Too senior" }),
+    );
+    fireEvent.change(
+      within(dialog).getByRole("textbox", { name: "Anything else" }),
+      { target: { value: "Strong AE profile" } },
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Decline" }));
+
+    await waitFor(() =>
+      expect(decisionActions.declineTriageThreadAction).toHaveBeenCalledWith({
+        chips: ["too_senior", antiPatternId],
+        conversationId,
+        expectedLockVersion: 4,
+        idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+        text: "Strong AE profile",
+      }),
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Declining…" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toBeDisabled();
+
+    await act(async () => {
+      answer.resolve({ status: "declined", triageLockVersion: 5 });
+      await answer.promise;
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("flow D4: a conflict keeps the reasons, names the Member and reloads", async () => {
+    decisionActions.declineTriageThreadAction.mockResolvedValue({
+      lastActorDisplayName: "Omar",
+      status: "conflict",
+      triageLockVersion: 5,
+    });
+    const view = renderPane(ready(decidable()));
+    const dialog = await openDecision("Decline");
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Too junior" }),
+    );
+    fireEvent.change(
+      within(dialog).getByRole("textbox", { name: "Anything else" }),
+      { target: { value: "Kept after refusal" } },
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Decline" }));
+
+    expect(
+      await within(dialog).findByText(
+        "Omar changed this thread since you opened it. Reload to continue.",
+      ),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByRole("textbox", { name: "Anything else" }),
+    ).toHaveValue("Kept after refusal");
+    expect(
+      within(dialog).getByRole("checkbox", { name: "Too junior" }),
+    ).toBeChecked();
+    expect(
+      within(dialog).getByRole("button", { name: "Decline" }),
+    ).toBeDisabled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+    expect(refresher.refreshNow).toHaveBeenCalled();
+    expect(
+      within(dialog).queryByText(/changed this thread since you opened it/u),
+    ).toBeNull();
+    // Still the refused version: pressing again would only conflict again.
+    expect(
+      within(dialog).getByRole("button", { name: "Decline" }),
+    ).toBeDisabled();
+
+    view.rerender(
+      <ThreadPane
+        listHref="/triage"
+        thread={ready(decidable({ triageLockVersion: 5 }))}
+        threadId={conversationId}
+      />,
+    );
+    expect(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Decline",
+      }),
+    ).toBeEnabled();
+    expect(
+      within(screen.getByRole("dialog")).getByRole("textbox", {
+        name: "Anything else",
+      }),
+    ).toHaveValue("Kept after refusal");
+  });
+
+  it("keeps the key while retrying an unavailable decline", async () => {
+    decisionActions.declineTriageThreadAction.mockResolvedValue({
+      code: "unavailable",
+      status: "error",
+    });
+    renderPane(ready(decidable()));
+    const dialog = await openDecision("Decline");
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Too senior" }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Decline" }));
+    expect(
+      await within(dialog).findByText("That did not save. Try again."),
+    ).toBeVisible();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Decline" }));
+    await waitFor(() =>
+      expect(decisionActions.declineTriageThreadAction).toHaveBeenCalledTimes(
+        2,
+      ),
+    );
+    const [first, second] =
+      decisionActions.declineTriageThreadAction.mock.calls;
+    expect(second?.[0].idempotencyKey).toBe(first?.[0].idempotencyKey);
+  });
+
+  it("TS38 reads differently from Decline and keeps the words on a refusal", async () => {
+    decisionActions.closeTriageThreadNotInterestedAction.mockResolvedValue({
+      code: "no_suppression_identifier",
+      status: "error",
+    });
+    renderPane(ready(decidable()));
+    const dialog = await openDecision("Not interested");
+    expect(dialog).toHaveAccessibleName("Close as not interested");
+    expect(dialog).toHaveAccessibleDescription(
+      "Dana said no. This closes the thread and suppresses Dana across every Warp Role. Record what they said, in their words.",
+    );
+    const said = within(dialog).getByRole("group", { name: "What they said" });
+    for (const label of [
+      "Comp too low",
+      "Happy where they are",
+      "Not looking",
+      "Wrong location",
+      "Wrong seniority",
+      "Bad timing",
+    ]) {
+      expect(within(said).getByRole("checkbox", { name: label })).toBeVisible();
+    }
+    expect(within(dialog).queryByText("From the Role Brain")).toBeNull();
+    expect(
+      within(dialog).getByText(
+        "Sending to Dana stops now at Warp. Instantly will confirm the stop shortly.",
+      ),
+    ).toBeVisible();
+    const words = within(dialog).getByRole("textbox", {
+      name: "In their words",
+    });
+    expect(words).toHaveAttribute(
+      "placeholder",
+      "Quote or paraphrase what they said",
+    );
+    const confirm = within(dialog).getByRole("button", {
+      name: "Close and suppress",
+    });
+    expect(confirm).toBeDisabled();
+
+    fireEvent.change(words, { target: { value: "I'm happy at Plaid." } });
+    fireEvent.click(confirm);
+    expect(
+      await within(dialog).findByText(
+        "Dana Fox has no email or LinkedIn on file to suppress, so this cannot close as not interested. Decline instead.",
+      ),
+    ).toBeVisible();
+    expect(words).toHaveValue("I'm happy at Plaid.");
+    expect(
+      decisionActions.closeTriageThreadNotInterestedAction,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({ chips: [], text: "I'm happy at Plaid." }),
+    );
+    expect(decisionActions.declineTriageThreadAction).not.toHaveBeenCalled();
+  });
+
+  it("flow N3: Closing and suppressing… then the dialog closes on the answer", async () => {
+    const answer = deferred<unknown>();
+    decisionActions.closeTriageThreadNotInterestedAction.mockReturnValue(
+      answer.promise,
+    );
+    renderPane(ready(decidable()));
+    const dialog = await openDecision("Not interested");
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Not looking" }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Close and suppress" }),
+    );
+    expect(
+      await within(dialog).findByRole("button", {
+        name: "Closing and suppressing…",
+      }),
+    ).toBeDisabled();
+    await act(async () => {
+      answer.resolve({ status: "closed_not_interested", triageLockVersion: 5 });
+      await answer.promise;
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("a thread another Member already closed refreshes instead of refusing", async () => {
+    decisionActions.declineTriageThreadAction.mockResolvedValue({
+      status: "stale",
+    });
+    renderPane(ready(decidable()));
+    const dialog = await openDecision("Decline");
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Too senior" }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(refresher.refreshNow).toHaveBeenCalled();
   });
 });

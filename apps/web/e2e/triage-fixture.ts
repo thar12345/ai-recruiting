@@ -39,6 +39,7 @@ export type TriageFixtureThread = Readonly<{
   candidateName: string;
   conversationId: string;
   messageId: string;
+  personId: string;
 }>;
 
 export type TriageFixtureUnmatched = Readonly<{
@@ -51,6 +52,7 @@ export type TriageFixtureUnmatched = Readonly<{
 export type TriageFixture = Readonly<{
   companyId: string;
   companyName: string;
+  companySlug: string;
   roleId: string;
   roleTitle: string;
   /** Unread, open threads plus the unmatched one: what the badge counts. */
@@ -317,6 +319,13 @@ async function acceptReplies(messageIds: readonly string[]): Promise<void> {
   });
 }
 
+/**
+ * Each matched thread's Sending scope, kept for the worker process's later
+ * writes to the same thread: a follow-up reply needs the enrollment it came in
+ * on. Playwright runs a spec file's tests in one worker process.
+ */
+const threadScopes = new Map<string, ThreadScope>();
+
 const candidates = Object.freeze({
   awaitingContent: ["Morgan", "Awaitwell"],
   closed: ["Riley", "Closewood"],
@@ -357,7 +366,7 @@ export async function createTriageFixture(
   );
   await seedMemberSendingObservationEvidence(fixture.roleId);
 
-  const { companyName, roleTitle, scopes } = await withMigrator(
+  const { companyName, companySlug, roleTitle, scopes } = await withMigrator(
     async (owner) => {
       await owner.query(
         "update app.roles set assigned_member_id = $2::uuid where id = $1::uuid",
@@ -365,8 +374,13 @@ export async function createTriageFixture(
       );
       const role = only(
         (
-          await owner.query<{ company_name: string; role_title: string }>(
-            `select company.name as company_name, role.title as role_title
+          await owner.query<{
+            company_name: string;
+            company_slug: string;
+            role_title: string;
+          }>(
+            `select company.name as company_name, company.slug as company_slug,
+                    role.title as role_title
                from app.roles as role
                join app.companies as company on company.id = role.company_id
               where role.id = $1::uuid`,
@@ -419,6 +433,7 @@ export async function createTriageFixture(
       }
       return {
         companyName: role.company_name,
+        companySlug: role.company_slug,
         roleTitle: role.role_title,
         scopes: scoped,
       };
@@ -513,17 +528,22 @@ export async function createTriageFixture(
     };
   });
 
+  for (const key of matchedKeys) {
+    threadScopes.set(conversationIds[key], scopeFor(key));
+  }
   const thread = (key: MatchedKey): TriageFixtureThread =>
     Object.freeze({
       candidateName: candidates[key].join(" "),
       conversationId: conversationIds[key],
       messageId: messageIds[key],
+      personId: scopeFor(key).person_id,
     });
 
   return Object.freeze({
     badgeCount: 4,
     companyId: fixture.companyId,
     companyName,
+    companySlug,
     roleId: fixture.roleId,
     roleTitle,
     threads: Object.freeze({
@@ -672,6 +692,248 @@ export async function removeOtherTriageMember(
 }
 
 /**
+ * A second, still-live enrollment for one Person at the fixture's Company, on
+ * a Role of its own, seeded as suite 140 seeds its slot 3.
+ *
+ * TS27 needs it. `record_reply` leaves the enrollment a reply arrived on at
+ * `replied`, and `cascade_company_suppression` stops only enrollments that are
+ * still `pending`, `active`, `stopping` or `paused`. A Person whose one
+ * enrollment replied therefore takes no `suppression` hold when Not interested
+ * suppresses them, and `load_triage_thread` derives `providerStopPending` from
+ * exactly that hold: the pending stop is found through the hold that names it,
+ * never by the stop's cause. A thread reads a pending provider stop only while
+ * the Person still has live work to stop at the Company, which is what this
+ * publishes them into, after they replied.
+ *
+ * The Role is assigned to nobody, so My roles, the badge and the list are
+ * unchanged. Nothing contacts a provider: the provider campaign is a stored
+ * mapping, as every other Sending row in this suite is.
+ */
+export async function seedSiblingRoleEnrollment(
+  companyId: string,
+  personId: string,
+  memberId: string,
+): Promise<void> {
+  const suffix = randomUUID().slice(0, 8);
+  const roleId = randomUUID();
+  const campaignId = randomUUID();
+  const versionId = randomUUID();
+  const batchId = randomUUID();
+  const membershipId = randomUUID();
+  const domainId = randomUUID();
+  const inboxId = randomUUID();
+  const mappingId = randomUUID();
+  const providerCampaignId = randomUUID();
+  const enrollmentId = randomUUID();
+  const domainName = `triage-sibling-${suffix}.example.test`;
+  const localPart = `sibling${suffix}`;
+  await withMigrator(async (owner) => {
+    const source = only(
+      (
+        await owner.query<{
+          contact_method_id: string;
+          normalized_value: string;
+          provider_connection_id: string;
+        }>(
+          `select enrollment.contact_method_id, contact.normalized_value,
+                  enrollment.provider_connection_id
+             from app.sequence_enrollments as enrollment
+             join app.contact_methods as contact
+               on contact.id = enrollment.contact_method_id
+            where enrollment.person_id = $1::uuid
+            order by enrollment.enrolled_at desc, enrollment.id
+            limit 1`,
+          [personId],
+        )
+      ).rows,
+      "sibling enrollment source",
+    );
+    await owner.query(
+      `insert into app.roles(
+         id, company_id, title, status, time_zone, created_by_member_id)
+       values ($1::uuid, $2::uuid, $3::text, 'active', 'UTC', $4::uuid)`,
+      [roleId, companyId, `Sibling Role ${suffix}`, memberId],
+    );
+    await owner.query(
+      `insert into app.campaigns(id, company_id, role_id, created_by_member_id)
+       values ($1::uuid, $2::uuid, $3::uuid, $4::uuid)`,
+      [campaignId, companyId, roleId, memberId],
+    );
+    await owner.query(
+      `insert into app.campaign_versions(
+         id, campaign_id, company_id, version_number, schema_version,
+         created_by_member_id, origin, content_hash)
+       values ($1::uuid, $2::uuid, $3::uuid, 1, 1, $4::uuid, 'cpl_edited',
+         repeat('c', 64))`,
+      [versionId, campaignId, companyId, memberId],
+    );
+    await owner.query(
+      `insert into app.campaign_steps(
+         campaign_version_id, position, day_offset, subject_template,
+         body_template, template_variables_json)
+       values ($1::uuid, 1, 0, 'Synthetic subject', '<p>Synthetic body.</p>', '[]'),
+              ($1::uuid, 2, 3, null, '<p>Synthetic follow-up.</p>', '[]')`,
+      [versionId],
+    );
+    await owner.query(
+      "update app.campaigns set current_version_id = $2::uuid where id = $1::uuid",
+      [campaignId, versionId],
+    );
+    const candidacyId = only(
+      (
+        await owner.query<{ candidacy_id: string }>(
+          `select candidacy_id from private.open_candidacy(
+             $1::uuid, $2::uuid, 'system', null, null, null, null,
+             'triage_sibling_fixture', null, now(), null, null)`,
+          [roleId, personId],
+        )
+      ).rows,
+      "sibling candidacy",
+    ).candidacy_id;
+    await owner.query(
+      `select private.transition_candidate(
+         $1::uuid, 'cpl_approved', 'member', $2::uuid, null, null, null,
+         'review_action', null, null, null, now(), null, null, null)`,
+      [candidacyId, memberId],
+    );
+    await owner.query(
+      `insert into app.campaign_publication_batches(
+         id, campaign_id, campaign_version_id, published_by_member_id,
+         idempotency_key, confirmed_at, request_hash)
+       values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text,
+         now() - interval '2 hours',
+         private.campaign_publication_request_hash($6::uuid[]))`,
+      [
+        batchId,
+        campaignId,
+        versionId,
+        memberId,
+        `triage-sibling-${suffix}`,
+        [candidacyId],
+      ],
+    );
+    await owner.query(
+      `insert into app.campaign_memberships(
+         id, campaign_id, campaign_version_id, publication_batch_id,
+         candidacy_id, role_id, person_id, status, published_at,
+         selected_contact_method_id)
+       values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
+         $7::uuid, 'email_eligible', now() - interval '2 hours', $8::uuid)`,
+      [
+        membershipId,
+        campaignId,
+        versionId,
+        batchId,
+        candidacyId,
+        roleId,
+        personId,
+        source.contact_method_id,
+      ],
+    );
+    await owner.query(
+      `select private.transition_candidate(
+         $1::uuid, 'published', 'member', $2::uuid, null, null, null,
+         'campaign_membership', $3::uuid, null, null, now(), null, null, null)`,
+      [candidacyId, memberId, membershipId],
+    );
+    await owner.query(
+      `insert into app.sending_domains(
+         id, company_id, role_id, domain_name, created_by_member_id,
+         provider_connection_id)
+       values ($1::uuid, $2::uuid, $3::uuid, $4::text, $5::uuid, $6::uuid)`,
+      [
+        domainId,
+        companyId,
+        roleId,
+        domainName,
+        memberId,
+        source.provider_connection_id,
+      ],
+    );
+    await owner.query(
+      `insert into app.sending_inboxes(
+         id, sending_domain_id, company_id, local_part, email, first_name,
+         last_name, title, provider_connection_id)
+       values ($1::uuid, $2::uuid, $3::uuid, $4::text, $5::text, 'Sender',
+         'Synthetic', 'Head of Talent', $6::uuid)`,
+      [
+        inboxId,
+        domainId,
+        companyId,
+        localPart,
+        `${localPart}@${domainName}`,
+        source.provider_connection_id,
+      ],
+    );
+    await owner.query(
+      `insert into app.provider_object_mappings(
+         id, provider_connection_id, object_type, internal_type, internal_id,
+         external_id, metadata_json, first_seen_at)
+       values ($1::uuid, $2::uuid, 'campaign', 'provider_campaign', $3::uuid,
+         $4::text, '{}', now())`,
+      [
+        mappingId,
+        source.provider_connection_id,
+        providerCampaignId,
+        `triage-sibling-campaign-${suffix}`,
+      ],
+    );
+    await owner.query(
+      `insert into app.provider_campaigns(
+         id, campaign_id, role_id, company_id, sending_inbox_id,
+         provider_connection_id, provider_mapping_id)
+       values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
+         $7::uuid)`,
+      [
+        providerCampaignId,
+        campaignId,
+        roleId,
+        companyId,
+        inboxId,
+        source.provider_connection_id,
+        mappingId,
+      ],
+    );
+    await owner.query(
+      `insert into app.sequence_enrollments(
+         id, campaign_membership_id, campaign_version_id, candidacy_id,
+         person_id, channel, contact_method_id, status, provider_connection_id,
+         company_id, sending_inbox_id, enrolled_at, idempotency_key)
+       values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, 'email',
+         $6::uuid, 'active', $7::uuid, $8::uuid, $9::uuid,
+         now() - interval '90 minutes', $10::text)`,
+      [
+        enrollmentId,
+        membershipId,
+        versionId,
+        candidacyId,
+        personId,
+        source.contact_method_id,
+        source.provider_connection_id,
+        companyId,
+        inboxId,
+        `triage-sibling-enrollment-${suffix}`,
+      ],
+    );
+    await owner.query(
+      `insert into app.sending_address_ownership(
+         sending_inbox_id, company_id, normalized_email, person_id,
+         provider_campaign_id, sequence_enrollment_id, claimed_at)
+       values ($1::uuid, $2::uuid, $3::text, $4::uuid, $5::uuid, $6::uuid,
+         now() - interval '90 minutes')`,
+      [
+        inboxId,
+        companyId,
+        source.normalized_value,
+        personId,
+        providerCampaignId,
+        enrollmentId,
+      ],
+    );
+  });
+}
+
+/**
  * The other Member tags the thread through the real web command, which moves
  * its version and records them as the last actor: a page loaded before this
  * now holds a stale version.
@@ -698,5 +960,305 @@ export async function tagThreadAsOtherMember(
     if (only(result.rows, "tag").outcome !== "tagged") {
       throw new Error("Synthetic concurrent tag was not written");
     }
+  });
+}
+
+/**
+ * The candidate writes again on a thread the fixture made, through Sending's
+ * real producer; the reply trigger reopens a handled thread (TS24, TS25).
+ */
+export async function recordFollowUpReply(
+  conversationId: string,
+  body: string,
+): Promise<string> {
+  const scope = threadScopes.get(conversationId);
+  if (scope === undefined) {
+    throw new Error("Follow-up replies need a thread this worker created");
+  }
+  return recordMatchedReply(scope, {
+    body,
+    contentUnavailable: false,
+    occurredAt: new Date(),
+    subject: "Re: quick one",
+  });
+}
+
+export type TriageAntiPattern = Readonly<{ itemId: string; text: string }>;
+
+/**
+ * Adds anti-patterns to the Role's current approved Brain version, as the
+ * Decline dialog's From the Role Brain group reads them. Written as the
+ * migrator because only the generation worker produces Brain items, and an
+ * edit through `edit_role_brain` would append an unapproved version that
+ * locks the Role's tabs, which is not the state this suite draws.
+ */
+export async function seedApprovedRoleBrainAntiPatterns(
+  roleId: string,
+  texts: readonly string[],
+): Promise<readonly TriageAntiPattern[]> {
+  return withMigrator(async (owner) => {
+    const versionId = only(
+      (
+        await owner.query<{ version_id: string }>(
+          `select brain.current_version_id as version_id
+             from app.role_brains as brain
+            where brain.role_id = $1::uuid
+              and brain.current_version_id is not null
+              and brain.current_version_id = brain.latest_approved_version_id`,
+          [roleId],
+        )
+      ).rows,
+      "approved Role Brain",
+    ).version_id;
+    const seeded: TriageAntiPattern[] = [];
+    for (const [index, text] of texts.entries()) {
+      const itemId = randomUUID();
+      await owner.query(
+        `insert into app.role_brain_items (
+           id, role_brain_version_id, stable_key, section, display_text,
+           ordinal, origin_kind)
+         values ($1::uuid, $2::uuid, $3::text, 'anti_pattern', $4::text,
+           $5::integer, 'ai_extracted')`,
+        [itemId, versionId, `e2e-anti-pattern-${itemId}`, text, 100 + index],
+      );
+      seeded.push(Object.freeze({ itemId, text }));
+    }
+    return Object.freeze(seeded);
+  });
+}
+
+/**
+ * A stored profile for the Submit note to ground in. Written as the migrator:
+ * nothing in V1 produces a snapshot outside Sourcing.
+ */
+export async function seedProfileSnapshot(
+  personId: string,
+  fullName: string,
+  headline: string,
+): Promise<string> {
+  const snapshotId = randomUUID();
+  await withMigrator(async (owner) => {
+    const profile = JSON.stringify({ headline: { value: headline } });
+    await owner.query(
+      `insert into app.person_profile_snapshots (
+         id, person_id, profile_schema_version, full_name, current_headline,
+         profile_json, content_checksum, observed_at)
+       values ($1::uuid, $2::uuid, 1, $3::text, $4::text, $5::jsonb, $6::text,
+         now())`,
+      [snapshotId, personId, fullName, headline, profile, sha256(profile)],
+    );
+  });
+  return snapshotId;
+}
+
+type DraftClaim = Readonly<{
+  ai_run_id: string;
+  claim_token: string;
+  outcome: string;
+}>;
+
+async function claimMessageDraft(
+  worker: Client,
+  jobId: string,
+): Promise<DraftClaim> {
+  const claim = only(
+    (
+      await worker.query<DraftClaim>(
+        "select outcome, ai_run_id, claim_token from private.claim_message_draft($1::uuid)",
+        [jobId],
+      )
+    ).rows,
+    "draft claim",
+  );
+  if (claim.outcome !== "claimed") {
+    throw new Error(`Synthetic draft was not claimed: ${claim.outcome}`);
+  }
+  return claim;
+}
+
+/** No worker runs in the browser suite: the draft is finished as one would. */
+export async function completeMessageDraftAsWorker(
+  jobId: string,
+  text: string,
+): Promise<string> {
+  return withWorker(async (worker) => {
+    const claim = await claimMessageDraft(worker, jobId);
+    const completed = only(
+      (
+        await worker.query<{ draft_id: string | null; outcome: string }>(
+          `select outcome, draft_id from private.complete_message_draft(
+             $1::uuid, $2::uuid, $3::uuid, $4::text, '[]'::jsonb, 1, 1, 0)`,
+          [jobId, claim.ai_run_id, claim.claim_token, text],
+        )
+      ).rows,
+      "draft completion",
+    );
+    if (completed.outcome !== "completed" || completed.draft_id === null) {
+      throw new Error(
+        `Synthetic draft was not completed: ${completed.outcome}`,
+      );
+    }
+    return completed.draft_id;
+  });
+}
+
+export async function failMessageDraftAsWorker(
+  jobId: string,
+  errorCode: string,
+): Promise<void> {
+  await withWorker(async (worker) => {
+    const claim = await claimMessageDraft(worker, jobId);
+    const failed = only(
+      (
+        await worker.query<{ outcome: string }>(
+          `select outcome from private.fail_message_draft(
+             $1::uuid, $2::uuid, $3::uuid, $4::text, false)`,
+          [jobId, claim.ai_run_id, claim.claim_token, errorCode],
+        )
+      ).rows,
+      "draft failure",
+    );
+    if (failed.outcome !== "failed") {
+      throw new Error(`Synthetic draft was not failed: ${failed.outcome}`);
+    }
+  });
+}
+
+/** The provider stops a Not interested close queued, found by their holds. */
+const suppressionStopsSql = `
+  select distinct transition.id
+    from app.conversations as conversation
+    join app.candidacies as candidacy on candidacy.id = conversation.candidacy_id
+    join app.enrollment_control_transitions as transition
+      on transition.person_id = candidacy.person_id
+     and transition.company_id = conversation.company_id
+     and transition.kind = 'stop'
+    join app.enrollment_holds as hold
+      on hold.sequence_enrollment_id = transition.sequence_enrollment_id
+     and hold.source_transition_id = transition.id
+     and hold.cause = 'suppression'
+   where conversation.id = $1::uuid`;
+
+/**
+ * Sending's read-back confirms every stop the suppression holds (flow N5).
+ * No reconcile worker runs here, so the settled state is written directly,
+ * with the evidence the table requires of a confirmed stop. Replica mode
+ * passes the transitions' immutability trigger, which only Sending's claim,
+ * dispatch and read-back functions satisfy, and driving those needs a
+ * provider effect lease this suite has no provider for.
+ */
+export async function settleSuppressionStops(
+  conversationId: string,
+): Promise<number> {
+  return withClient(
+    resolveLocalDatabaseConnectionUrl(),
+    "provena_e2e_triage_stop_settle",
+    [
+      "set local session_replication_role = replica",
+      "set local role provena_migrator",
+    ],
+    async (owner) => {
+      const settled = await owner.query(
+        `update app.enrollment_control_transitions
+            set state = 'done', resolution = 'confirmed',
+                readback_at = clock_timestamp(), observed_scope = 'lead',
+                settled_at = clock_timestamp(), claimed_by = null,
+                claim_token = null, lease_expires_at = null
+          where id in (${suppressionStopsSql})
+            and state not in ('done', 'failed', 'superseded')`,
+        [conversationId],
+      );
+      return settled.rowCount ?? 0;
+    },
+  );
+}
+
+/**
+ * Two inconclusive read-backs raise Sending's operator task (flow N6, TS28).
+ * The task row is written as Sending's `raise_operator_task` writes it, for
+ * the same reason the settle above is: no read-back can run without a provider.
+ */
+export async function openStopUnconfirmedTasks(
+  conversationId: string,
+): Promise<number> {
+  return withMigrator(async (owner) => {
+    const opened = await owner.query(
+      `insert into app.operator_tasks (type, status, dedupe_key)
+       select 'sending_attention', 'open',
+              'enrollment_stop_unconfirmed:' || stop.id::text
+         from (${suppressionStopsSql}) as stop
+       on conflict do nothing`,
+      [conversationId],
+    );
+    return opened.rowCount ?? 0;
+  });
+}
+
+export type TriageClosingFeedback = Readonly<{
+  actorKind: string;
+  actorMemberId: string | null;
+  actorPersonId: string | null;
+  chips: readonly string[];
+  kind: string;
+  reasonText: string | null;
+}>;
+
+/** The feedback events a Decline or Not interested wrote on the thread. */
+export async function readClosingFeedback(
+  conversationId: string,
+): Promise<readonly TriageClosingFeedback[]> {
+  return withMigrator(async (owner) => {
+    const result = await owner.query<{
+      actor_kind: string;
+      actor_member_id: string | null;
+      actor_person_id: string | null;
+      chips: string[] | null;
+      kind: string;
+      reason_text: string | null;
+    }>(
+      `select feedback.kind::text, feedback.actor_kind::text,
+              feedback.actor_member_id, feedback.actor_person_id,
+              feedback.reason_text,
+              array(select jsonb_array_elements_text(
+                coalesce(feedback.structured_feedback_json -> 'chips', '[]'::jsonb)))
+                as chips
+         from app.feedback_events as feedback
+         join app.messages as message on message.id = feedback.source_id
+        where feedback.source_type = 'reply'
+          and message.conversation_id = $1::uuid
+          and feedback.kind in ('triage_decline', 'candidate_not_interested')
+        order by feedback.recorded_at, feedback.id`,
+      [conversationId],
+    );
+    return Object.freeze(
+      result.rows.map((row) =>
+        Object.freeze({
+          actorKind: row.actor_kind,
+          actorMemberId: row.actor_member_id,
+          actorPersonId: row.actor_person_id,
+          chips: Object.freeze(row.chips ?? []),
+          kind: row.kind,
+          reasonText: row.reason_text,
+        }),
+      ),
+    );
+  });
+}
+
+/** Active suppressions of one Person at one Company, by reason and source. */
+export async function readActiveSuppressions(
+  companyId: string,
+  personId: string,
+): Promise<readonly Readonly<{ reason: string; sourceType: string }>[]> {
+  return withMigrator(async (owner) => {
+    const result = await owner.query<{ reason: string; sourceType: string }>(
+      `select suppression.reason, suppression.source_type as "sourceType"
+         from app.company_suppressions as suppression
+        where suppression.company_id = $1::uuid
+          and suppression.person_id = $2::uuid
+          and suppression.is_active`,
+      [companyId, personId],
+    );
+    return Object.freeze(result.rows.map((row) => Object.freeze(row)));
   });
 }

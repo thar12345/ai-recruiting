@@ -2,6 +2,8 @@
 
 import type { Ref } from "react";
 
+import type { Route } from "next";
+import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import {
   CircleAlertIcon,
@@ -11,7 +13,14 @@ import {
 } from "lucide-react";
 
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 
 import type { TriageBanner } from "../view-model";
 import { triageMutationAttribute } from "./triage-page-props";
@@ -87,7 +96,6 @@ function BannerText({ banner }: { banner: TriageBanner }) {
     case "reopened_after_not_interested": {
       const { date, name } = closing(banner);
       const candidate = banner.candidateName ?? t("people.theCandidate");
-      // Open Company page waits for the Company slug on the thread read.
       if (banner.suppressed && banner.companyName !== null) {
         const company = banner.companyName;
         return date === null
@@ -131,6 +139,28 @@ function BannerText({ banner }: { banner: TriageBanner }) {
   }
 }
 
+/** TS26's View note: the note exactly as it was submitted. */
+function SubmissionNote({ note }: { note: string }) {
+  const t = useTranslations("Product.Triage");
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={<Button size="sm" type="button" variant="outline" />}
+      >
+        {t("banners.viewNote")}
+      </PopoverTrigger>
+      <PopoverContent align="end">
+        <PopoverHeader>
+          <PopoverTitle className="type-overlay-title">
+            {t("banners.noteTitle")}
+          </PopoverTitle>
+        </PopoverHeader>
+        <p className="type-body break-words whitespace-pre-wrap">{note}</p>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 /** §E, TS19–TS30: at most two, in the view model's order. */
 export function ThreadBanners({
   banners,
@@ -167,6 +197,17 @@ export function ThreadBanners({
             >
               {t("banners.tryAgain")}
             </Button>
+          ) : banner.kind === "reopened_after_not_interested" &&
+            banner.suppressed &&
+            banner.companySlug !== null ? (
+            <Link
+              className={buttonVariants({ size: "sm", variant: "outline" })}
+              href={`/companies/${banner.companySlug}` as Route}
+            >
+              {t("banners.openCompanyPage")}
+            </Link>
+          ) : banner.kind === "submitted" && banner.note !== null ? (
+            <SubmissionNote note={banner.note} />
           ) : banner.kind === "tagged" && changeTagOffered ? (
             <Button
               onClick={onChangeTag}

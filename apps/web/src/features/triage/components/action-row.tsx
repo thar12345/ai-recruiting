@@ -5,12 +5,22 @@ import { useId } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
 import {
   triageActionButtons,
   type TriageActionButtonName,
   type TriageActionDisabledReason,
+  type TriageCloseReason,
+  type TriageDecisionDialogName,
+  type TriageRecordedReasons,
   type TriageThreadFooter,
 } from "../view-model";
 import { TriageStatePillBadge } from "./state-pill";
@@ -18,19 +28,32 @@ import { TriageStatePillBadge } from "./state-pill";
 type Translate = ReturnType<typeof useTranslations<"Product.Triage">>;
 
 function reasonKey(reason: TriageActionDisabledReason): string {
-  return reason.kind === "conflict"
-    ? `conflict:${reason.changedByDisplayName ?? ""}`
-    : reason.kind;
+  switch (reason.kind) {
+    case "conflict":
+      return `conflict:${reason.changedByDisplayName ?? ""}`;
+    case "already_suppressed":
+      return `already_suppressed:${reason.companyName ?? ""}`;
+    default:
+      return reason.kind;
+  }
 }
 
 export function actionReasonText(
   reason: TriageActionDisabledReason,
   t: Translate,
 ): string {
-  if (reason.kind !== "conflict") return t(`actions.reason.${reason.kind}`);
-  return reason.changedByDisplayName === null
-    ? t("actions.reason.conflictUnnamed")
-    : t("actions.reason.conflict", { name: reason.changedByDisplayName });
+  switch (reason.kind) {
+    case "conflict":
+      return reason.changedByDisplayName === null
+        ? t("actions.reason.conflictUnnamed")
+        : t("actions.reason.conflict", { name: reason.changedByDisplayName });
+    case "already_suppressed":
+      return t("actions.reason.already_suppressed", {
+        company: reason.companyName ?? t("people.thisCompany"),
+      });
+    default:
+      return t(`actions.reason.${reason.kind}`);
+  }
 }
 
 /** A §F reason line; a conflict carries its Reload. */
@@ -79,7 +102,57 @@ const buttonVariants: Record<TriageActionButtonName, "default" | "outline"> = {
   submit: "default",
 };
 
-/** TS35: the row is replaced by the outcome, with nothing to press. */
+function closeReasonText(reason: TriageCloseReason, t: Translate): string {
+  return reason.kind === "chip"
+    ? t(`decisions.chipsInline.${reason.code}`)
+    : reason.text;
+}
+
+/** Decision 8: every chip and the whole of the Member's words. */
+function RecordedReasons({ reasons }: { reasons: TriageRecordedReasons }) {
+  const t = useTranslations("Product.Triage");
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button
+            className="h-auto px-0"
+            size="sm"
+            type="button"
+            variant="underlined-link"
+          />
+        }
+      >
+        {t("actions.viewReasons")}
+      </PopoverTrigger>
+      <PopoverContent align="start">
+        <PopoverHeader>
+          <PopoverTitle className="type-overlay-title">
+            {t("actions.reasonsTitle")}
+          </PopoverTitle>
+        </PopoverHeader>
+        {reasons.chips.length === 0 ? null : (
+          <ul className="flex list-disc flex-col gap-1 pl-5 type-body">
+            {reasons.chips.map((chip, index) => (
+              <li key={`${index}:${chip.kind}`}>
+                {chip.kind === "standard"
+                  ? t(`decisions.chips.${chip.code}`)
+                  : chip.label}
+              </li>
+            ))}
+          </ul>
+        )}
+        {reasons.text === null ? null : (
+          <p className="type-body break-words whitespace-pre-wrap">
+            {reasons.text}
+          </p>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** TS35: the row is replaced by the outcome, with only View reasons to press. */
 function ClosedFooter({
   footer,
 }: {
@@ -87,8 +160,36 @@ function ClosedFooter({
 }) {
   const t = useTranslations("Product.Triage");
   const format = useFormatter();
+  const name = footer.handledByDisplayName ?? t("people.someMember");
+  const date =
+    footer.handledAt === null
+      ? null
+      : format.dateTime(new Date(footer.handledAt), "dayMonth");
+  let text: string;
+  if (
+    footer.reason !== null &&
+    (footer.outcome === "declined" || footer.outcome === "not_interested")
+  ) {
+    const reason = closeReasonText(footer.reason, t);
+    text =
+      date === null
+        ? t(`actions.closedWithReasonNoDate.${footer.outcome}`, {
+            name,
+            reason,
+          })
+        : t(`actions.closedWithReason.${footer.outcome}`, {
+            date,
+            name,
+            reason,
+          });
+  } else {
+    text =
+      date === null
+        ? t(`actions.closedNoDate.${footer.outcome}`, { name })
+        : t(`actions.closed.${footer.outcome}`, { date, name });
+  }
   return (
-    <p className="flex flex-wrap items-center gap-2 type-body">
+    <div className="flex flex-wrap items-center gap-2 type-body">
       <TriageStatePillBadge
         pill={{
           kind: "closed",
@@ -101,30 +202,31 @@ function ClosedFooter({
                 : "neutral",
         }}
       />
-      <span>
-        {footer.handledAt === null
-          ? t(`actions.closedNoDate.${footer.outcome}`, {
-              name: footer.handledByDisplayName ?? t("people.someMember"),
-            })
-          : t(`actions.closed.${footer.outcome}`, {
-              date: format.dateTime(new Date(footer.handledAt), "dayMonth"),
-              name: footer.handledByDisplayName ?? t("people.someMember"),
-            })}
-      </span>
-    </p>
+      <p className="min-w-0 break-words">{text}</p>
+      {footer.recordedReasons === null ? null : (
+        <RecordedReasons reasons={footer.recordedReasons} />
+      )}
+    </div>
   );
 }
 
 /**
- * §F, pinned under the thread. Every button is off in phase 1; each stays
- * focusable so its reason, in its description and on a line beneath the row,
- * is reachable by keyboard.
+ * §F, pinned under the thread. A disabled button stays focusable so its
+ * reason, in its description and on a line beneath the row, is reachable by
+ * keyboard. Submit, Decline and Not interested open their dialogs; Reply has
+ * no command until reply sending lands.
  */
 export function ActionRow({
   footer,
+  onDecide,
   onReload,
 }: {
   footer: Exclude<TriageThreadFooter, { kind: "unmatched" }>;
+  /** Absent where no decision can be offered: the unmatched workspace. */
+  onDecide?: (
+    decision: TriageDecisionDialogName,
+    trigger: HTMLButtonElement,
+  ) => void;
   onReload: () => void;
 }) {
   const t = useTranslations("Product.Triage");
@@ -162,6 +264,10 @@ export function ActionRow({
                   name === "not_interested" && notInterestedButtonClass,
                 )}
                 key={name}
+                onClick={(event) => {
+                  if (!button.enabled || name === "reply") return;
+                  onDecide?.(name, event.currentTarget);
+                }}
                 type="button"
                 variant={buttonVariants[name]}
               >
