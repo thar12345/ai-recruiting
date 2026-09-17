@@ -1014,6 +1014,14 @@ activates no hosted gate or provider credential, authorizes no paid effect and
 sends no email. A committed revocation blocks future admissions; it does not
 cancel an already admitted or in-flight provider effect.
 
+The chat-driven Sourcing rebuild's search spec, field catalog, compiler and
+diff exist as pure, provider-free code pinned by golden tests
+(`packages/contracts/src/sourcing-search-spec.ts`,
+`packages/contracts/src/sourcing-field-catalog.ts`,
+`packages/application/src/sourcing-search-compiler.ts`); nothing in the running
+product calls them yet, and the Sourcing tab remains one of the fixture-backed
+product states this document's opening paragraph describes.
+
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
 deployment merely because a target document describes it.

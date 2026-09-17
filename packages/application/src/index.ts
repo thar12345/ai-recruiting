@@ -1464,6 +1464,23 @@ export {
   type TriageReplySendStorePort,
 } from "./triage/reply-send.ts";
 export {
+  compileSourcingSearch,
+  describeSourcingSearchChips,
+  diffSourcingSearchSpecs,
+  type CompiledSourcingSearch,
+  type CompiledSourcingSort,
+  type CompiledSourcingSortEntry,
+  type CompiledSourcingWireLeaf,
+  type CompiledSourcingWireNode,
+  type CompileSourcingSearchError,
+  type CompileSourcingSearchErrorCode,
+  type CompileSourcingSearchOptions,
+  type CompileSourcingSearchResult,
+  type SourcingSearchChip,
+  type SourcingSearchChipFormat,
+  type SourcingSearchSpecDiff,
+} from "./sourcing-search-compiler.ts";
+export {
   dismissUnmatchedReplyOutcomes,
   isUnmatchedLinkEligibleMembershipState,
   linkUnmatchedReplyOutcomes,

@@ -63,6 +63,12 @@ context for **ranking**; the agent may suggest a filter from them but never appl
   ranking signal.
 - Turn latency is the main experience risk. Targets are 5–10 seconds for a simple turn and 15–30
   seconds for a vague one; measure in the first chat slice before adding tools.
+- Company exclude compiles to `company_name not_in` on the parallel display names the catalog
+  filter carries, not to a company-id exclusion: `not_in` on `company_id` was never executed
+  against the account, only `in`. A model-selected company exclusion is therefore only as precise
+  as the resolved name string, and a person whose employer name varies from the resolved literal
+  will not be excluded by id. `packages/contracts/src/sourcing-field-catalog.ts`'s `current_company`
+  and `past_company` rows carry this in their `providerPath` comment.
 
 ## Scope
 
@@ -138,8 +144,9 @@ chips and computes the diff.
   say in a sentence.
 - The compiler reuses only verified provider facts from the deleted manifest: the `=>` and `=<`
   operators, enum filters as an OR of equalities, the closed seniority and function
-  vocabularies, the `(.)`, `[.]` and `(!)` text operators, inverted start-date operators for
-  tenure, and `all_of` versus `and` for same-employment correlation.
+  vocabularies, the `(.)` and `(!)` text operators, and inverted start-date operators for
+  tenure. Same-employment correlation compiles to a plain `and` group; `all_of` is never
+  emitted, because only the executed `and` semantics were verified.
 
 **The method.** Nothing is written per example prompt. The versioned prompt teaches a method:
 split the request into pieces, route each piece, test the result against real data, state
@@ -212,22 +219,22 @@ C  smart agent, one tool each                                      └─► F8 
 D  judgement ranking, hardening                                                                   └─► F13 ─► F14
 ```
 
-| ID  | Outcome                                                                                             | Branch | Base branch/PR | Base SHA | Depends on | Owner | Status  | PR  | Tracking |
-| --- | --------------------------------------------------------------------------------------------------- | ------ | -------------- | -------- | ---------- | ----- | ------- | --- | -------- |
-| F1  | Search spec, field catalog, compiler and diff: pure code pinned by golden tests                     | TBD    | `main`         | TBD      | N/A        | TBD   | Planned | N/A | PRO-251  |
-| F2  | The tab shows the stored strategy instead of fixtures; removing a chip saves a new version          | TBD    | F1             | TBD      | F1         | TBD   | Planned | N/A | PRO-252  |
-| F3  | Chat plumbing with a fake agent: send, thinking bubble, canned reply and chips, failure states      | TBD    | F2             | TBD      | F2         | TBD   | Planned | N/A | PRO-253  |
-| F4  | Real agent with no tools: prompt, OpenAI adapter, Brains as context, eval corpus started            | TBD    | F3             | TBD      | F3         | TBD   | Planned | N/A | PRO-254  |
-| F5  | Approve an exact version; any later change withdraws approval; Run unlocks                          | TBD    | F4             | TBD      | F4         | TBD   | Planned | N/A | PRO-255  |
-| F6  | Run: one people search, persisted People and surfaced Candidacies, real rows in the table           | TBD    | F5             | TBD      | F5         | TBD   | Planned | N/A | PRO-256  |
-| F7  | Code-signal ranking; trajectory and tenure columns from real job history                            | TBD    | F6             | TBD      | F6         | TBD   | Planned | N/A | PRO-257  |
-| F8  | Tool `resolve`: named things become exact dataset values; the bounded tool loop and grounding check | TBD    | F7             | TBD      | F7         | TBD   | Planned | N/A | PRO-258  |
-| F9  | Tool `preview_people`: match count, zero-result self-repair, sample profiles                        | TBD    | F8             | TBD      | F8         | TBD   | Planned | N/A | PRO-259  |
-| F10 | Tool `explore_values`: the agent learns the dataset's real vocabulary                               | TBD    | F9             | TBD      | F9         | TBD   | Planned | N/A | PRO-260  |
-| F11 | Tool `find_companies`: any kind of company becomes an explicit, editable list                       | TBD    | F10            | TBD      | F10        | TBD   | Planned | N/A | PRO-261  |
-| F12 | Tool `web_search`: facts outside the dataset, always resolved before use                            | TBD    | F11            | TBD      | F11        | TBD   | Planned | N/A | PRO-262  |
-| F13 | Judgement criteria scored in batches and blended into the rank by code                              | TBD    | F12            | TBD      | F12        | TBD   | Planned | N/A | PRO-263  |
-| F14 | Live canary, latency measurement, final documentation pass                                          | TBD    | F13            | TBD      | F13        | TBD   | Planned | N/A | PRO-264  |
+| ID  | Outcome                                                                                             | Branch                      | Base branch/PR                    | Base SHA   | Depends on | Owner | Status      | PR  | Tracking |
+| --- | --------------------------------------------------------------------------------------------------- | --------------------------- | --------------------------------- | ---------- | ---------- | ----- | ----------- | --- | -------- |
+| F1  | Search spec, field catalog, compiler and diff: pure code pinned by golden tests                     | `feat/sourcing-search-spec` | `docs/sourcing-chat-architecture` | `2390e618` | N/A        | TBD   | In progress | N/A | PRO-251  |
+| F2  | The tab shows the stored strategy instead of fixtures; removing a chip saves a new version          | TBD                         | F1                                | TBD        | F1         | TBD   | Planned     | N/A | PRO-252  |
+| F3  | Chat plumbing with a fake agent: send, thinking bubble, canned reply and chips, failure states      | TBD                         | F2                                | TBD        | F2         | TBD   | Planned     | N/A | PRO-253  |
+| F4  | Real agent with no tools: prompt, OpenAI adapter, Brains as context, eval corpus started            | TBD                         | F3                                | TBD        | F3         | TBD   | Planned     | N/A | PRO-254  |
+| F5  | Approve an exact version; any later change withdraws approval; Run unlocks                          | TBD                         | F4                                | TBD        | F4         | TBD   | Planned     | N/A | PRO-255  |
+| F6  | Run: one people search, persisted People and surfaced Candidacies, real rows in the table           | TBD                         | F5                                | TBD        | F5         | TBD   | Planned     | N/A | PRO-256  |
+| F7  | Code-signal ranking; trajectory and tenure columns from real job history                            | TBD                         | F6                                | TBD        | F6         | TBD   | Planned     | N/A | PRO-257  |
+| F8  | Tool `resolve`: named things become exact dataset values; the bounded tool loop and grounding check | TBD                         | F7                                | TBD        | F7         | TBD   | Planned     | N/A | PRO-258  |
+| F9  | Tool `preview_people`: match count, zero-result self-repair, sample profiles                        | TBD                         | F8                                | TBD        | F8         | TBD   | Planned     | N/A | PRO-259  |
+| F10 | Tool `explore_values`: the agent learns the dataset's real vocabulary                               | TBD                         | F9                                | TBD        | F9         | TBD   | Planned     | N/A | PRO-260  |
+| F11 | Tool `find_companies`: any kind of company becomes an explicit, editable list                       | TBD                         | F10                               | TBD        | F10        | TBD   | Planned     | N/A | PRO-261  |
+| F12 | Tool `web_search`: facts outside the dataset, always resolved before use                            | TBD                         | F11                               | TBD        | F11        | TBD   | Planned     | N/A | PRO-262  |
+| F13 | Judgement criteria scored in batches and blended into the rank by code                              | TBD                         | F12                               | TBD        | F12        | TBD   | Planned     | N/A | PRO-263  |
+| F14 | Live canary, latency measurement, final documentation pass                                          | TBD                         | F13                               | TBD        | F13        | TBD   | Planned     | N/A | PRO-264  |
 
 Why this order:
 
@@ -291,7 +298,8 @@ shared local and provider state.
 
 ## Progress log
 
-| Date       | SHA        | Change or evidence                                                                                       | Next step                                 |
-| ---------- | ---------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| 2026-09-17 | `051d42ba` | Plan drafted from a read-only review of the base.                                                        | Owner review of open decisions.           |
-| 2026-09-17 | `f0c3c592` | Delivery split into fourteen sequential features; Linear project and tickets PRO-251 to PRO-264 created. | Owner review of open decisions; start F1. |
+| Date       | SHA        | Change or evidence                                                                                                                                                                                                                                                      | Next step                                                         |
+| ---------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| 2026-09-17 | `051d42ba` | Plan drafted from a read-only review of the base.                                                                                                                                                                                                                       | Owner review of open decisions.                                   |
+| 2026-09-17 | `f0c3c592` | Delivery split into fourteen sequential features; Linear project and tickets PRO-251 to PRO-264 created.                                                                                                                                                                | Owner review of open decisions; start F1.                         |
+| 2026-09-17 | `2390e618` | F1 implemented on `feat/sourcing-search-spec`: the field catalog, search spec, compiler, chip descriptors and diff landed as pure code with golden tests, including a parse-through check against the real Crust adapter's request schema. Nothing calls this code yet. | Open F1's PR against `docs/sourcing-chat-architecture`; start F2. |
