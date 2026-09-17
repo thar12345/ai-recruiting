@@ -1,0 +1,889 @@
+import type {
+  ReplyClassificationErrorCode,
+  TriageBadgeResult,
+  TriageCountsResult,
+  TriageInboxCursor,
+  TriageInboxPageResult,
+  TriageInboxRow,
+  TriageInboxScope,
+  TriageThreadView,
+} from "@provena/application";
+import {
+  canClassifyAgain,
+  deriveTriageInboxTab,
+  deriveTriageRowBadge,
+  isTriageThreadClosed,
+  isTriageThreadReopened,
+  replyClassificationStates,
+  replyLabelSources,
+  replyLabels,
+  triageCloseOutcomes,
+  triageConversationStatuses,
+  triageEdgeTags,
+  triageInboxTabs,
+  triageThreadStates,
+  type ReplyLabel,
+  type ReplyLabelSource,
+  type TriageCloseOutcome,
+  type TriageEdgeTag,
+  type TriageInboxTab,
+  type TriageThreadFacts,
+} from "@provena/domain";
+
+/*
+ * Every value here is a typed code. Copy is TRI-06's: it renders these codes
+ * from `Product.Triage.*` in `messages/en.json`, so nothing below is a
+ * user-visible string except data the reads already carry.
+ */
+
+export type TriageRegionData<View> =
+  | Readonly<{ status: "ready"; view: View }>
+  | Readonly<{ status: "not_found" }>
+  | Readonly<{ correlationId: string; status: "unavailable" }>;
+
+/** T18: My roles on every entry, All roles for a Member assigned no Role. */
+export function resolveTriageInboxScope(
+  requested: TriageInboxScope | null,
+  actorHasAssignedRoles: boolean,
+): TriageInboxScope {
+  if (requested !== null) return requested;
+  return actorHasAssignedRoles ? "my_roles" : "all_roles";
+}
+
+export type TriagePillTone =
+  "destructive" | "info" | "neutral" | "success" | "warning";
+
+/** The §B row badges, plus TS56's pill for a state the screen cannot read. */
+export type TriageStatePill =
+  | Readonly<{ kind: "content_not_available"; tone: "destructive" }>
+  | Readonly<{ kind: "needs_label"; tone: "warning" }>
+  | Readonly<{ kind: "classifying"; tone: "info" }>
+  | Readonly<{ kind: "unmatched"; tone: "warning" }>
+  | Readonly<{ kind: "reopened"; tone: "info" }>
+  | Readonly<{ kind: "different_address"; tone: "info" }>
+  | Readonly<{ kind: "stopping_at_provider"; tone: "info" }>
+  | Readonly<{
+      kind: "closed";
+      outcome: TriageCloseOutcome;
+      tone: TriagePillTone;
+    }>
+  | Readonly<{ kind: "tagged"; tag: TriageEdgeTag; tone: "neutral" }>
+  | Readonly<{ kind: "status_unavailable"; rawCode: string; tone: "neutral" }>;
+
+export type TriageStateRecognition =
+  | Readonly<{ kind: "recognised" }>
+  | Readonly<{ kind: "unrecognised"; rawCode: string }>;
+
+const rawCodePattern = /^[a-z0-9_]{1,64}$/u;
+
+/** A raw code is shown in monospace, so only an enum-shaped value is echoed. */
+function rawValue(value: unknown): string {
+  if (value === null) return "null";
+  return typeof value === "string" && rawCodePattern.test(value)
+    ? value
+    : "unrecognised";
+}
+
+function unrecognised(field: string, value: unknown): TriageStateRecognition {
+  return Object.freeze({
+    kind: "unrecognised",
+    rawCode: `${field}=${rawValue(value)}`,
+  });
+}
+
+function isMember(
+  values: readonly string[],
+  value: unknown,
+  nullable: boolean,
+): boolean {
+  if (value === null) return nullable;
+  return typeof value === "string" && values.includes(value);
+}
+
+/**
+ * TS56. The reads validate each closed set, so this guards what reaches the
+ * mapper by another route and the combinations the screen has no drawing for:
+ * the reserved `closed` status, a handled thread with no outcome, an unmatched
+ * thread carrying a label or a decision's outcome, and a dismissed matched one.
+ */
+export function recogniseTriageThreadFacts(
+  facts: TriageThreadFacts,
+): TriageStateRecognition {
+  const closedSets: readonly (readonly [
+    string,
+    unknown,
+    readonly string[],
+    boolean,
+  ])[] = [
+    ["status", facts.status, triageConversationStatuses, false],
+    ["triage_state", facts.triageState, triageThreadStates, false],
+    ["close_outcome", facts.closeOutcome, triageCloseOutcomes, true],
+    [
+      "classification_state",
+      facts.classificationState,
+      replyClassificationStates,
+      false,
+    ],
+    ["current_label", facts.currentLabel, replyLabels, true],
+    ["current_label_source", facts.currentLabelSource, replyLabelSources, true],
+    ["edge_tag", facts.edgeTag, triageEdgeTags, true],
+  ];
+  for (const [field, value, values, nullable] of closedSets) {
+    if (!isMember(values, value, nullable)) return unrecognised(field, value);
+  }
+  if (facts.status === "closed") return unrecognised("status", facts.status);
+  if (facts.triageState === "handled" && facts.closeOutcome === null) {
+    return unrecognised("close_outcome", null);
+  }
+  if (facts.status === "unmatched" && facts.currentLabel !== null) {
+    return unrecognised("current_label", facts.currentLabel);
+  }
+  // Dismissed is the only way an unmatched reply closes, and only an unmatched
+  // reply is dismissed.
+  if (
+    facts.closeOutcome !== null &&
+    (facts.status === "unmatched") !== (facts.closeOutcome === "dismissed")
+  ) {
+    return unrecognised("close_outcome", facts.closeOutcome);
+  }
+  return Object.freeze({ kind: "recognised" });
+}
+
+/** Checks exhaustiveness at compile time and falls back for a runtime stray. */
+function unhandled<Fallback>(value: never, fallback: Fallback): Fallback {
+  return fallback;
+}
+
+function closedPillTone(outcome: TriageCloseOutcome): TriagePillTone | null {
+  switch (outcome) {
+    case "submitted":
+      return "success";
+    case "declined":
+    case "dismissed":
+      return "neutral";
+    case "not_interested":
+      return "destructive";
+    default:
+      return unhandled(outcome, null);
+  }
+}
+
+function statusUnavailable(rawCode: string): TriageStatePill {
+  return Object.freeze({
+    kind: "status_unavailable",
+    rawCode,
+    tone: "neutral",
+  });
+}
+
+/** The one pill a row or thread carries, by the §B priority table. */
+export function toTriageStatePill(
+  facts: TriageThreadFacts,
+  options: Readonly<{ showClosed: boolean }>,
+): TriageStatePill | null {
+  const recognition = recogniseTriageThreadFacts(facts);
+  if (recognition.kind === "unrecognised") {
+    return statusUnavailable(recognition.rawCode);
+  }
+  const badge = deriveTriageRowBadge(facts, options);
+  if (badge === null) return null;
+  switch (badge) {
+    case "content_not_available":
+      return Object.freeze({ kind: badge, tone: "destructive" });
+    case "needs_label":
+      return Object.freeze({ kind: badge, tone: "warning" });
+    case "classifying":
+      return Object.freeze({ kind: badge, tone: "info" });
+    case "unmatched":
+      return Object.freeze({ kind: badge, tone: "warning" });
+    case "reopened":
+      return Object.freeze({ kind: badge, tone: "info" });
+    case "different_address":
+      return Object.freeze({ kind: badge, tone: "info" });
+    case "stopping_at_provider":
+      return Object.freeze({ kind: badge, tone: "info" });
+    case "closed": {
+      const outcome = facts.closeOutcome;
+      const tone = outcome === null ? null : closedPillTone(outcome);
+      return outcome === null || tone === null
+        ? statusUnavailable(`close_outcome=${rawValue(outcome)}`)
+        : Object.freeze({ kind: badge, outcome, tone });
+    }
+    case "tagged":
+      return facts.edgeTag === null
+        ? statusUnavailable("edge_tag=null")
+        : Object.freeze({ kind: badge, tag: facts.edgeTag, tone: "neutral" });
+    default:
+      return unhandled(badge, statusUnavailable(`badge=${rawValue(badge)}`));
+  }
+}
+
+export type TriageRowSecondLine =
+  /** TS9: an unmatched row reads its subject, not a snippet. */
+  | Readonly<{ kind: "subject"; subject: string | null }>
+  /** TS7: the latest inbound body has not arrived. */
+  | Readonly<{ kind: "content_not_available" }>
+  | Readonly<{ kind: "snippet"; outbound: boolean; snippet: string }>
+  | Readonly<{ kind: "empty" }>;
+
+export type TriageInboxRowView = Readonly<{
+  candidateName: string | null;
+  conversationId: string;
+  lastActivityAt: string;
+  pill: TriageStatePill | null;
+  /** TS9 names the receiving mailbox on an unmatched row. */
+  receivingMailboxAddress: string | null;
+  secondLine: TriageRowSecondLine;
+  senderAddress: string | null;
+  unmatched: boolean;
+  unread: boolean;
+}>;
+
+export type TriageInboxGroupView = Readonly<{
+  companyId: string | null;
+  companyName: string | null;
+  /** Stable across pages for a React key; null ids are an unresolved Role. */
+  key: string;
+  roleId: string | null;
+  roleTitle: string | null;
+  rows: readonly TriageInboxRowView[];
+}>;
+
+function toRowSecondLine(row: TriageInboxRow): TriageRowSecondLine {
+  if (row.facts.status === "unmatched") {
+    return Object.freeze({ kind: "subject", subject: row.subject });
+  }
+  if (
+    row.latestMessageDirection === "inbound" &&
+    !row.facts.latestInboundContentAvailable
+  ) {
+    return Object.freeze({ kind: "content_not_available" });
+  }
+  if (row.snippet === null) return Object.freeze({ kind: "empty" });
+  return Object.freeze({
+    kind: "snippet",
+    outbound: row.latestMessageDirection === "outbound",
+    snippet: row.snippet,
+  });
+}
+
+export function toTriageInboxRowView(
+  row: TriageInboxRow,
+  options: Readonly<{ showClosed: boolean }>,
+): TriageInboxRowView {
+  return Object.freeze({
+    candidateName: row.candidateName,
+    conversationId: row.conversationId,
+    lastActivityAt: row.lastActivityAt,
+    pill: toTriageStatePill(row.facts, options),
+    receivingMailboxAddress: row.receivingMailboxAddress,
+    secondLine: toRowSecondLine(row),
+    senderAddress: row.senderAddress,
+    unmatched: row.facts.status === "unmatched",
+    unread: row.unread,
+  });
+}
+
+/**
+ * The read returns rows already in group order, so a group is a run of rows
+ * sharing a Company and Role. Pass every loaded page's rows together; a group
+ * split across a page boundary joins again here.
+ */
+export function groupTriageInboxRows(
+  rows: readonly TriageInboxRow[],
+  options: Readonly<{ showClosed: boolean }>,
+): readonly TriageInboxGroupView[] {
+  const groups: {
+    companyId: string | null;
+    companyName: string | null;
+    key: string;
+    roleId: string | null;
+    roleTitle: string | null;
+    rows: TriageInboxRowView[];
+  }[] = [];
+  for (const row of rows) {
+    const key = `${row.companyId ?? "none"}:${row.roleId ?? "none"}`;
+    let group = groups.at(-1);
+    if (group?.key !== key) {
+      group = {
+        companyId: row.companyId,
+        companyName: row.companyName,
+        key,
+        roleId: row.roleId,
+        roleTitle: row.roleTitle,
+        rows: [],
+      };
+      groups.push(group);
+    }
+    group.rows.push(toTriageInboxRowView(row, options));
+  }
+  return Object.freeze(
+    groups.map((group) =>
+      Object.freeze({ ...group, rows: Object.freeze(group.rows) }),
+    ),
+  );
+}
+
+export type TriageInboxEmptyState =
+  | Readonly<{ kind: "none" }>
+  /** TS49. */
+  | Readonly<{ kind: "tab_empty"; tab: TriageInboxTab }>
+  /** TS3. */
+  | Readonly<{
+      kind: "no_search_results";
+      search: string;
+      tab: TriageInboxTab;
+    }>;
+
+export type TriageInboxView = Readonly<{
+  actorHasAssignedRoles: boolean;
+  emptyState: TriageInboxEmptyState;
+  generatedAt: string;
+  groups: readonly TriageInboxGroupView[];
+  includeClosed: boolean;
+  nextCursor: TriageInboxCursor | null;
+  /** Kept so Show more can regroup every loaded page's rows together. */
+  rows: readonly TriageInboxRow[];
+  scope: TriageInboxScope;
+  search: string | null;
+  tab: TriageInboxTab;
+}>;
+
+export function toTriageInboxView(
+  page: Extract<TriageInboxPageResult, { outcome: "loaded" }>,
+  query: Readonly<{
+    cursor: TriageInboxCursor | null;
+    includeClosed: boolean;
+    scope: TriageInboxScope;
+    search: string | null;
+    tab: TriageInboxTab;
+  }>,
+): TriageInboxView {
+  const search = query.search?.trim() ?? "";
+  // A later page arriving empty follows rows already drawn, so it is not TS49.
+  const emptyState: TriageInboxEmptyState =
+    page.rows.length > 0 || query.cursor !== null
+      ? Object.freeze({ kind: "none" })
+      : search.length > 0
+        ? Object.freeze({ kind: "no_search_results", search, tab: query.tab })
+        : Object.freeze({ kind: "tab_empty", tab: query.tab });
+  return Object.freeze({
+    actorHasAssignedRoles: page.actorHasAssignedRoles,
+    emptyState,
+    generatedAt: page.generatedAt,
+    groups: groupTriageInboxRows(page.rows, {
+      showClosed: query.includeClosed,
+    }),
+    includeClosed: query.includeClosed,
+    nextCursor: page.nextCursor,
+    rows: page.rows,
+    scope: query.scope,
+    search: query.search,
+    tab: query.tab,
+  });
+}
+
+export type TriageCountsView = Readonly<{
+  actorHasAssignedRoles: boolean;
+  counts: Readonly<Record<TriageInboxTab, number>>;
+  generatedAt: string;
+  scope: TriageInboxScope;
+}>;
+
+export function toTriageCountsView(
+  result: Extract<TriageCountsResult, { outcome: "loaded" }>,
+  scope: TriageInboxScope,
+): TriageCountsView {
+  return Object.freeze({
+    actorHasAssignedRoles: result.actorHasAssignedRoles,
+    counts: result.counts,
+    generatedAt: result.generatedAt,
+    scope,
+  });
+}
+
+export type TriageTabView = Readonly<{
+  /** Null draws the tab name alone: zero, loading (TS51) or unavailable (TS55). */
+  count: number | null;
+  tab: TriageInboxTab;
+}>;
+
+/** Pass null while the counts are loading. Unavailable is never a zero. */
+export function toTriageTabs(
+  counts: TriageRegionData<TriageCountsView> | null,
+): readonly TriageTabView[] {
+  return Object.freeze(
+    triageInboxTabs.map((tab) => {
+      const count = counts?.status === "ready" ? counts.view.counts[tab] : null;
+      return Object.freeze({
+        count: count === null || count === 0 ? null : count,
+        tab,
+      });
+    }),
+  );
+}
+
+/**
+ * TS50 means nothing anywhere: every tab known to be zero across All roles,
+ * with no search, Company or Role filter and Show closed off. Anything
+ * narrower is TS49 or TS3, and unknown counts are never empty.
+ */
+export function isTriageInboxEmpty(
+  counts: TriageRegionData<TriageCountsView> | null,
+  query: Readonly<{
+    companyId: string | null;
+    includeClosed: boolean;
+    roleId: string | null;
+    search: string | null;
+  }>,
+): boolean {
+  return (
+    counts?.status === "ready" &&
+    counts.view.scope === "all_roles" &&
+    query.companyId === null &&
+    query.roleId === null &&
+    !query.includeClosed &&
+    (query.search?.trim() ?? "") === "" &&
+    triageInboxTabs.every((tab) => counts.view.counts[tab] === 0)
+  );
+}
+
+export type TriageBadgeView = Readonly<{ count: number; generatedAt: string }>;
+
+export function toTriageBadgeView(
+  result: Extract<TriageBadgeResult, { outcome: "loaded" }>,
+): TriageBadgeView {
+  return Object.freeze({
+    count: result.count,
+    generatedAt: result.generatedAt,
+  });
+}
+
+/** The sidebar badge's number: absent at zero and whenever not ready. */
+export function toTriageBadgeCount(
+  badge: TriageRegionData<TriageBadgeView> | null,
+): number | null {
+  return badge?.status === "ready" && badge.view.count > 0
+    ? badge.view.count
+    : null;
+}
+
+/** TS22's seven reasons. */
+export type TriageClassificationFailureReason =
+  | "not_configured"
+  | "out_of_credit"
+  | "declined"
+  | "timed_out"
+  | "output_unusable"
+  | "retries_exhausted"
+  | "could_not_finish";
+
+export function toTriageClassificationFailureReason(
+  code: ReplyClassificationErrorCode | null,
+): TriageClassificationFailureReason {
+  switch (code) {
+    case "configuration_unavailable":
+    case "prompt_unavailable":
+      return "not_configured";
+    case "provider_credits_exhausted":
+      return "out_of_credit";
+    case "provider_refused":
+      return "declined";
+    case "provider_timeout":
+      return "timed_out";
+    case "reply_classification_output_invalid":
+      return "output_unusable";
+    case "workflow_retries_exhausted":
+      return "retries_exhausted";
+    case "provider_authentication_failed":
+    case "provider_permission_denied":
+    case "provider_rate_limited":
+    case "provider_unavailable":
+    case "provider_unknown_failure":
+    case null:
+      return "could_not_finish";
+    default:
+      return unhandled(code, "could_not_finish");
+  }
+}
+
+type ClosingFacts = Readonly<{
+  handledAt: string | null;
+  handledByDisplayName: string | null;
+}>;
+
+/** §E, in its order. At most two show; `toTriageThreadView` takes the first two. */
+export type TriageBanner =
+  /** TS19. */
+  | Readonly<{
+      kind: "ai_label";
+      label: ReplyLabel;
+      rationale: string | null;
+    }>
+  /** TS20. */
+  | Readonly<{ kind: "classifying" }>
+  /** TS21. */
+  | Readonly<{ kind: "awaiting_content" }>
+  /** TS22. */
+  | Readonly<{
+      kind: "classification_failed";
+      reason: TriageClassificationFailureReason;
+      tryAgainOffered: boolean;
+    }>
+  /** TS23. */
+  | Readonly<{ kind: "classification_not_enabled" }>
+  /** TS24: reopened after Declined, or after a dismissed unmatched reply. */
+  | (ClosingFacts &
+      Readonly<{
+        candidateName: string | null;
+        kind: "reopened";
+        outcome: "declined" | "dismissed";
+      }>)
+  /** TS25. */
+  | (ClosingFacts &
+      Readonly<{
+        candidateName: string | null;
+        companyId: string | null;
+        companyName: string | null;
+        kind: "reopened_after_not_interested";
+        suppressed: boolean;
+      }>)
+  /** TS26: closed as Submitted, or reopened after it. */
+  | (ClosingFacts & Readonly<{ kind: "submitted" }>)
+  /** TS27. */
+  | Readonly<{ kind: "stopping_at_provider" }>
+  /** TS28. */
+  | Readonly<{ kind: "stop_unconfirmed" }>
+  /** TS30. */
+  | Readonly<{
+      alternateAddress: string | null;
+      detail: string | null;
+      kind: "tagged";
+      tag: TriageEdgeTag;
+    }>;
+
+const maximumBanners = 2;
+
+/**
+ * Phase-3 facts arrive typed `null` until their migration widens them, so a
+ * flag is read through this rather than compared with a literal.
+ */
+function isOpenTask(value: boolean | null): boolean {
+  return value === true;
+}
+
+function classificationBanner(
+  thread: TriageThreadView,
+  conflict: TriageThreadConflict | null,
+): TriageBanner | null {
+  const badge = deriveTriageRowBadge(thread.facts, { showClosed: false });
+  switch (badge) {
+    case "content_not_available":
+      return Object.freeze({ kind: "awaiting_content" });
+    case "classifying":
+      return Object.freeze({ kind: "classifying" });
+    case "needs_label":
+      switch (thread.classification.state) {
+        case "failed":
+          return Object.freeze({
+            kind: "classification_failed",
+            reason: toTriageClassificationFailureReason(
+              thread.classification.errorCode,
+            ),
+            tryAgainOffered: isClassifyAgainOffered(thread, conflict),
+          });
+        case "not_enabled":
+          return Object.freeze({ kind: "classification_not_enabled" });
+        // Never requested is not a failure: the row still reads Needs a
+        // label and the overflow offers Classify again.
+        default:
+          return null;
+      }
+    default:
+      return null;
+  }
+}
+
+function decisionBanners(thread: TriageThreadView): TriageBanner[] {
+  const { closing, facts } = thread;
+  const closingFacts = {
+    handledAt: closing.handledAt,
+    handledByDisplayName: closing.handledByDisplayName,
+  };
+  const banners: TriageBanner[] = [];
+  if (isTriageThreadReopened(facts)) {
+    const outcome = closing.reopenedFromOutcome ?? facts.closeOutcome;
+    switch (outcome) {
+      case "declined":
+      case "dismissed":
+        banners.push({
+          ...closingFacts,
+          candidateName: thread.candidate?.name ?? null,
+          kind: "reopened",
+          outcome,
+        });
+        break;
+      case "not_interested":
+        banners.push({
+          ...closingFacts,
+          candidateName: thread.candidate?.name ?? null,
+          companyId: thread.companyId,
+          companyName: thread.companyName,
+          kind: "reopened_after_not_interested",
+          suppressed: thread.candidate?.suppressed ?? false,
+        });
+        break;
+      case "submitted":
+        banners.push({ ...closingFacts, kind: "submitted" });
+        break;
+      // Reopened with no recorded outcome: say nothing rather than guess.
+      case null:
+        break;
+      default:
+        unhandled(outcome, null);
+    }
+  } else if (
+    isTriageThreadClosed(facts) &&
+    facts.closeOutcome === "submitted"
+  ) {
+    banners.push({ ...closingFacts, kind: "submitted" });
+  }
+  if (isOpenTask(thread.operatorTasks.stopUnconfirmedOpen)) {
+    banners.push({ kind: "stop_unconfirmed" });
+  } else if (facts.providerStopPending) {
+    banners.push({ kind: "stopping_at_provider" });
+  }
+  return banners;
+}
+
+/** Classify again and TS22's Try again are one offer, off during a conflict. */
+function isClassifyAgainOffered(
+  thread: TriageThreadView,
+  conflict: TriageThreadConflict | null,
+): boolean {
+  return conflict === null && canClassifyAgain(thread.facts);
+}
+
+export function toTriageBanners(
+  thread: TriageThreadView,
+  conflict: TriageThreadConflict | null,
+): readonly TriageBanner[] {
+  const banners: TriageBanner[] = [];
+  if (thread.facts.currentLabelSource === "ai" && thread.label.current) {
+    banners.push({
+      kind: "ai_label",
+      label: thread.label.current,
+      rationale: thread.classification.rationale,
+    });
+  }
+  const classification = classificationBanner(thread, conflict);
+  if (classification !== null) banners.push(classification);
+  banners.push(...decisionBanners(thread));
+  if (thread.edgeTag !== null) {
+    banners.push({
+      alternateAddress: thread.edgeTag.alternateAddress,
+      detail: thread.edgeTag.detail,
+      kind: "tagged",
+      tag: thread.edgeTag.type,
+    });
+  }
+  return Object.freeze(
+    banners.slice(0, maximumBanners).map((banner) => Object.freeze(banner)),
+  );
+}
+
+/** Another Member's write, learned from a refused command (TS33). */
+export type TriageThreadConflict = Readonly<{
+  changedByDisplayName: string | null;
+}>;
+
+export type TriageActionDisabledReason =
+  /** TS56. */
+  | Readonly<{ kind: "unknown_state" }>
+  /** TS33. */
+  | Readonly<{ changedByDisplayName: string | null; kind: "conflict" }>
+  /**
+   * Phase 1 has no Decline, Not interested, Submit or Reply command. The §F
+   * reasons that need Sending and Submission facts join this union with the
+   * tickets that land those facts (TRI-09, TRI-10 and the reply send).
+   */
+  | Readonly<{ kind: "not_available_yet" }>;
+
+export type TriageActionButton =
+  | Readonly<{ enabled: true }>
+  | Readonly<{ enabled: false; reason: TriageActionDisabledReason }>;
+
+export const triageActionButtons = Object.freeze([
+  "submit",
+  "decline",
+  "reply",
+  "not_interested",
+] as const);
+
+export type TriageActionButtonName = (typeof triageActionButtons)[number];
+
+export type TriageThreadFooter =
+  | Readonly<{
+      buttons: Readonly<Record<TriageActionButtonName, TriageActionButton>>;
+      kind: "action_row";
+    }>
+  /** TS35: the row is replaced by the outcome. */
+  | (ClosingFacts & Readonly<{ kind: "closed"; outcome: TriageCloseOutcome }>)
+  /** §K. TS59 until linking and dismissal ship. */
+  | Readonly<{
+      kind: "unmatched";
+      linking: TriageActionButton;
+    }>;
+
+export type TriageLabelControl =
+  /** Unmatched threads have no label (§K). */
+  | Readonly<{ kind: "absent" }>
+  | Readonly<{
+      current: ReplyLabel | null;
+      kind: "enabled";
+      setAt: string | null;
+      setByMemberDisplayName: string | null;
+      source: ReplyLabelSource | null;
+    }>
+  /** TS14. */
+  | Readonly<{
+      current: ReplyLabel | null;
+      kind: "disabled";
+      reason:
+        | Readonly<{ kind: "awaiting_content" }>
+        | Readonly<{ kind: "unknown_state" }>
+        | Readonly<{ changedByDisplayName: string | null; kind: "conflict" }>;
+    }>;
+
+export type TriageThreadViewModel = Readonly<{
+  banners: readonly TriageBanner[];
+  /** The header overflow's Classify again (§C). */
+  classifyAgainOffered: boolean;
+  footer: TriageThreadFooter;
+  generatedAt: string;
+  labelControl: TriageLabelControl;
+  recognition: TriageStateRecognition;
+  /** Header pill; TS56 draws Status unavailable with its raw code. */
+  statePill: TriageStatePill | null;
+  /** Null for an unrecognised state: the screen does not guess a tab. */
+  tab: TriageInboxTab | null;
+  thread: TriageThreadView;
+}>;
+
+function disabled(reason: TriageActionDisabledReason): TriageActionButton {
+  return Object.freeze({ enabled: false, reason: Object.freeze(reason) });
+}
+
+function actionRow(reason: TriageActionDisabledReason): TriageThreadFooter {
+  const button = disabled(reason);
+  return Object.freeze({
+    buttons: Object.freeze({
+      decline: button,
+      not_interested: button,
+      reply: button,
+      submit: button,
+    }),
+    kind: "action_row",
+  });
+}
+
+function toFooter(
+  thread: TriageThreadView,
+  recognition: TriageStateRecognition,
+  conflict: TriageThreadConflict | null,
+): TriageThreadFooter {
+  if (recognition.kind === "unrecognised") {
+    return actionRow({ kind: "unknown_state" });
+  }
+  const { facts } = thread;
+  if (isTriageThreadClosed(facts) && facts.closeOutcome !== null) {
+    return Object.freeze({
+      handledAt: thread.closing.handledAt,
+      handledByDisplayName: thread.closing.handledByDisplayName,
+      kind: "closed",
+      outcome: facts.closeOutcome,
+    });
+  }
+  const reason: TriageActionDisabledReason =
+    conflict === null
+      ? { kind: "not_available_yet" }
+      : {
+          changedByDisplayName: conflict.changedByDisplayName,
+          kind: "conflict",
+        };
+  if (facts.status === "unmatched") {
+    return Object.freeze({ kind: "unmatched", linking: disabled(reason) });
+  }
+  return actionRow(reason);
+}
+
+function toLabelControl(
+  thread: TriageThreadView,
+  recognition: TriageStateRecognition,
+  conflict: TriageThreadConflict | null,
+): TriageLabelControl {
+  const current = thread.label.current;
+  if (recognition.kind === "unrecognised") {
+    return Object.freeze({
+      current,
+      kind: "disabled",
+      reason: Object.freeze({ kind: "unknown_state" }),
+    });
+  }
+  if (thread.facts.status === "unmatched") {
+    return Object.freeze({ kind: "absent" });
+  }
+  if (conflict !== null) {
+    return Object.freeze({
+      current,
+      kind: "disabled",
+      reason: Object.freeze({
+        changedByDisplayName: conflict.changedByDisplayName,
+        kind: "conflict",
+      }),
+    });
+  }
+  if (!thread.facts.latestInboundContentAvailable) {
+    return Object.freeze({
+      current,
+      kind: "disabled",
+      reason: Object.freeze({ kind: "awaiting_content" }),
+    });
+  }
+  return Object.freeze({
+    current,
+    kind: "enabled",
+    setAt: thread.label.setAt,
+    setByMemberDisplayName: thread.label.setByMemberDisplayName,
+    source: thread.label.source,
+  });
+}
+
+/**
+ * Maps the thread read's facts alone. `conflict` is the one input the read
+ * cannot carry: pass it after a command is refused as `triage_conflict`.
+ */
+export function toTriageThreadView(
+  thread: TriageThreadView,
+  generatedAt: string,
+  options: Readonly<{ conflict: TriageThreadConflict | null }> = {
+    conflict: null,
+  },
+): TriageThreadViewModel {
+  const recognition = recogniseTriageThreadFacts(thread.facts);
+  const recognised = recognition.kind === "recognised";
+  return Object.freeze({
+    banners: recognised
+      ? toTriageBanners(thread, options.conflict)
+      : Object.freeze([]),
+    classifyAgainOffered:
+      recognised && isClassifyAgainOffered(thread, options.conflict),
+    footer: toFooter(thread, recognition, options.conflict),
+    generatedAt,
+    labelControl: toLabelControl(thread, recognition, options.conflict),
+    recognition,
+    statePill: toTriageStatePill(thread.facts, { showClosed: true }),
+    tab: recognised ? deriveTriageInboxTab(thread.facts) : null,
+    thread,
+  });
+}
