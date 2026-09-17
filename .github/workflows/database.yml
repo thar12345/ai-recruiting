@@ -67,6 +67,9 @@ jobs:
       - name: Verify worker outbox dispatch and operator task access
         run: pnpm test:worker-foundation
 
+      - name: Verify AI prompt lifecycle
+        run: pnpm test:ai-prompt-foundation
+
       - name: Run database contract tests
         run: pnpm db:test
 

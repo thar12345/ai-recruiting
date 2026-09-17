@@ -43,6 +43,7 @@
     "typecheck:scripts": "tsc --project tsconfig.scripts.json --noEmit",
     "test": "pnpm db:generate && pnpm test:scripts && pnpm --recursive --if-present run test",
     "test:auth-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-auth-member-access.ts",
+    "test:ai-prompt-foundation": "tsx scripts/local/verify-ai-prompt-lifecycle.ts",
     "test:campaign-sequence-concurrency-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-campaign-sequence-concurrency.ts",
     "test:local-outreach-acceptance-concurrency": "pnpm local:members:require-empty && tsx scripts/local/verify-local-outreach-acceptance-concurrency.ts",
     "test:sending-launch-recovery": "tsx scripts/local/verify-sending-launch-recovery.ts",
@@ -74,7 +75,7 @@
     "format": "prettier . --write",
     "format:check": "prettier . --check",
     "check": "pnpm db:generate:check && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build:test && pnpm build:workflows:test",
-    "check:foundation": "pnpm check && pnpm local:setup && pnpm local:health && pnpm test:auth-foundation && pnpm test:worker-foundation && pnpm db:test && pnpm test:staging-ready-pool-admission-concurrency --confirm-disposable-local && pnpm test:sending-release-authority-concurrency --confirm-disposable-local && pnpm test:sending-release-effect-admission-concurrency --confirm-disposable-local && pnpm test:local-outreach-acceptance-concurrency && pnpm test:campaign-sequence-concurrency-foundation && pnpm db:drift && pnpm local:setup && pnpm test:sending-observation-concurrency && pnpm backup:recovery:smoke && pnpm local:setup && pnpm test:integration && pnpm test:enrollment-control-concurrency"
+    "check:foundation": "pnpm check && pnpm local:setup && pnpm local:health && pnpm test:auth-foundation && pnpm test:worker-foundation && pnpm test:ai-prompt-foundation && pnpm db:test && pnpm test:staging-ready-pool-admission-concurrency --confirm-disposable-local && pnpm test:sending-release-authority-concurrency --confirm-disposable-local && pnpm test:sending-release-effect-admission-concurrency --confirm-disposable-local && pnpm test:local-outreach-acceptance-concurrency && pnpm test:campaign-sequence-concurrency-foundation && pnpm db:drift && pnpm local:setup && pnpm test:sending-observation-concurrency && pnpm backup:recovery:smoke && pnpm local:setup && pnpm test:integration && pnpm test:enrollment-control-concurrency"
   },
   "engines": {
     "node": ">=24.19.0 <25",
