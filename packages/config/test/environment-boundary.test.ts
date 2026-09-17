@@ -76,6 +76,7 @@ describe("deployment environment boundaries", () => {
     "CRUSTDATA_API_KEY",
     "CONTACT_ENRICHMENT_ENABLED",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
+    "TRIAGE_CLASSIFIER_ENABLED",
   ])("rejects workflow-only %s from hosted web", (name) => {
     expect(() => assertWebDeploymentBoundary("staging", [name])).toThrow(name);
   });

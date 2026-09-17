@@ -189,8 +189,15 @@ serialized version and a database-observed authorization window before saying
 Live, and composes setup-only warming/joining mailboxes without inventing a
 provider row. Runtime-dependent mutations remain default-off.
 
-The production `/triage` route is an explicit unavailable boundary while the
-separate Triage project has no persisted consumer and screen. It renders no
+Triage's persisted consumer exists: `accept-reply-v1` consumes each reply
+handoff through `private.accept_reply_handoff`, which accepts the reply once,
+moves a matched candidacy to Replied, acknowledges the exact generation and
+requests a classification only when the workflows-only exact-`1`
+`TRIAGE_CLASSIFIER_ENABLED` gate is on; nothing consumes that request yet. A
+local, disposable-only `pnpm triage:backfill` accepts aged handoffs one per
+transaction without spending Sending's backfill budget. The production
+`/triage` route is still an explicit unavailable boundary while the Triage
+screen has not landed. It renders no
 fixture replies, counts, classifications or enabled reply actions. The richer
 Triage fixture component remains unmounted from production navigation for
 development reference only.

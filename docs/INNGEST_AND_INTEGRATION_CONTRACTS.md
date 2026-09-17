@@ -124,7 +124,7 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The 29 registered functions contain the triggerless PII-free canary, the
+The 31 registered functions contain the triggerless PII-free canary, the
 mutually exclusive generic, A2, and A3 dispatchers, the grounded Role Brain
 generator and weekly-diff generator, the Company Brain generator,
 `draft-campaign-copy-v1`,
@@ -134,8 +134,9 @@ the Company Brain refresh scheduler,
 the merged inactive-campaign launch and ready-mailbox join workers, the release,
 enrollment-control, webhook-processing and redaction workers,
 `reconcile-provider-v1`, the complete registered `reconcile-sending-v1`,
-`provision-role-sending-v1`, and
-`execute-provider-command-v1` and `renew-sending-days-v1` Sending workers. Their
+`provision-role-sending-v1`,
+`execute-provider-command-v1` and `renew-sending-days-v1` Sending workers, and
+Triage's `accept-reply-v1` with its failure handler. Their
 SND-07 runner uses worker-only database doors and the reviewed Instantly
 campaign adapter; missing provider configuration fails closed. Each provider
 effect still requires its exact durable transition, current generation and
@@ -223,6 +224,7 @@ The exact registered function IDs are:
 - `redact-webhook-payloads-v1`
 - `execute-provider-command-v1` and `execute-provider-command-v1-failure`
 - `renew-sending-days-v1`
+- `accept-reply-v1` and `accept-reply-v1-failure`
 
 This is a checked local/release contract, not evidence that these functions
 were synced to a hosted environment, that enrichment capability
@@ -280,7 +282,7 @@ Initial registry:
 | `provena/provider-command.execute.requested.v1`  | idempotent provider command               | provider command executor   |
 | `provena/role-sending.setup.requested.v1`        | sending domain                            | `provision-role-sending-v1` |
 | `provena/role-sending.mailbox.requested.v1`      | sending inbox                             | `provision-role-sending-v1` |
-| `provena/reply.classify.requested.v1`            | Reply                                     | classifier                  |
+| `provena/reply.classify.requested.v1`            | Reply                                     | `accept-reply-v1`           |
 | `provena/message-draft.generate.requested.v1`    | Message Draft                             | `generate-message-draft-v1` |
 | `provena/triage-classification.run.requested.v1` | reply classification job                  | `classify-reply-v1`         |
 | `provena/triage-reply.send.requested.v1`         | Triage reply send                         | `send-triage-reply-v1`      |
@@ -322,6 +324,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `enrich-publication-v1` (registered)            | strict publication event                            | integration | 2       | 2 total; 1 per Role                  |
 | `execute-provider-command-v1`                   | provider command event                              | interactive | 8       | 4 total; 1 per Role                  |
 | `renew-sending-days-v1`                         | `*/15 * * * *` cron                                 | integration | 8       | 1 per environment                    |
+| `accept-reply-v1` (registered)                  | Reply handoff event                                 | interactive | 5       | 10 total; 1 per reply                |
 | `classify-reply-v1`                             | Reply event                                         | interactive | 5       | 10 total                             |
 | `generate-message-draft-v1`                     | Message Draft event                                 | interactive | 5       | 10 total                             |
 | `provision-role-sending-v1` (live)              | role-sending setup and mailbox events               | interactive | 8       | 4 total; 1 per Role                  |

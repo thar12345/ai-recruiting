@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact 29-function generic/A2/A3/Instantly registry contract, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. Hosted Auth/provider activation, deployment of the current A3 stack, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
+**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact 31-function generic/A2/A3/Instantly/Triage registry contract, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. Hosted Auth/provider activation, deployment of the current A3 stack, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
 **Last updated:** September 17, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -534,7 +534,7 @@ upgrade check.
    dispatcher in the Inngest dashboard if partial availability makes its runs
    fail noisily.
 4. Do not call providers directly from web as a workaround.
-5. When service returns, sync the exact 29-function registry: two mutually
+5. When service returns, sync the exact 31-function registry: two mutually
    exclusive dispatchers; the canary; two Role Brain generators; the Company
    Brain generator and campaign-copy worker; enrichment parent/child; seven
    derived failure handlers; the Company Brain refresh

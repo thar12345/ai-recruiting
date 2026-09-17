@@ -18,6 +18,7 @@ vi.mock("@provena/config/workflows", () => ({
       appEnv: "local",
       snd06InactiveCampaignEnabled: false,
       sendingReleaseEnabled: false,
+      triageClassifierEnabled: false,
       appOrigin: "http://127.0.0.1:3000",
       appVersion: "local-development",
       healthcheckToken: "fake-local-only",
@@ -154,7 +155,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 29,
+      function_count: 31,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -217,6 +218,8 @@ describe("Inngest serve route", () => {
           .map(({ id, triggers }) => [id, triggers.length])
           .sort(),
       ).toEqual([
+        ["provena-workflows-accept-reply-v1", 1],
+        ["provena-workflows-accept-reply-v1-failure", 1],
         ["provena-workflows-dispatch-a2-outbox-v1", 2],
         ["provena-workflows-dispatch-a3-company-brain-outbox-v1", 2],
         ["provena-workflows-dispatch-outbox-v1", 2],

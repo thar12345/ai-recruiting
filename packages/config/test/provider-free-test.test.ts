@@ -33,6 +33,7 @@ describe("provider-free test environment", () => {
       SND06_INACTIVE_CAMPAIGN_ENABLED: "",
       SENDING_RELEASE_ENABLED: "",
       CONTACT_ENRICHMENT_ENABLED: "",
+      TRIAGE_CLASSIFIER_ENABLED: "",
       INSTANTLY_API_KEY: "",
       INSTANTLY_PROVIDER_EXECUTION_ENABLED: "",
       INSTANTLY_WEBHOOK_SECRET: "",
@@ -43,6 +44,7 @@ describe("provider-free test environment", () => {
       SND06_INACTIVE_CAMPAIGN_ENABLED: "1",
       SENDING_RELEASE_ENABLED: "1",
       CONTACT_ENRICHMENT_ENABLED: "1",
+      TRIAGE_CLASSIFIER_ENABLED: "1",
       INSTANTLY_API_KEY: "synthetic-instantly-key",
       INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1",
       INSTANTLY_WEBHOOK_SECRET: "synthetic-instantly-webhook-secret",
@@ -62,5 +64,6 @@ describe("provider-free test environment", () => {
     expect(parsed.snd06InactiveCampaignEnabled).toBe(false);
     expect(parsed.sendingReleaseEnabled).toBe(false);
     expect(parsed.contactEnrichmentEnabled).toBe(false);
+    expect(parsed.triageClassifierEnabled).toBe(false);
   });
 });

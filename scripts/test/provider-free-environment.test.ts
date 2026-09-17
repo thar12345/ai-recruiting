@@ -39,6 +39,7 @@ test("hostile provider values are blank through child and grandchild processes",
     SENDING_RELEASE_ENABLED: "1",
     INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1",
     CONTACT_ENRICHMENT_ENABLED: "1",
+    TRIAGE_CLASSIFIER_ENABLED: "1",
     INSTANTLY_API_KEY: "synthetic-instantly-secret",
     INSTANTLY_WEBHOOK_SECRET: "synthetic-instantly-webhook-secret",
     CRUSTDATA_API_KEY: "synthetic-crust-secret",
@@ -51,7 +52,7 @@ test("hostile provider values are blank through child and grandchild processes",
     childValues(isolated),
     providerNames.map(() => ""),
   );
-  assert.equal(providerNames.length, 8);
+  assert.equal(providerNames.length, 9);
   assert.equal(isolated.REQUIRED_LOCAL_VALUE, "preserved");
   assert.equal(inherited.OPENAI_API_KEY, "synthetic-openai-secret");
   assert.equal(inherited.CRUSTDATA_API_KEY, "synthetic-crust-secret");
@@ -104,6 +105,7 @@ test("blank child overrides take precedence over Next local environment files", 
       "1",
       "1",
       "1",
+      null,
       "synthetic-file-instantly",
       "synthetic-file-instantly-webhook",
       "synthetic-file-crust",

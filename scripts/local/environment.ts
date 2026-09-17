@@ -60,6 +60,7 @@ export function createLocalEnvironmentBundle(
     OPENAI_API_KEY: "",
     SND06_INACTIVE_CAMPAIGN_ENABLED: "",
     INSTANTLY_PROVIDER_EXECUTION_ENABLED: "",
+    TRIAGE_CLASSIFIER_ENABLED: "",
     INSTANTLY_API_KEY: "",
     INSTANTLY_WEBHOOK_SECRET: "",
   } as const;
@@ -76,6 +77,7 @@ export function createLocalEnvironmentBundle(
       OPENAI_API_KEY: "",
       SND06_INACTIVE_CAMPAIGN_ENABLED: "",
       INSTANTLY_PROVIDER_EXECUTION_ENABLED: "",
+      TRIAGE_CLASSIFIER_ENABLED: "",
       INSTANTLY_API_KEY: "",
       INSTANTLY_WEBHOOK_SECRET: "",
     },

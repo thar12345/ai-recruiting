@@ -32,6 +32,8 @@ test("builds validated web and worker environment projections", () => {
   assert.equal(bundle.workflows.SND06_INACTIVE_CAMPAIGN_ENABLED, "");
   assert.equal("OPENAI_API_KEY" in bundle.web, false);
   assert.equal("SND06_INACTIVE_CAMPAIGN_ENABLED" in bundle.web, false);
+  assert.equal(bundle.workflows.TRIAGE_CLASSIFIER_ENABLED, "");
+  assert.equal("TRIAGE_CLASSIFIER_ENABLED" in bundle.web, false);
   assert.equal("DATABASE_URL" in bundle.workflows, false);
   assert.equal(bundle.root.DATABASE_URL, localWebDatabaseUrl);
   assert.equal(bundle.root.WORKER_DATABASE_URL, localWorkerDatabaseUrl);

@@ -26,6 +26,7 @@ const instantlyApiKey = "fake-local-only-instantly-key";
 const baseConfig = Object.freeze({
   snd06InactiveCampaignEnabled: false,
   sendingReleaseEnabled: false,
+  triageClassifierEnabled: false,
   contactEnrichmentEnabled: false,
   instantlyProviderExecutionEnabled: true,
   appEnv: "local",

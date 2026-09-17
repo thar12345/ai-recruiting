@@ -32,6 +32,7 @@ const config = Object.freeze({
   otelServiceName: "provena-workflows",
   snd06InactiveCampaignEnabled: false,
   sendingReleaseEnabled: false,
+  triageClassifierEnabled: false,
   workerDatabaseUrl:
     "postgresql://provena_worker_login:fake-local-only@localhost:54322/postgres?sslmode=disable",
 }) satisfies WorkflowsConfig;

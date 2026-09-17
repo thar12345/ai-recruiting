@@ -29,6 +29,7 @@ import {
 } from "@provena/integrations/campaign-copy/openai";
 import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
 
+import { createAcceptReply } from "../../../inngest/accept-reply";
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
 import { createInngestClient } from "../../../inngest/client";
 import { createDraftCampaignCopy } from "../../../inngest/draft-campaign-copy";
@@ -265,6 +266,7 @@ function createHandlers(config: WorkflowsConfig) {
           campaignCopyDrafter,
           campaignBodySanitizer,
         ),
+        createAcceptReply(client, database, config.triageClassifierEnabled),
       ],
     }),
   };

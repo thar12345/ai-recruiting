@@ -29,6 +29,7 @@ const workflowsConfigKeys = [
   "sentryDsn",
   "snd06InactiveCampaignEnabled",
   "sendingReleaseEnabled",
+  "triageClassifierEnabled",
   "workerDatabaseUrl",
   "workflowsOrigin",
 ].sort();
@@ -57,6 +58,7 @@ describe("workflows environment", () => {
       openAiApiKey: "test-only-openai-key",
       snd06InactiveCampaignEnabled: false,
       sendingReleaseEnabled: false,
+      triageClassifierEnabled: false,
       workerDatabaseUrl: hostedWorkflowsEnv.WORKER_DATABASE_URL,
       workflowsOrigin: "https://workflows-staging.provena.example",
     });
@@ -155,6 +157,30 @@ describe("workflows environment", () => {
 
     expect(config.instantlyApiKey).toBeUndefined();
     expect(Object.keys(config)).not.toContain("instantlyApiKey");
+  });
+
+  it("defaults the Triage classifier gate off and accepts only literal one", () => {
+    expect(parseWorkflowsEnv(hostedWorkflowsEnv).triageClassifierEnabled).toBe(
+      false,
+    );
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        TRIAGE_CLASSIFIER_ENABLED: "",
+      }).triageClassifierEnabled,
+    ).toBe(false);
+    const enabled = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      TRIAGE_CLASSIFIER_ENABLED: "1",
+    });
+    expect(enabled.triageClassifierEnabled).toBe(true);
+    expect(enabled.sendingReleaseEnabled).toBe(false);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        TRIAGE_CLASSIFIER_ENABLED: "true",
+      }),
+    ).toThrow(/TRIAGE_CLASSIFIER_ENABLED/u);
   });
 
   it("defaults the SND-06 provider capability off and enables only exact 1", () => {

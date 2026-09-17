@@ -7,6 +7,7 @@ const PUBLIC_CANARY = "sb_publishable_0123456789publicbundlecanary";
 const SERVER_CANARY = "do-not-emit-server-database-canary";
 const SERVER_IDENTIFIERS = [
   "CONTACT_ENRICHMENT_ENABLED",
+  "TRIAGE_CLASSIFIER_ENABLED",
   "AWS_BACKUP_ROLE_ARN",
   "BACKUP_DATABASE_URL",
   "DATABASE_URL",

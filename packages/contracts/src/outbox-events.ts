@@ -202,13 +202,12 @@ export type ProviderCampaignLaunchRequestedEnvelope = z.infer<
 /**
  * `private.record_reply` is the producer for this event. `recordId` is the
  * inbound `app.messages.id`; the reply, its body and the pending handoff are all
- * reloaded from PostgreSQL by whatever consumer eventually classifies it.
+ * reloaded from PostgreSQL by the consumer.
  *
- * There is no such consumer. Triage does not exist, so this event is published
- * and nothing subscribes to it — which is the honest state, and deliberately not
- * the same as the handoff being delivered. `app.reply_classification_handoffs`
- * stays `pending` until Triage acknowledges the exact dispatch generation;
- * publishing this event is not that acknowledgement and never advances it.
+ * Triage's `accept-reply-v1` consumes it through `private.accept_reply_handoff`.
+ * Publishing is not delivery: `app.reply_classification_handoffs` stays
+ * `pending` until that command acknowledges the exact dispatch generation, and
+ * publishing this event never advances it.
  *
  * Owner identifiers are nullable because unmatched inbound replies are durable
  * Triage work too. Consumers must reload ownership rather than infer it from

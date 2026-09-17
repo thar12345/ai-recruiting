@@ -1326,12 +1326,18 @@ export {
   type TriageActor,
 } from "./triage/ports.ts";
 export type {
+  AcceptDueReplyHandoffsResult,
   AcceptReplyHandoffCommand,
   AcceptReplyHandoffOutcome,
   ListReplyHandoffsDueForTriageQuery,
   ReplyHandoffDueForTriage,
   ReplyHandoffDuePort,
   ReplyIntakeStorePort,
+} from "./triage/intake.ts";
+export {
+  acceptDueReplyHandoffs,
+  acceptReplyHandoff,
+  replyHandoffDueForTriageBatchLimit,
 } from "./triage/intake.ts";
 export {
   replyClassificationErrorCodes,

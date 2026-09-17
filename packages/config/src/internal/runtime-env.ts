@@ -65,6 +65,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "SENDING_RELEASE_ENABLED",
   "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
   "CONTACT_ENRICHMENT_ENABLED",
+  "TRIAGE_CLASSIFIER_ENABLED",
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
   "INSTANTLY_API_KEY",
@@ -118,6 +119,7 @@ const workflowsSchema = z.object({
   SENDING_RELEASE_ENABLED: optionalEnabledSchema,
   INSTANTLY_PROVIDER_EXECUTION_ENABLED: optionalEnabledSchema,
   CONTACT_ENRICHMENT_ENABLED: optionalEnabledSchema,
+  TRIAGE_CLASSIFIER_ENABLED: optionalEnabledSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
   INSTANTLY_API_KEY: optionalStringSchema,
@@ -175,6 +177,12 @@ export interface WorkflowsConfig {
   readonly sendingReleaseEnabled: boolean;
   readonly instantlyProviderExecutionEnabled: boolean;
   readonly contactEnrichmentEnabled: boolean;
+  /**
+   * Exact-`1` `TRIAGE_CLASSIFIER_ENABLED`. Intake passes it to
+   * `accept_reply_handoff`, which requests a classification only when it is
+   * on; acceptance itself never depends on it.
+   */
+  readonly triageClassifierEnabled: boolean;
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
   readonly instantlyApiKey?: string;
@@ -431,6 +439,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     INSTANTLY_PROVIDER_EXECUTION_ENABLED:
       environment.INSTANTLY_PROVIDER_EXECUTION_ENABLED,
     CONTACT_ENRICHMENT_ENABLED: environment.CONTACT_ENRICHMENT_ENABLED,
+    TRIAGE_CLASSIFIER_ENABLED: environment.TRIAGE_CLASSIFIER_ENABLED,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
     INSTANTLY_API_KEY: environment.INSTANTLY_API_KEY,
@@ -605,6 +614,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     instantlyProviderExecutionEnabled:
       parsed.INSTANTLY_PROVIDER_EXECUTION_ENABLED === "1",
     contactEnrichmentEnabled: parsed.CONTACT_ENRICHMENT_ENABLED === "1",
+    triageClassifierEnabled: parsed.TRIAGE_CLASSIFIER_ENABLED === "1",
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
     ...(parsed.INSTANTLY_API_KEY === undefined
