@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo } from "react";
+import { useActionState } from "react";
 import { useTranslations } from "next-intl";
 import { MinusIcon, XIcon } from "lucide-react";
 
@@ -182,18 +182,16 @@ export function SourcingStrategy({
   view: SourcingWorkspaceView;
 }) {
   const t = useTranslations("Product.Role.sourcing");
+  // The key is minted per submission rather than rendered into the form: a
+  // key shared between chips would let a lost response for one removal replay
+  // as the answer to a different one, and a render-time UUID would differ
+  // between the server and the browser.
   const [state, formAction, isPending] = useActionState(
-    removeSourcingStrategyFilterAction,
+    (previousState: SourcingActionState, formData: FormData) => {
+      formData.set("idempotencyKey", crypto.randomUUID());
+      return removeSourcingStrategyFilterAction(previousState, formData);
+    },
     idleSourcingActionState,
-  );
-  // Regenerates once a save moves the current version forward, so a retry of
-  // a failed removal reuses the same key while a later, different removal
-  // gets a fresh one. The factory does not read the dependency itself -- it
-  // exists only to force a new key when the version pointer moves.
-  const idempotencyKey = useMemo(
-    () => crypto.randomUUID(),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [view.currentVersionId],
   );
   const canRemove = !archived && view.brainApproved;
   const feedback = actionFeedback(t, state);
@@ -254,11 +252,6 @@ export function SourcingStrategy({
                 type="hidden"
                 name="lockVersion"
                 value={view.lockVersion ?? ""}
-              />
-              <input
-                type="hidden"
-                name="idempotencyKey"
-                value={idempotencyKey}
               />
               <dl className="flex flex-col gap-4">
                 {view.filterGroups.map((group) => (
