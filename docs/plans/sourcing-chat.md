@@ -1,0 +1,269 @@
+# Chat-driven sourcing implementation plan
+
+| Field                    | Value                                                     |
+| ------------------------ | --------------------------------------------------------- |
+| Status                   | `Draft`                                                   |
+| Owner                    | Shivam Suri                                               |
+| Tracking                 | N/A                                                       |
+| Target                   | N/A                                                       |
+| Target branch            | `main`                                                    |
+| Verified repository base | `051d42ba54abb024827b618e422e31d1c36de701`                |
+| Last verified            | 2026-09-17                                                |
+| Review cadence           | Before each slice starts, and after any rebase onto main. |
+
+Nothing in this plan is built. It describes a target design; the only checked behaviour today is
+the fixture-backed preview described under **Current evidence**.
+
+## Outcome
+
+The autonomous Strategy and Sourcing engine was removed in #497 because it had grown too complex
+to iterate on. Sourcing is rebuilt so the thinking moves to the Member. Once a Role has an
+approved Role Brain and a Company Brain, the Sourcing tab is a chat: the Member describes who
+they want, an agent writes the people-search filters and the ranking, the Member keeps refining
+by message ("change Ramp to Robinhood"), approves a version, picks 100 to 500 people, and runs
+it. The run returns candidates in the table the preview already shows.
+
+The Member's prompt is the source of truth for **filters**. The Role Brain and Company Brain are
+context for **ranking**; the agent may suggest a filter from them but never applies one silently.
+
+### Success measures
+
+- A vague prompt — "founding AEs who worked at a high-growth startup and are early in their
+  career" — produces visible, editable filters and ranking the Member can approve, with the
+  agent's assumptions stated, before anything is run.
+- A follow-up message changes only what it asks to change.
+- Nothing searches for people at run scale until a Member approves an exact version and presses
+  Run. A run is one bounded provider search.
+- The Sourcing page issues no background requests while idle, and no AI or provider work runs in
+  the web deployable.
+- A failed agent turn leaves the strategy exactly as it was.
+
+## Current evidence
+
+| Claim                                                                                                                                                                                                                                  | Evidence or reproduction                                                                         | Source/path                                                                                                              | Verified at           |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ | --------------------- |
+| The Sourcing tab is a client-only preview on sample data: chat, Filters and Ranking tabs, approval, run-size select, candidates table. It reads nothing and has no Server Action.                                                      | Read the page and component                                                                      | `apps/web/src/features/roles/components/sourcing-screen.tsx`, `apps/web/src/features/roles/sourcing-preview-fixtures.ts` | `051d42ba` 2026-09-17 |
+| The baseline Strategy, Sourcing Run and Evaluation tables exist empty with no commands. `sourcing_runs` already checks a 100–500 batch size and allows one active search run per Role.                                                 | Read step 3 of the removal migration                                                             | `supabase/migrations/20260917042941_remove_strategy_and_sourcing_lanes.sql`                                              | `051d42ba` 2026-09-17 |
+| The people-search adapter survives: one `POST /person/search` call, `limit` up to 500, opaque `filters`, five closed sorts, no pagination, credits read from the response. Nothing in production calls it.                             | Read the contract; grep for `createCrustProfessionalSearch`                                      | `packages/integrations/src/crust/professional-search-contract.ts`                                                        | `051d42ba` 2026-09-17 |
+| The company-search adapter survives and already projects headcount, headcount growth and last funding round and date. No company-identify or autocomplete adapter exists; the autocomplete one is recoverable from history.            | Read the adapter; `git show 29ff025d^1:packages/integrations/src/crust/strategy-autocomplete.ts` | `packages/integrations/src/crust/company-cohort-search.ts`, `company-facts.ts`                                           | `051d42ba` 2026-09-17 |
+| `private.open_candidacy` survives but no production command creates a Person or a Candidacy.                                                                                                                                           | grep callers                                                                                     | `supabase/migrations/20260830215826_activate_candidate_pipeline_transitions.sql`                                         | `051d42ba` 2026-09-17 |
+| Campaign copy drafting is the live precedent for asynchronous AI work: one transaction writes the work row, AI run, job run and IDs-only outbox row; a fenced worker calls OpenAI with `store: false`; the card polls every 2 seconds. | Read the path end to end                                                                         | `packages/application/src/campaign-copy-draft.ts`, `apps/workflows/src/inngest/draft-campaign-copy.ts`                   | `051d42ba` 2026-09-17 |
+| A tool (built-in web search), a strict JSON schema and `max_tool_calls` are already combined in one Responses request. Function tools are not used anywhere yet.                                                                       | Read the adapter                                                                                 | `packages/integrations/src/company-brain/openai-company-brain.ts`                                                        | `051d42ba` 2026-09-17 |
+| The generic outbox dispatcher claims every registered event outside the A2 and A3 sets and is woken by the scan event the web app can send after commit.                                                                               | Read the dispatcher and the wake                                                                 | `apps/workflows/src/inngest/outbox-dispatcher.ts`, `apps/web/src/server/a2-outbox-wake.ts`                               | `051d42ba` 2026-09-17 |
+| Crustdata rate card: people search 3 credits per 100 results, company search 0.03 per result, identify and autocomplete free, a search that returns nothing is not billed.                                                             | Crustdata pricing documentation as synced on 2026-08-03                                          | N/A — dated vendor evidence                                                                                              | 2026-09-17            |
+
+### Known gaps and assumptions
+
+- The wire shape of the zero-result `remarks` field is not proven in this repository. Capture a
+  sanitized fixture before the adapter exposes it.
+- `funding.last_round_type` is returned by company search, but nothing here proves it works as a
+  filter. Growth, headcount, industry and fundraise date were proven as filters on 2026-09-12.
+- Company semantic search is enabled per account. The design does not depend on it.
+- Skills are searchable but are not returned by search, so they cannot feed a code-computed
+  ranking signal.
+- Turn latency is the main experience risk. Targets are 5–10 seconds for a simple turn and 15–30
+  seconds for a vague one; measure in the first chat slice before adding tools.
+
+## Scope
+
+### In scope
+
+- The chat turn: prompt, Brains and current strategy in; a new immutable strategy version out.
+- Removing a filter by hand, approving a version, and running it for 100 to 500 people.
+- Persisting People, snapshots, surfaced Candidacies and ranked run results.
+- The candidates table for the latest completed run.
+- An evaluation corpus for agent quality.
+
+### Non-goals
+
+- Rebuilding any deleted A4/A5 machinery: the V1–V3 filter DSL, routes, cohorts, pool probes,
+  preflight, expansion, feedback review, imports, employer facts, stage-2 profile enrichment.
+- Approving results into the Ready pool, the Review queue, and a command that activates a Draft
+  Role. These remain follow-ups.
+- Paginating a provider search, or excluding previously returned profiles at the provider.
+- Streaming responses.
+
+### Constraints
+
+- No new feature flag. The feature is available when `OPENAI_API_KEY` and `CRUSTDATA_API_KEY` are
+  configured in the workflows deployable, and otherwise settles as a visible
+  `configuration_unavailable` state.
+- Events, step names, step results and logs carry identifiers only. Message text, filter text and
+  profiles never leave the database and the single worker step that uses them.
+- Role Brain approval is re-checked inside every command; the navigation lock alone is not
+  enforcement.
+- A paid provider call whose outcome is unknown is never retried automatically.
+- The agent never infers age. "Young" is restated as early-career and expressed as an experience
+  bound, and the reply says so.
+
+## Sources and decisions
+
+| Question                                        | Authority                                                    | Consequence for this plan                                                                                                                       |
+| ----------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Does the agent's change wait for confirmation?  | `docs/PRD.md` V1-SRC-21 says changes apply on confirmation.  | Conflict. The owner's direction is apply immediately and gate on approving a version. Recorded under **Open decisions**; the PRD changes in P2. |
+| How large is a run and how many provider calls? | `docs/PRD.md` V1-SRC-7                                       | One bounded request whose `limit` is the chosen size, 100 to 500. No auto-paging.                                                               |
+| Where does schema change come from?             | ADR 0001, ADR 0006                                           | SQL migrations only; reuse the precreated baseline shells before adding tables.                                                                 |
+| How does work reach a worker?                   | ADR 0005, `docs/INNGEST_AND_INTEGRATION_CONTRACTS.md`        | Transactional outbox, registered IDs-only events, the existing generic dispatcher.                                                              |
+| What must a provider adapter carry?             | `docs/INNGEST_AND_INTEGRATION_CONTRACTS.md` adapter contract | Schemas, timeout and rate-limit mapping, fixtures and a fake for each new adapter.                                                              |
+
+## Architecture and contract impact
+
+### How one message becomes filters
+
+```text
+Member sends a message
+  └─ Server Action → one transaction: turn + AI run + job run + IDs-only outbox row
+       └─ after-commit wake → generic dispatcher → respond-sourcing-chat-v1
+            ├─ load: field catalog, Role Brain, Company Brain, current spec, recent turns
+            ├─ bounded tool loop: resolve · explore values · find companies · web search · preview people
+            ├─ strict final output: full new spec + reply + assumptions
+            ├─ validate, ground company ids, compile, diff
+            └─ complete (fenced by claim token and base version) → new strategy version
+  └─ page polls every 2 s while the turn is active → chips, ranking and reply appear
+```
+
+**The search spec.** The model never writes provider JSON. It emits a small closed spec through
+strict Structured Outputs, and pure code compiles it to the provider filter tree, renders the
+chips and computes the diff.
+
+- Filters are `{field, mode, values, companyIds, min, max, radiusKm}`. `field` is a key in a
+  checked-in field catalog — data, not code — listing each filterable person field with its value
+  type, allowed operators, vocabulary source and display group. Supporting a new kind of filter
+  is a catalog row. The compiler is generic over the value types.
+- Ranking criteria are one of two kinds, each weighted high, medium or low. A **signal** is
+  computed by code from the returned employment and education history: company-set membership,
+  title match, promotion velocity, tenure stability, experience fit, school set, job-change
+  recency. A **judgement** is a plain-English criterion scored by a model reading each returned
+  profile at run time. Judgement criteria are what let the agent rank on anything a recruiter can
+  say in a sentence.
+- The compiler reuses only verified provider facts from the deleted manifest: the `=>` and `=<`
+  operators, enum filters as an OR of equalities, the closed seniority and function
+  vocabularies, the `(.)`, `[.]` and `(!)` text operators, inverted start-date operators for
+  tenure, and `all_of` versus `and` for same-employment correlation.
+
+**The method.** Nothing is written per example prompt. The versioned prompt teaches a method:
+split the request into pieces, route each piece, test the result against real data, state
+assumptions.
+
+| Piece                   | Examples                                                                                    | Route                                                                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Named thing             | "Ramp", "Stanford", "Bay Area"                                                              | Resolve to the dataset's exact value.                                                                                                     |
+| Kind of company         | "high-growth startups", "YC companies", "Sequoia-backed", "our competitors", recent layoffs | Build an explicit, visible company list — dataset search, web search for what the dataset cannot know, Company Brain — then filter by it. |
+| Kind of person          | "senior", "early-career", "ICs not managers"                                                | Map to seniority, function, experience and title fields using the dataset's real vocabulary.                                              |
+| Expertise               | "payments infrastructure", "LLM training"                                                   | Skills and keyword filters, plus a judgement criterion for depth.                                                                         |
+| Career shape or quality | "fast growth", "not job hoppers", "career switchers"                                        | Not filterable. A code signal when one exists, otherwise a judgement criterion. The reply says which.                                     |
+
+**The tools.** General-purpose, capped per turn in code; a simple prompt uses none.
+
+| Tool             | Backed by                                                                | Cost                        | Gives the agent                                                                                   |
+| ---------------- | ------------------------------------------------------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------- |
+| `resolve`        | Company identify and person/company autocomplete                         | Free                        | Exact dataset values for any named company, school, title, location, skill, industry or investor. |
+| `explore_values` | Autocomplete with an empty query, optionally scoped by filters           | Free                        | What the data actually contains, so vocabulary is learned rather than guessed.                    |
+| `find_companies` | Company search by attributes, or by description where the account allows | At most 1.5 credits         | Any kind of company as an explicit list.                                                          |
+| `web_search`     | The OpenAI built-in tool the Company Brain adapter already uses          | Model cost                  | Facts outside the dataset, turned into names and then resolved.                                   |
+| `preview_people` | People search with `limit` 1 to 10                                       | 0.03–0.3 credit, 0 if empty | Match count, the zero-result remark, and a few real profiles so the agent can check its own work. |
+
+The field catalog sits in the cached prompt prefix. The current spec is the agent's memory, so
+context stays bounded however long the chat runs: stable prefix, then current spec, then the last
+ten turns, then the new message. The model returns the full new spec and code computes what
+changed. When two readings of a request would give very different pools the agent may answer
+with one question and change nothing; otherwise it acts and lists its assumptions, because
+nothing runs until a Member approves.
+
+| Surface                  | Current behavior                         | Intended change                                                                                                                                                                                                        | Compatibility or failure concern                                                                                        |
+| ------------------------ | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Product/domain           | Sample-data preview                      | Search spec, field catalog, compiler, diff, display text and signal scorer as pure code                                                                                                                                | Golden tests pin the provider operators and same-employment semantics.                                                  |
+| Data/migrations          | Empty baseline shells                    | One new table, `app.sourcing_chat_turns`. Additive score, rank and signal columns on `sourcing_run_results`; credits on `sourcing_runs`. Protected request, claim, complete, fail and load functions. Two prompt rows. | New table needs grants, RLS, pgTAP, backup classification as private content, and the Prisma projection.                |
+| API/events/serialization | No sourcing event registered             | Two IDs-only events on the generic lane with the interactive workload                                                                                                                                                  | No new dispatcher lane.                                                                                                 |
+| UI/copy/accessibility    | Client-only component on fixtures        | One protected page read; results table in its own Suspense boundary with 50-row keyset pages; optimistic Member bubble; persisted progress label; closed failure states                                                | Polling reuses the visible-tab, capped `router.refresh()` pattern and stops on a terminal state.                        |
+| Providers/workflows      | Search adapter unused                    | New company-identify and autocomplete adapters; `remarks` and `total_count_relation` on the search receipt; workers `respond-sourcing-chat-v1` and `execute-sourcing-run-v1`                                           | 180-second lease above a 120-second deadline; no retry on the tool loop; lazy lease expiry rather than a recovery cron. |
+| Config/security/privacy  | N/A                                      | No new variable or flag                                                                                                                                                                                                | Brain text, remarks and company names are untrusted input to the model and reach nothing else.                          |
+| Operations/observability | `sourcingReadReporter` diagnostics exist | Credits and tool-call counts recorded on the turn and run rows                                                                                                                                                         | No separate credit ledger.                                                                                              |
+
+### Invariants
+
+- A strategy version is immutable. Approval points at one exact version, so any new version
+  withdraws approval by arithmetic.
+- The model proposes meaning; code owns the provider wire format, the diff and every score blend.
+- Every company id in a saved spec came from that turn's tool results or from the base spec.
+- One active turn and one active search run per Role.
+- A turn completes only against the base version it was claimed for.
+
+### Failure and degraded behavior
+
+- Missing configuration, provider credit exhaustion, refusal, timeout, invalid output and an
+  exhausted lease are named states on the turn. The previous strategy stands and the Member can
+  resend.
+- Removing a filter, approving and running never depend on the agent being available.
+- An ambiguous paid search fails the run and is not retried; the Member runs again.
+- A judgement batch that exhausts its retries leaves those rows on their code score, marked as
+  not fully scored. The run still completes.
+
+## Delivery graph
+
+```text
+P0 ──► P2 ──► P3 ──► P4
+P1 ──────────┘       │
+P0 ──► P5 ◄──────────┘ ──► P6
+P7 grows alongside P2–P6
+```
+
+| ID  | Outcome                                                                  | Branch | Base branch/PR | Base SHA | Depends on | Owner | Status  | PR  |
+| --- | ------------------------------------------------------------------------ | ------ | -------------- | -------- | ---------- | ----- | ------- | --- |
+| P0  | Search spec, field catalog, compiler, diff, display text, signal scorer  | TBD    | `main`         | TBD      | N/A        | TBD   | Planned | N/A |
+| P1  | Identify and autocomplete adapters; search receipt exposes remarks       | TBD    | `main`         | TBD      | N/A        | TBD   | Planned | N/A |
+| P2  | A Member sends a message and gets a persisted strategy version, no tools | TBD    | P0             | TBD      | P0         | TBD   | Planned | N/A |
+| P3  | The agent resolves, explores and previews                                | TBD    | P2             | TBD      | P1, P2     | TBD   | Planned | N/A |
+| P4  | The agent builds company lists and searches the web                      | TBD    | P3             | TBD      | P3         | TBD   | Planned | N/A |
+| P5  | Approve, remove a filter, run, persist, signal ranking, results table    | TBD    | P2             | TBD      | P0, P2     | TBD   | Planned | N/A |
+| P6  | Judgement criteria scored in batches and blended into the rank           | TBD    | P5             | TBD      | P5         | TBD   | Planned | N/A |
+| P7  | Evaluation corpus and guarded live canary                                | TBD    | P2             | TBD      | P2         | TBD   | Planned | N/A |
+
+P2 ships the agent with no tools on purpose: it proves the whole path and shows how far a single
+strict call gets on vague prompts before tools are added. P2 also updates `AGENTS.md`,
+`README.md` and `docs/PRD.md` for the new boundary.
+
+### Stack rules
+
+- A stacked pull request targets its immediate predecessor, not `main`.
+- Each slice is one vertical outcome with its own tests and documentation; database slices run
+  `pnpm check:foundation`.
+- One worktree and one fresh agent per slice.
+
+## Concurrency and conflict map
+
+| Path or resource                                             | Writers/users | Conflict or side effect                      | Coordination rule                                | Owner |
+| ------------------------------------------------------------ | ------------- | -------------------------------------------- | ------------------------------------------------ | ----- |
+| `supabase/migrations`, Prisma projection, runtime floor      | P2, P5, P6    | Revision ordering                            | Serialize; later slice rebases and re-stamps.    | TBD   |
+| `packages/contracts/src/outbox-events.ts`                    | P2, P5        | Registry and union edits                     | P5 rebases on P2.                                | TBD   |
+| `apps/web/src/features/roles/components/sourcing-screen.tsx` | P2, P5, P6    | One large client component                   | P2 splits it; later slices own separate files.   | TBD   |
+| `apps/web/messages/en.json`                                  | P2, P5, P6    | Shared copy file                             | Rebase; keep keys under `Product.Role.sourcing`. | TBD   |
+| `apps/workflows/src/app/api/inngest/route.ts`                | P2, P5, P6    | Worker registration                          | Rebase.                                          | TBD   |
+| Local Supabase, fixed ports, Docker state                    | All           | `pnpm check:foundation` resets local data    | Serialize destructive runs across worktrees.     | TBD   |
+| Crustdata and OpenAI accounts                                | P1, P7        | Paid calls during fixture capture and canary | Owner-approved, bounded, synthetic inputs only.  | Owner |
+
+## Validation evidence
+
+| Scope      | Command or evidence                                                                               | Result  | SHA/date | Owner |
+| ---------- | ------------------------------------------------------------------------------------------------- | ------- | -------- | ----- |
+| Narrow     | Package tests for the compiler, scorer and adapters                                               | Planned | N/A      | TBD   |
+| Repository | `pnpm check`; `pnpm check:foundation` for database and worker slices                              | Planned | N/A      | TBD   |
+| Workflow   | Provider-free integration: persisted turn → dispatcher → worker with injected fakes → reload      | Planned | N/A      | TBD   |
+| Browser    | `pnpm local:setup` then `pnpm test:e2e`: send, edit, approve, run, table; idle page polls nothing | Planned | N/A      | TBD   |
+| Remote CI  | `CI` and `Database` workflows                                                                     | Planned | N/A      | TBD   |
+
+## Open decisions
+
+| Decision                                     | Options/tradeoff                                                                                                     | Owner | Needed by | Status/evidence                    |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----- | --------- | ---------------------------------- |
+| How ranking is executed                      | Code signals only; model only; or both                                                                               | Owner | P0        | Decided 2026-09-17: both, core.    |
+| Apply immediately versus confirm each change | PRD V1-SRC-21 says confirm. Applying immediately is simpler and approval already gates the run.                      | Owner | P2        | Open; plan assumes immediately.    |
+| Where results land                           | Surfaced Candidacies now, Ready-pool approval later; or approve from the results table in this plan                  | Owner | P5        | Open; plan assumes surfaced.       |
+| Restating "young" as early-career            | The agent never infers age and says how it read the word                                                             | Owner | P2        | Open; plan assumes yes.            |
+| Shared dispatcher slot                       | Chat shares the generic dispatcher's single slot with sending and webhook events; a dedicated lane is more machinery | Owner | P2        | Open; measure in P2 before adding. |
+
+## Progress log
+
+| Date       | SHA        | Change or evidence                                | Next step                       |
+| ---------- | ---------- | ------------------------------------------------- | ------------------------------- |
+| 2026-09-17 | `051d42ba` | Plan drafted from a read-only review of the base. | Owner review of open decisions. |
