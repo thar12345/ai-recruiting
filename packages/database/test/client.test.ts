@@ -834,7 +834,7 @@ describe("runtime database client", () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
         currentRevision: "20260917042941",
-        minimumRuntimeRevision: "20260908022000",
+        minimumRuntimeRevision: "20260917042941",
       },
     ]);
     const database = createDatabase(connectionString, {
@@ -843,7 +843,7 @@ describe("runtime database client", () => {
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
       currentRevision: "20260917042941",
-      minimumRuntimeRevision: "20260908022000",
+      minimumRuntimeRevision: "20260917042941",
       status: "compatible",
     });
     expect(prismaClient.queryRaw).toHaveBeenCalledOnce();
@@ -851,10 +851,10 @@ describe("runtime database client", () => {
     await database.close();
   });
 
-  // The web reads per-stage coverage and released routes; the worker claims
-  // Stage-2 work under its own lease and records a retried lost connection.
+  // Both runtimes stopped referencing the Strategy and Sourcing lanes at the
+  // removal revision, so a database older than it is refused for either.
   it.each(["web-readiness", "worker-readiness"] as const)(
-    "refuses a database without the PRO-211 scoring revisions for %s",
+    "refuses a database older than the lane removal for %s",
     async (runtime) => {
       prismaClient.queryRaw.mockResolvedValue([
         {

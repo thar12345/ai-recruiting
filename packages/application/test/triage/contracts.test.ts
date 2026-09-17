@@ -1,23 +1,31 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  annotateReplyLabelEventOutcomes,
   dismissUnmatchedReplyOutcomes,
   isUnmatchedLinkEligibleMembershipState,
   linkUnmatchedReplyOutcomes,
   messageDraftErrorCodes,
   messageDraftLeaseSeconds,
+  openTriageThreadOutcomes,
+  relabelTriageThreadOutcomes,
   replyClassificationErrorCodes,
   replyClassificationLeaseSeconds,
   requestMessageDraftRefusals,
   requestReplyClassificationRefusals,
   sendingReplyAmbiguousCodes,
   sendingReplyRejectionCodes,
+  tagTriageThreadOutcomes,
+  triageInboxPageLimit,
+  triageInboxScopes,
+  triageReplyHandoffStates,
   triageReplyProviderEffectName,
   triageReplySendClaimRefusals,
   triageReplySendFailureCodes,
   triageReplySendLostCode,
   triageReplySendRequestRefusals,
   triageReplySendStatuses,
+  triageThreadMessageSenderKinds,
   unmatchedLinkEligibleMembershipStates,
   type ReplyClassificationJobStorePort,
   type RequestReplyClassificationCommand,
@@ -54,6 +62,13 @@ describe("triage closed sets", () => {
     ],
     ["linkUnmatchedReplyOutcomes", linkUnmatchedReplyOutcomes],
     ["dismissUnmatchedReplyOutcomes", dismissUnmatchedReplyOutcomes],
+    ["openTriageThreadOutcomes", openTriageThreadOutcomes],
+    ["relabelTriageThreadOutcomes", relabelTriageThreadOutcomes],
+    ["annotateReplyLabelEventOutcomes", annotateReplyLabelEventOutcomes],
+    ["tagTriageThreadOutcomes", tagTriageThreadOutcomes],
+    ["triageInboxScopes", triageInboxScopes],
+    ["triageReplyHandoffStates", triageReplyHandoffStates],
+    ["triageThreadMessageSenderKinds", triageThreadMessageSenderKinds],
   ] as const)("%s is frozen and has no duplicates", (_name, values) => {
     expect(Object.isFrozen(values)).toBe(true);
     expect(new Set(values).size).toBe(values.length);
@@ -90,6 +105,7 @@ describe("triage closed sets", () => {
       "not_found",
       "prompt_unavailable",
       "reply_unmatched",
+      "retry_limit_reached",
     ]);
   });
 
@@ -158,6 +174,60 @@ describe("triage closed sets", () => {
     expect(triageReplySendFailureCodes).toStrictEqual([
       ...sendingReplyRejectionCodes,
       "provider_lost_no_evidence",
+    ]);
+  });
+
+  it("pins the thread command outcomes", () => {
+    expect(openTriageThreadOutcomes).toStrictEqual([
+      "opened",
+      "already_open",
+      "not_found",
+      "actor_forbidden",
+    ]);
+    expect(relabelTriageThreadOutcomes).toStrictEqual([
+      "relabelled",
+      "triage_conflict",
+      "label_unchanged",
+      "thread_unmatched",
+      "awaiting_content",
+      "idempotency_conflict",
+      "invalid_request",
+      "not_found",
+      "actor_forbidden",
+    ]);
+    expect(annotateReplyLabelEventOutcomes).toStrictEqual([
+      "annotated",
+      "already_annotated",
+      "not_your_correction",
+      "invalid_request",
+      "not_found",
+      "actor_forbidden",
+    ]);
+    expect(tagTriageThreadOutcomes).toStrictEqual([
+      "tagged",
+      "triage_conflict",
+      "thread_unmatched",
+      "invalid_tag",
+      "idempotency_conflict",
+      "invalid_request",
+      "not_found",
+      "actor_forbidden",
+    ]);
+  });
+
+  it("pins the inbox read vocabulary", () => {
+    expect(triageInboxScopes).toStrictEqual(["my_roles", "all_roles"]);
+    expect(triageInboxPageLimit).toBe(50);
+    expect(triageReplyHandoffStates).toStrictEqual([
+      "pending",
+      "accepted",
+      "failed",
+    ]);
+    expect(triageThreadMessageSenderKinds).toStrictEqual([
+      "candidate",
+      "unmatched_sender",
+      "mailbox",
+      "member",
     ]);
   });
 

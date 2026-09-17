@@ -85,6 +85,7 @@ const inferredManyRelationCorrections = Object.freeze([
     "submissions_submissions_source_draft_id_company_id_role_id_candidacy_idTomessage_drafts",
     "submissions",
   ],
+  ["reply_label_events", "reply_label_event_notes", "reply_label_event_notes"],
 ] as const);
 
 interface TopLevelBlock {

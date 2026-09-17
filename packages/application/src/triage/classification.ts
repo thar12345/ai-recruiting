@@ -170,6 +170,8 @@ export type RequestReplyClassificationCommand = Readonly<{
  * `label_set_by_member`. `content_unavailable` and `reply_unmatched` are the
  * command's side of what the domain's `canClassifyAgain` hides the action for,
  * and `prompt_unavailable` is the seeded prompt not yet activated.
+ * `retry_limit_reached` answers only a Member's request: a reply takes at most
+ * three, because each is a paid model call.
  */
 export const requestReplyClassificationRefusals = Object.freeze([
   "actor_forbidden",
@@ -181,6 +183,7 @@ export const requestReplyClassificationRefusals = Object.freeze([
   "not_found",
   "prompt_unavailable",
   "reply_unmatched",
+  "retry_limit_reached",
 ] as const);
 
 export type RequestReplyClassificationRefusal =
@@ -213,4 +216,22 @@ export interface ReplyClassificationJobStorePort {
   readonly requestReplyClassification: (
     command: RequestReplyClassificationCommand,
   ) => Promise<RequestReplyClassificationPortResult>;
+}
+
+/**
+ * `private.list_replies_due_for_classification`: accepted, matched replies
+ * whose content is available and which only a new request can move --
+ * `awaiting_content`, and `not_enabled` once the gate is on. Oldest first.
+ */
+export type ListRepliesDueForClassificationQuery = Readonly<{
+  classifierEnabled: boolean;
+  /** Between 1 and 50. */
+  limit: number;
+}>;
+
+export interface ReplyClassificationDuePort {
+  /** Message ids of the due replies. */
+  readonly listRepliesDueForClassification: (
+    query: ListRepliesDueForClassificationQuery,
+  ) => Promise<readonly string[]>;
 }

@@ -310,7 +310,15 @@
       "disposition": "exported"
     },
     {
+      "name": "app.reply_classification_jobs",
+      "disposition": "exported"
+    },
+    {
       "name": "app.reply_handoff_dispatches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.reply_label_event_notes",
       "disposition": "exported"
     },
     {

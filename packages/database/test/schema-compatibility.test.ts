@@ -16,7 +16,8 @@ describe("schema compatibility", () => {
   it("requires the revision that removed the Strategy and Sourcing lanes", () => {
     expect(MAX_SCHEMA_REVISION).toBe("20260917042941");
     // Web and worker code no longer references the dropped Strategy/Sourcing
-    // tables and functions, so both floors move to the removal revision.
+    // tables and functions, so both floors move to the removal revision; it
+    // follows the additive Triage intake and inbox revision (20260917010000).
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917042941");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917042941");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260917042941");

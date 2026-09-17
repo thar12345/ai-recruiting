@@ -2,13 +2,40 @@
 
 | Field                    | Value                                                                                                                                                |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status                   | `Draft — revision 2, 2026-09-16; accepted by the owner as the delivery-planning baseline; audit of 2026-09-16 reconciled`                            |
+| Status                   | `Draft — revision 3, 2026-09-17; accepted by the owner as the delivery-planning baseline (revision 2); reconciled with migration 1 implementation`   |
 | Owner                    | Tharsihan                                                                                                                                            |
 | Inputs                   | [`requirements.md`](./requirements.md) (Draft, T1–T35), [`screens.md`](./screens.md) (TS1–TS59, seven flows), [`mockup-audit.md`](./mockup-audit.md) |
 | Evidence                 | [`understanding.md`](./understanding.md), [`outreach-handoff.md`](./outreach-handoff.md)                                                             |
 | Verified repository base | `02383c49` (`origin/main`, 2026-09-16, schema head `20260916140000`) — Triage-relevant objects unchanged since `df7561e1`                            |
 | Sending QA               | PRs #473, #477 and #480 merged 2026-09-16. Their migrations touch Sending's reply/completion reducers, not the objects designed here                 |
 | Scope                    | Email only. Three phases (T7). No HeyReach, no Slack, no intro email                                                                                 |
+
+**Revision 3 (2026-09-17): reconciled with migration 1 implementation.**
+Designing TRI-02 against the schema found sentences here that the code could
+not honour. The changes, each in place below:
+
+- `annotate_reply_label_event` appends to a new immutable
+  `reply_label_event_notes` table; `reply_label_events` and `feedback_events`
+  are immutable and are never updated (§3.4).
+- Sending's thread binding can delete a conversation after a reply landed on
+  it, so tags no longer point at a conversation (`edge_case_id` and
+  `triage_edge_cases.conversation_id` are dropped) and a Triage-owned fold
+  trigger on `messages` merges thread state; the dependency is new request X7
+  (§3.3, §4).
+- `triage_state` is nullable (null = not a Triage thread) because a
+  conversation exists before any reply (§3.3).
+- Intake records the acknowledgement outcome on the reply; the backfill lists
+  the due handoffs with their highest _published_ generation and accepts each
+  in its own transaction, so no transaction locks two candidacies (§3.1,
+  §3.10).
+- Gate on with no active prompt is `not_enabled`/`prompt_unavailable`; the
+  classification request is split into an internal body, a web wrapper and a
+  worker wrapper (§3.1, §3.2).
+- Migration 1 ships four reads, not six; `close_reason_summary`,
+  `triage_accepted_by_member_id` and the two linking/delivery reads move to
+  migration 2 (§3.3, §5).
+- `complete_operator_task` is worker-only with allow-listed keys (§3.8, §10).
+- X4 is recorded as false today (§4).
 
 This document turns the requirements into systems, persistence, commands,
 background work, transport and tests, in the same shape as
@@ -98,14 +125,14 @@ written in the same transaction and never carry their own version.
 | --- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | S1  | **Intake**                   | Consume Sending's handoff exactly once, own the thread, move the candidacy to Replied, acknowledge the exact generation, request a label. | `accept-reply-v1`; `private.accept_reply_handoff`; the backfill sweep.                                  |
 | S2  | **Classification**           | One fenced AI job per reply attempt, strict labels, rationale, named failures; never overwrite a human label.                             | `classify-reply-v1`; `app.reply_classification_jobs`; OpenAI adapter; prompt `reply_classification` v1. |
-| S3  | **Thread state and reads**   | Thread facts (open, handled, outcome, reopen, version); the grouped inbox, thread, counts, badge and link-search reads.                   | New `conversations` columns; six protected reads.                                                       |
+| S3  | **Thread state and reads**   | Thread facts (open, handled, outcome, reopen, version); the grouped inbox, thread, counts, badge and link-search reads.                   | New `conversations` columns; four protected reads in migration 1, six by migration 2.                   |
 | S4  | **Thread commands**          | Open, relabel, tag, Decline, Not interested; feedback events; conflicts by version.                                                       | Five protected Member commands.                                                                         |
 | S5  | **Drafting**                 | Reply drafts and submit notes as fenced AI jobs with grounding; regeneration with a recorded complaint.                                   | `generate-message-draft-v1`; `message_drafts`; two prompts; two grounding validators.                   |
 | S6  | **Submit**                   | One in-flight Submission per candidacy, held for delivery, with the transcript snapshot and LinkedIn URL.                                 | `private.submit_from_triage`; `submission_transcript_messages`; `awaiting_delivery` status.             |
 | S7  | **Reply send**               | Persisted intent, suppression re-check, claimed provider effect, outbound message, ambiguity settled by reconcile.                        | `app.triage_reply_sends`; `send-triage-reply-v1`; Instantly `replyTo`; reconcile hook.                  |
 | S8  | **Unmatched**                | Link a reply to a candidate on the receiving mailbox's Role, or dismiss it; audited, idempotent.                                          | `private.link_unmatched_reply`, `dismiss_unmatched_reply`; Sending's cascade helper.                    |
 | S9  | **Web**                      | The route, loaders, actions, components, badge, and the three touchpoints elsewhere.                                                      | `apps/web/src/features/triage/*`; `app-shell.tsx`; Outreach and Settings copy switches.                 |
-| S10 | **Gates, backfill, rollout** | Three phases behind three gates; sweeping aged handoffs; operator visibility.                                                             | Config; `private.sweep_reply_handoffs_for_triage`; runbook entry.                                       |
+| S10 | **Gates, backfill, rollout** | Three phases behind three gates; sweeping aged handoffs; operator visibility.                                                             | Config; `private.list_reply_handoffs_due_for_triage`; runbook entry.                                    |
 
 ---
 
@@ -126,9 +153,14 @@ written in the same transaction and never carry their own version.
 #### Persistence
 
 `app.replies` gains `triage_accepted_at timestamptz`, `triage_accept_actor
-app.actor_kind` (`system` at intake, `member` at manual link),
+app.actor_kind` (`system` only in migration 1; migration 2 admits `member` for
+manual link together with `triage_accepted_by_member_id`),
+`triage_acknowledgement_outcome text` (`accepted | already_accepted |
+stale_generation | not_found`, overwritten by every accept attempt)
+with `triage_acknowledged_attempt_at timestamptz`,
 `classification_state text` (`not_requested | requested | labelled | failed |
-not_enabled | awaiting_content`), `classification_error_code text`,
+not_enabled | awaiting_content`), `classification_error_code text` (the failure
+codes under `failed`, and `prompt_unavailable` only under `not_enabled`),
 `classification_rationale text`, `current_label_source text` (`ai | member`,
 null until labelled). `predicted_label`, `current_label`,
 `classifier_ai_run_id`, `first_opened_at`, `handled_at`, `handled_by_member_id`,
@@ -147,8 +179,9 @@ one-active-row idiom).
 #### Commands
 
 `private.accept_reply_handoff(p_message_id, p_dispatch_generation,
-p_classifier_enabled, p_now, p_correlation_id)` — worker-only. In one transaction: lock the reply's
-conversation; set `triage_accepted_at` if null; set the thread open state
+p_classifier_enabled, p_now, p_correlation_id)` — worker-only. In one transaction: lock
+candidacy → conversation → reply → handoff, resolving the conversation through
+`messages.conversation_id` (§3.3 fold); set `triage_accepted_at` if null; set the thread open state
 (§3.3) if the conversation is `open`; call `transition_candidate(candidacy,
 'replied', 'system', …, 'reply', message_id)` for a matched reply and record
 its outcome on the audit row; if `messages.content_availability = 'available'`
@@ -156,15 +189,30 @@ and the classifier gate is on (passed as `p_classifier_enabled boolean` by the
 worker from config), insert a `reply_classification_jobs` row with its
 `job_runs`/`ai_runs` rows and one outbox event
 `provena/triage-classification.run.requested.v1` (`recordId` = job id); else
-set `classification_state` to `awaiting_content` or `not_enabled`; call
-`acknowledge_reply_handoff(message_id, generation, now)` and return its
-outcome alongside. Outcomes: `accepted | already_accepted | not_found`, plus
+set `classification_state` to `awaiting_content` or `not_enabled`; with the
+gate on but no active `reply_classification` prompt, set `not_enabled` with
+`classification_error_code = 'prompt_unavailable'` and create no job (an
+inactive prompt is never pinned); call
+`acknowledge_reply_handoff(message_id, generation, now)`, record its outcome on
+`replies.triage_acknowledgement_outcome`, and return it alongside. Outcomes: `accepted | already_accepted | not_found`, plus
 `acknowledgement` in `accepted | already_accepted | stale_generation |
 not_found`. An unmatched reply is accepted the same way with no transition and
 no classification (its thread is `unmatched`; classification follows linking).
 
-`private.request_reply_classification(actor?, p_message_id, p_trigger_kind,
-p_correlation_id)` — the "content arrived" and "classify again" paths (§3.2).
+Requesting a classification is one ungranted body,
+`private.request_reply_classification_internal(p_message_id, p_trigger_kind,
+p_requested_by_member_id, p_classifier_enabled, p_correlation_id,
+p_causation_id)`, called by intake (`intake`) and two wrappers:
+`private.request_reply_classification(actor, auth, p_message_id,
+p_classifier_enabled, p_correlation_id)` — "Classify again", `provena_web`,
+active-pair-checked, `trigger_kind = 'retry'` — and
+`private.request_reply_classification_for_content(p_message_id,
+p_classifier_enabled, p_correlation_id)` — worker-only, `content_arrived`
+(§3.2). A browser can never choose a system trigger. The one-live-job index
+and `already_labelled` make repeats converge, and a reply takes at most three
+Member requests (`retry_limit_reached`), because each is a paid model call;
+system requests are not counted. The web wrapper refuses `not_found` when the
+thread's Role is archived or its Company is not active (§3.4).
 
 #### Background work — `accept-reply-v1`
 
@@ -217,9 +265,10 @@ does. `ai_run_sources` rows: one per message in the input (source_type
 
 #### Commands
 
-`private.claim_reply_classification(p_job_id, p_now)` → `claimed | busy |
-not_found | stale` with `claim_token`, `lease_expires_at` (120 s), the input
-manifest, prompt template, schema and model. `private.complete_reply_classification(p_job_id, p_claim_token, p_label, p_rationale, p_usage)` → writes `ai_runs` completion, `replies.predicted_label`, `classification_state = 'labelled'`, `classifier_ai_run_id`, a `reply_label_events` row (`source = 'ai'`), and `current_label` under I7; recomputes the thread's tab (§3.3). `private.fail_reply_classification(p_job_id, p_claim_token, p_error_code, p_retryable)` and `dead_letter_reply_classification(...)` follow the campaign-copy shapes. `private.request_reply_classification` (§3.1) is also the Member-facing "Classify again", granted to `provena_web`, refused while a job is live (`classification_in_progress`) or when a Member label exists (`label_set_by_member`).
+`private.claim_reply_classification(p_job_id)` → `claimed | busy |
+not_found | stale` with `claim_token`, `lease_expires_at` (120 s from the
+database clock, as `claim_campaign_copy_draft` does), the input
+manifest, prompt template, schema and model. `private.complete_reply_classification(p_job_id, p_ai_run_id, p_claim_token, p_label, p_rationale, p_input_token_count, p_output_token_count, p_cost_minor)` → `completed` (with `labelApplied`) `| not_found | recoverable | replayed | stale`; writes `ai_runs` completion, `replies.predicted_label`, `classification_state = 'labelled'`, `classifier_ai_run_id`, a `reply_label_events` row (`source = 'ai'`, even when a Member label is kept), and `current_label` under I7; it writes `conversations.current_label` only when the reply is the conversation's latest inbound reply, so a late completion for an older reply changes only that reply and its history. `private.fail_reply_classification(p_job_id, p_ai_run_id, p_claim_token, p_error_code, p_retryable)` and `dead_letter_reply_classification(p_job_id)` follow the campaign-copy shapes. The Member-facing "Classify again" is the web wrapper in §3.1; its refusal set is TRI-01's ten (`actor_forbidden | not_found | reply_unmatched | label_set_by_member | already_labelled | classification_in_progress | retry_limit_reached | content_unavailable | not_enabled | prompt_unavailable`), and the worker wrapper never answers `actor_forbidden` or `retry_limit_reached`. `private.list_replies_due_for_classification(p_limit, p_classifier_enabled)` (worker-only, ≤ 50) returns the accepted, matched, unlabelled replies with an available body and no live job that are `awaiting_content`, or `not_enabled` while the gate is on; it is what the X2 hook iterates.
 
 #### Background work — `classify-reply-v1`
 
@@ -241,10 +290,10 @@ adapter only when `config.openAiApiKey` is defined **and**
 fails closed as `configuration_unavailable`.
 
 When a body arrives for a previously body-less reply (Sending's history poll),
-nothing in Sending calls Triage. The reconcile hook in §3.7 also scans replies
-with `classification_state = 'awaiting_content'` whose message is now
-`available` and calls `request_reply_classification(trigger_kind =
-'content_arrived')`, bounded to 50 per run. The same hook re-requests replies
+nothing in Sending calls Triage. The reconcile hook in §3.7 also reads
+`list_replies_due_for_classification` for replies with `classification_state =
+'awaiting_content'` whose message is now `available` and calls
+`request_reply_classification_for_content`, bounded to 50 per run. The same hook re-requests replies
 left `not_enabled` once the classifier gate is on, so threads accepted before
 the gate do not wait for a Member to press Classify again.
 
@@ -261,16 +310,26 @@ states.
 
 #### Persistence
 
-`app.conversations` gains: `triage_state text` (`unread | open | handled`),
-`triage_lock_version bigint default 0`, `first_opened_at`,
-`first_opened_by_member_id`, `handled_at`, `handled_by_member_id`,
-`close_outcome text` (`submitted | declined | not_interested | dismissed`),
-`close_reason_summary text` (the first chip or the first 200 chars of text,
-for the closed footer), `reopened_at`, `reopened_from_outcome text`,
-`last_inbound_at`, `current_label app.reply_label` (denormalised from the
-latest reply for the tab index), `edge_case_id uuid`. Checks: `handled` needs
-`handled_at`, `handled_by_member_id`, `close_outcome`; `unmatched` status
-excludes a label. Index `(company_id, role_id, triage_state, current_label,
+`app.conversations` gains: `triage_state text` (`unread | open | handled`,
+nullable with no default: null means "not a Triage thread", because Sending
+creates a conversation at enrollment, before any reply),
+`triage_lock_version bigint default 0`, `triage_last_actor_member_id uuid`
+(set by every version-bumping command; `triage_conflict` names this Member,
+and triggers set it null so the UI reads "Changed just now"),
+`first_opened_at`, `first_opened_by_member_id`, `handled_at`,
+`handled_by_member_id`, `close_outcome text` (`submitted | declined |
+not_interested | dismissed`), `reopened_at`, `reopened_from_outcome text`,
+`last_inbound_at` (Triage orders by this; `record_reply` never updates
+`conversations.last_message_at`), `current_label app.reply_label`
+(denormalised from the latest reply for the tab index). `close_reason_summary
+text` (the first chip or the first 200 chars of text, for the closed footer)
+lands in migration 2 with its only writer and reader. Checks: `triage_state
+is null` requires `triage_lock_version = 0` and every other Triage column
+null; `handled` needs `handled_at`, `handled_by_member_id`, `close_outcome`;
+`unmatched` status excludes a label. Migration 1 backfills `triage_state =
+'unread'` and `last_inbound_at` for conversations that already carry a reply
+(local and staging data; production has none), and every read filters
+`triage_state is not null`. Index `(company_id, role_id, triage_state, current_label,
 last_inbound_at desc)`; partial index on `triage_state <> 'handled'` for counts.
 `conversations.status` stays `open` for the life of a matched thread; closure
 is carried by `triage_state = 'handled'` plus `close_outcome`, and the value
@@ -283,11 +342,41 @@ the newest reply, keeps reading a truthful `handled`.
 
 `app.triage_edge_cases.type` check widened to `alternate_email | referral |
 third_party | machine_reply | other | out_of_office | unmatched_linkedin |
-restart_sequence` (legacy values retained, never written). Adds
-`conversation_id`; the tagging Member is `assigned_member_id` and the detail and
+restart_sequence` (legacy values retained, never written). The row carries no
+conversation id; the tagging Member is `assigned_member_id` and the detail and
 alternate address live in `details_json` (`{ detail, alternateAddress }`). Rows
-are append-only: each tag change inserts a row and `conversations.edge_case_id`
-points at the latest, so every tag stays logged (V1-TRI-15).
+are immutable and append-only: each tag change inserts a row on the thread's
+latest inbound reply, and the thread's current tag is the newest row joined
+through `reply_message_id → messages.conversation_id` (index
+`(reply_message_id, created_at desc)`), so every tag stays logged
+(V1-TRI-15). Deriving the tag through `messages` rather than pointing at a
+conversation is what lets Sending's thread binding delete a duplicate
+conversation (below).
+
+**Thread merge (X7).** `bind_sending_conversation_thread` can merge a
+duplicate conversation into the canonical one after a reply has already
+landed on the duplicate: it re-points `messages`, then deletes the duplicate,
+in one transaction. A Triage-owned trigger `after update of conversation_id on
+app.messages`, for messages that have a `replies` row, folds the source thread
+(S) into the target (T) before the delete:
+
+- If T was never a thread, T takes S's Triage columns.
+- Otherwise `triage_state` is `unread` if either side is, else `open` if
+  either is, else `handled`. The closing facts (`handled_at`,
+  `handled_by_member_id`, `close_outcome`) come together from the side with
+  the later `handled_at`; if the folded state is not `handled` but that side
+  was, `reopened_at` is now and `reopened_from_outcome` is its outcome,
+  otherwise the `reopened_*` pair comes from the side reopened later. First
+  opened comes from the side opened first; `last_inbound_at` is the greater;
+  `triage_last_actor_member_id` is null.
+- Always: T's `current_label` is recomputed from its latest inbound reply
+  (null when unmatched) and `triage_lock_version = greatest(S, T) + 1`, so a
+  stale browser on either thread gets `triage_conflict`.
+
+The fold is idempotent per moved row. Known limitation: the moved replies'
+own mirrored `triage_status`/`handled_*` are not rewritten. Commands resolve
+the conversation through `messages.conversation_id` and re-check it after
+locking, which keeps the binder's lock order.
 
 Derived rules (in SQL, mirrored in `packages/domain/src/triage/thread.ts`):
 tab = `unmatched` when status is unmatched; else `current_label` or `other`
@@ -297,16 +386,24 @@ when null; state pill by the §B priority table; "reopened" when
 
 #### Reads (all `provena_web`, active-pair-checked)
 
-| Function                                                                                                                             | Returns                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `private.load_triage_inbox(actor, auth, p_scope, p_tab, p_company_id?, p_role_id?, p_search?, p_include_closed, p_cursor?, p_limit)` | Rows grouped by Company/Role: conversation id, candidate display name (or observed sender for unmatched), snippet, last time, state pill, unread flag, outcome; fifty per page; `generated_at`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `private.load_triage_counts(actor, auth, p_scope, p_company_id?, p_role_id?, p_search?)`                                             | Open counts per tab; `unavailable` never zero.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `private.load_triage_badge(actor, auth)`                                                                                             | Unread open matched threads + unmatched under the Member's scope.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `private.load_triage_thread(actor, auth, p_conversation_id)`                                                                         | Header (candidate, title/company from the profile snapshot, Role link, label + source), messages in order with sender kind, address, step number, availability, `address_differs`; banners' facts (classification state, error, rationale, outcome, stop confirmation, reply send state and its refusal code, binding-conflict task open, acknowledgement refused, the enrollment stop time, the held sibling Roles' titles from `enrollment_holds`); closing facts (the closing feedback event's chips and free text; the awaiting-delivery or pending submission id and note); action-row facts (mailbox usable, provider connected, reply send enabled, suppressed, in-flight submission, lock version). |
-| `private.search_unmatched_link_candidates(actor, auth, p_conversation_id, p_query)`                                                  | Published candidates on the receiving mailbox's Role, same-address first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `private.load_role_submissions_awaiting_delivery(actor, auth, p_role_id)`                                                            | For the Role overview card.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+Migration 1 ships four reads — inbox, counts, badge and thread — each
+returning one versioned `jsonb` document (`schemaVersion`, closed `outcome`).
+`search_unmatched_link_candidates` and
+`load_role_submissions_awaiting_delivery` land in migration 2 beside their
+first consumers, so no function is granted without one.
+
+| Function                                                                                                                             | Returns                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `private.load_triage_inbox(actor, auth, p_scope, p_tab, p_company_id?, p_role_id?, p_search?, p_include_closed, p_cursor?, p_limit)` | Rows grouped by Company/Role: conversation id, candidate display name (or observed sender for unmatched), snippet (a whitespace-collapsed preview of at most 120 chars, not a body), last time, state pill, unread flag, outcome; fifty per page; `generated_at`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `private.load_triage_counts(actor, auth, p_scope, p_company_id?, p_role_id?, p_search?)`                                             | Open counts per tab; `unavailable` never zero.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `private.load_triage_badge(actor, auth)`                                                                                             | Matched threads that are `unread` plus unmatched threads not `handled`, under My roles when the Member has an assigned Role and All roles otherwise.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `private.load_triage_thread(actor, auth, p_conversation_id)`                                                                         | Header (candidate, title/company from the profile snapshot, Role link, label + source), messages in order with sender kind, address, step number, availability, `address_differs`; banners' facts (classification state, error, rationale, outcome, stop confirmation, reply send state and its refusal code, binding-conflict task open, acknowledgement refused (only while the handoff is `failed`; a pending one is still Sending's to redeliver), the enrollment stop time, the held sibling Roles' titles from `enrollment_holds`); closing facts (the closing feedback event's chips and free text; the awaiting-delivery or pending submission id and note); action-row facts (mailbox usable, provider connected, reply send enabled, suppressed, in-flight submission, lock version). The document's shape is fixed in migration 1: phase-2 and phase-3 groups are present and null, and an `availability` object (`closingDetails`, `submission`, `replySend`, `unmatchedLinking`) says which groups are not yet available rather than empty; migrations 2 and 3 replace the function with the same signature and flip the flags. |
+| `private.search_unmatched_link_candidates(actor, auth, p_conversation_id, p_query)` — migration 2                                    | Published candidates on the receiving mailbox's Role, same-address first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `private.load_role_submissions_awaiting_delivery(actor, auth, p_role_id)` — migration 2                                              | For the Role overview card.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 Scope: `my_roles` = `roles.assigned_member_id = actor`; `all_roles` otherwise.
+An unmatched thread whose Role cannot be resolved appears only under All roles
+with no Company or Role filter.
 Bodies are returned only by `load_triage_thread`, never by list or count reads.
 An unmatched thread's Role is resolved through `message_participants` (`role =
 'to'`, `sending_inbox_id`) → `sending_inboxes` → `sending_domains.role_id`;
@@ -317,27 +414,32 @@ this same join backs the Outreach per-Role unmatched count (cross-lane request,
 
 pgTAP: scope, filters, search, closed hidden/shown, group order, pagination,
 counts never include closed, badge, no cross-Company rows, unmatched Role via
-mailbox, privilege surface (no table access for `provena_web`).
+mailbox, an enrollment-only conversation never appears, the merge fold,
+privilege surface (no table access for `provena_web`).
 
 ---
 
 ### 3.4 — S4 · Thread commands
 
-All except Open take `(actor, auth, p_conversation_id, p_expected_lock_version, p_idempotency_key, p_correlation_id, …)`, refuse `triage_conflict` with the last actor's name on a stale version, bump the version, write an `audit_events` row, and are idempotent on the key. Open takes no version and never conflicts.
+All except Open and the annotation take `(actor, auth, p_conversation_id, p_expected_lock_version, p_idempotency_key, p_correlation_id, …)`, refuse `triage_conflict` with the last actor's name on a stale version, bump the version, write an `audit_events` row, and are idempotent on the key for the Member who used it (the acting Member is part of the request hash, so the same key with different inputs, or from another Member, is `idempotency_conflict`; malformed input is `invalid_request`). Open takes no version and never conflicts. Every command resolves the conversation through the reply's `messages.conversation_id` (§3.3 merge), and every command, the annotation included, refuses `not_found` when the thread's resolved Role is archived or its Company is not active, as the reads resolve them; the reads still load such a thread.
 
-| Command                                                                     | Writes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `private.open_triage_thread`                                                | `unread → open`, first-opened once, latest reply `triage_status = 'open'`. Never conflicts (no version bump).                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `private.relabel_triage_thread(…, p_label)`                                 | `replies.current_label` + `current_label_source = 'member'`, `reply_label_events` (`member`), `feedback_events` kind `reply_label_correction` (Member actor, reason_code = new label), `conversations.current_label`. Refused `label_unchanged`, `thread_unmatched`, `awaiting_content`.                                                                                                                                                                                                                                    |
-| `private.annotate_reply_label_event(actor, auth, p_label_event_id, p_note)` | The optional note after a relabel (T25): writes `reply_label_events.reason` and the matching feedback event's `reason_text` on the Member's own latest correction. No version bump; refused `not_your_correction`.                                                                                                                                                                                                                                                                                                          |
-| `private.tag_triage_thread(…, p_type, p_detail?, p_alternate_address?)`     | Append a `triage_edge_cases` row and point `conversations.edge_case_id` at it; audit. Changes nothing else.                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `private.decline_triage_thread(…, p_chips jsonb, p_text?)`                  | Validates chips against the six standard codes plus the Role Brain's current anti-pattern item ids; requires one chip or text; `feedback_events` kind `triage_decline` (Member actor, first chip as `reason_code`, chips in `structured_feedback_json`); thread `handled` with `close_outcome = 'declined'`; latest reply `handled`. No suppression, no transition.                                                                                                                                                         |
-| `private.close_triage_thread_not_interested(…, p_chips jsonb, p_text?)`     | Same validation over the six PRD chips; `feedback_events` kind `candidate_not_interested` with `actor_kind = 'person'`, `actor_person_id`; thread `handled` with `close_outcome = 'not_interested'`; then calls `private.apply_company_suppression(actor, auth, company, display_name, 'not_interested', 'triage', identifiers(email + linkedin_url), now, correlation)` inside the same transaction and records its outcome and `suppression_id` on the audit row. An `already_suppressed` answer still closes the thread. |
+| Command                                                                                       | Writes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `private.open_triage_thread`                                                                  | `unread → open`, first-opened once, every unread reply on the thread `triage_status = 'open'`. Never conflicts (no version bump).                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `private.relabel_triage_thread(…, p_label)`                                                   | `replies.current_label` + `current_label_source = 'member'`, `reply_label_events` (`member`), `feedback_events` kind `reply_label_correction` (Member actor, reason_code = new label), `conversations.current_label`. Refused `label_unchanged`, `thread_unmatched`, `awaiting_content`.                                                                                                                                                                                                                                                                                                     |
+| `private.annotate_reply_label_event(actor, auth, p_label_event_id, p_note, p_correlation_id)` | The optional note after a relabel (T25): appends one row to the immutable `reply_label_event_notes` table (unique per label event, composite FK to the correcting Member, joined to the correction's feedback event by `source_type = 'reply_label_event'`). `reply_label_events` and `feedback_events` are immutable, so `reason` and `reason_text` are never updated and stay null for Member corrections. No version bump and no idempotency key: the same text replays. Refused `not_your_correction` (not the Member's own latest correction) and `already_annotated` (different text). |
+| `private.tag_triage_thread(…, p_type, p_detail?, p_alternate_address?)`                       | Append an immutable `triage_edge_cases` row on the latest inbound reply; the newest row is the thread's tag (§3.3); audit. Changes nothing else. Refused `invalid_tag` and `thread_unmatched`.                                                                                                                                                                                                                                                                                                                                                                                               |
+| `private.decline_triage_thread(…, p_chips jsonb, p_text?)`                                    | Validates chips against the six standard codes plus the Role Brain's current anti-pattern item ids; requires one chip or text; `feedback_events` kind `triage_decline` (Member actor, first chip as `reason_code`, chips in `structured_feedback_json`); thread `handled` with `close_outcome = 'declined'`; latest reply `handled`. No suppression, no transition.                                                                                                                                                                                                                          |
+| `private.close_triage_thread_not_interested(…, p_chips jsonb, p_text?)`                       | Same validation over the six PRD chips; `feedback_events` kind `candidate_not_interested` with `actor_kind = 'person'`, `actor_person_id`; thread `handled` with `close_outcome = 'not_interested'`; then calls `private.apply_company_suppression(actor, auth, company, display_name, 'not_interested', 'triage', identifiers(email + linkedin_url), now, correlation)` inside the same transaction and records its outcome and `suppression_id` on the audit row. An `already_suppressed` answer still closes the thread.                                                                  |
 
 Reopen is not a command: `record_reply` already appends the new reply; a
 trigger on `app.replies` insert (owned here) sets the conversation to
-`unread`, stamps `reopened_at`/`reopened_from_outcome`, bumps
-`last_inbound_at`, and leaves `close_outcome` in place for the banner. Sending
+`unread` (the first reply is what makes a conversation a thread), stamps
+`reopened_at`/`reopened_from_outcome`, bumps `last_inbound_at`, clears
+`conversations.current_label` when the new reply is the latest (the thread
+reads Other until that reply is labelled), bumps the version, and leaves
+`close_outcome` in place for the banner. Relabel is allowed on a handled
+thread and does not reopen it. Sending
 is not modified; the trigger is additive and Triage-owned.
 
 ---
@@ -522,7 +624,8 @@ current enrollment when one exists; record the observed address as evidence
 p_correlation_id)` (cross-lane request §4) when an active enrollment exists;
 `transition_candidate(…, 'replied', 'member', actor, …, 'reply', message_id)`;
 request classification; complete the `manual_triage` operator task Sending
-raised (`private.complete_operator_task`, new, worker+web); audit. Outcomes:
+raised (calling `private.complete_operator_task` inside its own
+transaction); audit. Outcomes:
 `linked | already_linked | not_unmatched | candidate_not_on_role |
 membership_not_eligible | triage_conflict | not_found`. Idempotent on key.
 
@@ -534,9 +637,16 @@ operator runbook step through worker-only
 `private.reopen_dismissed_unmatched_reply(p_conversation_id, p_correlation_id)`
 (migration 2), never a Member control.
 
-`private.complete_operator_task(p_task_id | p_dedupe_key, p_resolution_code)`
-is introduced here because Sending only raises tasks; it is granted to both
-runtime roles and used by S7 and S8.
+`private.complete_operator_task(p_dedupe_key, p_status, p_resolution_code,
+p_correlation_id)` → `completed | not_open` is introduced in migration 1
+because Sending only raises tasks. It is granted to `provena_worker` only,
+refuses keys outside an allow-list (`triage_*` and
+`sending_unattributed_inbound:`), and records the resolution on its
+`audit_events` row (`operator_tasks` has no resolution column). Member paths
+(link, dismiss) call it inside their own active-pair-checked transaction, so
+the actor is already proven and recorded on their audit row; no web grant is
+needed. Its migration-1 caller is intake, from a delivery or the backfill, completing
+`triage_intake_failed:` and `triage_ack_refused:` tasks; S7 uses it later.
 
 ---
 
@@ -590,27 +700,42 @@ Intake and acknowledgement run whenever `accept-reply-v1` is registered,
 gate or not, so handoffs stop aging into `failed` from the first deploy of
 phase 1's worker.
 
-`private.sweep_reply_handoffs_for_triage(p_batch, p_now)` — worker-only,
-called by a one-off operator command (`pnpm triage:backfill` script, disposable-
-safe, prints counts only) and by `reconcile-sending-v1`'s hook bounded to 50
-per run: for each handoff `pending` or `failed` whose reply has no
-`triage_accepted_at`, run the intake body with `dispatch_generation` = the
-handoff's current generation; acknowledgement is attempted and its
-`stale_generation` recorded without blocking. This does not call Sending's
+`private.list_reply_handoffs_due_for_triage(p_limit, p_now)` — worker-only,
+a stable read of at most 50 rows that locks nothing — is iterated by a one-off
+operator command (`pnpm triage:backfill` script, disposable-safe, prints counts
+only) and, once X2 gains a third hook, by `reconcile-sending-v1`. It returns
+each handoff not yet `accepted` — failed, or accepted by Triage but
+unacknowledged — that Sending's own recovery would treat as due: a pending
+handoff only once its current generation was published at least five minutes
+ago or its publication ended terminally, the rule
+`recover_reply_classification_handoffs` applies, so a delivery still on its way
+is not answered for. Never-attempted rows come first. Each row carries
+`dispatch_generation` = the highest generation whose outbox row was
+_published_ (Sending's own acceptance rule; acknowledging the current
+generation fails whenever it is unpublished or dead-lettered), or null when
+none was. The caller runs `accept_reply_handoff` once per row, each in its own
+transaction, so no transaction locks more than one reply's candidacy and two
+replies from one Person on two Roles cannot deadlock. A null generation accepts
+the reply and acknowledges nothing; the outcome is recorded on the reply
+without blocking. A `failed` handoff with no published generation raises
+`triage_ack_refused:<messageId>`, reads as refused on the thread, and is revived
+only by the operator runbook (Sending's backfill mints the next generation,
+which is acknowledged once published). This never calls Sending's
 `backfill_reply_classification_handoff` and so never consumes its budget.
 
 ---
 
 ## 4. Cross-lane requests (Sending)
 
-| Id  | Request                                                                                                                                                                                                                                                                | Needed by                                |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| X1  | Extract `record_reply`'s stop-and-hold cascade into `private.apply_reply_stop_cascade(p_sequence_enrollment_id, p_occurred_at, p_correlation_id)` returning the same counts, called from `record_reply` unchanged in behaviour, so `link_unmatched_reply` can call it. | Phase 2                                  |
-| X2  | Add a bounded step to `reconcile-sending-v1` that calls two Triage hooks: content-arrived classification requests and ambiguous reply-send settlement (`settleAmbiguousTriageReplySends`), each ≤ 50 per run.                                                          | Phase 1 (classification), phase 3 (send) |
-| X3  | The Members facet's `unmatchedReplyCount` derives the Role through the receiving mailbox (the join in §3.3) so it can be non-zero; the row's detail line reads `conversations.close_outcome`/`close_reason_summary`/`handled_at` (T29).                                | Phase 1 (count), phase 2 (line)          |
-| X4  | Confirm, with pgTAP, that a later body for a body-less reply lands on the existing message (or specify the path). Triage's `awaiting_content` state depends on it.                                                                                                     | Phase 1                                  |
-| X6  | Confirm the mailbox day ledger counts `sequence_step_executions` only, so a Triage reply appearing in outbound history is not counted against the allowance (V1-TRI-35). Folded into SND-T2b's acceptance.                                                             | Phase 3                                  |
-| X5  | `record_reply` keeps its insert into `app.replies` unchanged; Triage's reopen trigger fires on that insert.                                                                                                                                                            | Phase 1                                  |
+| Id  | Request                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Needed by                                |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| X1  | Extract `record_reply`'s stop-and-hold cascade into `private.apply_reply_stop_cascade(p_sequence_enrollment_id, p_occurred_at, p_correlation_id)` returning the same counts, called from `record_reply` unchanged in behaviour, so `link_unmatched_reply` can call it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Phase 2                                  |
+| X2  | Add a bounded step to `reconcile-sending-v1` that calls Triage hooks: content-arrived classification requests (over `list_replies_due_for_classification`) and ambiguous reply-send settlement (`settleAmbiguousTriageReplySends`), each ≤ 50 per run. Iterating `list_reply_handoffs_due_for_triage` from reconcile, one acceptance per transaction, needs a third hook; until then the backfill runs only as `pnpm triage:backfill`.                                                                                                                                                                                                                                                                                                             | Phase 1 (classification), phase 3 (send) |
+| X3  | The Members facet's `unmatchedReplyCount` derives the Role through the receiving mailbox (the join in §3.3) so it can be non-zero; the row's detail line reads `conversations.close_outcome`/`close_reason_summary`/`handled_at` (T29).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Phase 1 (count), phase 2 (line)          |
+| X4  | Confirm, with pgTAP, that a later body for a body-less reply lands on the existing message (or specify the path). Triage's `awaiting_content` state depends on it. Recorded 2026-09-17 as **false today**: no function writes a body onto an existing inbound message, and a later observation either returns `observation_mismatch` or creates a second message and reply. Migration 1 sets `awaiting_content` correctly and writes the content-arrived path against `content_availability` flipping, so `awaiting_content` resolves only after SND-T4 adds the late-body path. Until then nothing produces an `awaiting_content` reply whose body became available: the due list and the content-arrived hook stay as designed with no producer. | Phase 1 (SND-T4 before TRI-07)           |
+| X6  | Confirm the mailbox day ledger counts `sequence_step_executions` only, so a Triage reply appearing in outbound history is not counted against the allowance (V1-TRI-35). Folded into SND-T2b's acceptance.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Phase 3                                  |
+| X5  | `record_reply` keeps its insert into `app.replies` unchanged; Triage's reopen trigger fires on that insert.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Phase 1                                  |
+| X7  | `bind_sending_conversation_thread` keeps re-pointing `messages` before it deletes the duplicate conversation, in one transaction. Triage's fold trigger on `messages` (§3.3) depends on that order; pgTAP in Triage's suite `135`. The owner and Sending confirm the fold rule.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Phase 1                                  |
 
 None of these change Sending's contracts as its requirements state them.
 
@@ -623,12 +748,12 @@ order, each bumping `MAX_SCHEMA_REVISION`; `WEB_MIN` moves at 1 and 2,
 `WORKER_MIN` at 1, 2 and 3. pgTAP suite numbers are allocated at implementation
 (the suite namespace is no longer unique); names are `NN_triage_<slug>`.
 
-| #   | Migration                         | Contents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Depends       | Phase     |
-| --- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- |
-| 1   | `triage_intake_and_inbox`         | `conversations` thread columns + indexes; `replies` intake/classification columns incl. `current_label_source` and the widened `close_outcome` check; `reply_classification_jobs`; reopen trigger; `accept_reply_handoff`, `request_/claim_/complete_/fail_/dead_letter_reply_classification`; the six reads; `open_`, `relabel_`, `annotate_reply_label_event`, `tag_triage_thread`; edge-case type widening; `complete_operator_task`; `sweep_reply_handoffs_for_triage`; prompt seed `reply_classification` v1 (inactive); grants, RLS, backup classification, Prisma | Sending 12/13 | 1         |
-| 2   | `triage_decisions_and_submission` | `decline_triage_thread`, `close_triage_thread_not_interested`; `submission_status` swap adding `awaiting_delivery`, rebuilt one-open index, `submissions` columns, `submission_transcript_messages`; `submit_from_triage`; `load_role_submissions_awaiting_delivery`; `link_unmatched_reply` (calls X1), `dismiss_unmatched_reply`, `reopen_dismissed_unmatched_reply`; `feedback_kind` swap adding `draft_regenerate`; `message_drafts` columns; `request_/claim_/complete_/fail_/dead_letter_message_draft`; prompt seed `triage_submission_note` v1 (inactive)        | 1, X1         | 2         |
-| 3   | `triage_reply_send`               | `triage_reply_sends`; `request_/claim_/record_…_sent/settle_triage_reply_send`; prompt seed `triage_reply_draft` v1 (inactive); provider effect name `instantly_email_reply` registered                                                                                                                                                                                                                                                                                                                                                                                  | 2             | 3         |
-| 4+  | `activate_triage_prompts_*`       | Idempotent activation seeds per prompt once each gate is proven                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | 1–3           | per phase |
+| #   | Migration                         | Contents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Depends       | Phase     |
+| --- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | --------- |
+| 1   | `triage_intake_and_inbox`         | `conversations` thread columns (nullable `triage_state`, `triage_last_actor_member_id`; no `edge_case_id`, no `close_reason_summary`) + indexes + backfill; `replies` intake/classification/acknowledgement columns incl. `current_label_source` and the widened `close_outcome` check; `reply_classification_jobs`; `reply_label_event_notes`; reopen trigger on `replies` and fold trigger on `messages` (X7); `accept_reply_handoff`, `request_reply_classification` (internal body, web and worker wrappers), `claim_/complete_/fail_/dead_letter_reply_classification`, `list_replies_due_for_classification`; four reads (inbox, counts, badge, thread with a fixed shape); `open_`, `relabel_`, `annotate_reply_label_event`, `tag_triage_thread`; edge-case type widening with append-only rows; `complete_operator_task` (worker-only); `list_reply_handoffs_due_for_triage`; prompt seed `reply_classification` v1 (inactive); grants, RLS, backup classification, Prisma | Sending 12/13 | 1         |
+| 2   | `triage_decisions_and_submission` | `decline_triage_thread`, `close_triage_thread_not_interested`; `conversations.close_reason_summary`; `submission_status` swap adding `awaiting_delivery`, rebuilt one-open index, `submissions` columns, `submission_transcript_messages`; `submit_from_triage`; `load_role_submissions_awaiting_delivery`; `search_unmatched_link_candidates`; `link_unmatched_reply` (calls X1), `dismiss_unmatched_reply`, `reopen_dismissed_unmatched_reply`; `replies.triage_accepted_by_member_id` with `triage_accept_actor` widened to `member`; `load_triage_thread` replaced with the same signature; `feedback_kind` swap adding `draft_regenerate`; `message_drafts` columns; `request_/claim_/complete_/fail_/dead_letter_message_draft`; prompt seed `triage_submission_note` v1 (inactive)                                                                                                                                                                                           | 1, X1         | 2         |
+| 3   | `triage_reply_send`               | `triage_reply_sends`; `request_/claim_/record_…_sent/settle_triage_reply_send`; prompt seed `triage_reply_draft` v1 (inactive); provider effect name `instantly_email_reply` registered                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 2             | 3         |
+| 4+  | `activate_triage_prompts_*`       | Idempotent activation seeds per prompt once each gate is proven                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | 1–3           | per phase |
 
 Enum swaps (`submission_status`, `feedback_kind`) use the create-new/alter/drop/rename pattern and assert no unexpected value first.
 
@@ -732,27 +857,31 @@ history is the measurement. Enum swaps on `submission_status` and
 1. **Late body (X4).** Remains a Sending verification before phase 1; the
    architecture assumes a late body lands on the existing message and keeps
    "awaiting content" as a self-resolving state until X4 says otherwise.
+   Revision 3: the code shows X4 is false today (§4), so `awaiting_content`
+   resolves only after SND-T4.
 2. **Reconcile hooks.** Settled: the two Triage hooks run inside
    `reconcile-sending-v1` (X2), not a sibling cron, so one owner reads each
    mailbox cursor.
 3. **Classification model.** Settled: `gpt-5.6-luna` at launch, measured
    through the label history; any downshift is a prompt-row change.
 4. **Operator-task completion.** Settled: `private.complete_operator_task`
-   lands in Triage migration 1, granted to both runtime roles.
+   lands in Triage migration 1. Revision 3 narrows the grant to
+   `provena_worker` with allow-listed keys; Member paths call it inside their
+   own transaction (§3.8). Awaiting the owner's confirmation of the narrowing.
 5. **X1 timing.** Settled: PR #473 is merged, so X1 can land any time before phase 2, as its
    own small Sending PR with pgTAP proving `record_reply` is unchanged.
 6. **AD1–AD8** accepted by the owner as written.
 
 ## 11. Decision register
 
-| Id  | Decision                                                                                                                                                                                                                                                                                                                              | Rationale                                                                                  |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| AD1 | Two workers, two Triage-owned events, on the generic lane; acknowledgement at intake.                                                                                                                                                                                                                                                 | Loses no reply when the model is down; keeps dispatch ownership unchanged.                 |
-| AD2 | Thread state on `conversations`, mirrored to the latest reply.                                                                                                                                                                                                                                                                        | T1 makes the thread the unit; Sending's facet keeps reading a truthful reply status.       |
-| AD3 | Classification jobs in their own table over `job_runs`/`ai_runs`.                                                                                                                                                                                                                                                                     | One live job per reply and retry lineage need a subject row; mirrors campaign copy drafts. |
-| AD4 | Suppression through `apply_company_suppression` in the same transaction as the close.                                                                                                                                                                                                                                                 | One cascade body (Sending V1-OUT-82); no second suppression path.                          |
-| AD5 | `awaiting_delivery` added to `submission_status` rather than reusing `draft`.                                                                                                                                                                                                                                                         | "Draft" would misread on the Role overview; the future Slack slice moves it to `posting`.  |
-| AD6 | Reply send reconciled by thread + body hash + window, no embedded tag.                                                                                                                                                                                                                                                                | A visible tag in a human email is unacceptable; the spike proves the key.                  |
-| AD7 | Reopen by trigger on reply insert, not by a Sending change.                                                                                                                                                                                                                                                                           | Additive, Triage-owned, and `record_reply` stays untouched during its QA.                  |
-| AD9 | Audit reconciliation 2026-09-16: a human label is final (no re-query); the open thread keeps polling while a composer is open; scope is not persisted; phase 1 shows Unmatched with linking disabled; Submit proceeds without a LinkedIn URL; the reply-send gate is read by both runtimes; the mailbox rides the `from` participant. | Owner decisions on audit items 4, 10, 15, 29, 34; schema facts on 1, 2, 3, 16.             |
-| AD8 | Web gate separate from worker gates.                                                                                                                                                                                                                                                                                                  | Intake must run before the inbox is shown so the sweep is done by the time a CPL looks.    |
+| Id  | Decision                                                                                                                                                                                                                                                                                                                                         | Rationale                                                                                  |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| AD1 | Two workers, two Triage-owned events, on the generic lane; acknowledgement at intake.                                                                                                                                                                                                                                                            | Loses no reply when the model is down; keeps dispatch ownership unchanged.                 |
+| AD2 | Thread state on `conversations`, mirrored to the latest reply.                                                                                                                                                                                                                                                                                   | T1 makes the thread the unit; Sending's facet keeps reading a truthful reply status.       |
+| AD3 | Classification jobs in their own table over `job_runs`/`ai_runs`.                                                                                                                                                                                                                                                                                | One live job per reply and retry lineage need a subject row; mirrors campaign copy drafts. |
+| AD4 | Suppression through `apply_company_suppression` in the same transaction as the close.                                                                                                                                                                                                                                                            | One cascade body (Sending V1-OUT-82); no second suppression path.                          |
+| AD5 | `awaiting_delivery` added to `submission_status` rather than reusing `draft`.                                                                                                                                                                                                                                                                    | "Draft" would misread on the Role overview; the future Slack slice moves it to `posting`.  |
+| AD6 | Reply send reconciled by thread + body hash + window, no embedded tag.                                                                                                                                                                                                                                                                           | A visible tag in a human email is unacceptable; the spike proves the key.                  |
+| AD7 | Reopen by trigger on reply insert, not by a Sending change.                                                                                                                                                                                                                                                                                      | Additive, Triage-owned, and `record_reply` stays untouched during its QA.                  |
+| AD9 | Audit reconciliation 2026-09-16: a human label is final (no re-query); the open thread keeps polling while a composer is open; scope is not persisted; phase 1 shows Unmatched with linking disabled; Submit proceeds without a LinkedIn URL; the reply-send gate is read by both runtimes; outbound Triage replies carry the mailbox on `from`. | Owner decisions on audit items 4, 10, 15, 29, 34; schema facts on 1, 2, 3, 16.             |
+| AD8 | Web gate separate from worker gates.                                                                                                                                                                                                                                                                                                             | Intake must run before the inbox is shown so the sweep is done by the time a CPL looks.    |

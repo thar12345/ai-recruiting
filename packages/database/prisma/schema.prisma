@@ -83,6 +83,7 @@ model ai_runs {
   message_drafts               message_drafts[]
   person_highlights            person_highlights[]
   replies                      replies[]
+  reply_classification_jobs    reply_classification_jobs?
   reply_label_events           reply_label_events[]
   role_brain_change_sets       role_brain_change_sets?
   role_brain_versions          role_brain_versions?
@@ -745,12 +746,27 @@ model conversations {
   last_message_at                                                                              DateTime?                  @db.Timestamptz(6)
   created_at                                                                                   DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                                                                                   DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  triage_state                                                                                 String?
+  triage_lock_version                                                                          BigInt                     @default(0)
+  triage_last_actor_member_id                                                                  String?                    @db.Uuid
+  first_opened_at                                                                              DateTime?                  @db.Timestamptz(6)
+  first_opened_by_member_id                                                                    String?                    @db.Uuid
+  handled_at                                                                                   DateTime?                  @db.Timestamptz(6)
+  handled_by_member_id                                                                         String?                    @db.Uuid
+  close_outcome                                                                                String?
+  reopened_at                                                                                  DateTime?                  @db.Timestamptz(6)
+  reopened_from_outcome                                                                        String?
+  last_inbound_at                                                                              DateTime?                  @db.Timestamptz(6)
+  current_label                                                                                reply_label?
   campaigns                                                                                    campaigns?                 @relation(fields: [campaign_id, role_id], references: [id, role_id], onDelete: Restrict, onUpdate: NoAction, map: "conversations_campaign_id_fkey")
   candidacies                                                                                  candidacies?               @relation(fields: [candidacy_id, role_id], references: [id, role_id], onDelete: Restrict, onUpdate: NoAction, map: "conversations_candidacy_id_fkey")
   companies                                                                                    companies?                 @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   roles                                                                                        roles?                     @relation(fields: [company_id, role_id], references: [company_id, id], onDelete: Restrict, onUpdate: NoAction, map: "conversations_company_role_fkey")
+  members_conversations_first_opened_by_member_idTomembers                                     members?                   @relation("conversations_first_opened_by_member_idTomembers", fields: [first_opened_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "conversations_first_opened_by_fkey")
+  members_conversations_handled_by_member_idTomembers                                          members?                   @relation("conversations_handled_by_member_idTomembers", fields: [handled_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "conversations_handled_by_fkey")
   provider_connections                                                                         provider_connections       @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction)
   submissions_conversations_submission_id_company_id_role_id_candidacy_idTosubmissions         submissions?               @relation("conversations_submission_id_company_id_role_id_candidacy_idTosubmissions", fields: [submission_id, company_id, role_id, candidacy_id], references: [id, company_id, role_id, candidacy_id], onDelete: Restrict, onUpdate: NoAction, map: "conversations_submission_id_fkey")
+  members_conversations_triage_last_actor_member_idTomembers                                   members?                   @relation("conversations_triage_last_actor_member_idTomembers", fields: [triage_last_actor_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "conversations_triage_last_actor_fkey")
   enrollment_conversations                                                                     enrollment_conversations[]
   message_drafts                                                                               message_drafts[]
   messages_messages_conversation_id_channel_provider_connection_idToconversations              messages[]                 @relation("messages_conversation_id_channel_provider_connection_idToconversations")
@@ -762,6 +778,9 @@ model conversations {
   @@unique([id, company_id, role_id, candidacy_id, channel], map: "conversations_id_draft_scope_key")
   @@unique([id, company_id, role_id, candidacy_id], map: "conversations_id_scope_key")
   @@index([candidacy_id, channel, last_message_at(sort: Desc)], map: "conversations_candidacy_channel_last_message_idx")
+  @@index([company_id, role_id, triage_state, current_label, last_inbound_at(sort: Desc)], map: "conversations_triage_inbox_idx", where: raw("(triage_state IS NOT NULL)"))
+  @@index([status, company_id, role_id, current_label], map: "conversations_triage_open_idx", where: raw("(triage_state <> 'handled'::text)"))
+  @@index([last_inbound_at(sort: Desc), id], map: "conversations_triage_unmatched_idx", where: raw("((status = 'unmatched'::text) AND (triage_state IS NOT NULL))"))
   @@schema("app")
 }
 
@@ -1049,6 +1068,7 @@ model feedback_events {
   external_actors                 external_actors?                  @relation(fields: [external_actor_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   strategy_versions               strategy_versions?                @relation(fields: [strategy_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   submissions                     submissions?                      @relation(fields: [submission_id, role_id, company_id], references: [id, role_id, company_id], onUpdate: NoAction, map: "feedback_events_submission_id_fkey")
+  reply_label_event_notes         reply_label_event_notes?
   review_actions                  review_actions[]
   strategy_feedback_review_inputs strategy_feedback_review_inputs[]
   submission_decisions            submission_decisions[]
@@ -1154,7 +1174,7 @@ model imports {
   file_artifacts_imports_file_artifact_id_company_idTofile_artifacts         file_artifacts? @relation("imports_file_artifact_id_company_idTofile_artifacts", fields: [file_artifact_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "imports_file_artifact_id_fkey")
   file_artifacts_imports_file_artifact_id_company_id_role_idTofile_artifacts file_artifacts? @relation("imports_file_artifact_id_company_id_role_idTofile_artifacts", fields: [file_artifact_id, company_id, role_id], references: [id, company_id, role_id], onUpdate: NoAction, map: "imports_file_artifact_role_fkey")
   roles                                                                      roles?          @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "imports_role_id_fkey")
-  sourcing_runs                                                              sourcing_runs[]
+  sourcing_runs                                                              sourcing_runs[] @relation("sourcing_runs_source_import_idToimports")
 
   @@index([company_id, created_at(sort: Desc)], map: "imports_company_created_idx")
   @@schema("app")
@@ -1230,36 +1250,37 @@ model job_description_versions {
 }
 
 model job_runs {
-  id                              String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                              String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   job_type                        String
   workload_lane                   String
   subject_type                    String
-  subject_id                      String                  @unique(map: "job_runs_one_active_company_brain_generation", where: raw("((job_type = 'generate-company-brain-v1'::text) AND (subject_type = 'company_brain'::text) AND (status = ANY (ARRAY['pending'::app.work_status, 'processing'::app.work_status])))")) @db.Uuid
+  subject_id                      String                     @unique(map: "job_runs_one_active_company_brain_generation", where: raw("((job_type = 'generate-company-brain-v1'::text) AND (subject_type = 'company_brain'::text) AND (status = ANY (ARRAY['pending'::app.work_status, 'processing'::app.work_status])))")) @db.Uuid
   inngest_run_id                  String?
-  status                          work_status             @default(pending)
+  status                          work_status                @default(pending)
   attempt_number                  Int
   idempotency_key                 String
   input_json                      Json
   output_summary_json             Json?
-  started_at                      DateTime?               @db.Timestamptz(6)
-  completed_at                    DateTime?               @db.Timestamptz(6)
-  heartbeat_at                    DateTime?               @db.Timestamptz(6)
+  started_at                      DateTime?                  @db.Timestamptz(6)
+  completed_at                    DateTime?                  @db.Timestamptz(6)
+  heartbeat_at                    DateTime?                  @db.Timestamptz(6)
   error_code                      String?
-  correlation_id                  String                  @db.Uuid
-  created_at                      DateTime                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  claim_token                     String?                 @db.Uuid
-  lease_expires_at                DateTime?               @db.Timestamptz(6)
-  execution_attempt_count         Int                     @default(0)
+  correlation_id                  String                     @db.Uuid
+  created_at                      DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  claim_token                     String?                    @db.Uuid
+  lease_expires_at                DateTime?                  @db.Timestamptz(6)
+  execution_attempt_count         Int                        @default(0)
   trigger_kind                    String?
-  base_company_brain_version_id   String?                 @db.Uuid
+  base_company_brain_version_id   String?                    @db.Uuid
   base_company_brain_lock_version BigInt?
-  refresh_bucket                  DateTime?               @db.Date
-  workflow_outbox_event_id        String?                 @db.Uuid
-  preclaim_recovery_count         Int                     @default(0)
+  refresh_bucket                  DateTime?                  @db.Date
+  workflow_outbox_event_id        String?                    @db.Uuid
+  preclaim_recovery_count         Int                        @default(0)
   ai_runs                         ai_runs[]
   campaign_copy_drafts            campaign_copy_drafts?
-  company_brain_versions          company_brain_versions? @relation(fields: [base_company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_base_company_brain_version_fkey")
-  outbox_events                   outbox_events?          @relation(fields: [workflow_outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_workflow_outbox_event_fkey")
+  company_brain_versions          company_brain_versions?    @relation(fields: [base_company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_base_company_brain_version_fkey")
+  outbox_events                   outbox_events?             @relation(fields: [workflow_outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_workflow_outbox_event_fkey")
+  reply_classification_jobs       reply_classification_jobs?
 
   @@unique([job_type, idempotency_key, attempt_number], map: "job_runs_job_idempotency_attempt_key")
   @@index([workload_lane, status, created_at], map: "job_runs_lane_status_created_idx")
@@ -1464,6 +1485,9 @@ model members {
   company_suppressions_company_suppressions_created_by_member_idTomembers company_suppressions[]                      @relation("company_suppressions_created_by_member_idTomembers")
   company_suppressions_company_suppressions_revoked_by_member_idTomembers company_suppressions[]                      @relation("company_suppressions_revoked_by_member_idTomembers")
   contact_safety_checks                                                   contact_safety_checks[]
+  conversations_conversations_first_opened_by_member_idTomembers          conversations[]                             @relation("conversations_first_opened_by_member_idTomembers")
+  conversations_conversations_handled_by_member_idTomembers               conversations[]                             @relation("conversations_handled_by_member_idTomembers")
+  conversations_conversations_triage_last_actor_member_idTomembers        conversations[]                             @relation("conversations_triage_last_actor_member_idTomembers")
   enrichment_policy                                                       enrichment_policy[]
   enrollment_control_transitions                                          enrollment_control_transitions[]
   enrollment_holds_enrollment_holds_applied_by_member_idTomembers         enrollment_holds[]                          @relation("enrollment_holds_applied_by_member_idTomembers")
@@ -1489,6 +1513,8 @@ model members {
   provider_campaign_transitions                                           provider_campaign_transitions[]
   provider_connections                                                    provider_connections[]
   replies                                                                 replies[]
+  reply_classification_jobs                                               reply_classification_jobs[]
+  reply_label_event_notes                                                 reply_label_event_notes[]
   reply_label_events                                                      reply_label_events[]
   review_actions                                                          review_actions[]
   review_bulk_operations                                                  review_bulk_operations[]
@@ -1510,7 +1536,7 @@ model members {
   sourcing_runs                                                           sourcing_runs[]
   strategy_approvals                                                      strategy_approvals[]
   strategy_expansion_proposals                                            strategy_expansion_proposals[]
-  strategy_feedback_reviews                                               strategy_feedback_reviews[]
+  strategy_feedback_reviews                                               strategy_feedback_reviews[]                 @relation("strategy_feedback_reviews_acted_by")
   strategy_versions                                                       strategy_versions[]
   submission_decisions                                                    submission_decisions[]
   submissions                                                             submissions[]
@@ -1967,35 +1993,45 @@ model provider_object_mappings {
 }
 
 model replies {
-  message_id                    String                         @id @db.Uuid
-  campaign_id                   String?                        @db.Uuid
-  match_status                  String                         @default("unmatched")
-  predicted_label               reply_label?
-  current_label                 reply_label?
-  triage_status                 String                         @default("unread")
-  classifier_ai_run_id          String?                        @db.Uuid
-  lock_version                  BigInt                         @default(0)
-  received_at                   DateTime                       @db.Timestamptz(6)
-  first_opened_at               DateTime?                      @db.Timestamptz(6)
-  handled_at                    DateTime?                      @db.Timestamptz(6)
-  handled_by_member_id          String?                        @db.Uuid
-  last_activity_at              DateTime                       @db.Timestamptz(6)
-  close_outcome                 String?
-  address_differs               Boolean
-  sending_observation_id        String?                        @unique(map: "replies_sending_observation_key", where: raw("(sending_observation_id IS NOT NULL)")) @db.Uuid
-  external_thread_id_evidence   String?
-  campaigns                     campaigns?                     @relation(fields: [campaign_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  ai_runs                       ai_runs?                       @relation(fields: [classifier_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  members                       members?                       @relation(fields: [handled_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  messages                      messages                       @relation(fields: [message_id], references: [id], onUpdate: NoAction)
-  sending_observations          sending_observations?          @relation(fields: [sending_observation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "replies_sending_observation_fkey")
-  reply_classification_handoffs reply_classification_handoffs?
-  reply_label_events            reply_label_events[]
-  triage_edge_cases             triage_edge_cases[]
+  message_id                     String                         @id @db.Uuid
+  campaign_id                    String?                        @db.Uuid
+  match_status                   String                         @default("unmatched")
+  predicted_label                reply_label?
+  current_label                  reply_label?
+  triage_status                  String                         @default("unread")
+  classifier_ai_run_id           String?                        @db.Uuid
+  lock_version                   BigInt                         @default(0)
+  received_at                    DateTime                       @db.Timestamptz(6)
+  first_opened_at                DateTime?                      @db.Timestamptz(6)
+  handled_at                     DateTime?                      @db.Timestamptz(6)
+  handled_by_member_id           String?                        @db.Uuid
+  last_activity_at               DateTime                       @db.Timestamptz(6)
+  close_outcome                  String?
+  address_differs                Boolean
+  sending_observation_id         String?                        @unique(map: "replies_sending_observation_key", where: raw("(sending_observation_id IS NOT NULL)")) @db.Uuid
+  external_thread_id_evidence    String?
+  triage_accepted_at             DateTime?                      @db.Timestamptz(6)
+  triage_accept_actor            actor_kind?
+  triage_acknowledgement_outcome String?
+  triage_acknowledged_attempt_at DateTime?                      @db.Timestamptz(6)
+  classification_state           String                         @default("not_requested")
+  classification_error_code      String?
+  classification_rationale       String?
+  current_label_source           String?
+  campaigns                      campaigns?                     @relation(fields: [campaign_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  ai_runs                        ai_runs?                       @relation(fields: [classifier_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  members                        members?                       @relation(fields: [handled_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  messages                       messages                       @relation(fields: [message_id], references: [id], onUpdate: NoAction)
+  sending_observations           sending_observations?          @relation(fields: [sending_observation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "replies_sending_observation_fkey")
+  reply_classification_handoffs  reply_classification_handoffs?
+  reply_classification_jobs      reply_classification_jobs[]
+  reply_label_events             reply_label_events[]
+  triage_edge_cases              triage_edge_cases[]
 
   @@index([campaign_id, received_at(sort: Desc)], map: "replies_campaign_received_idx")
   @@index([current_label, triage_status, last_activity_at(sort: Desc)], map: "replies_label_status_activity_idx")
   @@index([match_status, received_at(sort: Desc)], map: "replies_match_received_idx")
+  @@index([classification_state, received_at, message_id], map: "replies_classification_state_received_idx")
   @@schema("app")
 }
 
@@ -2020,6 +2056,27 @@ model reply_classification_handoffs {
   @@schema("app")
 }
 
+model reply_classification_jobs {
+  id                     String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  message_id             String      @db.Uuid
+  attempt_number         Int
+  job_run_id             String      @unique(map: "reply_classification_jobs_job_run_key") @db.Uuid
+  ai_run_id              String      @unique(map: "reply_classification_jobs_ai_run_key") @db.Uuid
+  status                 work_status @default(pending)
+  trigger_kind           String
+  requested_by_member_id String?     @db.Uuid
+  created_at             DateTime    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  completed_at           DateTime?   @db.Timestamptz(6)
+  active_message_id      String?     @unique(map: "reply_classification_jobs_one_active_key") @default(dbgenerated("\nCASE\n    WHEN (completed_at IS NULL) THEN message_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
+  ai_runs                ai_runs     @relation(fields: [ai_run_id], references: [id], onUpdate: NoAction, map: "reply_classification_jobs_ai_run_fkey")
+  job_runs               job_runs    @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "reply_classification_jobs_job_run_fkey")
+  replies                replies     @relation(fields: [message_id], references: [message_id], onUpdate: NoAction, map: "reply_classification_jobs_message_fkey")
+  members                members?    @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "reply_classification_jobs_requester_fkey")
+
+  @@unique([message_id, attempt_number], map: "reply_classification_jobs_message_attempt_key")
+  @@schema("app")
+}
+
 model reply_handoff_dispatches {
   message_id                    String                        @db.Uuid
   dispatch_generation           Int
@@ -2033,20 +2090,37 @@ model reply_handoff_dispatches {
   @@schema("app")
 }
 
-model reply_label_events {
-  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  reply_message_id String       @db.Uuid
-  from_label       reply_label?
-  to_label         reply_label
-  source           String
-  ai_run_id        String?      @db.Uuid
-  member_id        String?      @db.Uuid
-  reason           String?
-  occurred_at      DateTime     @db.Timestamptz(6)
-  ai_runs          ai_runs?     @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  members          members?     @relation(fields: [member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  replies          replies      @relation(fields: [reply_message_id], references: [message_id], onUpdate: NoAction)
+model reply_label_event_notes {
+  id                   String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reply_label_event_id String             @unique(map: "reply_label_event_notes_event_key") @db.Uuid
+  feedback_event_id    String             @unique(map: "reply_label_event_notes_feedback_key") @db.Uuid
+  member_id            String             @db.Uuid
+  note                 String
+  created_at           DateTime           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  reply_label_events   reply_label_events @relation(fields: [reply_label_event_id, member_id], references: [id, member_id], onUpdate: NoAction, map: "reply_label_event_notes_event_member_fkey")
+  feedback_events      feedback_events    @relation(fields: [feedback_event_id], references: [id], onUpdate: NoAction, map: "reply_label_event_notes_feedback_fkey")
+  members              members            @relation(fields: [member_id], references: [id], onUpdate: NoAction, map: "reply_label_event_notes_member_fkey")
 
+  @@schema("app")
+}
+
+model reply_label_events {
+  id                      String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reply_message_id        String                    @db.Uuid
+  from_label              reply_label?
+  to_label                reply_label
+  source                  String
+  ai_run_id               String?                   @db.Uuid
+  member_id               String?                   @db.Uuid
+  reason                  String?
+  occurred_at             DateTime                  @db.Timestamptz(6)
+  reply_label_event_notes reply_label_event_notes[]
+  ai_runs                 ai_runs?                  @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  members                 members?                  @relation(fields: [member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  replies                 replies                   @relation(fields: [reply_message_id], references: [message_id], onUpdate: NoAction)
+
+  @@unique([id, member_id], map: "reply_label_events_id_member_key")
+  @@index([reply_message_id, occurred_at(sort: Desc), id(sort: Desc)], map: "reply_label_events_reply_occurred_idx")
   @@schema("app")
 }
 
@@ -2691,7 +2765,7 @@ model sourcing_runs {
   members                                                                                        members                        @relation(fields: [requested_by_member_id], references: [id], onUpdate: NoAction)
   role_brain_versions                                                                            role_brain_versions            @relation(fields: [role_brain_version_id], references: [id], onUpdate: NoAction)
   roles                                                                                          roles                          @relation(fields: [role_id], references: [id], onUpdate: NoAction)
-  imports                                                                                        imports?                       @relation(fields: [source_import_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  imports                                                                                        imports?                       @relation("sourcing_runs_source_import_idToimports", fields: [source_import_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   strategy_versions                                                                              strategy_versions              @relation(fields: [strategy_version_id], references: [id], onUpdate: NoAction)
   strategy_expansion_proposals                                                                   strategy_expansion_proposals[]
   strategy_feedback_reviews_strategy_feedback_reviews_after_sourcing_run_idTosourcing_runs       strategy_feedback_reviews[]    @relation("strategy_feedback_reviews_after_sourcing_run_idTosourcing_runs")
@@ -2805,7 +2879,7 @@ model strategy_feedback_reviews {
   acted_at                                                                                  DateTime?                         @db.Timestamptz(6)
   sourcing_runs_sourcing_runs_strategy_feedback_review_idTostrategy_feedback_reviews        sourcing_runs[]                   @relation("sourcing_runs_strategy_feedback_review_idTostrategy_feedback_reviews")
   strategy_feedback_review_inputs                                                           strategy_feedback_review_inputs[]
-  members                                                                                   members?                          @relation(fields: [acted_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  members                                                                                   members?                          @relation("strategy_feedback_reviews_acted_by", fields: [acted_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   sourcing_runs_strategy_feedback_reviews_after_sourcing_run_idTosourcing_runs              sourcing_runs                     @relation("strategy_feedback_reviews_after_sourcing_run_idTosourcing_runs", fields: [after_sourcing_run_id], references: [id], onUpdate: NoAction, map: "strategy_feedback_reviews_after_run_id_fkey")
   ai_runs                                                                                   ai_runs?                          @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   strategy_versions_strategy_feedback_reviews_base_strategy_version_idTostrategy_versions   strategy_versions                 @relation("strategy_feedback_reviews_base_strategy_version_idTostrategy_versions", fields: [base_strategy_version_id], references: [id], onUpdate: NoAction, map: "strategy_feedback_reviews_base_version_id_fkey")
@@ -2979,6 +3053,7 @@ model triage_edge_cases {
   replies            replies      @relation(fields: [reply_message_id], references: [message_id], onUpdate: NoAction)
 
   @@index([status, type, created_at], map: "triage_edge_cases_status_type_created_idx")
+  @@index([reply_message_id, created_at(sort: Desc), id(sort: Desc)], map: "triage_edge_cases_reply_created_idx")
   @@schema("app")
 }
 
