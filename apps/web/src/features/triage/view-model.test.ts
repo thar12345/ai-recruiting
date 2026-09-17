@@ -1,0 +1,882 @@
+import type { TriageInboxRow, TriageThreadView } from "@provena/application";
+import type { TriageThreadFacts } from "@provena/domain";
+import { describe, expect, it } from "vitest";
+
+import {
+  groupTriageInboxRows,
+  isTriageInboxEmpty,
+  recogniseTriageThreadFacts,
+  resolveTriageInboxScope,
+  toTriageBadgeCount,
+  toTriageClassificationFailureReason,
+  toTriageInboxView,
+  toTriageStatePill,
+  toTriageTabs,
+  toTriageThreadView,
+  type TriageCountsView,
+  type TriageRegionData,
+} from "./view-model";
+
+const generatedAt = "2026-09-16T10:00:00.000000+00:00";
+
+function facts(overrides: Partial<TriageThreadFacts> = {}): TriageThreadFacts {
+  return {
+    classificationJobLive: false,
+    classificationState: "labelled",
+    closeOutcome: null,
+    currentLabel: "interested",
+    currentLabelSource: "ai",
+    edgeTag: null,
+    handledAt: null,
+    latestInboundContentAvailable: true,
+    latestReplyFromDifferentAddress: false,
+    providerStopPending: false,
+    reopenedAt: null,
+    status: "open",
+    triageState: "open",
+    ...overrides,
+  };
+}
+
+function thread(
+  factOverrides: Partial<TriageThreadFacts> = {},
+  overrides: Partial<TriageThreadView> = {},
+): TriageThreadView {
+  const threadFacts = facts(factOverrides);
+  return {
+    acknowledgement: {
+      handoffState: "accepted",
+      outcome: "accepted",
+      refused: false,
+    },
+    actionRow: {
+      latestReplySendRefusalCode: null,
+      latestReplySendState: null,
+      mailboxUsable: null,
+      providerConnected: null,
+      replySendEnabled: null,
+      submissionInFlight: null,
+    },
+    availability: {
+      closingDetails: false,
+      replySend: false,
+      submission: false,
+      unmatchedLinking: false,
+    },
+    candidacyId: "c0000000-0000-4000-8000-000000000001",
+    candidate: {
+      currentCompanyName: "Plaid",
+      currentTitle: "SDR II",
+      name: "Synthetic Candidate",
+      suppressed: false,
+    },
+    classification: {
+      attemptNumber: 1,
+      errorCode: null,
+      jobLive: threadFacts.classificationJobLive,
+      predictedLabel: threadFacts.currentLabel,
+      rationale: "asks about availability",
+      state: threadFacts.classificationState,
+    },
+    closing: {
+      chips: null,
+      closeOutcome: threadFacts.closeOutcome,
+      closeReasonSummary: null,
+      handledAt: threadFacts.handledAt,
+      handledByDisplayName: null,
+      reopenedAt: threadFacts.reopenedAt,
+      reopenedFromOutcome: null,
+      submissionId: null,
+      submissionNote: null,
+      text: null,
+    },
+    companyId: "c0000000-0000-4000-8000-000000000002",
+    companyName: "Synthetic Co",
+    conversationId: "c0000000-0000-4000-8000-000000000003",
+    edgeTag: null,
+    facts: threadFacts,
+    label: {
+      current: threadFacts.currentLabel,
+      latestMemberLabelEventId: null,
+      setAt: null,
+      setByMemberDisplayName: null,
+      source: threadFacts.currentLabelSource,
+    },
+    latestReplyMessageId: "c0000000-0000-4000-8000-000000000004",
+    messages: [],
+    operatorTasks: {
+      acknowledgementRefusedOpen: false,
+      handoffBudgetExhaustedOpen: false,
+      intakeFailedOpen: false,
+      stopUnconfirmedOpen: null,
+      threadIdentityConflictOpen: false,
+      unattributedInboundOpen: false,
+    },
+    personId: "c0000000-0000-4000-8000-000000000005",
+    receivingMailboxAddress: "sender@example.test",
+    roleId: "c0000000-0000-4000-8000-000000000006",
+    roleTitle: "Sr SDR",
+    sequence: { heldRoles: [], stoppedAt: null },
+    status: threadFacts.status,
+    subject: "Synthetic subject",
+    triageLockVersion: 1,
+    triageState: threadFacts.triageState,
+    ...overrides,
+  };
+}
+
+function row(
+  overrides: Partial<TriageInboxRow> = {},
+  factOverrides: Partial<TriageThreadFacts> = {},
+): TriageInboxRow {
+  return {
+    candidateName: "Synthetic Candidate",
+    companyId: "c0000000-0000-4000-8000-000000000002",
+    companyName: "Synthetic Co",
+    conversationId: crypto.randomUUID(),
+    facts: facts(factOverrides),
+    lastActivityAt: generatedAt,
+    latestMessageDirection: "inbound",
+    receivingMailboxAddress: "sender@example.test",
+    roleId: "c0000000-0000-4000-8000-000000000006",
+    roleTitle: "Sr SDR",
+    senderAddress: "candidate@example.test",
+    snippet: "Happy to talk",
+    subject: "Re: Synthetic subject",
+    unread: true,
+    ...overrides,
+  };
+}
+
+const closed = {
+  closeOutcome: "declined",
+  handledAt: generatedAt,
+  triageState: "handled",
+} as const;
+
+describe("§B row pills", () => {
+  it.each([
+    [
+      "1 content not yet available (TS7)",
+      facts({
+        latestInboundContentAvailable: false,
+        classificationState: "awaiting_content",
+        currentLabel: null,
+        currentLabelSource: null,
+      }),
+      { kind: "content_not_available", tone: "destructive" },
+    ],
+    [
+      "2 needs a label (TS8)",
+      facts({
+        classificationState: "failed",
+        currentLabel: null,
+        currentLabelSource: null,
+      }),
+      { kind: "needs_label", tone: "warning" },
+    ],
+    [
+      "3 classifying",
+      facts({
+        classificationState: "requested",
+        classificationJobLive: true,
+        currentLabel: null,
+        currentLabelSource: null,
+      }),
+      { kind: "classifying", tone: "info" },
+    ],
+    [
+      "4 unmatched (TS9)",
+      facts({
+        status: "unmatched",
+        currentLabel: null,
+        currentLabelSource: null,
+        classificationState: "not_requested",
+        triageState: "unread",
+      }),
+      { kind: "unmatched", tone: "warning" },
+    ],
+    [
+      "5 reopened (TS6)",
+      facts({
+        triageState: "unread",
+        closeOutcome: "declined",
+        handledAt: "2026-09-01T00:00:00Z",
+        reopenedAt: "2026-09-02T00:00:00Z",
+      }),
+      { kind: "reopened", tone: "info" },
+    ],
+    [
+      "6 different address",
+      facts({ latestReplyFromDifferentAddress: true }),
+      { kind: "different_address", tone: "info" },
+    ],
+    [
+      "7 stopping at provider (TS10)",
+      facts({
+        ...closed,
+        closeOutcome: "not_interested",
+        providerStopPending: true,
+      }),
+      { kind: "stopping_at_provider", tone: "info" },
+    ],
+    [
+      "8 submitted",
+      facts({ ...closed, closeOutcome: "submitted" }),
+      { kind: "closed", outcome: "submitted", tone: "success" },
+    ],
+    [
+      "8 declined",
+      facts(closed),
+      { kind: "closed", outcome: "declined", tone: "neutral" },
+    ],
+    [
+      "8 not interested",
+      facts({ ...closed, closeOutcome: "not_interested" }),
+      { kind: "closed", outcome: "not_interested", tone: "destructive" },
+    ],
+    [
+      "8 dismissed",
+      facts({
+        ...closed,
+        closeOutcome: "dismissed",
+        status: "unmatched",
+        currentLabel: null,
+        currentLabelSource: null,
+      }),
+      { kind: "closed", outcome: "dismissed", tone: "neutral" },
+    ],
+    [
+      "9 tagged",
+      facts({ edgeTag: "referral" }),
+      { kind: "tagged", tag: "referral", tone: "neutral" },
+    ],
+  ] as const)("maps priority %s", (_name, rowFacts, expected) => {
+    expect(toTriageStatePill(rowFacts, { showClosed: true })).toEqual(expected);
+  });
+
+  it("draws no pill for an ordinary unread row (TS5) or a hidden closed row", () => {
+    expect(toTriageStatePill(facts(), { showClosed: false })).toBeNull();
+    expect(toTriageStatePill(facts(closed), { showClosed: false })).toBeNull();
+  });
+});
+
+describe("TS56 unknown state", () => {
+  it.each([
+    ["status", { status: "archived" }, "status=archived"],
+    ["reserved closed status", { status: "closed" }, "status=closed"],
+    ["triage state", { triageState: "snoozed" }, "triage_state=snoozed"],
+    ["outcome", { closeOutcome: "hired" }, "close_outcome=hired"],
+    [
+      "handled without outcome",
+      { triageState: "handled", closeOutcome: null },
+      "close_outcome=null",
+    ],
+    [
+      "classification",
+      { classificationState: "paused" },
+      "classification_state=paused",
+    ],
+    ["label", { currentLabel: "maybe" }, "current_label=maybe"],
+    [
+      "label source",
+      { currentLabelSource: "robot" },
+      "current_label_source=robot",
+    ],
+    ["edge tag", { edgeTag: "legacy" }, "edge_tag=legacy"],
+    [
+      "labelled unmatched",
+      { status: "unmatched", currentLabel: "other" },
+      "current_label=other",
+    ],
+    [
+      "submitted unmatched",
+      {
+        status: "unmatched",
+        currentLabel: null,
+        triageState: "handled",
+        closeOutcome: "submitted",
+      },
+      "close_outcome=submitted",
+    ],
+    [
+      "declined unmatched",
+      {
+        status: "unmatched",
+        currentLabel: null,
+        triageState: "handled",
+        closeOutcome: "declined",
+      },
+      "close_outcome=declined",
+    ],
+    [
+      "not interested unmatched",
+      {
+        status: "unmatched",
+        currentLabel: null,
+        triageState: "handled",
+        closeOutcome: "not_interested",
+      },
+      "close_outcome=not_interested",
+    ],
+    [
+      "dismissed matched",
+      { triageState: "handled", closeOutcome: "dismissed" },
+      "close_outcome=dismissed",
+    ],
+    ["unsafe raw value", { status: "<b>x</b>" }, "status=unrecognised"],
+  ])("recognises nothing for an unknown %s", (_name, overrides, rawCode) => {
+    const unknownFacts = { ...facts(), ...overrides } as TriageThreadFacts;
+    expect(recogniseTriageThreadFacts(unknownFacts)).toEqual({
+      kind: "unrecognised",
+      rawCode,
+    });
+    expect(toTriageStatePill(unknownFacts, { showClosed: true })).toEqual({
+      kind: "status_unavailable",
+      rawCode,
+      tone: "neutral",
+    });
+    const view = toTriageThreadView(
+      { ...thread(), facts: unknownFacts },
+      generatedAt,
+    );
+    expect(view.tab).toBeNull();
+    expect(view.banners).toEqual([]);
+    expect(view.classifyAgainOffered).toBe(false);
+    expect(view.labelControl).toMatchObject({
+      kind: "disabled",
+      reason: { kind: "unknown_state" },
+    });
+    expect(view.footer).toEqual({
+      kind: "action_row",
+      buttons: {
+        decline: { enabled: false, reason: { kind: "unknown_state" } },
+        not_interested: { enabled: false, reason: { kind: "unknown_state" } },
+        reply: { enabled: false, reason: { kind: "unknown_state" } },
+        submit: { enabled: false, reason: { kind: "unknown_state" } },
+      },
+    });
+  });
+});
+
+describe("§E banners", () => {
+  const unlabelled = { currentLabel: null, currentLabelSource: null } as const;
+
+  it("TS19 names the AI label and its rationale", () => {
+    expect(toTriageThreadView(thread(), generatedAt).banners).toEqual([
+      {
+        kind: "ai_label",
+        label: "interested",
+        rationale: "asks about availability",
+      },
+    ]);
+    expect(
+      toTriageThreadView(thread({ currentLabelSource: "member" }), generatedAt)
+        .banners,
+    ).toEqual([]);
+  });
+
+  it("TS20 classifying", () => {
+    const view = toTriageThreadView(
+      thread({
+        ...unlabelled,
+        classificationState: "requested",
+        classificationJobLive: true,
+      }),
+      generatedAt,
+    );
+    expect(view.banners).toEqual([{ kind: "classifying" }]);
+  });
+
+  it("TS21 waiting for content", () => {
+    const view = toTriageThreadView(
+      thread({
+        ...unlabelled,
+        classificationState: "awaiting_content",
+        latestInboundContentAvailable: false,
+      }),
+      generatedAt,
+    );
+    expect(view.banners).toEqual([{ kind: "awaiting_content" }]);
+  });
+
+  it("TS22 failed, with Try again only while Classify again is offered", () => {
+    const failed = thread({ ...unlabelled, classificationState: "failed" });
+    const view = toTriageThreadView(
+      {
+        ...failed,
+        classification: {
+          ...failed.classification,
+          errorCode: "provider_timeout",
+        },
+      },
+      generatedAt,
+    );
+    expect(view.banners).toEqual([
+      {
+        kind: "classification_failed",
+        reason: "timed_out",
+        tryAgainOffered: true,
+      },
+    ]);
+    expect(view.classifyAgainOffered).toBe(true);
+    const conflicted = toTriageThreadView(
+      {
+        ...failed,
+        classification: {
+          ...failed.classification,
+          errorCode: "provider_timeout",
+        },
+      },
+      generatedAt,
+      { conflict: { changedByDisplayName: "Omar" } },
+    );
+    expect(conflicted.classifyAgainOffered).toBe(false);
+    expect(conflicted.banners).toEqual([
+      {
+        kind: "classification_failed",
+        reason: "timed_out",
+        tryAgainOffered: false,
+      },
+    ]);
+  });
+
+  it.each([
+    ["configuration_unavailable", "not_configured"],
+    ["prompt_unavailable", "not_configured"],
+    ["provider_credits_exhausted", "out_of_credit"],
+    ["provider_refused", "declined"],
+    ["provider_timeout", "timed_out"],
+    ["reply_classification_output_invalid", "output_unusable"],
+    ["workflow_retries_exhausted", "retries_exhausted"],
+    ["provider_authentication_failed", "could_not_finish"],
+    ["provider_permission_denied", "could_not_finish"],
+    ["provider_rate_limited", "could_not_finish"],
+    ["provider_unavailable", "could_not_finish"],
+    ["provider_unknown_failure", "could_not_finish"],
+    [null, "could_not_finish"],
+  ] as const)("TS22 reason for %s is %s", (code, reason) => {
+    expect(toTriageClassificationFailureReason(code)).toBe(reason);
+  });
+
+  it("TS23 not enabled; a never-requested reply has no banner", () => {
+    expect(
+      toTriageThreadView(
+        thread({ ...unlabelled, classificationState: "not_enabled" }),
+        generatedAt,
+      ).banners,
+    ).toEqual([{ kind: "classification_not_enabled" }]);
+    expect(
+      toTriageThreadView(
+        thread({ ...unlabelled, classificationState: "not_requested" }),
+        generatedAt,
+      ).banners,
+    ).toEqual([]);
+  });
+
+  const reopened = {
+    ...unlabelled,
+    classificationState: "not_requested",
+    currentLabelSource: "member",
+    currentLabel: "other",
+    handledAt: "2026-09-01T00:00:00Z",
+    reopenedAt: "2026-09-02T00:00:00Z",
+    triageState: "unread",
+  } as const;
+
+  function reopenedFrom(
+    outcome: "declined" | "dismissed" | "not_interested" | "submitted",
+  ) {
+    const base = thread({ ...reopened, closeOutcome: outcome });
+    return {
+      ...base,
+      closing: {
+        ...base.closing,
+        handledByDisplayName: "Hayk",
+        reopenedFromOutcome: outcome,
+      },
+    };
+  }
+
+  it("TS24 reopened after Declined", () => {
+    expect(
+      toTriageThreadView(reopenedFrom("declined"), generatedAt).banners,
+    ).toEqual([
+      {
+        candidateName: "Synthetic Candidate",
+        handledAt: "2026-09-01T00:00:00Z",
+        handledByDisplayName: "Hayk",
+        kind: "reopened",
+        outcome: "declined",
+      },
+    ]);
+  });
+
+  it("TS25 reopened after Not interested carries the suppression fact", () => {
+    const base = reopenedFrom("not_interested");
+    const view = toTriageThreadView(
+      { ...base, candidate: { ...base.candidate!, suppressed: true } },
+      generatedAt,
+    );
+    expect(view.banners).toEqual([
+      expect.objectContaining({
+        companyId: base.companyId,
+        companyName: "Synthetic Co",
+        kind: "reopened_after_not_interested",
+        suppressed: true,
+      }),
+    ]);
+  });
+
+  it("TS26 closed as Submitted and reopened after it", () => {
+    expect(
+      toTriageThreadView(
+        thread({
+          ...closed,
+          closeOutcome: "submitted",
+          currentLabelSource: "member",
+        }),
+        generatedAt,
+      ).banners,
+    ).toEqual([
+      { handledAt: generatedAt, handledByDisplayName: null, kind: "submitted" },
+    ]);
+    expect(
+      toTriageThreadView(reopenedFrom("submitted"), generatedAt).banners,
+    ).toEqual([expect.objectContaining({ kind: "submitted" })]);
+  });
+
+  it("TS27 stopping, and TS28 in its place once the stop is unconfirmed", () => {
+    const stopping = thread({
+      ...closed,
+      closeOutcome: "not_interested",
+      currentLabelSource: "member",
+      providerStopPending: true,
+    });
+    expect(toTriageThreadView(stopping, generatedAt).banners).toEqual([
+      { kind: "stopping_at_provider" },
+    ]);
+    const unconfirmed = {
+      ...stopping,
+      operatorTasks: { ...stopping.operatorTasks, stopUnconfirmedOpen: true },
+    } as unknown as TriageThreadView;
+    expect(toTriageThreadView(unconfirmed, generatedAt).banners).toEqual([
+      { kind: "stop_unconfirmed" },
+    ]);
+  });
+
+  it("TS30 tag, and never more than two banners in §E order", () => {
+    const tagged = thread(
+      {
+        edgeTag: "alternate_email",
+        classificationState: "failed",
+        ...unlabelled,
+      },
+      {
+        edgeTag: {
+          alternateAddress: "home@example.test",
+          detail: null,
+          taggedAt: generatedAt,
+          taggedByDisplayName: "Hayk",
+          type: "alternate_email",
+        },
+      },
+    );
+    expect(toTriageThreadView(tagged, generatedAt).banners).toEqual([
+      expect.objectContaining({ kind: "classification_failed" }),
+      {
+        alternateAddress: "home@example.test",
+        detail: null,
+        kind: "tagged",
+        tag: "alternate_email",
+      },
+    ]);
+    const crowded = { ...reopenedFrom("declined") };
+    const withAiLabel = {
+      ...crowded,
+      facts: { ...crowded.facts, currentLabelSource: "ai" as const },
+      label: { ...crowded.label, current: "other" as const },
+      edgeTag: tagged.edgeTag,
+    };
+    expect(
+      toTriageThreadView(withAiLabel, generatedAt).banners.map(
+        (banner) => banner.kind,
+      ),
+    ).toEqual(["ai_label", "reopened"]);
+  });
+});
+
+describe("§F action row, §C label control and §K footer", () => {
+  it("phase 1 disables all four decisions as not available yet", () => {
+    const view = toTriageThreadView(thread(), generatedAt);
+    const off = { enabled: false, reason: { kind: "not_available_yet" } };
+    expect(view.footer).toEqual({
+      kind: "action_row",
+      buttons: { decline: off, not_interested: off, reply: off, submit: off },
+    });
+    expect(view.labelControl).toEqual({
+      current: "interested",
+      kind: "enabled",
+      setAt: null,
+      setByMemberDisplayName: null,
+      source: "ai",
+    });
+    expect(view.tab).toBe("interested");
+  });
+
+  it("TS33 a conflict disables every decision and the label with its actor", () => {
+    const view = toTriageThreadView(thread(), generatedAt, {
+      conflict: { changedByDisplayName: "Omar" },
+    });
+    const off = {
+      enabled: false,
+      reason: { changedByDisplayName: "Omar", kind: "conflict" },
+    };
+    expect(view.footer).toEqual({
+      kind: "action_row",
+      buttons: { decline: off, not_interested: off, reply: off, submit: off },
+    });
+    expect(view.labelControl).toMatchObject({
+      kind: "disabled",
+      reason: { changedByDisplayName: "Omar", kind: "conflict" },
+    });
+  });
+
+  it("TS14 label disabled while content is awaited", () => {
+    expect(
+      toTriageThreadView(
+        thread({ latestInboundContentAvailable: false }),
+        generatedAt,
+      ).labelControl,
+    ).toEqual({
+      current: "interested",
+      kind: "disabled",
+      reason: { kind: "awaiting_content" },
+    });
+  });
+
+  it("TS35 a closed thread replaces the row with its outcome", () => {
+    const base = thread(closed);
+    expect(
+      toTriageThreadView(
+        { ...base, closing: { ...base.closing, handledByDisplayName: "Hayk" } },
+        generatedAt,
+      ).footer,
+    ).toEqual({
+      handledAt: generatedAt,
+      handledByDisplayName: "Hayk",
+      kind: "closed",
+      outcome: "declined",
+    });
+  });
+
+  it("TS59 an unmatched thread has no label control and linking is not available yet", () => {
+    const view = toTriageThreadView(
+      thread({
+        status: "unmatched",
+        currentLabel: null,
+        currentLabelSource: null,
+        classificationState: "not_requested",
+        triageState: "unread",
+      }),
+      generatedAt,
+    );
+    expect(view.labelControl).toEqual({ kind: "absent" });
+    expect(view.footer).toEqual({
+      kind: "unmatched",
+      linking: { enabled: false, reason: { kind: "not_available_yet" } },
+    });
+    expect(view.statePill).toEqual({ kind: "unmatched", tone: "warning" });
+    expect(view.tab).toBe("unmatched");
+  });
+});
+
+describe("list, counts, badge and scope", () => {
+  it("T18 defaults to My roles and to All roles for a Member with none", () => {
+    expect(resolveTriageInboxScope(null, true)).toBe("my_roles");
+    expect(resolveTriageInboxScope(null, false)).toBe("all_roles");
+    expect(resolveTriageInboxScope("all_roles", true)).toBe("all_roles");
+    expect(resolveTriageInboxScope("my_roles", false)).toBe("my_roles");
+  });
+
+  it("groups consecutive rows by Company and Role and shapes each second line", () => {
+    const otherRole = "c0000000-0000-4000-8000-000000000009";
+    const groups = groupTriageInboxRows(
+      [
+        row(),
+        row({
+          latestMessageDirection: "outbound",
+          snippet: "Following up",
+          unread: false,
+        }),
+        row(
+          { roleId: otherRole, roleTitle: "AE" },
+          { latestInboundContentAvailable: false },
+        ),
+        row(
+          { companyId: null, companyName: null, roleId: null, roleTitle: null },
+          { status: "unmatched", currentLabel: null, currentLabelSource: null },
+        ),
+      ],
+      { showClosed: false },
+    );
+    expect(groups.map((group) => [group.roleTitle, group.rows.length])).toEqual(
+      [
+        ["Sr SDR", 2],
+        ["AE", 1],
+        [null, 1],
+      ],
+    );
+    expect(groups[0]!.rows.map((item) => item.secondLine)).toEqual([
+      { kind: "snippet", outbound: false, snippet: "Happy to talk" },
+      { kind: "snippet", outbound: true, snippet: "Following up" },
+    ]);
+    expect(groups[1]!.rows[0]!.secondLine).toEqual({
+      kind: "content_not_available",
+    });
+    expect(groups[2]!.rows[0]).toMatchObject({
+      pill: { kind: "unmatched" },
+      receivingMailboxAddress: "sender@example.test",
+      secondLine: { kind: "subject", subject: "Re: Synthetic subject" },
+      unmatched: true,
+    });
+  });
+
+  it("TS49 and TS3 empty states", () => {
+    const page = {
+      actorHasAssignedRoles: true,
+      generatedAt,
+      nextCursor: null,
+      outcome: "loaded" as const,
+      rows: [],
+    };
+    const query = {
+      cursor: null,
+      includeClosed: false,
+      scope: "my_roles" as const,
+      tab: "other" as const,
+    };
+    expect(
+      toTriageInboxView(page, { ...query, search: null }).emptyState,
+    ).toEqual({
+      kind: "tab_empty",
+      tab: "other",
+    });
+    expect(
+      toTriageInboxView(page, { ...query, search: " zhang " }).emptyState,
+    ).toEqual({
+      kind: "no_search_results",
+      search: "zhang",
+      tab: "other",
+    });
+    const cursor = {
+      companyId: null,
+      conversationId: "c0000000-0000-4000-8000-000000000003",
+      groupLastActivityAt: generatedAt,
+      lastInboundAt: generatedAt,
+      roleId: null,
+      unread: false,
+    };
+    expect(
+      toTriageInboxView(page, { ...query, cursor, search: null }).emptyState,
+    ).toEqual({
+      kind: "none",
+    });
+    expect(
+      toTriageInboxView(page, { ...query, cursor, search: "zhang" }).emptyState,
+    ).toEqual({
+      kind: "none",
+    });
+  });
+
+  const readyCounts = (
+    counts: TriageCountsView["counts"],
+    scope: TriageCountsView["scope"] = "all_roles",
+  ): TriageRegionData<TriageCountsView> => ({
+    status: "ready",
+    view: { actorHasAssignedRoles: true, counts, generatedAt, scope },
+  });
+  const zero = { interested: 0, not_interested: 0, other: 0, unmatched: 0 };
+  const unfiltered = {
+    companyId: null,
+    includeClosed: false,
+    roleId: null,
+    search: null,
+  };
+
+  it("TS55 unavailable and TS51 loading counts are never a zero; zero draws no number", () => {
+    const names = { count: null };
+    expect(
+      toTriageTabs({ correlationId: "id", status: "unavailable" }),
+    ).toEqual([
+      { ...names, tab: "interested" },
+      { ...names, tab: "not_interested" },
+      { ...names, tab: "other" },
+      { ...names, tab: "unmatched" },
+    ]);
+    expect(toTriageTabs(null).every((tab) => tab.count === null)).toBe(true);
+    expect(
+      toTriageTabs(
+        readyCounts({
+          interested: 2,
+          not_interested: 0,
+          other: 5,
+          unmatched: 0,
+        }),
+      ).map((tab) => tab.count),
+    ).toEqual([2, null, 5, null]);
+  });
+
+  it("TS50 only when every count is known to be zero with nothing narrowing it", () => {
+    expect(isTriageInboxEmpty(readyCounts(zero), unfiltered)).toBe(true);
+    expect(
+      isTriageInboxEmpty(readyCounts({ ...zero, unmatched: 1 }), unfiltered),
+    ).toBe(false);
+    expect(
+      isTriageInboxEmpty(
+        { correlationId: "id", status: "unavailable" },
+        unfiltered,
+      ),
+    ).toBe(false);
+    expect(isTriageInboxEmpty(null, unfiltered)).toBe(false);
+  });
+
+  it.each([
+    ["a search (TS3)", { search: "zhang" }, "all_roles"],
+    [
+      "a Company filter (TS49)",
+      { companyId: "c0000000-0000-4000-8000-000000000002" },
+      "all_roles",
+    ],
+    [
+      "a Role filter (TS49)",
+      { roleId: "c0000000-0000-4000-8000-000000000006" },
+      "all_roles",
+    ],
+    ["Show closed on (TS49)", { includeClosed: true }, "all_roles"],
+    ["My roles (TS49)", {}, "my_roles"],
+  ] as const)(
+    "zero counts under %s are not TS50",
+    (_name, narrowing, scope) => {
+      expect(
+        isTriageInboxEmpty(readyCounts(zero, scope), {
+          ...unfiltered,
+          ...narrowing,
+        }),
+      ).toBe(false);
+    },
+  );
+
+  it("the badge is absent at zero and whenever it is not ready", () => {
+    expect(
+      toTriageBadgeCount({ status: "ready", view: { count: 3, generatedAt } }),
+    ).toBe(3);
+    expect(
+      toTriageBadgeCount({ status: "ready", view: { count: 0, generatedAt } }),
+    ).toBeNull();
+    expect(
+      toTriageBadgeCount({ correlationId: "id", status: "unavailable" }),
+    ).toBeNull();
+    expect(toTriageBadgeCount(null)).toBeNull();
+  });
+});

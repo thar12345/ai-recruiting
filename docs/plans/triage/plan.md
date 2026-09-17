@@ -268,9 +268,9 @@ positions below.
 
 **Acceptance:**
 
-- [ ] Loaders never throw; unions `ready | not_found | unavailable` per region; counts unavailable never zero (TS52–TS55).
-- [ ] View model maps to every §B row pill, §E banner (TS19–TS23, TS24–TS28 facts present), §F disabled reason and TS56 unknown state from the thread read's facts alone.
-- [ ] Scope defaults to My roles, All roles when the Member owns none (T18).
+- [x] Loaders never throw; unions `ready | not_found | unavailable` per region; counts unavailable never zero (TS52–TS55).
+- [x] View model maps to every §B row pill, §E banner (TS19–TS23, TS24–TS28 facts present), §F disabled reason and TS56 unknown state from the thread read's facts alone.
+- [x] Scope defaults to My roles, All roles when the Member owns none (T18).
 
 **Validation:** vitest against the catalogue; `pnpm check`.
 
@@ -503,6 +503,7 @@ are minted at assignment; the Linear project's milestones mirror the phases.
 - 2026-09-16 — consistency audit (57 findings) reconciled across the set; owner decisions T31–T35 recorded; tickets TRI-02/06/08/15/16 and SND-T2 amended to match.
 - 2026-09-16 — TRI-01 implemented on `feat/triage-contracts` (stacked on PR #478, base `b7b0df8b` over `02383c49`): domain triage module, three registered envelopes, application ports and testkit fakes; campaign-copy detectors extracted without behaviour change. Next: TRI-02 (migration 1).
 - 2026-09-17 — TRI-02 implemented on `feat/triage-intake-migration` (stacked on `feat/triage-contracts`): migration `20260917010000_triage_intake_and_inbox`, pgTAP 135/136, repositories and client wiring, Prisma projection, architecture revision 3. Two independent reviews (authorization/scope; invariants/concurrency) found a sweep deadlock with Sending's reply capture and seven smaller defects, all fixed with regression tests. The shared local stack belongs to the frozen operator install, so database validation ran in a private rehearsal cluster (full replay, all pgTAP, drift, verifiers) with CI's Database job as the `check:foundation` of record. Next: TRI-03 and TRI-05 in parallel.
+- 2026-09-17 — TRI-05 implemented on `feat/triage-loaders` (stacked on `feat/triage-intake-migration`): four never-throwing loaders, a view model mapping the thread read to every §B pill, §E banner, §F reason and TS56 through the domain derivations, T18 scope fallback; typed codes only, copy left to TRI-06. Reviewed; six findings fixed. Next: TRI-06 after TRI-04.
 
 ## Completion and archive
 
