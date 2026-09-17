@@ -268,27 +268,39 @@ Events contain opaque durable IDs and non-sensitive control values only. They ne
 
 Initial registry:
 
-| Event name                                      | `recordId` means                          | Consumer                    |
-| ----------------------------------------------- | ----------------------------------------- | --------------------------- |
-| `provena/outbox.scan.requested.v1`              | requested Outbox Event or scan request ID | dispatcher                  |
-| `provena/webhook.process.requested.v1`          | Webhook Inbox row                         | inbox processor             |
-| `provena/company-brain.generate.requested.v1`   | pending Company Brain `app.job_runs.id`   | brain generator             |
-| `provena/role-brain.generate.requested.v1`      | Role Brain generation request/AI run      | brain generator             |
-| `provena/role-brain.diff.requested.v1`          | Role Brain weekly-diff job                | brain diff generator        |
-| `provena/campaign-copy.draft.requested.v1`      | campaign copy draft `app.job_runs.id`     | `draft-campaign-copy-v1`    |
-| `provena/publication.enrich.requested.v1`       | Campaign Publication Batch                | enrichment workflow         |
-| `provena/provider-command.execute.requested.v1` | idempotent provider command               | provider command executor   |
-| `provena/role-sending.setup.requested.v1`       | sending domain                            | `provision-role-sending-v1` |
-| `provena/role-sending.mailbox.requested.v1`     | sending inbox                             | `provision-role-sending-v1` |
-| `provena/reply.classify.requested.v1`           | Reply                                     | classifier                  |
-| `provena/message-draft.generate.requested.v1`   | Message Draft                             | drafting workflow           |
-| `provena/provider.reconcile.requested.v1`       | Provider Connection/cursor                | `reconcile-provider-v1`     |
-| `provena/sending.reconcile.requested.v1`        | Provider Connection/cursor                | `reconcile-sending-v1`      |
-| `provena/recovery.scan.requested.v1`            | recovery scan record                      | stale-work recovery         |
+| Event name                                       | `recordId` means                          | Consumer                    |
+| ------------------------------------------------ | ----------------------------------------- | --------------------------- |
+| `provena/outbox.scan.requested.v1`               | requested Outbox Event or scan request ID | dispatcher                  |
+| `provena/webhook.process.requested.v1`           | Webhook Inbox row                         | inbox processor             |
+| `provena/company-brain.generate.requested.v1`    | pending Company Brain `app.job_runs.id`   | brain generator             |
+| `provena/role-brain.generate.requested.v1`       | Role Brain generation request/AI run      | brain generator             |
+| `provena/role-brain.diff.requested.v1`           | Role Brain weekly-diff job                | brain diff generator        |
+| `provena/campaign-copy.draft.requested.v1`       | campaign copy draft `app.job_runs.id`     | `draft-campaign-copy-v1`    |
+| `provena/publication.enrich.requested.v1`        | Campaign Publication Batch                | enrichment workflow         |
+| `provena/provider-command.execute.requested.v1`  | idempotent provider command               | provider command executor   |
+| `provena/role-sending.setup.requested.v1`        | sending domain                            | `provision-role-sending-v1` |
+| `provena/role-sending.mailbox.requested.v1`      | sending inbox                             | `provision-role-sending-v1` |
+| `provena/reply.classify.requested.v1`            | Reply                                     | classifier                  |
+| `provena/message-draft.generate.requested.v1`    | Message Draft                             | `generate-message-draft-v1` |
+| `provena/triage-classification.run.requested.v1` | reply classification job                  | `classify-reply-v1`         |
+| `provena/triage-reply.send.requested.v1`         | Triage reply send                         | `send-triage-reply-v1`      |
+| `provena/provider.reconcile.requested.v1`        | Provider Connection/cursor                | `reconcile-provider-v1`     |
+| `provena/sending.reconcile.requested.v1`         | Provider Connection/cursor                | `reconcile-sending-v1`      |
+| `provena/recovery.scan.requested.v1`             | recovery scan record                      | stale-work recovery         |
 
 Every live Outbox event type maps one-to-one to a registry entry in checked-in
 code. Unknown event names or schema versions are dead-lettered with a safe
 operator task; they are never guessed or silently discarded.
+
+The three Triage event names above, `provena/triage-classification.run.requested.v1`,
+`provena/message-draft.generate.requested.v1` and
+`provena/triage-reply.send.requested.v1`, are registered version-1 contracts
+pinned by TRI-01 ahead of their producers. Each carries the matched reply's
+Company, Role and Candidacy identifiers and its durable outbox row, and is
+published by the generic dispatcher in the interactive lane. No migration
+produces them and no function consumes them yet: the classification producer
+lands with Triage migration 1, the message draft producer with migration 2 and
+the reply send producer with migration 3.
 
 ## Function policy
 

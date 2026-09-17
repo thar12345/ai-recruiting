@@ -29,6 +29,14 @@
  */
 
 import type { CampaignBodyInline, CampaignBodyModel } from "./body.ts";
+import {
+  containsGroundingPhrase,
+  findAntiPatternMentions,
+  findRecipientKnowledgePhrases,
+  findUnsourcedMoneyFigures,
+  findUnverifiedSpans,
+  normalizeGroundingText,
+} from "./detectors.ts";
 
 /** The exact source material the claim loaded, as text this can compare. */
 export type CampaignCopyDraftSources = Readonly<{
@@ -96,83 +104,8 @@ export type CampaignCopyGroundingResult =
       violations: readonly CampaignCopyGroundingViolation[];
     }>;
 
-/**
- * The claims a sequence may not make about the person reading it. Stored as
- * ordinary English and normalised alongside the copy, so punctuation and
- * casing cannot dodge one.
- */
-const recipientKnowledgePhrases = Object.freeze([
-  "came across your",
-  "having seen your",
-  "I came across",
-  "I noticed",
-  "I read your",
-  "I saw",
-  "I see you",
-  "I've been following",
-  "looking at your",
-  "your experience at",
-  "your profile",
-  "your time at",
-  "your work at",
-] as const);
-
-/**
- * A currency symbol or code next to a number. Narrow on purpose: this is the
- * money scan, not a scan for every numeral, because a sequence that may not say
- * "three years" is a sequence that cannot be written.
- */
-const moneyPattern =
-  /(?:[$£€]\s?\d[\d,]*(?:\.\d+)?\s?[km]?)|(?:\b\d[\d,]*(?:\.\d+)?\s?[km]?\s?(?:usd|eur|gbp)\b)/giu;
-
-/** A run of capitalised words, or a figure, as row five's candidate spans. */
-const properNounPattern =
-  /\p{Lu}[\p{L}\p{N}&'’.-]*(?:\s+\p{Lu}[\p{L}\p{N}&'’.-]*)*/gu;
-const figurePattern = /\d[\d,]*(?:\.\d+)?%?/gu;
-
-/**
- * Ordinary capitalised words that carry no claim. A sentence-initial word is
- * already excluded, so this catches only the ones that appear mid-sentence.
- */
-const ordinaryCapitalisedWords: ReadonlySet<string> = new Set([
-  "april",
-  "august",
-  "december",
-  "february",
-  "friday",
-  "i",
-  "january",
-  "july",
-  "june",
-  "march",
-  "may",
-  "monday",
-  "november",
-  "october",
-  "saturday",
-  "september",
-  "sunday",
-  "thursday",
-  "tuesday",
-  "wednesday",
-]);
-
 /** The most spans worth showing, matching what the draft row will store. */
 const maximumUnverifiedSpans = 100;
-
-/**
- * Casing, accents and punctuation removed, whitespace collapsed. Both sides of
- * every comparison go through it, so "Series-B" and "series b" are one string
- * and a near-match is a match.
- */
-function normalize(value: string): string {
-  return value
-    .normalize("NFKD")
-    .replaceAll(/\p{Diacritic}/gu, "")
-    .toLocaleLowerCase()
-    .replaceAll(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-}
 
 function inlineText(nodes: readonly CampaignBodyInline[]): string {
   return nodes
@@ -201,11 +134,6 @@ function passages(step: CampaignCopyDraftedStep): readonly string[] {
       : [inlineText(block.children)],
   );
   return step.subject === null ? blocks : [step.subject, ...blocks];
-}
-
-function containsPhrase(haystack: string, needle: string): boolean {
-  const normalized = normalize(needle);
-  return normalized !== "" && haystack.includes(normalized);
 }
 
 /**
@@ -280,10 +208,10 @@ function collectViolations(
   }
 
   const text = passages(step).join("\n");
-  const normalized = normalize(text);
+  const normalized = normalizeGroundingText(text);
 
   for (const band of sources.salaryBand) {
-    if (containsPhrase(normalized, band)) {
+    if (containsGroundingPhrase(normalized, band)) {
       violations.push(
         Object.freeze({
           code: "compensation_disclosed" as const,
@@ -309,85 +237,51 @@ function collectViolations(
   // A money figure the sources already carry survives -- a funding round the
   // Company Brain records is quotable. One they do not carry is invented, and
   // an invented money figure in recruiting copy reads as compensation.
-  for (const match of text.matchAll(moneyPattern)) {
-    if (!knownText.includes(normalize(match[0]))) {
-      violations.push(
-        Object.freeze({
-          code: "compensation_disclosed" as const,
-          match: match[0],
-          stepNumber,
-        }),
-      );
-    }
+  for (const match of findUnsourcedMoneyFigures(text, knownText)) {
+    violations.push(
+      Object.freeze({
+        code: "compensation_disclosed" as const,
+        match,
+        stepNumber,
+      }),
+    );
   }
 
-  for (const antiPattern of sources.antiPatterns) {
-    // A one- or two-character item would match almost any sentence, so it is
-    // left to the reviewer rather than used to refuse every draft.
-    if (
-      normalize(antiPattern).length > 2 &&
-      containsPhrase(normalized, antiPattern)
-    ) {
-      violations.push(
-        Object.freeze({
-          code: "anti_pattern_mentioned" as const,
-          stepNumber,
-          text: antiPattern,
-        }),
-      );
-    }
+  for (const antiPattern of findAntiPatternMentions(
+    normalized,
+    sources.antiPatterns,
+  )) {
+    violations.push(
+      Object.freeze({
+        code: "anti_pattern_mentioned" as const,
+        stepNumber,
+        text: antiPattern,
+      }),
+    );
   }
 
-  for (const phrase of recipientKnowledgePhrases) {
-    if (containsPhrase(normalized, phrase)) {
-      violations.push(
-        Object.freeze({
-          code: "recipient_knowledge_claimed" as const,
-          phrase,
-          stepNumber,
-        }),
-      );
-    }
+  for (const phrase of findRecipientKnowledgePhrases(normalized)) {
+    violations.push(
+      Object.freeze({
+        code: "recipient_knowledge_claimed" as const,
+        phrase,
+        stepNumber,
+      }),
+    );
   }
 
   return Object.freeze(violations);
-}
-
-/** Whether a match opens its passage, and so is capitalised by grammar alone. */
-function opensSentence(passage: string, index: number): boolean {
-  const preceding = passage.slice(0, index).trimEnd();
-  return preceding === "" || /[.!?:]$/u.test(preceding);
 }
 
 function collectUnverifiedSpans(
   step: CampaignCopyDraftedStep,
   knownText: string,
 ): readonly CampaignCopyUnverifiedSpan[] {
-  const spans: CampaignCopyUnverifiedSpan[] = [];
-  const seen = new Set<string>();
-
-  for (const passage of passages(step)) {
-    const candidates = [
-      ...passage.matchAll(properNounPattern),
-      ...passage.matchAll(figurePattern),
-    ];
-    for (const candidate of candidates) {
-      const raw = candidate[0].replace(/[.\s]+$/u, "");
-      const index = candidate.index ?? 0;
-      const normalized = normalize(raw);
-      if (normalized === "" || knownText.includes(normalized)) continue;
-      const isFigure = /^\d/u.test(raw);
-      if (!isFigure && opensSentence(passage, index)) continue;
-      if (!isFigure && !raw.includes(" ")) {
-        if (ordinaryCapitalisedWords.has(normalized)) continue;
-      }
-      if (seen.has(normalized)) continue;
-      seen.add(normalized);
-      spans.push(Object.freeze({ stepNumber: step.stepNumber, text: raw }));
-    }
-  }
-
-  return Object.freeze(spans);
+  return Object.freeze(
+    findUnverifiedSpans(passages(step), knownText).map((text) =>
+      Object.freeze({ stepNumber: step.stepNumber, text }),
+    ),
+  );
 }
 
 /**
@@ -401,7 +295,7 @@ export function groundCampaignCopyDraft(
   steps: readonly CampaignCopyDraftedStep[],
   sources: CampaignCopyDraftSources,
 ): CampaignCopyGroundingResult {
-  const knownText = normalize(sources.knownText.join(" "));
+  const knownText = normalizeGroundingText(sources.knownText.join(" "));
   const bannedNumerals = salaryNumerals(sources);
 
   const violations = steps.flatMap((step) =>

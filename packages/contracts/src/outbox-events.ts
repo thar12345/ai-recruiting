@@ -14,7 +14,9 @@ import { z } from "zod";
  * Only events produced or consumed by checked slices are registered. The
  * remaining events named in the integration contracts belong to the feature
  * that introduces their database state; registering them early would claim a
- * behavior that does not exist.
+ * behavior that does not exist. The one exception is Triage: the accepted Triage
+ * plan (TRI-01) pins its three envelopes ahead of their producers so the
+ * database, worker and web tickets build against one name and one shape.
  */
 
 /**
@@ -258,6 +260,57 @@ export type SendingReconcileRequestedEnvelope = z.infer<
   typeof sendingReconcileRequestedEnvelopeSchema
 >;
 
+export const triageClassificationRunRequestedEventName =
+  "provena/triage-classification.run.requested.v1" as const;
+
+export const messageDraftGenerateRequestedEventName =
+  "provena/message-draft.generate.requested.v1" as const;
+
+export const triageReplySendRequestedEventName =
+  "provena/triage-reply.send.requested.v1" as const;
+
+/**
+ * Triage work is only ever requested for a reply matched to a candidacy, so all
+ * three owner identifiers are required. The thread, its bodies, a draft's
+ * complaint and a reply's text are reloaded inside the claim; an event carries
+ * none of them.
+ *
+ * `recordId` is the `app.reply_classification_jobs.id`.
+ */
+export const triageClassificationRunRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.uuid(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type TriageClassificationRunRequestedEnvelope = z.infer<
+  typeof triageClassificationRunRequestedEnvelopeSchema
+>;
+
+/** `recordId` is the `app.message_drafts.id`, for a reply draft or a submission note. */
+export const messageDraftGenerateRequestedEnvelopeSchema =
+  triageClassificationRunRequestedEnvelopeSchema;
+
+export type MessageDraftGenerateRequestedEnvelope = z.infer<
+  typeof messageDraftGenerateRequestedEnvelopeSchema
+>;
+
+/**
+ * `recordId` is the `app.triage_reply_sends.id`. The body the CPL wrote, the
+ * mailbox and the provider email being answered are frozen on that row before
+ * the event exists.
+ */
+export const triageReplySendRequestedEnvelopeSchema =
+  triageClassificationRunRequestedEnvelopeSchema;
+
+export type TriageReplySendRequestedEnvelope = z.infer<
+  typeof triageReplySendRequestedEnvelopeSchema
+>;
+
 export type ReplyClassificationRequestedEnvelope = z.infer<
   typeof replyClassificationRequestedEnvelopeSchema
 >;
@@ -267,6 +320,7 @@ export type OutboxEventName =
   | "provena/company-brain.generate.requested.v1"
   | "provena/enrollment.resume.requested.v1"
   | "provena/enrollment.stop.requested.v1"
+  | typeof messageDraftGenerateRequestedEventName
   | "provena/outbox.scan.requested.v1"
   | "provena/provider-command.execute.requested.v1"
   | "provena/provider-campaign.launch.requested.v1"
@@ -313,6 +367,11 @@ export const outboxEventRegistry: Readonly<
   "provena/enrollment.stop.requested.v1": Object.freeze({
     lane: "interactive",
     schema: enrollmentControlRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [messageDraftGenerateRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: messageDraftGenerateRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/outbox.scan.requested.v1": Object.freeze({
@@ -368,6 +427,16 @@ export const outboxEventRegistry: Readonly<
   "provena/sending.reconcile.requested.v1": Object.freeze({
     lane: "integration",
     schema: sendingReconcileRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [triageClassificationRunRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: triageClassificationRunRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [triageReplySendRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: triageReplySendRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/webhook.process.requested.v1": Object.freeze({
