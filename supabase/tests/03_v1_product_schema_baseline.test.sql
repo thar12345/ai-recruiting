@@ -200,9 +200,7 @@ select is(
     from expected_v1_product_tables as expected
     inner join pg_catalog.pg_class as relation
       on relation.oid = pg_catalog.to_regclass('app.' || expected.name)
-    where expected.name not in (
-      'enrichment_policy',
-    )
+    where expected.name <> 'enrichment_policy'
       and not pg_catalog.has_table_privilege(
       'provena_backup',
       relation.oid,
@@ -219,9 +217,7 @@ select is(
     from expected_v1_product_tables as expected
     inner join pg_catalog.pg_class as relation
       on relation.oid = pg_catalog.to_regclass('app.' || expected.name)
-    where expected.name not in (
-      'enrichment_policy',
-    )
+    where expected.name <> 'enrichment_policy'
       and not exists (
       select 1
       from pg_catalog.pg_policy as policy
@@ -713,10 +709,10 @@ values
   (
     'candidate_evaluations',
     'candidate_evaluations_run_result_id_fkey',
-    array['sourcing_run_result_id', 'role_id', 'person_id', 'strategy_version_id'],
+    array['sourcing_run_result_id', 'role_id', 'person_id', 'profile_snapshot_id', 'strategy_version_id'],
     'app',
     'sourcing_run_results',
-    array['id', 'role_id', 'person_id', 'strategy_version_id']
+    array['id', 'role_id', 'person_id', 'profile_snapshot_id', 'strategy_version_id']
   ),
   (
     'candidate_evaluations',

@@ -306,14 +306,11 @@ from pg_catalog.unnest(array[
   'private.lock_sourcing_endpoint_permit',
   'private.release_sourcing_endpoint_permit',
   'private.guard_sourcing_provider_attempt',
-  'private.sourcing_search_admission_proof',
-  'private.sourcing_profile_admission_proof',
   'private.current_strategy_capability_context',
   'private.sourcing_run_capability_is_current',
   'private.sourcing_search_admission_proof_v2_is_valid',
   'private.reserve_sourcing_search_attempt',
   'private.mark_sourcing_search_attempt_calling',
-  'private.employer_facts_admission_proof_is_valid',
   'private.employer_facts_admission_proof'
 ]) qualified(value);
 

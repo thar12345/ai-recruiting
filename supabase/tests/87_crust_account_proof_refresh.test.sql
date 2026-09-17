@@ -32,7 +32,9 @@ $fn$;
 -- One healthy settlement whose every proof lives the new forty-five minutes.
 -- The account observation's endpoints are the provider's own capability
 -- surface (search, profile enrich, contact enrichment); Provena's own feature
--- activation does not change what the account reports it can do.
+-- activation does not change what the account reports it can do. The search
+-- and profile admission proofs stay in the bundle because the shared
+-- observation validator still requires them.
 create function pg_temp.p180_bundle(p_lease jsonb,p_credits integer) returns jsonb language sql immutable as $fn$
   with facts as (select p_lease->'startedAt' as observed,
     pg_catalog.to_jsonb(private.enrichment_timestamp((p_lease->>'startedAt')::timestamptz+interval '45 minutes')) as expires,
@@ -45,6 +47,13 @@ create function pg_temp.p180_bundle(p_lease jsonb,p_credits integer) returns jso
     'accountObservation',pg_catalog.jsonb_build_object('schemaVersion',1,'apiVersion','2025-11-01',
       'observedAt',facts.observed,'expiresAt',facts.expires,'globalStatus','connected','globalErrorCode',null,
       'creditsRemaining',facts.credits,'tokenLimitRpm',120,'endpoints',endpoints.value,'retryAfterMs',null,'billingEvidence',null),
+    'searchAdmissionProof',pg_catalog.jsonb_build_object('schemaVersion',1,'apiVersion','2025-11-01',
+      'mappingContractId','crust-person-search-2025-11-01.strategy-filters-v1','observedAt',facts.observed,
+      'expiresAt',facts.expires,'endpointGranted',true,'selectedResponseFields','["crustdata_person_id","basic_profile.name","basic_profile.headline","basic_profile.current_title","basic_profile.location","professional_network.profile_picture_permalink","social_handles.professional_network_identifier.profile_url","experience.employment_details.current","experience.employment_details.past","education.schools"]'::jsonb,
+      'creditsRemaining',facts.credits,'effectiveRateLimitRpm',30,'tokenLimitRpm',120),
+    'profileAdmissionProof',pg_catalog.jsonb_build_object('schemaVersion',1,'apiVersion','2025-11-01',
+      'observedAt',facts.observed,'expiresAt',facts.expires,'endpointGranted',true,'fields',pg_temp.p180_fields(),
+      'creditsRemaining',facts.credits,'effectiveRateLimitRpm',20,'tokenLimitRpm',120),
     'contactObservation',pg_catalog.jsonb_build_object('schemaVersion',1,'observedAt',facts.observed,
       'status','connected','errorCode',null,'admissionProof',pg_catalog.jsonb_build_object('schemaVersion',1,
         'observedAt',facts.observed,'expiresAt',facts.expires,'endpointGranted',true,'personalEmailGranted',true,
@@ -63,6 +72,8 @@ begin
   result:=pg_catalog.jsonb_set(result,'{contactObservation,status}','"degraded"');
   result:=pg_catalog.jsonb_set(result,'{contactObservation,errorCode}','"provider_unavailable"');
   result:=pg_catalog.jsonb_set(result,'{contactObservation,admissionProof}','null');
+  result:=pg_catalog.jsonb_set(result,'{searchAdmissionProof}','null');
+  result:=pg_catalog.jsonb_set(result,'{profileAdmissionProof}','null');
   return result;
 end
 $fn$;
@@ -81,7 +92,9 @@ begin
     'contactEnrichmentObservationV1.observedAt',
     'contactEnrichmentObservationV1.admissionProof.observedAt',
     'contactEnrichmentObservationV1.admissionProof.expiresAt',
-    'contactEnrichmentAdmissionV1.observedAt','contactEnrichmentAdmissionV1.expiresAt'] loop
+    'contactEnrichmentAdmissionV1.observedAt','contactEnrichmentAdmissionV1.expiresAt',
+    'sourcingSearchAdmissionV1.observedAt','sourcingSearchAdmissionV1.expiresAt',
+    'sourcingProfileAdmissionV1.observedAt','sourcingProfileAdmissionV1.expiresAt'] loop
     path:=pg_catalog.string_to_array(dotted,'.');
     if pg_catalog.jsonb_typeof(config#>path)='string' then
       config:=pg_catalog.jsonb_set(config,path,pg_catalog.to_jsonb(

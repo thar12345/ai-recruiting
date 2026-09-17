@@ -6,6 +6,9 @@ set local statement_timeout = '30s';
 set role provena_migrator;
 set search_path = '';
 
+insert into app.schema_revisions(revision, minimum_runtime_revision, release_sha)
+values ('20260917042941', '20260917042941', null);
+
 -- This migration removes the entire autonomous Strategy (A4) and Sourcing (A5)
 -- engine: retrieval-route compilation, candidate scoring, provider Search
 -- execution, candidate import, and their supporting AI-drafting lanes
@@ -17,8 +20,31 @@ set search_path = '';
 -- Strategy/Sourcing from a chat-driven design; this migration only deletes.
 
 -- ---------------------------------------------------------------------------
--- Step 1: delete lane rows from shared tables, in dependency order.
+-- Step 1: delete lane rows from shared tables, in dependency order. The lane
+-- triggers on those tables go first, because several of them refuse the very
+-- deletes this step performs.
 -- ---------------------------------------------------------------------------
+
+drop trigger if exists job_runs_protect_sourcing_identity on app.job_runs;
+drop trigger if exists job_runs_strategy_generation_guarded on app.job_runs;
+drop trigger if exists strategy_agent_job_runs_aggregate_valid on app.job_runs;
+drop trigger if exists strategy_generation_job_runs_aggregate_valid on app.job_runs;
+drop trigger if exists ai_runs_strategy_generation_cost on app.ai_runs;
+drop trigger if exists ai_runs_sourcing_strategy_cost on app.ai_runs;
+drop trigger if exists strategy_agent_ai_runs_provenance_valid on app.ai_runs;
+drop trigger if exists strategy_ai_runs_provenance_valid on app.ai_runs;
+drop trigger if exists strategy_ai_run_sources_immutable on app.ai_run_sources;
+drop trigger if exists strategy_agent_ai_run_sources_provenance_valid on app.ai_run_sources;
+drop trigger if exists strategy_ai_run_sources_provenance_valid on app.ai_run_sources;
+drop trigger if exists strategy_feedback_reviews_invalidate_on_feedback on app.feedback_events;
+drop trigger if exists feedback_events_strategy_edit_v1_validate on app.feedback_events;
+drop trigger if exists feedback_events_strategy_agent_aggregate_valid on app.feedback_events;
+drop trigger if exists outbox_events_protect_sourcing_identity on app.outbox_events;
+drop trigger if exists candidacies_terminal_sourcing_projection_fence on app.candidacies;
+drop trigger if exists idempotency_records_strategy_terminal on app.idempotency_records;
+drop trigger if exists idempotency_records_sourcing_terminal on app.idempotency_records;
+drop trigger if exists imports_candidate_run_link_check on app.imports;
+drop trigger if exists roles_ensure_strategy_root on app.roles;
 
 delete from app.outbox_events
 where event_type = any(array[
@@ -81,25 +107,8 @@ delete from app.contact_safety_checks
 where phase = 'surface'
   or overridden_check_id is not null;
 
-delete from app.ai_prompt_versions
-where capability = any(array[
-  'strategy_generation',
-  'strategy_agent_response',
-  'strategy_expansion',
-  'strategy_feedback_review',
-  'candidate_scoring'
-]::text[]);
-
 update app.candidacies set latest_evaluation_id = null
 where latest_evaluation_id is not null;
-
-delete from storage.objects
-where bucket_id = 'candidate-imports';
-
-drop policy if exists candidate_imports_member_insert on storage.objects;
-drop policy if exists candidate_imports_member_select on storage.objects;
-drop policy if exists candidate_imports_member_delete on storage.objects;
-delete from storage.buckets where id = 'candidate-imports';
 
 -- ---------------------------------------------------------------------------
 -- Step 2: drop every table and function a lane migration created (the eleven
@@ -175,7 +184,8 @@ drop function if exists private.acquire_sourcing_evaluation_permit cascade;
 drop function if exists private.activate_role_for_sourcing cascade;
 drop function if exists private.admit_candidate_import_lookup cascade;
 drop function if exists private.admit_company_cohort_call cascade;
-drop function if exists private.admit_company_cohort_person_probe cascade;
+drop function if exists private.admit_company_cohort_person_probe(p_sourcing_run_id uuid, p_expected_generation bigint, p_route_ordinal integer, p_claim_token uuid, p_correlation_id uuid) cascade;
+drop function if exists private.admit_company_cohort_person_probe(p_sourcing_run_id uuid, p_expected_generation bigint, p_route_ordinal integer, p_claim_token uuid, p_correlation_id uuid, p_scope text) cascade;
 drop function if exists private.admit_employer_fact_call cascade;
 drop function if exists private.admit_sourcing_enrichment_call cascade;
 drop function if exists private.admit_sourcing_signal_probe_call cascade;
@@ -183,7 +193,9 @@ drop function if exists private.admit_strategy_candidate_pool_probe cascade;
 drop function if exists private.admit_strategy_indexed_preflight cascade;
 drop function if exists private.admit_strategy_pool_probe cascade;
 drop function if exists private.advance_strategy_generation_refinement cascade;
-drop function if exists private.allocate_sourcing_route_limits cascade;
+drop function if exists private.allocate_sourcing_route_limits(p_batch_size integer, p_shares integer[]) cascade;
+drop function if exists private.allocate_sourcing_route_limits(p_batch_size integer, p_shares integer[], p_maximums integer[]) cascade;
+drop function if exists private.allocate_sourcing_route_limits(p_batch_size integer, p_shares integer[], p_maximums integer[], p_minimum_limit integer) cascade;
 drop function if exists private.allocate_sourcing_run_routes cascade;
 drop function if exists private.approve_strategy cascade;
 drop function if exists private.authorize_candidate_import_object cascade;
@@ -204,7 +216,8 @@ drop function if exists private.candidate_signal_provider_person_id cascade;
 drop function if exists private.candidate_signal_receptivity_score cascade;
 drop function if exists private.candidate_signal_retrieval_flag cascade;
 drop function if exists private.candidate_signals_json_is_valid cascade;
-drop function if exists private.claim_sourcing_candidate_evaluation cascade;
+drop function if exists private.claim_sourcing_candidate_evaluation(p_work_item_id uuid, p_expected_generation bigint, p_correlation_id uuid, p_claim_token uuid, p_lease_seconds integer, p_input_manifest jsonb, p_input_manifest_checksum text, p_estimated_input_tokens integer) cascade;
+drop function if exists private.claim_sourcing_candidate_evaluation(p_work_item_id uuid, p_expected_generation bigint, p_expected_delivery_ordinal bigint, p_correlation_id uuid, p_claim_token uuid, p_lease_seconds integer, p_input_manifest jsonb, p_input_manifest_checksum text, p_estimated_input_tokens integer) cascade;
 drop function if exists private.claim_strategy_agent_turn cascade;
 drop function if exists private.claim_strategy_expansion cascade;
 drop function if exists private.claim_strategy_feedback_review cascade;
@@ -233,7 +246,8 @@ drop function if exists private.dead_letter_strategy_expansion cascade;
 drop function if exists private.dead_letter_strategy_feedback_review cascade;
 drop function if exists private.dead_letter_strategy_generation cascade;
 drop function if exists private.derive_sourcing_run_routes cascade;
-drop function if exists private.derive_sourcing_run_routes_from_filters cascade;
+drop function if exists private.derive_sourcing_run_routes_from_filters(p_filters jsonb, p_request jsonb, p_requested_batch_size integer, p_as_of_date date, p_api_version text, p_compiler_id text, p_mapping_contract_id text) cascade;
+drop function if exists private.derive_sourcing_run_routes_from_filters(p_filters jsonb, p_request jsonb, p_requested_batch_size integer, p_as_of_date date, p_api_version text, p_compiler_id text, p_mapping_contract_id text, p_minimum_route_limit integer) cascade;
 drop function if exists private.derive_sourcing_run_routes_with_minimum cascade;
 drop function if exists private.distribute_released_route_rows cascade;
 drop function if exists private.edit_strategy cascade;
@@ -247,13 +261,13 @@ drop function if exists private.employer_fact_request_counts cascade;
 drop function if exists private.employer_fact_text cascade;
 drop function if exists private.employer_fact_token cascade;
 drop function if exists private.employer_facts_admission_proof cascade;
-drop function if exists private.employer_facts_admission_proof_is_valid cascade;
 drop function if exists private.enforce_candidate_import_run_link cascade;
 drop function if exists private.ensure_role_strategy_root cascade;
 drop function if exists private.fail_sourcing_candidate_evaluation_input_too_large cascade;
 drop function if exists private.fail_strategy_agent_completion_validation cascade;
 drop function if exists private.fail_strategy_agent_turn cascade;
-drop function if exists private.fail_strategy_generation cascade;
+drop function if exists private.fail_strategy_generation(p_job_id uuid, p_ai_run_id uuid, p_claim_token uuid, p_error_code text, p_retryable boolean, p_input_token_count integer, p_output_token_count integer, p_usage_measurement_status text, p_provider_response_id text) cascade;
+drop function if exists private.fail_strategy_generation(p_job_id uuid, p_ai_run_id uuid, p_claim_token uuid, p_error_code text, p_retryable boolean, p_input_token_count integer, p_output_token_count integer, p_usage_measurement_status text, p_provider_response_id text, p_validation_error_code text) cascade;
 drop function if exists private.fail_strategy_generation_after_refusals cascade;
 drop function if exists private.fence_terminal_sourcing_evaluation_projection cascade;
 drop function if exists private.find_recent_sourcing_contact cascade;
@@ -273,7 +287,8 @@ drop function if exists private.heartbeat_strategy_agent_turn cascade;
 drop function if exists private.heartbeat_strategy_generation cascade;
 drop function if exists private.import_company_events cascade;
 drop function if exists private.ingest_company_events cascade;
-drop function if exists private.ingest_sourcing_search_receipt_chunk cascade;
+drop function if exists private.ingest_sourcing_search_receipt_chunk(p_sourcing_run_id uuid, p_expected_generation bigint, p_maximum_rows integer, p_correlation_id uuid) cascade;
+drop function if exists private.ingest_sourcing_search_receipt_chunk(p_sourcing_run_id uuid, p_expected_generation bigint, p_route_ordinal integer, p_maximum_rows integer, p_correlation_id uuid) cascade;
 drop function if exists private.initialize_sourcing_run_scoring_budget cascade;
 drop function if exists private.insert_company_events cascade;
 drop function if exists private.insert_refused_company_cohort cascade;
@@ -291,9 +306,11 @@ drop function if exists private.load_role_strategy_conversation cascade;
 drop function if exists private.load_role_strategy_workspace cascade;
 drop function if exists private.load_sourcing_candidate_evaluation cascade;
 drop function if exists private.load_sourcing_candidate_evaluation_attempt_state cascade;
-drop function if exists private.load_sourcing_candidate_evaluation_input cascade;
+drop function if exists private.load_sourcing_candidate_evaluation_input(p_work_item_id uuid, p_expected_generation bigint, p_correlation_id uuid) cascade;
+drop function if exists private.load_sourcing_candidate_evaluation_input(p_work_item_id uuid, p_expected_generation bigint, p_expected_delivery_ordinal bigint, p_correlation_id uuid) cascade;
 drop function if exists private.load_sourcing_evaluation_delivery_page cascade;
-drop function if exists private.load_sourcing_evaluation_work_admission cascade;
+drop function if exists private.load_sourcing_evaluation_work_admission(p_work_item_id uuid, p_expected_generation bigint, p_correlation_id uuid) cascade;
+drop function if exists private.load_sourcing_evaluation_work_admission(p_work_item_id uuid, p_expected_generation bigint, p_expected_delivery_ordinal bigint, p_correlation_id uuid) cascade;
 drop function if exists private.load_sourcing_run_employer_facts_summary cascade;
 drop function if exists private.load_sourcing_run_hard_exclusions cascade;
 drop function if exists private.load_sourcing_run_history cascade;
@@ -304,7 +321,8 @@ drop function if exists private.load_sourcing_run_retry_quote cascade;
 drop function if exists private.load_sourcing_run_route_plan cascade;
 drop function if exists private.load_sourcing_run_routes cascade;
 drop function if exists private.load_sourcing_run_summary cascade;
-drop function if exists private.load_sourcing_search_receipt cascade;
+drop function if exists private.load_sourcing_search_receipt(p_sourcing_run_id uuid, p_expected_generation bigint, p_correlation_id uuid) cascade;
+drop function if exists private.load_sourcing_search_receipt(p_sourcing_run_id uuid, p_expected_generation bigint, p_route_ordinal integer, p_correlation_id uuid) cascade;
 drop function if exists private.load_sourcing_surface_snapshot cascade;
 drop function if exists private.load_strategy_agent_input cascade;
 drop function if exists private.load_strategy_candidate_pool_evidence cascade;
@@ -322,7 +340,8 @@ drop function if exists private.lock_current_approved_strategy_for_sourcing casc
 drop function if exists private.lock_person_identity_subjects cascade;
 drop function if exists private.mark_sourcing_candidate_evaluation_calling cascade;
 drop function if exists private.mark_sourcing_evaluation_delivery_failed cascade;
-drop function if exists private.mark_sourcing_search_attempt_calling cascade;
+drop function if exists private.mark_sourcing_search_attempt_calling(p_attempt_id uuid, p_job_run_id uuid, p_sourcing_run_id uuid, p_expected_generation bigint, p_claim_token uuid, p_permit_id uuid, p_correlation_id uuid) cascade;
+drop function if exists private.mark_sourcing_search_attempt_calling(p_attempt_id uuid, p_job_run_id uuid, p_sourcing_run_id uuid, p_expected_generation bigint, p_route_ordinal integer, p_claim_token uuid, p_permit_id uuid, p_correlation_id uuid) cascade;
 drop function if exists private.normalize_strategy_reason cascade;
 drop function if exists private.normalize_strategy_v2_metadata cascade;
 drop function if exists private.pin_strategy_capability_context cascade;
@@ -407,7 +426,8 @@ drop function if exists private.request_strategy_expansion_v2 cascade;
 drop function if exists private.request_strategy_feedback_review cascade;
 drop function if exists private.request_strategy_generation cascade;
 drop function if exists private.reserve_sourcing_evaluation_delivery cascade;
-drop function if exists private.reserve_sourcing_search_attempt cascade;
+drop function if exists private.reserve_sourcing_search_attempt(p_sourcing_run_id uuid, p_expected_generation bigint, p_correlation_id uuid) cascade;
+drop function if exists private.reserve_sourcing_search_attempt(p_sourcing_run_id uuid, p_expected_generation bigint, p_route_ordinal integer, p_correlation_id uuid) cascade;
 drop function if exists private.reserve_sourcing_strategy_ai_call cascade;
 drop function if exists private.retry_sourcing_run_missing cascade;
 drop function if exists private.retry_strategy_agent_turn cascade;
@@ -419,11 +439,14 @@ drop function if exists private.settle_candidate_import_row cascade;
 drop function if exists private.settle_candidate_signal_evaluations cascade;
 drop function if exists private.settle_company_cohort_call cascade;
 drop function if exists private.settle_employer_fact_call cascade;
-drop function if exists private.settle_sourcing_candidate_evaluation cascade;
-drop function if exists private.settle_sourcing_candidate_evaluation_a508 cascade;
+drop function if exists private.settle_sourcing_candidate_evaluation(p_attempt_id uuid, p_claim_token uuid, p_outcome text, p_usage jsonb, p_provider_response_id text, p_evaluation jsonb, p_error_code text, p_error_detail text) cascade;
+drop function if exists private.settle_sourcing_candidate_evaluation(p_attempt_id uuid, p_claim_token uuid, p_outcome text, p_usage jsonb, p_provider_response_id text, p_evaluation jsonb, p_error_code text, p_error_detail text, p_failure_sub_code text, p_provider_retry_count smallint, p_retried_failure_sub_code text) cascade;
+drop function if exists private.settle_sourcing_candidate_evaluation_a508(p_attempt_id uuid, p_claim_token uuid, p_outcome text, p_usage jsonb, p_provider_response_id text, p_evaluation jsonb, p_error_code text, p_error_detail text) cascade;
+drop function if exists private.settle_sourcing_candidate_evaluation_a508(p_attempt_id uuid, p_claim_token uuid, p_outcome text, p_usage jsonb, p_provider_response_id text, p_evaluation jsonb, p_error_code text, p_error_detail text, p_failure_sub_code text, p_provider_retry_count smallint, p_retried_failure_sub_code text) cascade;
 drop function if exists private.settle_sourcing_enrichment_call cascade;
 drop function if exists private.settle_sourcing_run_route_retrieval cascade;
-drop function if exists private.settle_sourcing_search_attempt cascade;
+drop function if exists private.settle_sourcing_search_attempt(p_attempt_id uuid, p_job_run_id uuid, p_sourcing_run_id uuid, p_expected_generation bigint, p_claim_token uuid, p_permit_id uuid, p_correlation_id uuid, p_result jsonb) cascade;
+drop function if exists private.settle_sourcing_search_attempt(p_attempt_id uuid, p_job_run_id uuid, p_sourcing_run_id uuid, p_expected_generation bigint, p_route_ordinal integer, p_claim_token uuid, p_permit_id uuid, p_correlation_id uuid, p_result jsonb) cascade;
 drop function if exists private.settle_sourcing_signal_probe_call cascade;
 drop function if exists private.settle_strategy_expansion cascade;
 drop function if exists private.settle_strategy_feedback_review cascade;
@@ -598,6 +621,36 @@ drop function if exists private.validate_strategy_idempotency_terminal cascade;
 drop function if exists private.validate_strategy_message_sources cascade;
 drop function if exists private.validate_strategy_v2_version cascade;
 drop function if exists private.validate_strategy_v2_version_trigger cascade;
+
+-- Prompt rows are immutable at runtime; the baseline trigger is suspended for
+-- exactly this delete of the five capabilities that no longer exist. It runs
+-- here, after the lane tables that referenced those rows are gone.
+alter table app.ai_prompt_versions
+  disable trigger ai_prompt_versions_immutable;
+delete from app.ai_prompt_versions
+where capability = any(array[
+  'strategy_generation',
+  'strategy_agent_response',
+  'strategy_expansion',
+  'strategy_feedback_review',
+  'candidate_scoring'
+]::text[]);
+alter table app.ai_prompt_versions
+  enable trigger ai_prompt_versions_immutable;
+
+-- Legacy copies the lane migrations kept under renamed identifiers.
+drop function if exists private.load_strategy_agent_input_pre_a5_04(uuid, uuid) cascade;
+drop function if exists private.load_strategy_generation_input_pre_a5_04(uuid, uuid) cascade;
+drop function if exists private.recover_strategy_generation_work(integer) cascade;
+drop function if exists private.register_strategy_generation_workflow_run(uuid, uuid, text, uuid) cascade;
+drop function if exists private.repair_candidate_import_row_v2(uuid, uuid, uuid, uuid, uuid, integer, jsonb, text, uuid, uuid, jsonb) cascade;
+drop function if exists private.strategy_content_checksum_v1(jsonb, jsonb) cascade;
+drop function if exists private.strategy_grounding_v1_historical_is_valid(jsonb, jsonb, jsonb) cascade;
+drop function if exists private.strategy_grounding_v1_is_valid_pre_agent(jsonb, jsonb, jsonb) cascade;
+drop function if exists private.validate_strategy_v2_version_pre_a5_04(uuid) cascade;
+drop function if exists private.validate_strategy_v2_version_pre_agent(uuid) cascade;
+drop function if exists private.validate_strategy_v2_version_pre_expansion(uuid) cascade;
+drop function if exists private.validate_strategy_v2_version_pre_feedback_review(uuid) cascade;
 
 -- ---------------------------------------------------------------------------
 -- Step 3: restore the V1 baseline shape of the eleven tables the baseline
@@ -940,6 +993,57 @@ create table app.criterion_evaluations (
   )
 );
 
+-- The baseline's immutability guards on the recreated shells.
+create trigger candidate_evaluations_immutable
+before update or delete on app.candidate_evaluations
+for each row execute function private.reject_immutable_product_row();
+create trigger criterion_evaluations_immutable
+before update or delete on app.criterion_evaluations
+for each row execute function private.reject_immutable_product_row();
+create trigger strategy_approvals_immutable
+before update or delete on app.strategy_approvals
+for each row execute function private.reject_immutable_product_row();
+create trigger strategy_criteria_immutable
+before update or delete on app.strategy_criteria
+for each row execute function private.reject_immutable_product_row();
+create trigger strategy_feedback_review_inputs_immutable
+before update or delete on app.strategy_feedback_review_inputs
+for each row execute function private.reject_immutable_product_row();
+create trigger strategy_versions_immutable
+before update or delete on app.strategy_versions
+for each row execute function private.reject_immutable_product_row();
+
+-- The composite keys the baseline added after its create statements; the
+-- foreign keys below reference them.
+alter table app.sourcing_runs
+  add constraint sourcing_runs_id_role_key unique (id, role_id);
+alter table app.sourcing_runs
+  add constraint sourcing_runs_id_role_strategy_key unique (
+    id,
+    role_id,
+    strategy_version_id
+  );
+alter table app.strategy_criteria
+  add constraint strategy_criteria_id_strategy_key unique (id, strategy_version_id);
+alter table app.sourcing_run_results
+  add constraint sourcing_run_results_id_role_person_key unique (id, role_id, person_id);
+alter table app.sourcing_run_results
+  add constraint sourcing_run_results_id_candidacy_key unique (id, candidacy_id);
+alter table app.sourcing_run_results
+  add constraint sourcing_run_results_id_provenance_key unique (
+    id,
+    role_id,
+    person_id,
+    profile_snapshot_id,
+    strategy_version_id
+  );
+alter table app.candidate_evaluations
+  add constraint candidate_evaluations_id_role_person_key unique (id, role_id, person_id);
+alter table app.candidate_evaluations
+  add constraint candidate_evaluations_id_candidacy_key unique (id, candidacy_id);
+alter table app.candidate_evaluations
+  add constraint candidate_evaluations_id_strategy_key unique (id, strategy_version_id);
+
 alter table app.strategies
   add constraint strategies_role_id_fkey
   foreign key (role_id) references app.roles (id) on delete restrict;
@@ -1195,8 +1299,6 @@ alter table app.job_runs
   drop constraint if exists job_runs_candidate_import_shape_check,
   drop constraint if exists job_runs_strategy_agent_shape_check,
   drop constraint if exists job_runs_strategy_generation_shape_check;
-drop trigger if exists job_runs_protect_sourcing_identity on app.job_runs;
-drop trigger if exists job_runs_strategy_generation_guarded on app.job_runs;
 
 drop index if exists app.job_runs_one_active_strategy_generation;
 drop index if exists app.job_runs_strategy_generation_lease_idx;
@@ -1216,8 +1318,6 @@ alter table app.ai_runs
     usage_measurement_status is null
     or usage_measurement_status in ('unknown', 'reported')
   );
-drop trigger if exists ai_runs_strategy_generation_cost on app.ai_runs;
-drop trigger if exists ai_runs_sourcing_strategy_cost on app.ai_runs;
 
 do $restore_ai_runs_not_null$
 begin
@@ -1239,21 +1339,13 @@ $restore_ai_runs_not_null$;
 
 alter table app.ai_run_sources
   drop constraint if exists strategy_ai_run_sources_immutable;
-drop trigger if exists strategy_ai_run_sources_immutable on app.ai_run_sources;
 
-drop trigger if exists strategy_feedback_reviews_invalidate_on_feedback on app.feedback_events;
-drop trigger if exists feedback_events_strategy_edit_v1_validate on app.feedback_events;
 alter table app.feedback_events
   drop column if exists strategy_edit_schema_version cascade;
 
 alter table app.contact_safety_checks
   drop column if exists sourcing_run_result_id cascade,
   drop column if exists overridden_check_id cascade;
-
-drop trigger if exists outbox_events_protect_sourcing_identity on app.outbox_events;
-drop trigger if exists candidacies_terminal_sourcing_projection_fence on app.candidacies;
-drop trigger if exists validate_strategy_idempotency_terminal on app.idempotency_records;
-drop trigger if exists validate_sourcing_idempotency_terminal on app.idempotency_records;
 
 alter table app.imports
   drop column if exists sourcing_run_id cascade,
@@ -1288,11 +1380,6 @@ alter function private.create_role_draft_core_pre_strategy(
   uuid, uuid, uuid, text, text, text, text, text, text, text,
   text, smallint, uuid, uuid
 ) rename to create_role_draft_core;
-grant execute on function private.create_role_draft_core(
-  uuid, uuid, uuid, text, text, text, text, text, text, text,
-  text, smallint, uuid, uuid
-) to provena_web;
-
 drop function if exists private.create_role_draft_with_company_and_job_description(
   uuid, uuid, text, uuid, text, text, text, text, text, text, text,
   text, text, text, smallint, uuid, uuid
@@ -1307,9 +1394,12 @@ grant execute on function private.create_role_draft_with_company_and_job_descrip
 ) to provena_web;
 
 -- ---------------------------------------------------------------------------
--- Step 6: shared probe migration 20260908020500 keeps app.crust_token_rate_gate
--- and its discovery/token-gate functions; only its two Sourcing-owned tables
--- and their Sourcing-only functions go.
+-- Step 6: shared probe migration 20260908020500 keeps app.crust_token_rate_gate,
+-- its discovery/token-gate functions and the three admission-proof validators
+-- (search, profile and employer facts) that
+-- private.crust_capability_discovery_observation_valid and
+-- private.load_crust_capability_summary still call; only its two Sourcing-owned
+-- tables and their Sourcing-only permit functions go.
 -- ---------------------------------------------------------------------------
 
 drop table if exists app.sourcing_provider_attempts cascade;
@@ -1317,8 +1407,6 @@ drop table if exists app.sourcing_endpoint_call_gates cascade;
 drop function if exists private.lock_sourcing_endpoint_permit cascade;
 drop function if exists private.release_sourcing_endpoint_permit cascade;
 drop function if exists private.guard_sourcing_provider_attempt cascade;
-drop function if exists private.sourcing_search_admission_proof cascade;
-drop function if exists private.sourcing_profile_admission_proof cascade;
 
 update app.crust_token_rate_gate
 set last_admission_id = null, last_endpoint = null, last_admitted_at = null
@@ -1332,5 +1420,19 @@ alter table app.crust_token_rate_gate
 
 reset search_path;
 reset role;
+
+-- ---------------------------------------------------------------------------
+-- Step 7: the candidate-imports Storage bucket. Supabase forbids deleting
+-- storage rows from SQL (storage.protect_objects_delete and
+-- storage.protect_buckets_delete), so the bucket and any objects in it are
+-- removed through the Storage API as an operator step; this migration only
+-- withdraws the policies that let Members reach it. Storage policies belong
+-- to the storage schema, so like the migration that created them they run as
+-- the migration's own role, after the migrator role is reset.
+-- ---------------------------------------------------------------------------
+
+drop policy if exists candidate_imports_member_insert on storage.objects;
+drop policy if exists candidate_imports_member_select on storage.objects;
+drop policy if exists candidate_imports_member_delete on storage.objects;
 
 commit;
