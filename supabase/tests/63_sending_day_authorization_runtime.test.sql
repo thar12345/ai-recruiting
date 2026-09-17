@@ -6,7 +6,7 @@ grant provena_worker to postgres with inherit false, set true;
 select is(
   (select revision from app.schema_revisions order by revision desc limit 1),
   '20260917042941',
-  'the database head includes shared Sending history admission, remaining-plan recovery and attribution, Company primary-domain identity, and the removal of the Strategy and Sourcing lanes after ambiguous-launch recovery'
+  'the database head includes the removal of the Strategy and Sourcing lanes after the extracted reply stop cascade, shared Sending history admission, remaining-plan recovery and attribution, Company primary-domain identity, and ambiguous-launch recovery'
 );
 
 select is(

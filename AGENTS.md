@@ -514,8 +514,9 @@ whose acknowledgement is scoped to the exact dispatch generation.
 handoff with one identifiers-only event, atomically. The processor composes the
 reply, unattributed-inbound, SND-12 send and per-lead-completion reducers and the
 hard-bounce reducer over worker-only database adapters. Matched replies stop
-applicable Sending work in the same transaction. A concurrent undispatched Resume
-is superseded; a possibly dispatched Resume remains reconciliation-only and
+applicable Sending work in the same transaction, through
+`private.apply_reply_stop_cascade`, an internal helper no runtime role can call.
+A concurrent undispatched Resume is superseded; a possibly dispatched Resume remains reconciliation-only and
 settles into one compensating Stop without clearing reply or other-Role holds.
 Resume also refuses unsafe or replied provider lead readback before dispatch.
 Unmatched replies become
