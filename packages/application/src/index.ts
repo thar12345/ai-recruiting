@@ -1006,6 +1006,7 @@ export {
   type InboundObservationReductionInput,
   type InboundObservationReductionResult,
   type InboundObservationStorePort,
+  type ReplyContentAttachmentOutcome,
 } from "./sending/inbound-observation-reducer.ts";
 export {
   acknowledgeReplyHandoff,

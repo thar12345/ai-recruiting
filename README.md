@@ -672,7 +672,16 @@ and preserves unmatched inbound replies as ownerless content plus durable pendin
 Triage work. Reply content is canonical plain text, including sanitised HTML-only
 input, or an explicit unavailable state. Webhook and later reconcile observations
 share the same nullable provenance contract, so polling does not fabricate a
-webhook delivery. A reply match requires mailbox evidence; thread evidence is
+webhook delivery. The webhook and the history poll key one provider email
+differently, so a second observation of an email already recorded for the same
+owner settles as a duplicate of that message, and a body it carries lands on a
+message stored without one through `private.record_reply_content`; a stored body
+is never overwritten, and a different one keeps the first and writes a body-free
+audit row. A body-less observation redelivered with its body under the same
+evidence key is recorded and then gains the body rather than being refused. A
+poll observation of an email recorded for another owner is `owner_conflict`: it
+raises an operator task and is settled as durably unresolved, so it no longer
+holds the inbound history cursor. Any other mismatch stays incomplete and retries. A reply match requires mailbox evidence; thread evidence is
 retained separately for SND-15 convergence. The exact outbound-history page
 adapter preserves provider-opaque cursors. The five-minute history reconciler
 recovers fully missed sends from stable resource IDs through protected identity

@@ -394,6 +394,7 @@ function databaseHandle(
     bindConversationThread: vi.fn(),
     ensureConversation: vi.fn(),
     recordReply: vi.fn(),
+    recordReplyContent: vi.fn(),
     recordUnattributedInbound: vi.fn(),
     recordInboundObservation: vi.fn(),
     recoverDue: vi.fn().mockResolvedValue([]),

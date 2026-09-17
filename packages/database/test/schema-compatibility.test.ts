@@ -13,14 +13,17 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts the receiving-mailbox unmatched count after the Strategy and Sourcing removal", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260917043000");
-    // Web and worker code no longer references the dropped Strategy/Sourcing
-    // tables and functions, so both floors stay at the removal revision.
+  it("accepts late reply content after the Strategy and Sourcing removal", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260917044000");
+    // Web code no longer references the dropped Strategy/Sourcing tables and
+    // functions, so its minimum stays at the removal revision.
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917042941");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917042941");
-    // The unmatched-reply count changed its derivation, not the facet's
-    // signature or document, so the stored compatibility floor does not move.
+    // The worker attaches late reply content through a command the late reply
+    // content revision adds, so it cannot run against an older database.
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917044000");
+    // The unmatched-reply count changed its derivation rather than the facet's
+    // document, and late reply content keeps both reply writers' signatures,
+    // so the stored compatibility floor does not move past the removal.
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260917042941");
   });
   it.each([

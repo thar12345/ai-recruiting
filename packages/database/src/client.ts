@@ -1565,6 +1565,13 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return sendingReplies.recordUnattributedInbound(...arguments_);
     },
+    recordReplyContent: async (
+      ...arguments_: Parameters<SendingReplyStore["recordReplyContent"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingReplies.recordReplyContent(...arguments_);
+    },
     acknowledge: async (
       ...arguments_: Parameters<
         ReplyHandoffAcknowledgementStorePort["acknowledge"]

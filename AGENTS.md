@@ -544,7 +544,14 @@ Resume also refuses unsafe or replied provider lead readback before dispatch.
 Unmatched replies become
 ownerless conversations, messages and replies with durable pending Triage work,
 without guessing an owner. Reply content is canonical plain text, including
-sanitised HTML-only input, or an explicit unavailable state. For a hard bounce,
+sanitised HTML-only input, or an explicit unavailable state. A later observation
+of an email already recorded for the same owner (the webhook and the history poll
+key one email differently) settles as a duplicate, and a body it carries lands
+on a message stored without one through `private.record_reply_content`, which
+never overwrites a stored body; a body-less observation redelivered with its body
+is recorded and then gains it. A poll observation of an email recorded for another
+owner is `owner_conflict`, raises an operator task and is settled rather than
+stalling the inbound history cursor; any other mismatch stays incomplete. For a hard bounce,
 exact provider or frozen-step evidence attributes the message and execution,
 while ambiguous attribution remains pending for bounded transport retry. An
 attributable hard bounce globally invalidates that contact method through the

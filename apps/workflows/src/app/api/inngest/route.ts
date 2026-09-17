@@ -178,6 +178,7 @@ function createHandlers(config: WorkflowsConfig) {
       replies: database,
       store: {
         recordInboundObservation: database.recordInboundObservation,
+        recordReplyContent: database.recordReplyContent,
         recordUnattributedInbound: database.recordUnattributedInbound,
       },
     },
