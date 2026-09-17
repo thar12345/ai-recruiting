@@ -488,6 +488,10 @@ inbound, outbound and attribution history processors together only when
 without both provider reads remain
 unavailable and it claims no history work. Its database-only step recovers due
 pending Triage handoffs through the existing durable retry-generation command.
+After history it runs two bounded, failure-isolated Triage steps: it accepts at
+most 50 due handoffs and requests classification for at most 50 replies whose
+content arrived (or that were `not_enabled` before the classifier gate and key
+were both present).
 Webhook management additionally requires a canonical HTTPS worker origin.
 Local HTTP leaves that capability unavailable without blocking history polling
 or database-only recovery. A matched late reply is shown and counted as Replied

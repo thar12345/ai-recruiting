@@ -236,6 +236,7 @@ function createHandlers(config: WorkflowsConfig) {
                 runner: sendingDayControl,
               }
             : null,
+          { config, store: database },
         ),
         createProvisionRoleSending(client, database, sendingInfrastructure),
         createLaunchCampaign(

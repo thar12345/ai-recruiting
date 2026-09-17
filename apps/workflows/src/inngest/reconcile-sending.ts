@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { cron, type Inngest } from "inngest";
 
 import {
+  acceptDueReplyHandoffs,
   processEnrollmentControl,
   recoverSendingProviderState,
   recoverReplyHandoffs,
@@ -13,6 +14,10 @@ import {
   type ProviderIdempotencyPort,
   reconcileSendingHistory,
   type ReconcileSendingHistorySummary,
+  type ReplyClassificationDuePort,
+  type ReplyClassificationJobStorePort,
+  type ReplyHandoffDuePort,
+  type ReplyIntakeStorePort,
   type RecoverReplyHandoffsResult,
   type ReplyHandoffRecoveryStorePort,
   type SendingHistoryCursorStore,
@@ -26,6 +31,11 @@ import {
 } from "@provena/application";
 
 import { workflowsLogger } from "../observability";
+import {
+  isTriageClassifierAvailable,
+  requestTriageClassificationForArrivedContent,
+} from "../lib/triage-classifier-ai";
+import type { WorkflowsConfig } from "@provena/config/workflows";
 import {
   bindSendingReleaseEffectAdmission,
   unavailableSendingReleaseEffectAdmission,
@@ -70,6 +80,46 @@ export type ReconcileSendingControlDatabase = Omit<
 export type ReconcileSendingProviderStateRuntime = Readonly<{
   provider: Pick<SendingCampaignPort, "listLeads" | "readCampaign"> | null;
   store: SendingProviderStateRecoveryStore;
+}>;
+
+/**
+ * Triage's hooks (architecture X2). The store is the worker database: the due
+ * lists and the one-reply commands behind them. The config supplies the
+ * classifier gate and key, read through the same availability predicate that
+ * selects the classifier adapter.
+ */
+export type ReconcileSendingTriageRuntime = Readonly<{
+  config: Pick<WorkflowsConfig, "openAiApiKey" | "triageClassifierEnabled">;
+  store: ReplyClassificationDuePort &
+    Pick<ReplyClassificationJobStorePort, "requestReplyClassification"> &
+    ReplyHandoffDuePort &
+    ReplyIntakeStorePort;
+}>;
+
+/** Counts only: no reply identifier leaves either Triage step. */
+export type ReconcileTriageHandoffSummary = Readonly<{
+  /** Rows whose acceptance threw and rolled back; the pass moved past them. */
+  acceptFailures: number;
+  accepted: number;
+  acknowledged: number;
+  alreadyAccepted: number;
+  /** The run budget was spent before or during the pass; the rest stay due. */
+  deferred: boolean;
+  /** The due list could not be read; nothing was accepted. */
+  failed: boolean;
+  notFound: number;
+  scanned: number;
+  staleGeneration: number;
+}>;
+
+export type ReconcileTriageContentArrivedSummary = Readonly<{
+  /** The run budget was spent before or during the step; the rest stay due. */
+  deferred: boolean;
+  failed: boolean;
+  listed: number;
+  requestFailures: number;
+  requested: number;
+  skipped: number;
 }>;
 
 export type ReconcileSendingSummary = ReconcileSendingHistorySummary &
@@ -121,6 +171,7 @@ export function createReconcileSending(
   releaseAdmission: SendingReleaseEffectAdmissionPort = unavailableSendingReleaseEffectAdmission,
   dayControlRecovery: SendingDayControlRecovery | null = null,
   dayCommands: ReconcileSendingDayCommands | null = null,
+  triage: ReconcileSendingTriageRuntime | null = null,
 ) {
   const applicationControlDatabase =
     controlDatabase === null
@@ -399,6 +450,98 @@ export function createReconcileSending(
           ),
       );
 
+      // Triage's hooks run after history and inside the same run budget, each
+      // in its own step that never throws: a Triage failure is reported as a
+      // flag and cannot fail, retry or starve Sending's reconcile. Both read
+      // only stored rows, at most fifty, and write one reply per transaction.
+      // The budget is checked before every row as well as before each step,
+      // and a row that throws is counted without stopping the rows behind it.
+      const triageBudgetSpent = () =>
+        dependencies.now().valueOf() >= runStartedAt + runBudgetMilliseconds;
+      const triageHandoffs = await step.run(
+        "accept-due-triage-reply-handoffs",
+        async (): Promise<ReconcileTriageHandoffSummary> => {
+          const empty = {
+            acceptFailures: 0,
+            accepted: 0,
+            acknowledged: 0,
+            alreadyAccepted: 0,
+            deferred: false,
+            failed: false,
+            notFound: 0,
+            scanned: 0,
+            staleGeneration: 0,
+          };
+          if (triage === null) return Object.freeze(empty);
+          if (triageBudgetSpent())
+            return Object.freeze({ ...empty, deferred: true });
+          try {
+            const pass = await acceptDueReplyHandoffs(
+              {
+                due: triage.store,
+                newCorrelationId: dependencies.token,
+                now: dependencies.now,
+                store: triage.store,
+              },
+              {
+                classifierEnabled: isTriageClassifierAvailable(triage.config),
+                shouldContinue: () => !triageBudgetSpent(),
+              },
+            );
+            return Object.freeze({
+              acceptFailures: pass.failed,
+              accepted: pass.outcome.accepted,
+              acknowledged: pass.acknowledgement.accepted,
+              alreadyAccepted: pass.outcome.already_accepted,
+              deferred: pass.deferred > 0,
+              failed: false,
+              notFound: pass.outcome.not_found,
+              scanned: pass.scanned,
+              staleGeneration: pass.acknowledgement.stale_generation,
+            });
+          } catch {
+            return Object.freeze({ ...empty, failed: true });
+          }
+        },
+      );
+      const triageContentArrived = await step.run(
+        "request-triage-classification-for-arrived-content",
+        async (): Promise<ReconcileTriageContentArrivedSummary> => {
+          const empty = {
+            deferred: false,
+            failed: false,
+            listed: 0,
+            requestFailures: 0,
+            requested: 0,
+            skipped: 0,
+          };
+          if (triage === null) return Object.freeze(empty);
+          if (triageBudgetSpent())
+            return Object.freeze({ ...empty, deferred: true });
+          try {
+            const result = await requestTriageClassificationForArrivedContent(
+              triage.config,
+              triage.store,
+              dependencies.token(),
+              () => !triageBudgetSpent(),
+            );
+            return Object.freeze({
+              deferred: result.deferred > 0,
+              failed: false,
+              listed: result.listed,
+              requestFailures: result.failed,
+              requested: result.requested,
+              skipped: Object.values(result.skipped).reduce(
+                (total, count) => total + (count ?? 0),
+                0,
+              ),
+            });
+          } catch {
+            return Object.freeze({ ...empty, failed: true });
+          }
+        },
+      );
+
       await step.run("record-reconcile-sending-summary", () => {
         workflowsLogger.info(
           {
@@ -435,6 +578,25 @@ export function createReconcileSending(
             resources_claimed_count: summary.resourcesClaimed,
             webhook_connection_count: webhookSummary.examined,
             webhook_incomplete: webhookSummary.incomplete,
+            triage_handoff_scanned_count: triageHandoffs.scanned,
+            triage_handoff_accept_failure_count: triageHandoffs.acceptFailures,
+            triage_handoff_accepted_count: triageHandoffs.accepted,
+            triage_handoff_already_accepted_count:
+              triageHandoffs.alreadyAccepted,
+            triage_handoff_not_found_count: triageHandoffs.notFound,
+            triage_handoff_acknowledged_count: triageHandoffs.acknowledged,
+            triage_handoff_stale_generation_count:
+              triageHandoffs.staleGeneration,
+            triage_handoff_deferred: triageHandoffs.deferred,
+            triage_handoff_failed: triageHandoffs.failed,
+            triage_content_arrived_listed_count: triageContentArrived.listed,
+            triage_content_arrived_requested_count:
+              triageContentArrived.requested,
+            triage_content_arrived_skipped_count: triageContentArrived.skipped,
+            triage_content_arrived_request_failure_count:
+              triageContentArrived.requestFailures,
+            triage_content_arrived_deferred: triageContentArrived.deferred,
+            triage_content_arrived_failed: triageContentArrived.failed,
           },
           "reconcile_sending_completed",
         );

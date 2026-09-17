@@ -10,9 +10,22 @@ processors composed together when the Instantly key is configured. Concrete
 bounded mail-page, outbound-attribution and read-only subscription processors
 are wired into the canonical route. Its separate
 database-only step recovers due pending Triage handoffs through SND-14's durable
-generation contract. Before that step it scans at most 25 durable enrollment
+generation contract. Before that handoff-recovery step it scans at most 25 durable enrollment
 Stop/Resume liabilities inside the shared run budget, isolating a failed
-candidate so later rows and history can still run. The former standalone recovery worker has been removed; the
+candidate so later rows and history can still run. After history, and only while the same run budget
+remains, two database-only Triage steps call Triage's own use cases: one
+accepts at most 50 due reply handoffs from
+`private.list_reply_handoffs_due_for_triage`, each in its own transaction, so
+aged handoffs catch up without `pnpm triage:backfill`; the other requests
+classification for at most 50 replies from
+`private.list_replies_due_for_classification` (content arrived, or
+`not_enabled` once `TRIAGE_CLASSIFIER_ENABLED=1` and the OpenAI key are both
+present). Both check the run budget before every row and leave unreached rows
+due, and a row that throws is counted and the rows behind it still proceed, so
+a persistently failing handoff cannot halt catch-up. Both read only stored rows
+and return counts only; a due list that cannot be read is logged as a flag and
+never fails, retries or starves the Sending run. Without Triage in composition
+both are no-ops. The former standalone recovery worker has been removed; the
 five-minute reconciler is the sole scheduled owner. It also performs bounded
 mapped-campaign drift/absence reads and provider-wide suppressed-lead discovery:
 confirmed limit/window drift blocks release and appends Pause work, definite
@@ -211,7 +224,7 @@ The exact registered function IDs are:
 - `generate-company-brain-v1` and `generate-company-brain-v1-failure`
 - `enqueue-due-company-brain-refreshes-v1`
 - `reconcile-provider-v1`
-- `reconcile-sending-v1` (registered; controls, provider state, and complete history recover)
+- `reconcile-sending-v1` (registered; controls, provider state, and complete history recover; bounded Triage intake and content-arrived hooks)
 - `provision-role-sending-v1`
 - `draft-campaign-copy-v1` and `draft-campaign-copy-v1-failure`
 - `classify-reply-v1` and `classify-reply-v1-failure`
