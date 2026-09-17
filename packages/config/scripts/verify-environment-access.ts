@@ -271,6 +271,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exit", "exitCode", "stdout"]),
   ],
   [
+    "scripts/local/instantly-reply-spike.ts",
+    new Set(["argv", "exitCode", "stdout"]),
+  ],
+  [
     "scripts/providers/outreach-spikes/crust-probe.mjs",
     new Set(["argv", "exit"]),
   ],
@@ -388,6 +392,8 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   ["apps/web/src/app/dev/design-system/page.tsx", new Set(["NODE_ENV"])],
   ["apps/web/src/proxy.ts", new Set(["NODE_ENV"])],
   ["scripts/providers/instantly-observe.ts", new Set(["INSTANTLY_API_KEY"])],
+  // TRI-13's owner-run spike reads only its key, once, and only under `--go`.
+  ["scripts/local/instantly-reply-spike.ts", new Set(["INSTANTLY_API_KEY"])],
   // Historical, manually invoked evidence tools. Each reads only its own key once;
   // these entries do not grant any runtime import or provider-call capability.
   [

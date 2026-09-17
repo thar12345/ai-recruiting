@@ -33,6 +33,7 @@
     "local:outreach-live:preview": "tsx scripts/local/outreach-live-preview.ts",
     "local:outreach-live:snapshot": "tsx scripts/local/outreach-live-snapshot-command.ts",
     "triage:backfill": "tsx scripts/local/triage-backfill.ts",
+    "triage:reply-spike": "tsx scripts/local/instantly-reply-spike.ts",
     "lint": "pnpm lint:code && pnpm lint:dependencies && pnpm lint:architecture",
     "lint:architecture": "tsx scripts/architecture/verify-boundaries.ts && pnpm lint:migration-authority && pnpm lint:schema-compatibility && pnpm lint:pg-catalog-names && pnpm lint:environment",
     "lint:code": "pnpm --filter @provena/web lint && pnpm --filter @provena/workflows lint && eslint packages \"scripts/**/*.ts\" --max-warnings=0",
