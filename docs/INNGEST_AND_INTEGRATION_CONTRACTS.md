@@ -609,7 +609,9 @@ Initial registry:
 | `provena/role-sending.setup.requested.v1`                | sending domain                            | `provision-role-sending-v1`      |
 | `provena/role-sending.mailbox.requested.v1`              | sending inbox                             | `provision-role-sending-v1`      |
 | `provena/reply.classify.requested.v1`                    | Reply                                     | classifier                       |
-| `provena/message-draft.generate.requested.v1`            | Message Draft                             | drafting workflow                |
+| `provena/message-draft.generate.requested.v1`            | Message Draft                             | `generate-message-draft-v1`      |
+| `provena/triage-classification.run.requested.v1`         | reply classification job                  | `classify-reply-v1`              |
+| `provena/triage-reply.send.requested.v1`                 | Triage reply send                         | `send-triage-reply-v1`           |
 | `provena/provider.reconcile.requested.v1`                | Provider Connection/cursor                | `reconcile-provider-v1`          |
 | `provena/sending.reconcile.requested.v1`                 | Provider Connection/cursor                | `reconcile-sending-v1`           |
 | `provena/recovery.scan.requested.v1`                     | recovery scan record                      | stale-work recovery              |
@@ -626,6 +628,16 @@ events now have database-reserved producers and registered consumers. The regist
 workflows-only exact-`1` `A5_SOURCING_SEARCH_ENABLED` gate and Crust key;
 database account, prompt, budget and paid-call fences remain authoritative.
 No hosted gate has been enabled.
+
+The three Triage event names above, `provena/triage-classification.run.requested.v1`,
+`provena/message-draft.generate.requested.v1` and
+`provena/triage-reply.send.requested.v1`, are registered version-1 contracts
+pinned by TRI-01 ahead of their producers. Each carries the matched reply's
+Company, Role and Candidacy identifiers and its durable outbox row, and is
+published by the generic dispatcher in the interactive lane. No migration
+produces them and no function consumes them yet: the classification producer
+lands with Triage migration 1, the message draft producer with migration 2 and
+the reply send producer with migration 3.
 
 ## Function policy
 

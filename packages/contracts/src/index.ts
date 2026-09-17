@@ -85,6 +85,12 @@ export {
   strategyFeedbackReviewGenerateRequestedEventName,
   strategyGenerationRequestedEnvelopeSchema,
   strategyAgentRequestedEnvelopeSchema,
+  messageDraftGenerateRequestedEnvelopeSchema,
+  messageDraftGenerateRequestedEventName,
+  triageClassificationRunRequestedEnvelopeSchema,
+  triageClassificationRunRequestedEventName,
+  triageReplySendRequestedEnvelopeSchema,
+  triageReplySendRequestedEventName,
   webhookProcessRequestedEnvelopeSchema,
   validateOutboxEvent,
   type OutboxEventEnvelope,
@@ -104,8 +110,21 @@ export {
   type StrategyFeedbackReviewGenerateRequestedEnvelope,
   type StrategyGenerationRequestedEnvelope,
   type StrategyAgentRequestedEnvelope,
+  type MessageDraftGenerateRequestedEnvelope,
+  type TriageClassificationRunRequestedEnvelope,
+  type TriageReplySendRequestedEnvelope,
   type WebhookProcessRequestedEnvelope,
 } from "./outbox-events.ts";
+export {
+  replyClassificationJsonSchema,
+  replyClassificationOutputSchema,
+  type ReplyClassificationProviderOutput,
+} from "./triage-classification.ts";
+export {
+  messageDraftJsonSchema,
+  messageDraftOutputSchema,
+  type MessageDraftOutput,
+} from "./triage-message-draft.ts";
 export {
   requestStrategyFeedbackReviewSchema,
   resolveStrategyFeedbackReviewSchema,

@@ -5,6 +5,16 @@ export {
   type CampaignCopyFakeScenario,
 } from "./campaign-copy-fakes.ts";
 export {
+  FakeMessageDrafter,
+  FakeReplyClassifier,
+  FakeSendingReplyPort,
+  messageDrafterContentScenarioTexts,
+  type MessageDrafterContentScenario,
+  type MessageDrafterFakeScenario,
+  type ReplyClassifierFakeScenario,
+  type SendingReplyFakeScenario,
+} from "./triage-fakes.ts";
+export {
   FakeCompanyBrainResearch,
   type CompanyBrainFakeScenario,
 } from "./company-brain-fakes.ts";

@@ -6,8 +6,11 @@ import {
   a4StrategyOutboxEventNames,
   a5SourcingOutboxEventNames,
   genericOutboxEventNames,
+  messageDraftGenerateRequestedEventName,
   outboxEventNames,
   outboxEventRegistry,
+  triageClassificationRunRequestedEventName,
+  triageReplySendRequestedEventName,
   validateOutboxEvent,
   type OutboxEventEnvelope,
 } from "../src/index.js";
@@ -29,13 +32,14 @@ function envelope(
 }
 
 describe("outbox event registry", () => {
-  it("registers only the events checked slices produce or consume", () => {
+  it("registers the events checked slices produce or consume, and Triage's pinned names", () => {
     expect(outboxEventNames).toEqual([
       "provena/campaign-copy.draft.requested.v1",
       "provena/candidate-import.execute.requested.v1",
       "provena/company-brain.generate.requested.v1",
       "provena/enrollment.resume.requested.v1",
       "provena/enrollment.stop.requested.v1",
+      "provena/message-draft.generate.requested.v1",
       "provena/outbox.scan.requested.v1",
       "provena/provider-campaign.launch.requested.v1",
       "provena/provider-command.execute.requested.v1",
@@ -53,6 +57,8 @@ describe("outbox event registry", () => {
       "provena/strategy-expansion.generate.requested.v1",
       "provena/strategy-feedback-review.generate.requested.v1",
       "provena/strategy.generate.requested.v1",
+      "provena/triage-classification.run.requested.v1",
+      "provena/triage-reply.send.requested.v1",
       "provena/webhook.process.requested.v1",
     ]);
   });
@@ -452,6 +458,7 @@ describe("outbox event registry", () => {
       "provena/campaign-copy.draft.requested.v1",
       "provena/enrollment.resume.requested.v1",
       "provena/enrollment.stop.requested.v1",
+      "provena/message-draft.generate.requested.v1",
       "provena/outbox.scan.requested.v1",
       "provena/provider-campaign.launch.requested.v1",
       "provena/provider-command.execute.requested.v1",
@@ -461,6 +468,8 @@ describe("outbox event registry", () => {
       "provena/role-sending.mailbox.requested.v1",
       "provena/role-sending.setup.requested.v1",
       "provena/sending.reconcile.requested.v1",
+      "provena/triage-classification.run.requested.v1",
+      "provena/triage-reply.send.requested.v1",
       "provena/webhook.process.requested.v1",
     ]);
     expect(
@@ -585,6 +594,118 @@ describe("outbox event registry", () => {
           replyEnvelope(),
         ),
       ).toMatchObject({
+        error: { code: "unsupported_schema_version" },
+        ok: false,
+      });
+    });
+  });
+
+  describe.each([
+    [
+      "provena/triage-classification.run.requested.v1",
+      triageClassificationRunRequestedEventName,
+    ],
+    [
+      "provena/message-draft.generate.requested.v1",
+      messageDraftGenerateRequestedEventName,
+    ],
+    [
+      "provena/triage-reply.send.requested.v1",
+      triageReplySendRequestedEventName,
+    ],
+  ] as const)("%s", (name, exported) => {
+    const payload = envelope({
+      candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e",
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+
+    it("pins the exported name the database, worker and web share", () => {
+      expect(exported).toBe(name);
+    });
+
+    it("accepts a matched reply's identifiers as interactive generic-lane work", () => {
+      expect(validateOutboxEvent(name, 1, payload)).toMatchObject({
+        ok: true,
+        value: { lane: "interactive" },
+      });
+      expect(genericOutboxEventNames).toContain(name);
+      for (const owned of [
+        a2OutboxEventNames,
+        a3CompanyBrainOutboxEventNames,
+        a4StrategyOutboxEventNames,
+        a5SourcingOutboxEventNames,
+      ]) {
+        expect(owned).not.toContain(name);
+      }
+    });
+
+    it("accepts a prior outbox intent as causation", () => {
+      expect(
+        validateOutboxEvent(name, 1, {
+          ...payload,
+          causationId: payload.recordId,
+        }),
+      ).toMatchObject({ ok: true });
+    });
+
+    it("requires the durable outbox row the event was published from", () => {
+      expect(
+        validateOutboxEvent(name, 1, { ...payload, outboxEventId: null }),
+      ).toMatchObject({
+        error: { code: "invalid_event_payload", paths: ["outboxEventId"] },
+        ok: false,
+      });
+    });
+
+    it.each(["companyId", "roleId", "candidacyId"])(
+      "refuses a null %s because Triage work is only requested for a matched reply",
+      (key) => {
+        const result = validateOutboxEvent(name, 1, {
+          ...payload,
+          [key]: null,
+        });
+        expect(result).toMatchObject({
+          error: { code: "invalid_event_payload", paths: [key] },
+          ok: false,
+        });
+      },
+    );
+
+    it("refuses an extra identifier key", () => {
+      expect(
+        validateOutboxEvent(name, 1, {
+          ...payload,
+          conversationId: "9c9b77c4-02ed-49a8-8bbf-a8b2ba0e4f59",
+        }),
+      ).toMatchObject({
+        error: { code: "invalid_event_payload" },
+        ok: false,
+      });
+    });
+
+    it.each([
+      ["bodyText", "Thanks, happy to chat next week."],
+      ["candidateEmail", "synthetic.candidate@example.invalid"],
+    ])(
+      "refuses %s before the strict parse, without echoing it",
+      (key, value) => {
+        const result = validateOutboxEvent(name, 1, {
+          ...payload,
+          [key]: value,
+        });
+        expect(result).toMatchObject({
+          error: {
+            code: "event_payload_contains_personal_data",
+            paths: [key],
+          },
+          ok: false,
+        });
+        expect(JSON.stringify(result)).not.toContain(value);
+      },
+    );
+
+    it("refuses an unsupported schema version", () => {
+      expect(validateOutboxEvent(name, 2, payload)).toMatchObject({
         error: { code: "unsupported_schema_version" },
         ok: false,
       });

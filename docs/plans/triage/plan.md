@@ -160,15 +160,31 @@ database, worker and web work can start without disagreeing on names.
 
 **Acceptance:**
 
-- [ ] Closed sets: three labels; thread states; four close outcomes; the six Decline chips and six Not interested chips (V1-TRI-22/23, T22); two draft complaint sets (T19/V1-TRI-33); five edge tags (T23). Unknown values refused.
-- [ ] Thread state derivation matches `screens.md` §B priority table and `architecture.md` §3.3; property tests over every combination.
-- [ ] Both grounding validators refuse compensation figures, links outside the allowed set, recipient-knowledge phrases and, for notes, sentences with no source span; unverified spans are recorded, not refused (V1-TRI-9/10, §3.5).
-- [ ] Reply-body sanitiser: plain text, 4,000 chars, no markup, no `{variables}`.
-- [ ] Events `provena/triage-classification.run.requested.v1`, `provena/message-draft.generate.requested.v1`, `provena/triage-reply.send.requested.v1` registered on the generic lane; `findUnsafeEventValues` rejects a body; partition test updated.
-- [ ] Fakes cover success, refusal, invalid output, timeout, credits, rate limit, and for reply send accepted/rejected/ambiguous.
+- [x] Closed sets: three labels; thread states; four close outcomes; the six Decline chips and six Not interested chips (V1-TRI-22/23, T22); two draft complaint sets (T19/V1-TRI-33); five edge tags (T23). Unknown values refused.
+- [x] Thread state derivation matches `screens.md` §B priority table and `architecture.md` §3.3; property tests over every combination.
+- [x] Both grounding validators refuse compensation figures, links outside the allowed set, recipient-knowledge phrases and, for notes, sentences with no source span; unverified spans are recorded, not refused (V1-TRI-9/10, §3.5).
+- [x] Reply-body sanitiser: plain text, 4,000 chars, no markup, no `{variables}`.
+- [x] Events `provena/triage-classification.run.requested.v1`, `provena/message-draft.generate.requested.v1`, `provena/triage-reply.send.requested.v1` registered on the generic lane; `findUnsafeEventValues` rejects a body; partition test updated.
+- [x] Fakes cover success, refusal, invalid output, timeout, credits, rate limit, and for reply send accepted/rejected/ambiguous.
 
 **Validation:** domain and contracts vitest, `pnpm lint:dependencies`, `pnpm check`.
 **Exit/handoff:** reviewed exports consumed by 02–06; no runtime behaviour.
+
+**Engineering choices recorded at implementation (2026-09-16).** Where the
+planning set was silent or disagreed, TRI-01 pinned: chip and complaint codes as
+snake_case of the screen labels; `labels.ts` holding the classifier input and
+output, `thread.ts` the edge tags and the nine row badges, `decline-chips.ts`
+both closing-decision chip sets; all three envelopes on the `interactive`
+workload lane with required `companyId`, `roleId`, `candidacyId` and
+`outboxEventId`, and `recordId` = classification job, message draft and reply
+send respectively; the note grounding refusing every link and every
+compensation figure, the reply grounding refusing every compensation figure
+and allowing only `https:` links and addresses on the Company domain or the
+scheduling URL; "Classify again" following `screens.md` §C (never on a closed
+thread, never over any label); a malformed 2xx from the reply send classed as
+ambiguous, never rejected; `thread_unmatched` refused before any draft or send
+row is written; ambiguous-send settlement fenced on status and reconcile run
+rather than a claim token. Database tickets mirror these names.
 
 ### TRI-02 — Migration 1: thread state, intake, classification jobs, reads, first commands
 
@@ -464,6 +480,7 @@ are minted at assignment; the Linear project's milestones mirror the phases.
 - 2026-09-16 — plan drafted on accepted architecture revision 1; no ticket assigned.
 - 2026-09-16 — Linear project Triage minted with five milestones and 21 issues (PRO-228…248); map in `linear-map.json`.
 - 2026-09-16 — consistency audit (57 findings) reconciled across the set; owner decisions T31–T35 recorded; tickets TRI-02/06/08/15/16 and SND-T2 amended to match.
+- 2026-09-16 — TRI-01 implemented on `feat/triage-contracts` (stacked on PR #478, base `b7b0df8b` over `02383c49`): domain triage module, three registered envelopes, application ports and testkit fakes; campaign-copy detectors extracted without behaviour change. Next: TRI-02 (migration 1).
 
 ## Completion and archive
 
