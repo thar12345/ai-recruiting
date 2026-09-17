@@ -1409,7 +1409,16 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 186"]),
     version: "20260916140000",
   }),
+  Object.freeze({
+    filename: "20260917000000_extract_reply_stop_cascade.sql",
+    name: "extract_reply_stop_cascade",
+    statements: Object.freeze(["select 187"]),
+    version: "20260917000000",
+  }),
 ]);
+
+// Always later than the checked head, so it stays unreviewed as the head moves.
+const unreviewedFutureRevision = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 // A rebase can merge this inventory without a conflict and still leave it
 // wrong: both sides' entries survive in the right order while an ordinal, a
@@ -1700,8 +1709,8 @@ test("refuses historical empty-staging approval for the unreviewed safety-floor 
       index === inventory.length - 1
         ? {
             ...migration,
-            filename: `20260917000000_${migration.name}.sql`,
-            version: "20260917000000",
+            filename: `${unreviewedFutureRevision}_${migration.name}.sql`,
+            version: unreviewedFutureRevision,
           }
         : migration,
     );
@@ -1710,7 +1719,7 @@ test("refuses historical empty-staging approval for the unreviewed safety-floor 
       verifyHostedReleaseCompatibility(config, futureInventory, true),
     );
     assert.equal(queries.length, beforeFutureTarget);
-    revision = "20260917000000";
+    revision = unreviewedFutureRevision;
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
@@ -1819,15 +1828,15 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
       index === inventory.length - 1
         ? {
             ...migration,
-            filename: `20260917000000_${migration.name}.sql`,
-            version: "20260917000000",
+            filename: `${unreviewedFutureRevision}_${migration.name}.sql`,
+            version: unreviewedFutureRevision,
           }
         : migration,
     );
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, futureInventory, false, true),
     );
-    revision = "20260917000000";
+    revision = unreviewedFutureRevision;
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );

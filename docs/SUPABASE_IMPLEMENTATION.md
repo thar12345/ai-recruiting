@@ -535,9 +535,10 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum, worker minimum and database compatibility floor are
-`20260916140000`; the web minimum is `20260915070000`. The email-history budget
-revision advances the floor because older workers lack its mandatory durable
+The checked maximum is `20260917000000`; the worker minimum and database
+compatibility floor are `20260916140000`; the web minimum is `20260915070000`.
+The reply stop cascade revision is additive and moves neither. The email-history
+budget revision advances the floor because older workers lack its mandatory durable
 admission and could bypass the shared limit. It requires a coordinated runtime
 upgrade and is not eligible for the ordinary additive hosted rollout. The checked
 source does not update an operator or hosted database by itself; hosted release
@@ -1613,6 +1614,17 @@ Create the reusable infrastructure foundation in this order:
     No table, Prisma projection, direct runtime grant, provider call or release
     activation is introduced. The minimum runtime floor advances with the
     worker minimum, so old workers cannot silently bypass the new gate.
+
+55. the reply stop cascade revision `20260917000000` moves the stop-and-hold
+    half of `private.record_reply` verbatim into
+    `private.apply_reply_stop_cascade(enrollment, occurred_at, correlation)`,
+    which returns the same queued and held counts. `record_reply` keeps its
+    signature, result, lock order and its own insert into `app.replies`; the
+    helper takes no locks, so its caller must already hold that order. It is
+    granted to no runtime role, refuses null or unknown input, and is safe to
+    replay. Suite 137 rebuilds the original function, proves it byte-identical
+    by digest, and compares every app-schema row both versions write. No table,
+    grant, provider call or runtime-floor increase is introduced.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
