@@ -67,7 +67,7 @@ const strategyCrustdataMappingContractId =
  * requirement fields are kept here rather than resurrecting the lane's
  * contract module.
  */
-const employerFactsAccountRequirementsV1 = Object.freeze({
+export const employerFactsAccountRequirementsV1 = Object.freeze({
   search: Object.freeze({
     path: "/company/search",
     minimumRateLimitRpm: 30,

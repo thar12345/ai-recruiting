@@ -20,10 +20,6 @@ export {
   type CrustCompanyCohortSearchOptions,
 } from "./company-cohort-search.ts";
 export {
-  createCrustCandidateImportLookup,
-  parseCrustImportNameSearchRequest,
-} from "./candidate-import-lookup.ts";
-export {
   createCrustCapabilityDiscovery,
   type CrustCapabilityDiscoveryOptions,
 } from "./account.ts";
@@ -58,11 +54,6 @@ export {
   parseCrustProfessionalSearchResponse,
   type ProfessionalSearchContractResult,
 } from "./professional-search-contract.ts";
-export { createCrustStrategyAutocomplete } from "./strategy-autocomplete.ts";
-export {
-  createCrustStrategyPoolProbe,
-  parseCrustPoolProbeRequest,
-} from "./pool-probe.ts";
 export {
   createCrustPersonEnrich,
   crustPersonEnrichApiVersion,
@@ -74,8 +65,3 @@ export {
   type CrustPersonEnrichOptions,
   type CrustPersonEnrichWireRequest,
 } from "./person-enrich.ts";
-export {
-  createCrustSignalProbe,
-  parseCrustSignalProbeRequest,
-  projectCrustSignalProbeProfiles,
-} from "./signal-probe.ts";

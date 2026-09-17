@@ -2,14 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { unavailableSourcingPersonEnrich } from "@provena/application";
-
 import {
   createCrustPersonEnrich,
   crustPersonEnrichFieldsV1,
   crustPersonEnrichUrl,
   parseCrustPersonEnrichRequest,
   parseCrustPersonEnrichResponse,
+  unavailableSourcingPersonEnrich,
 } from "../../src/crust/person-enrich.ts";
 
 const profileUrl = "https://www.linkedin.com/in/synthetic-candidate";

@@ -1,34 +1,243 @@
 import "server-only";
 
-import {
-  unavailableCompanyCohortSearch,
-  type CompanyCohortSearchOutcome,
-  type CompanyCohortSearchPort,
-} from "@provena/application";
-import {
-  companyCohortObservationSchema,
-  crustCompanyCohortSearchRequestSchema,
-  strategyCompanyCohortPolicyV1,
-  type CompanyCohortObservation,
-  type CrustCompanyCohortSearchRequest,
-} from "@provena/contracts";
-import { canonicalStrategyJson } from "@provena/domain";
+import { z } from "zod";
 
 import {
   crustCompanyApiVersion,
+  employerFactSearchObservationSchema,
   percentToBasisPoints,
+  type EmployerFactSearchObservation,
 } from "./company-facts.ts";
 import {
   BodySizeLimitError,
+  crustResponseChecksum,
   DeadlineError,
   MalformedBodyError,
   readJson,
 } from "./http.ts";
-import { readCrustReceiptMetadata } from "./metadata.ts";
-import { crustProfessionalSearchHttpFailure } from "./professional-search-contract.ts";
+import { readCrustReceiptMetadata, type CrustReceiptMetadata } from "./metadata.ts";
+import {
+  crustProfessionalSearchHttpFailure,
+  type ProfessionalSearchErrorCode,
+} from "./professional-search-contract.ts";
 
 export const crustCompanyCohortSearchUrl =
   "https://api.crustdata.com/company/search" as const;
+
+/** A resolved cohort's matches are Company Search rows: the same shape. */
+export const companyCohortObservationSchema = employerFactSearchObservationSchema;
+export type CompanyCohortObservation = EmployerFactSearchObservation;
+
+/** Fifty companies at 30 milli-credits each is the reviewed per-route ceiling. */
+const companyCohortLimitMaximum = 50 as const;
+const companyCohortNameMaximumCount = 10 as const;
+const companyCohortIndustryMaximumCount = 5 as const;
+const companyCohortSearchResponseByteLimit = 2 * 1024 * 1024;
+
+const isoDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/u)
+  .refine((value) => {
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    return (
+      Number.isFinite(parsed.valueOf()) &&
+      parsed.toISOString().slice(0, 10) === value
+    );
+  });
+const domainSchema = z
+  .string()
+  .regex(/^[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,8}$/u);
+const literalSchema = z
+  .string()
+  .min(1)
+  .max(120)
+  .refine((value) => value === value.trim() && !/\p{Cc}/u.test(value));
+
+function utf8Before(left: string, right: string): boolean {
+  const encoder = new TextEncoder();
+  const leftBytes = encoder.encode(left);
+  const rightBytes = encoder.encode(right);
+  const length = Math.min(leftBytes.length, rightBytes.length);
+  for (let index = 0; index < length; index += 1) {
+    const difference = leftBytes[index]! - rightBytes[index]!;
+    if (difference !== 0) return difference < 0;
+  }
+  return leftBytes.length < rightBytes.length;
+}
+
+function sortedUnique<T extends z.ZodType<string>>(schema: T, maximum: number) {
+  return z
+    .array(schema)
+    .min(1)
+    .max(maximum)
+    .refine(
+      (values) =>
+        values.every(
+          (value, index) =>
+            index === 0 || utf8Before(values[index - 1]!, value),
+        ),
+      { message: "Cohort values must be unique and sorted by UTF-8 bytes." },
+    );
+}
+
+const anchorConditionSchema = z.discriminatedUnion("field", [
+  z
+    .object({
+      field: z.literal("basic_info.name"),
+      type: z.literal("in"),
+      value: sortedUnique(literalSchema, companyCohortNameMaximumCount),
+    })
+    .strict(),
+  z
+    .object({
+      field: z.literal("basic_info.primary_domain"),
+      type: z.literal("in"),
+      value: sortedUnique(domainSchema, companyCohortNameMaximumCount),
+    })
+    .strict(),
+  z
+    .object({
+      field: z.literal("taxonomy.professional_network_industry"),
+      type: z.literal("in"),
+      value: sortedUnique(literalSchema, companyCohortIndustryMaximumCount),
+    })
+    .strict(),
+]);
+
+const boundConditionSchema = z.union([
+  z
+    .object({
+      field: z.literal("headcount.total"),
+      type: z.enum(["=>", "=<"]),
+      value: z.number().int().min(1).max(10_000_000),
+    })
+    .strict(),
+  z
+    .object({
+      field: z.enum([
+        "headcount.growth_percent.3m",
+        "headcount.growth_percent.6m",
+        "headcount.growth_percent.12m",
+      ]),
+      type: z.enum(["=>", "=<"]),
+      value: z.number().int().min(-100).max(1000),
+    })
+    .strict(),
+  z
+    .object({
+      field: z.literal("revenue.acquisition_status"),
+      type: z.literal("="),
+      value: z.literal("acquired"),
+    })
+    .strict(),
+  z
+    .object({
+      field: z.literal("funding.last_fundraise_date"),
+      type: z.literal("=<"),
+      value: isoDateSchema,
+    })
+    .strict(),
+]);
+
+/**
+ * The only Company Search a cohort route may send: any anchor, every bound,
+ * the reviewed projection and order, and a limit of at most fifty. This wire
+ * contract is Crustdata's own; it is kept beside the adapter for a future
+ * caller to target directly, decoupled from whatever compiles a cohort route.
+ */
+export const crustCompanyCohortSearchRequestSchema = z
+  .object({
+    fields: z.tuple([
+      z.literal("crustdata_company_id"),
+      z.literal("basic_info.name"),
+      z.literal("headcount.total"),
+      z.literal("headcount.growth_percent"),
+      z.literal("funding.last_round_type"),
+      z.literal("funding.last_fundraise_date"),
+      z.literal("revenue.acquisition_status"),
+    ]),
+    filters: z
+      .object({
+        conditions: z
+          .tuple([
+            z
+              .object({
+                conditions: z.array(anchorConditionSchema).min(1).max(3),
+                op: z.literal("or"),
+              })
+              .strict(),
+          ])
+          .rest(boundConditionSchema)
+          .refine((conditions) => conditions.length <= 7),
+        op: z.literal("and"),
+      })
+      .strict(),
+    limit: z.number().int().min(1).max(companyCohortLimitMaximum),
+    sorts: z.tuple([
+      z
+        .object({
+          field: z.literal("headcount.total"),
+          order: z.literal("desc"),
+        })
+        .strict(),
+      z
+        .object({
+          field: z.literal("crustdata_company_id"),
+          order: z.literal("asc"),
+        })
+        .strict(),
+    ]),
+  })
+  .strict();
+export type CrustCompanyCohortSearchRequest = z.output<
+  typeof crustCompanyCohortSearchRequestSchema
+>;
+
+export type CompanyCohortSearchOutcome =
+  | Readonly<{
+      dispatched: true;
+      metadata: CrustReceiptMetadata;
+      outcome: "accepted";
+      value: Readonly<{
+        observations: readonly CompanyCohortObservation[];
+        responseBytes: number;
+        responseChecksum: string;
+        totalCount: number | null;
+      }>;
+    }>
+  | Readonly<{
+      dispatched: boolean;
+      errorCode: ProfessionalSearchErrorCode;
+      metadata: CrustReceiptMetadata;
+      outcome: "ambiguous" | "failed";
+    }>;
+
+export type CompanyCohortSearchPort = Readonly<{
+  provider: "crust";
+  searchCompanyCohort: (
+    request: CrustCompanyCohortSearchRequest,
+    context: Readonly<{ correlationId: string; deadline: Date }>,
+  ) => Promise<CompanyCohortSearchOutcome>;
+}>;
+
+const unavailableMetadata: CrustReceiptMetadata = Object.freeze({
+  creditsUsedMilli: null,
+  privateRequestId: null,
+  rateRemaining: null,
+  retryAfterMs: null,
+});
+
+export const unavailableCompanyCohortSearch: CompanyCohortSearchPort =
+  Object.freeze({
+    provider: "crust",
+    searchCompanyCohort: async () =>
+      Object.freeze({
+        dispatched: false,
+        errorCode: "provider_not_configured",
+        metadata: unavailableMetadata,
+        outcome: "failed",
+      }),
+  });
 
 type Projection =
   | Readonly<{
@@ -148,23 +357,6 @@ export type CrustCompanyCohortSearchOptions = Readonly<{
   random?: () => number;
 }>;
 
-const unknownMetadata = Object.freeze({
-  creditsUsedMilli: null,
-  privateRequestId: null,
-  rateRemaining: null,
-  retryAfterMs: null,
-});
-
-async function sha256(value: unknown): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(canonicalStrategyJson(value)),
-  );
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-}
-
 /**
  * Fixed-origin Company Search for one frozen cohort request. Durable
  * admission and the paid-call fence belong to the worker; this adapter never
@@ -187,7 +379,7 @@ export function createCrustCompanyCohortSearch(
           outcome: "failed",
           errorCode: "provider_invalid_request",
           dispatched: false,
-          metadata: unknownMetadata,
+          metadata: unavailableMetadata,
         };
       const now = options.now ?? Date.now;
       const startedAt = now();
@@ -206,7 +398,7 @@ export function createCrustCompanyCohortSearch(
           outcome: "failed",
           errorCode: "provider_timeout",
           dispatched: false,
-          metadata: unknownMetadata,
+          metadata: unavailableMetadata,
         };
       const random = (options.random ?? Math.random)();
       const jitterMs =
@@ -221,8 +413,7 @@ export function createCrustCompanyCohortSearch(
           reject(new DeadlineError());
         }, duration);
       });
-      let receiptMetadata: CompanyCohortSearchOutcome["metadata"] =
-        unknownMetadata;
+      let receiptMetadata: CrustReceiptMetadata = unavailableMetadata;
       let responseBytes = 0;
       try {
         const response = await Promise.race([
@@ -269,7 +460,7 @@ export function createCrustCompanyCohortSearch(
               readJson(
                 response,
                 controller.signal,
-                strategyCompanyCohortPolicyV1.searchResponseByteLimit,
+                companyCohortSearchResponseByteLimit,
                 (bytes) => {
                   responseBytes = bytes;
                 },
@@ -312,7 +503,7 @@ export function createCrustCompanyCohortSearch(
           value: Object.freeze({
             observations: Object.freeze(projected.value),
             responseBytes,
-            responseChecksum: await sha256({
+            responseChecksum: await crustResponseChecksum({
               observations: projected.value,
               tier: "company_cohort",
               totalCount: projected.totalCount,

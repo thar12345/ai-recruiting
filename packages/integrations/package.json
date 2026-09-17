@@ -7,7 +7,6 @@
     "./campaign-copy/ingress": "./src/campaign-copy/ingress.ts",
     "./campaign-copy/openai": "./src/campaign-copy/openai-campaign-copy.ts",
     "./company-brain/openai": "./src/company-brain/openai-company-brain.ts",
-    "./company-events/layoffs-feed": "./src/company-events/layoffs-feed.ts",
     "./jd-extraction": {
       "types": "./src/jd-extraction/index.ts",
       "default": "./src/jd-extraction/index.ts"
@@ -20,12 +19,6 @@
     },
     "./role-brain/openai": "./src/role-brain/openai-role-brain.ts",
     "./role-brain/openai-diff": "./src/role-brain/openai-role-brain-diff.ts",
-    "./strategy": "./src/strategy/unavailable-strategy-generator.ts",
-    "./strategy/openai": "./src/strategy/openai-strategy.ts",
-    "./strategy/openai-agent": "./src/strategy/openai-strategy-agent.ts",
-    "./strategy/openai-expansion": "./src/strategy/openai-strategy-expansion.ts",
-    "./strategy/openai-feedback-review": "./src/strategy/openai-strategy-feedback-review.ts",
-    "./sourcing/openai": "./src/sourcing/openai-candidate-scorer.ts",
     "./crust": {
       "types": "./src/crust/index.ts",
       "default": "./src/crust/index.ts"

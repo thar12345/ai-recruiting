@@ -1,30 +1,25 @@
 import "server-only";
 
-import { sourcingRunPolicyV1 } from "@provena/contracts";
-import {
-  unavailableProfessionalSearch,
-  type ProfessionalSearchCallContext,
-  type ProfessionalSearchMetadata,
-  type ProfessionalSearchOutcome,
-  type ProfessionalSearchPort,
-} from "@provena/application";
-import { canonicalStrategyJson } from "@provena/domain";
-
 import {
   crustProfessionalSearchApiVersion,
   crustProfessionalSearchHttpFailure,
   crustProfessionalSearchUrl,
   parseCrustProfessionalSearchRequest,
   parseCrustProfessionalSearchResponse,
+  unavailableProfessionalSearch,
+  type ProfessionalSearchCallContext,
   type ProfessionalSearchContractResult,
+  type ProfessionalSearchOutcome,
+  type ProfessionalSearchPort,
 } from "./professional-search-contract.ts";
 import {
   BodySizeLimitError,
+  crustResponseChecksum,
   DeadlineError,
   MalformedBodyError,
   readJson,
 } from "./http.ts";
-import { readCrustReceiptMetadata } from "./metadata.ts";
+import { readCrustReceiptMetadata, type CrustReceiptMetadata } from "./metadata.ts";
 import { crustSearchFieldPath } from "./search-field-aliases.ts";
 
 export type CrustProfessionalSearchOptions = Readonly<{
@@ -36,22 +31,15 @@ export type CrustProfessionalSearchOptions = Readonly<{
   rankedRoutesEnabled?: boolean;
 }>;
 
-const unknownMetadata: ProfessionalSearchMetadata = Object.freeze({
+/** Twenty MiB: the largest single Search response this transport accepts. */
+const professionalSearchResponseBytesMaximum = 20 * 1024 * 1024;
+
+const unknownMetadata: CrustReceiptMetadata = Object.freeze({
   creditsUsedMilli: null,
   privateRequestId: null,
   rateRemaining: null,
   retryAfterMs: null,
 });
-
-async function sha256(value: unknown): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(canonicalStrategyJson(value)),
-  );
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-}
 
 function timeoutPromise(
   controller: AbortController,
@@ -203,7 +191,7 @@ export function createCrustBoundedSearch(
               readJson(
                 response,
                 controller.signal,
-                sourcingRunPolicyV1.retrieval.responseBytesMaximum,
+                professionalSearchResponseBytesMaximum,
                 (bytes) => {
                   responseBytes = bytes;
                 },
@@ -242,7 +230,7 @@ export function createCrustBoundedSearch(
         const value = Object.freeze({
           ...parsed.value,
           responseBytes,
-          responseChecksum: await sha256(parsed.value),
+          responseChecksum: await crustResponseChecksum(parsed.value),
         });
         return {
           outcome: "accepted",

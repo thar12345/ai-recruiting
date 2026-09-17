@@ -866,6 +866,7 @@ export {
   type SettleCrustCapabilityProbe,
 } from "./crust-capabilities.ts";
 export {
+  employerFactsAccountRequirementsV1,
   parseCrustCompanyAccountAccess,
   parseEmployerFactsAdmissionProof,
   projectEmployerFactsAdmissionProof,

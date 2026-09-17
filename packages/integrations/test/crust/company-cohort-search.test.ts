@@ -2,13 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { unavailableCompanyCohortSearch } from "@provena/application";
-import { crustCompanyCohortSearchRequestSchema } from "@provena/contracts";
-
 import {
   createCrustCompanyCohortSearch,
+  crustCompanyCohortSearchRequestSchema,
   crustCompanyCohortSearchUrl,
   parseCrustCompanyCohortSearchResponse,
+  unavailableCompanyCohortSearch,
 } from "../../src/crust/company-cohort-search.ts";
 
 const context = () =>

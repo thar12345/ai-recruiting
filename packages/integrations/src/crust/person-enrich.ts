@@ -1,15 +1,5 @@
 import "server-only";
 
-import {
-  unavailableSourcingPersonEnrich,
-  type SourcingPersonEnrichCallContext,
-  type SourcingPersonEnrichErrorCode,
-  type SourcingPersonEnrichMetadata,
-  type SourcingPersonEnrichOutcome,
-  type SourcingPersonEnrichPort,
-  type SourcingPersonEnrichReceipt,
-} from "@provena/application";
-import type { SourcingEnrichmentPhase } from "@provena/contracts";
 import { normalizeSuppressionLinkedInUrl } from "@provena/domain";
 
 import {
@@ -18,12 +8,84 @@ import {
   MalformedBodyError,
   readJson,
 } from "./http.ts";
-import { readCrustReceiptMetadata } from "./metadata.ts";
-import { crustProfessionalSearchHttpFailure } from "./professional-search-contract.ts";
+import { readCrustReceiptMetadata, type CrustReceiptMetadata } from "./metadata.ts";
+import {
+  crustProfessionalSearchHttpFailure,
+  type ProfessionalSearchErrorCode,
+} from "./professional-search-contract.ts";
 
 export const crustPersonEnrichUrl =
   "https://api.crustdata.com/person/enrich" as const;
 export const crustPersonEnrichApiVersion = "2025-11-01" as const;
+
+/** The two Person Enrich phases this adapter can request. */
+export type SourcingEnrichmentPhase = "dev_platform" | "profile";
+
+export type SourcingPersonEnrichErrorCode =
+  | ProfessionalSearchErrorCode
+  | "provider_identity_ambiguous";
+
+export type SourcingPersonEnrichCallContext = Readonly<{
+  correlationId: string;
+  deadline: Date;
+}>;
+
+export type SourcingPersonEnrichMetadata = CrustReceiptMetadata;
+
+export type SourcingPersonEnrichReceipt =
+  | Readonly<{
+      matchStatus: "matched";
+      personData: Record<string, unknown>;
+      responseBytes: number;
+      responseChecksum: string;
+    }>
+  | Readonly<{
+      matchStatus: "not_found" | "redacted";
+      personData: null;
+      responseBytes: number;
+      responseChecksum: string;
+    }>;
+
+export type SourcingPersonEnrichOutcome =
+  | Readonly<{
+      dispatched: true;
+      metadata: SourcingPersonEnrichMetadata;
+      outcome: "accepted";
+      value: SourcingPersonEnrichReceipt;
+    }>
+  | Readonly<{
+      dispatched: boolean;
+      errorCode: SourcingPersonEnrichErrorCode;
+      metadata: SourcingPersonEnrichMetadata;
+      outcome: "ambiguous" | "failed";
+    }>;
+
+export type SourcingPersonEnrichPort = Readonly<{
+  enrich: (
+    input: unknown,
+    context: SourcingPersonEnrichCallContext,
+  ) => Promise<SourcingPersonEnrichOutcome>;
+  provider: "crust";
+}>;
+
+const unavailableEnrichMetadata: SourcingPersonEnrichMetadata = Object.freeze({
+  creditsUsedMilli: null,
+  privateRequestId: null,
+  rateRemaining: null,
+  retryAfterMs: null,
+});
+
+export const unavailableSourcingPersonEnrich: SourcingPersonEnrichPort =
+  Object.freeze({
+    provider: "crust",
+    enrich: async () =>
+      Object.freeze({
+        dispatched: false,
+        errorCode: "provider_not_configured",
+        metadata: unavailableEnrichMetadata,
+        outcome: "failed",
+      }),
+  });
 
 /**
  * The reviewed projections (live account inventory, 2026-09-12). The

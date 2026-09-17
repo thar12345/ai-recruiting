@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { unavailableEmployerFacts } from "@provena/application";
-
 import {
   createCrustEmployerFacts,
   crustCompanyEnrichUrl,
@@ -12,6 +10,7 @@ import {
   parseCrustCompanySearchRequest,
   fractionToBasisPoints,
   percentToBasisPoints,
+  unavailableEmployerFacts,
 } from "../../src/crust/company-facts.ts";
 
 const context = () =>

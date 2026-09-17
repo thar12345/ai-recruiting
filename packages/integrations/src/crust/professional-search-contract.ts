@@ -1,17 +1,207 @@
-import {
-  sourcingCrustAnySearchTransportRequestSchema,
-  sourcingCrustSearchResponseEnvelopeSchema,
-  sourcingProfileSchemaVersionForSearchRequest,
-  type SourcingCrustAnySearchRequest,
-} from "@provena/contracts";
-import type {
-  ProfessionalSearchErrorCode,
-  ProfessionalSearchReceipt,
-} from "@provena/application";
+import { z } from "zod";
+
+import type { CrustReceiptMetadata } from "./metadata.ts";
 
 export const crustProfessionalSearchUrl =
   "https://api.crustdata.com/person/search" as const;
 export const crustProfessionalSearchApiVersion = "2025-11-01" as const;
+
+export type ProfessionalSearchErrorCode =
+  | "provider_authentication_failed"
+  | "provider_credits_exhausted"
+  | "provider_invalid_request"
+  | "provider_not_configured"
+  | "provider_not_entitled"
+  | "provider_rate_limited"
+  | "provider_response_malformed"
+  | "provider_response_over_cardinality"
+  | "provider_response_oversized"
+  | "provider_timeout"
+  | "provider_unavailable";
+
+export type ProfessionalSearchReceipt = Readonly<{
+  cursorState: "more_available" | "provider_exhausted" | "unreported";
+  nextCursor: string | null;
+  profiles: readonly unknown[];
+  responseBytes: number;
+  responseChecksum: string;
+  totalCount: number | null;
+}>;
+
+export type ProfessionalSearchCallContext = Readonly<{
+  correlationId: string;
+  deadline: Date;
+}>;
+
+export type ProfessionalSearchOutcome =
+  | Readonly<{
+      dispatched: true;
+      metadata: CrustReceiptMetadata;
+      outcome: "accepted";
+      value: ProfessionalSearchReceipt;
+    }>
+  | Readonly<{
+      dispatched: boolean;
+      errorCode: ProfessionalSearchErrorCode;
+      metadata: CrustReceiptMetadata;
+      outcome: "ambiguous" | "failed";
+    }>;
+
+export type ProfessionalSearchPort = Readonly<{
+  provider: "crust";
+  search: (
+    input: unknown,
+    context: ProfessionalSearchCallContext,
+  ) => Promise<ProfessionalSearchOutcome>;
+}>;
+
+const unavailableMetadata: CrustReceiptMetadata = Object.freeze({
+  creditsUsedMilli: null,
+  privateRequestId: null,
+  rateRemaining: null,
+  retryAfterMs: null,
+});
+
+export const unavailableProfessionalSearch: ProfessionalSearchPort =
+  Object.freeze({
+    provider: "crust",
+    search: async () =>
+      Object.freeze({
+        dispatched: false,
+        errorCode: "provider_not_configured",
+        metadata: unavailableMetadata,
+        outcome: "failed",
+      }),
+  });
+
+/**
+ * The recursive condition tree Crustdata's `/person/search` accepts on the
+ * wire: a leaf names one field, comparison type and value, and a group
+ * combines child conditions with `and`/`or`. This is the provider's own
+ * transport grammar, independent of whatever compiles a request into it, so
+ * it is kept alongside the adapter for a future caller to target directly.
+ */
+type CrustFilterCondition =
+  | Readonly<{ field: string; type: string; value: unknown }>
+  | Readonly<{ conditions: readonly CrustFilterCondition[]; op: "and" | "or" }>;
+
+const crustFilterConditionSchema: z.ZodType<CrustFilterCondition> = z.lazy(() =>
+  z.union([
+    z
+      .object({
+        field: z.string().min(1).max(200),
+        type: z.string().min(1).max(20),
+        value: z.unknown(),
+      })
+      .strict(),
+    z
+      .object({
+        conditions: z.array(crustFilterConditionSchema).min(1).max(64),
+        op: z.enum(["and", "or"]),
+      })
+      .strict(),
+  ]),
+);
+
+const crustSearchSortSchema = z
+  .object({ field: z.string().min(1).max(200), order: z.enum(["asc", "desc"]) })
+  .strict();
+
+/**
+ * The only response fields this adapter ever requests: never contact
+ * details, photos beyond the permalink, or anything profile-enrichment-only.
+ * V2 is V1 plus three additive fields the account returns at no extra cost.
+ */
+export const crustProfessionalSearchProjectionV1 = Object.freeze([
+  "crustdata_person_id",
+  "basic_profile.name",
+  "basic_profile.headline",
+  "basic_profile.current_title",
+  "basic_profile.location",
+  "professional_network.profile_picture_permalink",
+  "social_handles.professional_network_identifier.profile_url",
+  "experience.employment_details.current",
+  "experience.employment_details.past",
+  "education.schools",
+] as const);
+
+export const crustProfessionalSearchProjectionV2 = Object.freeze([
+  ...crustProfessionalSearchProjectionV1,
+  "metadata.updated_at",
+  "profile_ranking",
+  "basic_profile.normalized_title",
+] as const);
+
+const rankedSearchFitField = "fit" as const;
+
+function isClosedProjection(fields: readonly string[]): boolean {
+  const requested = fields.at(-1) === rankedSearchFitField
+    ? fields.slice(0, -1)
+    : fields;
+  const matches = (projection: readonly string[]) =>
+    requested.length === projection.length &&
+    requested.every((field, index) => field === projection[index]);
+  return (
+    matches(crustProfessionalSearchProjectionV1) ||
+    matches(crustProfessionalSearchProjectionV2)
+  );
+}
+
+const crustSearchProjectionSchema = z
+  .array(z.string().min(1).max(200))
+  .min(1)
+  .refine(isClosedProjection, {
+    message: "Search may request only the reviewed professional projection.",
+  });
+
+const crustSearchExclusionSchema = z
+  .object({
+    exclude_profiles: z.array(z.string().min(1).max(2_048)).max(5_000),
+  })
+  .strict()
+  .optional();
+
+/** The indexed-and-sorted `/person/search` request shape. */
+const crustProfessionalSearchIndexedRequestSchema = z
+  .object({
+    fields: crustSearchProjectionSchema,
+    filters: crustFilterConditionSchema,
+    limit: z.number().int().min(1).max(500),
+    post_processing: crustSearchExclusionSchema,
+    sorts: z.array(crustSearchSortSchema).min(1),
+  })
+  .strict();
+
+/** The relevance-ranked `/person/search` request shape: a query, no sorts. */
+const crustProfessionalSearchRankedRequestSchema = z
+  .object({
+    fields: crustSearchProjectionSchema,
+    filters: crustFilterConditionSchema,
+    limit: z.number().int().min(1).max(100),
+    mode: z.literal("exact"),
+    post_processing: crustSearchExclusionSchema,
+    search: z
+      .object({ mode: z.literal("hybrid"), query: z.string().min(1).max(200) })
+      .strict(),
+  })
+  .strict();
+
+const crustProfessionalSearchAnyRequestSchema = z.union([
+  crustProfessionalSearchIndexedRequestSchema,
+  crustProfessionalSearchRankedRequestSchema,
+]);
+
+export type CrustProfessionalSearchAnyRequest = z.output<
+  typeof crustProfessionalSearchAnyRequestSchema
+>;
+
+const crustProfessionalSearchResponseEnvelopeSchema = z
+  .object({
+    next_cursor: z.string().min(1).max(16_384).nullable().optional(),
+    profiles: z.array(z.unknown()).max(500),
+    total_count: z.number().int().min(0).optional(),
+  })
+  .passthrough();
 
 export type ProfessionalSearchContractResult<T> =
   | Readonly<{ ok: true; value: T }>
@@ -45,20 +235,18 @@ export function parseCrustProfessionalSearchRequest(
   options: Readonly<{ rankedRoutesEnabled: boolean }> = {
     rankedRoutesEnabled: false,
   },
-): ProfessionalSearchContractResult<SourcingCrustAnySearchRequest> {
-  const parsed = sourcingCrustAnySearchTransportRequestSchema.safeParse(input);
+): ProfessionalSearchContractResult<CrustProfessionalSearchAnyRequest> {
+  const parsed = crustProfessionalSearchAnyRequestSchema.safeParse(input);
   if (!parsed.success)
     return { ok: false, errorCode: "provider_invalid_request" };
   if ("search" in parsed.data && !options.rankedRoutesEnabled)
     return { ok: false, errorCode: "provider_not_configured" };
-  if (sourcingProfileSchemaVersionForSearchRequest(parsed.data) === null)
-    return { ok: false, errorCode: "provider_invalid_request" };
   return { ok: true, value: parsed.data };
 }
 
 /**
- * Retains only the reviewed envelope. Profile rows remain opaque until the
- * application normalizer independently accepts or quarantines each one.
+ * Retains only the reviewed envelope. Profile rows remain opaque until a
+ * caller independently accepts or quarantines each one.
  */
 export function parseCrustProfessionalSearchResponse(
   input: unknown,
@@ -68,7 +256,7 @@ export function parseCrustProfessionalSearchResponse(
 > {
   if (!structurallyBounded(input))
     return { ok: false, errorCode: "provider_response_malformed" };
-  const parsed = sourcingCrustSearchResponseEnvelopeSchema.safeParse(input);
+  const parsed = crustProfessionalSearchResponseEnvelopeSchema.safeParse(input);
   if (!parsed.success)
     return { ok: false, errorCode: "provider_response_malformed" };
   if (parsed.data.profiles.length > requestedLimit)
