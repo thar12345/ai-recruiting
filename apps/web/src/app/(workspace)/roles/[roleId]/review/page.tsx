@@ -1,11 +1,7 @@
 import { notFound } from "next/navigation";
 
-import { loadSourcingResultsPanelData } from "@/features/roles/sourcing-results/sourcing-results-data";
-import { SourcingReviewScreen } from "@/features/roles/sourcing-results/sourcing-review-screen";
-import {
-  parseExplicitRunId,
-  parseSourcingResultsPage,
-} from "@/features/roles/sourcing-results/sourcing-results-view";
+import { ReviewScreen } from "@/features/roles/components/review-screen";
+import { loadRoleWorkspaceData } from "@/features/roles/role-workspace-data";
 import { requireMember } from "@/lib/auth/require-member";
 
 export default async function RoleReviewPage(
@@ -13,24 +9,17 @@ export default async function RoleReviewPage(
 ) {
   await requireMember();
   const { roleId } = await props.params;
-  const searchParams = await props.searchParams;
-  const run = parseExplicitRunId(searchParams.runId);
-  if (!run.explicit || run.runId === null) notFound();
-  const state = await loadSourcingResultsPanelData(roleId, {
-    explicit: true,
-    page: parseSourcingResultsPage(searchParams.reviewPage),
-    runId: run.runId,
-    sort: "fit",
-  });
+  const state = await loadRoleWorkspaceData(roleId);
 
-  if (state.status === "not_found" || state.status === "selection_not_found") {
-    notFound();
-  }
+  if (state.status === "not_found") notFound();
   if (state.status === "unavailable") {
-    throw new Error(
-      `Role review data is unavailable (${state.correlationId}).`,
-    );
+    throw new Error("Role review data is unavailable.");
   }
-  if (state.panel.run === null) notFound();
-  return <SourcingReviewScreen state={state.panel} />;
+
+  return (
+    <ReviewScreen
+      companyName={state.view.companyName}
+      roleTitle={state.view.title}
+    />
+  );
 }

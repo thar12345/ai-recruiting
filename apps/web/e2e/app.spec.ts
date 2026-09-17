@@ -3,7 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { syntheticMemberDisplayName, test } from "./authenticated-test";
-import { workspaceMain } from "./landmarks";
+import { waitForLandmark, workspaceMain } from "./landmarks";
 import { createStoredRoleFixture } from "./roles-dashboard-fixture";
 
 async function openApplicationThemeMenu(page: Page) {
@@ -255,30 +255,77 @@ test.describe("application shell", () => {
     ).toBeHidden();
   });
 
-  test("requires an exact Run for review and exposes no fixture sourcing preview", async ({
+  test("exposes state seams for review decisions and the sourcing preview", async ({
     page,
     syntheticSession,
   }) => {
+    const role = englishMessages.Product.Role;
     const storedRole = await createStoredRoleFixture(
       syntheticSession.ids.memberId,
     );
 
     await page.goto(`/roles/${storedRole.roleId}/review`);
+    // The review screen's region is named by its own progress heading, so
+    // waiting on the landmark is the progress assertion. See `landmarks.ts`.
+    await waitForLandmark(
+      page.getByRole("region", { exact: true, name: "Candidate 12 of 87" }),
+    );
+    await page
+      .getByRole("button", { name: role.review.actions.reject })
+      .click();
+
+    const saveRejection = page.getByRole("button", {
+      name: role.review.rejection.saveNext,
+    });
+
+    await expect(saveRejection).toBeDisabled();
+    await page
+      .getByLabel(role.review.rejection.detailLabel)
+      .fill("The role is already too senior for this search.");
+    await expect(saveRejection).toBeEnabled();
+    await saveRejection.click();
+    await expect(
+      page.getByText("Candidate 13 of 87", { exact: true }),
+    ).toBeVisible();
+
+    await page
+      .getByRole("button", { name: role.review.topbar.tableView })
+      .click();
+    await page
+      .getByRole("button", { name: role.review.table.approveTierOne })
+      .click();
     await expect(
       page.getByRole("heading", {
-        level: 1,
-        name: englishMessages.AppState.notFound.title,
+        name: role.review.table.confirmation.approveTitle,
       }),
     ).toBeVisible();
+    await page
+      .getByRole("button", { name: role.review.table.confirmation.cancel })
+      .click();
 
     await page.goto(`/roles/${storedRole.roleId}/sourcing`);
     await expect(
       page.getByRole("heading", {
-        name: englishMessages.Product.Role.sourcing.surface.title,
+        name: role.sourcing.preview.title,
         exact: true,
       }),
     ).toBeVisible();
-    await expect(page.locator('[data-slot="sourcing-preview"]')).toHaveCount(0);
+    await expect(
+      page.getByText(role.sourcing.preview.disabledReason, { exact: true }),
+    ).toBeVisible();
+    const preview = page.locator('[data-slot="sourcing-preview"]');
+    await expect(preview.locator("form, a[href]")).toHaveCount(0);
+    const previewControls = preview.locator(
+      'button, input:not([aria-hidden="true"]), textarea, select',
+    );
+    expect(await previewControls.count()).toBeGreaterThan(0);
+    const controlDescription = `${role.sourcing.preview.description} ${role.sourcing.preview.disabledReason}`;
+    for (let index = 0; index < (await previewControls.count()); index += 1) {
+      await expect(previewControls.nth(index)).toBeDisabled();
+      await expect(previewControls.nth(index)).toHaveAccessibleDescription(
+        controlDescription,
+      );
+    }
   });
 
   test("keeps the unavailable Triage boundary truthful, contained and accessible", async ({

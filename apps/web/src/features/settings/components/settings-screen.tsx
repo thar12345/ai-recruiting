@@ -7,7 +7,6 @@ import {
   TriangleAlertIcon,
   UnplugIcon,
 } from "lucide-react";
-import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
@@ -15,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/product/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardAction,
@@ -579,22 +578,6 @@ export function SettingsScreen({
               </div>
             </div>
           </ConnectionCard>
-          <Card size="sm" className="@container/company-events min-w-0">
-            <CardHeader>
-              <CardTitle>{t("companyEvents.link.title")}</CardTitle>
-              <CardDescription>
-                {t("companyEvents.link.description")}
-              </CardDescription>
-              <CardAction className="max-w-full min-w-0">
-                <Link
-                  className={buttonVariants({ size: "sm", variant: "outline" })}
-                  href="/settings/company-events"
-                >
-                  {t("companyEvents.link.open")}
-                </Link>
-              </CardAction>
-            </CardHeader>
-          </Card>
         </div>
       </div>
     </div>
