@@ -211,7 +211,7 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
 #### Suppression (non-negotiable correctness)
 
 - **V1-OUT-25 (CPL):** The CPL can manually add a person (name plus email and/or LinkedIn URL) to a Company’s suppression list. This is how a client’s “please don’t contact these people” is handled in V1 — no CSV machinery needed.
-- **V1-OUT-22:** An unsubscribe or “not interested” suppresses that person across the entire Company, automatically.
+- **V1-OUT-22 (amended 2026-09-15):** A “not interested” reply suppresses that person across the entire Company — through the Triage button, never through the AI label. The label sorts the reply into the Not interested tab and does nothing else; suppression is written only when the CPL presses Not interested (V1-TRI-23). There is no unsubscribe signal (Sending’s amendment, `docs/plans/sending/requirements.md`). See `docs/plans/triage/requirements.md`.
 - **V1-OUT-23:** A bounce marks the email invalid and pauses the candidate.
 - **V1-OUT-24:** Suppression takes one click for the CPL and is honored everywhere, instantly. (The US outreach-compliance question is tracked in the full PRD’s Open Questions. V1 must at minimum do suppression perfectly.)
 
@@ -232,7 +232,7 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
 - **V1-TRI-9 (AI):** For an Interested reply, the OS auto-drafts a submit note: 2–3 client-facing sentences about the candidate.
 - **V1-TRI-10 (AI):** The submit note is built only from the candidate’s profile and their actual reply, and it displays a “grounded in: profile, reply” source line. No invented claims.
 - **V1-TRI-11 (CPL):** The CPL edits the note and hits Submit; that creates a Submission and posts the card to the client’s Slack.
-- **V1-TRI-13 (CPL):** A “use my other email” reply lets the CPL update the address and resume the sequence with one click.
+- **V1-TRI-13 (CPL, amended 2026-09-15):** A “use my other email” reply is tagged as an alternate-address edge case with the address recorded as evidence, and the CPL replies by hand. The one-click “update the address and resume the sequence” is deferred until Sending defines a successor enrollment for a new address; no local “resumed” state is faked. See `docs/plans/triage/requirements.md`.
 - **V1-TRI-14:** Any other odd case falls to a manual-handling list.
 - **V1-TRI-15:** Every edge case is logged with a type tag. This log decides what V3 automates.
 
@@ -244,7 +244,7 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
 - **V1-TRI-19:** The full Submit flow works from a LinkedIn reply exactly as from email: grounded submit note, CPL edit, card to the client’s Slack.
 - **V1-TRI-20 (AI):** The agent drafts a suggested LinkedIn reply for the CPL, same as the email suggestions (V1-TRI-8).
 - **V1-TRI-21 (Should):** Sending the reply through HeyReach’s API from inside Triage — build only if the week-1 API spike confirms their reply-send endpoint works reliably on our plan. Fallback either way: a one-click “copy reply” button, and the CPL pastes it into HeyReach. Drafting is required; in-OS sending is the optional half.
-- **V1-TRI-24:** Unmatched is a visible tab in Triage alongside Interested / Not Interested / Other, with its own unread count. It is a different kind of thing from the other three — those say what a reply means, this one says we do not yet know who sent it — but it shares the tab row because the alternative is a side list nobody opens, and an unmatched reply is a real candidate answering real outreach. Linking a reply to its Candidate moves it into the normal flow with its AI label applied. In practice only LinkedIn replies land here (V1-TRI-17); email replies arrive from Instantly already tied to the lead we pushed.
+- **V1-TRI-24:** Unmatched is a visible tab in Triage alongside Interested / Not Interested / Other, with its own unread count. It is a different kind of thing from the other three — those say what a reply means, this one says we do not yet know who sent it — but it shares the tab row because the alternative is a side list nobody opens, and an unmatched reply is a real candidate answering real outreach. Linking a reply to its Candidate moves it into the normal flow with its AI label applied. **Amended 2026-09-15:** email replies land here too. Instantly attaches a reply by the replying address, so a candidate answering from another address arrives tied to no lead (`docs/plans/sending/requirements.md` V1-OUT-96); such a reply is shown under the Role that owns the receiving mailbox and the CPL links it to one of that Role’s published candidates or dismisses it. LinkedIn replies (V1-TRI-17) join this tab when that project lands. See `docs/plans/triage/requirements.md`.
 
 ### 3.6 Client Approval in Slack — the feedback wedge
 
