@@ -9,26 +9,13 @@ import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingre
 import { createOpenAICompanyBrainResearch } from "@provena/integrations/company-brain/openai";
 import { createOpenAIRoleBrainExtractor } from "@provena/integrations/role-brain/openai";
 import { createOpenAIRoleBrainDiffExtractor } from "@provena/integrations/role-brain/openai-diff";
-import {
-  unavailableStrategyAgent,
-  unavailableStrategyGenerator,
-} from "@provena/integrations/strategy";
-import { createOpenAIStrategyGenerator } from "@provena/integrations/strategy/openai";
-import { createOpenAIStrategyAgent } from "@provena/integrations/strategy/openai-agent";
 
 vi.mock("server-only", () => ({}));
-
-const strategyAdapterMocks = vi.hoisted(() => ({
-  agent: { respond: vi.fn() },
-  generator: { generate: vi.fn() },
-}));
 
 vi.mock("@provena/config/workflows", () => ({
   loadWorkflowsConfig: vi.fn(() =>
     Object.freeze({
       appEnv: "local",
-      a4StrategyAgentAiEnabled: false,
-      a4StrategyGenerationAiEnabled: false,
       snd06InactiveCampaignEnabled: false,
       sendingReleaseEnabled: false,
       appOrigin: "http://127.0.0.1:3000",
@@ -128,19 +115,6 @@ vi.mock("@provena/integrations/company-brain/openai", () => ({
   unavailableCompanyBrainResearch: { research: vi.fn() },
 }));
 
-vi.mock("@provena/integrations/strategy", () => ({
-  unavailableStrategyAgent: { respond: vi.fn() },
-  unavailableStrategyGenerator: { generate: vi.fn() },
-}));
-
-vi.mock("@provena/integrations/strategy/openai", () => ({
-  createOpenAIStrategyGenerator: vi.fn(() => strategyAdapterMocks.generator),
-}));
-
-vi.mock("@provena/integrations/strategy/openai-agent", () => ({
-  createOpenAIStrategyAgent: vi.fn(() => strategyAdapterMocks.agent),
-}));
-
 vi.mock("@provena/integrations/campaign-copy/openai", () => ({
   createOpenAICampaignCopyDrafter: vi.fn(),
   unavailableCampaignCopyDrafter: { draft: vi.fn() },
@@ -166,26 +140,7 @@ vi.mock("../../../observability", () => {
   };
 });
 
-import {
-  sourcingStrategyAiPolicyV2,
-  strategyProposalClaimLeaseSeconds,
-} from "@provena/application";
-
-import { GET, maxDuration, PUT } from "./route";
-
-describe("Strategy proposal step timing", () => {
-  it("lets one proposal step outlive its claim lease and longest deadline", () => {
-    // The claim lease already covers the longest reviewed deadline plus
-    // settlement, so a step inside the serve duration settles under its claim.
-    expect(strategyProposalClaimLeaseSeconds * 1_000).toBeGreaterThan(
-      sourcingStrategyAiPolicyV2.requestTimeoutMilliseconds,
-    );
-    expect(maxDuration).toBeGreaterThanOrEqual(
-      strategyProposalClaimLeaseSeconds,
-    );
-  });
-});
-import { createStrategyAiPorts } from "../../../lib/strategy-ai";
+import { GET, PUT } from "./route";
 
 describe("Inngest serve route", () => {
   it("exposes the canary plus the exact isolated A2/A3/A4 jobs, the drafting agent, the provider reconciler, the sending provisioner, and the publication/member enrichment workers in local mode", async () => {
@@ -199,7 +154,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 50,
+      function_count: 29,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -231,11 +186,9 @@ describe("Inngest serve route", () => {
     expect(createOpenAIRoleBrainExtractor).toHaveBeenCalledWith(sharedKey);
     expect(createOpenAIRoleBrainDiffExtractor).toHaveBeenCalledWith(sharedKey);
     expect(createOpenAICompanyBrainResearch).toHaveBeenCalledWith(sharedKey);
-    expect(createOpenAIStrategyGenerator).not.toHaveBeenCalled();
-    expect(createOpenAIStrategyAgent).not.toHaveBeenCalled();
   });
 
-  it("registers exactly the forty-nine function ids the deploy workflows assert", async () => {
+  it("registers exactly the function ids the deploy workflows assert", async () => {
     // The SDK derives the failure handlers' ids itself, so the expected set is
     // read from the registration the handler serves rather than assumed.
     const registrations: {
@@ -266,8 +219,6 @@ describe("Inngest serve route", () => {
       ).toEqual([
         ["provena-workflows-dispatch-a2-outbox-v1", 2],
         ["provena-workflows-dispatch-a3-company-brain-outbox-v1", 2],
-        ["provena-workflows-dispatch-a4-strategy-outbox-v1", 2],
-        ["provena-workflows-dispatch-a5-sourcing-outbox-v1", 2],
         ["provena-workflows-dispatch-outbox-v1", 2],
         ["provena-workflows-draft-campaign-copy-v1", 1],
         ["provena-workflows-draft-campaign-copy-v1-failure", 1],
@@ -275,29 +226,15 @@ describe("Inngest serve route", () => {
         ["provena-workflows-enrich-campaign-member-v1", 1],
         ["provena-workflows-enrich-campaign-member-v1-failure", 1],
         ["provena-workflows-enrich-publication-v1", 1],
-        ["provena-workflows-enrich-sourcing-top-k-v1", 1],
-        ["provena-workflows-enrich-sourcing-top-k-v1-failure", 1],
-        ["provena-workflows-evaluate-sourcing-result-v1", 1],
-        ["provena-workflows-evaluate-sourcing-result-v1-failure", 1],
-        ["provena-workflows-execute-candidate-import-v1", 1],
         ["provena-workflows-execute-provider-command-v1", 1],
         ["provena-workflows-execute-provider-command-v1-failure", 1],
-        ["provena-workflows-execute-sourcing-run-v1", 1],
-        ["provena-workflows-execute-sourcing-run-v1-failure", 1],
         ["provena-workflows-generate-company-brain-v1", 1],
         ["provena-workflows-generate-company-brain-v1-failure", 1],
         ["provena-workflows-generate-role-brain-diff-v1", 1],
         ["provena-workflows-generate-role-brain-diff-v1-failure", 1],
         ["provena-workflows-generate-role-brain-v1", 1],
         ["provena-workflows-generate-role-brain-v1-failure", 1],
-        ["provena-workflows-generate-strategy-expansion-v1", 1],
-        ["provena-workflows-generate-strategy-expansion-v1-failure", 1],
-        ["provena-workflows-generate-strategy-feedback-review-v1", 1],
-        ["provena-workflows-generate-strategy-feedback-review-v1-failure", 1],
-        ["provena-workflows-generate-strategy-v1", 1],
-        ["provena-workflows-generate-strategy-v1-failure", 1],
         ["provena-workflows-infrastructure-canary", 0],
-        ["provena-workflows-ingest-company-events-v1", 1],
         ["provena-workflows-join-ready-sending-mailboxes-v1", 1],
         ["provena-workflows-launch-campaign-v1", 1],
         ["provena-workflows-launch-campaign-v1-failure", 1],
@@ -305,14 +242,9 @@ describe("Inngest serve route", () => {
         ["provena-workflows-provision-role-sending-v1", 2],
         ["provena-workflows-reconcile-provider-v1", 2],
         ["provena-workflows-reconcile-sending-v1", 2],
-        ["provena-workflows-recover-a5-sourcing-v1", 2],
-        ["provena-workflows-recover-sourcing-employer-facts-v1", 1],
-        ["provena-workflows-recover-sourcing-enrichment-v1", 1],
         ["provena-workflows-redact-webhook-payloads-v1", 1],
         ["provena-workflows-release-sends-v1", 1],
         ["provena-workflows-renew-sending-days-v1", 1],
-        ["provena-workflows-respond-to-strategy-message-v1", 1],
-        ["provena-workflows-respond-to-strategy-message-v1-failure", 1],
         ["provena-workflows-stop-enrollment-v1", 2],
       ]);
     } finally {
@@ -369,29 +301,10 @@ describe("Inngest serve route", () => {
           "provena-workflows-enrich-publication-v1",
           [{ event: "provena/publication.enrich.requested.v1" }],
         ],
-        [
-          "provena-workflows-enrich-sourcing-top-k-v1",
-          [{ event: "provena/sourcing-run.enrich.requested.v1" }],
-        ],
-        [
-          "provena-workflows-enrich-sourcing-top-k-v1-failure",
-          [
-            {
-              event: "inngest/function.failed",
-              expression:
-                "event.data.function_id == 'provena-workflows-enrich-sourcing-top-k-v1'",
-            },
-          ],
-        ],
-        [
-          "provena-workflows-recover-sourcing-enrichment-v1",
-          [{ cron: "*/5 * * * *" }],
-        ],
       ]);
       for (const name of [
         "provena/campaign-member.enrich.requested.v1",
         "provena/publication.enrich.requested.v1",
-        "provena/sourcing-run.enrich.requested.v1",
       ])
         expect(
           registered
@@ -418,98 +331,4 @@ describe("Inngest serve route", () => {
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toEqual({ status: "unavailable" });
   });
-});
-
-describe("Strategy AI composition", () => {
-  it.each([
-    {
-      agentEnabled: false,
-      expectedAgent: false,
-      expectedGenerator: false,
-      generationEnabled: false,
-      name: "defaults both ports unavailable without a key",
-      openAiApiKey: undefined,
-    },
-    {
-      agentEnabled: true,
-      expectedAgent: false,
-      expectedGenerator: false,
-      generationEnabled: true,
-      name: "keeps both ports unavailable when gates are on without a key",
-      openAiApiKey: undefined,
-    },
-    {
-      agentEnabled: false,
-      expectedAgent: false,
-      expectedGenerator: false,
-      generationEnabled: false,
-      name: "keeps both ports unavailable for a key alone",
-      openAiApiKey: "test-only-shared-key",
-    },
-    {
-      agentEnabled: false,
-      expectedAgent: false,
-      expectedGenerator: true,
-      generationEnabled: true,
-      name: "enables only generation",
-      openAiApiKey: "test-only-shared-key",
-    },
-    {
-      agentEnabled: true,
-      expectedAgent: true,
-      expectedGenerator: false,
-      generationEnabled: false,
-      name: "enables only the agent",
-      openAiApiKey: "test-only-shared-key",
-    },
-    {
-      agentEnabled: true,
-      expectedAgent: true,
-      expectedGenerator: true,
-      generationEnabled: true,
-      name: "enables both ports with the same shared key",
-      openAiApiKey: "test-only-shared-key",
-    },
-  ])(
-    "$name",
-    ({
-      agentEnabled,
-      expectedAgent,
-      expectedGenerator,
-      generationEnabled,
-      openAiApiKey,
-    }) => {
-      vi.mocked(createOpenAIStrategyGenerator).mockClear();
-      vi.mocked(createOpenAIStrategyAgent).mockClear();
-
-      const ports = createStrategyAiPorts({
-        a4StrategyAgentAiEnabled: agentEnabled,
-        a4StrategyGenerationAiEnabled: generationEnabled,
-        ...(openAiApiKey === undefined ? {} : { openAiApiKey }),
-      });
-
-      expect(createOpenAIStrategyGenerator).toHaveBeenCalledTimes(
-        expectedGenerator ? 1 : 0,
-      );
-      expect(createOpenAIStrategyAgent).toHaveBeenCalledTimes(
-        expectedAgent ? 1 : 0,
-      );
-
-      if (expectedGenerator) {
-        expect(createOpenAIStrategyGenerator).toHaveBeenCalledWith(
-          openAiApiKey,
-        );
-        expect(ports.generator).toBe(strategyAdapterMocks.generator);
-      } else {
-        expect(ports.generator).toBe(unavailableStrategyGenerator);
-      }
-
-      if (expectedAgent) {
-        expect(createOpenAIStrategyAgent).toHaveBeenCalledWith(openAiApiKey);
-        expect(ports.agent).toBe(strategyAdapterMocks.agent);
-      } else {
-        expect(ports.agent).toBe(unavailableStrategyAgent);
-      }
-    },
-  );
 });

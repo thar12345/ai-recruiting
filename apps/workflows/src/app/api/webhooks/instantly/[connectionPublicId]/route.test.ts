@@ -16,20 +16,6 @@ import {
 const connectionPublicId = "11111111-1111-4111-8111-111111111111";
 const secret = "synthetic-instantly-webhook-secret";
 const config = Object.freeze({
-  a4StrategyAgentAiEnabled: false,
-  a4StrategyGenerationAiEnabled: false,
-  a4StrategyPoolProbeEnabled: false,
-  a5CandidateScoringAiEnabled: false,
-  a5StrategyExpansionAiEnabled: false,
-  a5StrategyFeedbackReviewAiEnabled: false,
-  a5EmployerFactsEnabled: false,
-  a5CompanyEventsFeedEnabled: false,
-  a5SignalProbeEnabled: false,
-  a5PersonEnrichEnabled: false,
-  a5GithubEnrichEnabled: false,
-  a5RankedRouteEnabled: false,
-  a5CompanyCohortRouteEnabled: false,
-  a5SourcingSearchEnabled: false,
   appEnv: "test",
   appOrigin: "http://127.0.0.1:3001",
   appVersion: "test",

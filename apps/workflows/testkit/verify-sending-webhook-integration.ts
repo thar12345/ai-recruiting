@@ -2063,10 +2063,6 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
             ],
           ],
         );
-        await owner.query(
-          "delete from app.strategies where role_id=any($1::uuid[])",
-          [[matched.roleId, bounced.roleId, invalidationRace.roleId]],
-        );
         await owner.query("delete from app.roles where id=any($1::uuid[])", [
           [matched.roleId, bounced.roleId, invalidationRace.roleId],
         ]);

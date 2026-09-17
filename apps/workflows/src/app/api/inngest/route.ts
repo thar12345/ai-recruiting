@@ -28,37 +28,15 @@ import {
   unavailableCampaignCopyDrafter,
 } from "@provena/integrations/campaign-copy/openai";
 import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
-import { createCrustStrategyPoolProbe } from "@provena/integrations/crust";
 
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
-import { createA4StrategyOutboxDispatcher } from "../../../inngest/a4-strategy-outbox-dispatcher";
-import { createA5SourcingOutboxDispatcher } from "../../../inngest/a5-sourcing-outbox-dispatcher";
-import { createRecoverA5Sourcing } from "../../../inngest/a5-sourcing-recovery";
 import { createInngestClient } from "../../../inngest/client";
 import { createDraftCampaignCopy } from "../../../inngest/draft-campaign-copy";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
 import { createEnrichPublication } from "../../../inngest/enrich-publication";
-import { createExecuteSourcingRun } from "../../../inngest/execute-sourcing-run";
-import { createExecuteCandidateImport } from "../../../inngest/execute-candidate-import";
-import { createIngestCompanyEvents } from "../../../inngest/ingest-company-events";
-import { createCompanyEventsFeedProvider } from "../../../lib/company-events-feed";
-import { createEmployerFactsProvider } from "../../../lib/employer-facts";
-import { createSourcingSignalProbeProvider } from "../../../lib/sourcing-signal-probe";
-import {
-  createCompanyCohortPersonPoolProbeProvider,
-  createCompanyCohortSearchProvider,
-} from "../../../lib/company-cohort";
-import { createSourcingPersonEnrichProvider } from "../../../lib/sourcing-person-enrich";
-import { createEnrichSourcingTopK } from "../../../inngest/enrich-sourcing-top-k";
-import { createRecoverSourcingEnrichment } from "../../../inngest/sourcing-enrichment-recovery";
-import { createRecoverSourcingEmployerFacts } from "../../../inngest/sourcing-employer-facts-recovery";
-import { createEvaluateSourcingResult } from "../../../inngest/evaluate-sourcing-result";
-import { createGenerateStrategyExpansion } from "../../../inngest/generate-strategy-expansion";
-import { createGenerateStrategyFeedbackReview } from "../../../inngest/generate-strategy-feedback-review";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
-import { createGenerateStrategy } from "../../../inngest/generate-strategy";
 import { createInfrastructureCanary } from "../../../inngest/infrastructure-canary";
 import {
   createLaunchCampaign,
@@ -79,7 +57,6 @@ import { createRedactWebhookPayloads } from "../../../inngest/redact-webhook-pay
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
 import { createReconcileSending } from "../../../inngest/reconcile-sending";
 import { createReleaseSends } from "../../../inngest/release-sends";
-import { createRespondToStrategyMessage } from "../../../inngest/respond-to-strategy-message";
 import {
   createSendingInfrastructure,
   createSendingCampaign,
@@ -88,7 +65,6 @@ import {
   instantlyTelemetry,
   sendingCampaignReadbackTelemetry,
 } from "../../../lib/sending-infrastructure";
-import { createStrategyAiPorts } from "../../../lib/strategy-ai";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import {
   createSendingDayControlRunner,
@@ -104,11 +80,6 @@ import {
   createSendingProviderStateReadRuntime,
   createSendingWebhookRecoveryRuntime,
 } from "../../../lib/sending-history";
-import { createSourcingProfessionalSearchProvider } from "../../../lib/sourcing-professional-search";
-import { createCandidateImportLookupProvider } from "../../../lib/candidate-import-lookup";
-import { createSourcingAiPorts } from "../../../lib/sourcing-ai";
-import { createStrategyExpansionAiPort } from "../../../lib/strategy-expansion-ai";
-import { createStrategyFeedbackReviewAiPort } from "../../../lib/strategy-feedback-review-ai";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -166,7 +137,6 @@ function createHandlers(config: WorkflowsConfig) {
   const crustDiscovery = createWorkflowCrustCapabilityDiscovery(config, {
     fetchApi: fetch,
   });
-  const strategyAi = createStrategyAiPorts(config);
   const enrichment = createEnrichmentMemberProvider(config, {
     fetchApi: fetch,
   });
@@ -211,30 +181,6 @@ function createHandlers(config: WorkflowsConfig) {
     config,
     fetch,
   );
-  const sourcingSearch = createSourcingProfessionalSearchProvider(config, {
-    fetchApi: fetch,
-  });
-  const candidateImportLookup = createCandidateImportLookupProvider(config, {
-    fetchApi: fetch,
-  });
-  const employerFacts = createEmployerFactsProvider(config, {
-    fetchApi: fetch,
-  });
-  const sourcingSignalProbes = createSourcingSignalProbeProvider(config, {
-    fetchApi: fetch,
-  });
-  const companyCohortSearch = createCompanyCohortSearchProvider(config, {
-    fetchApi: fetch,
-  });
-  const sourcingPersonEnrich = createSourcingPersonEnrichProvider(config, {
-    fetchApi: fetch,
-  });
-  const companyEventsFeed = createCompanyEventsFeedProvider(config, {
-    fetchApi: fetch,
-  });
-  const sourcingAi = createSourcingAiPorts(config);
-  const strategyExpansionAi = createStrategyExpansionAiPort(config);
-  const strategyFeedbackReviewAi = createStrategyFeedbackReviewAiPort(config);
   return {
     database,
     handlers: serve({
@@ -243,81 +189,13 @@ function createHandlers(config: WorkflowsConfig) {
         createInfrastructureCanary(client),
         createOutboxDispatcher(client, database),
         createA2OutboxDispatcher(client, database),
-        createA4StrategyOutboxDispatcher(client, database),
-        createA5SourcingOutboxDispatcher(client, database),
         createGenerateRoleBrain(client, database, extractor),
         createGenerateRoleBrainDiff(client, database, diffExtractor),
         createCompanyBrainOutboxDispatcher(client, database),
         createGenerateCompanyBrain(client, database, companyResearch),
-        createGenerateStrategy(
-          client,
-          database,
-          strategyAi.generator,
-          undefined,
-          config.a4StrategyPoolProbeEnabled && config.crustDataApiKey
-            ? {
-                provider: createCrustStrategyPoolProbe({
-                  apiKey: config.crustDataApiKey,
-                  fetchApi: fetch,
-                }),
-                store: database,
-              }
-            : null,
-        ),
-        createRespondToStrategyMessage(client, database, strategyAi.agent),
         createRefreshCompanyBrains(client, database),
         createEnrichCampaignMember(client, database, enrichment),
         createEnrichPublication(client, database, crustDiscovery),
-        createExecuteSourcingRun(
-          client,
-          database,
-          sourcingSearch,
-          undefined,
-          employerFacts === null
-            ? null
-            : { provider: employerFacts, store: database },
-          sourcingSignalProbes === null
-            ? null
-            : { provider: sourcingSignalProbes, store: database },
-          companyCohortSearch === null
-            ? null
-            : {
-                personPoolProbe: createCompanyCohortPersonPoolProbeProvider(
-                  config,
-                  { fetchApi: fetch },
-                ),
-                provider: companyCohortSearch,
-                store: database,
-              },
-        ),
-        createEnrichSourcingTopK(
-          client,
-          database,
-          sourcingPersonEnrich === null
-            ? null
-            : {
-                includeDevPlatform: config.a5GithubEnrichEnabled,
-                provider: sourcingPersonEnrich,
-              },
-        ),
-        createRecoverSourcingEnrichment(client, database),
-        createRecoverSourcingEmployerFacts(
-          client,
-          database,
-          employerFacts === null
-            ? null
-            : { provider: employerFacts, store: database },
-        ),
-        createIngestCompanyEvents(client, database, companyEventsFeed),
-        createExecuteCandidateImport(client, database, candidateImportLookup),
-        createEvaluateSourcingResult(client, database, sourcingAi.scorer),
-        createGenerateStrategyExpansion(client, database, strategyExpansionAi),
-        createGenerateStrategyFeedbackReview(
-          client,
-          database,
-          strategyFeedbackReviewAi,
-        ),
-        createRecoverA5Sourcing(client, database),
         createReconcileProvider(
           client,
           database,

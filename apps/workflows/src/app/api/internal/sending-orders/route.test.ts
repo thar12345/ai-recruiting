@@ -24,22 +24,8 @@ const internalServiceToken = "fake-local-only-internal-token";
 const instantlyApiKey = "fake-local-only-instantly-key";
 
 const baseConfig = Object.freeze({
-  a4StrategyAgentAiEnabled: false,
-  a4StrategyGenerationAiEnabled: false,
-  a4StrategyPoolProbeEnabled: false,
   snd06InactiveCampaignEnabled: false,
   sendingReleaseEnabled: false,
-  a5SourcingSearchEnabled: false,
-  a5CandidateScoringAiEnabled: false,
-  a5StrategyExpansionAiEnabled: false,
-  a5StrategyFeedbackReviewAiEnabled: false,
-  a5EmployerFactsEnabled: false,
-  a5CompanyEventsFeedEnabled: false,
-  a5SignalProbeEnabled: false,
-  a5PersonEnrichEnabled: false,
-  a5GithubEnrichEnabled: false,
-  a5RankedRouteEnabled: false,
-  a5CompanyCohortRouteEnabled: false,
   contactEnrichmentEnabled: false,
   instantlyProviderExecutionEnabled: true,
   appEnv: "local",

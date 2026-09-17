@@ -35,7 +35,6 @@ import {
 } from "@provena/testkit";
 
 import { createA2OutboxDispatcher } from "./a2-outbox-dispatcher";
-import { createA4StrategyOutboxDispatcher } from "./a4-strategy-outbox-dispatcher";
 import { createCompanyBrainOutboxDispatcher } from "./company-brain-outbox-dispatcher";
 import { createOutboxDispatcher } from "./outbox-dispatcher";
 
@@ -60,7 +59,6 @@ function envelope(outboxEventId: string, roleId: string | null = testUuid(4)) {
 /** The outbox plus the alert port the route hands every dispatcher as one object. */
 class FakeOutboxDatabase extends InMemoryOutbox {
   readonly alerts = new RecordingOperatorAlerts();
-  readonly recoverStrategyWork = vi.fn().mockResolvedValue([]);
   raise = this.alerts.raise;
 }
 
@@ -99,7 +97,6 @@ describe("enrichment outbox lane exclusivity", () => {
       ),
       enrichment: append(publicationEnrichmentEventName, 11),
       roleBrain: append("provena/role-brain.generate.requested.v1", 12),
-      strategy: append("provena/strategy.generate.requested.v1", 14),
     };
   }
 
@@ -140,20 +137,12 @@ describe("enrichment outbox lane exclusivity", () => {
         dependencies(),
       ),
     );
-    await dispatch(
-      createA4StrategyOutboxDispatcher(
-        client("a4-lane-exclusivity"),
-        database,
-        dependencies(),
-      ),
-    );
 
     expect(claim.mock.calls.length).toBeGreaterThan(0);
     for (const [request] of claim.mock.calls)
       expect(request.eventTypes).not.toContain(publicationEnrichmentEventName);
     expect(rows.enrichment.status).toBe("pending");
     expect(rows.roleBrain.status).toBe("succeeded");
-    expect(rows.strategy.status).toBe("succeeded");
     expect(enrichmentPublications()).toHaveLength(0);
   });
 
@@ -199,7 +188,6 @@ describe("enrichment outbox lane exclusivity", () => {
     expect(rows.enrichment.status).toBe("succeeded");
     expect(rows.roleBrain.status).toBe("pending");
     expect(rows.companyBrain.status).toBe("pending");
-    expect(rows.strategy.status).toBe("pending");
     const published = publisher.published.filter(
       ({ eventName }) => eventName === publicationEnrichmentEventName,
     );

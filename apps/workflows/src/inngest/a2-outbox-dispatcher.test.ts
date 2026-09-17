@@ -80,14 +80,6 @@ it("claims only the exact A2 pair beside generic and Company rows", async () => 
     },
     clock.now(),
   );
-  const sourcing = database.append(
-    {
-      eventType: "provena/sourcing-run.execute.requested.v1",
-      id: testUuid(15),
-      payload: envelope(testUuid(15)),
-    },
-    clock.now(),
-  );
   const claim = vi.spyOn(database, "claim");
   const fn = createA2OutboxDispatcher(
     new Inngest({ id: "a2-outbox-dispatcher-test", isDev: true }),
@@ -125,7 +117,6 @@ it("claims only the exact A2 pair beside generic and Company rows", async () => 
   expect(diff.status).toBe("succeeded");
   expect(sending.status).toBe("pending");
   expect(company.status).toBe("pending");
-  expect(sourcing.status).toBe("pending");
   expect(publisher.published.map(({ eventName }) => eventName).sort()).toEqual([
     "provena/role-brain.diff.requested.v1",
     "provena/role-brain.generate.requested.v1",
