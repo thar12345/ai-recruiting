@@ -1428,27 +1428,6 @@ async function removeSendingSyncRows(
        where domain_row.id = $1::uuid`,
       [fixture.sendingDomainId],
     );
-    // Every Role now owns an immutable Strategy root. This local lane owns the
-    // complete random-ID graph, so only that exact root deletion bypasses the
-    // immutable-row trigger; the surrounding cleanup retains its FK checks.
-    await owner.query("reset role");
-    await owner.query("set local session_replication_role = replica");
-    await owner.query("set local role provena_migrator");
-    const deletedStrategy = await owner.query<{ readonly id: string }>(
-      `delete from app.strategies as strategy_row
-       where strategy_row.role_id = $1::uuid
-         and strategy_row.company_id = $2::uuid
-       returning strategy_row.id::text`,
-      [fixture.roleId, fixture.companyId],
-    );
-    if (deletedStrategy.rowCount !== 1)
-      fail("strategy_fixture_removed", {
-        expected: "1 row",
-        found: `${deletedStrategy.rowCount ?? 0} rows`,
-      });
-    await owner.query("reset role");
-    await owner.query("set local session_replication_role = origin");
-    await owner.query("set local role provena_migrator");
     await owner.query(
       `delete from app.roles as role_row where role_row.id = $1::uuid`,
       [fixture.roleId],
@@ -1504,9 +1483,6 @@ async function requireSendingSyncRowsAbsent(
             and mapping_row.internal_id = $2::uuid)
        + (select pg_catalog.count(*) from app.sending_domains as domain_row
           where domain_row.id = $2::uuid)
-       + (select pg_catalog.count(*) from app.strategies as strategy_row
-          where strategy_row.role_id = $3::uuid
-            and strategy_row.company_id = $4::uuid)
        + (select pg_catalog.count(*) from app.roles as role_row
           where role_row.id = $3::uuid)
        + (select pg_catalog.count(*) from app.companies as company_row

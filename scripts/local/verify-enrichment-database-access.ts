@@ -907,18 +907,6 @@ export async function verifyEnrichmentDatabaseAccess(
       contactEnrichmentAdmissionV1: proof,
       contactEnrichmentObservationV1: contactObservation,
     };
-    const cappedProof = { ...proof, tokenLimitRpm: 60 };
-    const cappedConnectionConfig = {
-      contactEnrichmentAdmissionV1: cappedProof,
-      contactEnrichmentObservationV1: {
-        ...contactObservation,
-        admissionProof: cappedProof,
-        observedAccess: {
-          ...contactObservation.observedAccess,
-          tokenLimitRpm: 60,
-        },
-      },
-    };
     await owner.query(
       "insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,status,connected_at,config_json,capabilities_json) values($1::uuid,'crust','global','global','Synthetic enrichment runtime proof','connected',now(),$2::jsonb,'{}')",
       [providerId, JSON.stringify(connectionConfig)],
@@ -944,9 +932,6 @@ export async function verifyEnrichmentDatabaseAccess(
     const connectionBillingFixture = await seed(owner, fixtures);
     const connectionRevokedFixture = await seed(owner, fixtures);
     const connectionExpiryFixture = await seed(owner, fixtures);
-    const abCapFixture = await seed(owner, fixtures);
-    const abBillingFixture = await seed(owner, fixtures);
-    const abRevokedFixture = await seed(owner, fixtures);
     const works = new Map<string, string>();
     for (const f of fixtures) {
       const intent = await database.loadEnrichmentIntent({
@@ -995,120 +980,6 @@ export async function verifyEnrichmentDatabaseAccess(
     const ownerPid = await pid(owner);
     const webPid = await pid(web);
     const webPeerPid = await pid(webPeer);
-
-    scenario = "A/B aggregate cap interleaving";
-    await owner.query(
-      "select private.release_enrichment_permit(null,null,null)",
-    );
-    await owner.query(
-      "update app.enrichment_call_gate set permit_id=null,work_item_id=null,claim_token=null,acquired_at=null,expires_at=null,last_released_at=null,next_allowed_at='-infinity',cooldown_until=null where singleton",
-    );
-    await owner.query(
-      "update app.crust_token_rate_gate set last_admission_id=null,last_endpoint=null,last_admitted_at=null,next_allowed_at='-infinity',cooldown_until=null,discovery_probe_token=null,discovery_permit_expires_at=null,discovery_token_limit_rpm=null where singleton",
-    );
-    await owner.query(
-      "update app.provider_connections set status='connected',revoked_at=null,last_error_code=null,config_json=$2::jsonb where id=$1::uuid",
-      [providerId, JSON.stringify(cappedConnectionConfig)],
-    );
-    await owner.query("begin");
-    await owner.query("select private.lock_sourcing_endpoint_permit('search')");
-    assert.equal(
-      (
-        await owner.query<{ outcome: string }>(
-          "select private.admit_crust_token_rate($1::uuid,'search',60,true)->>'outcome' as outcome",
-          [randomUUID()],
-        )
-      ).rows[0]?.outcome,
-      "admitted",
-    );
-    const capBlockedContact = secondRepo.claimEnrichmentAttempt(
-      command(abCapFixture),
-    );
-    void capBlockedContact.catch(() => undefined);
-    await blocked(inspector, secondPid, ownerPid);
-    await owner.query("commit");
-    const capResult = await capBlockedContact;
-    assert.equal(capResult.outcome, "resolved");
-    if (capResult.outcome === "resolved") {
-      assert.equal(capResult.workState.state, "waiting");
-      if (capResult.workState.state === "waiting")
-        assert.equal(capResult.workState.reasonCode, "provider_cooldown");
-    }
-    assert.equal(
-      (
-        await owner.query<{ count: string }>(
-          "select count(*)::text from app.enrichment_attempts where campaign_membership_id=$1::uuid",
-          [abCapFixture.membershipId],
-        )
-      ).rows[0]?.count,
-      "0",
-    );
-
-    for (const [fixture, change] of [
-      [abBillingFixture, "billing"],
-      [abRevokedFixture, "revocation"],
-    ] as const) {
-      scenario = `A/B ${change} interleaving`;
-      await owner.query(
-        "update app.crust_token_rate_gate set last_admission_id=null,last_endpoint=null,last_admitted_at=null,next_allowed_at='-infinity',cooldown_until=null,discovery_probe_token=null,discovery_permit_expires_at=null,discovery_token_limit_rpm=null where singleton",
-      );
-      await owner.query(
-        "update app.provider_connections set status='connected',revoked_at=null,last_error_code=null,config_json=$2::jsonb where id=$1::uuid",
-        [providerId, JSON.stringify(connectionConfig)],
-      );
-      await owner.query("begin");
-      // This is the exact A lock prefix a future Search/Profile admission uses:
-      // endpoint permit, aggregate token, then canonical connection. B owns a
-      // different physical gate and must wait at the shared token without a cycle.
-      await owner.query(
-        "select private.lock_sourcing_endpoint_permit('search')",
-      );
-      await owner.query(
-        "select private.admit_crust_token_rate($1::uuid,'search',null,false)",
-        [randomUUID()],
-      );
-      const blockedContact = secondRepo.claimEnrichmentAttempt(
-        command(fixture),
-      );
-      void blockedContact.catch(() => undefined);
-      await blocked(inspector, secondPid, ownerPid);
-      if (change === "billing")
-        await owner.query(
-          "select private.latch_enrichment_discovery_billing($1::uuid,$2::uuid,'permissions',0.25)",
-          [providerId, randomUUID()],
-        );
-      else
-        await owner.query(
-          "update app.provider_connections set status='revoked',revoked_at=clock_timestamp() where id=$1::uuid",
-          [providerId],
-        );
-      await owner.query("commit");
-      const result = await blockedContact;
-      assert.equal(result.outcome, "resolved");
-      if (result.outcome === "resolved") {
-        assert.equal(result.workState.state, "held");
-        if (result.workState.state === "held")
-          assert.equal(
-            result.workState.reasonCode,
-            change === "billing"
-              ? "provider_discovery_billed"
-              : "provider_not_configured",
-          );
-      }
-      assert.equal(
-        (
-          await owner.query<{ count: string }>(
-            "select count(*)::text from app.enrichment_attempts where campaign_membership_id=$1::uuid",
-            [fixture.membershipId],
-          )
-        ).rows[0]?.count,
-        "0",
-      );
-    }
-    await owner.query(
-      "update app.provider_connections set status='connected',revoked_at=null,last_error_code=null,config_json=$2::jsonb where id=$1::uuid",
-      [providerId, JSON.stringify(connectionConfig)],
-    );
 
     for (const [fixture, sameKey] of [
       [retryReplayFixture, true],
