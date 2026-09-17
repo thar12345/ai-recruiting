@@ -1326,7 +1326,7 @@ Create the reusable infrastructure foundation in this order:
     activation is introduced. The minimum runtime floor advances with the
     worker minimum, so old workers cannot silently bypass the new gate.
 
-55. the reply stop cascade revision `20260917000000` moves the stop-and-hold
+42. the reply stop cascade revision `20260917000000` moves the stop-and-hold
     half of `private.record_reply` verbatim into
     `private.apply_reply_stop_cascade(enrollment, occurred_at, correlation)`,
     which returns the same queued and held counts. `record_reply` keeps its

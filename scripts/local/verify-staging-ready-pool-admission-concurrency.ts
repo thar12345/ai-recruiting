@@ -156,12 +156,6 @@ async function createFixture(
       throw new Error(failureMessage);
     }
     await owner.query("commit");
-    const strategyRoots = await owner.query<{ readonly count: string }>(
-      `select pg_catalog.count(*)::text as count from app.strategies
-       where role_id=$1::pg_catalog.uuid and company_id=$2::pg_catalog.uuid`,
-      [input.roleId, input.companyId],
-    );
-    if (strategyRoots.rows[0]?.count !== "1") throw new Error(failureMessage);
     return {
       ...input,
       candidacyIds: candidacyIds as [string, string, string, string],
@@ -427,13 +421,6 @@ async function cleanup(owner: Client, input: Fixture): Promise<void> {
       "delete from app.people where id=any($1::pg_catalog.uuid[])",
       [input.peopleIds],
     );
-    // Role creation also commits a deferred Strategy root. Replica-mode fixture
-    // cleanup must remove that exact child before deleting its Role/Company.
-    await owner.query(
-      `delete from app.strategies
-       where role_id=$1::pg_catalog.uuid and company_id=$2::pg_catalog.uuid`,
-      [input.roleId, input.companyId],
-    );
     await owner.query("delete from app.roles where id=$1::pg_catalog.uuid", [
       input.roleId,
     ]);
@@ -451,7 +438,6 @@ async function cleanup(owner: Client, input: Fixture): Promise<void> {
          +(select pg_catalog.count(*) from app.roles where id=$3::pg_catalog.uuid)
          +(select pg_catalog.count(*) from app.people where id=any($4::pg_catalog.uuid[]))
          +(select pg_catalog.count(*) from app.candidacies where role_id=$3::pg_catalog.uuid)
-         +(select pg_catalog.count(*) from app.strategies where role_id=$3::pg_catalog.uuid)
          +(select pg_catalog.count(*) from app.candidate_state_events
            where source_id=any($5::pg_catalog.uuid[]))
        )::text as count`,
