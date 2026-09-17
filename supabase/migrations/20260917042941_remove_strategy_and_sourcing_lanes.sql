@@ -1135,6 +1135,9 @@ alter table app.review_actions
 alter table app.review_bulk_operations
   add constraint review_bulk_operations_sourcing_run_id_fkey
   foreign key (sourcing_run_id) references app.sourcing_runs (id) on delete restrict;
+alter table app.feedback_events
+  add constraint feedback_events_strategy_version_id_fkey
+  foreign key (strategy_version_id) references app.strategy_versions (id) on delete restrict;
 
 do $restore_shell_table_security$
 declare
@@ -1182,15 +1185,28 @@ $restore_shell_table_security$;
 alter table app.job_runs
   drop constraint if exists job_runs_trigger_kind_check,
   add constraint job_runs_trigger_kind_check check (
-    trigger_kind in (
+    trigger_kind is null or trigger_kind in (
       'initial', 'manual_initial_retry', 'legacy_start',
       'scheduled_refresh', 'manual_refresh', 'manual_legacy_reresearch'
     )
   ),
   drop constraint if exists job_runs_sourcing_run_shape_check,
-  drop constraint if exists job_runs_strategy_feedback_review_shape_check;
+  drop constraint if exists job_runs_strategy_feedback_review_shape_check,
+  drop constraint if exists job_runs_candidate_import_shape_check,
+  drop constraint if exists job_runs_strategy_agent_shape_check,
+  drop constraint if exists job_runs_strategy_generation_shape_check;
 drop trigger if exists job_runs_protect_sourcing_identity on app.job_runs;
 drop trigger if exists job_runs_strategy_generation_guarded on app.job_runs;
+
+drop index if exists app.job_runs_one_active_strategy_generation;
+drop index if exists app.job_runs_strategy_generation_lease_idx;
+drop index if exists app.job_runs_strategy_agent_lease_idx;
+drop index if exists app.job_runs_one_active_company_brain_or_a4_strategy_work;
+create unique index job_runs_one_active_company_brain_generation
+on app.job_runs (subject_id)
+where job_type = 'generate-company-brain-v1'
+  and subject_type = 'company_brain'
+  and status in ('pending', 'processing');
 
 alter table app.ai_runs
   drop constraint if exists ai_runs_strategy_generation_metadata_check,
@@ -1239,6 +1255,23 @@ drop trigger if exists candidacies_terminal_sourcing_projection_fence on app.can
 drop trigger if exists validate_strategy_idempotency_terminal on app.idempotency_records;
 drop trigger if exists validate_sourcing_idempotency_terminal on app.idempotency_records;
 
+alter table app.imports
+  drop column if exists sourcing_run_id cascade,
+  drop column if exists input_checksum cascade,
+  drop column if exists selection_checksum cascade,
+  drop column if exists idempotency_key cascade,
+  drop column if exists correlation_id cascade,
+  drop column if exists url_lookup_release_blocked cascade;
+
+alter table app.roles
+  drop constraint if exists roles_id_company_id_key;
+
+alter table app.role_brains
+  drop constraint if exists role_brains_id_role_key;
+alter table app.company_brains
+  drop constraint if exists company_brains_id_company_key;
+alter table app.role_brain_items
+  drop constraint if exists role_brain_items_id_version_key;
 alter table app.ai_prompt_versions
   drop constraint if exists ai_prompt_versions_id_schema_hash_key;
 
@@ -1286,6 +1319,16 @@ drop function if exists private.release_sourcing_endpoint_permit cascade;
 drop function if exists private.guard_sourcing_provider_attempt cascade;
 drop function if exists private.sourcing_search_admission_proof cascade;
 drop function if exists private.sourcing_profile_admission_proof cascade;
+
+update app.crust_token_rate_gate
+set last_admission_id = null, last_endpoint = null, last_admitted_at = null
+where last_endpoint in ('autocomplete', 'company');
+
+alter table app.crust_token_rate_gate
+  drop constraint if exists crust_token_rate_gate_last_admission_check,
+  add constraint crust_token_rate_gate_last_admission_check check((
+    (last_admission_id is null and last_endpoint is null and last_admitted_at is null) or
+    (last_admission_id is not null and last_endpoint in ('discovery','search','profile','contact') and last_admitted_at is not null)) is true);
 
 reset search_path;
 reset role;

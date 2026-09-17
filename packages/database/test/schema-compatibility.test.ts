@@ -13,14 +13,13 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts Company identity, sourcing pagination and shared Sending history admission", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260916140000");
-    // Company identity requires the primary domain used by the site logo.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260915070000");
-    // Both the worker minimum and global compatibility floor require durable
-    // history admission; an older worker must not bypass the shared budget.
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260916140000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260916140000");
+  it("requires the revision that removed the Strategy and Sourcing lanes", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260917042941");
+    // Web and worker code no longer references the dropped Strategy/Sourcing
+    // tables and functions, so both floors move to the removal revision.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917042941");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917042941");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260917042941");
   });
   it.each([
     {
