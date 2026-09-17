@@ -1,0 +1,281 @@
+import type {
+  LoadSourcingWorkspacePortResult,
+  SaveSourcingStrategyEditPortCommand,
+  SaveSourcingStrategyEditPortResult,
+  SourcingWorkspaceActor,
+  SourcingWorkspacePort,
+  SourcingWorkspacePortVersion,
+} from "@provena/application";
+
+import {
+  hasExactKeys,
+  isRecord,
+  normalizeUuidInput,
+  readBoolean,
+  readInteger,
+  readMember,
+  readNullableInteger,
+  readNullableUuid,
+  readSingleRow,
+  readUuid,
+} from "./triage-repository-values.ts";
+
+/**
+ * Adapt the guarded sourcing doors in `private` to the application port. The
+ * functions are the authority; this adapter refuses to send a command it
+ * cannot describe and refuses to believe a result it cannot verify -- the
+ * spec itself is read back as opaque jsonb and left for the application layer
+ * to parse against `sourcingSearchSpecSchema`, because that schema is a
+ * business contract this adapter has no reason to know.
+ */
+
+export type SourcingWorkspaceQueryExecutor = (
+  query: TemplateStringsArray,
+  ...values: readonly unknown[]
+) => Promise<unknown>;
+
+type SourcingWorkspaceErrorFactory = () => Error;
+
+const maximumIdempotencyKeyLength = 200;
+const maximumDisplayTextLength = 20_000;
+const maximumChangeReasonLength = 2_000;
+const maximumMemberNameLength = 200;
+const maximumSourceLength = 64;
+const maximumVersionNumber = 2_147_483_647;
+
+const loadKeys = Object.freeze([
+  "outcome",
+  "roleBrainApproved",
+  "strategyId",
+  "lockVersion",
+  "currentVersionId",
+  "latestApprovedVersionId",
+  "currentVersion",
+] as const);
+
+const saveKeys = Object.freeze([
+  "outcome",
+  "strategyId",
+  "versionId",
+  "versionNumber",
+  "lockVersion",
+] as const);
+
+const versionKeys = Object.freeze([
+  "id",
+  "versionNumber",
+  "source",
+  "spec",
+  "filtersDisplayText",
+  "criteriaDisplayText",
+  "changeReason",
+  "createdAt",
+  "createdByName",
+] as const);
+
+const loadOutcomes = Object.freeze([
+  "actor_forbidden",
+  "loaded",
+  "role_not_found",
+] as const);
+
+const saveOutcomes = Object.freeze([
+  "actor_forbidden",
+  "conflict",
+  "invalid_request",
+  "replayed",
+  "role_brain_not_approved",
+  "role_locked",
+  "role_not_found",
+  "saved",
+] as const);
+
+function fail(): never {
+  throw new Error("Invalid sourcing workspace result.");
+}
+
+function readText(value: unknown, maximum: number): string {
+  if (typeof value !== "string" || value.length > maximum || value === "") {
+    fail();
+  }
+  return value;
+}
+
+function readNullableText(value: unknown, maximum: number): string | null {
+  return value === null ? null : readText(value, maximum);
+}
+
+function readBigInt(value: unknown): bigint {
+  if (typeof value === "bigint" && value >= BigInt(0)) return value;
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) {
+    return BigInt(value);
+  }
+  fail();
+}
+
+function readNullableBigInt(value: unknown): bigint | null {
+  return value === null ? null : readBigInt(value);
+}
+
+function readIsoDate(value: unknown): Date {
+  if (typeof value !== "string") fail();
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) fail();
+  return parsed;
+}
+
+function mapVersion(value: unknown): SourcingWorkspacePortVersion | null {
+  if (value === null) return null;
+  if (!isRecord(value) || !hasExactKeys(value, versionKeys)) fail();
+  return Object.freeze({
+    changeReason: readNullableText(
+      value.changeReason,
+      maximumChangeReasonLength,
+    ),
+    // The document carries an ISO string rather than a Date: it came back
+    // inside jsonb rather than as a column.
+    createdAt: readIsoDate(value.createdAt),
+    createdByName: readNullableText(
+      value.createdByName,
+      maximumMemberNameLength,
+    ),
+    criteriaDisplayText: readText(
+      value.criteriaDisplayText,
+      maximumDisplayTextLength,
+    ),
+    filtersDisplayText: readText(
+      value.filtersDisplayText,
+      maximumDisplayTextLength,
+    ),
+    id: readUuid(value.id),
+    // The source enum is a business vocabulary the application layer owns;
+    // this adapter only proves it is some non-empty string.
+    source: readText(value.source, maximumSourceLength),
+    spec: value.spec,
+    versionNumber: readInteger(value.versionNumber, 1, maximumVersionNumber),
+  });
+}
+
+export function createSourcingWorkspaceRepository(
+  execute: SourcingWorkspaceQueryExecutor,
+  createError: SourcingWorkspaceErrorFactory,
+): SourcingWorkspacePort {
+  return Object.freeze({
+    loadSourcingWorkspace: async (
+      actor: SourcingWorkspaceActor,
+      roleId: string,
+    ): Promise<LoadSourcingWorkspacePortResult> => {
+      try {
+        const actorMemberId = normalizeUuidInput(actor.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(actor.actorAuthUserId);
+        const normalizedRoleId = normalizeUuidInput(roleId);
+        if (actorMemberId === null || actorAuthUserId === null) fail();
+        // A Role identifier that is not a UUID cannot name a Role, so the
+        // caller is told the Role is absent without spending a query.
+        if (normalizedRoleId === null) {
+          return Object.freeze({ outcome: "role_not_found" });
+        }
+
+        const rows = await execute`
+          select
+            loaded.outcome,
+            loaded.role_brain_approved as "roleBrainApproved",
+            loaded.strategy_id as "strategyId",
+            loaded.lock_version as "lockVersion",
+            loaded.current_version_id as "currentVersionId",
+            loaded.latest_approved_version_id as "latestApprovedVersionId",
+            loaded.current_version_json as "currentVersion"
+          from private.load_sourcing_workspace(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${normalizedRoleId}::pg_catalog.uuid
+          ) as loaded
+        `;
+        const row = readSingleRow(rows, loadKeys);
+        const outcome = readMember(row.outcome, loadOutcomes);
+        if (outcome !== "loaded") return Object.freeze({ outcome });
+        return Object.freeze({
+          currentVersion: mapVersion(row.currentVersion),
+          currentVersionId: readNullableUuid(row.currentVersionId),
+          latestApprovedVersionId: readNullableUuid(
+            row.latestApprovedVersionId,
+          ),
+          lockVersion: readNullableBigInt(row.lockVersion),
+          outcome,
+          roleBrainApproved: readBoolean(row.roleBrainApproved),
+          strategyId: readNullableUuid(row.strategyId),
+        });
+      } catch {
+        throw createError();
+      }
+    },
+
+    saveSourcingStrategyEdit: async (
+      command: SaveSourcingStrategyEditPortCommand,
+    ): Promise<SaveSourcingStrategyEditPortResult> => {
+      try {
+        const actorMemberId = normalizeUuidInput(command.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
+        const roleId = normalizeUuidInput(command.roleId);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        const expectedCurrentVersionId =
+          command.expectedCurrentVersionId === null
+            ? null
+            : normalizeUuidInput(command.expectedCurrentVersionId);
+        if (
+          actorMemberId === null ||
+          actorAuthUserId === null ||
+          roleId === null ||
+          correlationId === null ||
+          (command.expectedCurrentVersionId !== null &&
+            expectedCurrentVersionId === null) ||
+          command.idempotencyKey.trim() === "" ||
+          command.idempotencyKey.length > maximumIdempotencyKeyLength ||
+          command.filtersDisplayText.trim() === "" ||
+          command.criteriaDisplayText.trim() === "" ||
+          command.changeReason.trim() === ""
+        ) {
+          fail();
+        }
+
+        const specJson = JSON.stringify(command.spec);
+
+        const rows = await execute`
+          select
+            saved.outcome,
+            saved.strategy_id as "strategyId",
+            saved.version_id as "versionId",
+            saved.version_number as "versionNumber",
+            saved.lock_version as "lockVersion"
+          from private.save_sourcing_strategy_edit(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${command.expectedLockVersion}::pg_catalog.int8,
+            ${expectedCurrentVersionId}::pg_catalog.uuid,
+            ${specJson}::pg_catalog.jsonb,
+            ${command.filtersDisplayText}::pg_catalog.text,
+            ${command.criteriaDisplayText}::pg_catalog.text,
+            ${command.changeReason}::pg_catalog.text,
+            ${command.idempotencyKey}::pg_catalog.text,
+            ${correlationId}::pg_catalog.uuid
+          ) as saved
+        `;
+        const row = readSingleRow(rows, saveKeys);
+        return Object.freeze({
+          lockVersion: readNullableBigInt(row.lockVersion),
+          outcome: readMember(row.outcome, saveOutcomes),
+          strategyId: readNullableUuid(row.strategyId),
+          versionId: readNullableUuid(row.versionId),
+          versionNumber: readNullableInteger(
+            row.versionNumber,
+            1,
+            maximumVersionNumber,
+          ),
+        });
+      } catch {
+        throw createError();
+      }
+    },
+  });
+}

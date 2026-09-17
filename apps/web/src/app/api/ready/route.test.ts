@@ -189,6 +189,16 @@ function databaseHandle(
     loadCampaignSequenceVersion: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    loadSourcingWorkspace: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    saveSourcingStrategyEdit: vi.fn().mockResolvedValue({
+      lockVersion: null,
+      outcome: "actor_forbidden",
+      strategyId: null,
+      versionId: null,
+      versionNumber: null,
+    }),
     loadRoleOutreachSetup: vi.fn().mockResolvedValue(null),
     loadSendingConnectionSummary: vi.fn().mockResolvedValue(null),
     markPublished: vi.fn().mockResolvedValue("not_found"),
