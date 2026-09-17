@@ -429,7 +429,9 @@ export function selectReviewedLocalPrompts(arguments_: readonly string[]): {
   const selected =
     ids.length === 0
       ? reviewedLocalPrompts
-      : ids.map((id) => reviewedLocalPrompts.find((prompt) => prompt.id === id));
+      : ids.map((id) =>
+          reviewedLocalPrompts.find((prompt) => prompt.id === id),
+        );
   if (
     selected.some((prompt) => prompt === undefined) ||
     new Set(ids).size !== ids.length

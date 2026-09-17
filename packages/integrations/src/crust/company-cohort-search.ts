@@ -69,8 +69,7 @@ type Projection =
   | Readonly<{
       ok: false;
       errorCode:
-        | "provider_response_malformed"
-        | "provider_response_over_cardinality";
+        "provider_response_malformed" | "provider_response_over_cardinality";
     }>;
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -222,12 +221,13 @@ const unknownMetadata: ProfessionalSearchMetadata = Object.freeze({
 export const unavailableCompanyCohortSearch: CrustCompanyCohortSearchPort =
   Object.freeze({
     provider: "crust",
-    searchCompanyCohort: async (): Promise<CrustCompanyCohortSearchOutcome> => ({
-      outcome: "failed",
-      errorCode: "provider_not_configured",
-      dispatched: false,
-      metadata: unknownMetadata,
-    }),
+    searchCompanyCohort:
+      async (): Promise<CrustCompanyCohortSearchOutcome> => ({
+        outcome: "failed",
+        errorCode: "provider_not_configured",
+        dispatched: false,
+        metadata: unknownMetadata,
+      }),
   });
 
 /**

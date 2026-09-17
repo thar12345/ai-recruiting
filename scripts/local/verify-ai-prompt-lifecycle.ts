@@ -147,9 +147,7 @@ function matchesResult(
   );
 }
 
-function controlUndisturbed(
-  actual: readonly LifecycleRow[] | null,
-): boolean {
+function controlUndisturbed(actual: readonly LifecycleRow[] | null): boolean {
   return matchesLifecycle(actual, [
     { active: false, id: controlPromptId, retired: false },
   ]);

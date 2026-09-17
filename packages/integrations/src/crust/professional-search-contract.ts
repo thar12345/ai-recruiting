@@ -127,14 +127,15 @@ export const crustAnySearchRequestSchema = z.union([
   rankedSearchRequestSchema,
 ]);
 
-export type CrustAnySearchRequest = z.output<typeof crustAnySearchRequestSchema>;
+export type CrustAnySearchRequest = z.output<
+  typeof crustAnySearchRequestSchema
+>;
 
 /** The snapshot schema a Search request produces; `fit` is not a profile field. */
 export function crustProfileSchemaVersionForSearchRequest(
   request: Readonly<{ fields: readonly string[]; search?: unknown }>,
 ): 1 | 2 | null {
-  if (request.search === undefined)
-    return projectionVersion(request.fields);
+  if (request.search === undefined) return projectionVersion(request.fields);
   return request.fields.at(-1) === rankedFitField
     ? projectionVersion(request.fields.slice(0, -1))
     : null;
