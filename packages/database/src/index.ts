@@ -22,11 +22,6 @@ export {
 } from "./campaign-sending-state-repository.ts";
 
 export {
-  createStrategyFeedbackReviewRepository,
-  type StrategyFeedbackReviewQueryExecutor,
-  type StrategyFeedbackReviewRepository,
-} from "./strategy-feedback-review-repository.ts";
-export {
   createCompanyBrainEditRepository,
   type CompanyBrainEditQueryExecutor,
 } from "./company-brain-edit-repository.ts";
@@ -34,100 +29,6 @@ export {
   createCompanyBrainGenerationRepository,
   type CompanyBrainGenerationQueryExecutor,
 } from "./company-brain-generation-repository.ts";
-export {
-  createStrategyExpansionRepository,
-  type StrategyExpansionQueryExecutor,
-  type StrategyExpansionRepository,
-} from "./strategy-expansion-repository.ts";
-export {
-  createStrategyAgentRepository,
-  type StrategyAgentQueryExecutor,
-  type StrategyAgentRepository,
-} from "./strategy-agent-repository.ts";
-export {
-  createStrategyCompatibilityRepository,
-  type StrategyCompatibilityQueryExecutor,
-} from "./strategy-compatibility-repository.ts";
-export {
-  createStrategyExecutionRepository,
-  type LoadStrategyExecutionReadinessQuery,
-  type LoadStrategyExecutionReadinessResult,
-  type StrategyExecutionQueryExecutor,
-  type StrategyExecutionReadinessStore,
-} from "./strategy-execution-repository.ts";
-export {
-  createStrategyGenerationCommandRepository,
-  type StrategyGenerationCommandQueryExecutor,
-} from "./strategy-generation-command-repository.ts";
-export {
-  createStrategyGenerationRepository,
-  type StrategyGenerationQueryExecutor,
-  type StrategyGenerationWorkerRepository,
-} from "./strategy-generation-repository.ts";
-export {
-  createStrategyReadinessRepository,
-  type StrategyReadinessQueryExecutor,
-} from "./strategy-readiness-repository.ts";
-export {
-  createStrategyReviewRepository,
-  type StrategyReviewQueryExecutor,
-} from "./strategy-review-repository.ts";
-export {
-  createStrategyWorkspaceRepository,
-  type StrategyWorkspaceQueryExecutor,
-} from "./strategy-workspace-repository.ts";
-export {
-  createSourcingRunRepository,
-  type SourcingRunQueryExecutor,
-  type SourcingRunRepository,
-} from "./sourcing-run-repository.ts";
-export {
-  createSourcingRunRoutesRepository,
-  type SourcingRunRoutesQueryExecutor,
-} from "./sourcing-run-routes-repository.ts";
-export {
-  createSourcingEvaluationRepository,
-  type SourcingEvaluationQueryExecutor,
-  type SourcingEvaluationRepository,
-} from "./sourcing-evaluation-repository.ts";
-export {
-  createSourcingBatchRepository,
-  type SourcingBatchQueryExecutor,
-  type SourcingBatchRepository,
-} from "./sourcing-batch-repository.ts";
-export {
-  createSourcingSearchRepository,
-  type IngestSourcingSearchReceiptChunkInput,
-  type IngestSourcingSearchReceiptChunkResult,
-  type LoadSourcingSearchReceiptInput,
-  type LoadSourcingSearchReceiptResult,
-  type RegisterSourcingRunWorkflowInput,
-  type RegisterSourcingRunWorkflowResult,
-  type SourcingSearchQueryExecutor,
-  type SourcingSearchReceiptProgress,
-  type SourcingSearchRepository,
-  type SourcingSearchWorkflowStore,
-} from "./sourcing-search-repository.ts";
-export {
-  createSourcingEnrichmentRequestRepository,
-  type SourcingEnrichmentRequestQueryExecutor,
-} from "./sourcing-enrichment-request-repository.ts";
-export {
-  createSourcingSurfaceRepository,
-  type SourcingSurfaceQueryExecutor,
-  type SourcingSurfaceRepository,
-} from "./sourcing-surface-repository.ts";
-export {
-  createCandidateImportRepository,
-  type CandidateImportQueryExecutor,
-  type CandidateImportRepository,
-  type CandidateImportWorkerRepository,
-  type CandidateImportWorkRow,
-  type LoadCandidateImportWorkPageResult,
-  type RegisterCandidateImportWorkflowResult,
-  type SettleCandidateImportRowResult,
-  type SurfaceCandidateImportResultsResult,
-} from "./candidate-import-repository.ts";
 export {
   createCompanyBrainRefreshRepository,
   type CompanyBrainRefreshQueryExecutor,
