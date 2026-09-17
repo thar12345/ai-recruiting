@@ -255,7 +255,7 @@ test.describe("application shell", () => {
     ).toBeHidden();
   });
 
-  test("exposes state seams for review decisions and the sourcing preview", async ({
+  test("exposes state seams for review decisions and the Sourcing tab", async ({
     page,
     syntheticSession,
   }) => {
@@ -310,26 +310,31 @@ test.describe("application shell", () => {
         exact: true,
       }),
     ).toBeVisible();
+    // A Role with no stored strategy shows an honest empty state rather than
+    // sample chips, and chat, approval and running a search are disabled,
+    // honest surfaces until F3, F5 and F6 land.
     await expect(
-      page.getByText(role.sourcing.preview.note, { exact: true }),
+      page.getByText(role.sourcing.chat.notAvailable, { exact: true }),
     ).toBeVisible();
-    const run = page.getByRole("button", {
-      name: role.sourcing.run.run,
-      exact: true,
-    });
-    await expect(run).toBeDisabled();
+    await expect(
+      page.getByText(role.sourcing.strategy.filtersEmptyDescription, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", {
+        name: role.sourcing.approval.approve,
+        exact: true,
+      }),
+    ).toBeDisabled();
+    await expect(
+      page.getByRole("button", { name: role.sourcing.run.run, exact: true }),
+    ).toBeDisabled();
     await page
       .getByRole("tab", { name: new RegExp(role.sourcing.strategy.rankingTab) })
       .click();
     await expect(
-      page.getByRole("list", { name: role.sourcing.strategy.rankingListLabel }),
-    ).toBeVisible();
-    await page
-      .getByRole("button", { name: role.sourcing.approval.approve })
-      .click();
-    await run.click();
-    await expect(
-      page.getByRole("table").getByText("Avery Lindqvist", { exact: true }),
+      page.getByText(role.sourcing.strategy.rankingEmpty, { exact: true }),
     ).toBeVisible();
   });
 

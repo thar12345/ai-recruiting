@@ -601,92 +601,144 @@
         }
       },
       "sourcing": {
-        "preview": {
-          "badge": "Sample data",
-          "note": "Preview with sample data. Nothing is saved and no search is sent to Crustdata."
-        },
         "chat": {
           "title": "Sourcing agent",
           "contextLabel": "Context",
           "roleBrain": "Role Brain",
           "companyBrain": "Company Brain",
-          "logLabel": "Conversation with the sourcing agent",
-          "you": "You",
-          "agent": "Agent",
-          "thinking": "Updating the filters…",
           "inputLabel": "Message the sourcing agent",
           "inputPlaceholder": "Describe who you want, e.g. founding AEs who worked at Ramp, based in NYC",
           "inputHint": "Enter to send · Shift+Enter for a new line",
           "send": "Send",
-          "changes": "{count, plural, one {Updated # filter} other {Updated # filters}}",
-          "seed": {
-            "greeting": "The Role Brain and Company Brain are attached. Tell me who you want to find and I'll write the filters and the ranking.",
-            "prompt": "I want founding AEs who've previously worked at Ramp, based in NYC",
-            "reply": "Done. I searched for founding and early account executives in the New York City area who have Ramp in their work history, and left out anyone still at Ramp. From the Role Brain, I rank people higher if they were among the first sellers at a seed or Series A startup and sold to finance teams.",
-            "previewReply": "This preview isn't connected to the agent yet. When it is, I'll change the filters and ranking on the right from your message."
-          }
+          "notAvailable": "Chat isn't available yet. Filters can still be removed by hand below."
         },
         "strategy": {
           "tabsLabel": "Search strategy",
           "filtersTab": "Filters",
           "rankingTab": "Ranking",
-          "filtersDescription": "Who the search returns. Ask the agent to change them.",
+          "filtersDescription": "Who the search returns.",
           "rankingDescription": "How the returned people are ordered, most important first.",
           "include": "Include",
           "exclude": "Exclude",
           "excludedValue": "Excluded: {value}",
           "removeFilter": "Remove {value}",
-          "filtersEmpty": "No filters yet. Describe who you want in the chat.",
+          "removingFilter": "Removing {value}…",
+          "filtersEmpty": "No strategy yet.",
+          "filtersEmptyDescription": "This Role has no sourcing strategy yet.",
           "groups": {
             "currentTitle": "Current title",
+            "pastTitle": "Past title",
+            "anyTitle": "Any title",
+            "currentCompany": "Current company",
             "pastCompany": "Past company",
+            "industry": "Industry",
+            "seniority": "Seniority",
+            "function": "Function",
             "location": "Location",
             "companyHeadcount": "Company size",
             "experience": "Experience",
-            "currentCompany": "Current company"
+            "skills": "Skills",
+            "education": "Education",
+            "signals": "Signals",
+            "profile": "Profile"
+          },
+          "fields": {
+            "current_title": "Current title",
+            "past_title": "Past title",
+            "any_title": "Title (current or past)",
+            "headline": "Headline",
+            "profile_summary": "Profile summary",
+            "skill": "Skill",
+            "education_field_of_study": "Field of study",
+            "current_company_industry": "Current company industry",
+            "past_company_industry": "Past company industry",
+            "any_company_industry": "Company industry (current or past)",
+            "person_city": "City",
+            "person_region": "Region",
+            "person_country": "Country",
+            "current_seniority": "Current seniority",
+            "past_seniority": "Past seniority",
+            "any_seniority": "Seniority (current or past)",
+            "current_function": "Current function",
+            "past_function": "Past function",
+            "any_function": "Function (current or past)",
+            "years_of_experience": "Years of experience",
+            "current_company_headcount": "Current company size",
+            "past_company_headcount": "Past company size",
+            "current_company_tenure_years": "Tenure at current company",
+            "current_role_tenure_months": "Tenure in current role",
+            "past_role_ended_within": "Left their last role within",
+            "profile_updated_within": "Profile updated within",
+            "person_location_radius": "Within a radius",
+            "recently_changed_jobs": "Recently changed jobs",
+            "open_to_work": "Open to work",
+            "current_company": "Current company",
+            "past_company": "Past company"
+          },
+          "chipFormat": {
+            "rangeBoth": "{min, number} – {max, number}",
+            "rangeMinOnly": "{min, number}+",
+            "rangeMaxOnly": "Up to {max, number}",
+            "monthsBoth": "{min, number} – {max, number} months",
+            "monthsMinOnly": "{min, number}+ months",
+            "monthsMaxOnly": "Up to {max, number} months",
+            "radius": "Within {radius, number} km of {value}"
           },
           "weight": {
             "high": "High",
             "medium": "Medium",
             "low": "Low"
           },
+          "signals": {
+            "company_set": "Worked at one of these companies",
+            "title_match": "Title matches",
+            "promotion_velocity": "Promoted quickly",
+            "tenure_stability": "Stays at companies",
+            "experience_fit": "Experience fits",
+            "school_set": "Attended one of these schools",
+            "job_change_recency": "Changed jobs recently"
+          },
           "rankingListLabel": "Ranking criteria",
-          "rank": "{rank, number}"
+          "rankingEmpty": "No ranking criteria yet.",
+          "rank": "{rank, number}",
+          "sorts": {
+            "stable": "Stable",
+            "recently_updated": "Recently updated profiles",
+            "recently_changed_jobs": "Recently changed jobs",
+            "latest_role_start": "Latest role start",
+            "longest_company_tenure": "Longest company tenure"
+          },
+          "sortLabel": "Sort: {sort}",
+          "versionMeta": "Version {number, number} · edited by {name}",
+          "versionMetaUnknownAuthor": "Version {number, number}",
+          "notEditableArchived": "This Role is archived, so its strategy cannot be edited.",
+          "notEditableBrainNotApproved": "The Role Brain must be approved before the strategy can be edited."
         },
         "approval": {
           "title": "Approve the strategy",
-          "pending": "Check the filters and ranking, then approve them to run the search.",
-          "approved": "Approved. Changing the filters in the chat will ask you to approve again.",
           "approve": "Approve strategy",
-          "approvedBadge": "Approved",
-          "undo": "Undo approval"
+          "notAvailable": "Approval isn't available yet."
         },
         "run": {
           "title": "Run the search",
-          "sizeLabel": "People to return",
-          "sizeOption": "{count, number} people",
           "run": "Run",
-          "running": "Running…",
-          "blocked": "Approve the strategy before you run it."
+          "notAvailable": "Running a search isn't available yet."
         },
         "results": {
           "title": "Candidates",
-          "description": "{count, number} people returned, in ranked order",
-          "runningDescription": "Searching for {count, number} people…",
-          "tableCaption": "Candidates returned by the search",
-          "visibleSummary": "Showing {shown, number} of {total, number}",
-          "columns": {
-            "name": "Name",
-            "linkedin": "LinkedIn",
-            "title": "Current title",
-            "location": "Location",
-            "company": "Current company",
-            "education": "Education",
-            "trajectory": "Growth trajectory",
-            "tenure": "Tenure at company"
-          },
-          "tenure": "{years, plural, =0 {} one {# yr } other {# yrs }}{months, plural, =0 {} one {# mo} other {# mos}}",
-          "openProfile": "Open the LinkedIn profile of {name}"
+          "emptyTitle": "No candidates yet",
+          "emptyDescription": "Running a search isn't available yet."
+        },
+        "unavailableTitle": "The Sourcing tab isn't available right now",
+        "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
+        "actionFeedback": {
+          "saved": "Removed. Version {number, number} saved.",
+          "conflict": "Someone else changed this strategy. The filters below are up to date.",
+          "roleBrainNotApproved": "The Role Brain must be approved before the strategy can be edited.",
+          "roleLocked": "This Role is archived, so its strategy cannot be edited.",
+          "notFound": "That filter is no longer part of the strategy.",
+          "invalidRequest": "That request could not be understood.",
+          "unavailable": "The change could not be saved. Try again."
         }
       },
       "review": {

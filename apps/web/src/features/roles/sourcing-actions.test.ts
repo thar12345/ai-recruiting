@@ -1,0 +1,259 @@
+// @vitest-environment node
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  close: vi.fn(),
+  createDatabase: vi.fn(),
+  loadSourcingWorkspace: vi.fn(),
+  redirect: vi.fn(),
+  refresh: vi.fn(),
+  requireActiveMember: vi.fn(),
+  revalidatePath: vi.fn(),
+  saveSourcingStrategyEdit: vi.fn(),
+}));
+
+vi.mock("server-only", () => ({}));
+
+vi.mock("@provena/config/web-server", () => ({
+  loadWebServerConfig: () =>
+    Object.freeze({ databaseUrl: "postgresql://test-only" }),
+}));
+
+vi.mock("@provena/database", () => ({
+  createDatabase: mocks.createDatabase,
+}));
+
+vi.mock("next/cache", () => ({
+  refresh: mocks.refresh,
+  revalidatePath: mocks.revalidatePath,
+}));
+
+vi.mock("next/navigation", () => ({
+  redirect: mocks.redirect,
+}));
+
+vi.mock("@/lib/auth/require-member", () => ({
+  requireActiveMember: mocks.requireActiveMember,
+}));
+
+import { removeSourcingStrategyFilterAction } from "./sourcing-actions";
+import { idleSourcingActionState } from "./sourcing-action-state";
+
+const actorMemberId = "00000000-0000-4000-8000-000000000101";
+const actorAuthUserId = "00000000-0000-4000-8000-000000000201";
+const roleId = "00000000-0000-4000-8000-000000000301";
+const versionId = "00000000-0000-4000-8000-000000000401";
+const strategyId = "00000000-0000-4000-8000-000000000501";
+const idempotencyKey = "00000000-0000-4000-8000-000000000601";
+
+const spec = Object.freeze({
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: Object.freeze(["Founding Account Executive"]),
+    }),
+  ]),
+  ranking: Object.freeze([]),
+  sort: "stable",
+});
+
+function removeChipForm(
+  overrides: Readonly<Record<string, string>> = {},
+): FormData {
+  const form = new FormData();
+  const fields: Record<string, string> = {
+    chipKey: "current_title|include|Founding Account Executive",
+    currentVersionId: versionId,
+    idempotencyKey,
+    lockVersion: "1",
+    roleId,
+    ...overrides,
+  };
+  for (const [key, value] of Object.entries(fields)) form.set(key, value);
+  return form;
+}
+
+function loadedWorkspace() {
+  return Object.freeze({
+    currentVersion: Object.freeze({
+      changeReason: null,
+      createdAt: new Date("2026-09-17T00:00:00.000Z"),
+      createdByName: "Sourcing CPL",
+      criteriaDisplayText: "No ranking criteria yet.",
+      filtersDisplayText: "current title includes Founding Account Executive",
+      id: versionId,
+      source: "human_edit",
+      spec,
+      versionNumber: 1,
+    }),
+    currentVersionId: versionId,
+    latestApprovedVersionId: null,
+    lockVersion: BigInt(1),
+    outcome: "loaded",
+    roleBrainApproved: true,
+    strategyId,
+  });
+}
+
+function setUpDatabase() {
+  mocks.requireActiveMember.mockResolvedValue(
+    Object.freeze({ authUserId: actorAuthUserId, id: actorMemberId }),
+  );
+  mocks.close.mockResolvedValue(undefined);
+  mocks.createDatabase.mockReturnValue(
+    Object.freeze({
+      close: mocks.close,
+      loadSourcingWorkspace: mocks.loadSourcingWorkspace,
+      saveSourcingStrategyEdit: mocks.saveSourcingStrategyEdit,
+    }),
+  );
+}
+
+describe("removeSourcingStrategyFilterAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setUpDatabase();
+  });
+
+  it("saves the removal and reports the new version", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(loadedWorkspace());
+    mocks.saveSourcingStrategyEdit.mockResolvedValue(
+      Object.freeze({
+        lockVersion: BigInt(2),
+        outcome: "saved",
+        strategyId,
+        versionId: "00000000-0000-4000-8000-000000000402",
+        versionNumber: 2,
+      }),
+    );
+
+    const result = await removeSourcingStrategyFilterAction(
+      idleSourcingActionState,
+      removeChipForm(),
+    );
+
+    expect(result).toEqual({
+      lockVersion: "2",
+      status: "success",
+      versionId: "00000000-0000-4000-8000-000000000402",
+      versionNumber: 2,
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing`,
+    );
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("reports invalid-request on malformed form data", async () => {
+    const result = await removeSourcingStrategyFilterAction(
+      idleSourcingActionState,
+      removeChipForm({ idempotencyKey: "not-a-uuid" }),
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.requireActiveMember).toHaveBeenCalledOnce();
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("reports invalid-request on an unexpected extra field", async () => {
+    const form = removeChipForm();
+    form.set("extra", "value");
+    const result = await removeSourcingStrategyFilterAction(
+      idleSourcingActionState,
+      form,
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+  });
+
+  it("reports unavailable when the database throws", async () => {
+    mocks.loadSourcingWorkspace.mockRejectedValue(new Error("boom"));
+    const result = await removeSourcingStrategyFilterAction(
+      idleSourcingActionState,
+      removeChipForm(),
+    );
+    expect(result).toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("redirects a forbidden actor", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(
+      Object.freeze({ outcome: "actor_forbidden" }),
+    );
+    await removeSourcingStrategyFilterAction(
+      idleSourcingActionState,
+      removeChipForm(),
+    );
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+  });
+
+  it("reports a conflict and refreshes the stale chips", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(loadedWorkspace());
+    mocks.saveSourcingStrategyEdit.mockResolvedValue(
+      Object.freeze({
+        lockVersion: null,
+        outcome: "conflict",
+        strategyId: null,
+        versionId: null,
+        versionNumber: null,
+      }),
+    );
+    const result = await removeSourcingStrategyFilterAction(
+      idleSourcingActionState,
+      removeChipForm(),
+    );
+    expect(result).toEqual({ code: "conflict", status: "error" });
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing`,
+    );
+  });
+
+  it.each([
+    ["role_locked", "role-locked"],
+    ["role_brain_not_approved", "role-brain-not-approved"],
+    ["role_not_found", "not-found"],
+    ["invalid_request", "invalid-request"],
+  ] as const)("maps the save outcome %s to %s", async (outcome, code) => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(loadedWorkspace());
+    mocks.saveSourcingStrategyEdit.mockResolvedValue(
+      Object.freeze({
+        lockVersion: null,
+        outcome,
+        strategyId: null,
+        versionId: null,
+        versionNumber: null,
+      }),
+    );
+    const result = await removeSourcingStrategyFilterAction(
+      idleSourcingActionState,
+      removeChipForm(),
+    );
+    expect(result).toEqual({ code, status: "error" });
+  });
+
+  it("reports not-found for a chip that is no longer part of the strategy", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(loadedWorkspace());
+    const result = await removeSourcingStrategyFilterAction(
+      idleSourcingActionState,
+      removeChipForm({ chipKey: "unknown|include|nothing" }),
+    );
+    expect(result).toEqual({ code: "not-found", status: "error" });
+    expect(mocks.saveSourcingStrategyEdit).not.toHaveBeenCalled();
+  });
+
+  it("reports a conflict without saving when the posted version is stale", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(loadedWorkspace());
+    const result = await removeSourcingStrategyFilterAction(
+      idleSourcingActionState,
+      removeChipForm({ lockVersion: "0" }),
+    );
+    expect(result).toEqual({ code: "conflict", status: "error" });
+    expect(mocks.saveSourcingStrategyEdit).not.toHaveBeenCalled();
+  });
+});

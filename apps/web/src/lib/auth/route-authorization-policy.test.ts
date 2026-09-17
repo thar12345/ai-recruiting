@@ -117,6 +117,7 @@ describe("web authorization inventory", () => {
       "features/roles/role-brain/review-actions.ts",
       "features/roles/role-brain/transcript-actions.ts",
       "features/roles/role-intake-actions.ts",
+      "features/roles/sourcing-actions.ts",
       "features/settings/member-actions.ts",
       "lib/auth/actions.ts",
     ]);
@@ -144,6 +145,7 @@ describe("web authorization inventory", () => {
       "features/roles/role-brain/review-actions.ts",
       "features/roles/role-brain/transcript-actions.ts",
       "features/roles/role-intake-actions.ts",
+      "features/roles/sourcing-actions.ts",
       "features/settings/member-actions.ts",
     ]) {
       const source = readFileSync(path.join(sourceDirectory, file), "utf8");
