@@ -3,7 +3,7 @@
 -- asserted here.
 begin;
 
-select plan(29);
+select plan(30);
 
 select ok(
   exists (
@@ -529,6 +529,29 @@ select is(
   'conflict',
   'a human edit needs a base version; a Role with no strategy root refuses as a conflict'
 );
+
+select is(
+  (
+    select refused.outcome
+    from private.save_sourcing_strategy_edit(
+      '00000000-0000-4000-8000-000000013811',
+      '00000000-0000-4000-8000-000000013801',
+      '00000000-0000-4000-8000-000000013834',
+      0, '00000000-0000-4000-8000-000000013871',
+      '{"filters":[],"ranking":[],"sort":"stable"}'::jsonb,
+      'No filters', 'No ranking', 'Removed a filter',
+      'sourcing-stale-brain',
+      '00000000-0000-4000-8000-0000000138f1'
+    ) as refused
+  ),
+  'role_brain_not_approved',
+  'a Brain edited after its last approval refuses the edit until it is approved again'
+);
+
+-- The edited Brain version is approved, which is what reopens the door.
+update app.role_brains
+set latest_approved_version_id = '00000000-0000-4000-8000-000000013855'
+where id = '00000000-0000-4000-8000-000000013844';
 
 -- ---------------------------------------------------------------------------
 -- The first human edit
