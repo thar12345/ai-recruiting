@@ -430,11 +430,12 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and both runtime minimums are `20260917010000`, because
-the web and worker runtimes call the Triage intake and inbox functions; the
-database compatibility floor stays `20260916140000`. The Triage and reply stop
-cascade revisions are additive and do not move the floor. The email-history
-budget revision advances the floor because older workers lack its mandatory durable
+The checked maximum is `20260917043000`; both runtime minimums and the database
+compatibility floor are `20260917042941`, because the Strategy and Sourcing lane
+removal dropped tables and functions older runtimes still reference. The Triage,
+reply stop cascade and unmatched-reply Role revisions are additive and do not
+move the floor. The email-history budget revision advanced the floor
+because older workers lack its mandatory durable
 admission and could bypass the shared limit. It requires a coordinated runtime
 upgrade and is not eligible for the ordinary additive hosted rollout. The checked
 source does not update an operator or hosted database by itself; hosted release
@@ -1335,7 +1336,17 @@ Create the reusable infrastructure foundation in this order:
     helper takes no locks, so its caller must already hold that order. It is
     granted to no runtime role, refuses null or unknown input, and is safe to
     replay. Suite 137 rebuilds the original function, proves it byte-identical
-    by digest, and compares every app-schema row both versions write. No table,
+    by digest, and compares every app-schema row both versions write.
+    No table, grant, provider call or runtime-floor increase is introduced.
+
+43. the unmatched-reply Role revision `20260917043000` replaces one statement
+    of `private.load_member_sending_facets`: `unmatchedReplyCount` counts an
+    unmatched reply on the Role of the sending domain whose mailbox is its `to`
+    participant, the join Triage resolves an unmatched thread through, instead
+    of on `messages.role_id`, which `record_unattributed_inbound` never sets.
+    A retired mailbox keeps its Role, so replies to it still count there. The
+    facet's signature, document, grants and the global Settings count are
+    unchanged. Suite 138 records every reply through the producer. No table,
     grant, provider call or runtime-floor increase is introduced.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable

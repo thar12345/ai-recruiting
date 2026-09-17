@@ -167,7 +167,9 @@ operator enrollments or authorizes provider release.
 
 The protected Member Sending projection and controls are stored too. One
 page-scoped read returns a facet for every requested Campaign Membership and the
-Role-wide unmatched-reply count independently of whether that page is empty. It
+Role-wide unmatched-reply count independently of whether that page is empty;
+an unmatched reply has no Role of its own, so it counts on the Role whose
+mailbox received it, retired mailboxes included. It
 chooses the non-terminal enrollment when one exists, otherwise the newest
 terminal enrollment by `(created_at, id)`, so a successor always hides the
 superseded row. Mailbox identity, independent holds, pending provider controls,

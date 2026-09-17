@@ -13,13 +13,14 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("requires the revision that removed the Strategy and Sourcing lanes", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260917042941");
+  it("accepts the receiving-mailbox unmatched count after the Strategy and Sourcing removal", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260917043000");
     // Web and worker code no longer references the dropped Strategy/Sourcing
-    // tables and functions, so both floors move to the removal revision; it
-    // follows the additive Triage intake and inbox revision (20260917010000).
+    // tables and functions, so both floors stay at the removal revision.
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917042941");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917042941");
+    // The unmatched-reply count changed its derivation, not the facet's
+    // signature or document, so the stored compatibility floor does not move.
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260917042941");
   });
   it.each([

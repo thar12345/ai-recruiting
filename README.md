@@ -270,7 +270,8 @@ These paths still require the independent provider/release gates and authority.
 
 SND-16 adds the protected Member Sending handoff consumed by Publish. Its
 page-scoped reader returns one facet per requested Campaign Membership and a
-Role-wide unmatched-reply count even for an empty page. A non-terminal
+Role-wide unmatched-reply count even for an empty page, derived through the
+mailbox that received each unmatched reply. A non-terminal
 enrollment wins; otherwise the newest terminal row by `(created_at, id)` is
 shown, so reassignment history cannot displace its successor. The projection
 keeps mailbox identity, independent holds, pending provider control, reply
