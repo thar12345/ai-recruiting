@@ -692,10 +692,24 @@ recovery successor was queued. This creates no provider subscription, calls no
 provider and sends no email. Triage's `accept-reply-v1` now consumes each
 handoff through `private.accept_reply_handoff`, and a local disposable-only
 `pnpm triage:backfill` accepts aged handoffs one per transaction; a
-classification is requested only when the workflows-only exact-`1`
-`TRIAGE_CLASSIFIER_ENABLED` gate and the shared OpenAI key are both present, and nothing consumes it yet. The production
-`/triage` route still renders a read-only unavailable boundary with no fixture
-candidates, unread counts or enabled actions until the Triage screen lands.
+classification is requested only when the exact-`1`
+`TRIAGE_CLASSIFIER_ENABLED` gate and the shared OpenAI key are both present, and `classify-reply-v1` selects the OpenAI
+reply classifier only with that gate, the shared key and an active prompt. The
+`/triage` route is behind the web-only exact-`1` `TRIAGE_INBOX_ENABLED` gate,
+default off. Closed, it renders the read-only unavailable boundary, the shell
+makes no badge read, and the Outreach Members card and Settings sending health
+keep their unmatched-reply copy. Open, it loads the persisted inbox, counts,
+filter options and a `?thread=` deep link as independent regions, the sidebar
+badge counts unread open threads plus unmatched ones under the Member's scope
+(absent at zero or when unavailable), and both unmatched-reply counts link into
+the Unmatched tab. With the inbox gate open, opening a thread (marking it read),
+relabelling, a label note, a tag and Classify again write PostgreSQL; Classify
+again appends an outbox row that reaches OpenAI through `classify-reply-v1` only
+with the classifier gate, the shared key and an active prompt. Web reads
+`TRIAGE_CLASSIFIER_ENABLED` for Classify again, and with it off the press
+records the reply as not enabled. Submit, Decline, Reply and Not interested stay disabled; nothing closes a
+thread, stops at the provider or sends a reply. Hosted web deploys forward both
+gates from repository variables.
 
 The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,

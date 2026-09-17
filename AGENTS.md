@@ -192,15 +192,28 @@ provider row. Runtime-dependent mutations remain default-off.
 Triage's persisted consumer exists: `accept-reply-v1` consumes each reply
 handoff through `private.accept_reply_handoff`, which accepts the reply once,
 moves a matched candidacy to Replied, acknowledges the exact generation and
-requests a classification only when the workflows-only exact-`1`
-`TRIAGE_CLASSIFIER_ENABLED` gate is on; nothing consumes that request yet. A
-local, disposable-only `pnpm triage:backfill` accepts aged handoffs one per
-transaction without spending Sending's backfill budget. The production
-`/triage` route is still an explicit unavailable boundary while the Triage
-screen has not landed. It renders no
-fixture replies, counts, classifications or enabled reply actions. The richer
-Triage fixture component remains unmounted from production navigation for
-development reference only.
+requests a classification only when the exact-`1` `TRIAGE_CLASSIFIER_ENABLED`
+gate is on; `classify-reply-v1` selects the OpenAI reply classifier only with
+that gate, the shared key and an active prompt. A local, disposable-only
+`pnpm triage:backfill` accepts aged handoffs one per transaction without
+spending Sending's backfill budget. The `/triage` route is behind the web-only
+exact-`1` `TRIAGE_INBOX_ENABLED` gate, default off. Closed, it renders the
+explicit unavailable boundary, the shell draws no badge and makes no badge
+read, and the Outreach Members card and Settings sending health keep their
+"not available yet" unmatched-reply copy. Open, the route loads the persisted
+inbox, counts, Company and Role filter options and a `?thread=` deep link as
+independent regions; the sidebar badge counts unread open threads plus
+unmatched ones under the Member's scope and is absent at zero or when the read
+fails; and those two unmatched-reply counts link into the Unmatched tab. With
+the inbox gate open, opening a thread (which marks it read), relabelling it,
+noting why, tagging it and Classify again write PostgreSQL through their
+protected commands. Classify again appends an outbox row that reaches OpenAI
+through `classify-reply-v1` only with the classifier gate, the shared key and an
+active prompt; web reads `TRIAGE_CLASSIFIER_ENABLED` for it, and with that gate
+off the press records the reply as not enabled. Submit, Decline,
+Reply and Not interested stay disabled as not available yet, and nothing
+closes a thread, stops at the provider or sends a reply. Hosted web deploys
+forward both gates from repository variables.
 
 An active Member can request an exact Role-and-enrollment-bound Stop or resume an enrollment
 paused only because its mailbox was unusable. Both append scoped, immutable

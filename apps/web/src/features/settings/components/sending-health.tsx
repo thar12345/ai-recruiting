@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { CircleAlertIcon, TriangleAlertIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 
@@ -8,15 +9,45 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { SettingsConnectionView } from "@/features/settings/settings-connection-data";
 import type { SettingsSendingHealthView } from "@/features/settings/settings-sending-health-data";
+import { triageHref } from "@/features/triage/triage-search-params";
 
 type WindowKind = "allTime" | "sevenDay";
+
+/** Every unmatched reply across Roles, so the link widens Triage to All roles. */
+const unmatchedTriageHref = triageHref({
+  scope: "all_roles",
+  tab: "unmatched",
+});
+
+function UnmatchedReplies({
+  count,
+  triageInboxEnabled,
+}: Readonly<{ count: number; triageInboxEnabled: boolean }>) {
+  const t = useTranslations("Product.Settings.connections.instantly.health");
+  if (count === 0) return null;
+  return triageInboxEnabled ? (
+    <p className="text-sm">
+      <Link
+        href={unmatchedTriageHref}
+        className="font-medium text-primary underline underline-offset-4 hover:text-primary-hover"
+      >
+        {t("unmatchedTriage", { count })}
+      </Link>
+    </p>
+  ) : (
+    <p className="text-sm">{t("unmatched", { count })}</p>
+  );
+}
 
 export function SendingHealth({
   connection,
   health,
+  triageInboxEnabled = false,
 }: Readonly<{
   connection: SettingsConnectionView | null;
   health: SettingsSendingHealthView;
+  /** Open, the unmatched count links to Triage; closed, today's copy stays. */
+  triageInboxEnabled?: boolean;
 }>) {
   const t = useTranslations("Product.Settings.connections.instantly.health");
   const format = useFormatter();
@@ -43,11 +74,12 @@ export function SendingHealth({
           <CircleAlertIcon />
           <AlertDescription>{t("unavailable")}</AlertDescription>
         </Alert>
-        {connection !== null && connection.globalUnmatchedReplyCount > 0 ? (
-          <p className="text-sm">
-            {t("unmatched", { count: connection.globalUnmatchedReplyCount })}
-          </p>
-        ) : null}
+        {connection === null ? null : (
+          <UnmatchedReplies
+            count={connection.globalUnmatchedReplyCount}
+            triageInboxEnabled={triageInboxEnabled}
+          />
+        )}
       </section>
     );
   }
@@ -186,11 +218,12 @@ export function SendingHealth({
           );
         })}
       </div>
-      {connection !== null && connection.globalUnmatchedReplyCount > 0 ? (
-        <p className="text-sm">
-          {t("unmatched", { count: connection.globalUnmatchedReplyCount })}
-        </p>
-      ) : null}
+      {connection === null ? null : (
+        <UnmatchedReplies
+          count={connection.globalUnmatchedReplyCount}
+          triageInboxEnabled={triageInboxEnabled}
+        />
+      )}
       {health.operatorAttentionCount > 0 ? (
         <p className="text-sm">
           {t("operator", { count: health.operatorAttentionCount })}

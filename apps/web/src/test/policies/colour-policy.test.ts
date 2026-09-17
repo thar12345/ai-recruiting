@@ -1214,6 +1214,48 @@ describe("semantic colour policy", () => {
       "imperative-colour-style",
     ],
     [
+      "a replaced stylesheet whose receiver is unknown",
+      "document.adoptedStyleSheets[0].replace(rule);",
+      "imperative-colour-style",
+    ],
+    [
+      "a replaced stylesheet given a string and a padding argument",
+      'sheet.replace(".x { color: var(--rogue); }", 0);',
+      "imperative-colour-style",
+    ],
+    [
+      "a replaced stylesheet given a spread after a regex",
+      "sheet.replace(/x/u, ...rules);",
+      "imperative-colour-style",
+    ],
+    [
+      "a stylesheet replace that shadows a router binding",
+      [
+        'import { useRouter } from "next/navigation";',
+        "const router = useRouter();",
+        "function apply(router: CSSStyleSheet) { router.replace(rule); }",
+      ].join("\n"),
+      "imperative-colour-style",
+    ],
+    [
+      "a stylesheet replace through a let binding named like a router",
+      [
+        'import { useRouter } from "next/navigation";',
+        "let router = useRouter();",
+        "router.replace(rule);",
+      ].join("\n"),
+      "imperative-colour-style",
+    ],
+    [
+      "a stylesheet replace through a router hook not from Next",
+      [
+        'import { useRouter } from "./sheets";',
+        "const router = useRouter();",
+        "router.replace(rule);",
+      ].join("\n"),
+      "imperative-colour-style",
+    ],
+    [
       "a createElement style prop",
       'React.createElement("div", { style: styles });',
       "dynamic-inline-style",
@@ -1332,6 +1374,27 @@ describe("semantic colour policy", () => {
 
     expect(codes).toContain("raw-svg-colour");
     expect(codes).toContain("inline-colour-style");
+  });
+
+  it("does not mistake Next router or string replacement for a stylesheet", () => {
+    expect(
+      auditFixture({
+        files: [
+          {
+            path: "src/fixture.tsx",
+            source: [
+              'import { useRouter as useAppRouter } from "next/navigation";',
+              "export function useFixture(text: string) {",
+              "  const router = useAppRouter();",
+              '  router.replace("/triage", { scroll: false });',
+              '  router.replace("/triage");',
+              '  return (text ?? "").replace(/\\s+/gu, " ");',
+              "}",
+            ].join("\n"),
+          },
+        ],
+      }),
+    ).toEqual([]);
   });
 
   it("allows local JSX SVG paint servers with semantic fallbacks", () => {

@@ -291,6 +291,21 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
     "apps/web/src/features/roles/sourcing-run/sourcing-run-panel.tsx",
     new Set(["setInterval", "clearInterval"]),
   ],
+  // The Triage refresh owner checks visible overlays and owns one browser timer.
+  [
+    "apps/web/src/features/triage/components/triage-refresher.tsx",
+    new Set(["getComputedStyle", "setInterval", "clearInterval"]),
+  ],
+  // TS1 selects a thread only where the list and thread sit side by side.
+  [
+    "apps/web/src/features/triage/components/inbox-list.tsx",
+    new Set(["matchMedia"]),
+  ],
+  // The reply search settles on one debounce timer before it navigates.
+  [
+    "apps/web/src/features/triage/components/list-controls.tsx",
+    new Set(["setTimeout", "clearTimeout"]),
+  ],
   // Isolated synthetic child denies network while importing the actual manual CLI.
   ["scripts/providers/crustdata-probe-cases.ts", new Set(["fetch"])],
   ["apps/web/e2e/app.spec.ts", new Set(["getComputedStyle", "localStorage"])],

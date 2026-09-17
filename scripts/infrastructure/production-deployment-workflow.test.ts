@@ -579,6 +579,8 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
     "SENTRY_DSN",
+    "TRIAGE_CLASSIFIER_ENABLED",
+    "TRIAGE_INBOX_ENABLED",
     "WORKFLOWS_INTERNAL_BASE_URL",
     "WORKFLOWS_ORIGIN",
   ]);
@@ -592,6 +594,12 @@ test("builds and deploys the complete generic web runtime projection", () => {
     /OTEL_EXPORTER_OTLP_HEADERS: \$\{\{ secrets[.]SENTRY_WEB_OTLP_HEADERS \}\}/u,
   );
   assert.doesNotMatch(deployment, /SENTRY_WORKFLOWS_(?:DSN|OTLP)/u);
+  for (const gate of ["TRIAGE_INBOX_ENABLED", "TRIAGE_CLASSIFIER_ENABLED"]) {
+    assert.match(
+      deployment,
+      new RegExp(`${gate}: \\$\\{\\{ vars[.]${gate} \\}\\}`, "u"),
+    );
+  }
   assert.doesNotMatch(
     deployment,
     /--env="(?:DIRECT_URL|INNGEST_API_KEY|SENTRY_AUTH_TOKEN|SENTRY_ORG|SENTRY_PROJECT|VERCEL_TOKEN|WORKER_DATABASE_URL)=/u,
@@ -706,6 +714,10 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   const preflight = step(
     "Preflight production release configuration",
     "Preflight production Inngest API",
+  );
+  assert.match(
+    preflight,
+    /TRIAGE_INBOX_ENABLED: \$\{\{ vars[.]TRIAGE_INBOX_ENABLED \}\}/u,
   );
   assert.match(
     preflight,

@@ -282,12 +282,12 @@ positions below.
 
 **Acceptance:**
 
-- [ ] TS1–TS30, TS49–TS56 and TS59 render from loaders (Decline, Not interested, Submit, Reply buttons present but disabled with reason `not available yet` until phases 2/3; the Unmatched workspace shows the reply with linking disabled and "Linking is not available yet.").
-- [ ] Flows C1–C6 and L1–L6 work against the real database; relabel conflict names the last actor; refresh every 20 s never moves selection or focus; while a dialog or composer is open the list and counts pause but the open thread's messages keep polling; scope defaults to My roles on every entry.
-- [ ] Deep link `?thread=` opens the thread and survives reload; unknown thread → TS54.
-- [ ] Badge counts unread open + unmatched under scope; absent at zero and when unavailable.
-- [ ] Gate off renders the existing unavailable screen and leaves Outreach/Settings copy unchanged.
-- [ ] Axe and landmarks pass at 1440/768/390 and 200 %; no lowercase "member", no "Paused".
+- [x] TS1–TS30, TS49–TS56 and TS59 render from loaders (Decline, Not interested, Submit, Reply buttons present but disabled with reason `not available yet` until phases 2/3; the Unmatched workspace shows the reply with linking disabled and "Linking is not available yet.").
+- [x] Flows C1–C6 and L1–L6 work against the real database; relabel conflict names the last actor; refresh every 20 s never moves selection or focus; while a dialog or composer is open the list and counts pause but the open thread's messages keep polling; scope defaults to My roles on every entry.
+- [x] Deep link `?thread=` opens the thread and survives reload; unknown thread → TS54.
+- [x] Badge counts unread open + unmatched under scope; absent at zero and when unavailable.
+- [x] Gate off renders the existing unavailable screen and leaves Outreach/Settings copy unchanged.
+- [x] Axe and landmarks pass at 1440/768/390 and 200 %; no lowercase "member", no "Paused".
 
 **Validation:** component tests, `pnpm test:e2e` with a direct-SQL fixture of matched, unmatched, awaiting-content and closed threads, `pnpm check`.
 
@@ -506,6 +506,7 @@ are minted at assignment; the Linear project's milestones mirror the phases.
 - 2026-09-17 — TRI-03 implemented on `feat/triage-intake-worker` (stacked on `feat/triage-intake-migration`): `accept-reply-v1` consumes `provena/reply.classify.requested.v1` and acknowledges the exact generation; `pnpm triage:backfill` accepts due handoffs one per transaction, local only; `TRIAGE_CLASSIFIER_ENABLED` added (workflows, exact `1`); deploy registries at 52 functions. Hosted catch-up of aged handoffs needs a third reconcile hook in SND-T2 (X2). Next: TRI-04 rebased onto this.
 - 2026-09-17 — TRI-05 implemented on `feat/triage-loaders` (stacked on `feat/triage-intake-migration`): four never-throwing loaders, a view model mapping the thread read to every §B pill, §E banner, §F reason and TS56 through the domain derivations, T18 scope fallback; typed codes only, copy left to TRI-06. Reviewed; six findings fixed. Next: TRI-06 after TRI-04.
 - 2026-09-17 — TRI-04 implemented on `feat/triage-classifier` (stacked on `feat/triage-intake-worker`): OpenAI reply classifier adapter, `classify-reply-v1`, content-arrived hook use case for SND-T2a; gate and key select the real adapter; deploy registries at 54 with the gate passed to hosted workers (default off). Reviewed; findings fixed. Next: TRI-06.
+- 2026-09-17 — TRI-06 implemented on `feat/triage-tab` (stacked on `feat/triage-classifier`, merging `feat/triage-loaders`): the gated Triage tab, list, thread, open/relabel/note/tag/Classify again, badge and touchpoints; CI `Verify` ran the Triage browser suite green (C1–C6, L1–L6, deep link, badge, axe at four widths and 200 %). Phase-1 decisions: sections instead of nested landmarks, Open Company page and Open candidate hidden until phase 2, drafted copy awaiting owner approval (listed in the PR). Next: TRI-07 after SND-T2a, SND-T3a and SND-T4 merge.
 
 ## Completion and archive
 

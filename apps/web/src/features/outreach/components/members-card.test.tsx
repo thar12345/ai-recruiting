@@ -1,3 +1,4 @@
+import type { Route } from "next";
 import {
   act,
   fireEvent,
@@ -660,6 +661,24 @@ describe("persisted Members card", () => {
     );
     expect(screen.getByText(/2 email replies await a match/u)).toBeVisible();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("links unmatched replies to Triage only when the inbox is open", () => {
+    const href =
+      "/triage?tab=unmatched&role=11111111-1111-4111-8111-111111111111";
+    renderWithIntl(
+      <MembersCard
+        data={data({ unmatchedReplies: 2 })}
+        gate="open"
+        triageUnmatchedHref={href as Route}
+      />,
+    );
+    expect(
+      screen.getByRole("link", { name: "2 unmatched replies → Triage" }),
+    ).toHaveAttribute("href", href);
+    expect(
+      screen.queryByText(/Reply matching is not available here yet/u),
+    ).not.toBeInTheDocument();
   });
 
   it("does not poll a hidden page, hidden closed overlay, or active dismissal incorrectly", () => {

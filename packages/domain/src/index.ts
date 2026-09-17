@@ -688,3 +688,7 @@ export {
   type TriageCandidateReplySources,
   type TriageCandidateReplyViolation,
 } from "./triage/reply-grounding.ts";
+export {
+  splitTriageQuotedText,
+  type TriageQuotedTextSplit,
+} from "./triage/quoted-text.ts";

@@ -887,3 +887,14 @@ export function toTriageThreadView(
     thread,
   });
 }
+
+/**
+ * Decision 7: an unmatched sender's display name is quoted only when it looks
+ * like a fragment, a single token ending in "." or of at most two characters.
+ */
+export function isTriageNameFragment(name: string): boolean {
+  const trimmed = name.trim();
+  return (
+    [...trimmed].length <= 2 || (!/\s/u.test(trimmed) && trimmed.endsWith("."))
+  );
+}

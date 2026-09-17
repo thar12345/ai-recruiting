@@ -174,5 +174,8 @@ test("sending admission builds before the bounded server-start wait", async () =
   );
   assert.match(suite, /command: "pnpm exec next start /u);
   assert.doesNotMatch(suite, /pnpm build/u);
-  assert.match(suite, /environment: \{ SENDING_RELEASE_ENABLED: "1" \}/u);
+  assert.match(
+    suite,
+    /environment: \{ SENDING_RELEASE_ENABLED: "1", TRIAGE_INBOX_ENABLED: "" \}/u,
+  );
 });

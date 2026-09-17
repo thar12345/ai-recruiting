@@ -1,0 +1,156 @@
+import type { TriageInboxCursor } from "@provena/application";
+import type { ReplyLabel, TriageEdgeTag } from "@provena/domain";
+
+import type {
+  TriageInboxView,
+  TriageRegionData,
+  TriageThreadConflict,
+  TriageThreadViewModel,
+} from "./view-model";
+
+/**
+ * What each Triage Server Action answers. It sits apart from
+ * `triage-actions.ts` for the reason `campaign-review-action-state.ts` does:
+ * the thread pane imports these unions without dragging that module's
+ * `server-only` imports into the browser bundle.
+ *
+ * Every action refuses with `not_enabled` while `TRIAGE_INBOX_ENABLED` is off,
+ * before any database call. `unavailable` is a thrown error, a refused actor
+ * or an outcome the screen has no drawing for; the server logs it with a
+ * correlation id and the screen says only that it did not save.
+ */
+
+type Refusal<Code extends string> = Readonly<{ code: Code; status: "error" }>;
+
+type CommonRefusalCode = "not_enabled" | "not_found" | "unavailable";
+
+/**
+ * Another Member moved the thread first (TS14, TS33). The name is null when
+ * the newest change was a reply rather than a Member, which reads "Changed
+ * just now". Nothing was written.
+ */
+export type TriageConflictActionState = Readonly<{
+  lastActorDisplayName: string | null;
+  status: "conflict";
+  triageLockVersion: number;
+}>;
+
+/**
+ * The thread moved under the press in a way the read already describes, so
+ * the screen refreshes and the view model re-derives what is offered. Nothing
+ * was written and nothing is said.
+ */
+export type TriageStaleActionState = Readonly<{ status: "stale" }>;
+
+/** Opening is not a decision: it takes no version and never conflicts. */
+export type OpenTriageThreadActionState =
+  | Readonly<{ status: "opened" }>
+  | Readonly<{ status: "already_open" }>
+  | Refusal<CommonRefusalCode>;
+
+export type RelabelTriageThreadInput = Readonly<{
+  conversationId: string;
+  expectedLockVersion: number;
+  /**
+   * One per intent: kept while retrying `unavailable`, rotated after success,
+   * a conflict or `idempotency_conflict`.
+   */
+  idempotencyKey: string;
+  label: ReplyLabel;
+}>;
+
+export type RelabelTriageThreadActionState =
+  /** TS13: `labelEventId` is what Save note attaches to. */
+  | Readonly<{
+      label: ReplyLabel;
+      labelEventId: string;
+      status: "relabelled";
+      triageLockVersion: number;
+    }>
+  /** The label already reads this; no confirmation is drawn. */
+  | Readonly<{ status: "unchanged" }>
+  | TriageConflictActionState
+  /** `awaiting_content` or `thread_unmatched`. */
+  | TriageStaleActionState
+  | Refusal<CommonRefusalCode | "idempotency_conflict" | "invalid">;
+
+export type AnnotateReplyLabelEventInput = Readonly<{
+  labelEventId: string;
+  /** 1 to 500 characters after trimming. */
+  note: string;
+}>;
+
+export type AnnotateReplyLabelEventActionState =
+  | Readonly<{ status: "annotated" }>
+  | Refusal<
+      | CommonRefusalCode
+      | "already_annotated"
+      | "invalid"
+      /** A newer correction replaced the one this note explains. */
+      | "not_your_correction"
+    >;
+
+export type TagTriageThreadInput = Readonly<{
+  /** Required for `alternate_email`, null for every other tag; at most 320. */
+  alternateAddress: string | null;
+  conversationId: string;
+  /** At most 500 characters; null when blank. */
+  detail: string | null;
+  expectedLockVersion: number;
+  idempotencyKey: string;
+  type: TriageEdgeTag;
+}>;
+
+export type TagTriageThreadActionState =
+  | Readonly<{ status: "tagged"; triageLockVersion: number }>
+  | TriageConflictActionState
+  /** `thread_unmatched`. */
+  | TriageStaleActionState
+  | Refusal<
+      | CommonRefusalCode
+      | "idempotency_conflict"
+      | "invalid"
+      /** The tag and address do not go together; drawn against Address. */
+      | "invalid_tag"
+    >;
+
+export type ClassifyAgainInput = Readonly<{
+  /** `TriageThreadView.latestReplyMessageId`. */
+  messageId: string;
+}>;
+
+export type ClassifyAgainActionState =
+  /** TS20 after the refresh. */
+  | Readonly<{ status: "requested" }>
+  /**
+   * The command refused for a reason the read now shows: already labelled, a
+   * Member's label, a job already live, content or match missing, or the
+   * classifier gate or prompt off (TS22, TS23).
+   */
+  | TriageStaleActionState
+  | Refusal<CommonRefusalCode | "retry_limit_reached">;
+
+export type LoadMoreTriageInboxInput = Readonly<{
+  companyId: string | null;
+  /** The previous page's `nextCursor`; the server parses it as untrusted. */
+  cursor: TriageInboxCursor;
+  includeClosed: boolean;
+  roleId: string | null;
+  /** The scope the first page resolved to, never null. */
+  scope: TriageInboxView["scope"];
+  search: string | null;
+  tab: TriageInboxView["tab"];
+}>;
+
+export type LoadMoreTriageInboxActionState =
+  TriageRegionData<TriageInboxView> | Readonly<{ status: "not_enabled" }>;
+
+export type RefreshTriageThreadActionState =
+  TriageRegionData<TriageThreadViewModel> | Readonly<{ status: "not_enabled" }>;
+
+/** The view model's conflict input, from a refused command's answer. */
+export function toTriageThreadConflict(
+  state: TriageConflictActionState,
+): TriageThreadConflict {
+  return Object.freeze({ changedByDisplayName: state.lastActorDisplayName });
+}

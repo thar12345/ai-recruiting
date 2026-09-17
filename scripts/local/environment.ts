@@ -50,6 +50,8 @@ export function createLocalEnvironmentBundle(
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: supabase.publishableKey,
     NEXT_PUBLIC_SENTRY_DSN: "",
     DATABASE_URL: localWebDatabaseUrl,
+    TRIAGE_INBOX_ENABLED: "",
+    TRIAGE_CLASSIFIER_ENABLED: "",
   } as const;
   const workflows = {
     ...sharedEnvironment,
@@ -77,7 +79,6 @@ export function createLocalEnvironmentBundle(
       OPENAI_API_KEY: "",
       SND06_INACTIVE_CAMPAIGN_ENABLED: "",
       INSTANTLY_PROVIDER_EXECUTION_ENABLED: "",
-      TRIAGE_CLASSIFIER_ENABLED: "",
       INSTANTLY_API_KEY: "",
       INSTANTLY_WEBHOOK_SECRET: "",
     },

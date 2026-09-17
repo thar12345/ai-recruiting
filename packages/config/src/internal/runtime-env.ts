@@ -42,6 +42,8 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
   "SENDING_RELEASE_ENABLED",
+  "TRIAGE_INBOX_ENABLED",
+  "TRIAGE_CLASSIFIER_ENABLED",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
@@ -96,6 +98,8 @@ const webServerSchema = z.object({
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
   SENDING_RELEASE_ENABLED: optionalEnabledSchema,
+  TRIAGE_INBOX_ENABLED: optionalEnabledSchema,
+  TRIAGE_CLASSIFIER_ENABLED: optionalEnabledSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
@@ -154,6 +158,13 @@ export interface WebServerConfig {
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
   readonly sendingReleaseEnabled: boolean;
+  /** Exact-`1` `TRIAGE_INBOX_ENABLED` opens the Triage tab, badge and actions. */
+  readonly triageInboxEnabled: boolean;
+  /**
+   * Exact-`1` `TRIAGE_CLASSIFIER_ENABLED`, the same decision the workers read.
+   * Web passes it to Classify again because the database cannot read it.
+   */
+  readonly triageClassifierEnabled: boolean;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
   readonly otelExporterOtlpHeaders?: string;
@@ -300,6 +311,8 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
     SENDING_RELEASE_ENABLED: environment.SENDING_RELEASE_ENABLED,
+    TRIAGE_INBOX_ENABLED: environment.TRIAGE_INBOX_ENABLED,
+    TRIAGE_CLASSIFIER_ENABLED: environment.TRIAGE_CLASSIFIER_ENABLED,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
@@ -401,6 +414,8 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
     sendingReleaseEnabled: parsed.SENDING_RELEASE_ENABLED === "1",
+    triageInboxEnabled: parsed.TRIAGE_INBOX_ENABLED === "1",
+    triageClassifierEnabled: parsed.TRIAGE_CLASSIFIER_ENABLED === "1",
     ...(parsed.SENTRY_DSN === undefined
       ? {}
       : { sentryDsn: parsed.SENTRY_DSN }),
