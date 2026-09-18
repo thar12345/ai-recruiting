@@ -204,10 +204,17 @@ describe("InboxRow", () => {
     },
   );
 
-  it("names a tag in the lowest-priority pill", () => {
-    renderRow(row({ unread: false }, { edgeTag: "alternate_email" }));
-    expect(screen.getByText("Tagged: alternate address")).toBeVisible();
-  });
+  it.each([
+    ["alternate_email", "Tagged: alternate address"],
+    // Every inline tag name reads as a noun phrase after "Tagged:".
+    ["third_party", "Tagged: third-party reply"],
+  ] as const)(
+    "names the %s tag in the lowest-priority pill",
+    (edgeTag, text) => {
+      renderRow(row({ unread: false }, { edgeTag }));
+      expect(screen.getByText(text)).toBeVisible();
+    },
+  );
 
   it.each([
     ["2026-09-16T09:59:40.000Z", "Now"],

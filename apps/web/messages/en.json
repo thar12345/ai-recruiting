@@ -2665,7 +2665,7 @@
         "inline": {
           "alternate_email": "alternate address",
           "referral": "referral",
-          "third_party": "third party replied",
+          "third_party": "third-party reply",
           "machine_reply": "machine reply",
           "other": "other"
         },
@@ -2766,6 +2766,7 @@
         "classifying": "Classifying this reply…",
         "awaitingContent": "Waiting for the message content. Classification will run when it arrives.",
         "failed": "Could not label this reply: {reason}. You can set the label yourself.",
+        "failedNoReason": "Could not label this reply. You can set the label yourself.",
         "failedReason": {
           "not_configured": "the assistant is not configured",
           "out_of_credit": "the assistant is out of credit",
@@ -2826,7 +2827,7 @@
           "conflictUnnamed": "Changed just now. Reload to continue.",
           "unknown_state": "Decisions are off until this thread's state is known.",
           "submission_in_flight": "Submit is off: a submission is already with the client.",
-          "already_suppressed": "Already suppressed at {company}.",
+          "already_suppressed": "Not interested is off: already suppressed at {company}.",
           "reply_send_disabled": "Reply is off: reply sending is not enabled here.",
           "mailbox_unusable": "Reply is off: this mailbox is not usable.",
           "provider_disconnected": "Reply is off: Instantly is not connected.",
@@ -2920,7 +2921,7 @@
       },
       "submit": {
         "title": "Submit {candidate} to {company}",
-        "description": "Two or three sentences the hiring manager will read. The full email thread and {first}'s LinkedIn go with it. {first}'s email address is held back until they approve the intro.",
+        "description": "Two or three sentences the hiring manager will read. The full email thread and {first}'s LinkedIn go with it. {first}'s email address is held back until the client approves the intro.",
         "noteLabel": "Submit note",
         "notePlaceholder": "Drafting from {first}'s profile and reply…",
         "noteTooLong": "Keep the note to 4,000 characters or fewer.",
@@ -2948,6 +2949,7 @@
           "confirm": "Regenerate"
         },
         "failed": "Could not draft the note: {reason}. Write it yourself or try again.",
+        "failedNoReason": "Could not draft the note. Write it yourself or try again.",
         "noProfile": "Could not draft the note: there is no stored profile to ground it in. Write it yourself.",
         "groundingRefused": "Could not draft the note: the draft made a claim the profile and reply do not support.",
         "tryAgain": "Try again",
@@ -2977,10 +2979,13 @@
         "closing": "Signs off as {name}, {title} @ {company}. This does not restart the sequence.",
         "regenerate": "Regenerate",
         "failed": "Could not draft the reply: {reason}. Write it yourself or try again.",
+        "failedNoReason": "Could not draft the reply. Write it yourself or try again.",
         "groundingRefused": "Could not draft the reply: the draft said something a reply may not say. Write it yourself or try again.",
         "tryAgain": "Try again",
         "wroteAgain": "{first} wrote again while you were typing. Read it before sending.",
         "changed": "This thread changed while you were typing. Read it, then send again.",
+        "notSent": "Your reply was not sent. Your text is kept; try again.",
+        "empty": "The reply is empty. Write something before sending.",
         "tooLong": "Keep the reply to 4,000 characters or fewer.",
         "markup": "Write the reply as plain text, without HTML.",
         "variable": "Remove the placeholder in curly braces: nothing fills it in a reply.",
@@ -3034,13 +3039,13 @@
         "listUnavailable": "The reply list could not be loaded.",
         "threadUnavailable": "This thread could not be loaded.",
         "tryAgain": "Try again",
-        "threadNotFound": "That thread is not available.",
+        "threadNotFound": "That thread does not exist, or it is not one you can see.",
         "backToTriage": "Back to Triage"
       },
       "errors": {
         "unavailable": "That did not save. Try again.",
         "invalid": "Check the highlighted field and try again.",
-        "notFound": "That thread is not available.",
+        "notFound": "That thread is no longer available. Nothing was changed.",
         "notEnabled": "Triage is not available in this environment.",
         "retryLimit": "Classify again was already tried three times. Set the label yourself.",
         "alreadyAnnotated": "A note is already saved for this change.",
