@@ -1,4 +1,4 @@
-import type { Instantly } from "@instantlyai/sdk";
+import { RequiredError, ResponseError, type Instantly } from "@instantlyai/sdk";
 import {
   OutboundHistoryRateLimitError,
   type OutboundHistoryPort,
@@ -7,6 +7,11 @@ import {
   type SendingCampaignPort,
   type SendingMailObservation,
   type SendingMailPageRequest,
+  type SendingReplyAmbiguousCode,
+  type SendingReplyOutcome,
+  type SendingReplyPort,
+  type SendingReplyRejectionCode,
+  type SentReplyListOutcome,
 } from "@provena/application";
 import { z } from "zod";
 import { ProviderCallError } from "../execution.ts";
@@ -18,12 +23,19 @@ import {
 } from "./campaign-runner.ts";
 import {
   address,
+  cursorToken,
   mapPage,
   pageRequest,
   pageSchema,
   providerId,
   timestamp,
 } from "./campaign-schemas.ts";
+import {
+  bucketDuration,
+  bucketHttpStatus,
+  type InstantlyStatusBucket,
+  type InstantlyTelemetryEvent,
+} from "./telemetry.ts";
 
 const email = z.object({
   id: providerId,
@@ -275,4 +287,299 @@ export function createInstantlyReplySync(
       };
     },
   };
+}
+
+/** Architecture §3.7: the interactive send path's deadline. */
+export const replyToEmailDeadlineMs = 10_000;
+const sentReplyListDeadlineMs = 15_000;
+const sentReplyPageLimit = 100;
+/** Instantly's own bound on a provider identifier stored for a send. */
+const providerIdentifier = z.string().trim().min(1).max(200);
+
+export type InstantlyReplyTelemetryEvent = Omit<
+  InstantlyTelemetryEvent,
+  "correlationId" | "method" | "unknownEnumCount"
+> &
+  Readonly<{ method: "list_sent_replies" | "reply_to_email" }>;
+
+export type SendingReplyOperationsOptions = Readonly<{
+  client: Instantly;
+  /** Injected in tests. Production passes nothing and uses the wall clock. */
+  now?: () => number;
+  telemetry: Readonly<{
+    record: (event: InstantlyReplyTelemetryEvent) => void;
+  }>;
+}>;
+
+const replyRequestSchema = z.object({
+  eaccount: address,
+  reply_to_uuid: providerId,
+  subject: z.string().trim().min(1).max(1000),
+  body: z.object({ text: z.string().trim().min(1).max(8000) }),
+});
+
+const replyResponseSchema = z.object({
+  id: providerIdentifier,
+  thread_id: providerIdentifier,
+  message_id: z.string().trim().min(1).max(998),
+});
+
+const sentReplyRequestSchema = z
+  .object({
+    createdFrom: z.date(),
+    createdThrough: z.date(),
+    cursor: cursorToken.nullable(),
+    mailboxAddress: address,
+    threadId: providerIdentifier,
+  })
+  .refine(
+    (value) =>
+      !Number.isNaN(value.createdFrom.getTime()) &&
+      !Number.isNaN(value.createdThrough.getTime()) &&
+      value.createdFrom.getTime() <= value.createdThrough.getTime(),
+  );
+
+const sentReplySchema = z.object({
+  id: providerIdentifier,
+  thread_id: providerIdentifier.nullish(),
+  eaccount: address,
+  subject: z.string().max(10000),
+  timestamp_created: timestamp,
+  body: z
+    .object({
+      text: z.string().max(262144).optional(),
+      html: z.string().max(262144).optional(),
+    })
+    .refine((value) => value.text !== undefined || value.html !== undefined),
+});
+
+const sentReplyPageSchema = z.object({
+  items: z.array(sentReplySchema).max(sentReplyPageLimit),
+  next_starting_after: cursorToken.nullish(),
+});
+
+const rejected = (code: SendingReplyRejectionCode): SendingReplyOutcome =>
+  Object.freeze({ code, outcome: "rejected" });
+const ambiguous = (code: SendingReplyAmbiguousCode): SendingReplyOutcome =>
+  Object.freeze({ code, outcome: "ambiguous" });
+
+/**
+ * The closed rejection set only for a status that proves the email was not
+ * sent. A 408, 409, 425 or server error cannot prove that, so it is ambiguous and
+ * settled by reconciliation, never retried (I12).
+ */
+function classifyReplyStatus(status: number): SendingReplyOutcome {
+  if (status === 408) return ambiguous("provider_timeout");
+  if (status === 425 || status >= 500) return ambiguous("provider_unavailable");
+  if (status === 429) return rejected("provider_rate_limited");
+  if (status === 401 || status === 403)
+    return rejected("provider_unauthorized");
+  // Unproven that a conflict means nothing was sent (TRI-13 has not shown
+  // it), so it is reconciled rather than settled failed.
+  if (status === 409) return ambiguous("provider_unavailable");
+  if (status >= 400) return rejected("provider_request_invalid");
+  return ambiguous("provider_response_malformed");
+}
+
+type Deadline = Readonly<{ clear: () => void; signal: AbortSignal }>;
+
+function startDeadline(milliseconds: number): Deadline {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort();
+  }, milliseconds);
+  return { clear: () => clearTimeout(timer), signal: controller.signal };
+}
+
+/** Resolves only by rejecting when the signal aborts, for `Promise.race`. */
+function abortion(signal: AbortSignal): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    signal.addEventListener(
+      "abort",
+      () => {
+        reject(new Error("provider_call_aborted"));
+      },
+      { once: true },
+    );
+  });
+}
+
+/**
+ * `SendingReplyPort` over the Instantly SDK's `emails.replyTo` and
+ * `emails.list`. There is no transport retry: a reply that may have reached a
+ * candidate is never asked for twice. Nothing a provider returned, and nothing
+ * the request carried, reaches an outcome, a thrown error or telemetry.
+ */
+export function createSendingReplyOperations(
+  options: SendingReplyOperationsOptions,
+): SendingReplyPort {
+  const now = options.now ?? Date.now;
+  const record = (
+    method: InstantlyReplyTelemetryEvent["method"],
+    startedAt: number,
+    statusBucket: InstantlyStatusBucket,
+    outcome: InstantlyReplyTelemetryEvent["outcome"],
+    code: string | null,
+  ) => {
+    options.telemetry.record(
+      Object.freeze({
+        code,
+        durationBucket: bucketDuration(now() - startedAt),
+        method,
+        outcome,
+        provider: "instantly",
+        statusBucket,
+      }),
+    );
+  };
+
+  const port: SendingReplyPort = {
+    async replyToEmail(request) {
+      const startedAt = now();
+      const body = replyRequestSchema.safeParse({
+        eaccount: request.eaccount,
+        reply_to_uuid: request.replyToUuid,
+        subject: request.subject,
+        body: { text: request.bodyText },
+      });
+      if (!body.success) {
+        record(
+          "reply_to_email",
+          startedAt,
+          "no_response",
+          "not_dispatched",
+          "provider_request_invalid",
+        );
+        return rejected("provider_request_invalid");
+      }
+      const deadline = startDeadline(replyToEmailDeadlineMs);
+      let statusBucket: InstantlyStatusBucket = "no_response";
+      let result: SendingReplyOutcome;
+      try {
+        const raw: unknown = await Promise.race([
+          options.client.emails.replyTo(body.data, {
+            signal: deadline.signal,
+          }),
+          abortion(deadline.signal),
+        ]);
+        statusBucket = "http_2xx";
+        const parsed = replyResponseSchema.safeParse(raw);
+        result = parsed.success
+          ? Object.freeze({
+              emailId: parsed.data.id,
+              messageId: parsed.data.message_id,
+              outcome: "accepted" as const,
+              threadId: parsed.data.thread_id,
+            })
+          : ambiguous("provider_response_malformed");
+      } catch (error: unknown) {
+        if (deadline.signal.aborted) {
+          result = ambiguous("provider_timeout");
+        } else if (error instanceof ResponseError) {
+          statusBucket = bucketHttpStatus(error.response.status);
+          result = classifyReplyStatus(error.response.status);
+        } else if (error instanceof SyntaxError) {
+          statusBucket = "http_2xx";
+          result = ambiguous("provider_response_malformed");
+        } else if (error instanceof RequiredError) {
+          result = rejected("provider_request_invalid");
+        } else {
+          // A socket failure may follow a written request.
+          result = ambiguous("provider_unavailable");
+        }
+      } finally {
+        deadline.clear();
+      }
+      record(
+        "reply_to_email",
+        startedAt,
+        statusBucket,
+        result.outcome,
+        result.outcome === "accepted" ? null : result.code,
+      );
+      return result;
+    },
+
+    async listSentReplies(request) {
+      const startedAt = now();
+      const unavailable = (
+        statusBucket: InstantlyStatusBucket,
+        code: string,
+      ): SentReplyListOutcome => {
+        record("list_sent_replies", startedAt, statusBucket, "rejected", code);
+        return Object.freeze({ outcome: "unavailable" as const });
+      };
+      const parsedRequest = sentReplyRequestSchema.safeParse(request);
+      if (!parsedRequest.success) {
+        return unavailable("no_response", "provider_request_invalid");
+      }
+      const query = parsedRequest.data;
+      const deadline = startDeadline(sentReplyListDeadlineMs);
+      try {
+        const raw: unknown = await Promise.race([
+          options.client.emails.list(
+            {
+              email_type: "sent",
+              eaccount: query.mailboxAddress,
+              search: `thread:${query.threadId}`,
+              min_timestamp_created: query.createdFrom.toISOString(),
+              max_timestamp_created: query.createdThrough.toISOString(),
+              limit: sentReplyPageLimit,
+              ...(query.cursor === null
+                ? {}
+                : { starting_after: query.cursor }),
+              preview_only: false,
+              mode: "emode_all",
+              latest_of_thread: false,
+              scheduled_only: false,
+              sort_order: "asc",
+            },
+            { signal: deadline.signal },
+          ),
+          abortion(deadline.signal),
+        ]);
+        const page = sentReplyPageSchema.safeParse(raw);
+        // An item the schema cannot read fails the whole page: a skipped item
+        // could be the reply being looked for.
+        if (!page.success) {
+          return unavailable("http_2xx", "provider_response_malformed");
+        }
+        const items = page.data.items.map((item) =>
+          Object.freeze({
+            bodyText: item.body.text ?? item.body.html ?? "",
+            createdAt: item.timestamp_created,
+            emailId: item.id,
+            mailboxAddress: item.eaccount.toLowerCase(),
+            subject: item.subject,
+            threadId: item.thread_id ?? null,
+          }),
+        );
+        const nextCursor =
+          items.length === 0 ? null : (page.data.next_starting_after ?? null);
+        if (nextCursor !== null && nextCursor === query.cursor) {
+          return unavailable("http_2xx", "provider_cursor_repeated");
+        }
+        record("list_sent_replies", startedAt, "http_2xx", "accepted", null);
+        return Object.freeze({
+          items: Object.freeze(items),
+          nextCursor,
+          outcome: "listed" as const,
+        });
+      } catch (error: unknown) {
+        if (deadline.signal.aborted) {
+          return unavailable("no_response", "provider_timeout");
+        }
+        if (error instanceof ResponseError) {
+          return unavailable(
+            bucketHttpStatus(error.response.status),
+            `provider_http_${String(error.response.status)}`,
+          );
+        }
+        return unavailable("no_response", "provider_unavailable");
+      } finally {
+        deadline.clear();
+      }
+    },
+  };
+  return Object.freeze(port);
 }

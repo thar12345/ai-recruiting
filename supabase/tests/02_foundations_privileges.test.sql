@@ -404,7 +404,7 @@ select is(
 
 select is(
   :'web_current_revision'::text,
-  '20260918000000',
+  '20260918140000',
   'the web role reads the current database head through the schema state function'
 );
 
@@ -438,7 +438,7 @@ select is(
 
 select is(
   :'worker_current_revision'::text,
-  '20260918000000',
+  '20260918140000',
   'the worker role reads the current database head through the schema state function'
 );
 
@@ -459,7 +459,7 @@ reset role;
 
 select is(
   :'backup_current_revision'::text,
-  '20260918000000',
+  '20260918140000',
   'the backup role reads the current database head through its narrow function'
 );
 

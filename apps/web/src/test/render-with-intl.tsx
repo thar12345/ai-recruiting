@@ -8,29 +8,45 @@ import { formats } from "@/i18n/formats";
 import { toNextIntlMessages, type AppMessages } from "@/i18n/messages";
 
 const now = new Date("2026-01-01T00:00:00.000Z");
-type IntlRenderOptions = Omit<RenderOptions, "wrapper"> & {
+type IntlOptions = {
   locale?: AppLocale;
   messages?: AppMessages;
 };
+type IntlRenderOptions = Omit<RenderOptions, "wrapper"> & IntlOptions;
+
+/** The provider `renderWithIntl` wraps with, for markup rendered on a server. */
+export function IntlTestProvider({
+  children,
+  locale = defaultLocale,
+  messages = englishMessages,
+}: IntlOptions & { children: ReactNode }) {
+  return (
+    <NextIntlClientProvider
+      locale={locale}
+      messages={toNextIntlMessages(messages)}
+      formats={formats}
+      timeZone={timeZone}
+      now={now}
+      onError={(error) => {
+        throw error;
+      }}
+    >
+      {children}
+    </NextIntlClientProvider>
+  );
+}
 
 export function renderWithIntl(ui: ReactNode, options: IntlRenderOptions = {}) {
-  const { locale = defaultLocale, messages, ...renderOptions } = options;
-  const resolvedMessages = messages ?? englishMessages;
+  const { locale, messages, ...renderOptions } = options;
 
   function IntlWrapper({ children }: { children: ReactNode }) {
     return (
-      <NextIntlClientProvider
-        locale={locale}
-        messages={toNextIntlMessages(resolvedMessages)}
-        formats={formats}
-        timeZone={timeZone}
-        now={now}
-        onError={(error) => {
-          throw error;
-        }}
+      <IntlTestProvider
+        {...(locale === undefined ? {} : { locale })}
+        {...(messages === undefined ? {} : { messages })}
       >
         {children}
-      </NextIntlClientProvider>
+      </IntlTestProvider>
     );
   }
 

@@ -775,8 +775,7 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260908030000",
   }),
   Object.freeze({
-    filename:
-      "20260908040000_suppression_cascade_and_triggered_suppression.sql",
+    filename: "20260908040000_suppression_cascade_and_triggered_suppression.sql",
     name: "suppression_cascade_and_triggered_suppression",
     statements: Object.freeze(["select 82"]),
     version: "20260908040000",
@@ -866,8 +865,7 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260908094853",
   }),
   Object.freeze({
-    filename:
-      "20260908111224_settle_claimed_strategy_after_prompt_retirement.sql",
+    filename: "20260908111224_settle_claimed_strategy_after_prompt_retirement.sql",
     name: "settle_claimed_strategy_after_prompt_retirement",
     statements: Object.freeze(["select 97"]),
     version: "20260908111224",
@@ -1191,15 +1189,13 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260912180100",
   }),
   Object.freeze({
-    filename:
-      "20260912200000_strategy_proposal_compact_prompts_and_invocation_policy.sql",
+    filename: "20260912200000_strategy_proposal_compact_prompts_and_invocation_policy.sql",
     name: "strategy_proposal_compact_prompts_and_invocation_policy",
     statements: Object.freeze(["select 151"]),
     version: "20260912200000",
   }),
   Object.freeze({
-    filename:
-      "20260913120000_employer_facts_recovery_and_signal_settlement.sql",
+    filename: "20260913120000_employer_facts_recovery_and_signal_settlement.sql",
     name: "employer_facts_recovery_and_signal_settlement",
     statements: Object.freeze(["select 152"]),
     version: "20260913120000",
@@ -1235,8 +1231,7 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260913150200",
   }),
   Object.freeze({
-    filename:
-      "20260913160000_strategy_confirmation_provenance_ignores_ordinal.sql",
+    filename: "20260913160000_strategy_confirmation_provenance_ignores_ordinal.sql",
     name: "strategy_confirmation_provenance_ignores_ordinal",
     statements: Object.freeze(["select 158"]),
     version: "20260913160000",
@@ -1428,16 +1423,76 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260917042941",
   }),
   Object.freeze({
+    filename: "20260917043000_count_unmatched_replies_by_receiving_mailbox.sql",
+    name: "count_unmatched_replies_by_receiving_mailbox",
+    statements: Object.freeze(["select 190"]),
+    version: "20260917043000",
+  }),
+  Object.freeze({
+    filename: "20260917044000_attach_late_reply_content.sql",
+    name: "attach_late_reply_content",
+    statements: Object.freeze(["select 191"]),
+    version: "20260917044000",
+  }),
+  Object.freeze({
+    filename: "20260917050000_triage_decisions_and_submission.sql",
+    name: "triage_decisions_and_submission",
+    statements: Object.freeze(["select 192"]),
+    version: "20260917050000",
+  }),
+  Object.freeze({
+    filename: "20260917060000_activate_triage_reply_classification_prompt.sql",
+    name: "activate_triage_reply_classification_prompt",
+    statements: Object.freeze(["select 193"]),
+    version: "20260917060000",
+  }),
+  Object.freeze({
+    filename: "20260917070000_triage_reply_send.sql",
+    name: "triage_reply_send",
+    statements: Object.freeze(["select 194"]),
+    version: "20260917070000",
+  }),
+  Object.freeze({
+    filename: "20260917080000_project_triage_outcome_on_members.sql",
+    name: "project_triage_outcome_on_members",
+    statements: Object.freeze(["select 195"]),
+    version: "20260917080000",
+  }),
+  Object.freeze({
+    filename: "20260917090000_activate_triage_submission_note_prompt.sql",
+    name: "activate_triage_submission_note_prompt",
+    statements: Object.freeze(["select 196"]),
+    version: "20260917090000",
+  }),
+  Object.freeze({
+    filename: "20260917100000_show_the_reply_sender_address.sql",
+    name: "show_the_reply_sender_address",
+    statements: Object.freeze(["select 197"]),
+    version: "20260917100000",
+  }),
+  Object.freeze({
     filename: "20260917213106_sourcing_workspace_and_strategy_edit.sql",
     name: "sourcing_workspace_and_strategy_edit",
-    statements: Object.freeze(["select 190"]),
+    statements: Object.freeze(["select 198"]),
     version: "20260917213106",
   }),
   Object.freeze({
     filename: "20260918000000_sourcing_chat_turns.sql",
     name: "sourcing_chat_turns",
-    statements: Object.freeze(["select 191"]),
+    statements: Object.freeze(["select 199"]),
     version: "20260918000000",
+  }),
+  Object.freeze({
+    filename: "20260918120000_harden_triage_before_staging.sql",
+    name: "harden_triage_before_staging",
+    statements: Object.freeze(["select 200"]),
+    version: "20260918120000",
+  }),
+  Object.freeze({
+    filename: "20260918140000_confirm_readback_in_dispatch_millisecond.sql",
+    name: "confirm_readback_in_dispatch_millisecond",
+    statements: Object.freeze(["select 201"]),
+    version: "20260918140000",
   }),
 ]);
 

@@ -13,11 +13,66 @@ import {
   toTriageStatePill,
   toTriageTabs,
   toTriageThreadView,
+  triageCandidateFirstName,
   type TriageCountsView,
   type TriageRegionData,
 } from "./view-model";
 
 const generatedAt = "2026-09-16T10:00:00.000000+00:00";
+
+/** What migration 2's thread read says is available. */
+const phaseTwo = Object.freeze({
+  closingDetails: true,
+  replySend: false,
+  submission: true,
+  unmatchedLinking: true,
+});
+
+/** What migration 3's thread read says is available. */
+const phaseThree = Object.freeze({ ...phaseTwo, replySend: true });
+
+const sendId = "c0000000-0000-4000-8000-0000000000aa";
+
+/** The action row of a thread a reply can be sent from. */
+const replyReady = Object.freeze({
+  latestReplySend: null,
+  mailboxUsable: true,
+  providerConnected: true,
+  recipientSuppressed: false,
+  recipientUnverified: false,
+  replyComposer: Object.freeze({
+    answerableReplyMessageId: "c0000000-0000-4000-8000-000000000004",
+    sender: Object.freeze({
+      address: "sarah@warpcareers.example",
+      firstName: "Sarah",
+      lastName: "Chen",
+      title: "Head of Talent",
+    }),
+    subject: "Re: Synthetic subject",
+  }),
+  replySendBlockedBySiblingThread: false,
+  submissionInFlight: false,
+});
+
+function send(
+  overrides: Partial<
+    NonNullable<TriageThreadView["actionRow"]["latestReplySend"]>
+  > = {},
+): NonNullable<TriageThreadView["actionRow"]["latestReplySend"]> {
+  return {
+    ambiguous: false,
+    bodyText: null,
+    createdAt: generatedAt,
+    errorCode: null,
+    live: false,
+    onThisThread: true,
+    sendId,
+    sentAt: null,
+    sentByMemberDisplayName: "Hayk",
+    status: "queued",
+    ...overrides,
+  };
+}
 
 function facts(overrides: Partial<TriageThreadFacts> = {}): TriageThreadFacts {
   return {
@@ -50,11 +105,13 @@ function thread(
       refused: false,
     },
     actionRow: {
-      latestReplySendRefusalCode: null,
-      latestReplySendState: null,
+      latestReplySend: null,
       mailboxUsable: null,
       providerConnected: null,
-      replySendEnabled: null,
+      recipientSuppressed: null,
+      recipientUnverified: null,
+      replyComposer: null,
+      replySendBlockedBySiblingThread: null,
       submissionInFlight: null,
     },
     availability: {
@@ -82,6 +139,7 @@ function thread(
       chips: null,
       closeOutcome: threadFacts.closeOutcome,
       closeReasonSummary: null,
+      closeReasonSource: null,
       handledAt: threadFacts.handledAt,
       handledByDisplayName: null,
       reopenedAt: threadFacts.reopenedAt,
@@ -92,7 +150,9 @@ function thread(
     },
     companyId: "c0000000-0000-4000-8000-000000000002",
     companyName: "Synthetic Co",
+    companySlug: null,
     conversationId: "c0000000-0000-4000-8000-000000000003",
+    declineAntiPatterns: null,
     edgeTag: null,
     facts: threadFacts,
     label: {
@@ -515,17 +575,33 @@ describe("§E banners", () => {
   it("TS25 reopened after Not interested carries the suppression fact", () => {
     const base = reopenedFrom("not_interested");
     const view = toTriageThreadView(
-      { ...base, candidate: { ...base.candidate!, suppressed: true } },
+      {
+        ...base,
+        availability: phaseTwo,
+        candidate: { ...base.candidate!, suppressed: true },
+      },
       generatedAt,
     );
     expect(view.banners).toEqual([
       expect.objectContaining({
         companyId: base.companyId,
         companyName: "Synthetic Co",
+        companySlug: null,
         kind: "reopened_after_not_interested",
         suppressed: true,
       }),
     ]);
+    // Reply stays off, and Not interested says why it is off (TS25).
+    expect(view.footer).toMatchObject({
+      buttons: {
+        not_interested: {
+          enabled: false,
+          reason: { companyName: "Synthetic Co", kind: "already_suppressed" },
+        },
+        reply: { enabled: false, reason: { kind: "not_available_yet" } },
+      },
+      kind: "action_row",
+    });
   });
 
   it("TS26 closed as Submitted and reopened after it", () => {
@@ -539,11 +615,25 @@ describe("§E banners", () => {
         generatedAt,
       ).banners,
     ).toEqual([
-      { handledAt: generatedAt, handledByDisplayName: null, kind: "submitted" },
+      {
+        handledAt: generatedAt,
+        handledByDisplayName: null,
+        kind: "submitted",
+        note: null,
+      },
     ]);
+    const reopened = reopenedFrom("submitted");
     expect(
-      toTriageThreadView(reopenedFrom("submitted"), generatedAt).banners,
-    ).toEqual([expect.objectContaining({ kind: "submitted" })]);
+      toTriageThreadView(
+        {
+          ...reopened,
+          closing: { ...reopened.closing, submissionNote: "Strong SDR." },
+        },
+        generatedAt,
+      ).banners,
+    ).toEqual([
+      expect.objectContaining({ kind: "submitted", note: "Strong SDR." }),
+    ]);
   });
 
   it("TS27 stopping, and TS28 in its place once the stop is unconfirmed", () => {
@@ -667,7 +757,352 @@ describe("§F action row, §C label control and §K footer", () => {
       handledByDisplayName: "Hayk",
       kind: "closed",
       outcome: "declined",
+      reason: null,
+      recordedReasons: null,
     });
+  });
+
+  it("TS35 names the close reason and offers every recorded reason", () => {
+    const base = thread(closed, {
+      availability: { ...phaseTwo },
+    });
+    const withReasons = (
+      closing: Partial<TriageThreadView["closing"]>,
+      closeOutcome: "declined" | "not_interested" | "submitted" = "declined",
+    ) =>
+      toTriageThreadView(
+        {
+          ...base,
+          closing: { ...base.closing, closeOutcome, ...closing },
+          facts: { ...base.facts, closeOutcome },
+        },
+        generatedAt,
+      ).footer;
+
+    expect(
+      withReasons({
+        chips: [
+          { code: "too_senior", kind: "standard", label: null },
+          {
+            code: "c0000000-0000-4000-8000-000000000009",
+            kind: "anti_pattern",
+            label: "Agency background only",
+          },
+          { code: "retired_code", kind: "standard", label: null },
+        ],
+        closeReasonSource: "chip",
+        closeReasonSummary: "too_senior",
+        text: "  Strong AE, the Role needs an SDR.  ",
+      }),
+    ).toMatchObject({
+      reason: { code: "too_senior", kind: "chip" },
+      recordedReasons: {
+        chips: [
+          { code: "too_senior", kind: "standard" },
+          { kind: "anti_pattern", label: "Agency background only" },
+        ],
+        text: "Strong AE, the Role needs an SDR.",
+      },
+    });
+    expect(
+      withReasons({
+        chips: [],
+        closeReasonSource: "brain_item",
+        closeReasonSummary: "Agency background only",
+      }),
+    ).toMatchObject({
+      reason: { kind: "brain_item", text: "Agency background only" },
+      recordedReasons: null,
+    });
+    expect(
+      withReasons(
+        {
+          chips: [],
+          closeReasonSource: "text",
+          closeReasonSummary: "Happy where I am",
+          text: "Happy where I am",
+        },
+        "not_interested",
+      ),
+    ).toMatchObject({
+      reason: { kind: "text", text: "Happy where I am" },
+      recordedReasons: { chips: [], text: "Happy where I am" },
+    });
+    // A chip code the screen cannot label is not echoed.
+    expect(
+      withReasons({ closeReasonSource: "chip", closeReasonSummary: "unknown" }),
+    ).toMatchObject({ reason: null });
+    // Submitted records a note, not reasons.
+    expect(
+      withReasons(
+        { closeReasonSource: null, closeReasonSummary: null, text: "Note" },
+        "submitted",
+      ),
+    ).toMatchObject({ reason: null, recordedReasons: null });
+  });
+
+  it("phase 2 offers Submit, Decline and Not interested by the read's facts", () => {
+    const view = toTriageThreadView(
+      thread(
+        {},
+        {
+          actionRow: { ...thread().actionRow, submissionInFlight: false },
+          availability: phaseTwo,
+        },
+      ),
+      generatedAt,
+    );
+    const on = { enabled: true };
+    expect(view.footer).toEqual({
+      kind: "action_row",
+      buttons: {
+        decline: on,
+        not_interested: on,
+        reply: { enabled: false, reason: { kind: "not_available_yet" } },
+        submit: on,
+      },
+    });
+
+    const inFlight = toTriageThreadView(
+      thread(
+        {},
+        {
+          actionRow: { ...thread().actionRow, submissionInFlight: true },
+          availability: phaseTwo,
+        },
+      ),
+      generatedAt,
+    );
+    expect(inFlight.footer).toMatchObject({
+      buttons: {
+        decline: on,
+        submit: { enabled: false, reason: { kind: "submission_in_flight" } },
+      },
+    });
+
+    const conflicted = toTriageThreadView(
+      thread({}, { availability: phaseTwo }),
+      generatedAt,
+      { conflict: { changedByDisplayName: null } },
+    );
+    const conflict = {
+      enabled: false,
+      reason: { changedByDisplayName: null, kind: "conflict" },
+    };
+    expect(conflicted.footer).toEqual({
+      kind: "action_row",
+      buttons: {
+        decline: conflict,
+        not_interested: conflict,
+        reply: conflict,
+        submit: conflict,
+      },
+    });
+  });
+
+  it("T24 offers Reply by the read's send facts, each block with its reason", () => {
+    const reply = (
+      actionRow: Partial<TriageThreadView["actionRow"]>,
+      options: Readonly<{
+        replySendEnabled?: boolean;
+        suppressed?: boolean;
+        availability?: TriageThreadView["availability"];
+      }> = {},
+    ) => {
+      const base = thread();
+      const view = toTriageThreadView(
+        thread(
+          {},
+          {
+            actionRow: { ...replyReady, ...actionRow },
+            availability: options.availability ?? phaseThree,
+            candidate: {
+              ...(base.candidate ?? {
+                currentCompanyName: null,
+                currentTitle: null,
+                name: "",
+                suppressed: false,
+              }),
+              suppressed: options.suppressed ?? false,
+            },
+          },
+        ),
+        generatedAt,
+        { replySendEnabled: options.replySendEnabled ?? true },
+      );
+      return view.footer.kind === "action_row"
+        ? view.footer.buttons.reply
+        : null;
+    };
+    const off = (reason: Readonly<Record<string, unknown>>) => ({
+      enabled: false,
+      reason,
+    });
+
+    // A health halt and a paused campaign leave the mailbox usable (T24).
+    expect(reply({})).toEqual({ enabled: true });
+    expect(reply({}, { availability: phaseTwo })).toEqual(
+      off({ kind: "not_available_yet" }),
+    );
+    expect(reply({}, { replySendEnabled: false })).toEqual(
+      off({ kind: "reply_send_disabled" }),
+    );
+    expect(reply({ mailboxUsable: false })).toEqual(
+      off({ kind: "mailbox_unusable" }),
+    );
+    expect(reply({ providerConnected: false })).toEqual(
+      off({ kind: "provider_disconnected" }),
+    );
+    expect(reply({}, { suppressed: true })).toEqual(
+      off({ companyName: "Synthetic Co", kind: "person_suppressed" }),
+    );
+    // The claim also refuses a suppressed linked from-address, which leaves the
+    // Person unsuppressed; the button reads the fact the command enforces.
+    expect(reply({ recipientSuppressed: true }, { suppressed: false })).toEqual(
+      off({ companyName: "Synthetic Co", kind: "person_suppressed" }),
+    );
+    expect(reply({ recipientUnverified: true })).toEqual(
+      off({ kind: "recipient_unverified" }),
+    );
+    expect(
+      reply({ replyComposer: { ...replyReady.replyComposer, subject: null } }),
+    ).toEqual(off({ kind: "no_inbound_to_answer" }));
+    for (const status of ["queued", "claimed"] as const) {
+      expect(reply({ latestReplySend: send({ live: true, status }) })).toEqual(
+        off({ kind: "reply_in_flight" }),
+      );
+    }
+    expect(
+      reply({
+        latestReplySend: send({
+          ambiguous: true,
+          live: true,
+          status: "ambiguous",
+        }),
+      }),
+    ).toEqual(off({ kind: "reply_in_flight" }));
+    expect(
+      reply({
+        latestReplySend: send({
+          live: true,
+          onThisThread: false,
+          status: "queued",
+        }),
+        replySendBlockedBySiblingThread: true,
+      }),
+    ).toEqual(off({ kind: "reply_in_flight_elsewhere" }));
+    // A send in flight outranks what would refuse the next one.
+    expect(
+      reply(
+        { latestReplySend: send({ live: true, status: "queued" }) },
+        { suppressed: true },
+      ),
+    ).toEqual(off({ kind: "reply_in_flight" }));
+    expect(
+      reply({ latestReplySend: send({ status: "sent", sentAt: generatedAt }) }),
+    ).toEqual({ enabled: true });
+  });
+
+  it("TS57, TS29 and TS58 lead the banners and a refused send keeps its text", () => {
+    const view = (latestReplySend: ReturnType<typeof send>) =>
+      toTriageThreadView(
+        thread(
+          {},
+          {
+            actionRow: { ...replyReady, latestReplySend },
+            availability: phaseThree,
+          },
+        ),
+        generatedAt,
+        { replySendEnabled: true },
+      );
+
+    const queued = view(send({ live: true, status: "queued" }));
+    expect(queued.banners.map((banner) => banner.kind)).toEqual([
+      "reply_sending",
+      "ai_label",
+    ]);
+    expect(queued.keptReply).toBeNull();
+    expect(
+      view(send({ ambiguous: true, live: true, status: "ambiguous" }))
+        .banners[0],
+    ).toEqual({ kind: "reply_may_have_sent" });
+
+    const refused = view(
+      send({
+        bodyText: "Tuesday works.",
+        errorCode: "person_suppressed",
+        status: "refused",
+      }),
+    );
+    expect(refused.banners[0]).toEqual({
+      candidateName: "Synthetic Candidate",
+      companyName: "Synthetic Co",
+      kind: "reply_not_sent",
+      reason: "person_suppressed",
+      sendId,
+      textKept: true,
+    });
+    expect(refused.keptReply).toEqual({ sendId, text: "Tuesday works." });
+
+    for (const [errorCode, reason] of [
+      ["send_expired", "expired"],
+      ["provider_lost_no_evidence", "lost"],
+      ["provider_request_invalid", "provider_refused"],
+      ["mailbox_unusable", "mailbox_unusable"],
+      ["recipient_unverified", "recipient_unverified"],
+      ["thread_closed", "thread_closed"],
+      [null, "could_not_send"],
+    ] as const) {
+      expect(
+        view(send({ bodyText: "Hi", errorCode, status: "failed" })).banners[0],
+      ).toMatchObject({ kind: "reply_not_sent", reason });
+    }
+
+    const sent = view(send({ sentAt: generatedAt, status: "sent" }));
+    expect(sent.banners.map((banner) => banner.kind)).toEqual(["ai_label"]);
+    expect(sent.keptReply).toBeNull();
+
+    // A closed thread draws no composer, so the banner keeps no text (F6).
+    const onClosed = toTriageThreadView(
+      thread(closed, {
+        actionRow: {
+          ...replyReady,
+          latestReplySend: send({
+            bodyText: "Tuesday works.",
+            errorCode: "thread_closed",
+            status: "refused",
+          }),
+        },
+        availability: phaseThree,
+      }),
+      generatedAt,
+      { replySendEnabled: true },
+    );
+    expect(onClosed.banners[0]).toEqual({
+      candidateName: "Synthetic Candidate",
+      companyName: "Synthetic Co",
+      kind: "reply_not_sent",
+      reason: "thread_closed",
+      sendId,
+      textKept: false,
+    });
+
+    // A sibling thread's send is that thread's to show.
+    const elsewhere = view(
+      send({ bodyText: "Hi", onThisThread: false, status: "failed" }),
+    );
+    expect(elsewhere.banners.map((banner) => banner.kind)).toEqual([
+      "ai_label",
+    ]);
+    expect(elsewhere.keptReply).toBeNull();
+  });
+
+  it("first names come from the full name's first word", () => {
+    expect(triageCandidateFirstName(" Dana  Fox ")).toBe("Dana");
+    expect(triageCandidateFirstName("Cher")).toBe("Cher");
+    expect(triageCandidateFirstName("  ")).toBeNull();
+    expect(triageCandidateFirstName(null)).toBeNull();
   });
 
   it("TS59 an unmatched thread has no label control and linking is not available yet", () => {
@@ -688,6 +1123,33 @@ describe("§F action row, §C label control and §K footer", () => {
     });
     expect(view.statePill).toEqual({ kind: "unmatched", tone: "warning" });
     expect(view.tab).toBe("unmatched");
+  });
+
+  it("TS45 offers linking and dismissal once the read says they are available, off on a conflict", () => {
+    const unmatched = thread(
+      {
+        status: "unmatched",
+        currentLabel: null,
+        currentLabelSource: null,
+        classificationState: "not_requested",
+      },
+      { availability: phaseTwo },
+    );
+    expect(toTriageThreadView(unmatched, generatedAt).footer).toEqual({
+      kind: "unmatched",
+      linking: { enabled: true },
+    });
+    expect(
+      toTriageThreadView(unmatched, generatedAt, {
+        conflict: { changedByDisplayName: "Avery Stone" },
+      }).footer,
+    ).toEqual({
+      kind: "unmatched",
+      linking: {
+        enabled: false,
+        reason: { changedByDisplayName: "Avery Stone", kind: "conflict" },
+      },
+    });
   });
 });
 

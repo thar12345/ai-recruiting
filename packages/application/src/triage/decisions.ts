@@ -1,0 +1,169 @@
+import type { TriageActor } from "./ports.ts";
+import type { TriageConflictResult } from "./thread-commands.ts";
+
+/**
+ * `private.decline_triage_thread`. Declining records why the Role passed on
+ * the candidate and suppresses nobody (D1): the Company may still hear from
+ * them for another Role.
+ */
+export const declineTriageThreadOutcomes = Object.freeze([
+  "declined",
+  "triage_conflict",
+  "thread_closed",
+  "thread_unmatched",
+  "reason_required",
+  "unknown_chip",
+  "duplicate_chip",
+  "text_too_long",
+  "idempotency_conflict",
+  "invalid_request",
+  "not_found",
+  "actor_forbidden",
+] as const);
+
+export type DeclineTriageThreadOutcome =
+  (typeof declineTriageThreadOutcomes)[number];
+
+/**
+ * `private.close_triage_thread_not_interested`. The Company suppression is
+ * written first, inside the same transaction, so a thread is never closed as
+ * Not interested without it. `no_suppression_identifier` is a Person with no
+ * address or profile to suppress, and writes nothing.
+ */
+export const closeTriageThreadNotInterestedOutcomes = Object.freeze([
+  "closed_not_interested",
+  "triage_conflict",
+  "thread_closed",
+  "thread_unmatched",
+  "no_suppression_identifier",
+  "reason_required",
+  "unknown_chip",
+  "duplicate_chip",
+  "text_too_long",
+  "idempotency_conflict",
+  "invalid_request",
+  "not_found",
+  "actor_forbidden",
+] as const);
+
+export type CloseTriageThreadNotInterestedOutcome =
+  (typeof closeTriageThreadNotInterestedOutcomes)[number];
+
+/**
+ * What `apply_company_suppression` did. A Person already suppressed at the
+ * Company still closes the thread; the audit records which it was.
+ */
+export const triageSuppressionOutcomes = Object.freeze([
+  "created",
+  "reactivated",
+  "already_suppressed",
+  "identifiers_added",
+] as const);
+
+export type TriageSuppressionOutcome =
+  (typeof triageSuppressionOutcomes)[number];
+
+/**
+ * `private.submit_from_triage`. `role_brain_unapproved` is a Role with no
+ * approved Brain version to pin the submission to, `draft_not_usable` a
+ * source draft that is another candidacy's, not a submission note, or already
+ * sent or discarded, and `draft_already_submitted` a source draft an earlier
+ * submission already used.
+ */
+export const submitFromTriageOutcomes = Object.freeze([
+  "submitted",
+  "submission_in_flight",
+  "triage_conflict",
+  "thread_closed",
+  "thread_unmatched",
+  "role_brain_unapproved",
+  "draft_not_usable",
+  "draft_already_submitted",
+  "idempotency_conflict",
+  "invalid_request",
+  "not_found",
+  "actor_forbidden",
+] as const);
+
+export type SubmitFromTriageOutcome = (typeof submitFromTriageOutcomes)[number];
+
+type TriageDecisionCommand = Readonly<{
+  actor: TriageActor;
+  conversationId: string;
+  correlationId: string;
+  expectedLockVersion: number;
+  idempotencyKey: string;
+}>;
+
+/**
+ * Chips are the domain's closed codes; a Decline may also carry the Role
+ * Brain's current anti-pattern item ids, which only the database can confirm
+ * are current. Blank text is absent.
+ */
+export type DeclineTriageThreadCommand = TriageDecisionCommand &
+  Readonly<{ chips: readonly string[]; text: string | null }>;
+
+export type CloseTriageThreadNotInterestedCommand = DeclineTriageThreadCommand;
+
+/** The note the CPL approved, and the draft it started from, if any. */
+export type SubmitFromTriageCommand = TriageDecisionCommand &
+  Readonly<{ noteText: string; sourceDraftId: string | null }>;
+
+export type DeclineTriageThreadPortResult =
+  | Readonly<{
+      feedbackEventId: string;
+      outcome: "declined";
+      triageLockVersion: number;
+      wasReplayed: boolean;
+    }>
+  | TriageConflictResult
+  | Readonly<{
+      outcome: Exclude<
+        DeclineTriageThreadOutcome,
+        "declined" | "triage_conflict"
+      >;
+    }>;
+
+export type CloseTriageThreadNotInterestedPortResult =
+  | Readonly<{
+      feedbackEventId: string;
+      outcome: "closed_not_interested";
+      suppressionId: string;
+      suppressionOutcome: TriageSuppressionOutcome;
+      triageLockVersion: number;
+      wasReplayed: boolean;
+    }>
+  | TriageConflictResult
+  | Readonly<{
+      outcome: Exclude<
+        CloseTriageThreadNotInterestedOutcome,
+        "closed_not_interested" | "triage_conflict"
+      >;
+    }>;
+
+export type SubmitFromTriagePortResult =
+  | Readonly<{
+      outcome: "submitted";
+      submissionId: string;
+      triageLockVersion: number;
+      wasReplayed: boolean;
+    }>
+  | TriageConflictResult
+  | Readonly<{
+      outcome: Exclude<
+        SubmitFromTriageOutcome,
+        "submitted" | "triage_conflict"
+      >;
+    }>;
+
+export interface TriageDecisionStorePort {
+  readonly closeTriageThreadNotInterested: (
+    command: CloseTriageThreadNotInterestedCommand,
+  ) => Promise<CloseTriageThreadNotInterestedPortResult>;
+  readonly declineTriageThread: (
+    command: DeclineTriageThreadCommand,
+  ) => Promise<DeclineTriageThreadPortResult>;
+  readonly submitFromTriage: (
+    command: SubmitFromTriageCommand,
+  ) => Promise<SubmitFromTriagePortResult>;
+}

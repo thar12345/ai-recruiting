@@ -9,7 +9,10 @@ import type {
   EnrichmentMissReason,
 } from "../enrichment-facet";
 import type { MemberView, MembersCount } from "../members-view-model";
-import type { SendingMemberView } from "../sending-member-view";
+import type {
+  SendingMemberTriageLine,
+  SendingMemberView,
+} from "../sending-member-view";
 
 const statusKeys = {
   email_eligible: "status.emailEligible",
@@ -148,6 +151,29 @@ function knownHoldKey(code: string) {
     : null;
 }
 
+function TriageOutcomeLine({ outcome }: { outcome: SendingMemberTriageLine }) {
+  const t = useTranslations("Product.Outreach.sending.memberRows.reply");
+  const format = useFormatter();
+  const date = format.dateTime(new Date(outcome.handledAt), {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+  if (outcome.kind === "submitted") return <p>{t("submitted", { date })}</p>;
+  if (outcome.reason === null) return <p>{t("declinedNoReason", { date })}</p>;
+  return (
+    <p>
+      {t("declined", {
+        date,
+        reason:
+          outcome.reason.kind === "chip"
+            ? t(`declineReasons.${outcome.reason.code}`)
+            : outcome.reason.text,
+      })}
+    </p>
+  );
+}
+
 function SendingDetail({ sending }: { sending: SendingMemberView }) {
   const t = useTranslations("Product.Outreach.sending.memberRows");
   const format = useFormatter();
@@ -248,11 +274,15 @@ function SendingDetail({ sending }: { sending: SendingMemberView }) {
             })}
           </p>
         ) : null}
-        <p>
-          {sending.triage === "pending"
-            ? t("reply.triagePending")
-            : t("reply.triageUnavailable")}
-        </p>
+        {sending.outcome === null ? (
+          <p>
+            {sending.triage === "pending"
+              ? t("reply.triagePending")
+              : t("reply.triageUnavailable")}
+          </p>
+        ) : (
+          <TriageOutcomeLine outcome={sending.outcome} />
+        )}
         {sending.unknownCodes.map((code) => (
           <p key={code}>{t("unknownCode", { code })}</p>
         ))}
