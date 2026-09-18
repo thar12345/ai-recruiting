@@ -3,6 +3,7 @@ import { expect } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { describeOutreachRscRequest } from "./outreach-request";
 import {
   appendConcurrentStrategyVersion,
   createSourcingFixture,
@@ -224,14 +225,20 @@ test.describe("the Sourcing tab's stored strategy", () => {
       page.getByText("Founding Account Executive", { exact: true }),
     ).toBeVisible();
 
+    // A production Link can prefetch this same pathname at any moment, which is
+    // not the poll this test forbids, so the shared oracle classifies each RSC
+    // request instead of counting every one of them.
     let refreshes = 0;
     page.on("request", (request) => {
-      if (
-        request.headers().rsc === "1" &&
-        new URL(request.url()).pathname.endsWith(
-          `/roles/${fixture.roleId}/sourcing`,
-        )
-      ) {
+      const described = describeOutreachRscRequest(
+        {
+          headers: request.headers(),
+          method: request.method(),
+          url: request.url(),
+        },
+        `/roles/${fixture.roleId}/sourcing`,
+      );
+      if (described?.kind === "refresh") {
         refreshes += 1;
       }
     });

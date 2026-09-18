@@ -312,6 +312,20 @@ describe("sendTriageReply", () => {
     ).resolves.toStrictEqual({ outcome: "sent_after_settlement" });
   });
 
+  // The arm a retried worker lands on: the send was already recorded sent, so
+  // it reports success rather than delivering a second email, and says the
+  // success was a replay so nothing reads it as a fresh delivery.
+  it("reports a recording replayed as sent, replayed, without a second call", async () => {
+    const { ports, replyRequests, store } = harness({ recorded: "replayed" });
+
+    await expect(
+      sendTriageReply(ports, { sendId: ids.send }),
+    ).resolves.toStrictEqual({ outcome: "sent", replayed: true });
+    expect(replyRequests).toHaveLength(1);
+    expect(store.recordTriageReplySent).toHaveBeenCalledTimes(1);
+    expect(store.settleTriageReplySend).not.toHaveBeenCalled();
+  });
+
   it("returns stale when a settlement loses its claim token", async () => {
     const { ports, store } = harness({
       answer: { code: "provider_timeout", outcome: "ambiguous" },
