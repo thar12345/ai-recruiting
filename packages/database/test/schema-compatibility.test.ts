@@ -70,7 +70,7 @@ describe("schema compatibility", () => {
     expect(
       evaluateSchemaCompatibility(
         {
-          currentRevision: "20260918002956",
+          currentRevision: "20260918150000",
           minimumRuntimeRevision: "20260917042941",
         },
         WORKER_MIN_SCHEMA_REVISION,
