@@ -38,7 +38,7 @@ select is(
       pg_catalog.to_regprocedure('private.claim_sourcing_chat_turn(uuid)'),
       pg_catalog.to_regprocedure(
         'private.complete_sourcing_chat_turn(uuid,uuid,uuid,jsonb,text,text,'
-        || 'text,jsonb,integer,integer,integer)'
+        || 'text,jsonb,jsonb,integer,integer,integer)'
       ),
       pg_catalog.to_regprocedure(
         'private.fail_sourcing_chat_turn(uuid,uuid,uuid,text,boolean)'
@@ -81,7 +81,7 @@ select is(
       array[
         'private.claim_sourcing_chat_turn(uuid)',
         'private.complete_sourcing_chat_turn(uuid,uuid,uuid,jsonb,text,text,'
-          || 'text,jsonb,integer,integer,integer)',
+          || 'text,jsonb,jsonb,integer,integer,integer)',
         'private.fail_sourcing_chat_turn(uuid,uuid,uuid,text,boolean)',
         'private.dead_letter_sourcing_chat_turn(uuid)'
       ]
@@ -129,7 +129,7 @@ select ok(
       array[
         'private.claim_sourcing_chat_turn(uuid)',
         'private.complete_sourcing_chat_turn(uuid,uuid,uuid,jsonb,text,text,'
-          || 'text,jsonb,integer,integer,integer)',
+          || 'text,jsonb,jsonb,integer,integer,integer)',
         'private.fail_sourcing_chat_turn(uuid,uuid,uuid,text,boolean)',
         'private.dead_letter_sourcing_chat_turn(uuid)'
       ]
@@ -713,7 +713,7 @@ select is(
       '00000000-0000-4000-8000-0000000139fd',
       '{"filters":[],"ranking":[],"sort":"stable"}'::jsonb,
       'Added a title filter.', 'No filters selected.', 'No ranking criteria yet.',
-      '{}'::jsonb, 10, 5, 0
+      '[]'::jsonb, '{}'::jsonb, 10, 5, 0
     ) as refused
     limit 1
   ),
@@ -730,6 +730,7 @@ cross join lateral private.complete_sourcing_chat_turn(
   'I added a title filter for founding and regular account executives, ranked by title match.',
   'Current title includes Founding Account Executive, Account Executive',
   'Title matches (high)',
+  '[]'::jsonb,
   '{"spec":{},"reply":"ok"}'::jsonb,
   40, 20, 0
 ) as completed
@@ -893,7 +894,7 @@ cross join lateral private.complete_sourcing_chat_turn(
   claimed.job_id, claimed.ai_run_id, claimed.claim_token,
   claimed.base_spec,
   'Nothing to change here.', 'Current title includes Founding Account Executive',
-  'No ranking criteria yet.', '{}'::jsonb, 10, 5, 0
+  'No ranking criteria yet.', '[]'::jsonb, '{}'::jsonb, 10, 5, 0
 ) as completed
 limit 1;
 
@@ -977,7 +978,7 @@ cross join lateral private.complete_sourcing_chat_turn(
   claimed.job_id, claimed.ai_run_id, claimed.claim_token,
   '{"filters":[],"ranking":[{"kind":"signal","signal":"title_match","text":null,"weight":"high"}],"sort":"stable"}'::jsonb,
   'Added a ranking signal.', 'No filters selected.', 'Title matches (high)',
-  '{}'::jsonb, 10, 5, 0
+  '[]'::jsonb, '{}'::jsonb, 10, 5, 0
 ) as completed
 limit 1;
 
@@ -1041,7 +1042,7 @@ cross join lateral private.complete_sourcing_chat_turn(
   claimed.job_id, claimed.ai_run_id, claimed.claim_token,
   '{"filters":[],"ranking":[{"kind":"signal","signal":"title_match","text":null,"weight":"high"}],"sort":"stable"}'::jsonb,
   'Added a ranking signal.', 'No filters selected.', 'Title matches (high)',
-  '{}'::jsonb, 10, 5, 0
+  '[]'::jsonb, '{}'::jsonb, 10, 5, 0
 ) as completed
 limit 1;
 

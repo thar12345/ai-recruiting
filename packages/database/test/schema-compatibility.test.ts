@@ -14,12 +14,12 @@ const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
   it("requires the revision that stores sourcing chat turns", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260918000000");
+    expect(MAX_SCHEMA_REVISION).toBe("20260918010000");
     // The web app now also calls `private.request_sourcing_chat_turn` and the
     // worker now calls the claim/complete/fail/dead-letter doors, so both
     // floors move to the revision that installs them.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260918000000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918000000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260918010000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918010000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260917042941");
   });
   it.each([

@@ -2716,6 +2716,7 @@ model sourcing_chat_turns {
   strategy_id                                                                            String?                 @db.Uuid
   member_message                                                                         String
   agent_reply                                                                            String?
+  assumptions_json                                                                       Json                    @default("[]")
   status                                                                                 String                  @default("pending")
   progress_label                                                                         String                  @default("queued")
   base_version_id                                                                        String?                 @db.Uuid
