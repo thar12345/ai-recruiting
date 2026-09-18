@@ -1,0 +1,530 @@
+import { randomUUID } from "node:crypto";
+
+import {
+  loadSourcingWorkspace,
+  requestSourcingChatTurn,
+  type SourcingChatAgentOutcome,
+  type SourcingChatAgentPort,
+} from "@provena/application";
+import { createDatabase, type Database } from "@provena/database";
+import { RecordingEventPublisher } from "@provena/testkit";
+import { InngestTestEngine } from "@inngest/test";
+import { Inngest } from "inngest";
+import { Client } from "pg";
+
+import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
+import { prepareLocalSupabaseSession } from "../../../scripts/database/local-supabase-session.js";
+import { verifyLocalSupabaseTopology } from "../../../scripts/database/local-supabase-topology.js";
+import {
+  localWebDatabaseUrl,
+  localWorkerDatabaseUrl,
+} from "../../../scripts/local/environment.js";
+import {
+  reportWorkflowRuntimeChildFailure,
+  type WorkflowRuntimeChildStage,
+} from "../../../scripts/local/workflow-runtime-diagnostics.js";
+import { createOutboxDispatcher } from "../src/inngest/outbox-dispatcher.js";
+import { createRespondSourcingChat } from "../src/inngest/respond-sourcing-chat.js";
+
+const failureMessage = "The local sourcing chat integration check failed.";
+
+interface ChatFixture {
+  readonly authUserId: string;
+  readonly companyId: string;
+  readonly memberId: string;
+  readonly roleBrainId: string;
+  readonly roleBrainItemId: string;
+  readonly roleBrainVersionId: string;
+  readonly roleId: string;
+}
+
+function fail(): never {
+  throw new Error(failureMessage);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function fixture(): ChatFixture {
+  return Object.freeze({
+    authUserId: randomUUID(),
+    companyId: randomUUID(),
+    memberId: randomUUID(),
+    roleBrainId: randomUUID(),
+    roleBrainItemId: randomUUID(),
+    roleBrainVersionId: randomUUID(),
+    roleId: randomUUID(),
+  });
+}
+
+async function insertFixture(owner: Client, input: ChatFixture): Promise<void> {
+  const suffix = input.companyId.replaceAll("-", "");
+  await owner.query("begin");
+  try {
+    await owner.query("insert into auth.users (id) values ($1::uuid)", [
+      input.authUserId,
+    ]);
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `insert into app.members (
+         id, auth_user_id, email, display_name, status
+       ) values ($1::uuid, $2::uuid, $3::text, 'Synthetic Sourcing Chat CPL', 'active')`,
+      [
+        input.memberId,
+        input.authUserId,
+        `sourcing-chat-${suffix}@example.invalid`,
+      ],
+    );
+    await owner.query(
+      `insert into app.companies (
+         id, name, slug, status, time_zone, created_by_member_id
+       ) values (
+         $1::uuid, 'Synthetic Sourcing Chat Company', $2::text, 'active', 'UTC', $3::uuid
+       )`,
+      [input.companyId, `sourcing-chat-${suffix}`, input.memberId],
+    );
+    await owner.query(
+      `insert into app.roles (
+         id, company_id, title, status, time_zone, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 'Synthetic Founding AE Role', 'active', 'UTC', $3::uuid
+       )`,
+      [input.roleId, input.companyId, input.memberId],
+    );
+    await owner.query(
+      `insert into app.role_brains (id, role_id) values ($1::uuid, $2::uuid)`,
+      [input.roleBrainId, input.roleId],
+    );
+    await owner.query(
+      `insert into app.role_brain_versions (
+         id, role_brain_id, version_number, source, schema_version,
+         content_checksum, section_coverage_json, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 1, 'human_edit', 1, 'synthetic-checksum',
+         pg_catalog.jsonb_build_object(
+           'must_have', 'covered',
+           'nice_to_have', 'not_covered',
+           'anti_pattern', 'not_covered',
+           'target_company', 'not_covered',
+           'target_background', 'not_covered',
+           'salary_band', 'not_covered',
+           'location_rule', 'not_covered',
+           'seniority', 'not_covered',
+           'selling_point', 'not_covered'
+         ), $3::uuid
+       )`,
+      [input.roleBrainVersionId, input.roleBrainId, input.memberId],
+    );
+    await owner.query(
+      `insert into app.role_brain_items (
+         id, role_brain_version_id, stable_key, section, display_text,
+         ordinal, origin_kind, created_by_member_id, evidence_exemption_reason
+       ) values (
+         $1::uuid, $2::uuid, 'must_have:synthetic', 'must_have',
+         'Founding sales experience', 0, 'human_authored', $3::uuid,
+         'Synthetic local integration evidence.'
+       )`,
+      [input.roleBrainItemId, input.roleBrainVersionId, input.memberId],
+    );
+    await owner.query(
+      `update app.role_brains
+       set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+       where id = $2::uuid`,
+      [input.roleBrainVersionId, input.roleBrainId],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+/** One scheduled scan of the generic dispatcher over the real outbox. */
+async function scanGenericDispatcher(
+  worker: Database,
+  publisher: RecordingEventPublisher,
+) {
+  const dispatcher = createOutboxDispatcher(
+    new Inngest({ id: "local-sourcing-chat-dispatch", isDev: true }),
+    worker,
+    { claimToken: randomUUID, now: () => new Date(), publisher },
+  );
+  return new InngestTestEngine({ function: dispatcher }).execute({
+    events: [
+      { data: { cron: "*/1 * * * *" }, name: "inngest/scheduled.timer" },
+    ],
+  });
+}
+
+async function runWorkerOnce(
+  worker: Database,
+  agent: SourcingChatAgentPort,
+  envelope: unknown,
+) {
+  const workerFunction = createRespondSourcingChat(
+    new Inngest({ id: "local-sourcing-chat-worker", isDev: true }),
+    worker,
+    agent,
+  );
+  return new InngestTestEngine({ function: workerFunction }).execute({
+    events: [
+      { data: envelope, name: "provena/sourcing-chat.turn.requested.v1" },
+    ],
+  });
+}
+
+const cannedOutcome: SourcingChatAgentOutcome = Object.freeze({
+  costMinor: 0,
+  inputTokenCount: 0,
+  outcome: "drafted" as const,
+  outputTokenCount: 0,
+  reply: "I set up a starting search for founding account executives.",
+  spec: Object.freeze({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze(["Founding Account Executive"]),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable",
+  }),
+});
+
+async function exercise(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  input: ChatFixture,
+): Promise<void> {
+  // ---- First turn: creates the strategy root through the real worker. ----
+  const requested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Find founding account executives",
+    roleId: input.roleId,
+  });
+  if (!requested.ok || requested.turn.wasReplayed) fail();
+
+  const publisher = new RecordingEventPublisher();
+  const dispatched = await scanGenericDispatcher(worker, publisher);
+  if (dispatched.error !== undefined) fail();
+  const publication = publisher.published.find(
+    (event) => event.externalEventId === requested.turn.outboxEventId,
+  );
+  const publishedEnvelope = publication?.envelope;
+  if (
+    publication?.externalEventId !== requested.turn.outboxEventId ||
+    !isRecord(publishedEnvelope) ||
+    publishedEnvelope.recordId !== requested.turn.jobId
+  ) {
+    fail();
+  }
+
+  const completed = await runWorkerOnce(
+    worker,
+    Object.freeze({ respond: () => Promise.resolve(cannedOutcome) }),
+    publication.envelope,
+  );
+  if (completed.error !== undefined) fail();
+
+  const settled = await owner.query<{
+    result_version_id: string | null;
+    strategy_current_version_id: string | null;
+    turn_agent_reply: string | null;
+    turn_status: string;
+    version_source: string | null;
+  }>(
+    `select
+       turn_row.status as turn_status,
+       turn_row.agent_reply as turn_agent_reply,
+       turn_row.result_version_id,
+       strategy_row.current_version_id as strategy_current_version_id,
+       version_row.source::text as version_source
+     from app.sourcing_chat_turns as turn_row
+     left join app.strategies as strategy_row on strategy_row.role_id = turn_row.role_id
+     left join app.strategy_versions as version_row
+       on version_row.id = turn_row.result_version_id
+     where turn_row.id = $1::uuid`,
+    [requested.turn.turnId],
+  );
+  const settledRow = settled.rows[0];
+  if (
+    settledRow?.turn_status !== "succeeded" ||
+    settledRow.turn_agent_reply === null ||
+    settledRow.result_version_id === null ||
+    settledRow.strategy_current_version_id !== settledRow.result_version_id ||
+    settledRow.version_source !== "prompt_generated"
+  ) {
+    fail();
+  }
+
+  const reloaded = await loadSourcingWorkspace(
+    web,
+    { actorAuthUserId: input.authUserId, actorMemberId: input.memberId },
+    input.roleId,
+  );
+  if (!reloaded.ok) fail();
+  const reloadedTurn = reloaded.snapshot.turns.find(
+    (turn) => turn.id === requested.turn.turnId,
+  );
+  if (
+    reloadedTurn?.status !== "succeeded" ||
+    reloadedTurn.agentReply === null ||
+    reloaded.snapshot.currentVersion?.id !== settledRow.result_version_id
+  ) {
+    fail();
+  }
+
+  // ---- Duplicate delivery of the same event is a no-op. ----
+  const replayedRun = await runWorkerOnce(
+    worker,
+    Object.freeze({ respond: () => Promise.resolve(cannedOutcome) }),
+    publication.envelope,
+  );
+  if (replayedRun.error !== undefined) fail();
+  const versionCountAfterReplay = await owner.query<{ count: string }>(
+    `select pg_catalog.count(*)::text as count
+     from app.strategy_versions as version_row
+     where version_row.strategy_id = (
+       select strategy_id from app.sourcing_chat_turns where id = $1::uuid
+     )`,
+    [requested.turn.turnId],
+  );
+  if (versionCountAfterReplay.rows[0]?.count !== "1") fail();
+
+  // ---- A second turn whose base goes stale between claim and completion. ----
+  const secondRequested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Add a ranking signal",
+    roleId: input.roleId,
+  });
+  if (!secondRequested.ok) fail();
+
+  const secondPublisher = new RecordingEventPublisher();
+  const secondDispatched = await scanGenericDispatcher(worker, secondPublisher);
+  if (secondDispatched.error !== undefined) fail();
+  const secondPublication = secondPublisher.published.find(
+    (event) => event.externalEventId === secondRequested.turn.outboxEventId,
+  );
+  if (secondPublication === undefined) fail();
+
+  // The agent's own response is where the race is injected: a concurrent
+  // human edit lands between this turn's claim and its completion, exactly
+  // as another browser tab's save would.
+  const racingAgent: SourcingChatAgentPort = Object.freeze({
+    respond: async () => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        await owner.query(
+          `insert into app.strategy_versions (
+             id, strategy_id, version_number, parent_version_id, source,
+             role_brain_version_id, filters_json, filters_display_text,
+             criteria_display_text, change_reason, created_by_member_id
+           )
+           select
+             pg_catalog.gen_random_uuid(), strategy_row.id,
+             coalesce(
+               (select pg_catalog.max(version_row.version_number)
+                from app.strategy_versions as version_row
+                where version_row.strategy_id = strategy_row.id),
+               0
+             ) + 1,
+             strategy_row.current_version_id,
+             'human_edit', $2::uuid, '{"filters":[],"ranking":[],"sort":"stable"}'::jsonb,
+             'No filters selected.', 'No ranking criteria yet.',
+             'A concurrent human edit raced this turn.', $3::uuid
+           from app.strategies as strategy_row
+           where strategy_row.role_id = $1::uuid
+           returning id`,
+          [input.roleId, input.roleBrainVersionId, input.memberId],
+        );
+        await owner.query(
+          `update app.strategies as strategy_row
+           set current_version_id = (
+             select id from app.strategy_versions
+             where strategy_id = strategy_row.id
+             order by version_number desc limit 1
+           ), lock_version = lock_version + 1
+           where strategy_row.role_id = $1::uuid`,
+          [input.roleId],
+        );
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        throw error;
+      }
+      return cannedOutcome;
+    },
+  });
+
+  const secondCompleted = await runWorkerOnce(
+    worker,
+    racingAgent,
+    secondPublication.envelope,
+  );
+  if (secondCompleted.error !== undefined) fail();
+
+  const secondSettled = await owner.query<{
+    error_code: string | null;
+    status: string;
+  }>(
+    `select status, error_code from app.sourcing_chat_turns where id = $1::uuid`,
+    [secondRequested.turn.turnId],
+  );
+  if (
+    secondSettled.rows[0]?.status !== "failed" ||
+    secondSettled.rows[0]?.error_code !== "sourcing_chat_base_stale"
+  ) {
+    fail();
+  }
+  const finalVersionCount = await owner.query<{ count: string }>(
+    `select pg_catalog.count(*)::text as count
+     from app.strategy_versions as version_row
+     where version_row.strategy_id = (
+       select strategy_id from app.sourcing_chat_turns where id = $1::uuid
+     )`,
+    [requested.turn.turnId],
+  );
+  // The human edit's version exists (2), but the raced turn appended nothing.
+  if (finalVersionCount.rows[0]?.count !== "2") fail();
+}
+
+async function removeFixture(owner: Client, input: ChatFixture): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local session_replication_role = replica");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `delete from app.outbox_events where aggregate_id in (
+         select id from app.sourcing_chat_turns where role_id = $1::uuid
+       )`,
+      [input.roleId],
+    );
+    await owner.query(
+      `delete from app.job_runs where subject_id in (
+         select id from app.sourcing_chat_turns where role_id = $1::uuid
+       )`,
+      [input.roleId],
+    );
+    await owner.query(
+      `delete from app.ai_runs where id in (
+         select ai_run_id from app.sourcing_chat_turns where role_id = $1::uuid
+       )`,
+      [input.roleId],
+    );
+    await owner.query(
+      "delete from app.sourcing_chat_turns where role_id = $1::uuid",
+      [input.roleId],
+    );
+    await owner.query(
+      `delete from app.strategy_versions where strategy_id in (
+         select id from app.strategies where role_id = $1::uuid
+       )`,
+      [input.roleId],
+    );
+    await owner.query("delete from app.strategies where role_id = $1::uuid", [
+      input.roleId,
+    ]);
+    await owner.query(
+      "delete from app.idempotency_records where scope = $1::text",
+      [`sourcing_chat_turn:${input.roleId}`],
+    );
+    await owner.query(
+      "delete from app.audit_events where member_id = $1::uuid",
+      [input.memberId],
+    );
+    await owner.query(
+      "delete from app.role_brain_items where role_brain_version_id = $1::uuid",
+      [input.roleBrainVersionId],
+    );
+    await owner.query(
+      "delete from app.role_brain_versions where id = $1::uuid",
+      [input.roleBrainVersionId],
+    );
+    await owner.query("delete from app.role_brains where id = $1::uuid", [
+      input.roleBrainId,
+    ]);
+    await owner.query("delete from app.roles where id = $1::uuid", [
+      input.roleId,
+    ]);
+    await owner.query("delete from app.companies where id = $1::uuid", [
+      input.companyId,
+    ]);
+    await owner.query("delete from app.members where id = $1::uuid", [
+      input.memberId,
+    ]);
+    await owner.query("reset role");
+    await owner.query("delete from auth.users where id = $1::uuid", [
+      input.authUserId,
+    ]);
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+export async function verifySourcingChatIntegration(): Promise<void> {
+  const prepared = prepareLocalSupabaseSession();
+  if (!("session" in prepared)) {
+    reportWorkflowRuntimeChildFailure("prepare");
+    fail();
+  }
+  const input = fixture();
+  const owner = new Client({
+    application_name: "provena_sourcing_chat_integration_owner",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+  let web: Database | undefined;
+  let worker: Database | undefined;
+  let connected = false;
+  let inserted = false;
+  let failed = false;
+  let stage: WorkflowRuntimeChildStage = "topology";
+  const cleanupFailed = (caught?: unknown): void => {
+    reportWorkflowRuntimeChildFailure("cleanup", caught);
+    failed = true;
+  };
+  try {
+    const topology = await verifyLocalSupabaseTopology(
+      prepared.session.runtime,
+    );
+    if (!("state" in topology) || topology.state !== "ready") fail();
+    stage = "fixture";
+    await owner.connect();
+    connected = true;
+    web = createDatabase(localWebDatabaseUrl, { runtime: "web" });
+    worker = createDatabase(localWorkerDatabaseUrl, { runtime: "worker" });
+    await insertFixture(owner, input);
+    inserted = true;
+    stage = "exercise";
+    await exercise(owner, web, worker, input);
+  } catch (caught) {
+    reportWorkflowRuntimeChildFailure(stage, caught);
+    failed = true;
+  } finally {
+    if (worker !== undefined) await worker.close().catch(cleanupFailed);
+    if (web !== undefined) await web.close().catch(cleanupFailed);
+    if (connected && inserted) {
+      await removeFixture(owner, input).catch(cleanupFailed);
+    }
+    if (connected) await owner.end().catch(cleanupFailed);
+    if (!prepared.session.dispose()) cleanupFailed();
+  }
+  if (failed) fail();
+}

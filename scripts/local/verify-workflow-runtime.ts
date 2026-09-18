@@ -56,7 +56,7 @@ const enrichmentCleanupTimeoutMilliseconds = 75_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 33;
+export const workflowRuntimeFunctionCount = 35;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -66,6 +66,8 @@ const roleBrainGenerationIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-generation-integration.ts";
 const roleBrainDiffIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-diff-integration.ts";
+const sourcingChatIntegrationModule =
+  "./apps/workflows/testkit/verify-sourcing-chat-integration.ts";
 const enrichmentIntegrationModule =
   "./apps/workflows/testkit/verify-enrichment-integration.ts";
 const enrollmentControlIntegrationModule =
@@ -112,6 +114,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["redact-webhook-payloads-v1", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],
+    ["respond-sourcing-chat-v1", 1],
+    ["respond-sourcing-chat-v1-failure", 1],
     ["stop-enrollment-v1", 2],
   ]);
 
@@ -1249,6 +1253,18 @@ async function verifyRoleBrainDiff(): Promise<void> {
   );
 }
 
+/** Run a persisted chat turn through the real dispatcher and worker, with a
+ * fake agent, proving the first version, an unchanged replay and a stale base. */
+async function verifySourcingChat(): Promise<void> {
+  await runWorkflowRuntimeIntegrationChild(
+    "sourcing-chat",
+    integrationModuleArguments(
+      sourcingChatIntegrationModule,
+      "verifySourcingChatIntegration",
+    ),
+  );
+}
+
 /** Only the child verifier's fixed diagnostic labels may leave its stderr. */
 export function parseEnrichmentIntegrationFailureStage(
   stderr: string,
@@ -1483,6 +1499,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyCompanyBrainRetryDispatch();
     await verifyRoleBrainGeneration();
     await verifyRoleBrainDiff();
+    await verifySourcingChat();
     await verifyEnrichment();
     await verifyEnrollmentControl();
     await verifySendingWebhook();

@@ -28,12 +28,14 @@ import {
   unavailableCampaignCopyDrafter,
 } from "@provena/integrations/campaign-copy/openai";
 import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
+import { cannedSourcingChatAgent } from "@provena/integrations/sourcing-chat/canned";
 
 import { createAcceptReply } from "../../../inngest/accept-reply";
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
 import { createInngestClient } from "../../../inngest/client";
 import { createClassifyReply } from "../../../inngest/classify-reply";
 import { createDraftCampaignCopy } from "../../../inngest/draft-campaign-copy";
+import { createRespondSourcingChat } from "../../../inngest/respond-sourcing-chat";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
 import { createEnrichPublication } from "../../../inngest/enrich-publication";
@@ -272,6 +274,7 @@ function createHandlers(config: WorkflowsConfig) {
           campaignCopyDrafter,
           campaignBodySanitizer,
         ),
+        createRespondSourcingChat(client, database, cannedSourcingChatAgent),
         createAcceptReply(
           client,
           database,
