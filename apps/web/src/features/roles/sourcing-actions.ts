@@ -1,0 +1,344 @@
+"use server";
+
+import "server-only";
+
+import { randomUUID } from "node:crypto";
+
+import {
+  removeSourcingStrategyFilter,
+  requestSourcingChatTurn,
+  setSourcingStrategyApproval,
+} from "@provena/application";
+import { loadWebServerConfig } from "@provena/config/web-server";
+import { createDatabase, type Database } from "@provena/database";
+import { refresh, revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+
+import type {
+  SourcingActionState,
+  SourcingApprovalActionState,
+  SourcingChatActionState,
+} from "@/features/roles/sourcing-action-state";
+import { requireActiveMember } from "@/lib/auth/require-member";
+import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
+
+/**
+ * Remove one filter chip by hand.
+ *
+ * The browser posts identifiers only -- `roleId`, `chipKey`, the version and
+ * lock it computed the chip list against, and an idempotency key -- and never
+ * a spec: `removeSourcingStrategyFilter` re-reads the workspace, removes the
+ * chip and re-validates in pure code, and only then calls the guarded save
+ * door.
+ */
+
+const maximumPostgresBigint = BigInt("9223372036854775807");
+const maximumChipKeyLength = 600;
+
+const removeChipInputSchema = z
+  .object({
+    chipKey: z.string().min(1).max(maximumChipKeyLength),
+    /** Empty before a Role's strategy has been opened by anything. */
+    currentVersionId: z.union([z.literal(""), z.uuid()]),
+    idempotencyKey: z.uuid(),
+    lockVersion: z.union([
+      z.literal(""),
+      z
+        .string()
+        .regex(/^(?:0|[1-9][0-9]{0,18})$/u)
+        .refine((value) => BigInt(value) <= maximumPostgresBigint),
+    ]),
+    roleId: z.uuid(),
+  })
+  .strict();
+
+function exactFormData(
+  formData: FormData,
+  expectedKeys: ReadonlySet<string>,
+): Record<string, FormDataEntryValue> | null {
+  const keys = Array.from(formData.keys()).filter(
+    (key) => !key.startsWith("$ACTION_"),
+  );
+  if (
+    keys.length !== expectedKeys.size ||
+    keys.some(
+      (key) => !expectedKeys.has(key) || formData.getAll(key).length !== 1,
+    )
+  ) {
+    return null;
+  }
+
+  return Object.fromEntries(keys.map((key) => [key, formData.get(key)!]));
+}
+
+async function executeSourcingCommand<T>(
+  operation: (database: Database) => Promise<T>,
+): Promise<T | null> {
+  let database: Database | undefined;
+  try {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+    });
+    const result = await operation(database);
+    await database.close();
+    return result;
+  } catch {
+    await database?.close().catch(() => undefined);
+    return null;
+  }
+}
+
+function state(
+  value: Exclude<SourcingActionState, { status: "idle" }>,
+): SourcingActionState {
+  return Object.freeze(value);
+}
+
+export async function removeSourcingStrategyFilterAction(
+  _previousState: SourcingActionState,
+  formData: FormData,
+): Promise<SourcingActionState> {
+  const actor = await requireActiveMember();
+  const input = removeChipInputSchema.safeParse(
+    exactFormData(
+      formData,
+      new Set([
+        "chipKey",
+        "currentVersionId",
+        "idempotencyKey",
+        "lockVersion",
+        "roleId",
+      ]),
+    ),
+  );
+  if (!input.success) {
+    return state({ code: "invalid-request", status: "error" });
+  }
+
+  const result = await executeSourcingCommand((database) =>
+    removeSourcingStrategyFilter(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      chipKey: input.data.chipKey,
+      correlationId: randomUUID(),
+      expectedCurrentVersionId:
+        input.data.currentVersionId === "" ? null : input.data.currentVersionId,
+      expectedLockVersion:
+        input.data.lockVersion === "" ? null : BigInt(input.data.lockVersion),
+      idempotencyKey: input.data.idempotencyKey,
+      roleId: input.data.roleId,
+    }),
+  );
+  if (result === null) return state({ code: "unavailable", status: "error" });
+
+  if (!result.ok) {
+    if (result.error.code === "sourcing_workspace_forbidden") {
+      return redirect("/not-authorized");
+    }
+    switch (result.error.code) {
+      case "sourcing_workspace_conflict":
+        // A concurrent edit landed first: refresh so the CPL sees the chips
+        // that are actually current rather than the ones this click was
+        // computed against.
+        revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+        refresh();
+        return state({ code: "conflict", status: "error" });
+      case "sourcing_workspace_role_locked":
+        return state({ code: "role-locked", status: "error" });
+      case "sourcing_workspace_role_brain_not_approved":
+        return state({ code: "role-brain-not-approved", status: "error" });
+      case "sourcing_workspace_role_not_found":
+        return state({ code: "not-found", status: "error" });
+      case "sourcing_workspace_filter_not_found":
+        return state({ code: "not-found", status: "error" });
+      case "sourcing_workspace_invalid_spec":
+        return state({ code: "invalid-request", status: "error" });
+    }
+  }
+
+  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+  refresh();
+  return state({
+    lockVersion: result.lockVersion.toString(),
+    status: "success",
+    versionId: result.versionId,
+    versionNumber: result.versionNumber,
+  });
+}
+
+const approvalInputSchema = z
+  .object({
+    approved: z.enum(["false", "true"]),
+    lockVersion: z.union([
+      z.literal(""),
+      z
+        .string()
+        .regex(/^(?:0|[1-9][0-9]{0,18})$/u)
+        .refine((value) => BigInt(value) <= maximumPostgresBigint),
+    ]),
+    roleId: z.uuid(),
+    versionId: z.uuid(),
+  })
+  .strict();
+
+function approvalState(
+  value: Exclude<SourcingApprovalActionState, { status: "idle" }>,
+): SourcingApprovalActionState {
+  return Object.freeze(value);
+}
+
+/**
+ * Approve, or withdraw approval of, the Role's exact current strategy
+ * version.
+ *
+ * The button is one form with an inverted hidden `approved` field, so a
+ * conflict -- someone else's edit or chat turn landed first -- revalidates
+ * and refreshes exactly like a chip removal's does, before the CPL is told
+ * anything: the card they see next already reflects who actually won.
+ */
+export async function setSourcingStrategyApprovalAction(
+  _previousState: SourcingApprovalActionState,
+  formData: FormData,
+): Promise<SourcingApprovalActionState> {
+  const actor = await requireActiveMember();
+  const input = approvalInputSchema.safeParse(
+    exactFormData(
+      formData,
+      new Set(["approved", "lockVersion", "roleId", "versionId"]),
+    ),
+  );
+  if (!input.success) {
+    return approvalState({ code: "invalid-request", status: "error" });
+  }
+
+  const result = await executeSourcingCommand((database) =>
+    setSourcingStrategyApproval(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      approved: input.data.approved === "true",
+      correlationId: randomUUID(),
+      expectedCurrentVersionId: input.data.versionId,
+      expectedLockVersion:
+        input.data.lockVersion === "" ? null : BigInt(input.data.lockVersion),
+      roleId: input.data.roleId,
+    }),
+  );
+  if (result === null)
+    return approvalState({ code: "unavailable", status: "error" });
+
+  if (!result.ok) {
+    if (result.error.code === "sourcing_workspace_forbidden") {
+      return redirect("/not-authorized");
+    }
+    switch (result.error.code) {
+      case "sourcing_workspace_conflict":
+        // A concurrent edit or approval landed first: refresh so the CPL sees
+        // the version and pointer that are actually current.
+        revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+        refresh();
+        return approvalState({ code: "conflict", status: "error" });
+      case "sourcing_workspace_role_locked":
+        return approvalState({ code: "role-locked", status: "error" });
+      case "sourcing_workspace_role_brain_not_approved":
+        return approvalState({
+          code: "role-brain-not-approved",
+          status: "error",
+        });
+      case "sourcing_workspace_role_not_found":
+        return approvalState({ code: "not-found", status: "error" });
+      case "sourcing_workspace_strategy_empty":
+        return approvalState({ code: "strategy-empty", status: "error" });
+      case "sourcing_workspace_run_active":
+        return approvalState({ code: "run-active", status: "error" });
+      case "sourcing_workspace_invalid_spec":
+        return approvalState({ code: "invalid-request", status: "error" });
+    }
+  }
+
+  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+  refresh();
+  return approvalState({
+    approved: result.outcome === "approved",
+    status: "success",
+  });
+}
+
+const maximumChatMessageLength = 4000;
+
+const sendMessageInputSchema = z
+  .object({
+    idempotencyKey: z.uuid(),
+    message: z.string().trim().min(1).max(maximumChatMessageLength),
+    roleId: z.uuid(),
+  })
+  .strict();
+
+function chatState(
+  value: Exclude<SourcingChatActionState, { status: "idle" }>,
+): SourcingChatActionState {
+  return Object.freeze(value);
+}
+
+/**
+ * Send a sourcing chat message.
+ *
+ * The idempotency key is minted per submission in the client, following
+ * `sourcing-strategy.tsx`'s chip removal: a key shared across retries would
+ * let a lost response for one message replay as the answer to another.
+ * Success schedules the same outbox wake `saveCampaignSequenceAction`'s
+ * sibling drafting request uses and revalidates the route; the chat's own
+ * poller picks up the persisted turn once the worker answers it.
+ */
+export async function sendSourcingMessageAction(
+  _previousState: SourcingChatActionState,
+  formData: FormData,
+): Promise<SourcingChatActionState> {
+  const actor = await requireActiveMember();
+  const input = sendMessageInputSchema.safeParse(
+    exactFormData(formData, new Set(["idempotencyKey", "message", "roleId"])),
+  );
+  if (!input.success) {
+    return chatState({ code: "invalid-request", status: "error" });
+  }
+
+  const correlationId = randomUUID();
+  const result = await executeSourcingCommand((database) =>
+    requestSourcingChatTurn(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId,
+      idempotencyKey: input.data.idempotencyKey,
+      message: input.data.message,
+      roleId: input.data.roleId,
+    }),
+  );
+  if (result === null)
+    return chatState({ code: "unavailable", status: "error" });
+
+  if (!result.ok) {
+    if (result.error.code === "sourcing_chat_turn_forbidden") {
+      return redirect("/not-authorized");
+    }
+    switch (result.error.code) {
+      case "sourcing_chat_turn_conflict":
+        return chatState({ code: "turn-in-flight", status: "error" });
+      case "role_brain_not_approved":
+        return chatState({ code: "role-brain-not-approved", status: "error" });
+      case "role_locked":
+        return chatState({ code: "role-locked", status: "error" });
+      case "sourcing_chat_turn_role_not_found":
+        return chatState({ code: "not-found", status: "error" });
+      case "sourcing_chat_turn_unavailable":
+        return chatState({ code: "unavailable", status: "error" });
+    }
+  }
+
+  scheduleCommittedOutboxWake({
+    correlationId,
+    outboxEventId: result.turn.outboxEventId,
+  });
+  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+  refresh();
+  return chatState({ status: "sent" });
+}

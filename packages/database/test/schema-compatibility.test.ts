@@ -13,17 +13,17 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts the read-back millisecond fix after the Triage hardening", () => {
+  it("requires the revision that approves a sourcing strategy version", () => {
     // Confirming an enrollment control read-back observed in the dispatch
     // millisecond rewrites one function body: no table, signature or grant
     // moves, so it raises the head and neither minimum.
     expect(MAX_SCHEMA_REVISION).toBe("20260918140000");
-    // The web's exact reader of the thread document rejects a document without
-    // that key, and it reads the recipient on a sent reply in the history that
-    // an earlier database leaves null.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260918120000");
-    // The claim answers a sixth refusal code, `thread_closed`, which an earlier
-    // worker's exact reader rejects.
+    // The web app now also calls `private.set_sourcing_strategy_approval` and
+    // the recreated `private.load_sourcing_workspace`, so its floor moves past
+    // the Triage hardening to the revision that installs them.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260918134549");
+    // The worker calls neither, and the chat-turn doors it does call arrived
+    // below the Triage hardening, so its floor stays there.
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918120000");
     // Only the web and worker minimums carry these raises, so the stored
     // compatibility floor does not move past the Strategy and Sourcing removal:

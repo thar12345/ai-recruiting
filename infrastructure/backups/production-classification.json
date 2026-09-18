@@ -474,6 +474,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_chat_turns",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sourcing_run_results",
       "disposition": "exported"
     },

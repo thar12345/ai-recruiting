@@ -28,12 +28,17 @@ import {
   unavailableCampaignCopyDrafter,
 } from "@provena/integrations/campaign-copy/openai";
 import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
+import {
+  createOpenAISourcingChatAgent,
+  unavailableSourcingChatAgent,
+} from "@provena/integrations/sourcing-chat/openai";
 
 import { createAcceptReply } from "../../../inngest/accept-reply";
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
 import { createInngestClient } from "../../../inngest/client";
 import { createClassifyReply } from "../../../inngest/classify-reply";
 import { createDraftCampaignCopy } from "../../../inngest/draft-campaign-copy";
+import { createRespondSourcingChat } from "../../../inngest/respond-sourcing-chat";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
 import { createEnrichPublication } from "../../../inngest/enrich-publication";
@@ -128,6 +133,10 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableCampaignCopyDrafter
       : createOpenAICampaignCopyDrafter(config.openAiApiKey);
+  const sourcingChatAgent =
+    config.openAiApiKey === undefined
+      ? unavailableSourcingChatAgent
+      : createOpenAISourcingChatAgent(config.openAiApiKey);
   const replyClassifier = createTriageClassifierAiPort(config);
   const messageDrafter = createTriageMessageDrafterAiPort(config);
   const triageReplySendAvailable = isTriageReplySendAvailable(config);
@@ -293,6 +302,7 @@ function createHandlers(config: WorkflowsConfig) {
           campaignCopyDrafter,
           campaignBodySanitizer,
         ),
+        createRespondSourcingChat(client, database, sourcingChatAgent),
         createAcceptReply(
           client,
           database,

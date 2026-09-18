@@ -987,7 +987,7 @@ relation.
 
 Hosted Auth, Member bootstrap, and provider-account activation remain
 environment-owned release decisions. The checked A2 Role Brain, A3 Company
-Brain, and campaign-copy drafting adapters are the only AI
+Brain, campaign-copy drafting, and sourcing chat turn adapters are the only AI
 execution paths that can make a provider network request. The only other checked provider network paths are
 the globally default-off no-order Instantly verification/simulation route,
 `provision-role-sending-v1`'s domain and mailbox orders, the
@@ -1100,6 +1100,104 @@ Merging the checked code records no evidence or authorization, deploys nothing,
 activates no hosted gate or provider credential, authorizes no paid effect and
 sends no email. A committed revocation blocks future admissions; it does not
 cancel an already admitted or in-flight provider effect.
+
+The chat-driven Sourcing rebuild's search spec, field catalog, compiler and
+diff exist as pure, provider-free code pinned by golden tests
+(`packages/contracts/src/sourcing-search-spec.ts`,
+`packages/contracts/src/sourcing-field-catalog.ts`,
+`packages/application/src/sourcing-search-compiler.ts`).
+
+The Sourcing tab is now a live exception for its stored strategy: an active
+Member reads a Role's current strategy version through
+`private.load_sourcing_workspace`, or an honest empty state when the Role has
+none, and can remove one filter chip by hand through
+`private.save_sourcing_strategy_edit`, which appends one immutable
+`human_edit` version under compare-and-swap and re-checks the strict
+approved-and-current Role Brain form at the door rather than trusting the
+tab's lock. The browser never computes or posts a spec:
+`packages/application/src/sourcing-workspace.ts` re-reads the workspace,
+removes the chip in pure code, re-validates and re-renders the stored display
+text, and only then calls the save door.
+
+Chat with a real, tool-free agent is live too (PRO-253/PRO-254). An active
+Member sends a message through `private.request_sourcing_chat_turn`, which
+writes the turn, its AI run and `app.ai_run_sources` rows for the exact Role
+Brain (and, when present, Company Brain) version it was asked against, its job
+run and one identifiers-only outbox row atomically, re-checks the same
+approved-and-current Role Brain form, and carries the Company Brain's current
+version when one exists without waiting on it. A live claim on the Role's one
+active turn refuses a second message as `turn_in_flight`, and so does a
+queued turn younger than one lease horizon, which is only waiting for the
+dispatcher; a job whose lease expired, or that sat unclaimed for longer than
+that horizon, is dead-lettered inside that same request, because
+`respond-sourcing-chat-v1` carries no Inngest retry budget and nothing else
+recovers a delivery that never reached it. `private.claim_sourcing_chat_turn`
+leases the turn for 180 seconds under an exact claim token and reloads the
+Role Brain's (and, when present, the Company Brain's) item lines the way the
+campaign copy claim reloads its sources, plus up to ten prior succeeded turns
+on the Role, oldest first, as the agent's only memory of a running
+conversation.
+`packages/integrations/src/sourcing-chat/openai-sourcing-chat.ts` is the real
+agent: one strict, tool-free OpenAI Responses call, selected only when the
+shared `OPENAI_API_KEY` is configured -- absent it, the turn fails closed as
+`configuration_unavailable` and nothing is spent. Its instructions teach the
+closed field catalog and a named method for five kinds of request (a named
+thing, a kind of company, a kind of person, expertise, a career-shape claim),
+precedence when the newest message, the current spec and the two Brains
+disagree, and that Brains shape ranking but are only ever suggested, never
+silently applied as filters. The model returns the full new spec, its reply
+and its stated assumptions; a genuinely ambiguous first-turn request may
+return a null spec and one clarifying question instead of guessing, which is a
+valid answer, not a failure. `runSourcingChatTurn` in
+`packages/application/src/sourcing-chat-turn.ts` owns what the model is never
+trusted to enforce itself: every `companyIds` entry in a returned spec must
+already exist in the base spec's own company ids, so a named company this
+tool-free feature cannot resolve becomes a judgement criterion and a stated
+assumption instead of a fabricated id, and the spec must compile through
+`compileSourcingSearch` -- an empty filter set included -- before it is ever
+persisted. `private.complete_sourcing_chat_turn` locks `app.strategies` for
+the Role, fails as `sourcing_chat_base_stale` with the strategy untouched when
+the current pointer has moved since the turn's base, succeeds with no version
+appended when the spec is null or byte-identical to the base -- a first turn's
+clarifying question creates no strategy root -- and otherwise creates the
+strategy root when none exists and appends one immutable `prompt_generated`
+version, storing the agent's assumptions on the turn either way.
+`apps/workflows/src/inngest/respond-sourcing-chat.ts` is the worker,
+registered on the generic outbox lane alongside campaign copy drafting; its
+`onFailure` is the sole writer of `workflow_retries_exhausted` for this job
+type. F4 ships with no tools on purpose, per the delivery plan; later
+features add one general-purpose tool at a time, judged against the
+evaluation corpus in `packages/integrations/test/sourcing-chat-evaluation.test.ts`
+and its fixture, which is provisional and hand-authored pending an
+owner-approved `pnpm local:ai:sourcing-chat:record` run against the real
+account.
+
+Neither the request nor the strategy-edit door creates a strategy root by
+itself outside a completed chat turn: `app.strategies` and
+`app.strategy_versions` are the same precreated shells F2 found, with no new
+table or column, and a Role with none reads as empty and refuses a human edit
+as `conflict`.
+
+Approving the current strategy version is live too (F5, PRO-255). An active
+Member approves or withdraws approval through
+`private.set_sourcing_strategy_approval`, which points
+`app.strategies.latest_approved_version_id` at the exact version approved
+rather than flipping a boolean: any later human edit or completed chat turn
+withdraws approval by arithmetic the moment that pointer stops matching the
+new current version, with no separate write. Approving re-checks the same
+approved-and-current Role Brain form at the door and refuses a version with no
+filters; withdrawing is the fail-safe direction and is refused only while a
+search is active on the Role -- a policy this command owns rather than a
+constraint, so a future run request must take the same `app.strategies` row
+lock to serialize against it. Re-approving an already-attested version keeps
+its first immutable `app.strategy_approvals` row rather than writing a second
+one, and every approve or withdraw is audited.
+`private.load_sourcing_workspace` also reports who approved which version and
+whether a search is currently active, so the Sourcing tab's single
+Approve/Undo control and Run's own disabled reason -- approve first, or not
+available yet -- come from one read. Running a search itself remains out of
+scope and renders as an honest, disabled surface (F6) rather than sample data
+or a fake timer.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

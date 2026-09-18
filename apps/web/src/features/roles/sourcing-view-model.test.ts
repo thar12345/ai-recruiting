@@ -1,0 +1,252 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+
+import type { SourcingWorkspaceSnapshot } from "@provena/application";
+import { sourcingSearchSpecSchema } from "@provena/contracts";
+
+import { toSourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
+
+const roleId = "11111111-1111-4111-8111-111111111111";
+const versionId = "22222222-2222-4222-8222-222222222222";
+const strategyId = "33333333-3333-4333-8333-333333333333";
+
+const spec = sourcingSearchSpecSchema.parse({
+  filters: [
+    {
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: ["Founding Account Executive", "Account Executive"],
+    },
+    {
+      companyIds: null,
+      field: "years_of_experience",
+      max: 10,
+      min: 3,
+      mode: "include",
+      radiusKm: null,
+      values: null,
+    },
+  ],
+  ranking: [
+    {
+      kind: "signal",
+      signal: "tenure_stability",
+      text: null,
+      weight: "high",
+    },
+    {
+      kind: "judgement",
+      signal: null,
+      text: "Sold to finance teams",
+      weight: "medium",
+    },
+  ],
+  sort: "recently_updated",
+});
+
+function snapshot(
+  overrides: Partial<SourcingWorkspaceSnapshot> = {},
+): SourcingWorkspaceSnapshot {
+  return Object.freeze({
+    approval: null,
+    currentVersion: Object.freeze({
+      changeReason: null,
+      createdAt: new Date("2026-09-17T12:00:00.000Z"),
+      createdByName: "Sam Whitfield",
+      criteriaDisplayText:
+        "tenure stability (high); Sold to finance teams (medium)",
+      filtersDisplayText: "current title includes X",
+      id: versionId,
+      source: "human_edit",
+      spec,
+      versionNumber: 3,
+    }),
+    currentVersionId: versionId,
+    latestApprovedVersionId: null,
+    latestRun: null,
+    lockVersion: BigInt(2),
+    roleBrainApproved: true,
+    runActive: false,
+    strategyId,
+    turns: [] as const,
+    ...overrides,
+  });
+}
+
+describe("toSourcingWorkspaceView", () => {
+  it("groups chips by the catalog's display order and skips empty groups", () => {
+    const view = toSourcingWorkspaceView(snapshot(), roleId);
+    expect(view.filterGroups.map((group) => group.group)).toEqual([
+      "currentTitle",
+      "experience",
+    ]);
+    expect(view.filterGroups[0]?.chips).toHaveLength(2);
+    expect(view.filterGroups[1]?.chips).toHaveLength(1);
+  });
+
+  it("carries the ranking, sort and version meta through", () => {
+    const view = toSourcingWorkspaceView(snapshot(), roleId);
+    expect(view.ranking).toHaveLength(2);
+    expect(view.ranking[0]).toMatchObject({
+      kind: "signal",
+      signal: "tenure_stability",
+      weight: "high",
+    });
+    expect(view.sort).toBe("recently_updated");
+    expect(view.versionMeta).toEqual({
+      createdAt: "2026-09-17T12:00:00.000Z",
+      createdByName: "Sam Whitfield",
+      source: "human_edit",
+      versionNumber: 3,
+    });
+    expect(view.hasStrategy).toBe(true);
+    expect(view.brainApproved).toBe(true);
+    expect(view.currentVersionId).toBe(versionId);
+    expect(view.lockVersion).toBe("2");
+    expect(view.roleId).toBe(roleId);
+  });
+
+  it("reads a Role with no strategy as an honest empty state", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        currentVersion: null,
+        currentVersionId: null,
+        lockVersion: null,
+        strategyId: null,
+      }),
+      roleId,
+    );
+    expect(view.hasStrategy).toBe(false);
+    expect(view.filterGroups).toEqual([]);
+    expect(view.ranking).toEqual([]);
+    expect(view.sort).toBe("stable");
+    expect(view.versionMeta).toBeNull();
+    expect(view.lockVersion).toBeNull();
+  });
+
+  it("says a version has no named author without inventing one", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        currentVersion: Object.freeze({
+          ...snapshot().currentVersion!,
+          createdByName: null,
+        }),
+      }),
+      roleId,
+    );
+    expect(view.versionMeta?.createdByName).toBeNull();
+  });
+});
+
+describe("toSourcingWorkspaceView approval", () => {
+  it("reads unavailable when there is no strategy to approve", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({ currentVersion: null, currentVersionId: null }),
+      roleId,
+    );
+    expect(view.approval).toEqual({ kind: "unavailable" });
+  });
+
+  it("reads not_approved when the pointer has never been set", () => {
+    const view = toSourcingWorkspaceView(snapshot({ approval: null }), roleId);
+    expect(view.approval).toEqual({ kind: "not_approved" });
+  });
+
+  it("reads approved when the pointer names the current version", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        approval: Object.freeze({
+          approvedAt: new Date("2026-09-18T09:00:00.000Z"),
+          approvedByName: "Sam Whitfield",
+          versionId,
+          versionNumber: 3,
+        }),
+      }),
+      roleId,
+    );
+    expect(view.approval).toEqual({
+      at: "2026-09-18T09:00:00.000Z",
+      byName: "Sam Whitfield",
+      kind: "approved",
+    });
+  });
+
+  it("reads approved with no name rather than inventing one", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        approval: Object.freeze({
+          approvedAt: new Date("2026-09-18T09:00:00.000Z"),
+          approvedByName: null,
+          versionId,
+          versionNumber: 3,
+        }),
+      }),
+      roleId,
+    );
+    expect(view.approval).toEqual({
+      at: "2026-09-18T09:00:00.000Z",
+      byName: null,
+      kind: "approved",
+    });
+  });
+
+  it("reads stale when the pointer names an older version", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        approval: Object.freeze({
+          approvedAt: new Date("2026-09-18T09:00:00.000Z"),
+          approvedByName: "Sam Whitfield",
+          versionId: "44444444-4444-4444-8444-444444444444",
+          versionNumber: 2,
+        }),
+      }),
+      roleId,
+    );
+    expect(view.approval).toEqual({ approvedVersionNumber: 2, kind: "stale" });
+  });
+
+  it("blocks approve when the Role Brain is not approved", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({ roleBrainApproved: false }),
+      roleId,
+    );
+    expect(view.approveBlockedReason).toBe("brain_not_approved");
+  });
+
+  it("blocks approve when the current version has no filters", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        currentVersion: Object.freeze({
+          ...snapshot().currentVersion!,
+          spec: sourcingSearchSpecSchema.parse({
+            filters: [],
+            ranking: [],
+            sort: "stable",
+          }),
+        }),
+      }),
+      roleId,
+    );
+    expect(view.approveBlockedReason).toBe("empty_strategy");
+  });
+
+  it("allows approve when the Role Brain is approved and filters exist", () => {
+    const view = toSourcingWorkspaceView(snapshot(), roleId);
+    expect(view.approveBlockedReason).toBeNull();
+  });
+
+  it("blocks undo while a search is active", () => {
+    const view = toSourcingWorkspaceView(snapshot({ runActive: true }), roleId);
+    expect(view.undoBlockedReason).toBe("run_active");
+    expect(view.runActive).toBe(true);
+  });
+
+  it("allows undo when no search is active", () => {
+    const view = toSourcingWorkspaceView(snapshot(), roleId);
+    expect(view.undoBlockedReason).toBeNull();
+  });
+});

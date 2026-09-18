@@ -430,12 +430,24 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260918140000`, the web minimum and worker minimum
-are both `20260918120000`, and the database compatibility floor is
+The checked maximum is `20260918140000`, the web minimum is `20260918134549`,
+the worker minimum is `20260918120000`, and the database compatibility floor is
 `20260917042941`,
 because the Strategy and Sourcing lane removal dropped tables and functions
-older runtimes still reference. The Triage, reply stop cascade and
-unmatched-reply Role revisions are additive and do not move the floor. The
+older runtimes still reference. The Sourcing workspace read and strategy edit, the sourcing chat
+turn, Triage, reply stop cascade and unmatched-reply Role revisions are additive
+and do not move the floor. The web runtime calls
+`private.load_sourcing_workspace`, `private.save_sourcing_strategy_edit` and
+`private.request_sourcing_chat_turn`, and the worker calls the chat turn's
+claim/complete/fail/dead-letter doors. The sourcing chat agent revision drops and
+recreates the claim and completion doors with wider signatures, which an older
+runtime could not call, but every revision up to it sits below the web and worker
+minimums the Triage hardening already requires, so those move neither. The
+sourcing strategy approval revision does raise the web minimum, because
+`private.set_sourcing_strategy_approval` is new and
+`private.load_sourcing_workspace` is dropped and recreated to also report who
+approved which version and whether a search is active; the worker calls neither,
+so its minimum stays put. The
 Triage decisions and submission revision raises only the web minimum, because
 only the web reads the widened Triage thread document, and the Triage outcome on
 Members rows does the same for that facet. The Triage reply send revision raises

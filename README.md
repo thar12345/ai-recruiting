@@ -1103,23 +1103,53 @@ remain separately controlled actions. A committed revocation blocks future
 admissions; it does not cancel an already admitted or in-flight provider
 effect.
 
-| Route                              | Current surface                                                              |
-| ---------------------------------- | ---------------------------------------------------------------------------- |
-| `/`                                | redirects to the Roles workspace                                             |
-| `/login`                           | sole public human product entry                                              |
-| `/not-authorized`                  | generic Auth denial transition with logout                                   |
-| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                       |
-| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                         |
-| `/roles/[roleId]/sourcing`         | fixture-backed preview                                                       |
-| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                     |
-| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                            |
-| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                          |
-| `/triage`                          | grouped reply list and thread workspace                                      |
-| `/companies`                       | live persisted Company listing and detail links                              |
-| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                         |
-| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence |
-| `/settings/company-events`         | live attributed company-event CSV import and recent events                   |
-| `/dev/design-system` (development) | colour, typography, and component reference                                  |
+| Route                              | Current surface                                                                   |
+| ---------------------------------- | --------------------------------------------------------------------------------- |
+| `/`                                | redirects to the Roles workspace                                                  |
+| `/login`                           | sole public human product entry                                                   |
+| `/not-authorized`                  | generic Auth denial transition with logout                                        |
+| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                            |
+| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                              |
+| `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real, tool-free agent + approval; run inactive |
+| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                          |
+| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                 |
+| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                               |
+| `/triage`                          | grouped reply list and thread workspace                                           |
+| `/companies`                       | live persisted Company listing and detail links                                   |
+| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                              |
+| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence      |
+| `/settings/company-events`         | live attributed company-event CSV import and recent events                        |
+| `/dev/design-system` (development) | colour, typography, and component reference                                       |
+
+The chat-driven Sourcing rebuild's search spec, field catalog, compiler and
+diff (`packages/contracts/src/sourcing-search-spec.ts`,
+`packages/contracts/src/sourcing-field-catalog.ts`,
+`packages/application/src/sourcing-search-compiler.ts`) exist as pure,
+provider-free code pinned by golden tests. `/roles/[roleId]/sourcing` above
+now reads a Role's stored strategy through them and saves a by-hand filter
+removal as a new immutable version. Its chat is live with a real, tool-free
+agent (PRO-254): sending a message writes a durable turn through
+`private.request_sourcing_chat_turn`, the generic outbox dispatcher hands it to
+`respond-sourcing-chat-v1`, and the worker answers through
+`packages/integrations/src/sourcing-chat/openai-sourcing-chat.ts` -- selected
+only when the shared `OPENAI_API_KEY` is configured, otherwise the turn settles
+`configuration_unavailable` and nothing is spent -- appending an immutable
+`prompt_generated` version, creating the strategy root on a Role's first turn,
+or leaving the spec unchanged, and naming one of six failure states otherwise.
+A first turn's genuinely ambiguous request may return a null spec and one
+clarifying question instead of guessing. The claim reloads the exact Role and
+Company Brain sources (recorded on the AI run through `app.ai_run_sources`) and
+up to ten prior succeeded turns, oldest first, as the agent's only memory.
+Every reply names its assumptions -- an ambiguous term it resolved, a named
+company it could not resolve to an id and treated as a judgement criterion
+instead, a Brain-suggested filter it did not apply. F4 ships with no tools on
+purpose; later features add one tool at a time. Approving the current version
+is live too (F5): `private.set_sourcing_strategy_approval` points
+`app.strategies.latest_approved_version_id` at an exact version rather than a
+boolean, so any later edit or completed turn withdraws approval by arithmetic
+with no separate write, approving refuses an empty spec, and withdrawing is
+refused only while a search is active. Running a search itself remains an
+honest, disabled surface until F6 lands.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives
