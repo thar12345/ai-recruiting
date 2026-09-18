@@ -40,7 +40,7 @@ local campaign state only; no send worker or provider activation is added.
 
 The protected launch, pause and resume database functions, their public Server
 Actions and controls, and the matching campaign release consumer and recovery
-path are checked. The public controls deliberately fail closed behind the
+path are checked. Public Launch and Resume deliberately fail closed behind the
 temporary code-level runtime gate, and the provider workers have independent
 default-off gates. Completed preparation gates therefore do not make Launch
 available in the default deployable.
@@ -51,11 +51,15 @@ archived Role reads as stopped and withdraws every ordering and correction
 control on the tab, and the card names what is not recorded — release, send and
 delivery counts — instead of standing a zero or a cap in for it. The stored
 pause and resume commands remain on `private.pause_campaign` and
-`private.resume_campaign`. Launch, Pause and Resume admit durable intent only
+`private.resume_campaign`. Launch and Resume admit durable intent only
 when the web runtime parses exact `SENDING_RELEASE_ENABLED=1`; absent, blank,
 malformed or unreadable configuration keeps both the rendered controls and a
-direct Server Action POST closed. The worker independently requires the same
-gate plus its narrower provider capability gates. Suppression on
+direct Server Action POST closed for those positive controls. Authenticated,
+fenced Pause remains available to record durable stop intent while release is
+disabled; the interface says Instantly may keep sending until the runtime
+confirms the pause. Positive release worker paths independently require the same
+gate plus their narrower provider capability gates. Provider Pause still requires
+provider execution configuration, but not positive release permission. Suppression on
 the tab is a statement of the rule and a link to the Company page that owns the
 record; it holds no control of its own.
 

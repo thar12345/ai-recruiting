@@ -202,8 +202,8 @@ stored campaign state — launched, paused, or stopped because the Role was
 archived — and says plainly when no release, send or delivery is recorded.
 The protected launch, pause and resume functions, their public Server Actions
 and controls, and the matching campaign release consumer and recovery path are
-checked. The public controls still fail closed behind the code-level campaign
-runtime gate; activating that gate and the independently default-off provider
+checked. The public Launch and Resume controls fail closed behind the campaign
+runtime gate; authenticated, fenced Pause requests remain available; activating that gate and the independently default-off provider
 workers remains an environment-owned release decision. Retiring is refused once
 a mailbox has sent and
 while the Role's campaign is launched or paused. No mailbox stores a free-text
@@ -242,11 +242,14 @@ thirty-a-day per-mailbox cap are stored rows, so moving either is a settings
 change. The same row stores the ramp, the sending window and the bounce and
 complaint halt thresholds.
 
-The public Launch, Pause and Resume controls use the same exact
+The public Launch and Resume controls use the same exact
 `SENDING_RELEASE_ENABLED=1` release decision on the web deployment before they
 can append durable control intent. Missing, blank, malformed or unreadable web
-configuration leaves the controls disabled and direct Server Action posts
-fail closed. That admission does not select a provider adapter: the workflows
+configuration leaves those controls disabled and direct Server Action posts
+fail closed. Pause remains available to an active Member with the current campaign
+lock: it records durable stop intent even while positive release is disabled. The
+interface warns that Instantly may keep sending until the runtime confirms the
+pause. That admission does not select a provider adapter: the workflows
 deployment must independently satisfy the release and narrower Instantly gates.
 Pause/Resume success messages describe recorded requests, not confirmed provider
 state; the reviewed-resume dialog directs Members to Sending progress before

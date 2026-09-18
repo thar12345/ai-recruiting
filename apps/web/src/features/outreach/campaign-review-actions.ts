@@ -196,10 +196,6 @@ export async function pauseCampaignAction(
   if (!input.success)
     return state({ code: "invalid-request", status: "error" });
 
-  if (!campaignReleaseRuntimeAvailable()) {
-    return state({ code: "unavailable", status: "error" });
-  }
-
   const result = await executeReviewCommand((database) =>
     pauseCampaign(database, {
       actorAuthUserId: actor.authUserId,

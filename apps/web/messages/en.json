@@ -2244,6 +2244,7 @@
           "evidenceUnavailableTitle": "Sending has not been confirmed",
           "evidenceUnavailableDescription": "The campaign's provider progress could not be loaded. A recorded launch alone cannot confirm that an email was sent.",
           "controlsUnavailable": "The sequence could not be read, so pausing and resuming are unavailable here. Reload the page; nothing has been changed.",
+          "pauseRuntimeUnavailable": "You can request a pause and edit the sequence. Instantly may keep sending until the sending runtime confirms the pause.",
           "controlsRuntimeUnavailable": "Campaign controls are unavailable until the sending runtime is deployed. Nothing has been changed.",
           "paused": {
             "description": "Provena has recorded a pause so the sequence can be edited.",

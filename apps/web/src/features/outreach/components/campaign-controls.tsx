@@ -51,11 +51,7 @@ export function PauseCampaignForm({
         <input name="campaignId" type="hidden" value={control.campaignId} />
         <input name="lockVersion" type="hidden" value={control.lockVersion} />
         <input name="roleId" type="hidden" value={control.roleId} />
-        <Button
-          disabled={pending || !runtimeAvailable}
-          type="submit"
-          variant="outline"
-        >
+        <Button disabled={pending} type="submit" variant="outline">
           {pending ? (
             <LoaderCircleIcon
               aria-hidden="true"
@@ -70,7 +66,7 @@ export function PauseCampaignForm({
       </form>
       {!runtimeAvailable ? (
         <p className="text-xs text-muted-foreground">
-          {tControls("controlsRuntimeUnavailable")}
+          {tControls("pauseRuntimeUnavailable")}
         </p>
       ) : null}
       <ClientReviewFeedback id={feedbackId} state={state} />
