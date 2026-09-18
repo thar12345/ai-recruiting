@@ -602,46 +602,200 @@
         }
       },
       "sourcing": {
-        "actions": {
-          "approve": "Approve",
-          "dismiss": "Dismiss",
-          "edit": "Edit"
+        "chat": {
+          "title": "Sourcing agent",
+          "contextLabel": "Context",
+          "roleBrain": "Role Brain",
+          "companyBrain": "Company Brain",
+          "inputLabel": "Message the sourcing agent",
+          "inputPlaceholder": "Describe who you want, e.g. founding AEs who worked at Ramp, based in NYC",
+          "inputHint": "Enter to send · Shift+Enter for a new line",
+          "send": "Send",
+          "transcriptLabel": "Sourcing chat",
+          "memberLabel": "You",
+          "agentLabel": "Sourcing agent",
+          "emptyState": "Describe who you want, and the agent will set up a search strategy.",
+          "assumptionsLabel": "Assumptions",
+          "thinking": {
+            "queued": "Waiting to start…",
+            "draftingFilters": "Drafting filters…"
+          },
+          "resend": "Resend",
+          "resending": "Resending…",
+          "notEditableArchived": "This Role is archived, so chat is unavailable.",
+          "notEditableBrainNotApproved": "The Role Brain must be approved before you can chat.",
+          "errors": {
+            "configurationUnavailable": "The sourcing agent isn't configured right now.",
+            "providerCreditsExhausted": "The sourcing agent is out of credit.",
+            "providerRefused": "The sourcing agent declined to answer that message.",
+            "providerTimeout": "The sourcing agent took too long to answer.",
+            "outputInvalid": "The sourcing agent's answer couldn't be used.",
+            "workflowRetriesExhausted": "The sourcing agent couldn't be reached.",
+            "unknown": "The sourcing agent couldn't finish."
+          },
+          "sendError": {
+            "invalidRequest": "That message couldn't be sent.",
+            "notFound": "This Role could no longer be found.",
+            "roleBrainNotApproved": "The Role Brain must be approved before you can chat.",
+            "roleLocked": "This Role is archived, so chat is unavailable.",
+            "turnInFlight": "A message is already being answered.",
+            "unavailable": "The message could not be sent. Try again."
+          }
         },
-        "preview": {
-          "title": "Future sourcing results — sample data, not saved.",
-          "description": "Candidate results, expansion, review, and imports below are static examples; the persisted run request above is separate.",
-          "badge": "Sample data",
-          "disabledReason": "These result and import controls remain disabled until their owning slices are implemented.",
-          "expansionTitle": "Sample expansion suggestion",
-          "expansionDescription": "This sample shows how an expansion could appear after a run returns {count, number} net-new qualified profiles."
+        "strategy": {
+          "tabsLabel": "Search strategy",
+          "filtersTab": "Filters",
+          "rankingTab": "Ranking",
+          "filtersDescription": "Who the search returns.",
+          "rankingDescription": "How the returned people are ordered, most important first.",
+          "include": "Include",
+          "exclude": "Exclude",
+          "excludedValue": "Excluded: {value}",
+          "removeFilter": "Remove {value}",
+          "removingFilter": "Removing {value}…",
+          "filtersEmpty": "No strategy yet.",
+          "filtersEmptyDescription": "This Role has no sourcing strategy yet.",
+          "groups": {
+            "currentTitle": "Current title",
+            "pastTitle": "Past title",
+            "anyTitle": "Any title",
+            "currentCompany": "Current company",
+            "pastCompany": "Past company",
+            "industry": "Industry",
+            "seniority": "Seniority",
+            "function": "Function",
+            "location": "Location",
+            "companyHeadcount": "Company size",
+            "experience": "Experience",
+            "skills": "Skills",
+            "education": "Education",
+            "signals": "Signals",
+            "profile": "Profile"
+          },
+          "fields": {
+            "current_title": "Current title",
+            "past_title": "Past title",
+            "any_title": "Title (current or past)",
+            "headline": "Headline",
+            "profile_summary": "Profile summary",
+            "skill": "Skill",
+            "education_field_of_study": "Field of study",
+            "current_company_industry": "Current company industry",
+            "past_company_industry": "Past company industry",
+            "any_company_industry": "Company industry (current or past)",
+            "person_city": "City",
+            "person_region": "Region",
+            "person_country": "Country",
+            "current_seniority": "Current seniority",
+            "past_seniority": "Past seniority",
+            "any_seniority": "Seniority (current or past)",
+            "current_function": "Current function",
+            "past_function": "Past function",
+            "any_function": "Function (current or past)",
+            "years_of_experience": "Years of experience",
+            "current_company_headcount": "Current company size",
+            "past_company_headcount": "Past company size",
+            "current_company_tenure_years": "Tenure at current company",
+            "current_role_tenure_months": "Tenure in current role",
+            "past_role_ended_within": "Left their last role within",
+            "profile_updated_within": "Profile updated within",
+            "person_location_radius": "Within a radius",
+            "recently_changed_jobs": "Recently changed jobs",
+            "open_to_work": "Open to work",
+            "current_company": "Current company",
+            "past_company": "Past company"
+          },
+          "chipFormat": {
+            "rangeBoth": "{min, number} – {max, number}",
+            "rangeMinOnly": "{min, number}+",
+            "rangeMaxOnly": "Up to {max, number}",
+            "monthsBoth": "{min, number} – {max, number} months",
+            "monthsMinOnly": "{min, number}+ months",
+            "monthsMaxOnly": "Up to {max, number} months",
+            "radius": "Within {radius, number} km of {value}"
+          },
+          "weight": {
+            "high": "High",
+            "medium": "Medium",
+            "low": "Low"
+          },
+          "signals": {
+            "company_set": "Worked at one of these companies",
+            "title_match": "Title matches",
+            "promotion_velocity": "Promoted quickly",
+            "tenure_stability": "Stays at companies",
+            "experience_fit": "Experience fits",
+            "school_set": "Attended one of these schools",
+            "job_change_recency": "Changed jobs recently"
+          },
+          "rankingListLabel": "Ranking criteria",
+          "rankingEmpty": "No ranking criteria yet.",
+          "rank": "{rank, number}",
+          "sorts": {
+            "stable": "Stable",
+            "recently_updated": "Recently updated profiles",
+            "recently_changed_jobs": "Recently changed jobs",
+            "latest_role_start": "Latest role start",
+            "longest_company_tenure": "Longest company tenure"
+          },
+          "sortLabel": "Sort: {sort}",
+          "versionMeta": "Version {number, number} · edited by {name}",
+          "versionMetaUnknownAuthor": "Version {number, number}",
+          "versionMetaFromChat": "Version {number, number} · from your message",
+          "notEditableArchived": "This Role is archived, so its strategy cannot be edited.",
+          "notEditableBrainNotApproved": "The Role Brain must be approved before the strategy can be edited."
         },
-        "import": {
-          "title": "Import candidates",
-          "description": "This sample shows how externally sourced profiles could enter a future scoring and suppression workflow.",
-          "csvLabel": "Candidate CSV",
-          "csvHelp": "A future CSV import would accept names, companies, roles, and LinkedIn URLs.",
-          "linkedinLabel": "LinkedIn URLs",
-          "linkedinPlaceholder": "Paste one LinkedIn URL per line",
-          "linkedinHelp": "A future import would check every profile against company suppression.",
-          "queueHint": "A future import would queue a new sourcing run.",
-          "action": "Import and score"
+        "approval": {
+          "title": "Approve the strategy",
+          "approve": "Approve strategy",
+          "undo": "Undo approval",
+          "status": {
+            "approved": "Approved by {reviewer} on {date}.",
+            "approvedUnattributed": "Approved on {date}.",
+            "stale": "Version {version, number} was approved; this version isn't.",
+            "notApproved": "Not approved yet."
+          },
+          "blocked": {
+            "archived": "This Role is archived, so its strategy cannot be approved.",
+            "brainNotApproved": "The Role Brain must be approved before the strategy can be approved.",
+            "emptyStrategy": "Add at least one filter before approving.",
+            "runActive": "A search is currently running against this strategy; undo isn't available until it finishes."
+          },
+          "feedback": {
+            "refusedTitle": "That didn't go through",
+            "approved": "Strategy approved.",
+            "withdrawn": "Approval withdrawn.",
+            "conflict": "Someone else changed this strategy. The card below is up to date.",
+            "notFound": "This Role could no longer be found.",
+            "roleLocked": "This Role is archived, so its strategy cannot be approved.",
+            "roleBrainNotApproved": "The Role Brain must be approved before the strategy can be approved.",
+            "strategyEmpty": "Add at least one filter before approving.",
+            "runActive": "A search is currently running against this strategy; undo isn't available until it finishes.",
+            "invalidRequest": "That request could not be understood.",
+            "unavailable": "The change could not be saved. Try again."
+          }
+        },
+        "run": {
+          "title": "Run the search",
+          "run": "Run",
+          "notApproved": "Approve the strategy before running a search.",
+          "notAvailable": "Running a search isn't available yet."
         },
         "results": {
-          "previewTitle": "Sample ranked candidates",
-          "summary": "{pulled, number} pulled · {suppressed, number} suppressed · {tierOne, number} Tier 1 · {tierTwo, number} Tier 2 · {tierThree, number} Tier 3",
-          "reviewBatch": "Review {count, number}",
-          "tableCaption": "Candidates from the selected sourcing run",
-          "columns": {
-            "candidate": "Candidate",
-            "currentRole": "Current role",
-            "tier": "Tier",
-            "score": "Score",
-            "why": "Why"
-          },
-          "currentRole": "{role} · {company}",
-          "tier": "Tier {tier, number}",
-          "visibleSummary": "Showing {shown, number} representative candidates of {total, number} results",
-          "showTierThree": "Show {shown, number} of {total, number} Tier 3 candidates"
+          "title": "Candidates",
+          "emptyTitle": "No candidates yet",
+          "emptyDescription": "Candidates appear here once a run is available."
+        },
+        "unavailableTitle": "The Sourcing tab isn't available right now",
+        "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
+        "actionFeedback": {
+          "saved": "Removed. Version {number, number} saved.",
+          "conflict": "Someone else changed this strategy. The filters below are up to date.",
+          "roleBrainNotApproved": "The Role Brain must be approved before the strategy can be edited.",
+          "roleLocked": "This Role is archived, so its strategy cannot be edited.",
+          "notFound": "That filter is no longer part of the strategy.",
+          "invalidRequest": "That request could not be understood.",
+          "unavailable": "The change could not be saved. Try again."
         }
       },
       "review": {

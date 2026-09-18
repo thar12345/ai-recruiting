@@ -1,0 +1,539 @@
+-- F4: the real sourcing chat agent's database contract. Assumptions,
+-- `ai_run_sources`, recent-turn memory, the retired-then-activated prompt v2,
+-- and a null-spec clarifying question that appends nothing.
+begin;
+
+select plan(22);
+
+select ok(
+  exists (
+    select 1
+    from app.schema_revisions as revision
+    where revision.revision = '20260918010000'
+      and revision.minimum_runtime_revision = '20260917042941'
+      and revision.release_sha is null
+  ),
+  'the sourcing chat agent revision is additive over the strategy/sourcing lane removal floor'
+);
+
+-- ---------------------------------------------------------------------------
+-- The two doors this migration drops and recreates
+-- ---------------------------------------------------------------------------
+
+select is(
+  (
+    select pg_catalog.array_agg(
+      function_row.proname
+      || ':' || pg_catalog.pg_get_userbyid(function_row.proowner)
+      || ':' || function_row.prosecdef::text
+      || ':' || pg_catalog.array_to_string(function_row.proconfig, ',')
+      order by function_row.proname
+    )
+    from pg_catalog.pg_proc as function_row
+    where function_row.oid in (
+      pg_catalog.to_regprocedure('private.claim_sourcing_chat_turn(uuid)'),
+      pg_catalog.to_regprocedure(
+        'private.complete_sourcing_chat_turn(uuid,uuid,uuid,jsonb,text,text,'
+        || 'text,jsonb,jsonb,integer,integer,integer)'
+      )
+    )
+  ),
+  array[
+    'claim_sourcing_chat_turn:provena_migrator:true:search_path=""',
+    'complete_sourcing_chat_turn:provena_migrator:true:search_path=""'
+  ]::text[],
+  'the reshaped claim and completion doors are migrator-owned, definer, with an empty search path'
+);
+
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from pg_catalog.unnest(
+      array[
+        'private.claim_sourcing_chat_turn(uuid)',
+        'private.complete_sourcing_chat_turn(uuid,uuid,uuid,jsonb,text,text,'
+          || 'text,jsonb,jsonb,integer,integer,integer)'
+      ]
+    ) as signatures(signature)
+    where pg_catalog.has_function_privilege(
+      'provena_worker', signatures.signature, 'EXECUTE'
+    )
+  ),
+  2,
+  'the worker runtime executes both reshaped doors'
+);
+
+select ok(
+  not exists (
+    select 1
+    from pg_catalog.unnest(
+      array[
+        'public', 'anon', 'authenticated', 'service_role', 'authenticator',
+        'supabase_auth_admin', 'provena_web', 'provena_backup'
+      ]
+    ) as role_names(role_name)
+    cross join pg_catalog.unnest(
+      array[
+        'private.claim_sourcing_chat_turn(uuid)',
+        'private.complete_sourcing_chat_turn(uuid,uuid,uuid,jsonb,text,text,'
+          || 'text,jsonb,jsonb,integer,integer,integer)'
+      ]
+    ) as signatures(signature)
+    where pg_catalog.has_function_privilege(
+      role_names.role_name, signatures.signature, 'EXECUTE'
+    )
+  ),
+  'no API, Auth, web or backup identity reaches either reshaped worker door'
+);
+
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from pg_catalog.pg_proc as function_row
+    where function_row.oid = pg_catalog.to_regprocedure(
+      'private.complete_sourcing_chat_turn(uuid,uuid,uuid,jsonb,text,text,'
+      || 'text,jsonb,integer,integer,integer)'
+    )
+  ),
+  0,
+  'the eleven-argument F3 completion signature no longer resolves'
+);
+
+-- ---------------------------------------------------------------------------
+-- Prompt v1 retired, v2 activated, exactly once
+-- ---------------------------------------------------------------------------
+
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is null
+  ),
+  1,
+  'exactly one sourcing chat turn prompt is active'
+);
+
+select is(
+  (
+    select prompt_row.version_number::text || ':' || prompt_row.provider
+      || ':' || prompt_row.model_default
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is null
+  ),
+  '2:openai:gpt-5.6-luna',
+  'the active prompt is version 2 on the reviewed provider and model'
+);
+
+select ok(
+  exists (
+    select 1
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.id = 'c7000000-0000-4000-8000-000000000001'
+      and prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.version_number = 1
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is not null
+  ),
+  'the F3 placeholder v1 prompt is retired rather than deleted'
+);
+
+select ok(
+  (
+    select prompt_row.output_schema_json -> 'required' ? 'assumptions'
+      and (prompt_row.output_schema_json -> 'properties' -> 'spec' -> 'anyOf') is not null
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.version_number = 2
+  ),
+  'the v2 schema requires assumptions and allows a null spec'
+);
+
+-- ---------------------------------------------------------------------------
+-- Fixtures: one Role with an approved Role Brain and a researched Company Brain
+-- ---------------------------------------------------------------------------
+
+insert into auth.users (id)
+values ('00000000-0000-4000-8000-000000014901');
+
+set local role provena_migrator;
+
+insert into app.members (id, auth_user_id, email, display_name)
+values (
+  '00000000-0000-4000-8000-000000014911',
+  '00000000-0000-4000-8000-000000014901',
+  'sourcing-chat-agent-fixture@example.com',
+  'Sourcing Chat Agent CPL'
+);
+
+insert into app.companies (id, name, slug, time_zone, created_by_member_id)
+values (
+  '00000000-0000-4000-8000-000000014921',
+  'Sourcing Chat Agent Fixture',
+  'sourcing-chat-agent-fixture',
+  'America/New_York',
+  '00000000-0000-4000-8000-000000014911'
+);
+
+insert into app.roles (
+  id, company_id, title, status, time_zone, created_by_member_id
+)
+values (
+  '00000000-0000-4000-8000-000000014931',
+  '00000000-0000-4000-8000-000000014921',
+  'Founding Account Executive',
+  'active',
+  'America/New_York',
+  '00000000-0000-4000-8000-000000014911'
+);
+
+insert into app.role_brains (id, role_id)
+values (
+  '00000000-0000-4000-8000-000000014941',
+  '00000000-0000-4000-8000-000000014931'
+);
+
+insert into app.role_brain_versions (
+  id, role_brain_id, version_number, source, schema_version,
+  content_checksum, section_coverage_json, created_by_member_id
+)
+values (
+  '00000000-0000-4000-8000-000000014951',
+  '00000000-0000-4000-8000-000000014941',
+  1, 'human_edit'::app.brain_version_source, 1,
+  'sourcing-chat-agent-fixture-checksum', '{}'::jsonb,
+  '00000000-0000-4000-8000-000000014911'
+);
+
+update app.role_brains
+set current_version_id = '00000000-0000-4000-8000-000000014951',
+  latest_approved_version_id = '00000000-0000-4000-8000-000000014951'
+where id = '00000000-0000-4000-8000-000000014941';
+
+insert into app.role_brain_items (
+  id, role_brain_version_id, stable_key, section, display_text, ordinal,
+  origin_kind, created_by_member_id, evidence_exemption_reason
+)
+values (
+  '00000000-0000-4000-8000-000000014961',
+  '00000000-0000-4000-8000-000000014951',
+  'must_have:sourcing-chat-agent-fixture',
+  'must_have',
+  'Founding sales experience',
+  0,
+  'human_authored',
+  '00000000-0000-4000-8000-000000014911',
+  'Synthetic fixture evidence.'
+);
+
+insert into app.company_brains (id, company_id)
+values (
+  '00000000-0000-4000-8000-000000014942',
+  '00000000-0000-4000-8000-000000014921'
+);
+
+insert into app.company_brain_versions (
+  id, company_brain_id, version_number, source, schema_version,
+  content_checksum, section_coverage_json, created_by_member_id
+)
+values (
+  '00000000-0000-4000-8000-000000014952',
+  '00000000-0000-4000-8000-000000014942',
+  1, 'human_edit'::app.brain_version_source, 1,
+  'sourcing-chat-agent-fixture-company-checksum', '{}'::jsonb,
+  '00000000-0000-4000-8000-000000014911'
+);
+
+update app.company_brains
+set current_version_id = '00000000-0000-4000-8000-000000014952'
+where id = '00000000-0000-4000-8000-000000014942';
+
+insert into app.company_brain_items (
+  id, company_brain_version_id, section, display_text, ordinal
+)
+values (
+  '00000000-0000-4000-8000-000000014962',
+  '00000000-0000-4000-8000-000000014952',
+  'what_they_do',
+  'Sourcing Chat Agent Fixture sells recruiting software.',
+  0
+);
+
+-- ---------------------------------------------------------------------------
+-- First turn: a null-spec clarifying question appends no version or root
+-- ---------------------------------------------------------------------------
+
+create temporary table first_turn_request on commit drop as
+select *
+from private.request_sourcing_chat_turn(
+  '00000000-0000-4000-8000-000000014911',
+  '00000000-0000-4000-8000-000000014901',
+  '00000000-0000-4000-8000-000000014931',
+  'Find people',
+  'sourcing-chat-agent-first-turn',
+  '00000000-0000-4000-8000-0000000149f1'
+) as created;
+
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from app.ai_run_sources as source_row
+    join first_turn_request as created on created.ai_run_id = source_row.ai_run_id
+    where source_row.source_type = 'role_brain_version'
+      and source_row.source_id = '00000000-0000-4000-8000-000000014951'
+      and source_row.content_checksum = 'sourcing-chat-agent-fixture-checksum'
+  ),
+  1,
+  'the request records the exact Role Brain version and checksum as an AI run source'
+);
+
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from app.ai_run_sources as source_row
+    join first_turn_request as created on created.ai_run_id = source_row.ai_run_id
+    where source_row.source_type = 'company_brain_version'
+      and source_row.source_id = '00000000-0000-4000-8000-000000014952'
+  ),
+  1,
+  'the request records the current Company Brain version as an AI run source too'
+);
+
+create temporary table first_turn_claim on commit drop as
+select claimed.*
+from first_turn_request as created
+cross join lateral private.claim_sourcing_chat_turn(created.job_id) as claimed;
+
+select is(
+  (select claimed.schema_version::text from first_turn_claim as claimed limit 1),
+  '2',
+  'the claim reports schema version 2'
+);
+
+select is(
+  (select claimed.recent_turns_json::text from first_turn_claim as claimed limit 1),
+  '[]',
+  'the first turn has no prior succeeded turns to remember'
+);
+
+create temporary table first_turn_completion on commit drop as
+select completed.*
+from first_turn_claim as claimed
+cross join lateral private.complete_sourcing_chat_turn(
+  claimed.job_id, claimed.ai_run_id, claimed.claim_token,
+  null::jsonb,
+  'Should this include contractors, or full-time only?',
+  null::text, null::text,
+  '["The request did not say whether contractors count."]'::jsonb,
+  '{"reply":"ok","assumptions":[],"spec":null}'::jsonb,
+  10, 5, 0
+) as completed
+limit 1;
+
+select is(
+  (select completed.outcome from first_turn_completion as completed),
+  'unchanged',
+  'a null spec settles as unchanged, exactly like a byte-identical one'
+);
+
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from app.strategies as strategy_row
+    where strategy_row.role_id = '00000000-0000-4000-8000-000000014931'
+  ),
+  0,
+  'a first turn that only asks a question creates no strategy root'
+);
+
+select is(
+  (
+    select turn_row.status || ':' || turn_row.agent_reply
+      || ':' || turn_row.assumptions_json::text
+      || ':' || (turn_row.result_version_id is null)::text
+    from first_turn_request as created
+    join app.sourcing_chat_turns as turn_row on turn_row.id = created.turn_id
+  ),
+  'succeeded:Should this include contractors, or full-time only?'
+  || ':["The request did not say whether contractors count."]:true',
+  'the turn stores the clarifying reply and its assumption with no result version'
+);
+
+-- Every turn in this file is written inside one pgTAP transaction, so
+-- `transaction_timestamp()` gives them all the same `created_at`. Backdate
+-- each settled turn here, as the migrator, exactly as `139_sourcing_chat_turns`
+-- does, so the recent-turn ordering below reflects insertion order rather
+-- than an incidental UUID tiebreak.
+update app.sourcing_chat_turns as turn_row
+set created_at = pg_catalog.transaction_timestamp() - interval '30 seconds'
+from first_turn_request as created
+where turn_row.id = created.turn_id;
+
+-- ---------------------------------------------------------------------------
+-- Second turn: a real spec creates the strategy root and its first version
+-- ---------------------------------------------------------------------------
+
+create temporary table second_turn_request on commit drop as
+select *
+from private.request_sourcing_chat_turn(
+  '00000000-0000-4000-8000-000000014911',
+  '00000000-0000-4000-8000-000000014901',
+  '00000000-0000-4000-8000-000000014931',
+  'Founding AEs, full-time only',
+  'sourcing-chat-agent-second-turn',
+  '00000000-0000-4000-8000-0000000149f2'
+) as created;
+
+create temporary table second_turn_claim on commit drop as
+select claimed.*
+from second_turn_request as created
+cross join lateral private.claim_sourcing_chat_turn(created.job_id) as claimed;
+
+select is(
+  (select claimed.recent_turns_json from second_turn_claim as claimed limit 1),
+  (
+    select pg_catalog.jsonb_build_array(
+      pg_catalog.jsonb_build_object(
+        'memberMessage', 'Find people',
+        'agentReply', 'Should this include contractors, or full-time only?'
+      )
+    )
+  ),
+  'the second turn remembers the first succeeded turn''s message and reply'
+);
+
+create temporary table second_turn_completion on commit drop as
+select completed.*
+from second_turn_claim as claimed
+cross join lateral private.complete_sourcing_chat_turn(
+  claimed.job_id, claimed.ai_run_id, claimed.claim_token,
+  '{"filters":[{"field":"current_title","mode":"include","values":["Founding Account Executive"],"companyIds":null,"min":null,"max":null,"radiusKm":null}],"ranking":[],"sort":"stable"}'::jsonb,
+  'I set up a search for founding account executives.',
+  'Current title includes Founding Account Executive',
+  'No ranking criteria yet.',
+  '["Assumed full-time excludes contractors."]'::jsonb,
+  '{"reply":"ok"}'::jsonb,
+  40, 20, 0
+) as completed
+limit 1;
+
+select is(
+  (select completed.outcome from second_turn_completion as completed),
+  'completed',
+  'a real spec on a first strategy creates the root and appends version one'
+);
+
+select is(
+  (
+    select loaded.turns_json -> 1 -> 'assumptions'
+    from private.load_sourcing_workspace(
+      '00000000-0000-4000-8000-000000014911',
+      '00000000-0000-4000-8000-000000014901',
+      '00000000-0000-4000-8000-000000014931'
+    ) as loaded
+  ),
+  '["Assumed full-time excludes contractors."]'::jsonb,
+  'the workspace read carries the second turn''s assumptions'
+);
+
+select is(
+  (
+    select loaded.turns_json -> 0 -> 'assumptions'
+    from private.load_sourcing_workspace(
+      '00000000-0000-4000-8000-000000014911',
+      '00000000-0000-4000-8000-000000014901',
+      '00000000-0000-4000-8000-000000014931'
+    ) as loaded
+  ),
+  '["The request did not say whether contractors count."]'::jsonb,
+  'the workspace read carries the first turn''s assumption too, oldest first'
+);
+
+-- Backdated less than the first turn, so both remain strictly ordered ahead
+-- of the third turn requested below, which keeps this transaction's shared
+-- `transaction_timestamp()` for its own `created_at`.
+update app.sourcing_chat_turns as turn_row
+set created_at = pg_catalog.transaction_timestamp() - interval '20 seconds'
+from second_turn_request as created
+where turn_row.id = created.turn_id;
+
+-- ---------------------------------------------------------------------------
+-- A failed turn is never remembered as a recent turn
+-- ---------------------------------------------------------------------------
+
+create temporary table failing_turn_request on commit drop as
+select *
+from private.request_sourcing_chat_turn(
+  '00000000-0000-4000-8000-000000014911',
+  '00000000-0000-4000-8000-000000014901',
+  '00000000-0000-4000-8000-000000014931',
+  'This one will fail on purpose',
+  'sourcing-chat-agent-failing-turn',
+  '00000000-0000-4000-8000-0000000149f3'
+) as created;
+
+create temporary table failing_turn_claim on commit drop as
+select claimed.*
+from failing_turn_request as created
+cross join lateral private.claim_sourcing_chat_turn(created.job_id) as claimed;
+
+select private.fail_sourcing_chat_turn(
+  (select claimed.job_id from failing_turn_claim as claimed limit 1),
+  (select claimed.ai_run_id from failing_turn_claim as claimed limit 1),
+  (select claimed.claim_token from failing_turn_claim as claimed limit 1),
+  'provider_refused', false
+);
+
+create temporary table third_turn_request on commit drop as
+select *
+from private.request_sourcing_chat_turn(
+  '00000000-0000-4000-8000-000000014911',
+  '00000000-0000-4000-8000-000000014901',
+  '00000000-0000-4000-8000-000000014931',
+  'Add a ranking signal',
+  'sourcing-chat-agent-third-turn',
+  '00000000-0000-4000-8000-0000000149f4'
+) as created;
+
+create temporary table third_turn_claim on commit drop as
+select claimed.*
+from third_turn_request as created
+cross join lateral private.claim_sourcing_chat_turn(created.job_id) as claimed;
+
+select is(
+  (
+    select pg_catalog.jsonb_array_length(claimed.recent_turns_json)
+    from third_turn_claim as claimed
+    limit 1
+  ),
+  2,
+  'the failed turn is excluded: only the two succeeded turns are remembered'
+);
+
+select is(
+  (
+    select claimed.recent_turns_json
+    from third_turn_claim as claimed
+    limit 1
+  ),
+  pg_catalog.jsonb_build_array(
+    pg_catalog.jsonb_build_object(
+      'memberMessage', 'Find people',
+      'agentReply', 'Should this include contractors, or full-time only?'
+    ),
+    pg_catalog.jsonb_build_object(
+      'memberMessage', 'Founding AEs, full-time only',
+      'agentReply', 'I set up a search for founding account executives.'
+    )
+  ),
+  'the remembered turns are exactly the two succeeded ones, oldest first'
+);
+
+select * from finish();
+
+reset role;
+
+rollback;

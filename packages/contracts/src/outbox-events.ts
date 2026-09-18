@@ -82,6 +82,25 @@ export type CampaignCopyDraftRequestedEnvelope = z.infer<
   typeof campaignCopyDraftRequestedEnvelopeSchema
 >;
 
+/**
+ * A sourcing chat message. `recordId` is the pending `respond-sourcing-chat-v1`
+ * job run id; the message text, the base version and every Brain source stay
+ * off this envelope and are reloaded in the claim.
+ */
+export const sourcingChatTurnRequestedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.uuid(),
+    outboxEventId: z.uuid(),
+    roleId: z.uuid(),
+  })
+  .strict();
+
+export type SourcingChatTurnRequestedEnvelope = z.infer<
+  typeof sourcingChatTurnRequestedEnvelopeSchema
+>;
+
 /** Role Brain extraction carries only the durable generation and aggregate IDs. */
 export const roleBrainGenerationRequestedEnvelopeSchema =
   outboxEventEnvelopeSchema
@@ -420,6 +439,11 @@ const outboxEventRegistrySource = {
   "provena/sending.reconcile.requested.v1": Object.freeze({
     lane: "integration",
     schema: sendingReconcileRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/sourcing-chat.turn.requested.v1": Object.freeze({
+    lane: "interactive",
+    schema: sourcingChatTurnRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [triageClassificationRunRequestedEventName]: Object.freeze({

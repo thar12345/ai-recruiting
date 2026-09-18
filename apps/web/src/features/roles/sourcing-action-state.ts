@@ -1,0 +1,78 @@
+/**
+ * What removing a filter chip tells the Member who removed it.
+ *
+ * It exists apart from `sourcing-actions.ts` so the client component can
+ * import the union without dragging that module's `server-only` imports into
+ * the browser bundle, following `sequence-action-state.ts`.
+ */
+
+export type SourcingActionErrorCode =
+  | "conflict"
+  | "invalid-request"
+  | "not-found"
+  | "role-brain-not-approved"
+  | "role-locked"
+  | "unavailable";
+
+export type SourcingActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ code: SourcingActionErrorCode; status: "error" }>
+  | Readonly<{
+      lockVersion: string;
+      status: "success";
+      versionId: string;
+      versionNumber: number;
+    }>;
+
+export const idleSourcingActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingActionState);
+
+/**
+ * What approving or withdrawing approval tells the Member who acted.
+ *
+ * `success` carries which direction landed rather than replaying the request:
+ * a stale conflict already revalidates and refreshes the page before this is
+ * read, following `removeSourcingStrategyFilterAction`.
+ */
+export type SourcingApprovalActionErrorCode =
+  | "conflict"
+  | "invalid-request"
+  | "not-found"
+  | "role-brain-not-approved"
+  | "role-locked"
+  | "run-active"
+  | "strategy-empty"
+  | "unavailable";
+
+export type SourcingApprovalActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ code: SourcingApprovalActionErrorCode; status: "error" }>
+  | Readonly<{ approved: boolean; status: "success" }>;
+
+export const idleSourcingApprovalActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingApprovalActionState);
+
+/**
+ * What sending a chat message tells the Member who sent it. `sent` carries
+ * nothing but a fresh key: the route revalidates and the chat's own poller
+ * picks up the persisted turn, so the message text never round-trips through
+ * this state.
+ */
+export type SourcingChatActionErrorCode =
+  | "invalid-request"
+  | "not-found"
+  | "role-brain-not-approved"
+  | "role-locked"
+  | "turn-in-flight"
+  | "unavailable";
+
+export type SourcingChatActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ code: SourcingChatActionErrorCode; status: "error" }>
+  | Readonly<{ status: "sent" }>;
+
+export const idleSourcingChatActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingChatActionState);

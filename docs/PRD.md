@@ -93,7 +93,7 @@ A quick example. Warp needs a Sr SDR; the intake call said “hungry, been at a 
 - **V1-SRC-4:** Filters translate to Crust Data query parameters: titles, companies, locations, tenure ranges, keywords.
 - **V1-SRC-5:** Criteria are a written rubric with weights — e.g. “early-stage SDR experience: high weight; fintech domain: medium” — and the Brain’s anti-patterns appear in it as penalties or hard excludes. The rubric is readable English, not code: the CPL should be able to hand it to the hiring manager and have them nod.
 - **V1-SRC-6 (CPL):** After the AI generates a Strategy, it is always shown to the CPL for review before anything runs. Nothing sources on an unreviewed Strategy.
-- **V1-SRC-21 (CPL, AI):** The primary editing path is the strategy agent — a chat panel beside the blocks. The CPL types intent in plain English (“client said fintech-adjacent is fine, drop the size cap to under 300”); the agent replies with the exact proposed change, named block by block; changes apply only when the CPL confirms. Every applied change bumps the Strategy version.
+- **V1-SRC-21 (CPL, AI):** The primary editing path is the strategy agent — a chat panel beside the blocks. The CPL types intent in plain English (“client said fintech-adjacent is fine, drop the size cap to under 300”); the agent replies with the exact new spec, naming its assumptions, and the change applies immediately as a new Strategy version — there is no separate per-message confirm step. Nothing runs on an unapproved version: approving one exact version, separately, is what gates Run (V1-SRC-6), so a later edit withdraws approval by arithmetic. Every applied change bumps the Strategy version.
 - **V1-SRC-22:** In the agent path, the edit reason is captured automatically from the conversation — the CPL’s message is the reason, saved with the change. No separate “why?” field.
 - **V1-SRC-23 (CPL):** The secondary editing path is direct: Edit links on each block for mechanical changes (adjust a weight, delete a chip). Direct edits require the short one-line “why this change?” note before saving, since there’s no conversation to capture it from.
 - **V1-SRC-24:** Every Strategy change — agent-applied or direct — is stored as a Feedback Event with its reason, so future strategy generation learns from how the CPL corrects it.
@@ -373,7 +373,7 @@ Top: the Strategy panel — two side-by-side editable blocks: Filters | Criteria
 
 One “Generate from Brain” button; the Strategy header shows its version and provenance (“v3 · generated from Role Brain v2 · reviewed by Sam”).
 
-Beside the blocks: the strategy agent chat panel (“Edit with the agent — changes apply only when you say yes”): message box, the agent’s proposed change, a confirm action, and the applied-confirmation with the new version number.
+Beside the blocks: the strategy agent chat panel (“Edit with the agent”): message box, the agent’s reply naming its assumptions and what changed, applied immediately as the new version number — approving one exact version, separately, is what gates Run.
 
 Each block also has a direct Edit link; direct edits reveal the required one-line “why this change?” field before Save (V1-SRC-23).
 

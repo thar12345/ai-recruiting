@@ -255,7 +255,7 @@ test.describe("application shell", () => {
     ).toBeHidden();
   });
 
-  test("exposes state seams for review decisions and the sourcing preview", async ({
+  test("exposes state seams for review decisions and the Sourcing tab", async ({
     page,
     syntheticSession,
   }) => {
@@ -306,26 +306,39 @@ test.describe("application shell", () => {
     await page.goto(`/roles/${storedRole.roleId}/sourcing`);
     await expect(
       page.getByRole("heading", {
-        name: role.sourcing.preview.title,
+        name: role.sourcing.chat.title,
+        exact: true,
+      }),
+    ).toBeVisible();
+    // A Role with no stored strategy shows an honest empty state rather than
+    // sample chips. This Role's Brain is not approved, so chat stays closed
+    // with a named reason; approval and running a search remain disabled,
+    // honest surfaces until F5 and F6 land.
+    await expect(
+      page.getByText(role.sourcing.chat.notEditableBrainNotApproved, {
         exact: true,
       }),
     ).toBeVisible();
     await expect(
-      page.getByText(role.sourcing.preview.disabledReason, { exact: true }),
+      page.getByText(role.sourcing.strategy.filtersEmptyDescription, {
+        exact: true,
+      }),
     ).toBeVisible();
-    const preview = page.locator('[data-slot="sourcing-preview"]');
-    await expect(preview.locator("form, a[href]")).toHaveCount(0);
-    const previewControls = preview.locator(
-      'button, input:not([aria-hidden="true"]), textarea, select',
-    );
-    expect(await previewControls.count()).toBeGreaterThan(0);
-    const controlDescription = `${role.sourcing.preview.description} ${role.sourcing.preview.disabledReason}`;
-    for (let index = 0; index < (await previewControls.count()); index += 1) {
-      await expect(previewControls.nth(index)).toBeDisabled();
-      await expect(previewControls.nth(index)).toHaveAccessibleDescription(
-        controlDescription,
-      );
-    }
+    await expect(
+      page.getByRole("button", {
+        name: role.sourcing.approval.approve,
+        exact: true,
+      }),
+    ).toBeDisabled();
+    await expect(
+      page.getByRole("button", { name: role.sourcing.run.run, exact: true }),
+    ).toBeDisabled();
+    await page
+      .getByRole("tab", { name: new RegExp(role.sourcing.strategy.rankingTab) })
+      .click();
+    await expect(
+      page.getByText(role.sourcing.strategy.rankingEmpty, { exact: true }),
+    ).toBeVisible();
   });
 
   test("keeps the unavailable Triage boundary truthful, contained and accessible", async ({
