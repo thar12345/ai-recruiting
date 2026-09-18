@@ -45,14 +45,17 @@ const view: SourcingWorkspaceView = Object.freeze({
       group: "currentTitle" as const,
     }),
   ]),
+  hasActiveTurn: false,
   hasStrategy: true,
   lockVersion: "1",
   ranking: Object.freeze([]),
   roleId,
   sort: "stable" as const,
+  turns: Object.freeze([]),
   versionMeta: Object.freeze({
     createdAt: "2026-09-17T00:00:00.000Z",
     createdByName: "Sam Whitfield",
+    source: "human_edit" as const,
     versionNumber: 2,
   }),
 });
@@ -137,6 +140,24 @@ describe("SourcingStrategy", () => {
         "The Role Brain must be approved before the strategy can be edited.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("names a prompt_generated version as coming from a message", () => {
+    renderWithIntl(
+      <SourcingStrategy
+        archived={false}
+        view={{
+          ...view,
+          versionMeta: {
+            ...view.versionMeta!,
+            source: "prompt_generated",
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText(/Version 2/u)).toHaveTextContent(
+      "Version 2 · from your message",
+    );
   });
 
   it("names the empty state for a Role with no strategy yet", () => {

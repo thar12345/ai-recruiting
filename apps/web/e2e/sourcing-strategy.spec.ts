@@ -68,9 +68,15 @@ test.describe("the Sourcing tab's stored strategy", () => {
     await expect(page.getByRole("button", { name: /^Remove /u })).toHaveCount(
       0,
     );
+    // The Role Brain is approved, so the composer is live even with no chat
+    // history yet; approval and running a search remain disabled, honest
+    // surfaces until F5 and F6 land.
     await expect(
-      page.getByText(sourcing.chat.notAvailable, { exact: true }),
+      page.getByText(sourcing.chat.emptyState, { exact: true }),
     ).toBeVisible();
+    await expect(
+      page.getByLabel(sourcing.chat.inputLabel, { exact: true }),
+    ).toBeEnabled();
     await expect(
       page.getByText(sourcing.approval.notAvailable, { exact: true }),
     ).toBeVisible();

@@ -1,0 +1,311 @@
+import { expect } from "@playwright/test";
+
+import englishMessages from "../messages/en.json";
+import { expectNoAccessibilityViolations } from "./accessibility";
+import { test } from "./authenticated-test";
+import {
+  createSourcingFixture,
+  deadLetterSourcingChatTurn,
+  failSourcingChatTurn,
+  seedSourcingChatTurn,
+  settleSourcingChatTurn,
+} from "./sourcing-fixture";
+
+const sourcing = englishMessages.Product.Role.sourcing;
+
+const cannedSpec = Object.freeze({
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: Object.freeze(["Founding Account Executive"]),
+    }),
+  ]),
+  ranking: Object.freeze([]),
+  sort: "stable",
+});
+
+/**
+ * PRO-253 (F3). Chat plumbing with a fake agent, driven against the
+ * production Playwright lane: `next start` with no worker running, so a sent
+ * message is asserted immediately and any answer is produced by settling the
+ * seeded turn directly through the real worker-only doors.
+ */
+test.describe("the Sourcing tab's chat", () => {
+  test("shows the Member's message and a thinking bubble immediately, and persists a pending turn", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    const input = page.getByLabel(sourcing.chat.inputLabel, { exact: true });
+    await input.fill("Find founding account executives who worked at Ramp");
+    // The Member bubble is optimistic, so it is visible before the request
+    // door has answered. Reloading before that answer aborts the Server
+    // Action mid-flight and renders the page from a read that predates the
+    // commit, so the durability check below waits for the action's own
+    // response first.
+    const actionResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith(
+          `/roles/${fixture.roleId}/sourcing`,
+        ),
+    );
+    await page
+      .getByRole("button", { name: sourcing.chat.send, exact: true })
+      .click();
+
+    await expect(
+      page.getByText("Find founding account executives who worked at Ramp", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sourcing.chat.thinking.queued, { exact: true }),
+    ).toBeVisible();
+    await expect(input).toBeDisabled();
+
+    // The turn is durable: once the request door has answered, reloading
+    // still shows the Member's message and the thinking bubble.
+    expect((await actionResponse).ok()).toBe(true);
+    await page.reload();
+    await expect(
+      page.getByText("Find founding account executives who worked at Ramp", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sourcing.chat.thinking.queued, { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("settling a pending turn brings the reply and new chips through the poll, without a reload", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives",
+    );
+
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByText(sourcing.chat.thinking.queued, { exact: true }),
+    ).toBeVisible();
+
+    await settleSourcingChatTurn(
+      turn.jobId,
+      cannedSpec,
+      "Current title includes Founding Account Executive",
+      "No ranking criteria yet.",
+      "I added a title filter for founding account executives.",
+    );
+
+    // The chat polls every two seconds while a turn is active; advance past
+    // one tick and the reply and the chip should appear with no reload.
+    await page.clock.runFor(2_100);
+    await expect(
+      page.getByText(
+        "I added a title filter for founding account executives.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Founding Account Executive", { exact: true }),
+    ).toBeVisible();
+
+    await page.reload();
+    await expect(
+      page.getByText(
+        "I added a title filter for founding account executives.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Founding Account Executive", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("stops polling once the turn reaches a terminal state", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives",
+    );
+
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    let refreshes = 0;
+    page.on("request", (request) => {
+      if (
+        request.headers().rsc === "1" &&
+        new URL(request.url()).pathname.endsWith(
+          `/roles/${fixture.roleId}/sourcing`,
+        )
+      ) {
+        refreshes += 1;
+      }
+    });
+
+    await settleSourcingChatTurn(
+      turn.jobId,
+      cannedSpec,
+      "Current title includes Founding Account Executive",
+      "No ranking criteria yet.",
+      "I added a title filter for founding account executives.",
+    );
+    await page.clock.runFor(2_100);
+    await expect(
+      page.getByText(
+        "I added a title filter for founding account executives.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    const refreshesAtSettlement = refreshes;
+    await page.clock.runFor(60_000);
+    expect(refreshes).toBe(refreshesAtSettlement);
+  });
+});
+
+/**
+ * The six named failures share one fixture path -- fail the same seeded turn
+ * through the worker-only `fail_sourcing_chat_turn` door -- so they are
+ * exercised as one parameterised test against a single running server rather
+ * than the placeholder loop above.
+ */
+test.describe("the Sourcing tab's chat failure states", () => {
+  test("names each of the six failure codes with a Resend control", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+
+    const errorCodes = [
+      [
+        "configuration_unavailable",
+        sourcing.chat.errors.configurationUnavailable,
+      ],
+      [
+        "provider_credits_exhausted",
+        sourcing.chat.errors.providerCreditsExhausted,
+      ],
+      ["provider_refused", sourcing.chat.errors.providerRefused],
+      ["provider_timeout", sourcing.chat.errors.providerTimeout],
+      ["sourcing_chat_output_invalid", sourcing.chat.errors.outputInvalid],
+      [
+        "workflow_retries_exhausted",
+        sourcing.chat.errors.workflowRetriesExhausted,
+      ],
+    ] as const;
+
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    for (const [errorCode, expectedText] of errorCodes) {
+      const turn = await seedSourcingChatTurn(
+        fixture.roleId,
+        fixture.companyId,
+        fixture.memberId,
+        `Message for ${errorCode}`,
+      );
+      if (errorCode === "workflow_retries_exhausted") {
+        await deadLetterSourcingChatTurn(turn.jobId);
+      } else {
+        await failSourcingChatTurn(turn.jobId, errorCode);
+      }
+      await page.reload();
+      const turnItem = page
+        .getByRole("listitem")
+        .filter({ hasText: expectedText });
+      await expect(turnItem).toBeVisible();
+      await expect(
+        turnItem.getByRole("button", {
+          name: sourcing.chat.resend,
+          exact: true,
+        }),
+      ).toBeVisible();
+    }
+  });
+});
+
+test.describe("the Sourcing tab's chat at phone width", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("renders without horizontal overflow and passes an accessibility scan", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByRole("heading", { name: sourcing.chat.title, exact: true }),
+    ).toBeVisible();
+
+    const hasHorizontalOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-chat-phone-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+test.describe("the Sourcing tab's chat at desktop width", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("passes an accessibility scan with a seeded transcript", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives",
+    );
+    await settleSourcingChatTurn(
+      turn.jobId,
+      cannedSpec,
+      "Current title includes Founding Account Executive",
+      "No ranking criteria yet.",
+      "I added a title filter for founding account executives.",
+    );
+
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByText(
+        "I added a title filter for founding account executives.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-chat-desktop-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});

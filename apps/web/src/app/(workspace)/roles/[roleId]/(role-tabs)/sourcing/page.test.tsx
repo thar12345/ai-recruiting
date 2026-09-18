@@ -37,11 +37,13 @@ const readySourcing = {
     brainApproved: true,
     currentVersionId: null,
     filterGroups: [],
+    hasActiveTurn: false,
     hasStrategy: false,
     lockVersion: null,
     ranking: [],
     roleId,
     sort: "stable" as const,
+    turns: [],
     versionMeta: null,
   },
 } satisfies SourcingWorkspaceData;

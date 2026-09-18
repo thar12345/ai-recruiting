@@ -4,15 +4,22 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 
-import { removeSourcingStrategyFilter } from "@provena/application";
+import {
+  removeSourcingStrategyFilter,
+  requestSourcingChatTurn,
+} from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { refresh, revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import type { SourcingActionState } from "@/features/roles/sourcing-action-state";
+import type {
+  SourcingActionState,
+  SourcingChatActionState,
+} from "@/features/roles/sourcing-action-state";
 import { requireActiveMember } from "@/lib/auth/require-member";
+import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
 
 /**
  * Remove one filter chip by hand.
@@ -156,4 +163,83 @@ export async function removeSourcingStrategyFilterAction(
     versionId: result.versionId,
     versionNumber: result.versionNumber,
   });
+}
+
+const maximumChatMessageLength = 4000;
+
+const sendMessageInputSchema = z
+  .object({
+    idempotencyKey: z.uuid(),
+    message: z.string().trim().min(1).max(maximumChatMessageLength),
+    roleId: z.uuid(),
+  })
+  .strict();
+
+function chatState(
+  value: Exclude<SourcingChatActionState, { status: "idle" }>,
+): SourcingChatActionState {
+  return Object.freeze(value);
+}
+
+/**
+ * Send a sourcing chat message.
+ *
+ * The idempotency key is minted per submission in the client, following
+ * `sourcing-strategy.tsx`'s chip removal: a key shared across retries would
+ * let a lost response for one message replay as the answer to another.
+ * Success schedules the same outbox wake `saveCampaignSequenceAction`'s
+ * sibling drafting request uses and revalidates the route; the chat's own
+ * poller picks up the persisted turn once the worker answers it.
+ */
+export async function sendSourcingMessageAction(
+  _previousState: SourcingChatActionState,
+  formData: FormData,
+): Promise<SourcingChatActionState> {
+  const actor = await requireActiveMember();
+  const input = sendMessageInputSchema.safeParse(
+    exactFormData(formData, new Set(["idempotencyKey", "message", "roleId"])),
+  );
+  if (!input.success) {
+    return chatState({ code: "invalid-request", status: "error" });
+  }
+
+  const correlationId = randomUUID();
+  const result = await executeSourcingCommand((database) =>
+    requestSourcingChatTurn(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId,
+      idempotencyKey: input.data.idempotencyKey,
+      message: input.data.message,
+      roleId: input.data.roleId,
+    }),
+  );
+  if (result === null)
+    return chatState({ code: "unavailable", status: "error" });
+
+  if (!result.ok) {
+    if (result.error.code === "sourcing_chat_turn_forbidden") {
+      return redirect("/not-authorized");
+    }
+    switch (result.error.code) {
+      case "sourcing_chat_turn_conflict":
+        return chatState({ code: "turn-in-flight", status: "error" });
+      case "role_brain_not_approved":
+        return chatState({ code: "role-brain-not-approved", status: "error" });
+      case "role_locked":
+        return chatState({ code: "role-locked", status: "error" });
+      case "sourcing_chat_turn_role_not_found":
+        return chatState({ code: "not-found", status: "error" });
+      case "sourcing_chat_turn_unavailable":
+        return chatState({ code: "unavailable", status: "error" });
+    }
+  }
+
+  scheduleCommittedOutboxWake({
+    correlationId,
+    outboxEventId: result.turn.outboxEventId,
+  });
+  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+  refresh();
+  return chatState({ status: "sent" });
 }

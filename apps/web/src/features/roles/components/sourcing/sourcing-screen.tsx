@@ -37,7 +37,7 @@ export function SourcingScreen({
       className="flex min-w-0 flex-col gap-4"
     >
       <div className="grid min-w-0 gap-4 lg:h-144 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <SourcingChat />
+        <SourcingChat archived={archived} view={data.view} />
         <SourcingStrategy view={data.view} archived={archived} />
       </div>
 

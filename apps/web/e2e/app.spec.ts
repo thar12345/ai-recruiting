@@ -311,10 +311,13 @@ test.describe("application shell", () => {
       }),
     ).toBeVisible();
     // A Role with no stored strategy shows an honest empty state rather than
-    // sample chips, and chat, approval and running a search are disabled,
-    // honest surfaces until F3, F5 and F6 land.
+    // sample chips. This Role's Brain is not approved, so chat stays closed
+    // with a named reason; approval and running a search remain disabled,
+    // honest surfaces until F5 and F6 land.
     await expect(
-      page.getByText(role.sourcing.chat.notAvailable, { exact: true }),
+      page.getByText(role.sourcing.chat.notEditableBrainNotApproved, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
       page.getByText(role.sourcing.strategy.filtersEmptyDescription, {

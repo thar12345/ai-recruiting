@@ -353,14 +353,18 @@ export function SourcingStrategy({
 
       {view.versionMeta === null ? null : (
         <p className="border-t px-4 py-2 type-caption text-muted-foreground">
-          {view.versionMeta.createdByName === null
-            ? t("strategy.versionMetaUnknownAuthor", {
+          {view.versionMeta.source === "prompt_generated"
+            ? t("strategy.versionMetaFromChat", {
                 number: view.versionMeta.versionNumber,
               })
-            : t("strategy.versionMeta", {
-                name: view.versionMeta.createdByName,
-                number: view.versionMeta.versionNumber,
-              })}
+            : view.versionMeta.createdByName === null
+              ? t("strategy.versionMetaUnknownAuthor", {
+                  number: view.versionMeta.versionNumber,
+                })
+              : t("strategy.versionMeta", {
+                  name: view.versionMeta.createdByName,
+                  number: view.versionMeta.versionNumber,
+                })}
         </p>
       )}
     </Card>

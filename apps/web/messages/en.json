@@ -610,7 +610,35 @@
           "inputPlaceholder": "Describe who you want, e.g. founding AEs who worked at Ramp, based in NYC",
           "inputHint": "Enter to send · Shift+Enter for a new line",
           "send": "Send",
-          "notAvailable": "Chat isn't available yet. Filters can still be removed by hand below."
+          "transcriptLabel": "Sourcing chat",
+          "memberLabel": "You",
+          "agentLabel": "Sourcing agent",
+          "emptyState": "Describe who you want, and the agent will set up a search strategy.",
+          "thinking": {
+            "queued": "Waiting to start…",
+            "draftingFilters": "Drafting filters…"
+          },
+          "resend": "Resend",
+          "resending": "Resending…",
+          "notEditableArchived": "This Role is archived, so chat is unavailable.",
+          "notEditableBrainNotApproved": "The Role Brain must be approved before you can chat.",
+          "errors": {
+            "configurationUnavailable": "The sourcing agent isn't configured right now.",
+            "providerCreditsExhausted": "The sourcing agent is out of credit.",
+            "providerRefused": "The sourcing agent declined to answer that message.",
+            "providerTimeout": "The sourcing agent took too long to answer.",
+            "outputInvalid": "The sourcing agent's answer couldn't be used.",
+            "workflowRetriesExhausted": "The sourcing agent couldn't be reached.",
+            "unknown": "The sourcing agent couldn't finish."
+          },
+          "sendError": {
+            "invalidRequest": "That message couldn't be sent.",
+            "notFound": "This Role could no longer be found.",
+            "roleBrainNotApproved": "The Role Brain must be approved before you can chat.",
+            "roleLocked": "This Role is archived, so chat is unavailable.",
+            "turnInFlight": "A message is already being answered.",
+            "unavailable": "The message could not be sent. Try again."
+          }
         },
         "strategy": {
           "tabsLabel": "Search strategy",
@@ -711,6 +739,7 @@
           "sortLabel": "Sort: {sort}",
           "versionMeta": "Version {number, number} · edited by {name}",
           "versionMetaUnknownAuthor": "Version {number, number}",
+          "versionMetaFromChat": "Version {number, number} · from your message",
           "notEditableArchived": "This Role is archived, so its strategy cannot be edited.",
           "notEditableBrainNotApproved": "The Role Brain must be approved before the strategy can be edited."
         },

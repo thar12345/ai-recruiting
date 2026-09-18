@@ -27,3 +27,26 @@ export type SourcingActionState =
 export const idleSourcingActionState = Object.freeze({
   status: "idle",
 } as const satisfies SourcingActionState);
+
+/**
+ * What sending a chat message tells the Member who sent it. `sent` carries
+ * nothing but a fresh key: the route revalidates and the chat's own poller
+ * picks up the persisted turn, so the message text never round-trips through
+ * this state.
+ */
+export type SourcingChatActionErrorCode =
+  | "invalid-request"
+  | "not-found"
+  | "role-brain-not-approved"
+  | "role-locked"
+  | "turn-in-flight"
+  | "unavailable";
+
+export type SourcingChatActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ code: SourcingChatActionErrorCode; status: "error" }>
+  | Readonly<{ status: "sent" }>;
+
+export const idleSourcingChatActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingChatActionState);

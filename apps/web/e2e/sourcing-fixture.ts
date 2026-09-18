@@ -4,6 +4,7 @@ import { Client } from "pg";
 import type { RoleBrainCoverage, RoleBrainSection } from "@provena/domain";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
+import { localWorkerDatabaseUrl } from "../../../scripts/local/environment.js";
 import { createStoredRoleFixture } from "./roles-dashboard-fixture";
 
 /**
@@ -39,6 +40,26 @@ async function withOwnerClient<T>(
     return await operation(client);
   } finally {
     await client.end().catch(() => undefined);
+  }
+}
+
+/** Use the real runtime login: the fixture owner may not assume worker roles. */
+async function withWorkerClient<T>(
+  applicationName: string,
+  operation: (client: Client) => Promise<T>,
+): Promise<T> {
+  const worker = new Client({
+    application_name: applicationName,
+    connectionString: localWorkerDatabaseUrl,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+
+  try {
+    await worker.connect();
+    return await operation(worker);
+  } finally {
+    await worker.end().catch(() => undefined);
   }
 }
 
@@ -102,6 +123,7 @@ async function ensureApprovedRoleBrain(
 }
 
 export type SourcingFixture = Readonly<{
+  companyId: string;
   companyName: string;
   companySlug: string;
   memberId: string;
@@ -114,18 +136,27 @@ export async function createSourcingFixture(
   memberId: string,
 ): Promise<SourcingFixture> {
   const role = await createStoredRoleFixture(memberId);
-  await withOwnerClient("provena_e2e_sourcing_brain_approve", async (owner) => {
-    await owner.query("begin");
-    try {
-      await owner.query("set local role provena_migrator");
-      await ensureApprovedRoleBrain(owner, role.roleId, memberId);
-      await owner.query("commit");
-    } catch (error) {
-      await owner.query("rollback").catch(() => undefined);
-      throw error;
-    }
-  });
-  return Object.freeze({ ...role, memberId });
+  const companyId = await withOwnerClient(
+    "provena_e2e_sourcing_brain_approve",
+    async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        await ensureApprovedRoleBrain(owner, role.roleId, memberId);
+        const found = await owner.query<{ companyId: string }>(
+          `select company_id as "companyId" from app.roles where id = $1::uuid`,
+          [role.roleId],
+        );
+        await owner.query("commit");
+        return found.rows[0]?.companyId;
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        throw error;
+      }
+    },
+  );
+  if (companyId === undefined) fail(new Error("Role was not found"));
+  return Object.freeze({ ...role, companyId, memberId });
 }
 
 /**
@@ -277,6 +308,276 @@ export async function appendConcurrentStrategyVersion(
         await owner.query("commit");
       } catch (error) {
         await owner.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+export type SeededSourcingChatTurn = Readonly<{
+  aiRunId: string;
+  jobId: string;
+  turnId: string;
+}>;
+
+/**
+ * PRO-253 (F3). A pending chat turn, written directly the way
+ * `private.request_sourcing_chat_turn` would have -- the production
+ * Playwright lane runs only `next start`, with no worker to answer it, so
+ * this and `settleSourcingChatTurn` stand in for the outbox dispatch and the
+ * worker's claim and completion.
+ */
+export async function seedSourcingChatTurn(
+  roleId: string,
+  companyId: string,
+  memberId: string,
+  message: string,
+): Promise<SeededSourcingChatTurn> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_chat_turn_seed",
+    async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        const brain = await owner.query<{ versionId: string | null }>(
+          `select current_version_id as "versionId"
+         from app.role_brains where role_id = $1::uuid`,
+          [roleId],
+        );
+        const roleBrainVersionId = brain.rows[0]?.versionId;
+        if (roleBrainVersionId === undefined || roleBrainVersionId === null) {
+          fail(
+            new Error("Role Brain must be approved before seeding a chat turn"),
+          );
+        }
+
+        const strategy = await owner.query<{
+          currentVersionId: string | null;
+          id: string | null;
+        }>(
+          `select id, current_version_id as "currentVersionId"
+         from app.strategies where role_id = $1::uuid`,
+          [roleId],
+        );
+        const strategyId = strategy.rows[0]?.id ?? null;
+        const baseVersionId = strategy.rows[0]?.currentVersionId ?? null;
+
+        const prompt = await owner.query<{
+          id: string;
+          model: string;
+          provider: string;
+        }>(
+          `select id, provider, model_default as model
+         from app.ai_prompt_versions
+         where capability = 'sourcing_chat_turn'
+           and activated_at is not null and retired_at is null`,
+        );
+        const promptRow = prompt.rows[0];
+        if (promptRow === undefined) {
+          fail(new Error("The sourcing chat turn prompt is not seeded"));
+        }
+
+        const turnId = randomUUID();
+        const jobId = randomUUID();
+        const aiRunId = randomUUID();
+        const correlationId = randomUUID();
+        const idempotencyKey = randomUUID();
+
+        await owner.query(
+          `insert into app.ai_runs (
+           id, capability, prompt_version_id, provider, model, status,
+           idempotency_key, input_manifest_json
+         ) values (
+           $1::uuid, 'sourcing_chat_turn', $2::uuid, $3::text, $4::text,
+           'pending', $5::text, '{}'::jsonb
+         )`,
+          [
+            aiRunId,
+            promptRow.id,
+            promptRow.provider,
+            promptRow.model,
+            idempotencyKey,
+          ],
+        );
+        await owner.query(
+          `insert into app.job_runs (
+           id, job_type, workload_lane, subject_type, subject_id, status,
+           attempt_number, idempotency_key, input_json, correlation_id
+         ) values (
+           $1::uuid, 'respond-sourcing-chat-v1', 'interactive',
+           'sourcing_chat_turn', $2::uuid, 'pending', 1, $3::text,
+           '{}'::jsonb, $4::uuid
+         )`,
+          [jobId, turnId, idempotencyKey, correlationId],
+        );
+        await owner.query(
+          `insert into app.sourcing_chat_turns (
+           id, role_id, company_id, strategy_id, member_message, status,
+           progress_label, base_version_id, ai_run_id, job_run_id,
+           role_brain_version_id, correlation_id, created_by_member_id
+         ) values (
+           $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text, 'pending',
+           'queued', $6::uuid, $7::uuid, $8::uuid, $9::uuid, $10::uuid, $11::uuid
+         )`,
+          [
+            turnId,
+            roleId,
+            companyId,
+            strategyId,
+            message,
+            baseVersionId,
+            aiRunId,
+            jobId,
+            roleBrainVersionId,
+            correlationId,
+            memberId,
+          ],
+        );
+        await owner.query("commit");
+        return Object.freeze({ aiRunId, jobId, turnId });
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * Settle a seeded turn through the real worker-only claim and completion
+ * doors, as `provena_worker` -- proving the reply and new chips reach the
+ * tab through the poller without a reload, using the exact production
+ * commands rather than a shortcut write.
+ */
+export async function settleSourcingChatTurn(
+  jobId: string,
+  spec: unknown,
+  filtersDisplayText: string,
+  criteriaDisplayText: string,
+  agentReply: string,
+): Promise<void> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_chat_turn_settle",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const claimed = await worker.query<{
+          aiRunId: string;
+          claimToken: string;
+          outcome: string;
+        }>(
+          `select outcome, ai_run_id as "aiRunId", claim_token as "claimToken"
+         from private.claim_sourcing_chat_turn($1::uuid)
+         limit 1`,
+          [jobId],
+        );
+        const claim = claimed.rows[0];
+        if (claim === undefined || claim.outcome !== "claimed") {
+          fail(new Error(`Could not claim sourcing chat turn job ${jobId}`));
+        }
+        const completed = await worker.query<{ outcome: string }>(
+          `select outcome from private.complete_sourcing_chat_turn(
+           $1::uuid, $2::uuid, $3::uuid, $4::jsonb, $5::text, $6::text,
+           $7::text, '{}'::jsonb, 0, 0, 0
+         )`,
+          [
+            jobId,
+            claim.aiRunId,
+            claim.claimToken,
+            JSON.stringify(spec),
+            agentReply,
+            filtersDisplayText,
+            criteriaDisplayText,
+          ],
+        );
+        if (
+          completed.rows[0] === undefined ||
+          !["completed", "unchanged"].includes(completed.rows[0].outcome)
+        ) {
+          fail(
+            new Error(
+              `Sourcing chat turn completion refused: ${completed.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * Fail a seeded turn through the real worker-only claim and fail doors, as
+ * `provena_worker`, so the Sourcing tab's six named failure bubbles are
+ * proven against production error codes rather than a shortcut write.
+ */
+export async function failSourcingChatTurn(
+  jobId: string,
+  errorCode: string,
+): Promise<void> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_chat_turn_fail",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const claimed = await worker.query<{
+          aiRunId: string;
+          claimToken: string;
+          outcome: string;
+        }>(
+          `select outcome, ai_run_id as "aiRunId", claim_token as "claimToken"
+         from private.claim_sourcing_chat_turn($1::uuid) limit 1`,
+          [jobId],
+        );
+        const claim = claimed.rows[0];
+        if (claim === undefined || claim.outcome !== "claimed") {
+          fail(new Error(`Could not claim sourcing chat turn job ${jobId}`));
+        }
+        await worker.query(
+          `select outcome from private.fail_sourcing_chat_turn(
+           $1::uuid, $2::uuid, $3::uuid, $4::text, false
+         )`,
+          [jobId, claim.aiRunId, claim.claimToken, errorCode],
+        );
+        await worker.query("commit");
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * Dead-letter a seeded turn through the real worker-only door, as
+ * `provena_worker`. Unlike every other named failure, `workflow_retries_exhausted`
+ * is never a `fail_sourcing_chat_turn` argument -- it is the code that door's
+ * own check constraint refuses -- so this exercises the same path
+ * `respond-sourcing-chat-v1`'s `onFailure` handler takes on an exhausted job.
+ */
+export async function deadLetterSourcingChatTurn(jobId: string): Promise<void> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_chat_turn_dead_letter",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const settled = await worker.query<{ outcome: string }>(
+          `select outcome from private.dead_letter_sourcing_chat_turn($1::uuid)`,
+          [jobId],
+        );
+        if (settled.rows[0]?.outcome !== "dead_lettered") {
+          fail(
+            new Error(
+              `Could not dead-letter sourcing chat turn job ${jobId}: ${settled.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
         fail(error);
       }
     },

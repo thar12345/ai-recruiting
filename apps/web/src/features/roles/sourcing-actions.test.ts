@@ -8,9 +8,11 @@ const mocks = vi.hoisted(() => ({
   loadSourcingWorkspace: vi.fn(),
   redirect: vi.fn(),
   refresh: vi.fn(),
+  requestSourcingChatTurn: vi.fn(),
   requireActiveMember: vi.fn(),
   revalidatePath: vi.fn(),
   saveSourcingStrategyEdit: vi.fn(),
+  scheduleCommittedOutboxWake: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -37,8 +39,18 @@ vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
 
-import { removeSourcingStrategyFilterAction } from "./sourcing-actions";
-import { idleSourcingActionState } from "./sourcing-action-state";
+vi.mock("@/server/a2-outbox-wake", () => ({
+  scheduleCommittedOutboxWake: mocks.scheduleCommittedOutboxWake,
+}));
+
+import {
+  removeSourcingStrategyFilterAction,
+  sendSourcingMessageAction,
+} from "./sourcing-actions";
+import {
+  idleSourcingActionState,
+  idleSourcingChatActionState,
+} from "./sourcing-action-state";
 
 const actorMemberId = "00000000-0000-4000-8000-000000000101";
 const actorAuthUserId = "00000000-0000-4000-8000-000000000201";
@@ -98,6 +110,7 @@ function loadedWorkspace() {
     outcome: "loaded",
     roleBrainApproved: true,
     strategyId,
+    turns: Object.freeze([]),
   });
 }
 
@@ -110,6 +123,7 @@ function setUpDatabase() {
     Object.freeze({
       close: mocks.close,
       loadSourcingWorkspace: mocks.loadSourcingWorkspace,
+      requestSourcingChatTurn: mocks.requestSourcingChatTurn,
       saveSourcingStrategyEdit: mocks.saveSourcingStrategyEdit,
     }),
   );
@@ -255,5 +269,122 @@ describe("removeSourcingStrategyFilterAction", () => {
     );
     expect(result).toEqual({ code: "conflict", status: "error" });
     expect(mocks.saveSourcingStrategyEdit).not.toHaveBeenCalled();
+  });
+});
+
+const outboxEventId = "00000000-0000-4000-8000-000000000701";
+const turnId = "00000000-0000-4000-8000-000000000702";
+const jobId = "00000000-0000-4000-8000-000000000703";
+const aiRunId = "00000000-0000-4000-8000-000000000704";
+
+function sendMessageForm(
+  overrides: Readonly<Record<string, string>> = {},
+): FormData {
+  const form = new FormData();
+  const fields: Record<string, string> = {
+    idempotencyKey,
+    message: "Find founding account executives",
+    roleId,
+    ...overrides,
+  };
+  for (const [key, value] of Object.entries(fields)) form.set(key, value);
+  return form;
+}
+
+describe("sendSourcingMessageAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setUpDatabase();
+  });
+
+  it("writes the turn and schedules the outbox wake", async () => {
+    mocks.requestSourcingChatTurn.mockResolvedValue({
+      aiRunId,
+      companyId: "00000000-0000-4000-8000-000000000705",
+      jobId,
+      outboxEventId,
+      outcome: "created",
+      roleId,
+      strategyId: null,
+      turnId,
+      wasReplayed: false,
+    });
+
+    const result = await sendSourcingMessageAction(
+      idleSourcingChatActionState,
+      sendMessageForm(),
+    );
+
+    expect(result).toEqual({ status: "sent" });
+    expect(mocks.scheduleCommittedOutboxWake).toHaveBeenCalledWith(
+      expect.objectContaining({ outboxEventId }),
+    );
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing`,
+    );
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("reports invalid-request on a blank message", async () => {
+    const result = await sendSourcingMessageAction(
+      idleSourcingChatActionState,
+      sendMessageForm({ message: "   " }),
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("reports invalid-request on an unexpected extra field", async () => {
+    const form = sendMessageForm();
+    form.set("extra", "value");
+    const result = await sendSourcingMessageAction(
+      idleSourcingChatActionState,
+      form,
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+  });
+
+  it("reports unavailable when the database throws", async () => {
+    mocks.requestSourcingChatTurn.mockRejectedValue(new Error("boom"));
+    const result = await sendSourcingMessageAction(
+      idleSourcingChatActionState,
+      sendMessageForm(),
+    );
+    expect(result).toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+  });
+
+  it("redirects a forbidden actor", async () => {
+    mocks.requestSourcingChatTurn.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+    await sendSourcingMessageAction(
+      idleSourcingChatActionState,
+      sendMessageForm(),
+    );
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+  });
+
+  it.each([
+    ["turn_in_flight", "turn-in-flight"],
+    ["role_brain_not_approved", "role-brain-not-approved"],
+    ["role_locked", "role-locked"],
+    ["role_not_found", "not-found"],
+    ["prompt_unavailable", "unavailable"],
+    ["idempotency_conflict", "turn-in-flight"],
+    // `invalid_request` at the door means a shape the web's own zod schema
+    // should already have refused; it still surfaces as a conflict rather
+    // than a silent success, following `campaign-copy-draft.ts`'s identical
+    // collapse of the same outcome.
+    ["invalid_request", "turn-in-flight"],
+  ] as const)("maps the request outcome %s to %s", async (outcome, code) => {
+    mocks.requestSourcingChatTurn.mockResolvedValue({ outcome });
+    const result = await sendSourcingMessageAction(
+      idleSourcingChatActionState,
+      sendMessageForm(),
+    );
+    expect(result).toEqual({ code, status: "error" });
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
   });
 });

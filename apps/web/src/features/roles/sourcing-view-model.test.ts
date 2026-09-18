@@ -98,6 +98,7 @@ describe("toSourcingWorkspaceView", () => {
     expect(view.versionMeta).toEqual({
       createdAt: "2026-09-17T12:00:00.000Z",
       createdByName: "Sam Whitfield",
+      source: "human_edit",
       versionNumber: 3,
     });
     expect(view.hasStrategy).toBe(true);

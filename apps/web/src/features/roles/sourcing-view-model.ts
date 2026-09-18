@@ -1,7 +1,9 @@
 import {
   describeSourcingSearchChips,
+  type SourcingChatTurnSnapshot,
   type SourcingSearchChip,
   type SourcingSearchChipFormat,
+  type SourcingStrategyVersionSource,
   type SourcingWorkspaceSnapshot,
 } from "@provena/application";
 import {
@@ -49,7 +51,21 @@ export type SourcingRankingCriterionView = Readonly<{
 export type SourcingVersionMetaView = Readonly<{
   createdAt: string;
   createdByName: string | null;
+  source: SourcingStrategyVersionSource;
   versionNumber: number;
+}>;
+
+/** One message and, once answered, the agent's reply. */
+export type SourcingChatTurnView = Readonly<{
+  agentReply: string | null;
+  createdAt: string;
+  errorCode: string | null;
+  id: string;
+  /** Pending or processing: the composer stays closed until this settles. */
+  isActive: boolean;
+  memberMessage: string;
+  progressLabel: string;
+  status: SourcingChatTurnSnapshot["status"];
 }>;
 
 export type SourcingWorkspaceView = Readonly<{
@@ -57,11 +73,14 @@ export type SourcingWorkspaceView = Readonly<{
   currentVersionId: string | null;
   filterGroups: readonly SourcingFilterGroupView[];
   hasStrategy: boolean;
+  /** True while any turn is pending or processing: the composer stays closed. */
+  hasActiveTurn: boolean;
   /** Decimal string: a bigint cannot cross the server/client boundary. */
   lockVersion: string | null;
   ranking: readonly SourcingRankingCriterionView[];
   roleId: string;
   sort: SourcingSearchSort;
+  turns: readonly SourcingChatTurnView[];
   versionMeta: SourcingVersionMetaView | null;
 }>;
 
@@ -102,17 +121,37 @@ function criterionKey(criterion: SourcingSearchCriterion): string {
     : `judgement|${criterion.text ?? ""}`;
 }
 
+const activeTurnStatuses = Object.freeze(["pending", "processing"] as const);
+
+function toTurnView(turn: SourcingChatTurnSnapshot): SourcingChatTurnView {
+  const isActive = (activeTurnStatuses as readonly string[]).includes(
+    turn.status,
+  );
+  return Object.freeze({
+    agentReply: turn.agentReply,
+    createdAt: turn.createdAt.toISOString(),
+    errorCode: turn.errorCode,
+    id: turn.id,
+    isActive,
+    memberMessage: turn.memberMessage,
+    progressLabel: turn.progressLabel,
+    status: turn.status,
+  });
+}
+
 export function toSourcingWorkspaceView(
   snapshot: SourcingWorkspaceSnapshot,
   roleId: string,
 ): SourcingWorkspaceView {
   const spec = snapshot.currentVersion?.spec ?? null;
   const chips = spec === null ? [] : describeSourcingSearchChips(spec);
+  const turns = Object.freeze(snapshot.turns.map(toTurnView));
 
   return Object.freeze({
     brainApproved: snapshot.roleBrainApproved,
     currentVersionId: snapshot.currentVersionId,
     filterGroups: toFilterGroups(chips),
+    hasActiveTurn: turns.some((turn) => turn.isActive),
     hasStrategy: snapshot.currentVersion !== null,
     lockVersion: snapshot.lockVersion?.toString() ?? null,
     ranking: Object.freeze(
@@ -128,12 +167,14 @@ export function toSourcingWorkspaceView(
     ),
     roleId,
     sort: spec?.sort ?? "stable",
+    turns,
     versionMeta:
       snapshot.currentVersion === null
         ? null
         : Object.freeze({
             createdAt: snapshot.currentVersion.createdAt.toISOString(),
             createdByName: snapshot.currentVersion.createdByName,
+            source: snapshot.currentVersion.source,
             versionNumber: snapshot.currentVersion.versionNumber,
           }),
   });
