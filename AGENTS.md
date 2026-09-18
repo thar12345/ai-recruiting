@@ -239,7 +239,19 @@ and the note is written by hand. `private.submit_from_triage` closes the thread
 as Submitted and holds the submission as `awaiting_delivery` with a frozen
 transcript and LinkedIn URL; the candidacy does not move and nothing is posted
 to Slack. The Role overview's Submissions card is still fixture-backed. Reply
-stays disabled and nothing sends a reply. Hosted web deploys forward both gates
+stays disabled and nothing sends a reply. `send-triage-reply-v1` consumes
+`provena/triage-reply.send.requested.v1`: it claims the send, re-checking
+suppression, the recipient and the mailbox, appends the closing
+`composeSenderClosing` composes, and calls Instantly's `emails.replyTo` once as
+the `instantly_email_reply` provider effect keyed on the send, settling it
+sent, refused, failed or ambiguous and never sending it twice.
+`reconcile-sending-v1` drives sends that never settled through the same claim
+and records an ambiguous send found in the mailbox's sent history by thread,
+subject, text and window, failing it after two passes with its task open. All
+of it is inert unless the exact-`1` `TRIAGE_REPLY_SEND_ENABLED` gate,
+`INSTANTLY_PROVIDER_EXECUTION_ENABLED` and the Instantly key are all present on
+workflows, and it stays off until the owner-run reply spike has passed; no
+screen requests a send yet. Hosted web deploys forward both gates
 from repository variables.
 
 An active Member can request an exact Role-and-enrollment-bound Stop or resume an enrollment
@@ -955,7 +967,10 @@ execution paths that can make a provider network request. The only other checked
 the globally default-off no-order Instantly verification/simulation route,
 `provision-role-sending-v1`'s domain and mailbox orders, the
 `reconcile-provider-v1` probe and warm-up sync, `stop-enrollment-v1`'s scoped
-lead Stop/Resume controls, and the member-enrichment Crust
+lead Stop/Resume controls, `send-triage-reply-v1`'s single `emails.replyTo`
+call and `reconcile-sending-v1`'s sent-history read for an ambiguous Triage
+reply, both behind `TRIAGE_REPLY_SEND_ENABLED=1`, the execution gate and the
+key, and the member-enrichment Crust
 adapter selected by `lib/enrichment-member-provider.ts` only when the existing
 workflows key is configured and `CONTACT_ENRICHMENT_ENABLED=1`. The key alone
 still permits bounded account discovery but selects the unavailable paid member

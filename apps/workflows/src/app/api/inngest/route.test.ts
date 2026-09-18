@@ -21,6 +21,7 @@ vi.mock("@provena/config/workflows", () => ({
       snd06InactiveCampaignEnabled: false,
       sendingReleaseEnabled: false,
       triageClassifierEnabled: false,
+      triageReplySendEnabled: false,
       appOrigin: "http://127.0.0.1:3000",
       appVersion: "local-development",
       healthcheckToken: "fake-local-only",
@@ -106,6 +107,11 @@ vi.mock("@provena/integrations/outreach/instantly", () => ({
     resumeWebhook: vi.fn(),
   })),
   createInstantlySendingInfrastructure: vi.fn(),
+  createInstantlySendingReply: vi.fn(() => ({
+    listSentReplies: vi.fn(),
+    replyToEmail: vi.fn(),
+  })),
+  unavailableSendingReply: { listSentReplies: vi.fn(), replyToEmail: vi.fn() },
 }));
 
 vi.mock("@provena/integrations/role-brain/openai-diff", () => ({
@@ -138,6 +144,12 @@ vi.mock("../../../inngest/accept-reply", async (importOriginal) => {
   return { createAcceptReply: vi.fn(actual.createAcceptReply) };
 });
 
+vi.mock("../../../inngest/send-triage-reply", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../inngest/send-triage-reply")>();
+  return { createSendTriageReply: vi.fn(actual.createSendTriageReply) };
+});
+
 vi.mock("@provena/integrations/campaign-copy/ingress", () => ({
   campaignBodySanitizer: { sanitizeBody: vi.fn() },
 }));
@@ -159,6 +171,7 @@ vi.mock("../../../observability", () => {
 });
 
 import { createAcceptReply } from "../../../inngest/accept-reply";
+import { createSendTriageReply } from "../../../inngest/send-triage-reply";
 import { GET, PUT } from "./route";
 
 describe("Inngest serve route", () => {
@@ -173,7 +186,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 35,
+      function_count: 37,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -253,6 +266,49 @@ describe("Inngest serve route", () => {
     expect(vi.mocked(createAcceptReply).mock.lastCall?.[2]).toBe(false);
   });
 
+  it("keeps reply sending unavailable unless the reply-send gate, execution gate and Instantly key are all present", async () => {
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+    const partial = [
+      { triageReplySendEnabled: true },
+      {
+        instantlyApiKey: "synthetic-instantly-key",
+        triageReplySendEnabled: true,
+      },
+      {
+        instantlyApiKey: "synthetic-instantly-key",
+        instantlyProviderExecutionEnabled: true,
+      },
+    ];
+    for (const overrides of partial) {
+      vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+        Object.freeze({ ...loadWorkflowsConfig(), ...overrides }),
+      );
+      expect((await get()).status).toBe(200);
+      expect(
+        vi.mocked(createSendTriageReply).mock.lastCall?.[1].available,
+      ).toBe(false);
+    }
+
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        instantlyApiKey: "synthetic-instantly-key",
+        instantlyProviderExecutionEnabled: true,
+        triageReplySendEnabled: true,
+      }),
+    );
+    expect((await get()).status).toBe(200);
+    expect(vi.mocked(createSendTriageReply).mock.lastCall?.[1].available).toBe(
+      true,
+    );
+  });
+
   it("registers exactly the function ids the deploy workflows assert", async () => {
     // The SDK derives the failure handlers' ids itself, so the expected set is
     // read from the registration the handler serves rather than assumed.
@@ -316,6 +372,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-redact-webhook-payloads-v1", 1],
         ["provena-workflows-release-sends-v1", 1],
         ["provena-workflows-renew-sending-days-v1", 1],
+        ["provena-workflows-send-triage-reply-v1", 1],
+        ["provena-workflows-send-triage-reply-v1-failure", 1],
         ["provena-workflows-stop-enrollment-v1", 2],
       ]);
     } finally {

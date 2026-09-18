@@ -27,6 +27,7 @@ const baseConfig = Object.freeze({
   snd06InactiveCampaignEnabled: false,
   sendingReleaseEnabled: false,
   triageClassifierEnabled: false,
+  triageReplySendEnabled: false,
   contactEnrichmentEnabled: false,
   instantlyProviderExecutionEnabled: true,
   appEnv: "local",

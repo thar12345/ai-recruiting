@@ -672,6 +672,7 @@ export {
   type TriageSubmissionNoteComplaint,
 } from "./triage/draft-complaints.ts";
 export {
+  normalizeTriageReplyBodyForMatch,
   sanitizeTriageReplyBody,
   triageReplyBodyMaxLength,
   type TriageReplyBodyRefusalCode,

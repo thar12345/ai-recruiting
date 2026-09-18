@@ -19,9 +19,10 @@ describe("schema compatibility", () => {
     // which an earlier web runtime's exact reader rejects, beside the thread
     // document's reply-send facts an earlier database does not fill.
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917080000");
-    // The worker attaches late reply content through a command the late reply
-    // content revision adds; nothing it runs today needs a later revision.
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917044000");
+    // The reply-send worker claims, records, settles and lists due sends
+    // through commands the reply-send revision adds, so a worker runtime
+    // cannot run against a database older than that revision.
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917070000");
     // Only the web and worker minimums carry these raises, so the stored
     // compatibility floor does not move past the Strategy and Sourcing removal:
     // an older runtime still reads the newer database.

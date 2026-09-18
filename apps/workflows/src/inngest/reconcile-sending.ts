@@ -27,6 +27,10 @@ import {
   type SendingProviderStateRecoverySummary,
   type SendingCampaignPort,
   type SendingReleaseEffectAdmissionPort,
+  type SendingReplyPort,
+  recoverStuckTriageReplySends,
+  settleAmbiguousTriageReplySends,
+  type TriageReplySendStorePort,
   type SendingWebhookRecoveryStore,
 } from "@provena/application";
 
@@ -83,6 +87,27 @@ export type ReconcileSendingProviderStateRuntime = Readonly<{
 }>;
 
 /**
+ * The reply-send hooks' runtime (SND-T2b). `available` is
+ * `isTriageReplySendAvailable`: with any gate off neither step claims a send,
+ * calls the provider or reads its history.
+ */
+export type ReconcileTriageReplySendRuntime = Readonly<{
+  available: boolean;
+  idempotency: ProviderIdempotencyPort;
+  reply: SendingReplyPort;
+  store: Pick<
+    TriageReplySendStorePort,
+    | "claimTriageReplySend"
+    | "listAmbiguousTriageReplySendsDue"
+    | "listTriageReplySendsDue"
+    | "recordAmbiguousTriageReplySent"
+    | "recordTriageReplySent"
+    | "settleTriageReplySend"
+    | "settleUnmatchedAmbiguousTriageReplySend"
+  >;
+}>;
+
+/**
  * Triage's hooks (architecture X2). The store is the worker database: the due
  * lists and the one-reply commands behind them. The config supplies the
  * classifier gate and key, read through the same availability predicate that
@@ -94,6 +119,7 @@ export type ReconcileSendingTriageRuntime = Readonly<{
     Pick<ReplyClassificationJobStorePort, "requestReplyClassification"> &
     ReplyHandoffDuePort &
     ReplyIntakeStorePort;
+  replySend?: ReconcileTriageReplySendRuntime;
 }>;
 
 /** Counts only: no reply identifier leaves either Triage step. */
@@ -120,6 +146,36 @@ export type ReconcileTriageContentArrivedSummary = Readonly<{
   requestFailures: number;
   requested: number;
   skipped: number;
+}>;
+
+/** Counts only: no send identifier leaves the step. */
+export type ReconcileTriageStuckSendsSummary = Readonly<{
+  ambiguous: number;
+  deferred: boolean;
+  enabled: boolean;
+  failed: boolean;
+  listed: number;
+  refusedOrFailed: number;
+  rowFailures: number;
+  sent: number;
+  unchanged: number;
+}>;
+
+/** Counts only: no send, thread or email identifier leaves the step. */
+export type ReconcileTriageAmbiguousSendsSummary = Readonly<{
+  deferred: boolean;
+  duplicateEvidence: number;
+  enabled: boolean;
+  failed: boolean;
+  failedLost: number;
+  historyUnavailable: number;
+  inconclusiveEvidence: number;
+  listed: number;
+  pendingSecondPass: number;
+  recorded: number;
+  rowFailures: number;
+  settledElsewhere: number;
+  threadUnbound: number;
 }>;
 
 export type ReconcileSendingSummary = ReconcileSendingHistorySummary &
@@ -542,6 +598,114 @@ export function createReconcileSending(
         },
       );
 
+      const replySend = triage?.replySend;
+      // Sends that never settled go through the worker's own claim, which
+      // settles a lapsed attempt from its effect row and calls the provider
+      // only for a send no attempt reached. An ambiguous send is never listed.
+      const triageStuckSends = await step.run(
+        "recover-stuck-triage-reply-sends",
+        async (): Promise<ReconcileTriageStuckSendsSummary> => {
+          const empty = {
+            ambiguous: 0,
+            deferred: false,
+            enabled: replySend?.available ?? false,
+            failed: false,
+            listed: 0,
+            refusedOrFailed: 0,
+            rowFailures: 0,
+            sent: 0,
+            unchanged: 0,
+          };
+          if (replySend === undefined || !replySend.available)
+            return Object.freeze(empty);
+          if (triageBudgetSpent())
+            return Object.freeze({ ...empty, deferred: true });
+          try {
+            const result = await recoverStuckTriageReplySends(
+              {
+                idempotency: replySend.idempotency,
+                now: dependencies.now,
+                reply: replySend.reply,
+                store: replySend.store,
+              },
+              { shouldContinue: () => !triageBudgetSpent() },
+            );
+            const count = (
+              ...outcomes: (keyof typeof result.outcomes)[]
+            ): number =>
+              outcomes.reduce(
+                (total, outcome) => total + (result.outcomes[outcome] ?? 0),
+                0,
+              );
+            return Object.freeze({
+              ...empty,
+              ambiguous: count("ambiguous"),
+              deferred: result.deferred > 0,
+              listed: result.listed,
+              refusedOrFailed: count("failed", "refused"),
+              rowFailures: result.rowFailures,
+              sent: count("sent", "sent_after_settlement"),
+              unchanged: count("busy", "not_found", "stale"),
+            });
+          } catch {
+            return Object.freeze({ ...empty, failed: true });
+          }
+        },
+      );
+      // Captured once so a replayed settlement step counts its pass against the
+      // same run; the database also spaces counted passes apart.
+      const triageReconcileRunId =
+        replySend === undefined
+          ? null
+          : await step.run("capture-triage-reply-reconcile-run-id", () =>
+              dependencies.token(),
+            );
+      const triageAmbiguousSends = await step.run(
+        "settle-ambiguous-triage-reply-sends",
+        async (): Promise<ReconcileTriageAmbiguousSendsSummary> => {
+          const empty = {
+            deferred: false,
+            duplicateEvidence: 0,
+            enabled: replySend?.available ?? false,
+            failed: false,
+            failedLost: 0,
+            historyUnavailable: 0,
+            inconclusiveEvidence: 0,
+            listed: 0,
+            pendingSecondPass: 0,
+            recorded: 0,
+            rowFailures: 0,
+            settledElsewhere: 0,
+            threadUnbound: 0,
+          };
+          if (
+            replySend === undefined ||
+            !replySend.available ||
+            triageReconcileRunId === null
+          )
+            return Object.freeze(empty);
+          if (triageBudgetSpent())
+            return Object.freeze({ ...empty, deferred: true });
+          try {
+            const result = await settleAmbiguousTriageReplySends(
+              { reply: replySend.reply, store: replySend.store },
+              {
+                now: dependencies.now,
+                reconcileRunId: triageReconcileRunId,
+                shouldContinue: () => !triageBudgetSpent(),
+              },
+            );
+            return Object.freeze({
+              ...empty,
+              ...result,
+              deferred: result.deferred > 0,
+            });
+          } catch {
+            return Object.freeze({ ...empty, failed: true });
+          }
+        },
+      );
+
       await step.run("record-reconcile-sending-summary", () => {
         workflowsLogger.info(
           {
@@ -597,6 +761,38 @@ export function createReconcileSending(
               triageContentArrived.requestFailures,
             triage_content_arrived_deferred: triageContentArrived.deferred,
             triage_content_arrived_failed: triageContentArrived.failed,
+            triage_reply_stuck_enabled: triageStuckSends.enabled,
+            triage_reply_stuck_listed_count: triageStuckSends.listed,
+            triage_reply_stuck_sent_count: triageStuckSends.sent,
+            triage_reply_stuck_ambiguous_count: triageStuckSends.ambiguous,
+            triage_reply_stuck_refused_or_failed_count:
+              triageStuckSends.refusedOrFailed,
+            triage_reply_stuck_unchanged_count: triageStuckSends.unchanged,
+            triage_reply_stuck_row_failure_count: triageStuckSends.rowFailures,
+            triage_reply_stuck_deferred: triageStuckSends.deferred,
+            triage_reply_stuck_failed: triageStuckSends.failed,
+            triage_reply_ambiguous_enabled: triageAmbiguousSends.enabled,
+            triage_reply_ambiguous_listed_count: triageAmbiguousSends.listed,
+            triage_reply_ambiguous_recorded_count:
+              triageAmbiguousSends.recorded,
+            triage_reply_ambiguous_pending_second_pass_count:
+              triageAmbiguousSends.pendingSecondPass,
+            triage_reply_ambiguous_failed_lost_count:
+              triageAmbiguousSends.failedLost,
+            triage_reply_ambiguous_history_unavailable_count:
+              triageAmbiguousSends.historyUnavailable,
+            triage_reply_ambiguous_duplicate_evidence_count:
+              triageAmbiguousSends.duplicateEvidence,
+            triage_reply_ambiguous_inconclusive_evidence_count:
+              triageAmbiguousSends.inconclusiveEvidence,
+            triage_reply_ambiguous_thread_unbound_count:
+              triageAmbiguousSends.threadUnbound,
+            triage_reply_ambiguous_settled_elsewhere_count:
+              triageAmbiguousSends.settledElsewhere,
+            triage_reply_ambiguous_row_failure_count:
+              triageAmbiguousSends.rowFailures,
+            triage_reply_ambiguous_deferred: triageAmbiguousSends.deferred,
+            triage_reply_ambiguous_failed: triageAmbiguousSends.failed,
           },
           "reconcile_sending_completed",
         );

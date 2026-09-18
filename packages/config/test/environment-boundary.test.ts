@@ -102,6 +102,17 @@ describe("deployment environment boundaries", () => {
     ).not.toThrow();
   });
 
+  it("allows the shared Triage reply-send decision on both runtime boundaries", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", ["TRIAGE_REPLY_SEND_ENABLED"]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("staging", [
+        "TRIAGE_REPLY_SEND_ENABLED",
+      ]),
+    ).not.toThrow();
+  });
+
   it("allows the web-only Triage inbox gate on hosted web", () => {
     expect(() =>
       assertWebDeploymentBoundary("production", ["TRIAGE_INBOX_ENABLED"]),
