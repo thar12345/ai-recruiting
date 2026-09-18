@@ -16,6 +16,7 @@ type Loaded = Extract<MessageDraftStateResult, { outcome: "loaded" }>;
 const draft = Object.freeze({
   draftId: "55555555-5555-4555-8555-555555555555",
   regeneratedFromDraftId: null,
+  sourceReplyMessageId: "88888888-8888-4888-8888-888888888888",
   sources: [
     { label: "reply", type: "message" },
     { label: "profile", type: "profile_snapshot" },
@@ -51,6 +52,7 @@ function job(
     createdAt: "2026-09-17T09:59:00.000Z",
     errorCode,
     jobId: "77777777-7777-4777-8777-777777777777",
+    sourceReplyMessageId: "88888888-8888-4888-8888-888888888888",
     status,
     triggerKind: "regenerate",
   };

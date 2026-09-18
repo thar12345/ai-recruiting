@@ -394,12 +394,13 @@ The stories drive the real webhook route and inbox processor, the history poll's
 
 **Outcome:** The reply-send intent table and functions, and reply drafts with grounding.
 **Phase:** 3. **Depends on:** TRI-08. **Migration:** 3 (`triage_reply_send`).
-**Owned paths:** the migration; pgTAP `NN_triage_reply_send.test.sql`; drafter reply kind; prompt `triage_reply_draft` v1 inactive.
+**Owned paths:** the migration (`20260917070000_triage_reply_send`); pgTAP `144_triage_reply_send.test.sql`; `packages/database/src/triage-reply-send-repository.ts`; the draft repository's reply kind; prompt `triage_reply_draft` v1 inactive.
 
 **Acceptance:**
 
-- [ ] `triage_reply_sends` with one-live-send generated column; `request_/claim_/record_…_sent/settle_triage_reply_send` per §3.7; every refusal outcome; suppression re-checked at claim.
-- [ ] Reply drafts pass reply grounding and the reply-body sanitiser; regeneration records `draft_regenerate`.
+- [x] `triage_reply_sends` with one-live-send generated column; `request_/claim_/record_…_sent/settle_triage_reply_send` and the three reconciliation functions per §3.7 (revision 5); every refusal outcome; suppression re-checked at claim; an ambiguous send never claimed again.
+- [x] Reply drafts are requested, claimed and completed with their Brain and mailbox sources; a drafted reply must pass the send door's SQL backstop; regeneration records `draft_regenerate` with the reply chips. Grounding against `reply-grounding.ts` runs in the drafting worker (TRI-15/TRI-10's adapter).
+- [x] The thread read carries the reply-send facts and `availability.replySend` is true; `MAX_SCHEMA_REVISION` and `WEB_MIN_SCHEMA_REVISION` move to migration 3, the stored floor and `WORKER_MIN` stay.
 
 **Validation:** pgTAP, `pnpm check:foundation`, workflows vitest.
 
@@ -532,6 +533,7 @@ Owner items:
 - 2026-09-17 — TRI-11 implemented on `feat/triage-unmatched-link` (stacked on `feat/triage-decline-not-interested`): the live Unmatched workspace — search the mailbox's Role same address first, confirm, link by reply id and follow the surviving thread, Not a candidate dismissal with the next-row focus rule — through `triage-unmatched-actions.ts` with the web classifier gate; every refusal named, drafted copy listed in the PR for owner approval. Component and action tests pass locally; `triage-unmatched.spec.ts` (U1–U6, two-Member and replayed link, unpublished candidate refused by name) runs in CI `Verify` as the browser evidence of record. The link line carries no outbox wake: the command does not return the outbox row, so the dispatcher's sweep publishes it.
 - 2026-09-17 — TRI-07 authored on `feat/triage-phase1-acceptance` (base `feat/triage-phase2-base`): five cross-project stories, `reply_classification` v1 activated by migration `20260917060000` (floor kept at `20260917042941`; `MAX` only), runbook entry. Staging boxes remain for an operator.
 - 2026-09-17 — TRI-10 implemented on `feat/triage-submit` (stacked on `feat/triage-decline-not-interested`, with the drafter worker `generate-message-draft-v1`): the Submit dialog drafts a note from the stored profile and reply, polls the draft every 3 s while a job is live, records a regeneration's complaint as `draft_regenerate`, offers Write it myself, names the TS42 failures and holds the submission as `awaiting_delivery`; Submit is enabled from the thread's facts again. No profile snapshot producer exists, so outside seeded tests the note is written by hand (decision 1). The Role overview Submissions card is not built (decision 4, Roles lane). CI `Verify` runs `triage-submit.spec.ts`; drafted copy awaits owner approval in the PR.
+- 2026-09-17 — TRI-14 implemented on `feat/triage-reply-send-migration` (retargeted to `main` after #498–#502 merged): migration `20260917070000_triage_reply_send`, pgTAP 144, reply-send repository and client wiring, draft repository reply kind, draft discard, thread-read reply-send facts, Prisma projection, architecture revision 5. Validated in a private rehearsal cluster.
 
 ## Completion and archive
 

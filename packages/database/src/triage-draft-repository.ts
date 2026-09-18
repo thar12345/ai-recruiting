@@ -5,6 +5,8 @@ import {
   type ClaimMessageDraftPortResult,
   type CompleteMessageDraftCommand,
   type CompleteMessageDraftPortResult,
+  type DiscardMessageDraftCommand,
+  discardMessageDraftOutcomes,
   type DeadLetterMessageDraftPortResult,
   type FailMessageDraftCommand,
   type FailMessageDraftPortResult,
@@ -19,10 +21,16 @@ import {
   type RequestMessageDraftCommand,
   type RequestMessageDraftPortResult,
   type SubmissionNoteDraftInput,
+  type CandidateReplyDraftInput,
 } from "@provena/application";
 import {
+  replyMessageDirections,
+  replyMessageSenderKinds,
   triageMessageDraftKinds,
+  triageReplyDraftComplaints,
   triageSubmissionNoteComplaints,
+  type ReplyClassificationInputMessage,
+  type TriageMessageDraftKind,
 } from "@provena/domain";
 
 import {
@@ -147,7 +155,10 @@ function readStringArray(value: unknown): readonly string[] {
   return Object.freeze(value.map(readString));
 }
 
-function readRegeneration(value: unknown): MessageDraftRegeneration | null {
+function readRegeneration(
+  value: unknown,
+  draftKind: TriageMessageDraftKind,
+): MessageDraftRegeneration | null {
   if (value === null) return null;
   const regeneration = readRecord(value, ["complaint", "previousDraftText"]);
   const complaint = readRecord(regeneration.complaint, [
@@ -159,10 +170,14 @@ function readRegeneration(value: unknown): MessageDraftRegeneration | null {
     "draftKind",
     "wantedInstead",
   ]);
-  if (feedback.draftKind !== "submission_note") fail();
-  const complaints = readStringArray(feedback.complaints).map((code) =>
-    readMember(code, triageSubmissionNoteComplaints),
-  );
+  // The complaint is about a draft of the kind being regenerated, and uses
+  // that kind's chips only.
+  if (feedback.draftKind !== draftKind) fail();
+  const codes = readStringArray(feedback.complaints);
+  const complaints =
+    draftKind === "candidate_reply"
+      ? codes.map((code) => readMember(code, triageReplyDraftComplaints))
+      : codes.map((code) => readMember(code, triageSubmissionNoteComplaints));
   const text = readNullableString(complaint.text);
   // The request refused a complaint with neither a chip nor text.
   if (
@@ -175,7 +190,7 @@ function readRegeneration(value: unknown): MessageDraftRegeneration | null {
     complaint: Object.freeze({
       structuredFeedback: Object.freeze({
         complaints: Object.freeze(complaints),
-        draftKind: "submission_note",
+        draftKind,
         wantedInstead: readNullableString(feedback.wantedInstead),
       }),
       text,
@@ -196,8 +211,85 @@ function readSubmissionNoteInput(value: unknown): SubmissionNoteDraftInput {
     companyName: readString(input.companyName),
     draftKind: "submission_note",
     profileSnapshotText: readNonEmptyString(input.profileSnapshotText),
-    regeneration: readRegeneration(input.regeneration),
+    regeneration: readRegeneration(input.regeneration, "submission_note"),
     roleTitle: readString(input.roleTitle),
+  });
+}
+
+const candidateReplyInputKeys = [
+  "companyBrainSummary",
+  "companyDomain",
+  "companyName",
+  "draftKind",
+  "messages",
+  "regeneration",
+  "roleBrainSellingPoints",
+  "roleTitle",
+  "schedulingUrl",
+  "sender",
+] as const;
+
+const replyInputMessageKeys = [
+  "body",
+  "direction",
+  "isLatestReply",
+  "occurredAt",
+  "senderKind",
+] as const;
+
+/**
+ * The reply drafter is grounded in the thread as it stood at request time,
+ * the approved Role Brain's selling points, what the Company does and the
+ * person the mailbox is. Only messages whose body had arrived are sources, so
+ * the reply the request was made on is marked at most once.
+ */
+function readCandidateReplyInput(value: unknown): CandidateReplyDraftInput {
+  const input = readRecord(value, candidateReplyInputKeys);
+  if (input.draftKind !== "candidate_reply" || !Array.isArray(input.messages)) {
+    fail();
+  }
+  const messages = input.messages.map(
+    (candidate): ReplyClassificationInputMessage => {
+      const message = readRecord(candidate, replyInputMessageKeys);
+      const direction = readMember(message.direction, replyMessageDirections);
+      const senderKind = readMember(
+        message.senderKind,
+        replyMessageSenderKinds,
+      );
+      if ((direction === "inbound") !== (senderKind === "candidate")) fail();
+      return Object.freeze({
+        body: readNonEmptyString(message.body),
+        direction,
+        isLatestReply: readBoolean(message.isLatestReply),
+        occurredAt: readTimestampText(message.occurredAt),
+        senderKind,
+      });
+    },
+  );
+  if (
+    messages.filter((message) => message.isLatestReply).length > 1 ||
+    messages.some(
+      (message) => message.isLatestReply && message.direction !== "inbound",
+    )
+  ) {
+    fail();
+  }
+  const sender = readRecord(input.sender, ["firstName", "lastName", "title"]);
+  return Object.freeze({
+    companyBrainSummary: readNullableString(input.companyBrainSummary),
+    companyDomain: readNullableString(input.companyDomain),
+    companyName: readString(input.companyName),
+    draftKind: "candidate_reply",
+    messages: Object.freeze(messages),
+    regeneration: readRegeneration(input.regeneration, "candidate_reply"),
+    roleBrainSellingPoints: readStringArray(input.roleBrainSellingPoints),
+    roleTitle: readString(input.roleTitle),
+    schedulingUrl: readNullableString(input.schedulingUrl),
+    sender: Object.freeze({
+      firstName: readNonEmptyString(sender.firstName),
+      lastName: readNonEmptyString(sender.lastName),
+      title: readNonEmptyString(sender.title),
+    }),
   });
 }
 
@@ -215,19 +307,21 @@ function mapClaim(value: unknown): ClaimMessageDraftPortResult {
     });
   }
   if (row.outcome !== "claimed" || !isRecord(row.outputSchema)) fail();
-  // No reply draft prompt exists yet, so no `candidate_reply` job can be
-  // claimed; its input shape is read when that prompt lands.
-  if (row.draftKind !== "submission_note") fail();
+  const draftKind = readMember(row.draftKind, triageMessageDraftKinds);
   const antiPatterns = readStringArray(row.antiPatterns);
-  if (antiPatterns.length !== 0) fail();
+  // Anti-patterns come from the Role Brain, which only grounds a reply.
+  if (draftKind === "submission_note" && antiPatterns.length !== 0) fail();
   return Object.freeze({
     claim: Object.freeze({
       aiRunId: readUuid(row.aiRunId),
       antiPatterns,
       claimToken: readUuid(row.claimToken),
       conversationId: readUuid(row.conversationId),
-      draftKind: "submission_note",
-      input: readSubmissionNoteInput(row.input),
+      draftKind,
+      input:
+        draftKind === "candidate_reply"
+          ? readCandidateReplyInput(row.input)
+          : readSubmissionNoteInput(row.input),
       jobId: readUuid(row.jobId),
       jsonSchema: row.outputSchema,
       leaseExpiresAt: readDate(row.leaseExpiresAt).toISOString(),
@@ -292,6 +386,7 @@ const jobStateKeys = [
   "createdAt",
   "errorCode",
   "jobId",
+  "sourceReplyMessageId",
   "status",
   "triggerKind",
 ] as const;
@@ -299,6 +394,7 @@ const jobStateKeys = [
 const draftStateKeys = [
   "draftId",
   "regeneratedFromDraftId",
+  "sourceReplyMessageId",
   "sources",
   "status",
   "text",
@@ -320,6 +416,21 @@ function readSource(value: unknown): MessageDraftSource {
   if (source.type === "message" && source.label === "reply") {
     return Object.freeze({ label: "reply", type: "message" });
   }
+  if (source.type === "message" && source.label === "thread") {
+    return Object.freeze({ label: "thread", type: "message" });
+  }
+  if (source.type === "role_brain_version" && source.label === "role_brain") {
+    return Object.freeze({ label: "role_brain", type: "role_brain_version" });
+  }
+  if (
+    source.type === "company_brain_version" &&
+    source.label === "company_brain"
+  ) {
+    return Object.freeze({
+      label: "company_brain",
+      type: "company_brain_version",
+    });
+  }
   return fail();
 }
 
@@ -330,6 +441,7 @@ function readDraftView(value: unknown): MessageDraftView | null {
   return Object.freeze({
     draftId: readUuid(draft.draftId),
     regeneratedFromDraftId: readNullableUuid(draft.regeneratedFromDraftId),
+    sourceReplyMessageId: readUuid(draft.sourceReplyMessageId),
     sources: Object.freeze(draft.sources.map(readSource)),
     status: readMember(draft.status, [
       "approved",
@@ -384,6 +496,7 @@ function mapDraftState(value: unknown): MessageDraftStateResult {
       createdAt: readTimestampText(row.createdAt),
       errorCode,
       jobId: readUuid(row.jobId),
+      sourceReplyMessageId: readUuid(row.sourceReplyMessageId),
       status,
       triggerKind: readMember(row.triggerKind, messageDraftTriggerKinds),
     });
@@ -575,6 +688,47 @@ export function createTriageDraftRepository(
             "stale",
           ] as const),
         } satisfies FailMessageDraftPortResult);
+      } catch {
+        throw createError();
+      }
+    },
+
+    async discardMessageDraft(command: DiscardMessageDraftCommand) {
+      try {
+        const actor = readActor(command.actor);
+        if (actor === null) {
+          return Object.freeze({ outcome: "actor_forbidden" as const });
+        }
+        const draftId = normalizeUuidInput(command.draftId);
+        const idempotencyKey = normalizeUuidInput(command.idempotencyKey);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        if (
+          draftId === null ||
+          idempotencyKey === null ||
+          correlationId === null
+        ) {
+          return Object.freeze({ outcome: "not_found" as const });
+        }
+        const rows = await execute`
+          select outcome, draft_id as "draftId", was_replayed as "wasReplayed"
+          from private.discard_message_draft(
+            ${actor.actorMemberId}::pg_catalog.uuid,
+            ${actor.actorAuthUserId}::pg_catalog.uuid,
+            ${draftId}::pg_catalog.uuid,
+            ${idempotencyKey}::pg_catalog.uuid,
+            ${correlationId}::pg_catalog.uuid
+          )
+        `;
+        const row = readSingleRow(rows, ["draftId", "outcome", "wasReplayed"]);
+        const outcome = readMember(row.outcome, discardMessageDraftOutcomes);
+        readBoolean(row.wasReplayed);
+        // Only a decided discard names its draft; a refusal wrote nothing.
+        if (outcome === "discarded" || outcome === "already_discarded") {
+          if (readUuid(row.draftId) !== draftId) fail();
+        } else if (row.draftId !== null || row.wasReplayed !== false) {
+          fail();
+        }
+        return Object.freeze({ outcome });
       } catch {
         throw createError();
       }

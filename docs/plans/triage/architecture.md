@@ -100,6 +100,77 @@ changes, each in place below:
   and the pending provider stop after Not interested is found through the
   suppression hold that names the stop, not by the stop's cause (§3.4, §3.8).
 
+**Revision 5 (2026-09-17): reconciled with migration 3 implementation.**
+Building TRI-14 applied revision 4's lesson to the send and found the gaps a
+double send would slip through. The changes, each in place in §3.7:
+
+- `triage_reply_sends` anchors on `reply_to_message_id` (a foreign key to
+  `replies`) and has no conversation column; the thread is that message's
+  current conversation. The one-live-send key is a generated
+  `active_candidacy_id`, live until `completed_at`, so an `ambiguous` send
+  keeps Reply off and a merge cannot fold two live sends into one thread.
+- The send row carries `provider_effect_key`
+  (`v1|instantly_email_reply|<send id>`, scope `provider_effect:instantly`),
+  which is the effect name's registration. A claim whose lease lapsed is taken
+  over only when no effect row exists; any effect row makes the send
+  `ambiguous` instead, because the executor claims the effect before it calls.
+- A lifecycle trigger freezes the intent, keeps settled rows immutable and
+  allows only forward moves, so `ambiguous` can never return to `claimed`.
+- `request_triage_reply_send` moves the thread lock version, so a decision or a
+  second reply composed before the send conflicts. It also refuses
+  `thread_unmatched`, and `invalid_body` through the SQL backstop.
+- Settling `ambiguous` raises the operator task
+  `triage_reply_send_ambiguous:<sendId>` in the same transaction;
+  `record_ambiguous_triage_reply_sent` completes it and the held effect row.
+- Reconciliation is three worker functions: the due list
+  (`list_ambiguous_triage_reply_sends_due`, at most 50, five minutes after the
+  ambiguity), the status-fenced record, and
+  `settle_unmatched_ambiguous_triage_reply_send`, which counts at most one pass
+  per reconcile run and none before the five minutes, and fails the send on the
+  second counted pass.
+- Mailbox usability enumerates the usable side: not retired, warm-up
+  `not_started | warming | ready | paused`, no halt other than a bounce or
+  complaint rate, the thread's own connection, a domain that is `provisioning |
+warming | ready`, and an Instantly connection that is `connected | degraded`.
+- Review fixes (2026-09-17): a reply whose sender address differs from the
+  Person's and was never stored (a matched reply with `address_differs` and no
+  `linked_from_address`) is refused `recipient_unverified` at request and claim,
+  and a linked reply is suppression-checked and answered at its own address;
+  counted reconciliation passes are at least fifteen minutes apart
+  (`last_reconcile_pass_at`); a late acceptance on a send a takeover made
+  ambiguous is recorded sent, and a takeover over an already completed effect
+  records the send sent; `list_triage_reply_sends_due` (worker, at most 100)
+  lists sends queued five minutes or claimed with a lapsed lease for recovery
+  and raises `triage_reply_send_stuck:<sendId>` after an hour, completed when
+  the send settles; the claim returns the Company name for the closing. One live
+  send per candidacy means a second thread of the same candidacy waits until the
+  first send settles.
+- The thread read (patched in place) makes reply sending available and fills
+  `actionRow` with `latestReplySend` (`sendId`, `status`, `errorCode`, `live`,
+  `ambiguous`, `onThisThread`, `createdAt`, `sentAt`,
+  `sentByMemberDisplayName`, and `bodyText` only for a refused or failed send),
+  `mailboxUsable`, `providerConnected`, `recipientUnverified`, `replyComposer`
+  (`sender` and `subject`) and `replySendBlockedBySiblingThread`; the
+  migration-1 placeholders `latestReplySendState`, `latestReplySendRefusalCode`
+  and `replySendEnabled` are gone, because the gate is runtime configuration.
+  `WEB_MIN_SCHEMA_REVISION` moves to migration 3; the stored floor and
+  `WORKER_MIN` stay. A send the database itself records sent (a takeover over a
+  completed effect) stores the delivered text with the composed closing; a late
+  acceptance under the effect key is recorded even while a takeover holds a
+  newer claim; a send queued a day is refused `send_expired` at claim and by
+  recovery.
+- For the composer: `replyComposer.answerableReplyMessageId` names the reply a
+  send would answer, `load_triage_message_draft_state` gives `job` and `draft`
+  a `sourceReplyMessageId`, and the web-granted `discard_message_draft`
+  discards a suggested, edited or approved draft (`discarded |
+already_discarded | not_found | actor_forbidden | triage_conflict`; a sent,
+  submitted or live-send draft conflicts).
+- A reply draft's sources are both sides of the thread (label `thread`), the
+  approved Role Brain version, the current Company Brain version and the
+  mailbox (`sending_inbox`, kept on the AI run only). The Company Brain summary
+  is its `what_they_do` items. A thread no mailbox carried is refused
+  `not_found`.
+
 This document turns the requirements into systems, persistence, commands,
 background work, transport and tests, in the same shape as
 [Sending's architecture](../sending/architecture.md). It prescribes contracts,
@@ -656,16 +727,20 @@ lost and nothing is disclosed.
 
 #### Persistence
 
-`app.triage_reply_sends`: `id`, `conversation_id`, `company_id`, `role_id`,
-`candidacy_id`, `sending_inbox_id`, `reply_to_message_id` (our stored message
-being answered), `reply_to_external_email_id text` (Instantly's email id, from
-`messages.external_message_id` of the latest inbound), `draft_id?`,
-`subject`, `body_text`, `status text` (`queued | claimed | sent | ambiguous |
-refused | failed`), `refusal_code?`, `provider_email_id?`,
-`provider_thread_id?`, `sent_message_id?` (our outbound `messages` row),
-`requested_by_member_id`, `claim_token`, `lease_expires_at`, timestamps,
-`correlation_id`. Generated `active_conversation_id` with a unique index so one
-send is live per thread.
+`app.triage_reply_sends`: `id`, `company_id`, `role_id`, `candidacy_id`,
+`reply_to_message_id` (the stored reply being answered; the thread is its
+current conversation), `reply_to_external_email_id text` (Instantly's email
+id, from `messages.external_message_id` of the newest inbound reply that has
+one), `sending_inbox_id`, `provider_connection_id`, `draft_id?`, `subject`,
+`body_text`, `status text` (`queued | claimed | sent | ambiguous | refused |
+failed`), `error_code?`, `ambiguous_at?`/`ambiguous_code?` (kept after
+settlement), `reconcile_pass_count`, `last_reconcile_run_id?`,
+`provider_email_id?`, `provider_thread_id?`, `sent_message_id?` (our outbound
+`messages` row), `sent_at?`, `requested_by_member_id`, `claim_token`,
+`lease_expires_at`, `first_claimed_at`, `claim_count`, `outbox_event_id`,
+timestamps, `correlation_id`. Generated `provider_effect_key` and
+`active_candidacy_id`, the latter with a unique index so one send is live per
+candidacy (revision 5).
 
 #### Commands
 

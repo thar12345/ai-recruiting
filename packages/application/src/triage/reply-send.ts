@@ -30,6 +30,11 @@ export const triageReplySendRequestRefusals = Object.freeze([
   "thread_closed",
   "thread_unmatched",
   "no_inbound_to_answer",
+  /**
+   * The reply came from an address nobody stored, so suppression cannot be
+   * checked against the address it would go back to.
+   */
+  "recipient_unverified",
 ] as const);
 
 export type TriageReplySendRequestRefusal =
@@ -43,6 +48,9 @@ export const triageReplySendClaimRefusals = Object.freeze([
   "mailbox_unusable",
   "person_suppressed",
   "provider_disconnected",
+  "recipient_unverified",
+  /** Queued a day without a claim: refused rather than sent late. */
+  "send_expired",
 ] as const);
 
 export type TriageReplySendClaimRefusal =
@@ -105,6 +113,8 @@ export type TriageReplySendClaim = Readonly<{
   candidacyId: string;
   claimToken: string;
   companyId: string;
+  /** The Company the composed closing names. */
+  companyName: string;
   conversationId: string;
   leaseExpiresAt: string;
   mailboxAddress: string;
@@ -191,10 +201,67 @@ export type SettleUnmatchedAmbiguousTriageReplySendPortResult =
       outcome: "failed";
     }>;
 
+/**
+ * One ambiguous send reconciliation may now look for: sent at least five
+ * minutes ago, oldest first. The closing is recomposed from `sender` and
+ * `companyName` to compare the delivered text; `expectedProviderThreadId` is
+ * the thread's provider identifier, null while Sending has not bound it.
+ */
+export type AmbiguousTriageReplySendDue = Readonly<{
+  ambiguousAt: string;
+  bodyText: string;
+  companyName: string;
+  expectedProviderThreadId: string | null;
+  mailboxAddress: string;
+  reconcilePassCount: number;
+  sendId: string;
+  sender: Readonly<{ firstName: string; lastName: string; title: string }>;
+  sendingInboxId: string;
+  subject: string;
+  /** When the send was first claimed: no matching email can predate it. */
+  windowStartedAt: string;
+}>;
+
+export type ListAmbiguousTriageReplySendsDueQuery = Readonly<{
+  /** At most fifty. */
+  limit: number;
+  now: Date;
+}>;
+
+/**
+ * A send that never settled: queued for five minutes, or claimed with a lapsed
+ * lease. Recovery claims it again; the claim decides whether the provider can
+ * have been called. Listing a send unsettled for an hour also raises its
+ * operator task.
+ */
+export type TriageReplySendDue = Readonly<{
+  candidacyId: string;
+  companyId: string;
+  createdAt: string;
+  leaseExpiresAt: string | null;
+  outboxEventId: string;
+  roleId: string;
+  sendId: string;
+  status: "claimed" | "queued";
+}>;
+
+export type ListTriageReplySendsDueQuery = Readonly<{
+  /** At most one hundred. */
+  limit: number;
+  now: Date;
+}>;
+
 export interface TriageReplySendStorePort {
+  /** The database clock grants and judges the lease; `now` is not sent. */
   readonly claimTriageReplySend: (
     command: Readonly<{ now: Date; sendId: string }>,
   ) => Promise<ClaimTriageReplySendPortResult>;
+  readonly listAmbiguousTriageReplySendsDue: (
+    query: ListAmbiguousTriageReplySendsDueQuery,
+  ) => Promise<readonly AmbiguousTriageReplySendDue[]>;
+  readonly listTriageReplySendsDue: (
+    query: ListTriageReplySendsDueQuery,
+  ) => Promise<readonly TriageReplySendDue[]>;
   readonly recordAmbiguousTriageReplySent: (
     command: RecordAmbiguousTriageReplySentCommand,
   ) => Promise<RecordAmbiguousTriageReplySentPortResult>;

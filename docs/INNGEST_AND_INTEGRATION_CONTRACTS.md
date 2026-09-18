@@ -137,7 +137,7 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The 31 registered functions contain the triggerless PII-free canary, the
+The 35 registered functions contain the triggerless PII-free canary, the
 mutually exclusive generic, A2, and A3 dispatchers, the grounded Role Brain
 generator and weekly-diff generator, the Company Brain generator,
 `draft-campaign-copy-v1`,
@@ -149,7 +149,8 @@ enrollment-control, webhook-processing and redaction workers,
 `reconcile-provider-v1`, the complete registered `reconcile-sending-v1`,
 `provision-role-sending-v1`,
 `execute-provider-command-v1` and `renew-sending-days-v1` Sending workers, and
-Triage's `accept-reply-v1` with its failure handler. Their
+Triage's `accept-reply-v1`, `classify-reply-v1` and
+`generate-message-draft-v1` with their failure handlers. Their
 SND-07 runner uses worker-only database doors and the reviewed Instantly
 campaign adapter; missing provider configuration fails closed. Each provider
 effect still requires its exact durable transition, current generation and
@@ -314,33 +315,38 @@ The three Triage event names above, `provena/triage-classification.run.requested
 `provena/triage-reply.send.requested.v1`, are registered version-1 contracts
 pinned by TRI-01 ahead of their producers. Each carries the matched reply's
 Company, Role and Candidacy identifiers and its durable outbox row, and is
-published by the generic dispatcher in the interactive lane. Triage migration 1
-produces the classification event and `classify-reply-v1` consumes it: one
-sensitive step claims the job, reloads the thread inside the claim, calls the
-OpenAI Responses API with a strict schema, `store: false`, no SDK retry, a
-thirty-second deadline and no tools, and completes or fails the job; its failure
-handler waits out a live lease before dead-lettering. The OpenAI adapter is
-selected only when the workflows-only exact-`1` `TRIAGE_CLASSIFIER_ENABLED` gate
-and the shared key are both present, and `accept-reply-v1` requests a
-classification under that same predicate, so a gate without a key records
-`not_enabled` rather than queueing jobs; otherwise every job fails closed as
-`configuration_unavailable`. Triage migration 2
-produces the message draft event and `generate-message-draft-v1` consumes it the
-same way: one sensitive step claims the job, reloads the profile snapshot and the
-candidate's messages inside the claim, makes one strict Responses request under
-the same settings, and completes or fails the job. A stale claim — the thread
-closed, or its Role or Company no longer live — is cancelled by the claim with no
-provider call. A submission note must pass `groundTriageSubmissionNote` and a
-candidate reply the plain-text reply sanitiser and `groundTriageCandidateReply`;
-a grounding refusal is recorded as `draft_grounding_refused`, sanitiser or schema
-rejection as `message_draft_output_invalid`, and unverified proper nouns are
-recorded on the job rather than refused. Concurrency is 4 total and 1 per Role,
-and the failure handler waits out a live lease before dead-lettering. Drafting
-shares the classifier's gate and key; otherwise every job fails closed as
-`configuration_unavailable`. The message draft event's `recordId` is the
+published by the generic dispatcher in the interactive lane. Triage migrations
+1, 2 and 3 are their producers: `request_reply_classification`,
+`request_message_draft` and `request_triage_reply_send`. `classify-reply-v1`
+consumes the classification event: one sensitive step claims the job, reloads
+the thread inside the claim, calls the OpenAI Responses API with a strict
+schema, `store: false`, no SDK retry, a thirty-second deadline and no tools, and
+completes or fails the job; its failure handler waits out a live lease before
+dead-lettering. The OpenAI adapter is selected only when the workflows-only
+exact-`1` `TRIAGE_CLASSIFIER_ENABLED` gate and the shared key are both present,
+and `accept-reply-v1` requests a classification under that same predicate, so a
+gate without a key records `not_enabled` rather than queueing jobs; otherwise
+every job fails closed as `configuration_unavailable`.
+`generate-message-draft-v1` consumes the message draft event the same way: one
+sensitive step claims the job, reloads the sources inside the claim -- the
+profile snapshot and the candidate's messages for a note, the thread, the Role
+Brain's selling points, the Company Brain's summary and the mailbox person for
+a reply -- makes one strict Responses request under the same settings, and
+completes or fails the job. A stale claim -- the thread closed, or its Role or
+Company no longer live -- is cancelled by the claim with no provider call. A
+submission note must pass `groundTriageSubmissionNote` and a candidate reply the
+plain-text reply sanitiser and `groundTriageCandidateReply`; a grounding refusal
+is recorded as `draft_grounding_refused`, sanitiser or schema rejection as
+`message_draft_output_invalid`, and unverified proper nouns are recorded on the
+job rather than refused. Concurrency is 4 total and 1 per Role, and the failure
+handler waits out a live lease before dead-lettering. Drafting shares the
+classifier's gate and key; otherwise every job fails closed as
+`configuration_unavailable`. Nothing consumes the reply send event yet;
+`send-triage-reply-v1` lands with TRI-15, and the send request is refused while
+its worker gate is off. The message draft event's `recordId` is the
 `app.message_draft_jobs` row, because the `app.message_drafts` row is written
-only when the job completes. The reply send producer lands with migration 3 and
-nothing consumes it yet.
+only when the job completes; the reply send event's is the
+`app.triage_reply_sends` row.
 
 ## Function policy
 

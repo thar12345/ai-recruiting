@@ -6,6 +6,9 @@ import {
   triageInboxScopes,
   triageReplyHandoffStates,
   triageSubmissionReviewModes,
+  triageReplySendClaimRefusals,
+  triageReplySendFailureCodes,
+  triageReplySendStatuses,
   triageThreadMessageSenderKinds,
   type LoadTriageCountsQuery,
   type RoleSubmissionsAwaitingDeliveryResult,
@@ -20,6 +23,7 @@ import {
   type TriageInboxReadPort,
   type TriageInboxRow,
   type TriageThreadMessage,
+  type TriageThreadReplySendView,
   type TriageThreadResult,
   type TriageThreadView,
 } from "@provena/application";
@@ -422,6 +426,116 @@ function readClosingChips(
   return Object.freeze(chips);
 }
 
+const replySendErrorCodes = [
+  ...new Set([...triageReplySendClaimRefusals, ...triageReplySendFailureCodes]),
+];
+
+function readReplySend(value: unknown): TriageThreadReplySendView | null {
+  if (value === null) return null;
+  const send = readRecord(value, [
+    "ambiguous",
+    "bodyText",
+    "createdAt",
+    "errorCode",
+    "live",
+    "onThisThread",
+    "sendId",
+    "sentAt",
+    "sentByMemberDisplayName",
+    "status",
+  ]);
+  const status = readMember(send.status, triageReplySendStatuses);
+  const kept = status === "refused" || status === "failed";
+  const view = Object.freeze({
+    ambiguous: readBoolean(send.ambiguous),
+    bodyText: kept
+      ? readNonEmptyString(send.bodyText)
+      : readNull(send.bodyText),
+    createdAt: readTimestampText(send.createdAt),
+    errorCode: kept
+      ? readMember(send.errorCode, replySendErrorCodes)
+      : readNull(send.errorCode),
+    live: readBoolean(send.live),
+    onThisThread: readBoolean(send.onThisThread),
+    sendId: readUuid(send.sendId),
+    sentAt:
+      status === "sent"
+        ? readTimestampText(send.sentAt)
+        : readNull(send.sentAt),
+    sentByMemberDisplayName: readNullableString(send.sentByMemberDisplayName),
+    status,
+  });
+  // The send table's own rules: live until settled, ambiguous only as a status.
+  if (
+    view.ambiguous !== (status === "ambiguous") ||
+    view.live !==
+      (status === "queued" || status === "claimed" || status === "ambiguous")
+  ) {
+    fail();
+  }
+  return view;
+}
+
+/**
+ * The action row's reply-send facts, or null when every one is null (an
+ * unmatched thread, or a database before reply sending). Partly present facts
+ * are a drifted shape.
+ */
+function readReplySendFacts(actionRow: Readonly<Record<string, unknown>>) {
+  const keys = [
+    "latestReplySend",
+    "mailboxUsable",
+    "providerConnected",
+    "recipientUnverified",
+    "replyComposer",
+    "replySendBlockedBySiblingThread",
+  ] as const;
+  if (keys.every((key) => actionRow[key] === null)) return null;
+  const composer = readRecord(actionRow.replyComposer, [
+    "answerableReplyMessageId",
+    "sender",
+    "subject",
+  ]);
+  const sender =
+    composer.sender === null
+      ? null
+      : readRecord(composer.sender, ["firstName", "lastName", "title"]);
+  const latestReplySend = readReplySend(actionRow.latestReplySend);
+  const replySendBlockedBySiblingThread = readBoolean(
+    actionRow.replySendBlockedBySiblingThread,
+  );
+  // A send live on this thread is not a sibling's.
+  if (
+    replySendBlockedBySiblingThread &&
+    latestReplySend !== null &&
+    latestReplySend.live &&
+    latestReplySend.onThisThread
+  ) {
+    fail();
+  }
+  return Object.freeze({
+    latestReplySend,
+    mailboxUsable: readBoolean(actionRow.mailboxUsable),
+    providerConnected: readBoolean(actionRow.providerConnected),
+    recipientUnverified: readBoolean(actionRow.recipientUnverified),
+    replyComposer: Object.freeze({
+      answerableReplyMessageId: readNullableUuid(
+        composer.answerableReplyMessageId,
+      ),
+      sender:
+        sender === null
+          ? null
+          : Object.freeze({
+              firstName: readNonEmptyString(sender.firstName),
+              lastName: readNonEmptyString(sender.lastName),
+              title: readNonEmptyString(sender.title),
+            }),
+      subject: readNullableString(composer.subject),
+    }),
+    replySendBlockedBySiblingThread,
+  });
+}
+
 const threadKeys = [
   "acknowledgement",
   "actionRow",
@@ -527,11 +641,12 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
           "type",
         ]);
   const actionRow = readRecord(thread.actionRow, [
-    "latestReplySendRefusalCode",
-    "latestReplySendState",
+    "latestReplySend",
     "mailboxUsable",
     "providerConnected",
-    "replySendEnabled",
+    "recipientUnverified",
+    "replyComposer",
+    "replySendBlockedBySiblingThread",
     "submissionInFlight",
   ]);
   const availability = readRecord(thread.availability, [
@@ -583,6 +698,8 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
     actionRow.submissionInFlight === null
       ? null
       : readBoolean(actionRow.submissionInFlight);
+  const replySendAvailable = readBoolean(availability.replySend);
+  const replySendFacts = readReplySendFacts(actionRow);
   const companyId = readNullableUuid(thread.companyId);
   const companySlug = readNullableString(thread.companySlug);
   if (!Array.isArray(thread.declineAntiPatterns)) {
@@ -626,6 +743,10 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
     (stopUnconfirmedOpen === true && closeOutcome !== "not_interested") ||
     (status === "unmatched" &&
       (submissionInFlight !== null || declineAntiPatterns !== null)) ||
+    // Reply-send facts exist exactly for a matched thread once reply sending
+    // is available.
+    (replySendFacts !== null) !==
+      (replySendAvailable && status !== "unmatched") ||
     (companyId === null && companySlug !== null) ||
     (declineAntiPatterns !== null &&
       new Set(declineAntiPatterns.map((item) => item.itemId)).size !==
@@ -658,18 +779,18 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
       refused: readBoolean(acknowledgement.refused),
     }),
     actionRow: Object.freeze({
-      latestReplySendRefusalCode: readNull(
-        actionRow.latestReplySendRefusalCode,
-      ),
-      latestReplySendState: readNull(actionRow.latestReplySendState),
-      mailboxUsable: readNull(actionRow.mailboxUsable),
-      providerConnected: readNull(actionRow.providerConnected),
-      replySendEnabled: readNull(actionRow.replySendEnabled),
+      latestReplySend: replySendFacts?.latestReplySend ?? null,
+      mailboxUsable: replySendFacts?.mailboxUsable ?? null,
+      providerConnected: replySendFacts?.providerConnected ?? null,
+      recipientUnverified: replySendFacts?.recipientUnverified ?? null,
+      replyComposer: replySendFacts?.replyComposer ?? null,
+      replySendBlockedBySiblingThread:
+        replySendFacts?.replySendBlockedBySiblingThread ?? null,
       submissionInFlight,
     }),
     availability: Object.freeze({
       closingDetails: closingDetailsAvailable,
-      replySend: readBoolean(availability.replySend),
+      replySend: replySendAvailable,
       submission: submissionAvailable,
       unmatchedLinking: readBoolean(availability.unmatchedLinking),
     }),

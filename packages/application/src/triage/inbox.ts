@@ -12,6 +12,11 @@ import type {
 } from "@provena/domain";
 
 import type { ReplyHandoffAcknowledgementOutcome } from "../sending/reply-handoff.ts";
+import type {
+  TriageReplySendClaimRefusal,
+  TriageReplySendFailureCode,
+  TriageReplySendStatus,
+} from "./reply-send.ts";
 import type { ReplyClassificationErrorCode } from "./classification.ts";
 import type { TriageActor } from "./ports.ts";
 
@@ -181,11 +186,27 @@ export type TriageDeclineAntiPattern = Readonly<{
 }>;
 
 /**
- * The thread read's fixed shape. Groups whose writers land in later
- * migrations are present and null, and `availability` says which of them are
- * "not yet available" rather than "none", so a later migration flips a flag
- * instead of changing the shape. Reply sending is the one group still
- * unavailable.
+ * The candidacy's newest reply send, or the live one when there is one. A
+ * refused or failed send carries the Member's text so the composer reopens
+ * holding it; nothing else carries a body.
+ */
+export type TriageThreadReplySendView = Readonly<{
+  ambiguous: boolean;
+  bodyText: string | null;
+  createdAt: string;
+  errorCode: TriageReplySendClaimRefusal | TriageReplySendFailureCode | null;
+  live: boolean;
+  /** False when the send answers a sibling thread of the same candidacy. */
+  onThisThread: boolean;
+  sendId: string;
+  sentAt: string | null;
+  sentByMemberDisplayName: string | null;
+  status: TriageReplySendStatus;
+}>;
+
+/**
+ * The thread read's fixed shape. `availability` says which groups a database
+ * revision fills, rather than reading an unfilled group as "none".
  */
 export type TriageThreadView = Readonly<{
   acknowledgement: Readonly<{
@@ -193,13 +214,32 @@ export type TriageThreadView = Readonly<{
     outcome: ReplyHandoffAcknowledgementOutcome | null;
     refused: boolean;
   }>;
+  /**
+   * Every fact is null for an unmatched thread, which has no candidacy to
+   * submit or answer for. The reply-send gate is runtime configuration and is
+   * not read here.
+   */
   actionRow: Readonly<{
-    latestReplySendRefusalCode: null;
-    latestReplySendState: null;
-    mailboxUsable: null;
-    providerConnected: null;
-    replySendEnabled: null;
-    /** Null for an unmatched thread, which has no candidacy to submit. */
+    latestReplySend: TriageThreadReplySendView | null;
+    /** The thread's mailbox exists and is not retired, halted or failed. */
+    mailboxUsable: boolean | null;
+    providerConnected: boolean | null;
+    /** The reply came from an address nobody stored (`recipient_unverified`). */
+    recipientUnverified: boolean | null;
+    replyComposer: Readonly<{
+      /** The newest reply a send would answer; null when none can be. */
+      answerableReplyMessageId: string | null;
+      /** The mailbox person the closing is composed from. */
+      sender: Readonly<{
+        firstName: string;
+        lastName: string;
+        title: string;
+      }> | null;
+      /** Null when the thread has no subject to answer under. */
+      subject: string | null;
+    }> | null;
+    /** A live send on another thread of the candidacy keeps Reply off. */
+    replySendBlockedBySiblingThread: boolean | null;
     submissionInFlight: boolean | null;
   }>;
   availability: Readonly<{

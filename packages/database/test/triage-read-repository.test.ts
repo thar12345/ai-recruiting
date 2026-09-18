@@ -527,16 +527,21 @@ function thread(overrides: Record<string, unknown> = {}) {
       refused: false,
     },
     actionRow: {
-      latestReplySendRefusalCode: null,
-      latestReplySendState: null,
-      mailboxUsable: null,
-      providerConnected: null,
-      replySendEnabled: null,
+      latestReplySend: null,
+      mailboxUsable: true,
+      providerConnected: true,
+      recipientUnverified: false,
+      replyComposer: {
+        answerableReplyMessageId: ids.conversation,
+        sender: { firstName: "Sam", lastName: "Lee", title: "Head of Talent" },
+        subject: "Re: Platform role at Warp",
+      },
+      replySendBlockedBySiblingThread: false,
       submissionInFlight: false,
     },
     availability: {
       closingDetails: true,
-      replySend: false,
+      replySend: true,
       submission: true,
       unmatchedLinking: true,
     },
@@ -625,6 +630,77 @@ function threadDocument(threadValue: unknown = thread()) {
   };
 }
 
+const queuedSend = {
+  ambiguous: false,
+  bodyText: null,
+  createdAt: at,
+  errorCode: null,
+  live: true,
+  onThisThread: true,
+  sendId: ids.conversation,
+  sentAt: null,
+  sentByMemberDisplayName: "Sam Lee",
+  status: "queued",
+};
+
+describe("loadTriageThread reply-send facts", () => {
+  const query = { actor, conversationId: ids.conversation };
+
+  it.each([
+    ["a queued send", queuedSend],
+    [
+      "a failed send keeping its text",
+      {
+        ...queuedSend,
+        bodyText: "Happy to share more.",
+        errorCode: "provider_rate_limited",
+        live: false,
+        status: "failed",
+      },
+    ],
+    [
+      "a refused send",
+      {
+        ...queuedSend,
+        bodyText: "Happy to share more.",
+        errorCode: "recipient_unverified",
+        live: false,
+        status: "refused",
+      },
+    ],
+    [
+      "an ambiguous send",
+      { ...queuedSend, ambiguous: true, status: "ambiguous" },
+    ],
+    ["a sent send", { ...queuedSend, live: false, sentAt: at, status: "sent" }],
+  ])("maps %s", async (_name, latestReplySend) => {
+    const actionRow = { ...thread().actionRow, latestReplySend };
+    const { port } = repository(threadDocument(thread({ actionRow })));
+
+    await expect(port.loadTriageThread(query)).resolves.toMatchObject({
+      thread: { actionRow },
+    });
+  });
+
+  it("maps a sibling thread's live send blocking this one and no mailbox", async () => {
+    const actionRow = {
+      ...thread().actionRow,
+      latestReplySend: { ...queuedSend, onThisThread: false },
+      replyComposer: {
+        answerableReplyMessageId: null,
+        sender: null,
+        subject: null,
+      },
+      replySendBlockedBySiblingThread: true,
+    };
+    const { port } = repository(threadDocument(thread({ actionRow })));
+
+    await expect(port.loadTriageThread(query)).resolves.toMatchObject({
+      thread: { actionRow },
+    });
+  });
+});
+
 describe("loadTriageThread", () => {
   const query = { actor, conversationId: ids.conversation };
 
@@ -661,7 +737,15 @@ describe("loadTriageThread", () => {
         thread({
           candidacyId: null,
           candidate: null,
-          actionRow: { ...thread().actionRow, submissionInFlight: null },
+          actionRow: {
+            latestReplySend: null,
+            mailboxUsable: null,
+            providerConnected: null,
+            recipientUnverified: null,
+            replyComposer: null,
+            replySendBlockedBySiblingThread: null,
+            submissionInFlight: null,
+          },
           companyId: null,
           companyName: null,
           companySlug: null,
@@ -955,8 +1039,67 @@ describe("loadTriageThread", () => {
       thread({ availability: { ...base.availability, submission: false } }),
     ],
     [
-      "a send state before it exists",
-      thread({ actionRow: { ...base.actionRow, mailboxUsable: true } }),
+      "reply-send facts while reply sending is unavailable",
+      thread({ availability: { ...base.availability, replySend: false } }),
+    ],
+    [
+      "partly present reply-send facts",
+      thread({ actionRow: { ...base.actionRow, mailboxUsable: null } }),
+    ],
+    [
+      "a kept body on a queued send",
+      thread({
+        actionRow: {
+          ...base.actionRow,
+          latestReplySend: { ...queuedSend, bodyText: "Hello." },
+        },
+      }),
+    ],
+    [
+      "a failed send without its kept body",
+      thread({
+        actionRow: {
+          ...base.actionRow,
+          latestReplySend: {
+            ...queuedSend,
+            errorCode: "provider_conflict",
+            live: false,
+            status: "failed",
+          },
+        },
+      }),
+    ],
+    [
+      "a sent send without a sent time",
+      thread({
+        actionRow: {
+          ...base.actionRow,
+          latestReplySend: { ...queuedSend, live: false, status: "sent" },
+        },
+      }),
+    ],
+    [
+      "a settled send read as live",
+      thread({
+        actionRow: {
+          ...base.actionRow,
+          latestReplySend: {
+            ...queuedSend,
+            sentAt: at,
+            status: "sent",
+          },
+        },
+      }),
+    ],
+    [
+      "a live send on this thread blocked by a sibling",
+      thread({
+        actionRow: {
+          ...base.actionRow,
+          latestReplySend: queuedSend,
+          replySendBlockedBySiblingThread: true,
+        },
+      }),
     ],
     [
       "a stop task that is unknown",
