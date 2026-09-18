@@ -39,6 +39,7 @@
       "navigationLabel": "Primary navigation",
       "roles": "Roles",
       "triage": "Triage",
+      "triageUnread": "Triage, {count, number} unread",
       "companies": "Companies",
       "settings": "Settings",
       "memberFallback": "Member",
@@ -1338,6 +1339,7 @@
             "limits": "Limits: bounce {bounce, number, ::percent .##} · complaints {complaint, number, ::percent .##} · after {minimum, number} sent.",
             "halted": "Sending from {email} is paused — its measured rate, {rate, number, ::percent .##} over the last 7 days ({sent, number} sent), went over the {threshold, number, ::percent .##} limit. {waiting, plural, one {# candidate is} other {# candidates are}} waiting.",
             "unmatched": "{count, plural, one {# email reply awaits} other {# email replies await}} a match. Reply matching in Triage is not available yet.",
+            "unmatchedTriage": "{count, plural, one {# unmatched reply} other {# unmatched replies}}",
             "operator": "{count, plural, one {# sending item needs} other {# sending items need}} an operator. See the operations runbook.",
             "generatedAt": "Evidence generated {date}."
           }
@@ -1622,6 +1624,7 @@
           "provider_disconnected": "Not sending — the Instantly connection is disconnected."
         },
         "unmatchedReplies": "{count, plural, one {# email reply awaits a match.} other {# email replies await a match.}} Reply matching is not available here yet.",
+        "unmatchedRepliesTriage": "{count, plural, one {# unmatched reply} other {# unmatched replies}} → Triage",
         "publish": {
           "open": "Publish candidates",
           "openMore": "Publish more",
@@ -2547,7 +2550,18 @@
           "reply": {
             "received": "Reply recorded {date} UTC.",
             "triagePending": "Waiting for Triage.",
-            "triageUnavailable": "Reply recorded; Triage unavailable."
+            "triageUnavailable": "Reply recorded; Triage unavailable.",
+            "submitted": "Submitted {date} · awaiting client delivery.",
+            "declined": "Declined {date} · {reason}.",
+            "declinedNoReason": "Declined {date}.",
+            "declineReasons": {
+              "too_senior": "too senior",
+              "too_junior": "too junior",
+              "wrong_domain_or_industry": "wrong domain or industry",
+              "location_does_not_work": "location does not work",
+              "comp_expectations_too_far_apart": "comp expectations too far apart",
+              "not_a_fit_for_role": "not a fit for this Role"
+            }
           },
           "completed": {
             "detail": "No response was recorded."
@@ -2655,125 +2669,510 @@
     },
     "Triage": {
       "title": "Triage",
-      "description": "Review every reply, take the next action, and keep the candidate record in sync.",
+      "description": "Every candidate reply, sorted so you can decide.",
       "unavailable": {
         "title": "Triage is not available yet",
         "description": "Reply review and actions are not connected in this build. No candidate replies are shown here.",
         "captureBoundary": "Sending can retain reply facts and pending handoffs, but a recorded reply is not presented as triaged until the separate Triage workflow is implemented."
       },
-      "channels": {
-        "email": "Email",
-        "linkedin": "LinkedIn"
+      "tabs": {
+        "ariaLabel": "Reply categories",
+        "interested": {
+          "label": "Interested",
+          "withCount": "Interested · {count, number}"
+        },
+        "not_interested": {
+          "label": "Not interested",
+          "withCount": "Not interested · {count, number}"
+        },
+        "other": {
+          "label": "Other",
+          "withCount": "Other · {count, number}"
+        },
+        "unmatched": {
+          "label": "Unmatched",
+          "withCount": "Unmatched · {count, number}"
+        }
       },
       "labels": {
         "interested": "Interested",
-        "notInterested": "Not interested",
-        "autoReply": "Auto-reply",
-        "other": "Other",
-        "unmatched": "Unmatched"
+        "not_interested": "Not interested",
+        "other": "Other"
       },
-      "tabs": {
-        "ariaLabel": "Reply categories",
-        "interested": "Interested {count, number}",
-        "notInterested": "Not interested {count, number}",
-        "autoReply": "Auto-reply {count, number}",
-        "other": "Other {count, number}",
-        "unmatched": "Unmatched {count, number}"
+      "controls": {
+        "scope": {
+          "label": "Roles",
+          "my_roles": "My roles",
+          "all_roles": "All roles"
+        },
+        "filter": {
+          "label": "Company or Role",
+          "placeholder": "All Companies",
+          "empty": "No Company or Role matches.",
+          "unavailable": "Companies and Roles could not be loaded.",
+          "chipRole": "{company}, {role}",
+          "chipClear": "Clear {name}"
+        },
+        "search": {
+          "label": "Search replies",
+          "placeholder": "Search by name or email"
+        },
+        "showClosed": "Show closed",
+        "filterButton": "Filter",
+        "filterSheet": {
+          "title": "Filter",
+          "description": "Choose which replies the list shows."
+        }
       },
       "list": {
-        "ariaLabel": "Reply inbox",
-        "groupLabel": "{company} · {role}"
+        "region": "Reply list",
+        "group": "{company} · {role}",
+        "groupUnresolved": "Role not known",
+        "loading": "Loading replies",
+        "showMore": "Show more",
+        "loadingMore": "Loading more replies…",
+        "moreUnavailable": "More replies could not be loaded.",
+        "row": {
+          "unread": "Unread",
+          "unnamed": "Unknown sender",
+          "youPrefix": "You: {snippet}",
+          "contentNotAvailable": "Message content not yet available",
+          "noSubject": "No subject",
+          "unmatchedName": "“{name}”",
+          "unmatchedTo": "to {mailbox}",
+          "timeAccessible": "{relative}, {absolute}"
+        },
+        "time": {
+          "now": "Now",
+          "minutes": "{count, number}m",
+          "hours": "{count, number}h",
+          "yesterday": "Yesterday"
+        },
+        "empty": {
+          "interested": {
+            "title": "Nothing in Interested.",
+            "description": "Replies the assistant labels Interested land here."
+          },
+          "not_interested": {
+            "title": "Nothing in Not interested."
+          },
+          "other": {
+            "title": "Nothing in Other.",
+            "description": "Replies that need a human read, and anything waiting for a label, land here."
+          },
+          "unmatched": {
+            "title": "Nothing to match.",
+            "description": "Email replies Instantly could not tie to a candidate land here."
+          },
+          "inbox": {
+            "title": "No replies yet.",
+            "description": "When a candidate replies to a sequence, the thread appears here."
+          },
+          "noResults": "No threads match “{search}” in {tab, select, interested {Interested} not_interested {Not interested} unmatched {Unmatched} other {Other}}.",
+          "clearSearch": "Clear search"
+        }
+      },
+      "pills": {
+        "content_not_available": "Content not yet available",
+        "needs_label": "Needs a label",
+        "classifying": "Classifying…",
+        "unmatched": "Unmatched",
+        "reopened": "Reopened",
+        "different_address": "Different address",
+        "stopping_at_provider": "Stopping at Instantly…",
+        "closed": {
+          "submitted": "Submitted",
+          "declined": "Declined",
+          "not_interested": "Not interested",
+          "dismissed": "Dismissed"
+        },
+        "tagged": "Tagged: {tag}",
+        "status_unavailable": "Status unavailable"
+      },
+      "tagNames": {
+        "inline": {
+          "alternate_email": "alternate address",
+          "referral": "referral",
+          "third_party": "third party replied",
+          "machine_reply": "machine reply",
+          "other": "other"
+        },
+        "option": {
+          "alternate_email": "Alternate address",
+          "referral": "Referral",
+          "third_party": "Third party replied",
+          "machine_reply": "Machine reply",
+          "other": "Other"
+        }
+      },
+      "people": {
+        "someMember": "a Member",
+        "theCandidate": "the candidate",
+        "thisCompany": "this Company",
+        "thisRole": "this Role"
       },
       "thread": {
-        "candidateMeta": "{role} at {company} · candidate for {roleName} at {roleCompany}",
-        "clientApproved": "Approved by client",
-        "label": "Label",
-        "labelControl": "Change reply label for {candidate}",
-        "messageFrom": "Message from {sender}",
-        "unmatchedMeta": "LinkedIn reply with no matched candidate record"
+        "regionUnnamed": "Thread",
+        "loading": "Loading the thread",
+        "channelEmail": "Email",
+        "meta": {
+          "full": "{title} at {company} · <role>{companyName}, {roleTitle}</role>",
+          "titleOnly": "{title} · <role>{companyName}, {roleTitle}</role>",
+          "companyOnly": "{company} · <role>{companyName}, {roleTitle}</role>",
+          "roleOnly": "<role>{companyName}, {roleTitle}</role>"
+        },
+        "rawCode": "State code: {code}",
+        "back": "Back to replies",
+        "selectThread": "Select a thread",
+        "label": {
+          "label": "Label",
+          "placeholder": "Choose a label",
+          "setByAssistant": "Set by the assistant",
+          "setByMember": "Set by {name} · {date}",
+          "setByMemberNoDate": "Set by {name}",
+          "notSet": "Not labelled yet",
+          "saving": "Saving the label…",
+          "moved": "Moved to {label}.",
+          "disabled": {
+            "awaiting_content": "Waiting for the message content",
+            "conflict": "Changed by {name} just now, reload to continue",
+            "conflictUnnamed": "Changed just now, reload to continue",
+            "unknown_state": "Labels are off until this thread's state is known."
+          }
+        },
+        "note": {
+          "label": "Add a note (optional)",
+          "save": "Save note",
+          "saving": "Saving…",
+          "saved": "Note saved.",
+          "tooLong": "Keep the note to 500 characters or fewer."
+        },
+        "overflow": {
+          "label": "More thread actions",
+          "addTag": "Add a tag",
+          "classifyAgain": "Classify again"
+        },
+        "tag": {
+          "title": "Add a tag",
+          "typeLabel": "Tag",
+          "detail": "Detail (optional)",
+          "address": "Address they gave",
+          "addressInvalid": "Enter an email address, like name@example.com.",
+          "detailTooLong": "Keep the detail to 500 characters or fewer.",
+          "cancel": "Cancel",
+          "save": "Save tag",
+          "saving": "Saving…"
+        }
+      },
+      "messages": {
+        "region": "Message history",
+        "noSubject": "No subject",
+        "subjectCount": "{count, plural, one {# message} other {# messages}}",
+        "outboundSender": "{name} · {address} · {date} · Step {position, number} of {count, number}",
+        "outboundSenderNoStep": "{name} · {address} · {date}",
+        "recipient": "to {name} · Step {position, number} of {count, number}",
+        "recipientNoStep": "to {name}",
+        "replySentByUnnamed": "{name} · {address} · {date} · Reply sent by a Member",
+        "inboundSender": "{name} · {date}",
+        "inboundSenderWithAddress": "{name} · {address} · {date}",
+        "unknownSender": "Unknown sender",
+        "collapsed": "{name} · {snippet} · {date}",
+        "expand": "Show the full message from {name}",
+        "bodyUnavailable": "Message content not yet available. It usually arrives within a few minutes.",
+        "sequenceStopped": "Sequence stopped on reply · {date}",
+        "alsoWaiting": "Also waiting on {roles} (replied here)",
+        "identityConflict": "One message may belong to this conversation but could not be attached. An operator has been notified.",
+        "showQuoted": "Show quoted text",
+        "hideQuoted": "Hide quoted text",
+        "replySentBy": "{name} · {address} · {date} · Reply sent by {member}",
+        "replySentByNoAddress": "{name} · {date} · Reply sent by {member}",
+        "replySentByUnnamedNoAddress": "{name} · {date} · Reply sent by a Member"
+      },
+      "banners": {
+        "aiLabel": "Labelled {label} by the assistant: {rationale}",
+        "aiLabelNoRationale": "Labelled {label} by the assistant.",
+        "classifying": "Classifying this reply…",
+        "awaitingContent": "Waiting for the message content. Classification will run when it arrives.",
+        "failed": "Could not label this reply: {reason}. You can set the label yourself.",
+        "failedReason": {
+          "not_configured": "the assistant is not configured",
+          "out_of_credit": "the assistant is out of credit",
+          "declined": "the assistant declined",
+          "timed_out": "it timed out",
+          "output_unusable": "the answer was not usable",
+          "retries_exhausted": "it stopped after several attempts",
+          "could_not_finish": "it could not finish"
+        },
+        "tryAgain": "Try again",
+        "notEnabled": "Classification is not enabled in this environment. Set the label yourself.",
+        "reopenedDeclined": "Closed as Declined by {name} on {date}. Reopened because {candidate} wrote again.",
+        "reopenedDeclinedNoDate": "Closed as Declined by {name}. Reopened because {candidate} wrote again.",
+        "reopenedDismissed": "Closed as Dismissed by {name} on {date}. Reopened because {candidate} wrote again.",
+        "reopenedDismissedNoDate": "Closed as Dismissed by {name}. Reopened because {candidate} wrote again.",
+        "reopenedNotInterested": "Closed as Not interested by {name} on {date}. Reopened because {candidate} wrote again.",
+        "reopenedNotInterestedNoDate": "Closed as Not interested by {name}. Reopened because {candidate} wrote again.",
+        "reopenedNotInterestedSuppressed": "Closed as Not interested by {name} on {date}. {candidate} is suppressed at {company}, so replies are off. Revoke the suppression on the Company page to write again.",
+        "reopenedNotInterestedSuppressedNoDate": "Closed as Not interested by {name}. {candidate} is suppressed at {company}, so replies are off. Revoke the suppression on the Company page to write again.",
+        "submitted": "Submitted by {name} on {date} · Awaiting client delivery.",
+        "submittedNoDate": "Submitted by {name} · Awaiting client delivery.",
+        "stopping": "Stopping at Instantly… We will confirm once the provider agrees.",
+        "stopUnconfirmed": "Instantly has not confirmed the stop after two checks. An operator has been notified.",
+        "taggedAlternate": "Tagged: alternate address · Reply to {address} by hand if you want to continue there.",
+        "taggedAlternateNoAddress": "Tagged: alternate address.",
+        "tagged": "Tagged: {tag}.",
+        "changeTag": "Change tag",
+        "openCompanyPage": "Open Company page",
+        "viewNote": "View note",
+        "noteTitle": "Submit note",
+        "replySending": "Sending your reply…",
+        "replyMayHaveSent": "Your reply may have been sent. We are checking with Instantly and will not send it twice.",
+        "replyNotSent": "Your reply was not sent: {reason}. Your text is kept below.",
+        "replyNotSentOnly": "Your reply was not sent: {reason}.",
+        "replyNotSentReason": {
+          "person_suppressed": "{first} is suppressed at {company}",
+          "mailbox_unusable": "the mailbox is not usable",
+          "provider_disconnected": "Instantly is not connected",
+          "recipient_unverified": "the address they wrote from was never verified",
+          "thread_closed": "you closed the thread before it went out",
+          "expired": "it waited more than a day to go out",
+          "lost": "Instantly did not confirm it and no sent copy was found",
+          "provider_refused": "Instantly refused it",
+          "could_not_send": "it could not be sent"
+        },
+        "editAndResend": "Edit and resend"
       },
       "actions": {
-        "cancel": "Cancel",
-        "closeDialog": "Close dialog",
-        "copyReply": "Copy reply",
+        "region": "Decisions",
+        "submit": "Submit",
         "decline": "Decline",
-        "discardDraft": "Discard draft",
-        "editDraft": "Edit draft",
-        "footerDescription": "Actions update the candidate state and remain visible in the timeline.",
-        "footerLabel": "Candidate reply actions",
-        "link": "Link",
-        "notInterested": "Not interested",
         "reply": "Reply",
-        "requeue": "Requeue after return",
-        "sendReply": "Send reply",
-        "sendIntro": "Send intro",
-        "submit": "Submit to client",
-        "updateEmail": "Update candidate email"
-      },
-      "composer": {
-        "agentDraft": "Agent draft",
-        "emailTitle": "Reply by email",
-        "emailDescription": "Send from {inbox}. Review the draft before sending.",
-        "linkedinTitle": "Reply on LinkedIn",
-        "linkedinDescription": "Copy the approved response, then send it in HeyReach.",
-        "replyLabel": "Reply message"
-      },
-      "intro": {
-        "approval": {
-          "title": "{approver} approved the introduction",
-          "description": "{time} · Note: “{note}” — the OS notified you and drafted the introduction below."
+        "not_interested": "Not interested",
+        "caption": "Labels are guesses. Buttons are decisions.",
+        "reason": {
+          "not_available_yet": "Not available yet.",
+          "conflict": "Changed by {name} just now. Reload to continue.",
+          "conflictUnnamed": "Changed just now. Reload to continue.",
+          "unknown_state": "Decisions are off until this thread's state is known.",
+          "submission_in_flight": "Submit is off: a submission is already with the client.",
+          "already_suppressed": "Already suppressed at {company}.",
+          "reply_send_disabled": "Reply is off: reply sending is not enabled here.",
+          "mailbox_unusable": "Reply is off: this mailbox is not usable.",
+          "provider_disconnected": "Reply is off: Instantly is not connected.",
+          "person_suppressed": "Reply is off: this person is suppressed at {company}.",
+          "reply_in_flight": "Reply is off while we confirm the last one.",
+          "reply_in_flight_elsewhere": "Reply is off while we confirm a reply on another thread with this candidate.",
+          "recipient_unverified": "Reply is off: they wrote from an address we never wrote to, so suppression cannot be checked.",
+          "no_inbound_to_answer": "Reply is off: there is no reply here to answer."
         },
-        "draft": {
-          "title": "Introduction draft",
-          "description": "From {inbox} in the existing thread, grounded in the approved role details and client note.",
-          "badge": "Draft — review before sending",
-          "body": "{candidate} — great news: {approver} would love to meet you. Easiest path is her calendar — <schedulingLink>{schedulingUrl}</schedulingLink> ({slotNote}). She’ll cover comp ({comp}), the outbound charter, and anything else you want to dig into.",
-          "signoff": "— {sender}",
-          "manualReview": "Nothing sends automatically. Review every introduction before sending."
+        "reload": "Reload",
+        "closed": {
+          "submitted": "Submitted by {name} · {date} · awaiting client delivery",
+          "declined": "Declined by {name} · {date}",
+          "not_interested": "Not interested · {name} · {date}",
+          "dismissed": "Dismissed by {name} · {date}"
+        },
+        "closedNoDate": {
+          "submitted": "Submitted by {name} · awaiting client delivery",
+          "declined": "Declined by {name}",
+          "not_interested": "Not interested · {name}",
+          "dismissed": "Dismissed by {name}"
+        },
+        "closedWithReason": {
+          "declined": "Declined by {name} · {date} · {reason}",
+          "not_interested": "Not interested · {name} · {date} · {reason}"
+        },
+        "closedWithReasonNoDate": {
+          "declined": "Declined by {name} · {reason}",
+          "not_interested": "Not interested · {name} · {reason}"
+        },
+        "viewReasons": "View reasons",
+        "reasonsTitle": "Reasons recorded"
+      },
+      "decisions": {
+        "chips": {
+          "too_senior": "Too senior",
+          "too_junior": "Too junior",
+          "wrong_domain_or_industry": "Wrong domain or industry",
+          "location_does_not_work": "Location does not work",
+          "comp_expectations_too_far_apart": "Comp expectations too far apart",
+          "not_a_fit_for_role": "Not a fit for this Role",
+          "comp_too_low": "Comp too low",
+          "happy_where_they_are": "Happy where they are",
+          "not_looking": "Not looking",
+          "wrong_location": "Wrong location",
+          "wrong_seniority": "Wrong seniority",
+          "bad_timing": "Bad timing"
+        },
+        "chipsInline": {
+          "too_senior": "too senior",
+          "too_junior": "too junior",
+          "wrong_domain_or_industry": "wrong domain or industry",
+          "location_does_not_work": "location does not work",
+          "comp_expectations_too_far_apart": "comp expectations too far apart",
+          "not_a_fit_for_role": "not a fit for this Role",
+          "comp_too_low": "comp too low",
+          "happy_where_they_are": "happy where they are",
+          "not_looking": "not looking",
+          "wrong_location": "wrong location",
+          "wrong_seniority": "wrong seniority",
+          "bad_timing": "bad timing"
+        },
+        "cancel": "Cancel",
+        "reasonRequired": "Pick a reason or write one.",
+        "characterCount": "{count, number} / {max, number}",
+        "conflict": "{name} changed this thread since you opened it. Reload to continue.",
+        "conflictUnnamed": "This thread changed since you opened it. Reload to continue.",
+        "staleReason": "A reason from the Role Brain changed. Reload to pick again.",
+        "noSuppressionIdentifier": "{candidate} has no email or LinkedIn on file to suppress, so this cannot close as not interested. Decline instead.",
+        "textTooLong": "Keep it to 2,000 characters or fewer.",
+        "decline": {
+          "title": "Decline {candidate} for {role}",
+          "description": "A good reply, but not for this Role. {first} stays contactable for other Roles at {company}. Say why so the next person sees it.",
+          "reasonLegend": "Reason",
+          "fromRoleBrain": "From the Role Brain",
+          "textLabel": "Anything else",
+          "textPlaceholder": "Optional if you picked a reason above",
+          "confirm": "Decline",
+          "pending": "Declining…"
+        },
+        "notInterested": {
+          "title": "Close as not interested",
+          "description": "{first} said no. This closes the thread and suppresses {first} across every {company} Role. Record what they said, in their words.",
+          "reasonLegend": "What they said",
+          "textLabel": "In their words",
+          "textPlaceholder": "Quote or paraphrase what they said",
+          "stopLine": "Sending to {first} stops now at {company}. Instantly will confirm the stop shortly.",
+          "confirm": "Close and suppress",
+          "pending": "Closing and suppressing…"
         }
       },
-      "dialogs": {
-        "submit": {
-          "title": "Submit {candidate} to {company}",
-          "description": "Review the grounded note before posting the candidate to the {company} Slack channel.",
-          "noteLabel": "Submission note",
-          "noteDescription": "Keep the note concise, evidence-based, and useful for a client decision.",
-          "groundedTitle": "Grounding checked",
-          "groundedDescription": "The draft uses only candidate profile details and reply evidence.",
-          "confirm": "Submit to {company}"
+      "submit": {
+        "title": "Submit {candidate} to {company}",
+        "description": "Two or three sentences the hiring manager will read. The full email thread and {first}'s LinkedIn go with it. {first}'s email address is held back until they approve the intro.",
+        "noteLabel": "Submit note",
+        "notePlaceholder": "Drafting from {first}'s profile and reply…",
+        "noteTooLong": "Keep the note to 4,000 characters or fewer.",
+        "writeItMyself": "Write it myself",
+        "groundedIn": "Grounded in:",
+        "sources": {
+          "profile": "profile",
+          "reply": "reply"
+        },
+        "regenerate": "Regenerate",
+        "regeneratePanel": {
+          "complaintsLabel": "What was wrong",
+          "complaints": {
+            "inaccurate": "Inaccurate",
+            "too_generic": "Too generic",
+            "wrong_emphasis": "Wrong emphasis",
+            "misses_what_they_said": "Misses what they said",
+            "too_long": "Too long",
+            "wrong_tone": "Wrong tone",
+            "does_not_answer_question": "Does not answer their question"
+          },
+          "textLabel": "Anything else",
+          "wantedLabel": "What you want instead (optional)",
+          "cancel": "Cancel",
+          "confirm": "Regenerate"
+        },
+        "failed": "Could not draft the note: {reason}. Write it yourself or try again.",
+        "noProfile": "Could not draft the note: there is no stored profile to ground it in. Write it yourself.",
+        "groundingRefused": "Could not draft the note: the draft made a claim the profile and reply do not support.",
+        "tryAgain": "Try again",
+        "included": {
+          "title": "Included with this submission",
+          "thread": "Email thread · {count, plural, one {# message} other {# messages}}",
+          "heldBack": "email address held back until intro approval",
+          "linkedin": "LinkedIn · {url}",
+          "noLinkedin": "No LinkedIn on file"
+        },
+        "clientReviewOff": "Client review is off for this Role: this will be introduced without a client decision.",
+        "confirm": "Submit",
+        "pending": "Submitting…",
+        "waiting": "Submit turns on when the note is ready.",
+        "recordedNow": "Recorded now. Delivered to the client's Slack when that connection is set up.",
+        "roleBrainUnapproved": "Submit is off until the Role Brain is approved.",
+        "draftNotUsable": "That draft can no longer be used. Your note is kept."
+      },
+      "reply": {
+        "region": "Reply to {candidate}",
+        "replyAs": "Reply as {name} · {address}",
+        "senderFixed": "Sender cannot be changed",
+        "bodyLabel": "Your reply",
+        "drafting": "Drafting a reply…",
+        "assistantDraft": "Assistant draft",
+        "writeItMyself": "Write it myself",
+        "closing": "Signs off as {name}, {title} @ {company}. This does not restart the sequence.",
+        "regenerate": "Regenerate",
+        "failed": "Could not draft the reply: {reason}. Write it yourself or try again.",
+        "groundingRefused": "Could not draft the reply: the draft said something a reply may not say. Write it yourself or try again.",
+        "tryAgain": "Try again",
+        "wroteAgain": "{first} wrote again while you were typing. Read it before sending.",
+        "changed": "This thread changed while you were typing. Read it, then send again.",
+        "tooLong": "Keep the reply to 4,000 characters or fewer.",
+        "markup": "Write the reply as plain text, without HTML.",
+        "variable": "Remove the placeholder in curly braces: nothing fills it in a reply.",
+        "suppressionChecked": "Suppression is checked again before this goes out.",
+        "discard": "Discard",
+        "send": "Send reply",
+        "pending": "Sending…",
+        "draftReplaced": "That draft was already replaced. Your text is kept; send it or write it yourself."
+      },
+      "unmatched": {
+        "header": "{name} · {address}",
+        "headerQuoted": "“{name}” · {address}",
+        "meta": "Replied to {mailbox} · {company}, {role} · {date}",
+        "metaNoRole": "Replied to {mailbox} · {date}",
+        "banner": "Instantly could not tie this reply to anyone we wrote to. Link it to the right candidate, or mark it as not a candidate.",
+        "link": {
+          "title": "Link to a candidate",
+          "description": "Searching published candidates on {role} at {company}.",
+          "descriptionNoRole": "Searching published candidates.",
+          "searchLabel": "Search candidates",
+          "searchPlaceholder": "Search by name or email",
+          "resultsLabel": "Published candidates",
+          "sameAddress": "Same address",
+          "noAddress": "No email on file",
+          "confirm": "Link",
+          "noResults": "No published candidate on this Role matches “{query}”.",
+          "noCandidates": "No published candidate on this Role yet.",
+          "searchUnavailable": "The candidates could not be loaded.",
+          "roleUnresolved": "This reply's mailbox belongs to no Role, so there is nobody to link it to.",
+          "confirmTitle": "Link this reply to {name}?",
+          "confirmDescription": "{first}'s sequence will be marked replied and stopped, the reply will be labelled, and this address is kept as evidence. This cannot be undone here.",
+          "pending": "Linking…",
+          "notPublished": "{name} is no longer published on {role}.",
+          "connectionMismatch": "This reply came through a different Instantly connection from {name}'s sequence, so it cannot be linked here.",
+          "linked": "Linked to {name}.",
+          "openThread": "Open thread",
+          "notOnRole": "{name} is not a candidate on the Role this reply's mailbox belongs to, so it cannot be linked here.",
+          "linkCandidate": "Link {name}",
+          "resultCount": "{count, plural, one {# published candidate} other {# published candidates}}"
+        },
+        "notACandidate": "Not a candidate",
+        "linkingNotAvailable": "Linking is not available yet.",
+        "dismiss": {
+          "title": "Not a candidate",
+          "noteLabel": "Why (optional)",
+          "confirm": "Dismiss",
+          "pending": "Dismissing…"
         }
       },
-      "sources": {
-        "profile": "Candidate profile",
-        "reply": "Candidate reply"
+      "states": {
+        "listUnavailable": "The reply list could not be loaded.",
+        "threadUnavailable": "This thread could not be loaded.",
+        "tryAgain": "Try again",
+        "threadNotFound": "That thread is not available.",
+        "backToTriage": "Back to Triage"
       },
-      "notices": {
-        "autoReply": {
-          "title": "Out-of-office reply detected",
-          "description": "Pause {candidate}'s sequence and requeue the next step after the return date."
-        },
-        "newAddress": {
-          "title": "New email address detected",
-          "description": "Update {candidate}'s candidate record before continuing the conversation."
-        },
-        "agentDraft": {
-          "title": "A grounded reply draft is ready",
-          "description": "The draft uses the approved comp, location, and scheduling details from the Role Brain."
-        },
-        "linkedin": {
-          "title": "LinkedIn replies are read-only",
-          "description": "Review the agent draft here, then copy it into HeyReach to send."
-        }
-      },
-      "linker": {
-        "title": "Link to a candidate",
-        "description": "Search active role candidates and attach this unmatched LinkedIn reply.",
-        "requiredTitle": "Link this reply before triage",
-        "requiredDescription": "Submit, Decline, Reply, and Not interested unlock only after this reply is linked to a candidate.",
-        "searchLabel": "Search candidates",
-        "searchPlaceholder": "Search by name or company",
-        "candidateMeta": "{company} · {role}",
-        "footer": "Linking preserves the original reply and adds it to the candidate timeline."
+      "errors": {
+        "unavailable": "That did not save. Try again.",
+        "invalid": "Check the highlighted field and try again.",
+        "notFound": "That thread is not available.",
+        "notEnabled": "Triage is not available in this environment.",
+        "retryLimit": "Classify again was already tried three times. Set the label yourself.",
+        "alreadyAnnotated": "A note is already saved for this change.",
+        "noteNotYours": "A newer label change replaced this one, so the note was not saved."
       }
     }
   },

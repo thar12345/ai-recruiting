@@ -239,10 +239,16 @@ select is(
    where definition.label = 'current' and fragment.label = 'call'),
   1,
   'record_reply delegates the stop half to the helper exactly once');
+-- Re-anchored for the late reply content revision 20260917044000, which
+-- patches four fragments of record_reply that lie outside the stop half. The
+-- extraction replaced the definition whose digest was
+-- c46d9c926d43334bfdfade94f671f1f4; putting those four fragments back into
+-- this rebuild reproduces that digest exactly, so the rebuild is still the
+-- replaced function plus only the later, disjoint revision.
 select is(
   (select pg_catalog.md5(body) from rr_definition where label = 'rebuilt'),
-  'c46d9c926d43334bfdfade94f671f1f4',
-  'putting the inline block back yields, byte for byte, the record_reply this migration replaced');
+  'f6155b3fef15aa7b96f038ed9c5da75e',
+  'putting the inline block back yields, byte for byte, the record_reply this migration replaced, as later revisions have patched it');
 select is(
   (select pg_temp.occurrences(body, 'insert into app.replies (') from rr_definition
    where label = 'current'),

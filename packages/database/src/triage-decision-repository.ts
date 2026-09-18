@@ -1,0 +1,313 @@
+import {
+  triageSuppressionOutcomes,
+  type CloseTriageThreadNotInterestedCommand,
+  type CloseTriageThreadNotInterestedPortResult,
+  type DeclineTriageThreadCommand,
+  type DeclineTriageThreadPortResult,
+  type SubmitFromTriageCommand,
+  type SubmitFromTriagePortResult,
+  type TriageDecisionStorePort,
+} from "@provena/application";
+
+import {
+  assertBareRefusal,
+  isLockVersion,
+  normalizeUuidInput,
+  readActor,
+  readBoolean,
+  readConflict,
+  readInteger,
+  readMember,
+  readNull,
+  readSingleRow,
+  readUuid,
+  type TriageErrorFactory,
+  type TriageQueryExecutor,
+} from "./triage-repository-values.ts";
+
+export type TriageDecisionQueryExecutor = TriageQueryExecutor;
+
+/** The reason refusals both closing decisions share with the domain. */
+const reasonRefusals = [
+  "duplicate_chip",
+  "reason_required",
+  "text_too_long",
+  "unknown_chip",
+] as const;
+
+const commonRefusals = [
+  "actor_forbidden",
+  "idempotency_conflict",
+  "invalid_request",
+  "not_found",
+  "thread_closed",
+  "thread_unmatched",
+] as const;
+
+type DecisionEnvelope = Readonly<{
+  actor: Readonly<{ actorAuthUserId: string; actorMemberId: string }>;
+  conversationId: string;
+  correlationId: string;
+  expectedLockVersion: number;
+  idempotencyKey: string;
+}>;
+
+function readEnvelope(
+  command: DeclineTriageThreadCommand | SubmitFromTriageCommand,
+): DecisionEnvelope | null {
+  const actor = readActor(command.actor);
+  const conversationId = normalizeUuidInput(command.conversationId);
+  const idempotencyKey = normalizeUuidInput(command.idempotencyKey);
+  const correlationId = normalizeUuidInput(command.correlationId);
+  if (
+    actor === null ||
+    conversationId === null ||
+    idempotencyKey === null ||
+    correlationId === null ||
+    !isLockVersion(command.expectedLockVersion)
+  ) {
+    return null;
+  }
+  return {
+    actor,
+    conversationId,
+    correlationId,
+    expectedLockVersion: command.expectedLockVersion,
+    idempotencyKey,
+  };
+}
+
+/**
+ * The chips travel as a JSON array for the SQL mirror of the domain's reason
+ * rule, which decides unknown and duplicate chips against the Role Brain the
+ * database holds; only a value that could never be a chip list is refused here.
+ */
+function readReason(
+  command: DeclineTriageThreadCommand,
+): Readonly<{ chips: string; text: string | null }> | null {
+  if (
+    !Array.isArray(command.chips) ||
+    !command.chips.every((chip) => typeof chip === "string") ||
+    (command.text !== null && typeof command.text !== "string")
+  ) {
+    return null;
+  }
+  return { chips: JSON.stringify(command.chips), text: command.text };
+}
+
+const declineKeys = [
+  "feedbackEventId",
+  "lastActorDisplayName",
+  "outcome",
+  "triageLockVersion",
+  "wasReplayed",
+] as const;
+
+function mapDecline(value: unknown): DeclineTriageThreadPortResult {
+  const row = readSingleRow(value, declineKeys);
+  if (row.outcome === "declined") {
+    // The acting Member is the last actor, so no name is returned.
+    readNull(row.lastActorDisplayName);
+    return Object.freeze({
+      feedbackEventId: readUuid(row.feedbackEventId),
+      outcome: "declined",
+      triageLockVersion: readInteger(row.triageLockVersion, 1),
+      wasReplayed: readBoolean(row.wasReplayed),
+    });
+  }
+  if (row.outcome === "triage_conflict") {
+    readNull(row.feedbackEventId);
+    return readConflict(row);
+  }
+  const outcome = readMember(row.outcome, [
+    ...commonRefusals,
+    ...reasonRefusals,
+  ]);
+  assertBareRefusal(row, "feedbackEventId");
+  return Object.freeze({ outcome });
+}
+
+const notInterestedKeys = [
+  "feedbackEventId",
+  "lastActorDisplayName",
+  "outcome",
+  "suppressionId",
+  "suppressionOutcome",
+  "triageLockVersion",
+  "wasReplayed",
+] as const;
+
+function mapNotInterested(
+  value: unknown,
+): CloseTriageThreadNotInterestedPortResult {
+  const row = readSingleRow(value, notInterestedKeys);
+  if (row.outcome === "closed_not_interested") {
+    readNull(row.lastActorDisplayName);
+    return Object.freeze({
+      feedbackEventId: readUuid(row.feedbackEventId),
+      outcome: "closed_not_interested",
+      suppressionId: readUuid(row.suppressionId),
+      suppressionOutcome: readMember(
+        row.suppressionOutcome,
+        triageSuppressionOutcomes,
+      ),
+      triageLockVersion: readInteger(row.triageLockVersion, 1),
+      wasReplayed: readBoolean(row.wasReplayed),
+    });
+  }
+  // Nothing is suppressed unless the thread closes, in the same transaction.
+  readNull(row.suppressionId);
+  readNull(row.suppressionOutcome);
+  if (row.outcome === "triage_conflict") {
+    readNull(row.feedbackEventId);
+    return readConflict(row);
+  }
+  const outcome = readMember(row.outcome, [
+    ...commonRefusals,
+    ...reasonRefusals,
+    "no_suppression_identifier",
+  ]);
+  assertBareRefusal(row, "feedbackEventId");
+  return Object.freeze({ outcome });
+}
+
+const submitKeys = [
+  "lastActorDisplayName",
+  "outcome",
+  "submissionId",
+  "triageLockVersion",
+  "wasReplayed",
+] as const;
+
+function mapSubmit(value: unknown): SubmitFromTriagePortResult {
+  const row = readSingleRow(value, submitKeys);
+  if (row.outcome === "submitted") {
+    readNull(row.lastActorDisplayName);
+    return Object.freeze({
+      outcome: "submitted",
+      submissionId: readUuid(row.submissionId),
+      triageLockVersion: readInteger(row.triageLockVersion, 1),
+      wasReplayed: readBoolean(row.wasReplayed),
+    });
+  }
+  if (row.outcome === "triage_conflict") {
+    readNull(row.submissionId);
+    return readConflict(row);
+  }
+  const outcome = readMember(row.outcome, [
+    ...commonRefusals,
+    "draft_already_submitted",
+    "draft_not_usable",
+    "role_brain_unapproved",
+    "submission_in_flight",
+  ]);
+  assertBareRefusal(row, "submissionId");
+  return Object.freeze({ outcome });
+}
+
+export function createTriageDecisionRepository(
+  execute: TriageDecisionQueryExecutor,
+  createError: TriageErrorFactory = () =>
+    new Error("Triage decision database unavailable."),
+): TriageDecisionStorePort {
+  return Object.freeze({
+    async declineTriageThread(command: DeclineTriageThreadCommand) {
+      try {
+        const envelope = readEnvelope(command);
+        const reason = readReason(command);
+        if (envelope === null || reason === null) {
+          return Object.freeze({ outcome: "invalid_request" as const });
+        }
+        const rows = await execute`
+          select outcome, triage_lock_version as "triageLockVersion",
+            last_actor_display_name as "lastActorDisplayName",
+            feedback_event_id as "feedbackEventId",
+            was_replayed as "wasReplayed"
+          from private.decline_triage_thread(
+            ${envelope.actor.actorMemberId}::pg_catalog.uuid,
+            ${envelope.actor.actorAuthUserId}::pg_catalog.uuid,
+            ${envelope.conversationId}::pg_catalog.uuid,
+            ${envelope.expectedLockVersion}::pg_catalog.int8,
+            ${envelope.idempotencyKey}::pg_catalog.uuid,
+            ${envelope.correlationId}::pg_catalog.uuid,
+            ${reason.chips}::pg_catalog.jsonb,
+            ${reason.text}::pg_catalog.text
+          )
+        `;
+        return mapDecline(rows);
+      } catch {
+        throw createError();
+      }
+    },
+
+    async closeTriageThreadNotInterested(
+      command: CloseTriageThreadNotInterestedCommand,
+    ) {
+      try {
+        const envelope = readEnvelope(command);
+        const reason = readReason(command);
+        if (envelope === null || reason === null) {
+          return Object.freeze({ outcome: "invalid_request" as const });
+        }
+        const rows = await execute`
+          select outcome, triage_lock_version as "triageLockVersion",
+            last_actor_display_name as "lastActorDisplayName",
+            feedback_event_id as "feedbackEventId",
+            suppression_id as "suppressionId",
+            suppression_outcome as "suppressionOutcome",
+            was_replayed as "wasReplayed"
+          from private.close_triage_thread_not_interested(
+            ${envelope.actor.actorMemberId}::pg_catalog.uuid,
+            ${envelope.actor.actorAuthUserId}::pg_catalog.uuid,
+            ${envelope.conversationId}::pg_catalog.uuid,
+            ${envelope.expectedLockVersion}::pg_catalog.int8,
+            ${envelope.idempotencyKey}::pg_catalog.uuid,
+            ${envelope.correlationId}::pg_catalog.uuid,
+            ${reason.chips}::pg_catalog.jsonb,
+            ${reason.text}::pg_catalog.text
+          )
+        `;
+        return mapNotInterested(rows);
+      } catch {
+        throw createError();
+      }
+    },
+
+    async submitFromTriage(command: SubmitFromTriageCommand) {
+      try {
+        const envelope = readEnvelope(command);
+        const sourceDraftId =
+          command.sourceDraftId === null
+            ? null
+            : normalizeUuidInput(command.sourceDraftId);
+        // The command normalises and bounds the note; the repository refuses
+        // only what could never be one.
+        if (
+          envelope === null ||
+          typeof command.noteText !== "string" ||
+          (command.sourceDraftId !== null && sourceDraftId === null)
+        ) {
+          return Object.freeze({ outcome: "invalid_request" as const });
+        }
+        const rows = await execute`
+          select outcome, triage_lock_version as "triageLockVersion",
+            last_actor_display_name as "lastActorDisplayName",
+            submission_id as "submissionId", was_replayed as "wasReplayed"
+          from private.submit_from_triage(
+            ${envelope.actor.actorMemberId}::pg_catalog.uuid,
+            ${envelope.actor.actorAuthUserId}::pg_catalog.uuid,
+            ${envelope.conversationId}::pg_catalog.uuid,
+            ${envelope.expectedLockVersion}::pg_catalog.int8,
+            ${envelope.idempotencyKey}::pg_catalog.uuid,
+            ${envelope.correlationId}::pg_catalog.uuid,
+            ${command.noteText}::pg_catalog.text,
+            ${sourceDraftId}::pg_catalog.uuid
+          )
+        `;
+        return mapSubmit(rows);
+      } catch {
+        throw createError();
+      }
+    },
+  });
+}

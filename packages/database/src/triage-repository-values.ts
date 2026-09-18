@@ -1,3 +1,5 @@
+import type { TriageActor, TriageConflictResult } from "@provena/application";
+
 /**
  * Result readers shared by the Triage repositories. Every reader throws on a
  * value the SQL contract could not have produced, and each repository turns
@@ -175,4 +177,47 @@ export function readTimestampText(value: unknown): string {
 
 export function readNullableTimestampText(value: unknown): string | null {
   return value === null ? null : readTimestampText(value);
+}
+
+/** `triage_lock_version` is a non-negative `bigint`. */
+export function isLockVersion(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+export function readActor(actor: TriageActor) {
+  const actorMemberId = normalizeUuidInput(actor.actorMemberId);
+  const actorAuthUserId = normalizeUuidInput(actor.actorAuthUserId);
+  return actorMemberId === null || actorAuthUserId === null
+    ? null
+    : { actorAuthUserId, actorMemberId };
+}
+
+export function readConflict(
+  row: Readonly<Record<string, unknown>>,
+): TriageConflictResult {
+  if (row.wasReplayed !== false) fail();
+  return Object.freeze({
+    lastActorDisplayName: readNullableString(row.lastActorDisplayName),
+    outcome: "triage_conflict",
+    triageLockVersion: readInteger(row.triageLockVersion, 0),
+  });
+}
+
+/**
+ * A refusal writes nothing, so it carries no identifier, actor name or replay
+ * flag. Refusals decided after the thread was read echo its version, which the
+ * port does not expose because only a conflict is resolved against it.
+ */
+export function assertBareRefusal(
+  row: Readonly<Record<string, unknown>>,
+  idKey: string,
+): void {
+  readNullableInteger(row.triageLockVersion, 0);
+  if (
+    row[idKey] !== null ||
+    row.lastActorDisplayName !== null ||
+    row.wasReplayed !== false
+  ) {
+    fail();
+  }
 }

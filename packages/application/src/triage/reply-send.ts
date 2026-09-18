@@ -1,6 +1,17 @@
+import { composeSenderClosing } from "@provena/domain";
+
+import type { ProviderErrorKind } from "../outreach-ports.ts";
 import {
+  executeProviderEffect,
+  type ProviderIdempotencyPort,
+} from "../provider-effects.ts";
+import {
+  sendingReplyAmbiguousCodes,
   sendingReplyRejectionCodes,
+  triageReplyProviderEffectName,
   type SendingReplyAmbiguousCode,
+  type SendingReplyOutcome,
+  type SendingReplyPort,
   type SendingReplyRejectionCode,
   type TriageActor,
 } from "./ports.ts";
@@ -30,6 +41,11 @@ export const triageReplySendRequestRefusals = Object.freeze([
   "thread_closed",
   "thread_unmatched",
   "no_inbound_to_answer",
+  /**
+   * The reply came from an address nobody stored, so suppression cannot be
+   * checked against the address it would go back to.
+   */
+  "recipient_unverified",
 ] as const);
 
 export type TriageReplySendRequestRefusal =
@@ -43,6 +59,11 @@ export const triageReplySendClaimRefusals = Object.freeze([
   "mailbox_unusable",
   "person_suppressed",
   "provider_disconnected",
+  "recipient_unverified",
+  /** Unsettled for a day: refused rather than sent late. */
+  "send_expired",
+  /** A Member closed the thread while the send waited. */
+  "thread_closed",
 ] as const);
 
 export type TriageReplySendClaimRefusal =
@@ -105,6 +126,8 @@ export type TriageReplySendClaim = Readonly<{
   candidacyId: string;
   claimToken: string;
   companyId: string;
+  /** The Company the composed closing names. */
+  companyName: string;
   conversationId: string;
   leaseExpiresAt: string;
   mailboxAddress: string;
@@ -191,10 +214,67 @@ export type SettleUnmatchedAmbiguousTriageReplySendPortResult =
       outcome: "failed";
     }>;
 
+/**
+ * One ambiguous send reconciliation may now look for: sent at least five
+ * minutes ago, oldest first. The closing is recomposed from `sender` and
+ * `companyName` to compare the delivered text; `expectedProviderThreadId` is
+ * the thread's provider identifier, null while Sending has not bound it.
+ */
+export type AmbiguousTriageReplySendDue = Readonly<{
+  ambiguousAt: string;
+  bodyText: string;
+  companyName: string;
+  expectedProviderThreadId: string | null;
+  mailboxAddress: string;
+  reconcilePassCount: number;
+  sendId: string;
+  sender: Readonly<{ firstName: string; lastName: string; title: string }>;
+  sendingInboxId: string;
+  subject: string;
+  /** When the send was first claimed: no matching email can predate it. */
+  windowStartedAt: string;
+}>;
+
+export type ListAmbiguousTriageReplySendsDueQuery = Readonly<{
+  /** At most fifty. */
+  limit: number;
+  now: Date;
+}>;
+
+/**
+ * A send that never settled: queued for five minutes, or claimed with a lapsed
+ * lease. Recovery claims it again; the claim decides whether the provider can
+ * have been called. Listing a send unsettled for an hour also raises its
+ * operator task.
+ */
+export type TriageReplySendDue = Readonly<{
+  candidacyId: string;
+  companyId: string;
+  createdAt: string;
+  leaseExpiresAt: string | null;
+  outboxEventId: string;
+  roleId: string;
+  sendId: string;
+  status: "claimed" | "queued";
+}>;
+
+export type ListTriageReplySendsDueQuery = Readonly<{
+  /** At most one hundred. */
+  limit: number;
+  now: Date;
+}>;
+
 export interface TriageReplySendStorePort {
+  /** The database clock grants and judges the lease; `now` is not sent. */
   readonly claimTriageReplySend: (
     command: Readonly<{ now: Date; sendId: string }>,
   ) => Promise<ClaimTriageReplySendPortResult>;
+  readonly listAmbiguousTriageReplySendsDue: (
+    query: ListAmbiguousTriageReplySendsDueQuery,
+  ) => Promise<readonly AmbiguousTriageReplySendDue[]>;
+  readonly listTriageReplySendsDue: (
+    query: ListTriageReplySendsDueQuery,
+  ) => Promise<readonly TriageReplySendDue[]>;
   readonly recordAmbiguousTriageReplySent: (
     command: RecordAmbiguousTriageReplySentCommand,
   ) => Promise<RecordAmbiguousTriageReplySentPortResult>;
@@ -210,4 +290,244 @@ export interface TriageReplySendStorePort {
   readonly settleUnmatchedAmbiguousTriageReplySend: (
     command: SettleUnmatchedAmbiguousTriageReplySendCommand,
   ) => Promise<SettleUnmatchedAmbiguousTriageReplySendPortResult>;
+}
+
+/**
+ * The text the candidate receives: what the Member wrote, then the closing
+ * `composeSenderClosing` builds for the mailbox person. The send row keeps the
+ * Member's text alone, so the closing is appended here, once per send, and
+ * reconciliation recomposes the same text to recognise the email.
+ */
+export function composeTriageReplyDeliveredText(
+  input: Readonly<{
+    bodyText: string;
+    companyName: string;
+    sender: Readonly<{ firstName: string; lastName: string; title: string }>;
+  }>,
+): string {
+  return `${input.bodyText}\n\n${composeSenderClosing({
+    ...input.sender,
+    companyName: input.companyName,
+  })}`;
+}
+
+/**
+ * How long the provider effect is held. It outlasts the send claim's own
+ * two-minute lease, so the send row's lease always lapses first and the claim
+ * function, not the effect executor, decides what a lapsed attempt means.
+ */
+export const triageReplyEffectLeaseSeconds = 180;
+
+export type SendTriageReplyPorts = Readonly<{
+  idempotency: ProviderIdempotencyPort;
+  now: () => Date;
+  reply: Pick<SendingReplyPort, "replyToEmail">;
+  store: Pick<
+    TriageReplySendStorePort,
+    "claimTriageReplySend" | "recordTriageReplySent" | "settleTriageReplySend"
+  >;
+}>;
+
+/** Identifiers and codes only: nothing here reaches run history as text. */
+export type SendTriageReplyResult =
+  | Readonly<{ outcome: "not_found" | "stale" }>
+  | Readonly<{ outcome: "busy"; retryAt: string }>
+  | Readonly<{ code: TriageReplySendClaimRefusal; outcome: "refused" }>
+  | Readonly<{ outcome: "sent"; replayed: boolean }>
+  | Readonly<{ code: SendingReplyRejectionCode; outcome: "failed" }>
+  | Readonly<{ code: SendingReplyAmbiguousCode; outcome: "ambiguous" }>
+  /** The email went, but another holder settled the send meanwhile. */
+  | Readonly<{ outcome: "sent_after_settlement" }>;
+
+/** Thrown for a state the next delivery must look at again, never resend. */
+export class TriageReplySendRetryableError extends Error {
+  constructor(code: string) {
+    super(code);
+    this.name = "TriageReplySendRetryableError";
+  }
+}
+
+const rejectionKinds: Readonly<
+  Record<SendingReplyRejectionCode, ProviderErrorKind>
+> = Object.freeze({
+  provider_conflict: "conflict",
+  provider_rate_limited: "rate_limited",
+  provider_request_invalid: "invalid_request",
+  provider_unauthorized: "unauthorized",
+});
+
+function isRejectionCode(value: string): value is SendingReplyRejectionCode {
+  return (sendingReplyRejectionCodes as readonly string[]).includes(value);
+}
+
+function isAmbiguousCode(value: string): value is SendingReplyAmbiguousCode {
+  return (sendingReplyAmbiguousCodes as readonly string[]).includes(value);
+}
+
+/**
+ * Architecture §3.7: claim, append the closing, call the provider once as a
+ * claimed effect keyed on the send, then settle. A send is never re-sent: a
+ * rejection settles it failed, and anything that may hide a delivered email
+ * settles it ambiguous for reconciliation, whose own reconcile hook here
+ * reports indeterminate so the executor can never read "absent" and call again.
+ */
+export async function sendTriageReply(
+  ports: SendTriageReplyPorts,
+  command: Readonly<{ sendId: string }>,
+): Promise<SendTriageReplyResult> {
+  const claimed = await ports.store.claimTriageReplySend({
+    now: ports.now(),
+    sendId: command.sendId,
+  });
+  switch (claimed.outcome) {
+    case "not_found":
+    case "stale":
+      return Object.freeze({ outcome: claimed.outcome });
+    case "busy":
+      return Object.freeze({ outcome: "busy", retryAt: claimed.retryAt });
+    case "refused":
+      return Object.freeze({ code: claimed.code, outcome: "refused" });
+    case "claimed":
+      break;
+  }
+  const { claim } = claimed;
+  const deliveredBodyText = composeTriageReplyDeliveredText(claim);
+
+  let answer: SendingReplyOutcome | null = null;
+  const effect = await executeProviderEffect(
+    { idempotency: ports.idempotency },
+    {
+      fingerprint: Object.freeze({
+        effectName: triageReplyProviderEffectName,
+        provider: "instantly" as const,
+        subjectId: claim.sendId,
+      }),
+      resourceType: "email",
+      perform: async () => {
+        answer = await ports.reply.replyToEmail({
+          bodyText: deliveredBodyText,
+          eaccount: claim.mailboxAddress,
+          replyToUuid: claim.replyToExternalEmailId,
+          subject: claim.subject,
+        });
+        switch (answer.outcome) {
+          case "accepted":
+            return Object.freeze({
+              externalId: answer.emailId,
+              outcome: "accepted" as const,
+            });
+          case "rejected":
+            return Object.freeze({
+              errorCode: answer.code,
+              kind: rejectionKinds[answer.code],
+              outcome: "rejected" as const,
+              // Settled failed below; releasing the effect would reopen it.
+              retryable: false,
+            });
+          case "ambiguous":
+            return Object.freeze({
+              outcome: "ambiguous" as const,
+              reasonCode: answer.code,
+            });
+        }
+      },
+      // The provider holds no tag to look up. Only the settlement sweep,
+      // matching thread, subject, text and window, can decide.
+      reconcile: () =>
+        Promise.resolve(
+          Object.freeze({
+            reasonCode: "triage_reply_settled_by_reconciliation",
+            state: "indeterminate" as const,
+          }),
+        ),
+    },
+    { leaseSeconds: triageReplyEffectLeaseSeconds, now: ports.now() },
+  );
+
+  const settle = async (
+    settlement:
+      | Readonly<{ errorCode: SendingReplyRejectionCode; status: "failed" }>
+      | Readonly<{
+          errorCode: SendingReplyAmbiguousCode;
+          status: "ambiguous";
+        }>,
+  ): Promise<SendTriageReplyResult> => {
+    const settled = await ports.store.settleTriageReplySend({
+      ...settlement,
+      claimToken: claim.claimToken,
+      sendId: claim.sendId,
+    });
+    if (settled.outcome === "not_found") {
+      throw new TriageReplySendRetryableError("triage_reply_send_vanished");
+    }
+    if (settled.outcome === "stale") return Object.freeze({ outcome: "stale" });
+    return settlement.status === "failed"
+      ? Object.freeze({ code: settlement.errorCode, outcome: "failed" })
+      : Object.freeze({ code: settlement.errorCode, outcome: "ambiguous" });
+  };
+
+  // `answer` is assigned inside `perform`, which TypeScript cannot see.
+  const provider = answer as SendingReplyOutcome | null;
+
+  switch (effect.outcome) {
+    case "accepted":
+    case "confirmed": {
+      if (effect.replayed || provider?.outcome !== "accepted") {
+        // A previous attempt was accepted but its answer, and so the thread,
+        // is gone. Reconciliation finds the email; nothing is sent again.
+        return settle({
+          errorCode: "provider_response_malformed",
+          status: "ambiguous",
+        });
+      }
+      const recorded = await ports.store.recordTriageReplySent({
+        claimToken: claim.claimToken,
+        deliveredBodyText,
+        providerEmailId: provider.emailId,
+        providerThreadId: provider.threadId,
+        sendId: claim.sendId,
+        sentAt: ports.now(),
+      });
+      switch (recorded.outcome) {
+        case "recorded":
+        case "replayed":
+          return Object.freeze({
+            outcome: "sent",
+            replayed: recorded.outcome === "replayed",
+          });
+        case "stale":
+          return Object.freeze({ outcome: "sent_after_settlement" });
+        case "not_found":
+          throw new TriageReplySendRetryableError("triage_reply_send_vanished");
+      }
+      break;
+    }
+    case "failed": {
+      const code =
+        provider?.outcome === "rejected" ? provider.code : effect.errorCode;
+      if (!effect.retryable && isRejectionCode(code)) {
+        return settle({ errorCode: code, status: "failed" });
+      }
+      // A stored failure this lane did not write cannot prove no email went.
+      return settle({ errorCode: "provider_unavailable", status: "ambiguous" });
+    }
+    case "ambiguous": {
+      const code =
+        provider?.outcome === "ambiguous"
+          ? provider.code
+          : isAmbiguousCode(effect.reasonCode)
+            ? effect.reasonCode
+            : "provider_timeout";
+      return settle({ errorCode: code, status: "ambiguous" });
+    }
+    case "in_flight":
+    case "reconciled_absent":
+    case "blocked":
+      // The send stays claimed; its lease lapses and the next claim, which
+      // sees any held effect row, settles it ambiguous rather than calling.
+      throw new TriageReplySendRetryableError(
+        `triage_reply_effect_${effect.outcome}`,
+      );
+  }
+  throw new TriageReplySendRetryableError("triage_reply_send_unsettled");
 }

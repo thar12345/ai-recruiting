@@ -13,13 +13,22 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("requires the revision that stores sourcing chat turns", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260918010000");
-    // The web app now also calls `private.request_sourcing_chat_turn` and the
-    // worker now calls the claim/complete/fail/dead-letter doors, so both
-    // floors move to the revision that installs them.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260918010000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918010000");
+  it("accepts the Sourcing revisions under the Triage floors", () => {
+    // Confirming an enrollment control read-back observed in the dispatch
+    // millisecond rewrites one function body: no table, signature or grant
+    // moves, so it raises the head and neither minimum.
+    expect(MAX_SCHEMA_REVISION).toBe("20260918140000");
+    // The web app now calls `private.load_sourcing_workspace`,
+    // `private.save_sourcing_strategy_edit` and
+    // `private.request_sourcing_chat_turn`, and the worker calls the chat
+    // turn's claim/complete/fail/dead-letter doors, but every revision that
+    // installs them sits below the Triage hardening both deployables already
+    // require, so neither floor moves for Sourcing.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260918120000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918120000");
+    // Only the web and worker minimums carry these raises, so the stored
+    // compatibility floor does not move past the Strategy and Sourcing removal:
+    // an older runtime still reads the newer database.
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260917042941");
   });
   it.each([

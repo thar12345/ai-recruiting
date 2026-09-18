@@ -1,19 +1,29 @@
 import {
   replyClassificationErrorCodes,
+  roleSubmissionsAwaitingDeliveryLimit,
+  triageCloseReasonSources,
   triageInboxPageLimit,
   triageInboxScopes,
   triageReplyHandoffStates,
+  triageSubmissionReviewModes,
+  triageReplySendClaimRefusals,
+  triageReplySendFailureCodes,
+  triageReplySendStatuses,
   triageThreadMessageSenderKinds,
   type LoadTriageCountsQuery,
+  type RoleSubmissionsAwaitingDeliveryResult,
+  type RoleSubmissionsReadPort,
   type LoadTriageInboxQuery,
   type TriageActor,
   type TriageBadgeResult,
+  type TriageClosingChip,
   type TriageCountsResult,
   type TriageInboxCursor,
   type TriageInboxPageResult,
   type TriageInboxReadPort,
   type TriageInboxRow,
   type TriageThreadMessage,
+  type TriageThreadReplySendView,
   type TriageThreadResult,
   type TriageThreadView,
 } from "@provena/application";
@@ -24,9 +34,12 @@ import {
   replyMessageDirections,
   triageCloseOutcomes,
   triageConversationStatuses,
+  triageDeclineChips,
   triageEdgeTags,
   triageInboxTabs,
+  triageNotInterestedChips,
   triageThreadStates,
+  type TriageCloseOutcome,
   type TriageThreadFacts,
 } from "@provena/domain";
 
@@ -34,9 +47,11 @@ import {
   fail,
   isRecord,
   normalizeUuidInput,
+  readActor,
   readBoolean,
   readInteger,
   readMember,
+  readNonEmptyString,
   readNull,
   readNullableInteger,
   readNullableMember,
@@ -77,14 +92,6 @@ function readRefusal<T extends string>(
 ): Readonly<{ outcome: T }> {
   readRecord(document, ["outcome", "schemaVersion"]);
   return Object.freeze({ outcome: readMember(document.outcome, outcomes) });
-}
-
-function readActor(actor: TriageActor) {
-  const actorMemberId = normalizeUuidInput(actor.actorMemberId);
-  const actorAuthUserId = normalizeUuidInput(actor.actorAuthUserId);
-  return actorMemberId === null || actorAuthUserId === null
-    ? null
-    : { actorAuthUserId, actorMemberId };
 }
 
 /** Bounded as the read bounds it: after trimming spaces, in characters. */
@@ -379,6 +386,164 @@ function readMessage(value: unknown): TriageThreadMessage {
   });
 }
 
+/**
+ * The reasons a closing decision recorded. A standard chip must belong to the
+ * outcome's own closed set, and only a Decline can name a Role Brain
+ * anti-pattern, by its item id and with the text it had.
+ */
+function readClosingChips(
+  value: unknown,
+  closeOutcome: TriageCloseOutcome | null,
+): readonly TriageClosingChip[] | null {
+  if (value === null) return null;
+  // A reason given as text alone records no chips, which reads as an empty list.
+  if (
+    !Array.isArray(value) ||
+    (closeOutcome !== "declined" && closeOutcome !== "not_interested")
+  ) {
+    fail();
+  }
+  const standardChips: readonly string[] =
+    closeOutcome === "declined" ? triageDeclineChips : triageNotInterestedChips;
+  const chips = value.map((candidate): TriageClosingChip => {
+    const chip = readRecord(candidate, ["code", "kind", "label"]);
+    if (chip.kind === "standard") {
+      readNull(chip.label);
+      return Object.freeze({
+        code: readMember(chip.code, standardChips),
+        kind: "standard",
+        label: null,
+      });
+    }
+    if (chip.kind !== "anti_pattern" || closeOutcome !== "declined") fail();
+    return Object.freeze({
+      code: readUuid(chip.code),
+      kind: "anti_pattern",
+      label: readNonEmptyString(chip.label),
+    });
+  });
+  if (new Set(chips.map((chip) => chip.code)).size !== chips.length) fail();
+  return Object.freeze(chips);
+}
+
+const replySendErrorCodes = [
+  ...new Set([...triageReplySendClaimRefusals, ...triageReplySendFailureCodes]),
+];
+
+function readReplySend(value: unknown): TriageThreadReplySendView | null {
+  if (value === null) return null;
+  const send = readRecord(value, [
+    "ambiguous",
+    "bodyText",
+    "createdAt",
+    "errorCode",
+    "live",
+    "onThisThread",
+    "sendId",
+    "sentAt",
+    "sentByMemberDisplayName",
+    "status",
+  ]);
+  const status = readMember(send.status, triageReplySendStatuses);
+  const kept = status === "refused" || status === "failed";
+  const view = Object.freeze({
+    ambiguous: readBoolean(send.ambiguous),
+    bodyText: kept
+      ? readNonEmptyString(send.bodyText)
+      : readNull(send.bodyText),
+    createdAt: readTimestampText(send.createdAt),
+    errorCode: kept
+      ? readMember(send.errorCode, replySendErrorCodes)
+      : readNull(send.errorCode),
+    live: readBoolean(send.live),
+    onThisThread: readBoolean(send.onThisThread),
+    sendId: readUuid(send.sendId),
+    sentAt:
+      status === "sent"
+        ? readTimestampText(send.sentAt)
+        : readNull(send.sentAt),
+    sentByMemberDisplayName: readNullableString(send.sentByMemberDisplayName),
+    status,
+  });
+  // The send table's own rules: live until settled, ambiguous only as a status.
+  if (
+    view.ambiguous !== (status === "ambiguous") ||
+    view.live !==
+      (status === "queued" || status === "claimed" || status === "ambiguous")
+  ) {
+    fail();
+  }
+  return view;
+}
+
+/**
+ * The action row's reply-send facts, or null when every one is null (an
+ * unmatched thread, or a database before reply sending). Partly present facts
+ * are a drifted shape.
+ */
+function readReplySendFacts(actionRow: Readonly<Record<string, unknown>>) {
+  const keys = [
+    "latestReplySend",
+    "mailboxUsable",
+    "providerConnected",
+    "recipientSuppressed",
+    "recipientUnverified",
+    "replyComposer",
+    "replySendBlockedBySiblingThread",
+  ] as const;
+  if (keys.every((key) => actionRow[key] === null)) return null;
+  const composer = readRecord(actionRow.replyComposer, [
+    "answerableReplyMessageId",
+    "sender",
+    "subject",
+  ]);
+  const sender =
+    composer.sender === null
+      ? null
+      : readRecord(composer.sender, [
+          "address",
+          "firstName",
+          "lastName",
+          "title",
+        ]);
+  const latestReplySend = readReplySend(actionRow.latestReplySend);
+  const replySendBlockedBySiblingThread = readBoolean(
+    actionRow.replySendBlockedBySiblingThread,
+  );
+  // A send live on this thread is not a sibling's.
+  if (
+    replySendBlockedBySiblingThread &&
+    latestReplySend !== null &&
+    latestReplySend.live &&
+    latestReplySend.onThisThread
+  ) {
+    fail();
+  }
+  return Object.freeze({
+    latestReplySend,
+    mailboxUsable: readBoolean(actionRow.mailboxUsable),
+    providerConnected: readBoolean(actionRow.providerConnected),
+    recipientSuppressed: readBoolean(actionRow.recipientSuppressed),
+    recipientUnverified: readBoolean(actionRow.recipientUnverified),
+    replyComposer: Object.freeze({
+      answerableReplyMessageId: readNullableUuid(
+        composer.answerableReplyMessageId,
+      ),
+      sender:
+        sender === null
+          ? null
+          : Object.freeze({
+              address: readNonEmptyString(sender.address),
+              firstName: readNonEmptyString(sender.firstName),
+              lastName: readNonEmptyString(sender.lastName),
+              title: readNonEmptyString(sender.title),
+            }),
+      subject: readNullableString(composer.subject),
+    }),
+    replySendBlockedBySiblingThread,
+  });
+}
+
 const threadKeys = [
   "acknowledgement",
   "actionRow",
@@ -389,7 +554,9 @@ const threadKeys = [
   "closing",
   "companyId",
   "companyName",
+  "companySlug",
   "conversationId",
+  "declineAntiPatterns",
   "edgeTag",
   "facts",
   "label",
@@ -447,6 +614,7 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
   const closing = readRecord(thread.closing, [
     "chips",
     "closeOutcome",
+    "closeReasonSource",
     "closeReasonSummary",
     "handledAt",
     "handledByDisplayName",
@@ -481,11 +649,13 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
           "type",
         ]);
   const actionRow = readRecord(thread.actionRow, [
-    "latestReplySendRefusalCode",
-    "latestReplySendState",
+    "latestReplySend",
     "mailboxUsable",
     "providerConnected",
-    "replySendEnabled",
+    "recipientSuppressed",
+    "recipientUnverified",
+    "replyComposer",
+    "replySendBlockedBySiblingThread",
     "submissionInFlight",
   ]);
   const availability = readRecord(thread.availability, [
@@ -510,6 +680,89 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
   );
   const edgeTagType =
     edgeTag === null ? null : readMember(edgeTag.type, triageEdgeTags);
+  const closingDetailsAvailable = readBoolean(availability.closingDetails);
+  const submissionAvailable = readBoolean(availability.submission);
+  const closeOutcome = readNullableMember(
+    closing.closeOutcome,
+    triageCloseOutcomes,
+  );
+  const reopenedFromOutcome = readNullableMember(
+    closing.reopenedFromOutcome,
+    triageCloseOutcomes,
+  );
+  const closeReasonSummary = readNullableString(closing.closeReasonSummary);
+  const closeReasonSource = readNullableMember(
+    closing.closeReasonSource,
+    triageCloseReasonSources,
+  );
+  const chips = readClosingChips(closing.chips, closeOutcome);
+  const closingText = readNullableString(closing.text);
+  const submissionId = readNullableUuid(closing.submissionId);
+  const submissionNote = readNullableString(closing.submissionNote);
+  const stopUnconfirmedOpen =
+    operatorTasks.stopUnconfirmedOpen === null
+      ? null
+      : readBoolean(operatorTasks.stopUnconfirmedOpen);
+  const submissionInFlight =
+    actionRow.submissionInFlight === null
+      ? null
+      : readBoolean(actionRow.submissionInFlight);
+  const replySendAvailable = readBoolean(availability.replySend);
+  const replySendFacts = readReplySendFacts(actionRow);
+  const companyId = readNullableUuid(thread.companyId);
+  const companySlug = readNullableString(thread.companySlug);
+  if (!Array.isArray(thread.declineAntiPatterns)) {
+    readNull(thread.declineAntiPatterns);
+  }
+  const declineAntiPatterns = Array.isArray(thread.declineAntiPatterns)
+    ? Object.freeze(
+        thread.declineAntiPatterns.map((candidate) => {
+          const item = readRecord(candidate, ["itemId", "text"]);
+          return Object.freeze({
+            itemId: readUuid(item.itemId),
+            text: readNonEmptyString(item.text),
+          });
+        }),
+      )
+    : null;
+  // A group whose writer is unavailable reads null rather than "none", and
+  // each available fact is only as present as the record it is read from.
+  if (
+    (!closingDetailsAvailable &&
+      (chips !== null ||
+        closeReasonSummary !== null ||
+        closeReasonSource !== null ||
+        closingText !== null ||
+        stopUnconfirmedOpen !== null)) ||
+    (closingDetailsAvailable && stopUnconfirmedOpen === null) ||
+    (!submissionAvailable &&
+      (submissionId !== null ||
+        submissionNote !== null ||
+        submissionInFlight !== null)) ||
+    (closeReasonSummary === null) !== (closeReasonSource === null) ||
+    (closeReasonSummary !== null && closeOutcome === null) ||
+    (closingText !== null &&
+      closeOutcome !== "declined" &&
+      closeOutcome !== "not_interested" &&
+      closeOutcome !== "dismissed") ||
+    (submissionId === null) !== (submissionNote === null) ||
+    (submissionId !== null &&
+      closeOutcome !== "submitted" &&
+      reopenedFromOutcome !== "submitted") ||
+    (stopUnconfirmedOpen === true && closeOutcome !== "not_interested") ||
+    (status === "unmatched" &&
+      (submissionInFlight !== null || declineAntiPatterns !== null)) ||
+    // Reply-send facts exist exactly for a matched thread once reply sending
+    // is available.
+    (replySendFacts !== null) !==
+      (replySendAvailable && status !== "unmatched") ||
+    (companyId === null && companySlug !== null) ||
+    (declineAntiPatterns !== null &&
+      new Set(declineAntiPatterns.map((item) => item.itemId)).size !==
+        declineAntiPatterns.length)
+  ) {
+    fail();
+  }
   if (
     latestReply === undefined ||
     !latestReply.isReply ||
@@ -535,19 +788,20 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
       refused: readBoolean(acknowledgement.refused),
     }),
     actionRow: Object.freeze({
-      latestReplySendRefusalCode: readNull(
-        actionRow.latestReplySendRefusalCode,
-      ),
-      latestReplySendState: readNull(actionRow.latestReplySendState),
-      mailboxUsable: readNull(actionRow.mailboxUsable),
-      providerConnected: readNull(actionRow.providerConnected),
-      replySendEnabled: readNull(actionRow.replySendEnabled),
-      submissionInFlight: readNull(actionRow.submissionInFlight),
+      latestReplySend: replySendFacts?.latestReplySend ?? null,
+      mailboxUsable: replySendFacts?.mailboxUsable ?? null,
+      providerConnected: replySendFacts?.providerConnected ?? null,
+      recipientSuppressed: replySendFacts?.recipientSuppressed ?? null,
+      recipientUnverified: replySendFacts?.recipientUnverified ?? null,
+      replyComposer: replySendFacts?.replyComposer ?? null,
+      replySendBlockedBySiblingThread:
+        replySendFacts?.replySendBlockedBySiblingThread ?? null,
+      submissionInFlight,
     }),
     availability: Object.freeze({
-      closingDetails: readBoolean(availability.closingDetails),
-      replySend: readBoolean(availability.replySend),
-      submission: readBoolean(availability.submission),
+      closingDetails: closingDetailsAvailable,
+      replySend: replySendAvailable,
+      submission: submissionAvailable,
       unmatchedLinking: readBoolean(availability.unmatchedLinking),
     }),
     candidacyId: readNullableUuid(thread.candidacyId),
@@ -577,26 +831,23 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
       state: classificationState,
     }),
     closing: Object.freeze({
-      chips: readNull(closing.chips),
-      closeOutcome: readNullableMember(
-        closing.closeOutcome,
-        triageCloseOutcomes,
-      ),
-      closeReasonSummary: readNull(closing.closeReasonSummary),
+      chips,
+      closeOutcome,
+      closeReasonSource,
+      closeReasonSummary,
       handledAt: readNullableTimestampText(closing.handledAt),
       handledByDisplayName: readNullableString(closing.handledByDisplayName),
       reopenedAt: readNullableTimestampText(closing.reopenedAt),
-      reopenedFromOutcome: readNullableMember(
-        closing.reopenedFromOutcome,
-        triageCloseOutcomes,
-      ),
-      submissionId: readNull(closing.submissionId),
-      submissionNote: readNull(closing.submissionNote),
-      text: readNull(closing.text),
+      reopenedFromOutcome,
+      submissionId,
+      submissionNote,
+      text: closingText,
     }),
-    companyId: readNullableUuid(thread.companyId),
+    companyId,
     companyName: readNullableString(thread.companyName),
+    companySlug,
     conversationId,
+    declineAntiPatterns,
     edgeTag:
       edgeTag === null || edgeTagType === null
         ? null
@@ -629,7 +880,7 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
         operatorTasks.handoffBudgetExhaustedOpen,
       ),
       intakeFailedOpen: readBoolean(operatorTasks.intakeFailedOpen),
-      stopUnconfirmedOpen: readNull(operatorTasks.stopUnconfirmedOpen),
+      stopUnconfirmedOpen,
       threadIdentityConflictOpen: readBoolean(
         operatorTasks.threadIdentityConflictOpen,
       ),
@@ -660,6 +911,60 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
   });
 }
 
+const awaitingDeliveryRowKeys = [
+  "candidacyId",
+  "candidateName",
+  "conversationId",
+  "reviewMode",
+  "submissionId",
+  "submittedAt",
+  "submittedByDisplayName",
+] as const;
+
+function mapAwaitingDelivery(
+  value: unknown,
+): RoleSubmissionsAwaitingDeliveryResult {
+  const document = readDocument(value);
+  if (document.outcome !== "loaded") {
+    return readRefusal(document, [
+      "actor_forbidden",
+      "invalid_request",
+      "not_found",
+    ]);
+  }
+  readRecord(document, ["generatedAt", "outcome", "rows", "schemaVersion"]);
+  if (
+    !Array.isArray(document.rows) ||
+    document.rows.length > roleSubmissionsAwaitingDeliveryLimit
+  ) {
+    fail();
+  }
+  const rows = document.rows.map((candidate) => {
+    const row = readRecord(candidate, awaitingDeliveryRowKeys);
+    return Object.freeze({
+      candidacyId: readUuid(row.candidacyId),
+      candidateName: readString(row.candidateName),
+      conversationId: readUuid(row.conversationId),
+      reviewMode: readMember(row.reviewMode, triageSubmissionReviewModes),
+      submissionId: readUuid(row.submissionId),
+      submittedAt: readTimestampText(row.submittedAt),
+      submittedByDisplayName: readNullableString(row.submittedByDisplayName),
+    });
+  });
+  if (new Set(rows.map((row) => row.submissionId)).size !== rows.length) {
+    fail();
+  }
+  // A candidacy has at most one submission in flight.
+  if (new Set(rows.map((row) => row.candidacyId)).size !== rows.length) {
+    fail();
+  }
+  return Object.freeze({
+    generatedAt: readTimestampText(document.generatedAt),
+    outcome: "loaded",
+    rows: Object.freeze(rows),
+  });
+}
+
 function mapThread(value: unknown, conversationId: string): TriageThreadResult {
   const document = readDocument(value);
   if (document.outcome !== "loaded") {
@@ -681,7 +986,7 @@ export function createTriageReadRepository(
   execute: TriageReadQueryExecutor,
   createError: TriageErrorFactory = () =>
     new Error("Triage read database unavailable."),
-): TriageInboxReadPort {
+): TriageInboxReadPort & RoleSubmissionsReadPort {
   return Object.freeze({
     async loadTriageInbox(query: LoadTriageInboxQuery) {
       try {
@@ -809,6 +1114,31 @@ export function createTriageReadRepository(
           ) as result
         `;
         return mapThread(rows, conversationId);
+      } catch {
+        throw createError();
+      }
+    },
+
+    async loadRoleSubmissionsAwaitingDelivery(
+      query: Readonly<{ actor: TriageActor; roleId: string }>,
+    ) {
+      try {
+        const actor = readActor(query.actor);
+        if (actor === null) {
+          return Object.freeze({ outcome: "actor_forbidden" as const });
+        }
+        const roleId = normalizeUuidInput(query.roleId);
+        if (roleId === null) {
+          return Object.freeze({ outcome: "not_found" as const });
+        }
+        const rows = await execute`
+          select private.load_role_submissions_awaiting_delivery(
+            ${actor.actorMemberId}::pg_catalog.uuid,
+            ${actor.actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid
+          ) as result
+        `;
+        return mapAwaitingDelivery(rows);
       } catch {
         throw createError();
       }

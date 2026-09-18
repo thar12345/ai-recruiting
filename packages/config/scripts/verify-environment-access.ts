@@ -233,6 +233,14 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "stderr", "stdout"]),
   ],
   [
+    "scripts/local/verify-triage-decision-concurrency.ts",
+    new Set(["argv", "exitCode", "stderr", "stdout"]),
+  ],
+  [
+    "scripts/local/verify-triage-acceptance.ts",
+    new Set(["argv", "cwd", "execPath"]),
+  ],
+  [
     "scripts/local/verify-sending-observation-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],
@@ -272,6 +280,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exit", "exitCode", "stdout"]),
   ],
   [
+    "scripts/local/instantly-reply-spike.ts",
+    new Set(["argv", "exitCode", "stdout"]),
+  ],
+  [
     "scripts/providers/outreach-spikes/crust-probe.mjs",
     new Set(["argv", "exit"]),
   ],
@@ -291,6 +303,21 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
     "apps/web/src/features/roles/sourcing-run/sourcing-run-panel.tsx",
     new Set(["setInterval", "clearInterval"]),
+  ],
+  // The Triage refresh owner checks visible overlays and owns one browser timer.
+  [
+    "apps/web/src/features/triage/components/triage-refresher.tsx",
+    new Set(["getComputedStyle", "setInterval", "clearInterval"]),
+  ],
+  // TS1 selects a thread only where the list and thread sit side by side.
+  [
+    "apps/web/src/features/triage/components/inbox-list.tsx",
+    new Set(["matchMedia"]),
+  ],
+  // The reply search settles on one debounce timer before it navigates.
+  [
+    "apps/web/src/features/triage/components/list-controls.tsx",
+    new Set(["setTimeout", "clearTimeout"]),
   ],
   // Isolated synthetic child denies network while importing the actual manual CLI.
   ["scripts/providers/crustdata-probe-cases.ts", new Set(["fetch"])],
@@ -374,6 +401,8 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   ["apps/web/src/app/dev/design-system/page.tsx", new Set(["NODE_ENV"])],
   ["apps/web/src/proxy.ts", new Set(["NODE_ENV"])],
   ["scripts/providers/instantly-observe.ts", new Set(["INSTANTLY_API_KEY"])],
+  // TRI-13's owner-run spike reads only its key, once, and only under `--go`.
+  ["scripts/local/instantly-reply-spike.ts", new Set(["INSTANTLY_API_KEY"])],
   // Historical, manually invoked evidence tools. Each reads only its own key once;
   // these entries do not grant any runtime import or provider-call capability.
   [

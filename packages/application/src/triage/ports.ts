@@ -72,7 +72,45 @@ export type SendingReplyOutcome =
   | Readonly<{ code: SendingReplyAmbiguousCode; outcome: "ambiguous" }>;
 
 export interface SendingReplyPort {
+  readonly listSentReplies: (
+    request: SentReplyListRequest,
+  ) => Promise<SentReplyListOutcome>;
   readonly replyToEmail: (
     request: SendingReplyRequest,
   ) => Promise<SendingReplyOutcome>;
 }
+
+/**
+ * One page of a mailbox's sent history inside one provider thread, for
+ * reconciling a reply whose send answer was lost (§3.7). The adapter searches
+ * by thread because a Triage reply need not belong to a campaign.
+ */
+export type SentReplyListRequest = Readonly<{
+  createdFrom: Date;
+  createdThrough: Date;
+  cursor: string | null;
+  mailboxAddress: string;
+  threadId: string;
+}>;
+
+/** A sent email as the provider lists it. `bodyText` may be HTML. */
+export type SentReplyObservation = Readonly<{
+  bodyText: string;
+  createdAt: string;
+  emailId: string;
+  mailboxAddress: string;
+  subject: string;
+  threadId: string | null;
+}>;
+
+/**
+ * A listing that could not be read is never an empty one: reconciliation
+ * counts a pass without a match only from a listing it read to the end.
+ */
+export type SentReplyListOutcome =
+  | Readonly<{
+      items: readonly SentReplyObservation[];
+      nextCursor: string | null;
+      outcome: "listed";
+    }>
+  | Readonly<{ outcome: "unavailable" }>;

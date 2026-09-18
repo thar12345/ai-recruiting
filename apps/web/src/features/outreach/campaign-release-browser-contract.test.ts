@@ -25,6 +25,7 @@ describe("provider-free browser launch admission", () => {
         ...PROVIDER_FREE_TEST_OVERRIDES,
         APP_ORIGIN: "http://127.0.0.1:3102",
         SENDING_RELEASE_ENABLED: "1",
+        TRIAGE_INBOX_ENABLED: "",
       },
       reuseExistingServer: false,
       timeout: 120_000,
