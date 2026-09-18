@@ -270,11 +270,17 @@ test.describe("the Sourcing tab's chat", () => {
       }),
     ).toBeVisible();
     // The chip from the first turn is still the only one: a clarifying
-    // question changes nothing about the stored strategy.
+    // question changes nothing about the stored strategy. An exact match
+    // scopes this to the chip term itself, since a loose substring match
+    // also catches the member's message and the agent's earlier reply.
     await expect(
       page.getByText("Founding Account Executive", { exact: true }),
     ).toBeVisible();
-    expect(await page.getByText("Founding Account Executive").count()).toBe(1);
+    expect(
+      await page
+        .getByText("Founding Account Executive", { exact: true })
+        .count(),
+    ).toBe(1);
   });
 });
 

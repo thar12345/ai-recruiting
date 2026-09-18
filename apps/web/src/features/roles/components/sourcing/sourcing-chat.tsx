@@ -183,7 +183,7 @@ function TurnBubbles({
       <MemberBubble message={turn.memberMessage} t={t} />
       {turn.status === "succeeded" && turn.agentReply !== null ? (
         <AgentBubble t={t}>
-          {turn.agentReply}
+          <p>{turn.agentReply}</p>
           <AssumptionsList assumptions={turn.assumptions} t={t} />
         </AgentBubble>
       ) : null}
