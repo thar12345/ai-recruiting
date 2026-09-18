@@ -2,8 +2,11 @@ import type {
   LoadSourcingWorkspacePortResult,
   SaveSourcingStrategyEditPortCommand,
   SaveSourcingStrategyEditPortResult,
+  SetSourcingStrategyApprovalPortCommand,
+  SetSourcingStrategyApprovalPortResult,
   SourcingWorkspaceActor,
   SourcingWorkspacePort,
+  SourcingWorkspacePortApproval,
   SourcingWorkspacePortTurn,
   SourcingWorkspacePortVersion,
 } from "@provena/application";
@@ -53,6 +56,15 @@ const loadKeys = Object.freeze([
   "latestApprovedVersionId",
   "currentVersion",
   "turns",
+  "approval",
+  "runActive",
+] as const);
+
+const approvalKeys = Object.freeze([
+  "versionId",
+  "versionNumber",
+  "approvedAt",
+  "approvedByName",
 ] as const);
 
 const turnKeys = Object.freeze([
@@ -107,6 +119,26 @@ const saveOutcomes = Object.freeze([
   "role_locked",
   "role_not_found",
   "saved",
+] as const);
+
+const approvalSaveKeys = Object.freeze([
+  "outcome",
+  "strategyId",
+  "lockVersion",
+  "latestApprovedVersionId",
+] as const);
+
+const approvalOutcomes = Object.freeze([
+  "actor_forbidden",
+  "approved",
+  "conflict",
+  "invalid_request",
+  "role_brain_not_approved",
+  "role_locked",
+  "role_not_found",
+  "run_active",
+  "strategy_empty",
+  "withdrawn",
 ] as const);
 
 function fail(): never {
@@ -205,6 +237,22 @@ function mapTurns(value: unknown): readonly SourcingWorkspacePortTurn[] {
   return Object.freeze(value.map(mapTurn));
 }
 
+function mapApproval(value: unknown): SourcingWorkspacePortApproval | null {
+  if (value === null) return null;
+  if (!isRecord(value) || !hasExactKeys(value, approvalKeys)) fail();
+  return Object.freeze({
+    // The document carries an ISO string rather than a Date: it came back
+    // inside jsonb rather than as a column.
+    approvedAt: readIsoDate(value.approvedAt),
+    approvedByName: readNullableText(
+      value.approvedByName,
+      maximumMemberNameLength,
+    ),
+    versionId: readUuid(value.versionId),
+    versionNumber: readInteger(value.versionNumber, 1, maximumVersionNumber),
+  });
+}
+
 export function createSourcingWorkspaceRepository(
   execute: SourcingWorkspaceQueryExecutor,
   createError: SourcingWorkspaceErrorFactory,
@@ -234,7 +282,9 @@ export function createSourcingWorkspaceRepository(
             loaded.current_version_id as "currentVersionId",
             loaded.latest_approved_version_id as "latestApprovedVersionId",
             loaded.current_version_json as "currentVersion",
-            loaded.turns_json as "turns"
+            loaded.turns_json as "turns",
+            loaded.approval_json as "approval",
+            loaded.run_active as "runActive"
           from private.load_sourcing_workspace(
             ${actorMemberId}::pg_catalog.uuid,
             ${actorAuthUserId}::pg_catalog.uuid,
@@ -245,6 +295,7 @@ export function createSourcingWorkspaceRepository(
         const outcome = readMember(row.outcome, loadOutcomes);
         if (outcome !== "loaded") return Object.freeze({ outcome });
         return Object.freeze({
+          approval: mapApproval(row.approval),
           currentVersion: mapVersion(row.currentVersion),
           currentVersionId: readNullableUuid(row.currentVersionId),
           latestApprovedVersionId: readNullableUuid(
@@ -253,6 +304,7 @@ export function createSourcingWorkspaceRepository(
           lockVersion: readNullableBigInt(row.lockVersion),
           outcome,
           roleBrainApproved: readBoolean(row.roleBrainApproved),
+          runActive: readBoolean(row.runActive),
           strategyId: readNullableUuid(row.strategyId),
           turns: mapTurns(row.turns),
         });
@@ -323,6 +375,57 @@ export function createSourcingWorkspaceRepository(
             1,
             maximumVersionNumber,
           ),
+        });
+      } catch {
+        throw createError();
+      }
+    },
+
+    setSourcingStrategyApproval: async (
+      command: SetSourcingStrategyApprovalPortCommand,
+    ): Promise<SetSourcingStrategyApprovalPortResult> => {
+      try {
+        const actorMemberId = normalizeUuidInput(command.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
+        const roleId = normalizeUuidInput(command.roleId);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        const expectedCurrentVersionId = normalizeUuidInput(
+          command.expectedCurrentVersionId,
+        );
+        if (
+          actorMemberId === null ||
+          actorAuthUserId === null ||
+          roleId === null ||
+          correlationId === null ||
+          expectedCurrentVersionId === null
+        ) {
+          fail();
+        }
+
+        const rows = await execute`
+          select
+            approval.outcome,
+            approval.strategy_id as "strategyId",
+            approval.lock_version as "lockVersion",
+            approval.latest_approved_version_id as "latestApprovedVersionId"
+          from private.set_sourcing_strategy_approval(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${command.expectedLockVersion}::pg_catalog.int8,
+            ${expectedCurrentVersionId}::pg_catalog.uuid,
+            ${command.approved}::pg_catalog.bool,
+            ${correlationId}::pg_catalog.uuid
+          ) as approval
+        `;
+        const row = readSingleRow(rows, approvalSaveKeys);
+        return Object.freeze({
+          latestApprovedVersionId: readNullableUuid(
+            row.latestApprovedVersionId,
+          ),
+          lockVersion: readNullableBigInt(row.lockVersion),
+          outcome: readMember(row.outcome, approvalOutcomes),
+          strategyId: readNullableUuid(row.strategyId),
         });
       } catch {
         throw createError();

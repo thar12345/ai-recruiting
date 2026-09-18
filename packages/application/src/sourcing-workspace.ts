@@ -60,7 +60,18 @@ export type SourcingStrategyVersionSnapshot = Readonly<{
   versionNumber: number;
 }>;
 
+/** Who approved which version, when the approval pointer is set. */
+export type SourcingStrategyApprovalSnapshot = Readonly<{
+  approvedAt: Date;
+  /** Null when the approving Member carries no display name. */
+  approvedByName: string | null;
+  versionId: string;
+  versionNumber: number;
+}>;
+
 export type SourcingWorkspaceSnapshot = Readonly<{
+  /** Null while the approval pointer is unset, or points at an old version. */
+  approval: SourcingStrategyApprovalSnapshot | null;
   /** Null while the Role's strategy has not been opened by anything. */
   currentVersion: SourcingStrategyVersionSnapshot | null;
   currentVersionId: string | null;
@@ -70,6 +81,8 @@ export type SourcingWorkspaceSnapshot = Readonly<{
   lockVersion: bigint | null;
   /** The A2 operand this door re-checks rather than trusts from a lock. */
   roleBrainApproved: boolean;
+  /** Whether a search is currently running against this Role's strategy. */
+  runActive: boolean;
   strategyId: string | null;
   /** The newest twenty chat turns on this Role, oldest first. */
   turns: readonly SourcingChatTurnSnapshot[];
@@ -85,6 +98,14 @@ export type SourcingWorkspacePortVersion = Readonly<{
   id: string;
   source: string;
   spec: unknown;
+  versionNumber: number;
+}>;
+
+/** What the database handed back for the approval pointer, before parsing. */
+export type SourcingWorkspacePortApproval = Readonly<{
+  approvedAt: Date;
+  approvedByName: string | null;
+  versionId: string;
   versionNumber: number;
 }>;
 
@@ -106,12 +127,14 @@ export type SourcingWorkspacePortTurn = Readonly<{
 
 export type LoadSourcingWorkspacePortResult =
   | Readonly<{
+      approval: SourcingWorkspacePortApproval | null;
       currentVersion: SourcingWorkspacePortVersion | null;
       currentVersionId: string | null;
       latestApprovedVersionId: string | null;
       lockVersion: bigint | null;
       outcome: "loaded";
       roleBrainApproved: boolean;
+      runActive: boolean;
       strategyId: string | null;
       turns: readonly SourcingWorkspacePortTurn[];
     }>
@@ -146,6 +169,32 @@ export type SaveSourcingStrategyEditPortResult = Readonly<{
   versionNumber: number | null;
 }>;
 
+export type SetSourcingStrategyApprovalPortCommand = SourcingWorkspaceActor &
+  Readonly<{
+    approved: boolean;
+    correlationId: string;
+    expectedCurrentVersionId: string;
+    expectedLockVersion: bigint | null;
+    roleId: string;
+  }>;
+
+export type SetSourcingStrategyApprovalPortResult = Readonly<{
+  latestApprovedVersionId: string | null;
+  lockVersion: bigint | null;
+  outcome:
+    | "actor_forbidden"
+    | "approved"
+    | "conflict"
+    | "invalid_request"
+    | "role_brain_not_approved"
+    | "role_locked"
+    | "role_not_found"
+    | "run_active"
+    | "strategy_empty"
+    | "withdrawn";
+  strategyId: string | null;
+}>;
+
 export interface SourcingWorkspacePort {
   readonly loadSourcingWorkspace: (
     actor: SourcingWorkspaceActor,
@@ -154,6 +203,9 @@ export interface SourcingWorkspacePort {
   readonly saveSourcingStrategyEdit: (
     command: SaveSourcingStrategyEditPortCommand,
   ) => Promise<SaveSourcingStrategyEditPortResult>;
+  readonly setSourcingStrategyApproval: (
+    command: SetSourcingStrategyApprovalPortCommand,
+  ) => Promise<SetSourcingStrategyApprovalPortResult>;
 }
 
 export type SourcingWorkspaceForbidden = Readonly<{
@@ -191,6 +243,16 @@ export type SourcingWorkspaceInvalidSpec = Readonly<{
   kind: "validation";
 }>;
 
+export type SourcingWorkspaceStrategyEmpty = Readonly<{
+  code: "sourcing_workspace_strategy_empty";
+  kind: "validation";
+}>;
+
+export type SourcingWorkspaceRunActive = Readonly<{
+  code: "sourcing_workspace_run_active";
+  kind: "conflict";
+}>;
+
 const workspaceForbidden = Object.freeze({
   code: "sourcing_workspace_forbidden",
   kind: "forbidden",
@@ -220,6 +282,16 @@ const workspaceInvalidSpec = Object.freeze({
   code: "sourcing_workspace_invalid_spec",
   kind: "validation",
 } as const satisfies SourcingWorkspaceInvalidSpec);
+
+const workspaceStrategyEmpty = Object.freeze({
+  code: "sourcing_workspace_strategy_empty",
+  kind: "validation",
+} as const satisfies SourcingWorkspaceStrategyEmpty);
+
+const workspaceRunActive = Object.freeze({
+  code: "sourcing_workspace_run_active",
+  kind: "conflict",
+} as const satisfies SourcingWorkspaceRunActive);
 
 function readSource(value: string): SourcingStrategyVersionSource {
   if (!(sourcingStrategyVersionSources as readonly string[]).includes(value)) {
@@ -268,10 +340,23 @@ function toTurnSnapshot(
  * shows -- because the two mean different things: one Role has never been
  * touched, and the other has a row this deployable can no longer describe.
  */
+function toApprovalSnapshot(
+  approval: SourcingWorkspacePortApproval | null,
+): SourcingStrategyApprovalSnapshot | null {
+  if (approval === null) return null;
+  return Object.freeze({
+    approvedAt: approval.approvedAt,
+    approvedByName: approval.approvedByName,
+    versionId: approval.versionId,
+    versionNumber: approval.versionNumber,
+  });
+}
+
 function toSnapshot(
   result: Extract<LoadSourcingWorkspacePortResult, { outcome: "loaded" }>,
 ): SourcingWorkspaceSnapshot {
   return Object.freeze({
+    approval: toApprovalSnapshot(result.approval),
     currentVersion:
       result.currentVersion === null
         ? null
@@ -291,6 +376,7 @@ function toSnapshot(
     latestRun: null,
     lockVersion: result.lockVersion,
     roleBrainApproved: result.roleBrainApproved,
+    runActive: result.runActive,
     strategyId: result.strategyId,
     turns: Object.freeze(result.turns.map(toTurnSnapshot)),
   });
@@ -598,6 +684,121 @@ export async function removeSourcingStrategyFilter(
       });
     case "conflict":
       return Object.freeze({ error: workspaceConflict, ok: false });
+    case "invalid_request":
+      return Object.freeze({ error: workspaceInvalidSpec, ok: false });
+  }
+}
+
+export type SetSourcingStrategyApprovalCommand = SourcingWorkspaceActor &
+  Readonly<{
+    approved: boolean;
+    correlationId: string;
+    expectedCurrentVersionId: string;
+    expectedLockVersion: bigint | null;
+    roleId: string;
+  }>;
+
+export type SetSourcingStrategyApprovalResult =
+  | Readonly<{
+      latestApprovedVersionId: string | null;
+      lockVersion: bigint;
+      ok: true;
+      outcome: "approved" | "withdrawn";
+      strategyId: string;
+    }>
+  | Readonly<{
+      error:
+        | SourcingWorkspaceConflict
+        | SourcingWorkspaceForbidden
+        | SourcingWorkspaceInvalidSpec
+        | SourcingWorkspaceRoleBrainNotApproved
+        | SourcingWorkspaceRoleLocked
+        | SourcingWorkspaceRoleNotFound
+        | SourcingWorkspaceRunActive
+        | SourcingWorkspaceStrategyEmpty;
+      ok: false;
+    }>;
+
+/**
+ * Approve or withdraw approval of a Role's exact current strategy version.
+ *
+ * This re-reads the workspace and checks the caller's version and lock
+ * against what is actually current before calling the door, the same
+ * compare-and-swap pre-check `removeSourcingStrategyFilter` runs, and refuses
+ * approving a version with no filters in pure code before spending a write --
+ * the door re-checks both under lock, so a race lost here is refused again
+ * rather than trusted. Undo's run-active refusal has no equivalent pre-check:
+ * it is the door's own policy over `app.sourcing_runs`, not a property of the
+ * loaded spec.
+ */
+export async function setSourcingStrategyApproval(
+  port: SourcingWorkspacePort,
+  command: SetSourcingStrategyApprovalCommand,
+): Promise<SetSourcingStrategyApprovalResult> {
+  const loaded = await loadSourcingWorkspace(
+    port,
+    {
+      actorAuthUserId: command.actorAuthUserId,
+      actorMemberId: command.actorMemberId,
+    },
+    command.roleId,
+  );
+  if (!loaded.ok) return Object.freeze({ error: loaded.error, ok: false });
+
+  const snapshot = loaded.snapshot;
+  if (
+    snapshot.currentVersion === null ||
+    snapshot.currentVersionId !== command.expectedCurrentVersionId ||
+    (command.expectedLockVersion !== null &&
+      snapshot.lockVersion !== command.expectedLockVersion)
+  ) {
+    return Object.freeze({ error: workspaceConflict, ok: false });
+  }
+
+  if (command.approved && snapshot.currentVersion.spec.filters.length === 0) {
+    return Object.freeze({ error: workspaceStrategyEmpty, ok: false });
+  }
+
+  const result = await port.setSourcingStrategyApproval({
+    actorAuthUserId: command.actorAuthUserId,
+    actorMemberId: command.actorMemberId,
+    approved: command.approved,
+    correlationId: command.correlationId,
+    expectedCurrentVersionId: command.expectedCurrentVersionId,
+    expectedLockVersion: command.expectedLockVersion,
+    roleId: command.roleId,
+  });
+
+  switch (result.outcome) {
+    case "approved":
+    case "withdrawn":
+      if (result.strategyId === null || result.lockVersion === null) {
+        return Object.freeze({ error: workspaceInvalidSpec, ok: false });
+      }
+      return Object.freeze({
+        latestApprovedVersionId: result.latestApprovedVersionId,
+        lockVersion: result.lockVersion,
+        ok: true,
+        outcome: result.outcome,
+        strategyId: result.strategyId,
+      });
+    case "actor_forbidden":
+      return Object.freeze({ error: workspaceForbidden, ok: false });
+    case "role_not_found":
+      return Object.freeze({ error: workspaceRoleNotFound, ok: false });
+    case "role_locked":
+      return Object.freeze({ error: workspaceRoleLocked, ok: false });
+    case "role_brain_not_approved":
+      return Object.freeze({
+        error: workspaceRoleBrainNotApproved,
+        ok: false,
+      });
+    case "conflict":
+      return Object.freeze({ error: workspaceConflict, ok: false });
+    case "strategy_empty":
+      return Object.freeze({ error: workspaceStrategyEmpty, ok: false });
+    case "run_active":
+      return Object.freeze({ error: workspaceRunActive, ok: false });
     case "invalid_request":
       return Object.freeze({ error: workspaceInvalidSpec, ok: false });
   }

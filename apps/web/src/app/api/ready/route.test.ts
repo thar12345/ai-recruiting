@@ -204,6 +204,12 @@ function databaseHandle(
       versionId: null,
       versionNumber: null,
     }),
+    setSourcingStrategyApproval: vi.fn().mockResolvedValue({
+      latestApprovedVersionId: null,
+      lockVersion: null,
+      outcome: "actor_forbidden",
+      strategyId: null,
+    }),
     loadRoleOutreachSetup: vi.fn().mockResolvedValue(null),
     loadSendingConnectionSummary: vi.fn().mockResolvedValue(null),
     markPublished: vi.fn().mockResolvedValue("not_found"),

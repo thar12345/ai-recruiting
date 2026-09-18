@@ -2251,6 +2251,16 @@ export function createDatabase(
       }
       return sourcingWorkspace.saveSourcingStrategyEdit(...arguments_);
     },
+    setSourcingStrategyApproval: async (
+      ...arguments_: Parameters<
+        SourcingWorkspacePort["setSourcingStrategyApproval"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingWorkspace.setSourcingStrategyApproval(...arguments_);
+    },
     requestSourcingChatTurn: async (
       ...arguments_: Parameters<SourcingChatTurnPort["requestSourcingChatTurn"]>
     ) => {

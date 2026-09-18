@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type {
   SaveSourcingStrategyEditPortCommand,
+  SetSourcingStrategyApprovalPortCommand,
   SourcingWorkspaceActor,
 } from "@provena/application";
 
@@ -60,13 +61,22 @@ const storedTurn = Object.freeze({
   status: "succeeded",
 });
 
+const storedApproval = Object.freeze({
+  approvedAt: "2026-09-18T00:10:00.000Z",
+  approvedByName: "Sam Whitfield",
+  versionId,
+  versionNumber: 2,
+});
+
 const loadedRow = Object.freeze({
+  approval: storedApproval,
   currentVersion: storedVersion,
   currentVersionId: versionId,
-  latestApprovedVersionId: null,
+  latestApprovedVersionId: versionId,
   lockVersion: 1n,
   outcome: "loaded",
   roleBrainApproved: true,
+  runActive: false,
   strategyId,
   turns: Object.freeze([storedTurn]),
 });
@@ -110,6 +120,12 @@ describe("reading a stored strategy", () => {
     const { port } = repository([loadedRow]);
     const result = await port.loadSourcingWorkspace(actor, roleId);
     expect(result).toEqual({
+      approval: {
+        approvedAt: new Date("2026-09-18T00:10:00.000Z"),
+        approvedByName: "Sam Whitfield",
+        versionId,
+        versionNumber: 2,
+      },
       currentVersion: {
         changeReason: "Removed the last filter chip",
         createdAt: new Date("2026-09-17T15:00:00.000Z"),
@@ -122,10 +138,11 @@ describe("reading a stored strategy", () => {
         versionNumber: 2,
       },
       currentVersionId: versionId,
-      latestApprovedVersionId: null,
+      latestApprovedVersionId: versionId,
       lockVersion: 1n,
       outcome: "loaded",
       roleBrainApproved: true,
+      runActive: false,
       strategyId,
       turns: [
         {
@@ -148,24 +165,28 @@ describe("reading a stored strategy", () => {
   it("maps a Role with no strategy root", async () => {
     const { port } = repository([
       Object.freeze({
+        approval: null,
         currentVersion: null,
         currentVersionId: null,
         latestApprovedVersionId: null,
         lockVersion: null,
         outcome: "loaded",
         roleBrainApproved: true,
+        runActive: false,
         strategyId: null,
         turns: Object.freeze([]),
       }),
     ]);
     const result = await port.loadSourcingWorkspace(actor, roleId);
     expect(result).toEqual({
+      approval: null,
       currentVersion: null,
       currentVersionId: null,
       latestApprovedVersionId: null,
       lockVersion: null,
       outcome: "loaded",
       roleBrainApproved: true,
+      runActive: false,
       strategyId: null,
       turns: [],
     });
@@ -174,12 +195,14 @@ describe("reading a stored strategy", () => {
   it("maps actor_forbidden without reading strategy columns", async () => {
     const { port } = repository([
       Object.freeze({
+        approval: null,
         currentVersion: null,
         currentVersionId: null,
         latestApprovedVersionId: null,
         lockVersion: null,
         outcome: "actor_forbidden",
         roleBrainApproved: null,
+        runActive: null,
         strategyId: null,
         turns: null,
       }),
@@ -239,5 +262,92 @@ describe("saving a strategy edit", () => {
     await expect(port.saveSourcingStrategyEdit(command)).rejects.toThrow(
       safeDatabaseError,
     );
+  });
+});
+
+const approvalCommand: SetSourcingStrategyApprovalPortCommand = Object.freeze({
+  ...actor,
+  approved: true,
+  correlationId,
+  expectedCurrentVersionId: versionId,
+  expectedLockVersion: 1n,
+  roleId,
+});
+
+const approvedRow = Object.freeze({
+  latestApprovedVersionId: versionId,
+  lockVersion: 2n,
+  outcome: "approved",
+  strategyId,
+});
+
+describe("approving a strategy version", () => {
+  it("passes the exact operands and maps the approved row", async () => {
+    const { execute, port } = repository([approvedRow]);
+    const result = await port.setSourcingStrategyApproval(approvalCommand);
+    expect(result).toEqual({
+      latestApprovedVersionId: versionId,
+      lockVersion: 2n,
+      outcome: "approved",
+      strategyId,
+    });
+    const [, ...values] = execute.mock.calls[0]!;
+    expect(values).toContain(true);
+    expect(values).toContain(versionId);
+  });
+
+  it("maps a withdrawn outcome with a null pointer", async () => {
+    const { port } = repository([
+      Object.freeze({
+        latestApprovedVersionId: null,
+        lockVersion: 3n,
+        outcome: "withdrawn",
+        strategyId,
+      }),
+    ]);
+    const result = await port.setSourcingStrategyApproval({
+      ...approvalCommand,
+      approved: false,
+    });
+    expect(result).toEqual({
+      latestApprovedVersionId: null,
+      lockVersion: 3n,
+      outcome: "withdrawn",
+      strategyId,
+    });
+  });
+
+  it("maps a refusal with no pointer or lock", async () => {
+    const { port } = repository([
+      Object.freeze({
+        latestApprovedVersionId: null,
+        lockVersion: null,
+        outcome: "run_active",
+        strategyId,
+      }),
+    ]);
+    const result = await port.setSourcingStrategyApproval({
+      ...approvalCommand,
+      approved: false,
+    });
+    expect(result.outcome).toBe("run_active");
+  });
+
+  it("rejects a missing expected version before it reaches the database", async () => {
+    const { execute, port } = repository([approvedRow]);
+    await expect(
+      port.setSourcingStrategyApproval({
+        ...approvalCommand,
+        expectedCurrentVersionId: "not-a-uuid",
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("wraps an unrecognised outcome as the caller's runtime error", async () => {
+    const { port } = repository([{ ...approvedRow, outcome: "unknown" }]);
+    await expect(
+      port.setSourcingStrategyApproval(approvalCommand),
+    ).rejects.toThrow(safeDatabaseError);
   });
 });
