@@ -531,8 +531,8 @@ select is(
     'latestReplyFromDifferentAddress', 'providerStopPending', 'reopenedAt', 'status', 'triageState'],
   'thread facts are exactly the thirteen TRI-01 keys');
 select is(pg_temp.d('thread-t1') -> 'thread' -> 'availability',
-  '{"closingDetails": true, "submission": true, "replySend": false, "unmatchedLinking": true}'::jsonb,
-  'R6: the phase-two groups are available and reply sending is not yet');
+  '{"closingDetails": true, "submission": true, "replySend": true, "unmatchedLinking": true}'::jsonb,
+  'R6: the phase-two groups and reply sending are available');
 select ok(
   (pg_temp.d('thread-t1') -> 'thread' -> 'acknowledgement' ->> 'refused') = 'false'
   and (pg_temp.d('thread-t1') -> 'thread' -> 'acknowledgement' ->> 'handoffState') = 'pending'

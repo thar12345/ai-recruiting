@@ -73,6 +73,7 @@ function database(): MessageDraftStorePort {
     deadLetterMessageDraft: vi
       .fn()
       .mockResolvedValue({ outcome: "dead_lettered" }),
+    discardMessageDraft: vi.fn(),
     failMessageDraft: vi.fn().mockResolvedValue({ outcome: "failed" }),
     requestMessageDraft: vi.fn(),
   };

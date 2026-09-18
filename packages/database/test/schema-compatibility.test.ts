@@ -13,13 +13,15 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts the reply classification prompt activation after Triage decisions", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260917060000");
-    // Activating the reviewed prompt changes a lifecycle timestamp only, so the
-    // web minimum stays at Triage decisions and submission.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917050000");
+  it("accepts Triage reply sends after Triage decisions and submission", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260917070000");
+    // The web reads the thread document's reply-send facts, which an earlier
+    // exact reader rejects and an earlier database does not fill, so a web
+    // runtime cannot run against an older database.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917070000");
     // The worker attaches late reply content through a command the late reply
-    // content revision adds; nothing it runs today needs a later revision.
+    // content revision adds; the reply-send worker raises this minimum when it
+    // lands.
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917044000");
     // Only the web and worker minimums carry these raises, so the stored
     // compatibility floor does not move past the Strategy and Sourcing removal:

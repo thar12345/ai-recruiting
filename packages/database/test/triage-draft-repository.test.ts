@@ -272,6 +272,145 @@ const regeneration = {
   previousDraftText: "Priya is an engineer.",
 };
 
+function replyInput(overrides: Record<string, unknown> = {}) {
+  return {
+    companyBrainSummary: "Builds developer tooling.",
+    companyDomain: "warp.dev",
+    companyName: "Warp",
+    draftKind: "candidate_reply",
+    messages: [
+      {
+        body: "Hi Priya, a Staff role at Warp.",
+        direction: "outbound",
+        isLatestReply: false,
+        occurredAt: at,
+        senderKind: "mailbox",
+      },
+      {
+        body: "What is the team like?",
+        direction: "inbound",
+        isLatestReply: true,
+        occurredAt: at,
+        senderKind: "candidate",
+      },
+    ],
+    regeneration: null,
+    roleBrainSellingPoints: ["Remote-first engineering team"],
+    roleTitle: "Staff Platform Engineer",
+    schedulingUrl: "https://cal.example/warp",
+    sender: { firstName: "Sam", lastName: "Lee", title: "Head of Talent" },
+    ...overrides,
+  };
+}
+
+const replyRegeneration = {
+  complaint: {
+    structuredFeedback: {
+      complaints: ["wrong_tone"],
+      draftKind: "candidate_reply",
+      wantedInstead: "Warmer",
+    },
+    text: "Too formal.",
+  },
+  previousDraftText: "Dear candidate.",
+};
+
+describe("claimMessageDraft for a reply", () => {
+  it("maps a reply claim with its anti-patterns and grounding sources", async () => {
+    const { port } = repository([
+      claimRow({
+        antiPatterns: ["Agency-only background"],
+        draftKind: "candidate_reply",
+        input: replyInput({ regeneration: replyRegeneration }),
+      }),
+    ]);
+
+    await expect(
+      port.claimMessageDraft({ jobId: ids.job }),
+    ).resolves.toMatchObject({
+      claim: {
+        antiPatterns: ["Agency-only background"],
+        draftKind: "candidate_reply",
+        input: replyInput({ regeneration: replyRegeneration }),
+      },
+      outcome: "claimed",
+    });
+  });
+
+  it("maps a thread whose latest reply had no body and a Company with no Brain", async () => {
+    const [outbound] = replyInput().messages;
+    const { port } = repository([
+      claimRow({
+        draftKind: "candidate_reply",
+        input: replyInput({
+          companyBrainSummary: null,
+          companyDomain: null,
+          messages: [outbound],
+          roleBrainSellingPoints: [],
+          schedulingUrl: null,
+        }),
+      }),
+    ]);
+
+    await expect(
+      port.claimMessageDraft({ jobId: ids.job }),
+    ).resolves.toMatchObject({ outcome: "claimed" });
+  });
+
+  it.each([
+    [
+      "a note complaint on a reply",
+      replyInput({
+        regeneration: {
+          ...replyRegeneration,
+          complaint: {
+            ...replyRegeneration.complaint,
+            structuredFeedback: {
+              ...replyRegeneration.complaint.structuredFeedback,
+              complaints: ["too_generic"],
+            },
+          },
+        },
+      }),
+    ],
+    ["a note's complaint kind on a reply", replyInput({ regeneration })],
+    [
+      "two latest replies",
+      replyInput({
+        messages: replyInput().messages.map((message) => ({
+          ...message,
+          isLatestReply: true,
+        })),
+      }),
+    ],
+    [
+      "an outbound message from the candidate",
+      replyInput({
+        messages: [{ ...replyInput().messages[0], senderKind: "candidate" }],
+      }),
+    ],
+    [
+      "a message without a body",
+      replyInput({
+        messages: [{ ...replyInput().messages[1], body: null }],
+      }),
+    ],
+    [
+      "a missing sender title",
+      replyInput({ sender: { firstName: "Sam", lastName: "Lee" } }),
+    ],
+    ["a profile in the input", { ...replyInput(), profileSnapshotText: "x" }],
+  ])("fails closed on %s", async (_name, replyClaimInput) => {
+    const { port } = repository([
+      claimRow({ draftKind: "candidate_reply", input: replyClaimInput }),
+    ]);
+
+    await expect(port.claimMessageDraft({ jobId: ids.job })).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
+});
+
 describe("claimMessageDraft", () => {
   it("maps a claim and sends only the job", async () => {
     const { execute, port } = repository([claimRow()]);
@@ -355,7 +494,12 @@ describe("claimMessageDraft", () => {
 
   it.each([
     ["another job", claimRow({ jobId: ids.draft })],
-    ["a reply draft", claimRow({ draftKind: "candidate_reply" })],
+    [
+      "a reply kind with a note's input",
+      claimRow({ draftKind: "candidate_reply" }),
+    ],
+    ["a note kind with a reply's input", claimRow({ input: replyInput() })],
+    ["an unknown kind", claimRow({ draftKind: "intro_email" })],
     ["anti-patterns for a note", claimRow({ antiPatterns: ["x"] })],
     ["a Brain in the input", claimRow({ input: { ...input(), brain: "x" } })],
     [
@@ -573,6 +717,92 @@ describe("deadLetterMessageDraft", () => {
   });
 });
 
+describe("discardMessageDraft", () => {
+  const discard = Object.freeze({
+    actor,
+    correlationId: ids.correlation,
+    draftId: ids.draft.toUpperCase(),
+    idempotencyKey: ids.idempotency,
+  });
+
+  it("discards a draft and sends normalized arguments", async () => {
+    const { execute, port } = repository([
+      { draftId: ids.draft, outcome: "discarded", wasReplayed: false },
+    ]);
+
+    await expect(port.discardMessageDraft(discard)).resolves.toStrictEqual({
+      outcome: "discarded",
+    });
+    expect(sql(execute)).toContain("from private.discard_message_draft(");
+    expect(execute.mock.calls[0]?.slice(1)).toStrictEqual([
+      ids.member,
+      ids.authUser,
+      ids.draft,
+      ids.idempotency,
+      ids.correlation,
+    ]);
+  });
+
+  it("maps a replay and an earlier discard", async () => {
+    const { port } = repository([
+      { draftId: ids.draft, outcome: "already_discarded", wasReplayed: true },
+    ]);
+
+    await expect(port.discardMessageDraft(discard)).resolves.toStrictEqual({
+      outcome: "already_discarded",
+    });
+  });
+
+  it.each(["actor_forbidden", "not_found", "triage_conflict"])(
+    "maps %s",
+    async (outcome) => {
+      const { port } = repository([
+        { draftId: null, outcome, wasReplayed: false },
+      ]);
+
+      await expect(port.discardMessageDraft(discard)).resolves.toStrictEqual({
+        outcome,
+      });
+    },
+  );
+
+  it("refuses malformed input without querying", async () => {
+    const { execute, port } = repository([]);
+
+    await expect(
+      port.discardMessageDraft({ ...discard, draftId: "x" }),
+    ).resolves.toStrictEqual({ outcome: "not_found" });
+    await expect(
+      port.discardMessageDraft({
+        ...discard,
+        actor: { ...actor, actorMemberId: "x" },
+      }),
+    ).resolves.toStrictEqual({ outcome: "actor_forbidden" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "another draft",
+      { draftId: ids.job, outcome: "discarded", wasReplayed: false },
+    ],
+    [
+      "a refusal naming a draft",
+      { draftId: ids.draft, outcome: "not_found", wasReplayed: false },
+    ],
+    [
+      "an unknown outcome",
+      { draftId: ids.draft, outcome: "deleted", wasReplayed: false },
+    ],
+  ])("fails closed on %s", async (_name, row) => {
+    const { port } = repository([row]);
+
+    await expect(port.discardMessageDraft(discard)).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
+});
+
 describe("loadMessageDraftState", () => {
   const query: LoadMessageDraftStateQuery = Object.freeze({
     actor,
@@ -585,12 +815,14 @@ describe("loadMessageDraftState", () => {
     createdAt: at,
     errorCode: null,
     jobId: ids.job,
+    sourceReplyMessageId: ids.event,
     status: "succeeded",
     triggerKind: "regenerate",
   };
   const draft = {
     draftId: ids.draft,
     regeneratedFromDraftId: ids.event,
+    sourceReplyMessageId: ids.event,
     sources: [
       { label: "profile", type: "profile_snapshot" },
       { label: "reply", type: "message" },
@@ -665,6 +897,19 @@ describe("loadMessageDraftState", () => {
     });
   });
 
+  it("maps a reply draft's thread and Brain sources", async () => {
+    const sources = [
+      { label: "thread", type: "message" },
+      { label: "role_brain", type: "role_brain_version" },
+      { label: "company_brain", type: "company_brain_version" },
+    ];
+    const { port } = repository(document({ draft: { ...draft, sources } }));
+
+    await expect(
+      port.loadMessageDraftState({ ...query, draftKind: "candidate_reply" }),
+    ).resolves.toMatchObject({ draft: { sources } });
+  });
+
   it.each([
     "actor_forbidden",
     "invalid_request",
@@ -734,6 +979,15 @@ describe("loadMessageDraftState", () => {
         draft: {
           ...draft,
           sources: [{ label: "brain", type: "role_brain_version" }],
+        },
+      },
+    ],
+    [
+      "a mailbox source",
+      {
+        draft: {
+          ...draft,
+          sources: [{ label: "mailbox", type: "sending_inbox" }],
         },
       },
     ],

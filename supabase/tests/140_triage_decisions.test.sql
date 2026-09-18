@@ -995,8 +995,8 @@ select is(
     'handledByDisplayName', 'reopenedAt', 'reopenedFromOutcome', 'submissionId', 'submissionNote', 'text'],
   'the closing group gains exactly closeReasonSource');
 select is(pg_temp.d('thread-1') #> '{thread,availability}',
-  '{"closingDetails": true, "submission": true, "replySend": false, "unmatchedLinking": true}'::jsonb,
-  'closing details, submission and unmatched linking are available; reply send is not');
+  '{"closingDetails": true, "submission": true, "replySend": true, "unmatchedLinking": true}'::jsonb,
+  'closing details, submission, unmatched linking and, since migration 3, reply send are available');
 select ok(
   pg_temp.d('thread-1') #>> '{thread,companySlug}' = 'triage-decisions-company-a'
   and pg_temp.d('thread-1') #> '{thread,declineAntiPatterns}' = pg_catalog.jsonb_build_array(

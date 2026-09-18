@@ -59,11 +59,12 @@ function thread(
       refused: false,
     },
     actionRow: {
-      latestReplySendRefusalCode: null,
-      latestReplySendState: null,
+      latestReplySend: null,
       mailboxUsable: null,
       providerConnected: null,
-      replySendEnabled: null,
+      recipientUnverified: null,
+      replyComposer: null,
+      replySendBlockedBySiblingThread: null,
       submissionInFlight: null,
     },
     availability: {

@@ -141,6 +141,7 @@ values
   ('suppression_events'),
   ('transcript_lines'),
   ('triage_edge_cases'),
+  ('triage_reply_sends'),
   ('webhook_dedupe_keys'),
   ('webhook_inbox');
 

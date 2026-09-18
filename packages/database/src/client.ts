@@ -67,6 +67,7 @@ import type {
   TriageDecisionStorePort,
   MessageDraftStorePort,
   MessageDraftStatePort,
+  TriageReplySendStorePort,
   UnmatchedReplyStorePort,
   UnmatchedReplyReadPort,
   RoleSubmissionsReadPort,
@@ -197,6 +198,7 @@ import { createTriageDecisionRepository } from "./triage-decision-repository.ts"
 import { createTriageDraftRepository } from "./triage-draft-repository.ts";
 import { createTriageIntakeRepository } from "./triage-intake-repository.ts";
 import { createTriageReadRepository } from "./triage-read-repository.ts";
+import { createTriageReplySendRepository } from "./triage-reply-send-repository.ts";
 import { createTriageThreadRepository } from "./triage-thread-repository.ts";
 import { createTriageUnmatchedRepository } from "./triage-unmatched-repository.ts";
 import {
@@ -318,6 +320,7 @@ export interface Database
     TriageDecisionStorePort,
     MessageDraftStorePort,
     MessageDraftStatePort,
+    TriageReplySendStorePort,
     UnmatchedReplyStorePort,
     UnmatchedReplyReadPort,
     RoleSubmissionsReadPort,
@@ -742,6 +745,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const triageUnmatched = createTriageUnmatchedRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const triageReplySends = createTriageReplySendRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -1777,6 +1784,12 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return triageDrafts.requestMessageDraft(...arguments_);
     },
+    discardMessageDraft: async (
+      ...arguments_: Parameters<MessageDraftStorePort["discardMessageDraft"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageDrafts.discardMessageDraft(...arguments_);
+    },
     loadMessageDraftState: async (
       ...arguments_: Parameters<MessageDraftStatePort["loadMessageDraftState"]>
     ) => {
@@ -1840,6 +1853,79 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return triageDrafts.deadLetterMessageDraft(...arguments_);
+    },
+    requestTriageReplySend: async (
+      ...arguments_: Parameters<
+        TriageReplySendStorePort["requestTriageReplySend"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageReplySends.requestTriageReplySend(...arguments_);
+    },
+    claimTriageReplySend: async (
+      ...arguments_: Parameters<
+        TriageReplySendStorePort["claimTriageReplySend"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageReplySends.claimTriageReplySend(...arguments_);
+    },
+    recordTriageReplySent: async (
+      ...arguments_: Parameters<
+        TriageReplySendStorePort["recordTriageReplySent"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageReplySends.recordTriageReplySent(...arguments_);
+    },
+    settleTriageReplySend: async (
+      ...arguments_: Parameters<
+        TriageReplySendStorePort["settleTriageReplySend"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageReplySends.settleTriageReplySend(...arguments_);
+    },
+    recordAmbiguousTriageReplySent: async (
+      ...arguments_: Parameters<
+        TriageReplySendStorePort["recordAmbiguousTriageReplySent"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageReplySends.recordAmbiguousTriageReplySent(...arguments_);
+    },
+    settleUnmatchedAmbiguousTriageReplySend: async (
+      ...arguments_: Parameters<
+        TriageReplySendStorePort["settleUnmatchedAmbiguousTriageReplySend"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageReplySends.settleUnmatchedAmbiguousTriageReplySend(
+        ...arguments_,
+      );
+    },
+    listTriageReplySendsDue: async (
+      ...arguments_: Parameters<
+        TriageReplySendStorePort["listTriageReplySendsDue"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageReplySends.listTriageReplySendsDue(...arguments_);
+    },
+    listAmbiguousTriageReplySendsDue: async (
+      ...arguments_: Parameters<
+        TriageReplySendStorePort["listAmbiguousTriageReplySendsDue"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageReplySends.listAmbiguousTriageReplySendsDue(...arguments_);
     },
     loadSendSnapshot: async (
       ...arguments_: Parameters<SendingFactStore["loadSendSnapshot"]>

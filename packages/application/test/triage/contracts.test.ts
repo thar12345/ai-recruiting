@@ -171,11 +171,14 @@ describe("triage closed sets", () => {
       "thread_closed",
       "thread_unmatched",
       "no_inbound_to_answer",
+      "recipient_unverified",
     ]);
     expect(triageReplySendClaimRefusals).toStrictEqual([
       "mailbox_unusable",
       "person_suppressed",
       "provider_disconnected",
+      "recipient_unverified",
+      "send_expired",
     ]);
     expect(triageReplyProviderEffectName).toBe("instantly_email_reply");
   });

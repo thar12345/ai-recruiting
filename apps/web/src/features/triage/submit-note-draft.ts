@@ -52,6 +52,10 @@ function toDraft(draft: LoadedDraftState["draft"]): SubmitNoteDraft | null {
   if (draft === null) return null;
   const sources: ("profile" | "reply")[] = [];
   for (const source of draft.sources) {
+    // A submission note is grounded in the profile and the candidate's replies
+    // alone; a reply draft's thread and Brain sources are named by its own
+    // composer, not here.
+    if (source.label !== "profile" && source.label !== "reply") continue;
     if (!sources.includes(source.label)) sources.push(source.label);
   }
   return Object.freeze({

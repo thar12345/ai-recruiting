@@ -534,6 +534,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.triage_reply_sends",
+      "disposition": "exported"
+    },
+    {
       "name": "app.triggered_suppression_applications",
       "disposition": "exported"
     },

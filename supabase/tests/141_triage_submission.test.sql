@@ -28,7 +28,7 @@
 -- - a submission leaving `awaiting_delivery`: delivery is not built, so Submit
 --   succeeding again after the first submission settles cannot be reached; the
 --   refusal while it is in flight is asserted;
--- - a `candidate_reply` job: its request is refused as `prompt_unavailable`.
+-- - a `candidate_reply` job: its prompt is inactive here; suite 144 drafts one.
 begin;
 select plan(83);
 grant provena_web, provena_worker to postgres with inherit false, set true;
@@ -572,7 +572,7 @@ select ok(
 select is(pg_temp.dv('rq-1-in-progress', 'outcome'), 'draft_in_progress',
   'one live drafting job per candidacy and kind: a second request is refused');
 select is(pg_temp.dv('rq-reply-kind', 'outcome'), 'prompt_unavailable',
-  'a reply draft is refused: migration 2 has no reply prompt, so no candidate_reply job exists');
+  'a reply draft is refused while its prompt is inactive, so no candidate_reply job exists');
 select is(pg_temp.dv('rq-bad-kind', 'outcome') || ',' || pg_temp.dv('rq-complaint-without-draft', 'outcome'),
   'invalid_request,invalid_request',
   'an unknown draft kind and a complaint without a previous draft are invalid');

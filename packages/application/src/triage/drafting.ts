@@ -243,6 +243,30 @@ export type RequestMessageDraftPortResult =
     }>
   | Readonly<{ outcome: RequestMessageDraftRefusal }>;
 
+/**
+ * `private.discard_message_draft`. A draft that was sent, used by a
+ * submission, or frozen on a live send answers `triage_conflict`, as does the
+ * same idempotency key for another request.
+ */
+export type DiscardMessageDraftCommand = Readonly<{
+  actor: TriageActor;
+  correlationId: string;
+  draftId: string;
+  idempotencyKey: string;
+}>;
+
+export const discardMessageDraftOutcomes = Object.freeze([
+  "actor_forbidden",
+  "already_discarded",
+  "discarded",
+  "not_found",
+  "triage_conflict",
+] as const);
+
+export type DiscardMessageDraftPortResult = Readonly<{
+  outcome: (typeof discardMessageDraftOutcomes)[number];
+}>;
+
 export interface MessageDraftStorePort {
   /** The database clock grants and judges the lease, so no `now` is passed. */
   readonly claimMessageDraft: (
@@ -251,6 +275,9 @@ export interface MessageDraftStorePort {
   readonly completeMessageDraft: (
     command: CompleteMessageDraftCommand,
   ) => Promise<CompleteMessageDraftPortResult>;
+  readonly discardMessageDraft: (
+    command: DiscardMessageDraftCommand,
+  ) => Promise<DiscardMessageDraftPortResult>;
   readonly deadLetterMessageDraft: (
     jobId: string,
   ) => Promise<DeadLetterMessageDraftPortResult>;
@@ -262,9 +289,17 @@ export interface MessageDraftStorePort {
   ) => Promise<RequestMessageDraftPortResult>;
 }
 
+/**
+ * A note is grounded in the profile and the candidate's replies; a reply draft
+ * in both sides of the thread and the two Brains. The mailbox person a reply
+ * is written as is kept on the AI run, not listed here.
+ */
 export type MessageDraftSource = Readonly<
   | { label: "profile"; type: "profile_snapshot" }
   | { label: "reply"; type: "message" }
+  | { label: "thread"; type: "message" }
+  | { label: "role_brain"; type: "role_brain_version" }
+  | { label: "company_brain"; type: "company_brain_version" }
 >;
 
 /** The newest job for the thread's candidacy and the kind asked about. */
@@ -273,6 +308,8 @@ export type MessageDraftJobState = Readonly<{
   createdAt: string;
   errorCode: MessageDraftErrorCode | null;
   jobId: string;
+  /** The reply the job was requested on. */
+  sourceReplyMessageId: string;
   status: MessageDraftJobStatus;
   triggerKind: MessageDraftTriggerKind;
 }>;
@@ -281,6 +318,11 @@ export type MessageDraftJobState = Readonly<{
 export type MessageDraftView = Readonly<{
   draftId: string;
   regeneratedFromDraftId: string | null;
+  /**
+   * The reply the draft answers, so a draft written before the candidate wrote
+   * again can be told apart from a current one.
+   */
+  sourceReplyMessageId: string;
   sources: readonly MessageDraftSource[];
   status: Exclude<MessageDraftStatus, "discarded">;
   text: string;
