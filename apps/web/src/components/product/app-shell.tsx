@@ -1,10 +1,16 @@
 "use client";
 
-import { useSyncExternalStore, type ComponentType } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentType,
+} from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import {
   BriefcaseBusinessIcon,
   Building2Icon,
@@ -32,6 +38,7 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
@@ -87,9 +94,23 @@ type AppShellMember = Readonly<{
 export function AppShell({
   children,
   member,
+  readTriageUnread,
+  triageUnread,
 }: {
   children: React.ReactNode;
   member: AppShellMember;
+  /**
+   * Reads the badge again after the Member moves to another page, because
+   * navigation does not redraw the layout that supplied `triageUnread`. Null
+   * while the inbox gate is closed.
+   */
+  readTriageUnread: (() => Promise<number | null>) | null;
+  /**
+   * Unread open Triage threads plus unmatched ones under the Member's scope.
+   * Null when the inbox gate is closed, the read failed or the count is zero,
+   * and then no badge is drawn.
+   */
+  triageUnread: number | null;
 }) {
   const t = useTranslations("Product.Shell");
   const draftStore = useSequenceDraftStore();
@@ -121,7 +142,10 @@ export function AppShell({
           <SidebarGroup>
             <SidebarGroupContent>
               <nav aria-label={t("navigationLabel")}>
-                <PrimaryNavigation />
+                <PrimaryNavigation
+                  readTriageUnread={readTriageUnread}
+                  triageUnread={triageUnread}
+                />
               </nav>
             </SidebarGroupContent>
           </SidebarGroup>
@@ -193,9 +217,53 @@ export function AppShell({
   );
 }
 
-function PrimaryNavigation() {
+/**
+ * The badge count the layout drew, replaced by a fresh read on every change of
+ * page. A newer count from the layout (a refresh) wins, and a read that fails
+ * draws no badge rather than zero.
+ */
+function useTriageUnread(
+  pathname: string,
+  fromLayout: number | null,
+  read: (() => Promise<number | null>) | null,
+): number | null {
+  const [state, setState] = useState({ count: fromLayout, fromLayout });
+  if (state.fromLayout !== fromLayout) {
+    setState({ count: fromLayout, fromLayout });
+  }
+  const drawnPathname = useRef(pathname);
+
+  useEffect(() => {
+    if (read === null || drawnPathname.current === pathname) return;
+    drawnPathname.current = pathname;
+    let current = true;
+    const settle = (count: number | null) => {
+      if (current) setState((previous) => ({ ...previous, count }));
+    };
+    read().then(settle, () => settle(null));
+    return () => {
+      current = false;
+    };
+  }, [pathname, read]);
+
+  return state.count;
+}
+
+function PrimaryNavigation({
+  readTriageUnread,
+  triageUnread: triageUnreadFromLayout,
+}: {
+  readTriageUnread: (() => Promise<number | null>) | null;
+  triageUnread: number | null;
+}) {
   const pathname = usePathname();
+  const triageUnread = useTriageUnread(
+    pathname,
+    triageUnreadFromLayout,
+    readTriageUnread,
+  );
   const t = useTranslations("Product.Shell");
+  const format = useFormatter();
   const { isMobile, setOpenMobile } = useSidebar();
 
   function closeMobileNavigation() {
@@ -210,17 +278,36 @@ function PrimaryNavigation() {
         const Icon = item.icon;
         const isActive =
           pathname === item.href || pathname.startsWith(`${item.href}/`);
+        const badge =
+          item.href === "/triage" && triageUnread !== null && triageUnread > 0
+            ? triageUnread
+            : null;
 
         return (
           <SidebarMenuItem key={item.href}>
             <SidebarMenuButton
-              render={<Link href={item.href} onClick={closeMobileNavigation} />}
+              render={
+                <Link
+                  href={item.href}
+                  onClick={closeMobileNavigation}
+                  aria-label={
+                    badge === null
+                      ? undefined
+                      : t("triageUnread", { count: badge })
+                  }
+                />
+              }
               isActive={isActive}
               tooltip={t(item.labelKey)}
             >
               <Icon />
               <span>{t(item.labelKey)}</span>
             </SidebarMenuButton>
+            {badge === null ? null : (
+              <SidebarMenuBadge variant="primary" aria-hidden="true">
+                {format.number(badge)}
+              </SidebarMenuBadge>
+            )}
           </SidebarMenuItem>
         );
       })}

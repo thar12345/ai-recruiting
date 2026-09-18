@@ -1427,6 +1427,66 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 189"]),
     version: "20260917042941",
   }),
+  Object.freeze({
+    filename: "20260917043000_count_unmatched_replies_by_receiving_mailbox.sql",
+    name: "count_unmatched_replies_by_receiving_mailbox",
+    statements: Object.freeze(["select 190"]),
+    version: "20260917043000",
+  }),
+  Object.freeze({
+    filename: "20260917044000_attach_late_reply_content.sql",
+    name: "attach_late_reply_content",
+    statements: Object.freeze(["select 191"]),
+    version: "20260917044000",
+  }),
+  Object.freeze({
+    filename: "20260917050000_triage_decisions_and_submission.sql",
+    name: "triage_decisions_and_submission",
+    statements: Object.freeze(["select 192"]),
+    version: "20260917050000",
+  }),
+  Object.freeze({
+    filename: "20260917060000_activate_triage_reply_classification_prompt.sql",
+    name: "activate_triage_reply_classification_prompt",
+    statements: Object.freeze(["select 193"]),
+    version: "20260917060000",
+  }),
+  Object.freeze({
+    filename: "20260917070000_triage_reply_send.sql",
+    name: "triage_reply_send",
+    statements: Object.freeze(["select 194"]),
+    version: "20260917070000",
+  }),
+  Object.freeze({
+    filename: "20260917080000_project_triage_outcome_on_members.sql",
+    name: "project_triage_outcome_on_members",
+    statements: Object.freeze(["select 195"]),
+    version: "20260917080000",
+  }),
+  Object.freeze({
+    filename: "20260917090000_activate_triage_submission_note_prompt.sql",
+    name: "activate_triage_submission_note_prompt",
+    statements: Object.freeze(["select 196"]),
+    version: "20260917090000",
+  }),
+  Object.freeze({
+    filename: "20260917100000_show_the_reply_sender_address.sql",
+    name: "show_the_reply_sender_address",
+    statements: Object.freeze(["select 197"]),
+    version: "20260917100000",
+  }),
+  Object.freeze({
+    filename: "20260918120000_harden_triage_before_staging.sql",
+    name: "harden_triage_before_staging",
+    statements: Object.freeze(["select 198"]),
+    version: "20260918120000",
+  }),
+  Object.freeze({
+    filename: "20260918140000_confirm_readback_in_dispatch_millisecond.sql",
+    name: "confirm_readback_in_dispatch_millisecond",
+    statements: Object.freeze(["select 199"]),
+    version: "20260918140000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.

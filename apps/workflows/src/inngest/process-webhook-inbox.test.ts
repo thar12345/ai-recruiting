@@ -91,6 +91,13 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
     correlationId: string;
     observationId: string;
   }> = [];
+  readonly contentAttachments: Parameters<
+    ProcessWebhookInboxDatabase["recordReplyContent"]
+  >[0][] = [];
+  observationRecord: {
+    applicationState: "applied" | "pending";
+    outcome: "duplicate" | "recorded";
+  } = { applicationState: "pending", outcome: "recorded" };
   readonly bounceEvidence: Parameters<
     SendingWebhookStore["recordHardBounceEvidence"]
   >[0][] = [];
@@ -189,10 +196,9 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
     if (this.throwOnObservation) throw new Error("private database detail");
     this.observations.push(request);
     return {
-      applicationState: "pending" as const,
+      ...this.observationRecord,
       kind: request.kind,
       observationId,
-      outcome: "recorded" as const,
       sequenceEnrollmentId: request.sequenceEnrollmentId,
     };
   };
@@ -271,6 +277,12 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
   ) => {
     this.replies.push(request);
     return this.replyAnswer;
+  };
+  recordReplyContent = async (
+    request: Parameters<ProcessWebhookInboxDatabase["recordReplyContent"]>[0],
+  ) => {
+    this.contentAttachments.push(request);
+    return "attached" as const;
   };
   recordUnattributedInbound = async (request: {
     correlationId: string;
@@ -569,6 +581,47 @@ describe("process webhook inbox", () => {
     expect(database.alerts).toEqual([
       expect.objectContaining({ reasonCode: "reply_observation_mismatch" }),
     ]);
+  });
+
+  it("attaches the body of an already-applied reply redelivered with one", async () => {
+    database.observationRecord = {
+      applicationState: "applied",
+      outcome: "duplicate",
+    };
+    database.deliveries = [
+      claimed({
+        eventType: "reply_received",
+        payload: {
+          ...payload("reply_received"),
+          email: "candidate@example.com",
+          email_id: "provider-email-late",
+          reply_subject: "Re: Senior engineer",
+          reply_text: "Interested after all",
+          thread_id: "provider-thread-late",
+        },
+      }),
+    ];
+
+    const result = await run();
+
+    expect(result.result).toMatchObject({ applied: 1 });
+    expect(database.contentAttachments).toEqual([
+      {
+        addressDiffers: false,
+        bodyText: "Interested after all",
+        correlationId,
+        externalMessageId: "provider-email-late",
+        externalThreadId: "provider-thread-late",
+        mailboxAddress: "sender@example.com",
+        observationId,
+        occurredAt: expect.any(Date),
+        providerConnectionId: connectionId,
+        replySenderAddress: "candidate@example.com",
+        subject: "Re: Senior engineer",
+      },
+    ]);
+    expect(database.replies).toEqual([]);
+    expect(database.finalized[0]).toMatchObject({ outcome: "applied" });
   });
 
   it("sanitizes HTML-only reply content and preserves thread evidence", async () => {

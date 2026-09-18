@@ -7,6 +7,8 @@ import type {
   ReplyClassifierPort,
   SendingReplyOutcome,
   SendingReplyPort,
+  SentReplyListOutcome,
+  SentReplyObservation,
 } from "@provena/application";
 
 /**
@@ -198,6 +200,23 @@ export class FakeSendingReplyPort implements SendingReplyPort {
   setScenario(scenario: SendingReplyFakeScenario): void {
     this.#scenario = scenario;
   }
+
+  readonly listRequests: Parameters<SendingReplyPort["listSentReplies"]>[0][] =
+    [];
+  /** What `listSentReplies` answers: one exhausted page, or unreadable. */
+  sentHistory: readonly SentReplyObservation[] | "unavailable" = [];
+
+  listSentReplies: SendingReplyPort["listSentReplies"] = async (request) => {
+    this.listRequests.push(request);
+    if (this.sentHistory === "unavailable") {
+      return Object.freeze({ outcome: "unavailable" as const });
+    }
+    return Object.freeze({
+      items: Object.freeze([...this.sentHistory]),
+      nextCursor: null,
+      outcome: "listed" as const,
+    }) satisfies SentReplyListOutcome;
+  };
 
   replyToEmail: SendingReplyPort["replyToEmail"] = async (request) => {
     this.requests.push(request);

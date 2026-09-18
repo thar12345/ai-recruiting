@@ -33,7 +33,7 @@ describe("synthetic Publish executor boundary", () => {
     expect(await json(`${web}package.json`)).toMatchObject({
       scripts: {
         "test:e2e":
-          "pnpm test:e2e:production && pnpm test:e2e:development && pnpm test:e2e:publish && pnpm test:e2e:sending-release",
+          "pnpm test:e2e:production && pnpm test:e2e:development && pnpm test:e2e:publish && pnpm test:e2e:sending-release && pnpm test:e2e:triage",
         "test:e2e:publish":
           "playwright test --config=playwright.publish.config.ts",
       },
@@ -49,7 +49,11 @@ describe("synthetic Publish executor boundary", () => {
     expect(preflight).toContain("[3_001, 3_102, 3_120, 8_288]");
     expect(browser.webServer).toMatchObject({
       reuseExistingServer: false,
-      env: { OPENAI_API_KEY: "", INSTANTLY_API_KEY: "" },
+      env: {
+        INSTANTLY_API_KEY: "",
+        OPENAI_API_KEY: "",
+        TRIAGE_INBOX_ENABLED: "",
+      },
     });
   });
   it("imports the real dialog but no public route/action or provider client", async () => {

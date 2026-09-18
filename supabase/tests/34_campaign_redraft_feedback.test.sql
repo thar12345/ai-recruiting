@@ -138,7 +138,8 @@ select is(
     'manual_note',
     'triage_decline',
     'candidate_not_interested',
-    'copy_redraft'
+    'copy_redraft',
+    'draft_regenerate'
   ],
   'the swap kept every label in order and appended the redraft kind'
 );

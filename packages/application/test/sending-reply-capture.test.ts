@@ -410,6 +410,75 @@ describe("captureReply", () => {
     expect(names(calls)).toEqual(["recordReply"]);
   });
 
+  it("raises a poll observation mismatch against the connection, which has no delivery row", async () => {
+    const { port } = store({
+      recorded: { outcome: "observation_mismatch" },
+    });
+    const alerts: unknown[] = [];
+    await captureReply(
+      {
+        alerts: { raise: async (alert) => void alerts.push(alert) },
+        store: port,
+      },
+      context({ deliveryId: null }),
+    );
+    expect(alerts).toEqual([
+      {
+        dedupeKey: `reply_observation_mismatch:${observationId}`,
+        reasonCode: "reply_observation_mismatch",
+        subjectId: context().providerConnectionId,
+        subjectType: "provider_connection",
+        type: "manual_triage",
+      },
+    ]);
+  });
+
+  it("reports an owner conflict apart from an observation mismatch", async () => {
+    const { port } = store({ recorded: { outcome: "owner_conflict" } });
+    const alerts: unknown[] = [];
+    await expect(
+      captureReply(
+        {
+          alerts: { raise: async (alert) => void alerts.push(alert) },
+          store: port,
+        },
+        context(),
+      ),
+    ).resolves.toEqual({
+      outcome: "pending_consumer",
+      reasonCode: "reply_owner_conflict",
+    });
+    expect(alerts).toEqual([
+      expect.objectContaining({
+        dedupeKey: `reply_owner_conflict:${observationId}`,
+        reasonCode: "reply_owner_conflict",
+      }),
+    ]);
+  });
+
+  it("reports an owner conflict apart from an observation mismatch", async () => {
+    const { port } = store({ recorded: { outcome: "owner_conflict" } });
+    const alerts: unknown[] = [];
+    await expect(
+      captureReply(
+        {
+          alerts: { raise: async (alert) => void alerts.push(alert) },
+          store: port,
+        },
+        context(),
+      ),
+    ).resolves.toEqual({
+      outcome: "pending_consumer",
+      reasonCode: "reply_owner_conflict",
+    });
+    expect(alerts).toEqual([
+      expect.objectContaining({
+        dedupeKey: `reply_owner_conflict:${observationId}`,
+        reasonCode: "reply_owner_conflict",
+      }),
+    ]);
+  });
+
   it("carries the observed differing address through to the writer", async () => {
     const { calls, port } = store();
     await captureReply(
