@@ -290,7 +290,11 @@ export type TriageClassificationRunRequestedEnvelope = z.infer<
   typeof triageClassificationRunRequestedEnvelopeSchema
 >;
 
-/** `recordId` is the `app.message_drafts.id`, for a reply draft or a submission note. */
+/**
+ * `recordId` is the `app.message_draft_jobs.id`, for a reply draft or a
+ * submission note. The `app.message_drafts` row is written only when the job
+ * completes, because a draft cannot exist without its text.
+ */
 export const messageDraftGenerateRequestedEnvelopeSchema =
   triageClassificationRunRequestedEnvelopeSchema;
 
@@ -314,25 +318,6 @@ export type ReplyClassificationRequestedEnvelope = z.infer<
   typeof replyClassificationRequestedEnvelopeSchema
 >;
 
-export type OutboxEventName =
-  | "provena/campaign-copy.draft.requested.v1"
-  | "provena/company-brain.generate.requested.v1"
-  | "provena/enrollment.resume.requested.v1"
-  | "provena/enrollment.stop.requested.v1"
-  | typeof messageDraftGenerateRequestedEventName
-  | "provena/outbox.scan.requested.v1"
-  | "provena/provider-command.execute.requested.v1"
-  | "provena/provider-campaign.launch.requested.v1"
-  | "provena/provider.reconcile.requested.v1"
-  | "provena/publication.enrich.requested.v1"
-  | "provena/reply.classify.requested.v1"
-  | "provena/role-brain.diff.requested.v1"
-  | "provena/role-brain.generate.requested.v1"
-  | "provena/role-sending.mailbox.requested.v1"
-  | "provena/role-sending.setup.requested.v1"
-  | "provena/sending.reconcile.requested.v1"
-  | "provena/webhook.process.requested.v1";
-
 export type OutboxEventRegistryEntry = Readonly<{
   /**
    * Provena-side observability only. Inngest configuration owns concurrency, so
@@ -345,9 +330,18 @@ export type OutboxEventRegistryEntry = Readonly<{
   schemaVersion: 1;
 }>;
 
-export const outboxEventRegistry: Readonly<
-  Record<OutboxEventName, OutboxEventRegistryEntry>
-> = Object.freeze({
+/**
+ * The registry literal, before it is frozen and published.
+ *
+ * `satisfies` rather than an annotation, because an annotation would erase the
+ * key literals this file needs: `OutboxEventName` is derived from these keys,
+ * so registering an event is the only way to add one and the two cannot drift.
+ * The previous shape annotated the frozen object with
+ * `Record<OutboxEventName, …>`, which checks nothing: excess-property checking
+ * applies to fresh object literals, and `Object.freeze`'s return value is not
+ * fresh, so two registered Triage names sat outside the union unnoticed.
+ */
+const outboxEventRegistrySource = {
   "provena/campaign-copy.draft.requested.v1": Object.freeze({
     lane: "bulk",
     schema: campaignCopyDraftRequestedEnvelopeSchema,
@@ -443,10 +437,21 @@ export const outboxEventRegistry: Readonly<
     schema: webhookProcessRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
-});
+} satisfies Readonly<Record<string, OutboxEventRegistryEntry>>;
 
+export type OutboxEventName = keyof typeof outboxEventRegistrySource;
+
+export const outboxEventRegistry: Readonly<
+  Record<OutboxEventName, OutboxEventRegistryEntry>
+> = Object.freeze(outboxEventRegistrySource);
+
+/**
+ * `Object.keys` erases the key union. Filtering through the same membership
+ * test the dispatcher uses recovers it without a cast, so this list cannot
+ * assert a union member the registry does not hold.
+ */
 export const outboxEventNames: readonly OutboxEventName[] = Object.freeze(
-  Object.keys(outboxEventRegistry).sort() as OutboxEventName[],
+  Object.keys(outboxEventRegistry).filter(isOutboxEventName).sort(),
 );
 
 /** Event ownership stays explicit so production dispatchers cannot overlap. */

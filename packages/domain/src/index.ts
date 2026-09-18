@@ -631,6 +631,7 @@ export {
   triageEdgeTags,
   triageInboxTabs,
   triageRowBadges,
+  triageSystemEdgeCaseTypes,
   triageThreadStates,
   type TriageCloseOutcome,
   type TriageConversationStatus,
@@ -638,6 +639,7 @@ export {
   type TriageInboxTab,
   type TriageRowBadge,
   type TriageRowBadgeOptions,
+  type TriageSystemEdgeCaseType,
   type TriageThreadFacts,
   type TriageThreadState,
 } from "./triage/thread.ts";
@@ -670,6 +672,7 @@ export {
   type TriageSubmissionNoteComplaint,
 } from "./triage/draft-complaints.ts";
 export {
+  normalizeTriageReplyBodyForMatch,
   sanitizeTriageReplyBody,
   triageReplyBodyMaxLength,
   type TriageReplyBodyRefusalCode,
@@ -688,3 +691,7 @@ export {
   type TriageCandidateReplySources,
   type TriageCandidateReplyViolation,
 } from "./triage/reply-grounding.ts";
+export {
+  splitTriageQuotedText,
+  type TriageQuotedTextSplit,
+} from "./triage/quoted-text.ts";

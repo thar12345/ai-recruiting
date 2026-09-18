@@ -1,3 +1,4 @@
+import type { SendingMemberTriageOutcome } from "@provena/application";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -332,6 +333,105 @@ describe("Sending member row projection", () => {
       kind: "replied",
       receivedAt: "2026-09-10T11:30:00.000Z",
       triage: "unavailable",
+      outcome: null,
+    });
+  });
+
+  describe("Triage outcome line", () => {
+    const handledAt = "2026-09-04T15:00:00.000Z";
+    function repliedWith(
+      triageOutcome: SendingMemberTriageOutcome,
+    ): ReturnType<typeof projectSendingMember> {
+      return projectSendingMember(
+        sendingFacetRowFixture(undefined, {
+          baseStatus: "completed",
+          summary: { baseStatus: "completed", bucket: "replied" },
+          enrollment: sendingEnrollmentFixture({
+            state: { kind: "known", value: "replied" },
+            reply: {
+              messageId: "00000000-0000-4000-8000-000000000900",
+              matchStatus: { kind: "known", value: "matched" },
+              triageStatus: { kind: "known", value: "handled" },
+              handoffState: { kind: "known", value: "accepted" },
+              receivedAt: "2026-09-03T11:30:00.000Z",
+            },
+            triageOutcome,
+          }),
+        }),
+      );
+    }
+    const known = <T extends string>(value: T) =>
+      ({ kind: "known", value }) as const;
+
+    it("reads a submission and a decline, and names only a known chip", () => {
+      expect(
+        repliedWith({
+          outcome: known("submitted"),
+          handledAt,
+          reasonSummary: null,
+          reasonSource: null,
+        }),
+      ).toMatchObject({
+        kind: "replied",
+        outcome: { kind: "submitted", handledAt },
+      });
+      expect(
+        repliedWith({
+          outcome: known("declined"),
+          handledAt,
+          reasonSummary: "too_senior",
+          reasonSource: known("chip"),
+        }),
+      ).toMatchObject({
+        outcome: {
+          kind: "declined",
+          handledAt,
+          reason: { kind: "chip", code: "too_senior" },
+        },
+      });
+      expect(
+        repliedWith({
+          outcome: known("declined"),
+          handledAt,
+          reasonSummary: "Happy where they are.",
+          reasonSource: known("text"),
+        }),
+      ).toMatchObject({
+        outcome: { reason: { kind: "text", text: "Happy where they are" } },
+      });
+      expect(
+        repliedWith({
+          outcome: known("declined"),
+          handledAt,
+          reasonSummary: "Agency-only background",
+          reasonSource: known("brain_item"),
+        }),
+      ).toMatchObject({
+        outcome: { reason: { kind: "text", text: "Agency-only background" } },
+      });
+      expect(
+        repliedWith({
+          outcome: known("declined"),
+          handledAt,
+          reasonSummary: "retired_chip",
+          reasonSource: known("chip"),
+        }),
+      ).toMatchObject({ outcome: { kind: "declined", reason: null } });
+    });
+
+    it.each([
+      { kind: "known", value: "not_interested" },
+      { kind: "known", value: "dismissed" },
+      { kind: "unknown", raw: "withdrawn" },
+    ] as const)("describes no line for %j", (outcome) => {
+      expect(
+        repliedWith({
+          outcome,
+          handledAt,
+          reasonSummary: null,
+          reasonSource: null,
+        }),
+      ).toMatchObject({ kind: "replied", outcome: null });
     });
   });
 });

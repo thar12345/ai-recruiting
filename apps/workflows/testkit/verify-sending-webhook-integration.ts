@@ -360,7 +360,7 @@ async function verifySendingHistoryRepository(
   });
 }
 
-type MatchedWebhookFixture = Readonly<{
+export type MatchedWebhookFixture = Readonly<{
   authUserId: string;
   campaignId: string;
   campaignVersionId: string;
@@ -386,7 +386,7 @@ type MatchedWebhookFixture = Readonly<{
   sendingDomainId: string;
 }>;
 
-function matchedWebhookFixture(): MatchedWebhookFixture {
+export function matchedWebhookFixture(): MatchedWebhookFixture {
   const id = () => randomUUID();
   const suffix = id();
   return Object.freeze({
@@ -416,7 +416,7 @@ function matchedWebhookFixture(): MatchedWebhookFixture {
   });
 }
 
-async function insertMatchedWebhookFixture(
+export async function insertMatchedWebhookFixture(
   owner: Client,
   connectionId: string,
   input: MatchedWebhookFixture,

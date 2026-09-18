@@ -110,7 +110,9 @@ export type RecordReplyResult =
       outcome: "duplicate";
     }>
   | Readonly<{ outcome: "not_found" }>
-  | Readonly<{ outcome: "observation_mismatch" }>;
+  | Readonly<{ outcome: "observation_mismatch" }>
+  /** The provider email is already recorded for a different owner. */
+  | Readonly<{ outcome: "owner_conflict" }>;
 
 export type ObservationApplicationOutcome =
   "already_applied" | "applied" | "not_applicable" | "not_found";
@@ -227,6 +229,7 @@ export type CaptureReplyResult =
         | ReplyAttributionRefusal
         | "reply_identity_conflict"
         | "reply_observation_mismatch"
+        | "reply_owner_conflict"
         | "reply_unattributed";
     }>
   | Readonly<{
@@ -316,19 +319,26 @@ export async function captureReply(
     });
   }
 
-  if (recorded.outcome === "observation_mismatch") {
-    if (context.deliveryId !== null)
-      await ports.alerts.raise({
-        dedupeKey: `reply_observation_mismatch:${context.observationId}`,
-        reasonCode: "reply_observation_mismatch",
-        subjectId: context.deliveryId,
-        subjectType: "webhook_inbox",
-        type: "manual_triage",
-      });
-    return Object.freeze({
-      outcome: "pending_consumer",
-      reasonCode: "reply_observation_mismatch",
+  if (
+    recorded.outcome === "observation_mismatch" ||
+    recorded.outcome === "owner_conflict"
+  ) {
+    const reasonCode =
+      recorded.outcome === "owner_conflict"
+        ? ("reply_owner_conflict" as const)
+        : ("reply_observation_mismatch" as const);
+    // Raised for a poll as well. A poll has no delivery row to name, so the task
+    // names the connection; without it a refused poll observation surfaced
+    // nowhere at all.
+    await ports.alerts.raise({
+      dedupeKey: `${reasonCode}:${context.observationId}`,
+      reasonCode,
+      subjectId: context.deliveryId ?? context.providerConnectionId,
+      subjectType:
+        context.deliveryId === null ? "provider_connection" : "webhook_inbox",
+      type: "manual_triage",
     });
+    return Object.freeze({ outcome: "pending_consumer", reasonCode });
   }
 
   const conversation = await ports.store.ensureConversation({
@@ -343,10 +353,12 @@ export async function captureReply(
   }
 
   if (recorded.outcome === "duplicate") {
-    // A distinct delivery whose content hash differs but whose provider message
-    // identifier we have already stored. `record_reply` returns before its own
-    // application marker in that case, so this observation would otherwise sit
-    // pending for a consumer that has nothing left to do.
+    // Either this observation's own reply replayed, or a second observation of
+    // a provider email already recorded for this enrollment under a different
+    // evidence key (the webhook and the history poll key the same email
+    // differently). `record_reply` applies the second kind itself, attaching
+    // its body if the stored message had none; this marker is then already
+    // applied and only guards a replay whose first attempt stopped short of it.
     await ports.store.markObservationApplied(
       context.observationId,
       context.now,

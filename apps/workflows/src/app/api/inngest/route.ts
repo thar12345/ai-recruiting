@@ -47,6 +47,7 @@ import {
 import { createOutboxDispatcher } from "../../../inngest/outbox-dispatcher";
 import { createCompanyBrainOutboxDispatcher } from "../../../inngest/company-brain-outbox-dispatcher";
 import { createGenerateCompanyBrain } from "../../../inngest/generate-company-brain";
+import { createGenerateMessageDraft } from "../../../inngest/generate-message-draft";
 import { createRefreshCompanyBrains } from "../../../inngest/refresh-company-brains";
 import { createProvisionRoleSending } from "../../../inngest/provision-role-sending";
 import {
@@ -59,6 +60,7 @@ import { createRedactWebhookPayloads } from "../../../inngest/redact-webhook-pay
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
 import { createReconcileSending } from "../../../inngest/reconcile-sending";
 import { createReleaseSends } from "../../../inngest/release-sends";
+import { createSendTriageReply } from "../../../inngest/send-triage-reply";
 import {
   createSendingInfrastructure,
   createSendingCampaign,
@@ -69,8 +71,13 @@ import {
 } from "../../../lib/sending-infrastructure";
 import {
   createTriageClassifierAiPort,
+  createTriageMessageDrafterAiPort,
   isTriageClassifierAvailable,
 } from "../../../lib/triage-classifier-ai";
+import {
+  createTriageReplySendPort,
+  isTriageReplySendAvailable,
+} from "../../../lib/triage-reply-send";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import {
   createSendingDayControlRunner,
@@ -122,6 +129,9 @@ function createHandlers(config: WorkflowsConfig) {
       ? unavailableCampaignCopyDrafter
       : createOpenAICampaignCopyDrafter(config.openAiApiKey);
   const replyClassifier = createTriageClassifierAiPort(config);
+  const messageDrafter = createTriageMessageDrafterAiPort(config);
+  const triageReplySendAvailable = isTriageReplySendAvailable(config);
+  const triageReply = createTriageReplySendPort(config, { fetchApi: fetch });
   const sendingInfrastructure = createSendingInfrastructure(config, {
     fetchApi: fetch,
     telemetry: instantlyTelemetry,
@@ -178,6 +188,7 @@ function createHandlers(config: WorkflowsConfig) {
       replies: database,
       store: {
         recordInboundObservation: database.recordInboundObservation,
+        recordReplyContent: database.recordReplyContent,
         recordUnattributedInbound: database.recordUnattributedInbound,
       },
     },
@@ -236,6 +247,16 @@ function createHandlers(config: WorkflowsConfig) {
                 runner: sendingDayControl,
               }
             : null,
+          {
+            config,
+            replySend: {
+              available: triageReplySendAvailable,
+              idempotency: providerIdempotencyFor(database),
+              reply: triageReply,
+              store: database,
+            },
+            store: database,
+          },
         ),
         createProvisionRoleSending(client, database, sendingInfrastructure),
         createLaunchCampaign(
@@ -278,6 +299,15 @@ function createHandlers(config: WorkflowsConfig) {
           isTriageClassifierAvailable(config),
         ),
         createClassifyReply(client, database, replyClassifier),
+        createGenerateMessageDraft(client, database, messageDrafter),
+        createSendTriageReply(client, {
+          available: triageReplySendAvailable,
+          ports: {
+            idempotency: providerIdempotencyFor(database),
+            reply: triageReply,
+            store: database,
+          },
+        }),
       ],
     }),
   };

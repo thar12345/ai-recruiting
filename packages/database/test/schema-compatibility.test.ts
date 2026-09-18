@@ -13,15 +13,22 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("requires the revision that reads and edits the Sourcing workspace", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260917213106");
+  it("accepts the Sourcing workspace revision under the Triage floors", () => {
+    // Confirming an enrollment control read-back observed in the dispatch
+    // millisecond rewrites one function body: no table, signature or grant
+    // moves, so it raises the head and neither minimum.
+    expect(MAX_SCHEMA_REVISION).toBe("20260918140000");
     // The web app now calls `private.load_sourcing_workspace` and
-    // `private.save_sourcing_strategy_edit`, so its floor moves to the
-    // revision that installs them; the worker does not call either yet, so its
-    // floor stays on the additive revision that removed the Strategy and
-    // Sourcing lanes.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917213106");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917042941");
+    // `private.save_sourcing_strategy_edit`, but the revision that installs
+    // them sits below the Triage hardening the web already requires, so the
+    // web floor stays where the thread document reader put it.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260918120000");
+    // The claim answers a sixth refusal code, `thread_closed`, which an earlier
+    // worker's exact reader rejects; no worker calls a Sourcing function yet.
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918120000");
+    // Only the web and worker minimums carry these raises, so the stored
+    // compatibility floor does not move past the Strategy and Sourcing removal:
+    // an older runtime still reads the newer database.
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260917042941");
   });
   it.each([

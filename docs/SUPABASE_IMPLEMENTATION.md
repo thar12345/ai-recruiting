@@ -430,13 +430,36 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and the web runtime minimum are `20260917213106`, because
-the web runtime calls the Sourcing workspace read and strategy-edit functions;
-the worker runtime minimum and the database compatibility floor are
-`20260917042941`, the strategy and sourcing lane removal. The Sourcing
-workspace, Triage and reply stop cascade revisions are additive and do not move
-the floor. The email-history
-budget revision advances the floor because older workers lack its mandatory durable
+The checked maximum is `20260918140000`, the web minimum and worker minimum
+are both `20260918120000`, and the database compatibility floor is
+`20260917042941`,
+because the Strategy and Sourcing lane removal dropped tables and functions
+older runtimes still reference. The Sourcing workspace read and strategy edit, Triage, reply stop cascade and
+unmatched-reply Role revisions are additive and do not move the floor. The
+Sourcing workspace revision sits below the web minimum the Triage hardening
+already requires, so it moves no minimum either. The
+Triage decisions and submission revision raises only the web minimum, because
+only the web reads the widened Triage thread document, and the Triage outcome on
+Members rows does the same for that facet. The Triage reply send revision raises
+both deployable minimums: the web reads the thread's reply-send facts, and the
+reply-send worker claims, records, settles and lists the sends due through
+commands that revision adds, so an ordered rollout applies the migration,
+deploys the worker, then deploys the web. The reply classification and
+submission note prompt activations change a lifecycle timestamp only and move
+no minimum. The reply sender address revision raises only the web minimum again,
+because it adds one key inside the reply-send facts the web already reads and a
+second address arm to the sent reply in the thread's history. The Triage
+pre-staging hardening revision raises both deployable minimums again: the web's
+exact reader of the thread document needs the reply-send facts' new
+`recipientSuppressed` key, and the worker's exact reader of a claim refusal
+needs `thread_closed`. The stored floor still does not move. The enrollment
+control read-back millisecond revision rewrites one settlement function body
+without moving a table, signature or grant, so it moves no minimum either. The late
+reply content revision raised the
+worker minimum, because the worker calls the command it adds, and not the floor,
+because both reply writers keep their signatures and an older worker reads the
+newer database unchanged. The email-history budget revision advanced the floor
+because older workers lack its mandatory durable
 admission and could bypass the shared limit. It requires a coordinated runtime
 upgrade and is not eligible for the ordinary additive hosted rollout. The checked
 source does not update an operator or hosted database by itself; hosted release
@@ -1337,8 +1360,42 @@ Create the reusable infrastructure foundation in this order:
     helper takes no locks, so its caller must already hold that order. It is
     granted to no runtime role, refuses null or unknown input, and is safe to
     replay. Suite 137 rebuilds the original function, proves it byte-identical
-    by digest, and compares every app-schema row both versions write. No table,
+    by digest, and compares every app-schema row both versions write.
+    No table, grant, provider call or runtime-floor increase is introduced.
+
+43. the unmatched-reply Role revision `20260917043000` replaces one statement
+    of `private.load_member_sending_facets`: `unmatchedReplyCount` counts an
+    unmatched reply on the Role of the sending domain whose mailbox is its `to`
+    participant, the join Triage resolves an unmatched thread through, instead
+    of on `messages.role_id`, which `record_unattributed_inbound` never sets.
+    A retired mailbox keeps its Role, so replies to it still count there. The
+    facet's signature, document, grants and the global Settings count are
+    unchanged. Suite 138 records every reply through the producer. No table,
     grant, provider call or runtime-floor increase is introduced.
+
+44. the Sending late reply content revision `20260917044000` adds the
+    worker-only `private.record_reply_content`, which writes a body onto the
+    one inbound message already recorded for a provider email under the same
+    owner, only while that message is `unavailable`, under the external-message
+    advisory key both reply writers use. The body must reproduce the named
+    observation's content digest. A replay is `already_available`; a different
+    body is `content_conflict`, keeps the first body and writes one body-free
+    conflict audit row per message and observation; another owner is
+    `owner_conflict`. An attachment writes one body-free audit row and never the
+    subject, thread,
+    reply, handoff, outbox or application marker. The internal
+    `private.reply_observation_owns_message` compares the incoming observation
+    with the one that wrote the reply: the same enrollment, or for an ownerless
+    reply the same mailbox and sender. `record_reply` and
+    `record_unattributed_inbound` now settle a second observation of an email
+    already recorded for the same owner as `duplicate`, applying it and
+    attaching its body, instead of refusing it as `observation_mismatch`; a
+    different owner is refused as `owner_conflict`. Both writers also accept a
+    pending body-less observation redelivered with its body under the same
+    evidence key: they record the reply without it and then attach it. Suite 139
+    covers these. No table, Prisma
+    projection or provider call is introduced; the worker minimum rises and
+    the floor does not.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

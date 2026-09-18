@@ -1,6 +1,8 @@
 "use client";
 
 import { useId, useState } from "react";
+import type { Route } from "next";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { CircleAlertIcon, LockIcon, UsersIcon } from "lucide-react";
 
@@ -160,11 +162,17 @@ export function MembersCard({
   data,
   gate,
   refreshSending = false,
+  triageUnmatchedHref = null,
 }: {
   data: MembersData;
   gate: MembersGate;
   /** Keep provider progress recoverable when the Sending setup refresh owner cannot mount. */
   refreshSending?: boolean;
+  /**
+   * The Role's unmatched replies in Triage, present only while the Triage
+   * inbox gate is open. Null keeps the "not available here yet" copy.
+   */
+  triageUnmatchedHref?: Route | null;
 }) {
   const t = useTranslations("Product.Outreach.members");
   const exportT = useTranslations("Product.Outreach.members.export");
@@ -265,11 +273,24 @@ export function MembersCard({
                 <MembersSummaryLine summary={data.view.summary} gate={gate} />
                 {data.view.unmatchedReplies !== null &&
                 data.view.unmatchedReplies > 0 ? (
-                  <p className="type-caption text-muted-foreground">
-                    {t("unmatchedReplies", {
-                      count: data.view.unmatchedReplies,
-                    })}
-                  </p>
+                  triageUnmatchedHref === null ? (
+                    <p className="type-caption text-muted-foreground">
+                      {t("unmatchedReplies", {
+                        count: data.view.unmatchedReplies,
+                      })}
+                    </p>
+                  ) : (
+                    <p className="type-caption">
+                      <Link
+                        href={triageUnmatchedHref}
+                        className="font-medium text-primary underline underline-offset-4 hover:text-primary-hover"
+                      >
+                        {t("unmatchedRepliesTriage", {
+                          count: data.view.unmatchedReplies,
+                        })}
+                      </Link>
+                    </p>
+                  )
                 ) : null}
                 {data.view.summary.kind === "members" ? (
                   <Badge
