@@ -292,16 +292,38 @@ describe("sending reply fake", () => {
     subject: "Re: Staff Platform Engineer at Warp",
   });
 
-  it("accepts with provider identifiers and records the request", async () => {
+  it("accepts with provider identifiers derived from the request", async () => {
     const fake = new FakeSendingReplyPort();
 
     await expect(fake.replyToEmail(request)).resolves.toStrictEqual({
-      emailId: "00000000-0000-4000-8000-00000000e001",
-      messageId: "<synthetic-reply@provena.example>",
+      emailId: "synthetic-email-of-00000000-0000-4000-8000-0000000000aa",
+      messageId:
+        "<synthetic-reply-00000000-0000-4000-8000-0000000000aa@provena.example>",
       outcome: "accepted",
-      threadId: "00000000-0000-4000-8000-00000000e002",
+      threadId: "synthetic-thread-of-00000000-0000-4000-8000-0000000000aa",
     });
     expect(fake.requests).toStrictEqual([request]);
+  });
+
+  // Constants on both sides of an assertion prove nothing about the mapping
+  // between them; two requests have to answer with two sets of identifiers.
+  it("answers a second reply with its own identifiers", async () => {
+    const fake = new FakeSendingReplyPort();
+    const other = Object.freeze({
+      ...request,
+      replyToUuid: "00000000-0000-4000-8000-0000000000bb",
+    });
+
+    const first = await fake.replyToEmail(request);
+    const second = await fake.replyToEmail(other);
+
+    if (first.outcome !== "accepted" || second.outcome !== "accepted") {
+      throw new Error("The accepted scenario must accept.");
+    }
+    expect(second.emailId).not.toBe(first.emailId);
+    expect(second.threadId).not.toBe(first.threadId);
+    expect(second.emailId).not.toBe(second.threadId);
+    expect(fake.requests).toStrictEqual([request, other]);
   });
 
   it.each([
