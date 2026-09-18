@@ -34,6 +34,8 @@ const readyWorkspace = {
 const readySourcing = {
   status: "ready",
   view: {
+    approval: { kind: "unavailable" },
+    approveBlockedReason: "empty_strategy",
     brainApproved: true,
     currentVersionId: null,
     filterGroups: [],
@@ -42,6 +44,8 @@ const readySourcing = {
     lockVersion: null,
     ranking: [],
     roleId,
+    runActive: false,
+    undoBlockedReason: null,
     sort: "stable" as const,
     turns: [],
     versionMeta: null,

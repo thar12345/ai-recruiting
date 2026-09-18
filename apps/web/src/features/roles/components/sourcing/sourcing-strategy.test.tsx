@@ -25,6 +25,8 @@ const roleId = "11111111-1111-4111-8111-111111111111";
 const versionId = "22222222-2222-4222-8222-222222222222";
 
 const view: SourcingWorkspaceView = Object.freeze({
+  approval: Object.freeze({ kind: "not_approved" as const }),
+  approveBlockedReason: null,
   brainApproved: true,
   currentVersionId: versionId,
   filterGroups: Object.freeze([
@@ -50,8 +52,10 @@ const view: SourcingWorkspaceView = Object.freeze({
   lockVersion: "1",
   ranking: Object.freeze([]),
   roleId,
+  runActive: false,
   sort: "stable" as const,
   turns: Object.freeze([]),
+  undoBlockedReason: null,
   versionMeta: Object.freeze({
     createdAt: "2026-09-17T00:00:00.000Z",
     createdByName: "Sam Whitfield",

@@ -52,6 +52,7 @@ function snapshot(
   overrides: Partial<SourcingWorkspaceSnapshot> = {},
 ): SourcingWorkspaceSnapshot {
   return Object.freeze({
+    approval: null,
     currentVersion: Object.freeze({
       changeReason: null,
       createdAt: new Date("2026-09-17T12:00:00.000Z"),
@@ -69,6 +70,7 @@ function snapshot(
     latestRun: null,
     lockVersion: BigInt(2),
     roleBrainApproved: true,
+    runActive: false,
     strategyId,
     turns: [] as const,
     ...overrides,
@@ -137,5 +139,117 @@ describe("toSourcingWorkspaceView", () => {
       roleId,
     );
     expect(view.versionMeta?.createdByName).toBeNull();
+  });
+});
+
+describe("toSourcingWorkspaceView approval", () => {
+  it("reads unavailable when there is no strategy to approve", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({ currentVersion: null, currentVersionId: null }),
+      roleId,
+    );
+    expect(view.approval).toEqual({ kind: "unavailable" });
+  });
+
+  it("reads not_approved when the pointer has never been set", () => {
+    const view = toSourcingWorkspaceView(snapshot({ approval: null }), roleId);
+    expect(view.approval).toEqual({ kind: "not_approved" });
+  });
+
+  it("reads approved when the pointer names the current version", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        approval: Object.freeze({
+          approvedAt: new Date("2026-09-18T09:00:00.000Z"),
+          approvedByName: "Sam Whitfield",
+          versionId,
+          versionNumber: 3,
+        }),
+      }),
+      roleId,
+    );
+    expect(view.approval).toEqual({
+      at: "2026-09-18T09:00:00.000Z",
+      byName: "Sam Whitfield",
+      kind: "approved",
+    });
+  });
+
+  it("reads approved with no name rather than inventing one", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        approval: Object.freeze({
+          approvedAt: new Date("2026-09-18T09:00:00.000Z"),
+          approvedByName: null,
+          versionId,
+          versionNumber: 3,
+        }),
+      }),
+      roleId,
+    );
+    expect(view.approval).toEqual({
+      at: "2026-09-18T09:00:00.000Z",
+      byName: null,
+      kind: "approved",
+    });
+  });
+
+  it("reads stale when the pointer names an older version", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        approval: Object.freeze({
+          approvedAt: new Date("2026-09-18T09:00:00.000Z"),
+          approvedByName: "Sam Whitfield",
+          versionId: "44444444-4444-4444-8444-444444444444",
+          versionNumber: 2,
+        }),
+      }),
+      roleId,
+    );
+    expect(view.approval).toEqual({ approvedVersionNumber: 2, kind: "stale" });
+  });
+
+  it("blocks approve when the Role Brain is not approved", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({ roleBrainApproved: false }),
+      roleId,
+    );
+    expect(view.approveBlockedReason).toBe("brain_not_approved");
+  });
+
+  it("blocks approve when the current version has no filters", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        currentVersion: Object.freeze({
+          ...snapshot().currentVersion!,
+          spec: sourcingSearchSpecSchema.parse({
+            filters: [],
+            ranking: [],
+            sort: "stable",
+          }),
+        }),
+      }),
+      roleId,
+    );
+    expect(view.approveBlockedReason).toBe("empty_strategy");
+  });
+
+  it("allows approve when the Role Brain is approved and filters exist", () => {
+    const view = toSourcingWorkspaceView(snapshot(), roleId);
+    expect(view.approveBlockedReason).toBeNull();
+  });
+
+  it("blocks undo while a search is active", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({ runActive: true }),
+      roleId,
+    );
+    expect(view.undoBlockedReason).toBe("run_active");
+    expect(view.runActive).toBe(true);
+  });
+
+  it("allows undo when no search is active", () => {
+    const view = toSourcingWorkspaceView(snapshot(), roleId);
+    expect(view.undoBlockedReason).toBeNull();
   });
 });

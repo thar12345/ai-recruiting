@@ -33,6 +33,8 @@ function baseView(
   overrides: Partial<SourcingWorkspaceView> = {},
 ): SourcingWorkspaceView {
   return Object.freeze({
+    approval: Object.freeze({ kind: "unavailable" as const }),
+    approveBlockedReason: "empty_strategy" as const,
     brainApproved: true,
     currentVersionId: null,
     filterGroups: Object.freeze([]),
@@ -41,8 +43,10 @@ function baseView(
     lockVersion: null,
     ranking: Object.freeze([]),
     roleId,
+    runActive: false,
     sort: "stable" as const,
     turns: Object.freeze([]),
+    undoBlockedReason: null,
     versionMeta: null,
     ...overrides,
   });

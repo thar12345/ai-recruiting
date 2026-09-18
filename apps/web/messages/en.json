@@ -747,11 +747,37 @@
         "approval": {
           "title": "Approve the strategy",
           "approve": "Approve strategy",
-          "notAvailable": "Approval isn't available yet."
+          "undo": "Undo approval",
+          "status": {
+            "approved": "Approved by {reviewer} on {date}.",
+            "approvedUnattributed": "Approved on {date}.",
+            "stale": "Version {version, number} was approved; this version isn't.",
+            "notApproved": "Not approved yet."
+          },
+          "blocked": {
+            "archived": "This Role is archived, so its strategy cannot be approved.",
+            "brainNotApproved": "The Role Brain must be approved before the strategy can be approved.",
+            "emptyStrategy": "Add at least one filter before approving.",
+            "runActive": "A search is currently running against this strategy; undo isn't available until it finishes."
+          },
+          "feedback": {
+            "refusedTitle": "That didn't go through",
+            "approved": "Strategy approved.",
+            "withdrawn": "Approval withdrawn.",
+            "conflict": "Someone else changed this strategy. The card below is up to date.",
+            "notFound": "This Role could no longer be found.",
+            "roleLocked": "This Role is archived, so its strategy cannot be approved.",
+            "roleBrainNotApproved": "The Role Brain must be approved before the strategy can be approved.",
+            "strategyEmpty": "Add at least one filter before approving.",
+            "runActive": "A search is currently running against this strategy; undo isn't available until it finishes.",
+            "invalidRequest": "That request could not be understood.",
+            "unavailable": "The change could not be saved. Try again."
+          }
         },
         "run": {
           "title": "Run the search",
           "run": "Run",
+          "notApproved": "Approve the strategy before running a search.",
           "notAvailable": "Running a search isn't available yet."
         },
         "results": {

@@ -9,13 +9,14 @@ import { SourcingUnavailableCard } from "@/features/roles/components/sourcing/so
 
 /**
  * The Role Sourcing tab: the stored strategy in place of the fixture-backed
- * preview. Chat, approval and running a search remain out of scope (F3, F5,
- * F6) and render as honest, disabled surfaces rather than sample data.
+ * preview. Chat and approval are live (F3, F5); running a search remains out
+ * of scope (F6) and Run renders as an honest, disabled surface rather than
+ * sample data.
  *
  * This is server composition: the field catalog, the compiler and every
  * chip's data crossed the server/client boundary already in
- * `sourcing-view-model.ts`, so only `SourcingStrategy` needs to be a Client
- * Component at all.
+ * `sourcing-view-model.ts`, so only the interactive cards need to be Client
+ * Components at all.
  */
 export function SourcingScreen({
   archived,
@@ -41,7 +42,7 @@ export function SourcingScreen({
         <SourcingStrategy view={data.view} archived={archived} />
       </div>
 
-      <SourcingControls />
+      <SourcingControls archived={archived} view={data.view} />
 
       <SourcingResults />
     </section>

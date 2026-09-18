@@ -49,7 +49,8 @@ const concurrentSpec = Object.freeze({
 /**
  * PRO-252 (F2). The Sourcing tab against real rows: the stored strategy, not a
  * fixture, and removing a chip appends an immutable version that survives
- * reload. Chat, approval and the run stay disabled and honest.
+ * reload. The run stays disabled and honest; approval is exercised end to end
+ * in `sourcing-approval.spec.ts` (F5).
  */
 test.describe("the Sourcing tab's stored strategy", () => {
   test("shows an honest empty state for a Role with no strategy yet", async ({
@@ -69,8 +70,8 @@ test.describe("the Sourcing tab's stored strategy", () => {
       0,
     );
     // The Role Brain is approved, so the composer is live even with no chat
-    // history yet; approval and running a search remain disabled, honest
-    // surfaces until F5 and F6 land.
+    // history yet; there is nothing to approve until a strategy has a
+    // filter, and running a search remains disabled, honest until F6 lands.
     await expect(
       page.getByText(sourcing.chat.emptyState, { exact: true }),
     ).toBeVisible();
@@ -78,10 +79,12 @@ test.describe("the Sourcing tab's stored strategy", () => {
       page.getByLabel(sourcing.chat.inputLabel, { exact: true }),
     ).toBeEnabled();
     await expect(
-      page.getByText(sourcing.approval.notAvailable, { exact: true }),
+      page.getByText(sourcing.approval.blocked.emptyStrategy, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
-      page.getByText(sourcing.run.notAvailable, { exact: true }),
+      page.getByText(sourcing.run.notApproved, { exact: true }),
     ).toBeVisible();
 
     await expectNoAccessibilityViolations({

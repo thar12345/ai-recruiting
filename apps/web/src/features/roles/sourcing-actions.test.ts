@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   revalidatePath: vi.fn(),
   saveSourcingStrategyEdit: vi.fn(),
   scheduleCommittedOutboxWake: vi.fn(),
+  setSourcingStrategyApproval: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -46,9 +47,11 @@ vi.mock("@/server/a2-outbox-wake", () => ({
 import {
   removeSourcingStrategyFilterAction,
   sendSourcingMessageAction,
+  setSourcingStrategyApprovalAction,
 } from "./sourcing-actions";
 import {
   idleSourcingActionState,
+  idleSourcingApprovalActionState,
   idleSourcingChatActionState,
 } from "./sourcing-action-state";
 
@@ -93,6 +96,7 @@ function removeChipForm(
 
 function loadedWorkspace() {
   return Object.freeze({
+    approval: null,
     currentVersion: Object.freeze({
       changeReason: null,
       createdAt: new Date("2026-09-17T00:00:00.000Z"),
@@ -109,6 +113,7 @@ function loadedWorkspace() {
     lockVersion: BigInt(1),
     outcome: "loaded",
     roleBrainApproved: true,
+    runActive: false,
     strategyId,
     turns: Object.freeze([]),
   });
@@ -125,6 +130,7 @@ function setUpDatabase() {
       loadSourcingWorkspace: mocks.loadSourcingWorkspace,
       requestSourcingChatTurn: mocks.requestSourcingChatTurn,
       saveSourcingStrategyEdit: mocks.saveSourcingStrategyEdit,
+      setSourcingStrategyApproval: mocks.setSourcingStrategyApproval,
     }),
   );
 }
@@ -386,5 +392,133 @@ describe("sendSourcingMessageAction", () => {
     );
     expect(result).toEqual({ code, status: "error" });
     expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+  });
+});
+
+function approveForm(
+  overrides: Readonly<Record<string, string>> = {},
+): FormData {
+  const form = new FormData();
+  const fields: Record<string, string> = {
+    approved: "true",
+    lockVersion: "1",
+    roleId,
+    versionId,
+    ...overrides,
+  };
+  for (const [key, value] of Object.entries(fields)) form.set(key, value);
+  return form;
+}
+
+describe("setSourcingStrategyApprovalAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setUpDatabase();
+    mocks.loadSourcingWorkspace.mockResolvedValue(loadedWorkspace());
+  });
+
+  it("approves the current version", async () => {
+    mocks.setSourcingStrategyApproval.mockResolvedValue({
+      latestApprovedVersionId: versionId,
+      lockVersion: BigInt(2),
+      outcome: "approved",
+      strategyId,
+    });
+
+    const result = await setSourcingStrategyApprovalAction(
+      idleSourcingApprovalActionState,
+      approveForm(),
+    );
+
+    expect(result).toEqual({ approved: true, status: "success" });
+    expect(mocks.setSourcingStrategyApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ approved: true, roleId }),
+    );
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing`,
+    );
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("withdraws approval", async () => {
+    mocks.setSourcingStrategyApproval.mockResolvedValue({
+      latestApprovedVersionId: null,
+      lockVersion: BigInt(2),
+      outcome: "withdrawn",
+      strategyId,
+    });
+
+    const result = await setSourcingStrategyApprovalAction(
+      idleSourcingApprovalActionState,
+      approveForm({ approved: "false" }),
+    );
+
+    expect(result).toEqual({ approved: false, status: "success" });
+  });
+
+  it("reports invalid-request on an unexpected extra field", async () => {
+    const form = approveForm();
+    form.set("extra", "value");
+    const result = await setSourcingStrategyApprovalAction(
+      idleSourcingApprovalActionState,
+      form,
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("reports unavailable when the database throws", async () => {
+    mocks.setSourcingStrategyApproval.mockRejectedValue(new Error("boom"));
+    const result = await setSourcingStrategyApprovalAction(
+      idleSourcingApprovalActionState,
+      approveForm(),
+    );
+    expect(result).toEqual({ code: "unavailable", status: "error" });
+  });
+
+  it("redirects a forbidden actor", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+    await setSourcingStrategyApprovalAction(
+      idleSourcingApprovalActionState,
+      approveForm(),
+    );
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+  });
+
+  it("reports a conflict and refreshes without calling the door when the version is stale", async () => {
+    const result = await setSourcingStrategyApprovalAction(
+      idleSourcingApprovalActionState,
+      approveForm({ versionId: "00000000-0000-4000-8000-000000000999" }),
+    );
+    expect(result).toEqual({ code: "conflict", status: "error" });
+    expect(mocks.setSourcingStrategyApproval).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing`,
+    );
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["role_locked", "role-locked"],
+    ["role_brain_not_approved", "role-brain-not-approved"],
+    ["role_not_found", "not-found"],
+    ["strategy_empty", "strategy-empty"],
+    ["run_active", "run-active"],
+    ["invalid_request", "invalid-request"],
+  ] as const)("maps the door outcome %s to %s", async (outcome, code) => {
+    mocks.setSourcingStrategyApproval.mockResolvedValue({
+      latestApprovedVersionId: null,
+      lockVersion: null,
+      outcome,
+      strategyId: null,
+    });
+    const result = await setSourcingStrategyApprovalAction(
+      idleSourcingApprovalActionState,
+      approveForm(),
+    );
+    expect(result).toEqual({ code, status: "error" });
   });
 });

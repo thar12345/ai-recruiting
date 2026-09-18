@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import {
   removeSourcingStrategyFilter,
   requestSourcingChatTurn,
+  setSourcingStrategyApproval,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
@@ -16,6 +17,7 @@ import { z } from "zod";
 
 import type {
   SourcingActionState,
+  SourcingApprovalActionState,
   SourcingChatActionState,
 } from "@/features/roles/sourcing-action-state";
 import { requireActiveMember } from "@/lib/auth/require-member";
@@ -162,6 +164,103 @@ export async function removeSourcingStrategyFilterAction(
     status: "success",
     versionId: result.versionId,
     versionNumber: result.versionNumber,
+  });
+}
+
+const approvalInputSchema = z
+  .object({
+    approved: z.enum(["false", "true"]),
+    lockVersion: z.union([
+      z.literal(""),
+      z
+        .string()
+        .regex(/^(?:0|[1-9][0-9]{0,18})$/u)
+        .refine((value) => BigInt(value) <= maximumPostgresBigint),
+    ]),
+    roleId: z.uuid(),
+    versionId: z.uuid(),
+  })
+  .strict();
+
+function approvalState(
+  value: Exclude<SourcingApprovalActionState, { status: "idle" }>,
+): SourcingApprovalActionState {
+  return Object.freeze(value);
+}
+
+/**
+ * Approve, or withdraw approval of, the Role's exact current strategy
+ * version.
+ *
+ * The button is one form with an inverted hidden `approved` field, so a
+ * conflict -- someone else's edit or chat turn landed first -- revalidates
+ * and refreshes exactly like a chip removal's does, before the CPL is told
+ * anything: the card they see next already reflects who actually won.
+ */
+export async function setSourcingStrategyApprovalAction(
+  _previousState: SourcingApprovalActionState,
+  formData: FormData,
+): Promise<SourcingApprovalActionState> {
+  const actor = await requireActiveMember();
+  const input = approvalInputSchema.safeParse(
+    exactFormData(
+      formData,
+      new Set(["approved", "lockVersion", "roleId", "versionId"]),
+    ),
+  );
+  if (!input.success) {
+    return approvalState({ code: "invalid-request", status: "error" });
+  }
+
+  const result = await executeSourcingCommand((database) =>
+    setSourcingStrategyApproval(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      approved: input.data.approved === "true",
+      correlationId: randomUUID(),
+      expectedCurrentVersionId: input.data.versionId,
+      expectedLockVersion:
+        input.data.lockVersion === "" ? null : BigInt(input.data.lockVersion),
+      roleId: input.data.roleId,
+    }),
+  );
+  if (result === null)
+    return approvalState({ code: "unavailable", status: "error" });
+
+  if (!result.ok) {
+    if (result.error.code === "sourcing_workspace_forbidden") {
+      return redirect("/not-authorized");
+    }
+    switch (result.error.code) {
+      case "sourcing_workspace_conflict":
+        // A concurrent edit or approval landed first: refresh so the CPL sees
+        // the version and pointer that are actually current.
+        revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+        refresh();
+        return approvalState({ code: "conflict", status: "error" });
+      case "sourcing_workspace_role_locked":
+        return approvalState({ code: "role-locked", status: "error" });
+      case "sourcing_workspace_role_brain_not_approved":
+        return approvalState({
+          code: "role-brain-not-approved",
+          status: "error",
+        });
+      case "sourcing_workspace_role_not_found":
+        return approvalState({ code: "not-found", status: "error" });
+      case "sourcing_workspace_strategy_empty":
+        return approvalState({ code: "strategy-empty", status: "error" });
+      case "sourcing_workspace_run_active":
+        return approvalState({ code: "run-active", status: "error" });
+      case "sourcing_workspace_invalid_spec":
+        return approvalState({ code: "invalid-request", status: "error" });
+    }
+  }
+
+  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+  refresh();
+  return approvalState({
+    approved: result.outcome === "approved",
+    status: "success",
   });
 }
 
