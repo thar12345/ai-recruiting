@@ -431,10 +431,13 @@ requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
 The checked maximum, worker minimum and database compatibility floor are
-`20260918160000`; the web minimum is `20260918120000`. The shared history
-budget revision adds protected Triage admission/cooldown commands and requires
-new builds of both deployables: an older enabled Triage worker bypasses the
-shared endpoint quota. The floor fails old builds' readiness and ordinary release
+`20260918180000`; the web minimum is `20260918120000`. The shared history budget
+revision `20260918160000` added protected Triage admission/cooldown commands,
+and `20260918180000` bounds the connection-wide cooldown at a one-hour horizon
+and replaces the Triage admission's worker-supplied deadline with the budget
+still left, which the database turns into a deadline against its own clock. Both
+require new builds of both deployables: an older enabled Triage worker bypasses
+the shared endpoint quota, and the retired admission signature is dropped. The floor fails old builds' readiness and ordinary release
 compatibility checks; it does not intercept Inngest requests or stop existing
 work. Before migrating an enabled environment, disable replies, exclude old
 invocation endpoints and drain or stop old workers through a reviewed

@@ -37,9 +37,32 @@ export type SettleAmbiguousTriageReplySendsPorts = Readonly<{
   >;
 }>;
 
+/** The widest admission budget `admit_triage_reply_history_read` accepts. */
+const maximumAdmissionBudgetMilliseconds = 600_000;
+
+/**
+ * Why a pass ended before visiting every listed row. `budget_spent` is this
+ * lane spending its own reserved slice of the shared connection window;
+ * `window_held` is the window being full or cooled down while this lane still
+ * had slice left, which is the shape starvation by the Sending lane takes.
+ */
+export type SettleAmbiguousTriageReplySendsStopReason =
+  | "budget_spent"
+  | "deadline"
+  | "provider_cooldown"
+  | "row_failure"
+  | "window_held";
+
 export type SettleAmbiguousTriageReplySendsOptions = Readonly<{
   limit?: number;
-  /** Absolute run budget, also checked by SQL after admission lock waits. */
+  /**
+   * Slice of the shared connection window this pass may reserve. Sending's
+   * three history resources run first in the same reconcile run against the
+   * same durable ledger; without a slice held back for Triage they spend the
+   * whole window and every ambiguous send defers, run after run.
+   */
+  endpointBudget: number;
+  /** Absolute run budget for this worker's own loop. */
   deadlineAt: Date;
   now: () => Date;
   /** Keys the counted pass, so a retried step does not count it twice. */
@@ -49,8 +72,16 @@ export type SettleAmbiguousTriageReplySendsOptions = Readonly<{
 
 /** Counts only: no send, thread or email identifier leaves the hook. */
 export type SettleAmbiguousTriageReplySendsResult = Readonly<{
-  /** Rows left for the next run because the budget was spent. */
+  /** Admissions refused for one send alone; the pass skipped it and went on. */
+  admissionRefused: number;
+  /** Rows left for the next run because the pass stopped before them. */
   deferred: number;
+  /** Pages this pass reserved against the shared connection window. */
+  endpointCalls: number;
+  /** Why the pass stopped early, or null when it visited every listed row. */
+  stopReason: SettleAmbiguousTriageReplySendsStopReason | null;
+  /** Provider or shared-window guidance carried by that stop, if any. */
+  retryAt: Date | null;
   /** More than one email matched; the operator task stays open. */
   duplicateEvidence: number;
   /**
@@ -117,25 +148,58 @@ function matches(item: SentReplyObservation, expected: Expectation): boolean {
 type Search =
   | Readonly<{
       outcome: "stopped";
+      reason: SettleAmbiguousTriageReplySendsStopReason;
       historyUnavailable: boolean;
       failed: boolean;
+      retryAt: Date | null;
     }>
   | Readonly<{ item: SentReplyObservation; outcome: "matched" }>
   | Readonly<{
-      outcome: "duplicate" | "inconclusive" | "none" | "unavailable";
+      outcome:
+        "duplicate" | "inconclusive" | "none" | "refused" | "unavailable";
     }>;
+
+/** Shared spend across the rows of one pass. */
+type EndpointSpend = { calls: number };
+
+/**
+ * What the database may still wait on the shared budget row. It judges that
+ * wait against its own clock, so it is given a duration rather than this
+ * worker's wall-clock deadline.
+ */
+function admissionBudgetMilliseconds(
+  options: SettleAmbiguousTriageReplySendsOptions,
+): number {
+  const remaining = Math.ceil(
+    options.deadlineAt.valueOf() - options.now().valueOf(),
+  );
+  return Math.max(
+    1,
+    Math.min(maximumAdmissionBudgetMilliseconds, remaining || 1),
+  );
+}
 
 async function searchHistory(
   ports: SettleAmbiguousTriageReplySendsPorts,
   options: SettleAmbiguousTriageReplySendsOptions,
+  spend: EndpointSpend,
   due: AmbiguousTriageReplySendDue,
   threadId: string,
   now: Date,
 ): Promise<Search> {
-  const stopped = (historyUnavailable = false, failed = false): Search => ({
+  const stopped = (
+    reason: SettleAmbiguousTriageReplySendsStopReason,
+    extra: Readonly<{
+      historyUnavailable?: boolean;
+      failed?: boolean;
+      retryAt?: Date;
+    }> = {},
+  ): Search => ({
     outcome: "stopped",
-    historyUnavailable,
-    failed,
+    reason,
+    historyUnavailable: extra.historyUnavailable ?? false,
+    failed: extra.failed ?? false,
+    retryAt: extra.retryAt ?? null,
   });
   const canContinue = () =>
     options.now().valueOf() < options.deadlineAt.valueOf() &&
@@ -154,7 +218,10 @@ async function searchHistory(
   let candidates = 0;
   let cursor: string | null = null;
   for (let page = 0; page < ambiguousTriageReplySendPageBudget; page += 1) {
-    if (!canContinue()) return stopped();
+    if (!canContinue()) return stopped("deadline");
+    // Checked before the reservation, so a refusal below can only be the shared
+    // window held by the other lane, never this lane's own allowance.
+    if (spend.calls >= options.endpointBudget) return stopped("budget_spent");
     let admission: Awaited<
       ReturnType<TriageReplySendStorePort["admitTriageReplyHistoryRead"]>
     >;
@@ -163,13 +230,20 @@ async function searchHistory(
         sendId: due.sendId,
         mailboxAddress: due.mailboxAddress,
         threadId,
-        deadlineAt: options.deadlineAt,
+        budgetMs: admissionBudgetMilliseconds(options),
       });
     } catch {
-      return stopped(false, true);
+      return stopped("row_failure", { failed: true });
     }
+    // Scoped to this send: settled elsewhere, too fresh, or bound to another
+    // mailbox, thread or connection. The rows behind it are unaffected.
+    if (admission.outcome === "unavailable") return { outcome: "refused" };
+    if (admission.outcome === "expired") return stopped("deadline");
+    if (admission.outcome === "deferred")
+      return stopped("window_held", { retryAt: admission.retryAt });
+    spend.calls += 1;
     // The durable reservation remains spent if the run deadline elapsed while waiting.
-    if (admission.outcome !== "admitted" || !canContinue()) return stopped();
+    if (!canContinue()) return stopped("deadline");
     const listed = await ports.reply.listSentReplies({
       createdFrom: new Date(expected.from),
       createdThrough: new Date(expected.through),
@@ -178,18 +252,25 @@ async function searchHistory(
       threadId,
     });
     if (listed.outcome === "rate_limited") {
+      const retryAt = rateLimitRetryAt(options.now(), listed.retryAfterMs);
       try {
         await ports.store.recordTriageReplyHistoryCooldown({
           sendId: due.sendId,
-          retryAt: rateLimitRetryAt(options.now(), listed.retryAfterMs),
+          retryAt,
         });
       } catch {
         // A failed cooldown write cannot permit the next row to hit the provider.
-        return stopped(true, true);
+        return stopped("row_failure", {
+          historyUnavailable: true,
+          failed: true,
+        });
       }
-      return stopped(true);
+      return stopped("provider_cooldown", {
+        historyUnavailable: true,
+        retryAt,
+      });
     }
-    if (!canContinue()) return stopped();
+    if (!canContinue()) return stopped("deadline");
     if (listed.outcome !== "listed") return { outcome: "unavailable" };
     found.push(...listed.items.filter((item) => matches(item, expected)));
     candidates += listed.items.filter((item) =>
@@ -221,6 +302,13 @@ async function searchHistory(
  * a pass that could not read history, found more than one match, or found a
  * near miss counts nothing and leaves the send ambiguous with its task open. Nothing is ever
  * sent from here.
+ *
+ * Every page is reserved against the connection-wide window Sending's history
+ * consumers share, from a slice `endpointBudget` bounds, and the pass reports
+ * why it stopped: spending that slice, the window being held elsewhere, a
+ * provider cooldown, the run budget, or a storage failure. An admission
+ * refused for one send skips that send alone, so a row the listing offers but
+ * the admission never accepts cannot block the rows behind it.
  */
 export async function settleAmbiguousTriageReplySends(
   ports: SettleAmbiguousTriageReplySendsPorts,
@@ -228,11 +316,17 @@ export async function settleAmbiguousTriageReplySends(
 ): Promise<SettleAmbiguousTriageReplySendsResult> {
   if (!Number.isFinite(options.deadlineAt.valueOf()))
     throw new Error("invalid_history_deadline");
+  if (!Number.isInteger(options.endpointBudget) || options.endpointBudget < 1)
+    throw new Error("invalid_history_endpoint_budget");
   const limit = Math.min(
     options.limit ?? ambiguousTriageReplySendBatchLimit,
     ambiguousTriageReplySendBatchLimit,
   );
+  const spend: EndpointSpend = { calls: 0 };
+  let stopReason: SettleAmbiguousTriageReplySendsStopReason | null = null;
+  let retryAt: Date | null = null;
   const counts = {
+    admissionRefused: 0,
     deferred: 0,
     duplicateEvidence: 0,
     failedLost: 0,
@@ -257,6 +351,7 @@ export async function settleAmbiguousTriageReplySends(
       (options.shouldContinue !== undefined && !options.shouldContinue())
     ) {
       counts.deferred = due.length - index;
+      stopReason = "deadline";
       break;
     }
     try {
@@ -268,17 +363,28 @@ export async function settleAmbiguousTriageReplySends(
       const search = await searchHistory(
         ports,
         options,
+        spend,
         send,
         send.expectedProviderThreadId,
         now,
       );
       if (search.outcome === "stopped") {
-        counts.deferred = due.length - index;
         if (search.historyUnavailable) counts.historyUnavailable += 1;
         if (search.failed) counts.rowFailures += 1;
+        // A row this pass attempted is reported by its own outcome; counting it
+        // here as well would over-report the rows left for the next run.
+        counts.deferred =
+          due.length -
+          index -
+          (search.historyUnavailable || search.failed ? 1 : 0);
+        stopReason = search.reason;
+        retryAt = search.retryAt;
         break;
       }
       switch (search.outcome) {
+        case "refused":
+          counts.admissionRefused += 1;
+          break;
         case "unavailable":
           counts.historyUnavailable += 1;
           break;
@@ -318,7 +424,12 @@ export async function settleAmbiguousTriageReplySends(
       counts.rowFailures += 1;
     }
   }
-  return Object.freeze(counts);
+  return Object.freeze({
+    ...counts,
+    endpointCalls: spend.calls,
+    retryAt,
+    stopReason,
+  });
 }
 
 /** Sends recovered per reconcile run: each may make one provider call. */
