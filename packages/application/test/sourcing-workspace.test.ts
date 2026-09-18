@@ -1,0 +1,763 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  describeRemovedChip,
+  describeSourcingSearchChips,
+  loadSourcingWorkspace,
+  removeSourcingSearchChip,
+  removeSourcingStrategyFilter,
+  renderSourcingStrategyText,
+  setSourcingStrategyApproval,
+  type LoadSourcingWorkspacePortResult,
+  type SaveSourcingStrategyEditPortResult,
+  type SetSourcingStrategyApprovalPortResult,
+  type SourcingWorkspacePort,
+} from "../src/index.ts";
+import {
+  sourcingSearchSpecSchema,
+  type SourcingSearchSpec,
+} from "@provena/contracts";
+
+const actor = Object.freeze({
+  actorAuthUserId: "11111111-1111-4111-8111-111111111111",
+  actorMemberId: "22222222-2222-4222-8222-222222222222",
+});
+
+const roleId = "33333333-3333-4333-8333-333333333333";
+const strategyId = "44444444-4444-4444-8444-444444444444";
+const versionId = "55555555-5555-4555-8555-555555555555";
+const nextVersionId = "66666666-6666-4666-8666-666666666666";
+
+const specWithTwoTitles: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: Object.freeze([
+        "Founding Account Executive",
+        "Account Executive",
+      ]),
+    }),
+  ]),
+  ranking: Object.freeze([]),
+  sort: "stable",
+});
+
+const specWithOneCompany: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: Object.freeze([101]),
+      field: "past_company",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: Object.freeze(["Ramp"]),
+    }),
+  ]),
+  ranking: Object.freeze([]),
+  sort: "stable",
+});
+
+const specWithRange: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "years_of_experience",
+      max: 10,
+      min: 3,
+      mode: "include",
+      radiusKm: null,
+      values: null,
+    }),
+  ]),
+  ranking: Object.freeze([
+    Object.freeze({
+      kind: "signal",
+      signal: "tenure_stability",
+      text: null,
+      weight: "high",
+    }),
+  ]),
+  sort: "stable",
+});
+
+function loadedResult(
+  spec: SourcingSearchSpec | null,
+  overrides: Partial<
+    Extract<LoadSourcingWorkspacePortResult, { outcome: "loaded" }>
+  > = {},
+): LoadSourcingWorkspacePortResult {
+  return Object.freeze({
+    approval: null,
+    currentVersion:
+      spec === null
+        ? null
+        : Object.freeze({
+            changeReason: "Removed a filter",
+            createdAt: new Date("2026-09-17T00:00:00.000Z"),
+            createdByName: "Test CPL",
+            criteriaDisplayText: "No ranking criteria yet.",
+            filtersDisplayText: "current title includes X",
+            id: versionId,
+            source: "human_edit",
+            spec,
+            versionNumber: 1,
+          }),
+    currentVersionId: spec === null ? null : versionId,
+    latestApprovedVersionId: null,
+    lockVersion: spec === null ? null : BigInt(1),
+    outcome: "loaded",
+    roleBrainApproved: true,
+    runActive: false,
+    strategyId: spec === null ? null : strategyId,
+    turns: Object.freeze([]),
+    ...overrides,
+  });
+}
+
+function port(
+  overrides: Partial<SourcingWorkspacePort> = {},
+): SourcingWorkspacePort {
+  return Object.freeze({
+    loadSourcingWorkspace: vi
+      .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+      .mockResolvedValue(loadedResult(null)),
+    saveSourcingStrategyEdit: vi
+      .fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        }) satisfies SaveSourcingStrategyEditPortResult,
+      ),
+    setSourcingStrategyApproval: vi
+      .fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          latestApprovedVersionId: versionId,
+          lockVersion: BigInt(2),
+          outcome: "approved",
+          strategyId,
+        }) satisfies SetSourcingStrategyApprovalPortResult,
+      ),
+    ...overrides,
+  });
+}
+
+describe("loadSourcingWorkspace", () => {
+  it("returns an empty strategy for a Role with no root", async () => {
+    const result = await loadSourcingWorkspace(port(), actor, roleId);
+    expect(result).toEqual(
+      Object.freeze({
+        ok: true,
+        snapshot: Object.freeze({
+          approval: null,
+          currentVersion: null,
+          currentVersionId: null,
+          latestApprovedVersionId: null,
+          latestRun: null,
+          lockVersion: null,
+          roleBrainApproved: true,
+          runActive: false,
+          strategyId: null,
+          turns: Object.freeze([]),
+        }),
+      }),
+    );
+  });
+
+  it("parses the stored spec on an existing version", async () => {
+    const result = await loadSourcingWorkspace(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(specWithTwoTitles)),
+      }),
+      actor,
+      roleId,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.snapshot.currentVersion?.spec).toEqual(specWithTwoTitles);
+  });
+
+  it("throws on a stored spec the schema refuses", async () => {
+    await expect(
+      loadSourcingWorkspace(
+        port({
+          loadSourcingWorkspace: vi
+            .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+            .mockResolvedValue(
+              loadedResult({ filters: "not-an-array" } as never),
+            ),
+        }),
+        actor,
+        roleId,
+      ),
+    ).rejects.toThrow();
+  });
+
+  it("maps actor_forbidden", async () => {
+    const result = await loadSourcingWorkspace(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(Object.freeze({ outcome: "actor_forbidden" })),
+      }),
+      actor,
+      roleId,
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_workspace_forbidden",
+          kind: "forbidden",
+        }),
+        ok: false,
+      }),
+    );
+  });
+
+  it("maps role_not_found", async () => {
+    const result = await loadSourcingWorkspace(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(Object.freeze({ outcome: "role_not_found" })),
+      }),
+      actor,
+      roleId,
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_workspace_role_not_found",
+          kind: "not_found",
+        }),
+        ok: false,
+      }),
+    );
+  });
+});
+
+describe("removeSourcingSearchChip", () => {
+  it("drops one value from a multi-value filter, keeping the rest", () => {
+    // Chips sort by value, so the first chip is "Account Executive".
+    const [chip] = describeSourcingSearchChips(specWithTwoTitles);
+    const result = removeSourcingSearchChip(specWithTwoTitles, chip!.key);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.spec.filters).toHaveLength(1);
+    expect(result.spec.filters[0]?.values).toEqual([
+      "Founding Account Executive",
+    ]);
+  });
+
+  it("drops the whole filter when its last value is removed", () => {
+    const singleValueSpec: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
+      ...specWithTwoTitles,
+      filters: Object.freeze([
+        Object.freeze({
+          ...specWithTwoTitles.filters[0]!,
+          values: Object.freeze(["Founding Account Executive"]),
+        }),
+      ]),
+    });
+    const [chip] = describeSourcingSearchChips(singleValueSpec);
+    const result = removeSourcingSearchChip(singleValueSpec, chip!.key);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.spec.filters).toEqual([]);
+  });
+
+  it("removes the matching company id alongside its value", () => {
+    const [chip] = describeSourcingSearchChips(specWithOneCompany);
+    const result = removeSourcingSearchChip(specWithOneCompany, chip!.key);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.spec.filters).toEqual([]);
+  });
+
+  it("drops a single-chip filter format (range) outright", () => {
+    const [chip] = describeSourcingSearchChips(specWithRange);
+    const result = removeSourcingSearchChip(specWithRange, chip!.key);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.spec.filters).toEqual([]);
+    // Ranking is untouched by a filter removal.
+    expect(result.spec.ranking).toEqual(specWithRange.ranking);
+  });
+
+  it("refuses an unknown chip key", () => {
+    const result = removeSourcingSearchChip(
+      specWithTwoTitles,
+      "unknown|include|x",
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({ code: "filter_not_found", kind: "not_found" }),
+        ok: false,
+      }),
+    );
+  });
+});
+
+describe("renderSourcingStrategyText", () => {
+  it("names an empty strategy by name", () => {
+    const text = renderSourcingStrategyText(
+      sourcingSearchSpecSchema.parse({
+        filters: Object.freeze([]),
+        ranking: Object.freeze([]),
+        sort: "stable",
+      }),
+    );
+    expect(text).toEqual(
+      Object.freeze({
+        criteriaDisplayText: "No ranking criteria yet.",
+        filtersDisplayText: "No filters selected.",
+      }),
+    );
+  });
+
+  it("renders a value filter and a signal criterion", () => {
+    const text = renderSourcingStrategyText(specWithRange);
+    expect(text.filtersDisplayText).toBe(
+      "years of experience between 3 and 10",
+    );
+    expect(text.criteriaDisplayText).toBe("tenure stability (high)");
+  });
+});
+
+describe("describeRemovedChip", () => {
+  it("names the value chip it removed", () => {
+    const [chip] = describeSourcingSearchChips(specWithTwoTitles);
+    expect(describeRemovedChip(chip!)).toBe(
+      "Removed current title: Account Executive",
+    );
+  });
+
+  it("names a range chip without a value", () => {
+    const [chip] = describeSourcingSearchChips(specWithRange);
+    expect(describeRemovedChip(chip!)).toBe(
+      "Removed the years of experience range",
+    );
+  });
+});
+
+describe("removeSourcingStrategyFilter", () => {
+  const [firstChip] = describeSourcingSearchChips(specWithTwoTitles);
+
+  function command(
+    overrides: Partial<Parameters<typeof removeSourcingStrategyFilter>[1]> = {},
+  ) {
+    return {
+      actorAuthUserId: actor.actorAuthUserId,
+      actorMemberId: actor.actorMemberId,
+      chipKey: firstChip!.key,
+      correlationId: "77777777-7777-4777-8777-777777777777",
+      expectedCurrentVersionId: versionId,
+      expectedLockVersion: BigInt(1),
+      idempotencyKey: "88888888-8888-4888-8888-888888888888",
+      roleId,
+      ...overrides,
+    };
+  }
+
+  it("saves the removal and returns the new version", async () => {
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        }),
+      );
+    const result = await removeSourcingStrategyFilter(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(specWithTwoTitles)),
+        saveSourcingStrategyEdit: save,
+      }),
+      command(),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        lockVersion: BigInt(2),
+        ok: true,
+        strategyId,
+        versionId: nextVersionId,
+        versionNumber: 2,
+      }),
+    );
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changeReason: "Removed current title: Account Executive",
+        filtersDisplayText: "current title includes Founding Account Executive",
+      }),
+    );
+  });
+
+  it("refuses without saving when the version pointer is stale", async () => {
+    const save = vi.fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>();
+    const result = await removeSourcingStrategyFilter(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(specWithTwoTitles)),
+        saveSourcingStrategyEdit: save,
+      }),
+      command({ expectedCurrentVersionId: "not-the-current-version" }),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_workspace_conflict",
+          kind: "conflict",
+        }),
+        ok: false,
+      }),
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("refuses without saving when there is no current version to edit", async () => {
+    const save = vi.fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>();
+    const result = await removeSourcingStrategyFilter(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(null)),
+        saveSourcingStrategyEdit: save,
+      }),
+      command({ expectedCurrentVersionId: null, expectedLockVersion: null }),
+    );
+    expect(result.ok).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unknown chip key without saving", async () => {
+    const save = vi.fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>();
+    const result = await removeSourcingStrategyFilter(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(specWithTwoTitles)),
+        saveSourcingStrategyEdit: save,
+      }),
+      command({ chipKey: "unknown|include|x" }),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_workspace_filter_not_found",
+          kind: "not_found",
+        }),
+        ok: false,
+      }),
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["actor_forbidden", "sourcing_workspace_forbidden", "forbidden"],
+    ["role_not_found", "sourcing_workspace_role_not_found", "not_found"],
+    ["role_locked", "sourcing_workspace_role_locked", "conflict"],
+    [
+      "role_brain_not_approved",
+      "sourcing_workspace_role_brain_not_approved",
+      "forbidden",
+    ],
+    ["conflict", "sourcing_workspace_conflict", "conflict"],
+    ["invalid_request", "sourcing_workspace_invalid_spec", "validation"],
+  ] as const)("maps the save outcome %s to %s", async (outcome, code, kind) => {
+    const result = await removeSourcingStrategyFilter(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(specWithTwoTitles)),
+        saveSourcingStrategyEdit: vi
+          .fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>()
+          .mockResolvedValue(
+            Object.freeze({
+              lockVersion: null,
+              outcome,
+              strategyId: null,
+              versionId: null,
+              versionNumber: null,
+            }),
+          ),
+      }),
+      command(),
+    );
+    expect(result).toEqual(
+      Object.freeze({ error: Object.freeze({ code, kind }), ok: false }),
+    );
+  });
+
+  it("replays an idempotent retry", async () => {
+    const result = await removeSourcingStrategyFilter(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(specWithTwoTitles)),
+        saveSourcingStrategyEdit: vi
+          .fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>()
+          .mockResolvedValue(
+            Object.freeze({
+              lockVersion: BigInt(2),
+              outcome: "replayed",
+              strategyId,
+              versionId: nextVersionId,
+              versionNumber: 2,
+            }),
+          ),
+      }),
+      command(),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        lockVersion: BigInt(2),
+        ok: true,
+        strategyId,
+        versionId: nextVersionId,
+        versionNumber: 2,
+      }),
+    );
+  });
+});
+
+describe("setSourcingStrategyApproval", () => {
+  function command(
+    overrides: Partial<Parameters<typeof setSourcingStrategyApproval>[1]> = {},
+  ) {
+    return {
+      actorAuthUserId: actor.actorAuthUserId,
+      actorMemberId: actor.actorMemberId,
+      approved: true,
+      correlationId: "77777777-7777-4777-8777-777777777777",
+      expectedCurrentVersionId: versionId,
+      expectedLockVersion: BigInt(1),
+      roleId,
+      ...overrides,
+    };
+  }
+
+  it("approves the current version", async () => {
+    const setApproval = vi
+      .fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          latestApprovedVersionId: versionId,
+          lockVersion: BigInt(2),
+          outcome: "approved",
+          strategyId,
+        }),
+      );
+    const result = await setSourcingStrategyApproval(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(specWithTwoTitles)),
+        setSourcingStrategyApproval: setApproval,
+      }),
+      command(),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        latestApprovedVersionId: versionId,
+        lockVersion: BigInt(2),
+        ok: true,
+        outcome: "approved",
+        strategyId,
+      }),
+    );
+    expect(setApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ approved: true, roleId }),
+    );
+  });
+
+  it("withdraws approval", async () => {
+    const result = await setSourcingStrategyApproval(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(specWithTwoTitles)),
+        setSourcingStrategyApproval: vi
+          .fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>()
+          .mockResolvedValue(
+            Object.freeze({
+              latestApprovedVersionId: null,
+              lockVersion: BigInt(2),
+              outcome: "withdrawn",
+              strategyId,
+            }),
+          ),
+      }),
+      command({ approved: false }),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        latestApprovedVersionId: null,
+        lockVersion: BigInt(2),
+        ok: true,
+        outcome: "withdrawn",
+        strategyId,
+      }),
+    );
+  });
+
+  it("refuses without calling the door when the version pointer is stale", async () => {
+    const setApproval =
+      vi.fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>();
+    const result = await setSourcingStrategyApproval(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(specWithTwoTitles)),
+        setSourcingStrategyApproval: setApproval,
+      }),
+      command({ expectedCurrentVersionId: "not-the-current-version" }),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_workspace_conflict",
+          kind: "conflict",
+        }),
+        ok: false,
+      }),
+    );
+    expect(setApproval).not.toHaveBeenCalled();
+  });
+
+  it("refuses without calling the door when there is no current version", async () => {
+    const setApproval =
+      vi.fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>();
+    const result = await setSourcingStrategyApproval(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(null)),
+        setSourcingStrategyApproval: setApproval,
+      }),
+      command(),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_workspace_conflict",
+          kind: "conflict",
+        }),
+        ok: false,
+      }),
+    );
+    expect(setApproval).not.toHaveBeenCalled();
+  });
+
+  it("refuses approving an empty spec without calling the door", async () => {
+    const emptySpec = sourcingSearchSpecSchema.parse({
+      filters: Object.freeze([]),
+      ranking: Object.freeze([]),
+      sort: "stable",
+    });
+    const setApproval =
+      vi.fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>();
+    const result = await setSourcingStrategyApproval(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(emptySpec)),
+        setSourcingStrategyApproval: setApproval,
+      }),
+      command(),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_workspace_strategy_empty",
+          kind: "validation",
+        }),
+        ok: false,
+      }),
+    );
+    expect(setApproval).not.toHaveBeenCalled();
+  });
+
+  it("allows withdrawing an empty spec's approval without the empty check", async () => {
+    const setApproval = vi
+      .fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          latestApprovedVersionId: null,
+          lockVersion: BigInt(2),
+          outcome: "withdrawn",
+          strategyId,
+        }),
+      );
+    const emptySpec = sourcingSearchSpecSchema.parse({
+      filters: Object.freeze([]),
+      ranking: Object.freeze([]),
+      sort: "stable",
+    });
+    const result = await setSourcingStrategyApproval(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(emptySpec)),
+        setSourcingStrategyApproval: setApproval,
+      }),
+      command({ approved: false }),
+    );
+    expect(result.ok).toBe(true);
+    expect(setApproval).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["actor_forbidden", "sourcing_workspace_forbidden", "forbidden"],
+    ["role_not_found", "sourcing_workspace_role_not_found", "not_found"],
+    ["role_locked", "sourcing_workspace_role_locked", "conflict"],
+    [
+      "role_brain_not_approved",
+      "sourcing_workspace_role_brain_not_approved",
+      "forbidden",
+    ],
+    ["conflict", "sourcing_workspace_conflict", "conflict"],
+    ["strategy_empty", "sourcing_workspace_strategy_empty", "validation"],
+    ["run_active", "sourcing_workspace_run_active", "conflict"],
+    ["invalid_request", "sourcing_workspace_invalid_spec", "validation"],
+  ] as const)("maps the door outcome %s to %s", async (outcome, code, kind) => {
+    const result = await setSourcingStrategyApproval(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(specWithTwoTitles)),
+        setSourcingStrategyApproval: vi
+          .fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>()
+          .mockResolvedValue(
+            Object.freeze({
+              latestApprovedVersionId: null,
+              lockVersion: null,
+              outcome,
+              strategyId: null,
+            } satisfies SetSourcingStrategyApprovalPortResult),
+          ),
+      }),
+      command(),
+    );
+    expect(result).toEqual(
+      Object.freeze({ error: Object.freeze({ code, kind }), ok: false }),
+    );
+  });
+});

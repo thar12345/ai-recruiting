@@ -301,6 +301,7 @@ Initial registry:
 | `provena/role-brain.generate.requested.v1`       | Role Brain generation request/AI run      | brain generator             |
 | `provena/role-brain.diff.requested.v1`           | Role Brain weekly-diff job                | brain diff generator        |
 | `provena/campaign-copy.draft.requested.v1`       | campaign copy draft `app.job_runs.id`     | `draft-campaign-copy-v1`    |
+| `provena/sourcing-chat.turn.requested.v1`        | sourcing chat turn `app.job_runs.id`      | `respond-sourcing-chat-v1`  |
 | `provena/publication.enrich.requested.v1`        | Campaign Publication Batch                | enrichment workflow         |
 | `provena/provider-command.execute.requested.v1`  | idempotent provider command               | provider command executor   |
 | `provena/role-sending.setup.requested.v1`        | sending domain                            | `provision-role-sending-v1` |
@@ -398,6 +399,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `generate-role-brain-v1`                        | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                  |
 | `generate-role-brain-diff-v1`                   | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                  |
 | `draft-campaign-copy-v1` (live)                 | campaign copy draft event                           | bulk        | 5       | 4 total; 1 per Role                  |
+| `respond-sourcing-chat-v1` (live)               | sourcing chat turn event                            | interactive | 0       | 4 total; 1 per Role                  |
 | `enrich-campaign-member-v1` (registered)        | strict child-delivery event                         | integration | 5       | 2 total; 1 per work item             |
 | `enrich-publication-v1` (registered)            | strict publication event                            | integration | 2       | 2 total; 1 per Role                  |
 | `execute-provider-command-v1`                   | provider command event                              | interactive | 8       | 4 total; 1 per Role                  |
@@ -410,6 +412,39 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `reconcile-provider-v1` (live)                  | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                    |
 | `reconcile-sending-v1` (registered)             | Sending reconcile event plus `*/5 * * * *` cron     | integration | 3       | 1 per environment                    |
 | `recover-stale-work-v1`                         | 5-minute cron                                       | recovery    | 5       | 1 per environment                    |
+
+`respond-sourcing-chat-v1` is the other exception, and deliberately so: it
+carries no Inngest retry budget at all. There is no scheduled recovery sweep
+for a stuck sourcing chat turn; instead, `private.request_sourcing_chat_turn`
+dead-letters a job whose lease expired, or that sat unclaimed for longer than
+one 180-second lease horizon, the next time the Member tries to send another
+message on that Role, inside the same transaction that opens the new turn; a
+younger unclaimed job is still in flight and refuses the new message. A definite failure -- retryable or not --
+is recorded by `fail_sourcing_chat_turn` and then dead-lettered immediately by
+`onFailure`, since there is no next attempt to ask for; this is the only path
+that writes `workflow_retries_exhausted` for this job type.
+
+`respond-sourcing-chat-v1`'s agent adapter (`packages/integrations/src/sourcing-chat/openai-sourcing-chat.ts`,
+F4/PRO-254) is selected only when the shared `OPENAI_API_KEY` is configured; a
+missing key selects `unavailableSourcingChatAgent` and the turn fails closed as
+`configuration_unavailable` with nothing spent. It ships with no tools on
+purpose. One strict, unstored (`store: false`), unretried (`maxRetries: 0`)
+OpenAI Responses call with a sixty-second deadline -- comfortably under both
+the 180-second worker lease and the Sourcing tab's 180-second poll budget --
+carries the field catalog and the prompt template from the claim's stored
+`ai_prompt_versions` row, and the Role title, Company name, both Brains'
+source lines, the current spec, up to ten prior succeeded turns and the
+newest message as one `untrustedRequest` JSON object, in that key order. The
+raw JSON envelope is validated against `sourcingChatTurnOutputSchema` before
+the adapter returns it; a refusal content part maps to `provider_refused`, a
+truncated response to a retryable `provider_unavailable`, and unparsable or
+envelope-invalid output to `sourcing_chat_output_invalid` -- the same
+terminal code `runSourcingChatTurn` also uses when the closed
+`sourcingSearchSpecSchema` rejects a non-null spec, when a returned
+`companyIds` entry does not already exist in the base spec's own company ids,
+or when the spec fails to compile through `compileSourcingSearch`. A `null`
+spec is a valid, non-failing answer: a first-turn clarifying question that
+settles the turn without changing the stored strategy.
 
 `process-webhook-inbox-v1` is the exception to the keyed pattern above, and
 deliberately so. Its claim is scan-shaped — `claim(batchSize, leaseSeconds)`

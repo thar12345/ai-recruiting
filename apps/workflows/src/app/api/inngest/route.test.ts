@@ -9,6 +9,7 @@ import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingre
 import { createOpenAICompanyBrainResearch } from "@provena/integrations/company-brain/openai";
 import { createOpenAIRoleBrainExtractor } from "@provena/integrations/role-brain/openai";
 import { createOpenAIRoleBrainDiffExtractor } from "@provena/integrations/role-brain/openai-diff";
+import { createOpenAISourcingChatAgent } from "@provena/integrations/sourcing-chat/openai";
 import { createOpenAIMessageDrafter } from "@provena/integrations/triage/openai-message-drafter";
 import { createOpenAIReplyClassifier } from "@provena/integrations/triage/openai-reply-classifier";
 
@@ -129,6 +130,11 @@ vi.mock("@provena/integrations/campaign-copy/openai", () => ({
   unavailableCampaignCopyDrafter: { draft: vi.fn() },
 }));
 
+vi.mock("@provena/integrations/sourcing-chat/openai", () => ({
+  createOpenAISourcingChatAgent: vi.fn(),
+  unavailableSourcingChatAgent: { respond: vi.fn() },
+}));
+
 vi.mock("@provena/integrations/triage/openai-message-drafter", () => ({
   createOpenAIMessageDrafter: vi.fn(),
   unavailableMessageDrafter: { draft: vi.fn() },
@@ -186,7 +192,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 37,
+      function_count: 39,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -196,6 +202,7 @@ describe("Inngest serve route", () => {
       runtime: "worker",
     });
     expect(createOpenAICompanyBrainResearch).not.toHaveBeenCalled();
+    expect(createOpenAISourcingChatAgent).not.toHaveBeenCalled();
   });
 
   it("keeps the shared key active for A2/A3 without activating A4", async () => {
@@ -216,6 +223,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(createOpenAIRoleBrainExtractor).toHaveBeenCalledWith(sharedKey);
+    expect(createOpenAISourcingChatAgent).toHaveBeenCalledWith(sharedKey);
     expect(createOpenAIRoleBrainDiffExtractor).toHaveBeenCalledWith(sharedKey);
     expect(createOpenAICompanyBrainResearch).toHaveBeenCalledWith(sharedKey);
     expect(createOpenAIReplyClassifier).not.toHaveBeenCalled();
@@ -372,6 +380,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-redact-webhook-payloads-v1", 1],
         ["provena-workflows-release-sends-v1", 1],
         ["provena-workflows-renew-sending-days-v1", 1],
+        ["provena-workflows-respond-sourcing-chat-v1", 1],
+        ["provena-workflows-respond-sourcing-chat-v1-failure", 1],
         ["provena-workflows-send-triage-reply-v1", 1],
         ["provena-workflows-send-triage-reply-v1-failure", 1],
         ["provena-workflows-stop-enrollment-v1", 2],

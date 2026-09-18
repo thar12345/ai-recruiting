@@ -534,9 +534,10 @@ upgrade check.
    dispatcher in the Inngest dashboard if partial availability makes its runs
    fail noisily.
 4. Do not call providers directly from web as a workaround.
-5. When service returns, sync the exact 33-function registry: two mutually
+5. When service returns, sync the exact 35-function registry: two mutually
    exclusive dispatchers; the canary; two Role Brain generators; the Company
-   Brain generator and campaign-copy worker; enrichment parent/child; seven
+   Brain generator, campaign-copy worker and sourcing-chat worker (this last
+   one carries no retry budget of its own); enrichment parent/child; eight
    derived failure handlers; the Company Brain refresh
    scheduler; Instantly reconciler; and sending provisioner. Unpause and invoke
    the affected dispatcher once, bound concurrency to prevent a provider burst,

@@ -1,0 +1,155 @@
+// @vitest-environment node
+
+import { isValidElement, type ReactElement } from "react";
+import { describe, expect, it, vi } from "vitest";
+import type { RoleWorkspaceDataState } from "@/features/roles/role-workspace-data";
+import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
+
+const roleId = "10000000-0000-4000-8000-000000000001";
+
+const readyWorkspace = {
+  status: "ready",
+  view: {
+    companyId: "20000000-0000-4000-8000-000000000001",
+    companyName: "Synthetic Company",
+    companySlug: "synthetic-company",
+    readiness: {
+      checklist: [],
+      tabGate: { state: "unlocked" as const },
+    },
+    setup: {
+      hiringManagerEmail: null,
+      hiringManagerName: null,
+      jobDescription: null,
+      schedulingUrl: null,
+      slackChannelConfigured: false,
+      weeklyApprovalTarget: 0,
+    },
+    roleId,
+    status: "active" as const,
+    title: "Synthetic Role",
+  },
+} satisfies RoleWorkspaceDataState;
+
+const readySourcing = {
+  status: "ready",
+  view: {
+    approval: { kind: "unavailable" },
+    approveBlockedReason: "empty_strategy",
+    brainApproved: true,
+    currentVersionId: null,
+    filterGroups: [],
+    hasActiveTurn: false,
+    hasStrategy: false,
+    lockVersion: null,
+    ranking: [],
+    roleId,
+    runActive: false,
+    undoBlockedReason: null,
+    sort: "stable" as const,
+    turns: [],
+    versionMeta: null,
+  },
+} satisfies SourcingWorkspaceData;
+
+const mocks = vi.hoisted(() => ({
+  loadRoleWorkspaceData: vi.fn<() => Promise<RoleWorkspaceDataState>>(),
+  loadSourcingWorkspaceData: vi.fn<() => Promise<SourcingWorkspaceData>>(),
+  notFound: vi.fn(() => {
+    throw new Error("NEXT_NOT_FOUND");
+  }),
+  requireMember: vi.fn(async () => undefined),
+}));
+
+vi.mock("@/features/roles/role-workspace-data", () => ({
+  loadRoleWorkspaceData: mocks.loadRoleWorkspaceData,
+}));
+vi.mock("@/features/roles/sourcing-data", () => ({
+  loadSourcingWorkspaceData: mocks.loadSourcingWorkspaceData,
+}));
+vi.mock("@/features/roles/components/sourcing/sourcing-screen", () => ({
+  SourcingScreen: (props: unknown) => ({
+    $$typeof: Symbol.for("react.transitional.element"),
+    props,
+    type: "sourcing-screen-stub",
+  }),
+}));
+vi.mock("@/features/roles/components/sourcing/sourcing-skeleton", () => ({
+  SourcingSkeleton: () => null,
+}));
+vi.mock("@/lib/auth/require-member", () => ({
+  requireMember: mocks.requireMember,
+}));
+vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
+
+import RoleSourcingPage from "./page";
+
+async function renderSection() {
+  const result = await RoleSourcingPage({
+    params: Promise.resolve({ roleId }),
+    searchParams: Promise.resolve({}),
+  });
+  expect(isValidElement(result)).toBe(true);
+  const suspense = result as ReactElement<{ children: ReactElement }>;
+  const section = suspense.props.children;
+  return (section.type as (props: unknown) => Promise<unknown>)(section.props);
+}
+
+describe("Role Sourcing route", () => {
+  it("requires an active Member before reading anything", async () => {
+    mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+    mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+    await renderSection();
+    expect(mocks.requireMember).toHaveBeenCalledOnce();
+  });
+
+  it("passes the archived flag and the sourcing read into the screen", async () => {
+    mocks.loadRoleWorkspaceData.mockResolvedValueOnce({
+      status: "ready",
+      view: { ...readyWorkspace.view, status: "archived" },
+    });
+    mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+    const screen = (await renderSection()) as ReactElement<{
+      archived: boolean;
+      data: unknown;
+    }>;
+    expect(screen.props.archived).toBe(true);
+    expect(screen.props.data).toEqual(readySourcing);
+  });
+
+  it("reads active as not archived", async () => {
+    mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+    mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+    const screen = (await renderSection()) as ReactElement<{
+      archived: boolean;
+    }>;
+    expect(screen.props.archived).toBe(false);
+  });
+
+  it("404s when the Role identity is not found", async () => {
+    mocks.loadRoleWorkspaceData.mockResolvedValueOnce({
+      status: "not_found",
+    });
+    mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+    await expect(renderSection()).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mocks.notFound).toHaveBeenCalledOnce();
+  });
+
+  it("404s when the sourcing read reports the Role as not found", async () => {
+    mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+    mocks.loadSourcingWorkspaceData.mockResolvedValueOnce({
+      status: "not_found",
+    });
+    await expect(renderSection()).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("throws rather than silently hiding an unavailable Role identity", async () => {
+    mocks.loadRoleWorkspaceData.mockResolvedValueOnce({
+      status: "unavailable",
+    });
+    mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+    await expect(renderSection()).rejects.toThrow(
+      "Role workspace data is unavailable.",
+    );
+  });
+});

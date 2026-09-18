@@ -14,6 +14,7 @@ export const localAiCapabilitySchema = z.enum([
   "role_brain_diff",
   "company_brain_research",
   "company_brain_refresh",
+  "sourcing_chat_turn",
 ]);
 
 export const localAiEvaluationFailureCodeSchema = z.enum([
