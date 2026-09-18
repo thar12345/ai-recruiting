@@ -58,6 +58,7 @@ function input(
 
 function harness(): InboundObservationReducerPorts & {
   recordReply: ReturnType<typeof vi.fn>;
+  recordReplyContent: ReturnType<typeof vi.fn>;
   recordUnattributed: ReturnType<typeof vi.fn>;
 } {
   const recordReply = vi.fn(async () => ({
@@ -68,6 +69,7 @@ function harness(): InboundObservationReducerPorts & {
     stop: { heldWithoutControlCount: 0, queuedControlCount: 1 },
   }));
   const recordUnattributed = vi.fn(async () => "recorded" as const);
+  const recordReplyContent = vi.fn(async () => "attached" as const);
   return {
     alerts: { raise: vi.fn(async () => undefined) },
     identity: {
@@ -90,6 +92,7 @@ function harness(): InboundObservationReducerPorts & {
       })),
     },
     recordReply,
+    recordReplyContent,
     recordUnattributed,
     replies: {
       bindConversationThread: vi.fn(async () => "bound" as const),
@@ -108,6 +111,7 @@ function harness(): InboundObservationReducerPorts & {
         outcome: "recorded" as const,
         sequenceEnrollmentId: ENROLLMENT,
       })),
+      recordReplyContent,
       recordUnattributedInbound: recordUnattributed,
     },
   };
@@ -151,7 +155,28 @@ describe("reduceInboundObservation", () => {
     expect(ports.recordReply).not.toHaveBeenCalled();
   });
 
-  it("leaves a recorded-only item incomplete when durable unmatched reduction refuses it", async () => {
+  it("settles an unmatched poll observation owned elsewhere visibly instead of stalling its page", async () => {
+    const ports = harness();
+    vi.mocked(ports.identity.findEnrollment).mockResolvedValue({
+      state: "unmatched",
+    });
+    vi.mocked(ports.recordUnattributed).mockResolvedValue("owner_conflict");
+
+    await expect(reduceInboundObservation(ports, input())).resolves.toEqual({
+      observationPersisted: true,
+      outcome: "durably_unresolved",
+      reasonCode: "reply_owner_conflict",
+    });
+    expect(ports.alerts.raise).toHaveBeenCalledWith({
+      dedupeKey: `reply_owner_conflict:${OBSERVATION}`,
+      reasonCode: "reply_owner_conflict",
+      subjectId: CONNECTION,
+      subjectType: "provider_connection",
+      type: "manual_triage",
+    });
+  });
+
+  it("keeps an unmatched poll observation whose evidence mismatches incomplete, so it retries", async () => {
     const ports = harness();
     vi.mocked(ports.identity.findEnrollment).mockResolvedValue({
       state: "unmatched",
@@ -165,8 +190,241 @@ describe("reduceInboundObservation", () => {
       observationPersisted: true,
       outcome: "incomplete",
     });
-    expect(ports.alerts.raise).not.toHaveBeenCalled();
+    expect(ports.alerts.raise).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reasonCode: "reply_observation_mismatch",
+        subjectType: "provider_connection",
+      }),
+    );
   });
+
+  it("keeps a refused unmatched webhook delivery retryable and names the delivery", async () => {
+    const ports = harness();
+    const deliveryId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    vi.mocked(ports.identity.findEnrollment).mockResolvedValue({
+      state: "unmatched",
+    });
+    vi.mocked(ports.recordUnattributed).mockResolvedValue(
+      "observation_mismatch",
+    );
+
+    await expect(
+      reduceInboundObservation(ports, input({ deliveryId, source: "webhook" })),
+    ).resolves.toEqual({
+      errorCode: "reply_observation_mismatch",
+      observationPersisted: true,
+      outcome: "incomplete",
+    });
+    expect(ports.alerts.raise).toHaveBeenCalledWith(
+      expect.objectContaining({
+        subjectId: deliveryId,
+        subjectType: "webhook_inbox",
+      }),
+    );
+  });
+
+  it("leaves an unmatched poll observation the writer cannot find incomplete", async () => {
+    const ports = harness();
+    vi.mocked(ports.identity.findEnrollment).mockResolvedValue({
+      state: "unmatched",
+    });
+    vi.mocked(ports.recordUnattributed).mockResolvedValue("not_found");
+
+    await expect(reduceInboundObservation(ports, input())).resolves.toEqual({
+      errorCode: "reply_observation_mismatch",
+      observationPersisted: true,
+      outcome: "incomplete",
+    });
+  });
+
+  it("settles a matched poll observation refused for another owner's message", async () => {
+    const ports = harness();
+    vi.mocked(ports.recordReply).mockResolvedValue({
+      outcome: "owner_conflict",
+    });
+
+    await expect(reduceInboundObservation(ports, input())).resolves.toEqual({
+      observationPersisted: true,
+      outcome: "durably_unresolved",
+      reasonCode: "reply_owner_conflict",
+    });
+    expect(ports.alerts.raise).toHaveBeenCalledOnce();
+    expect(ports.alerts.raise).toHaveBeenCalledWith(
+      expect.objectContaining({
+        subjectId: CONNECTION,
+        subjectType: "provider_connection",
+      }),
+    );
+  });
+
+  it("keeps a matched poll observation whose evidence or identity mismatches incomplete", async () => {
+    const ports = harness();
+    vi.mocked(ports.recordReply).mockResolvedValue({
+      outcome: "observation_mismatch",
+    });
+
+    await expect(reduceInboundObservation(ports, input())).resolves.toEqual({
+      errorCode: "reply_observation_mismatch",
+      observationPersisted: true,
+      outcome: "incomplete",
+    });
+    expect(ports.alerts.raise).toHaveBeenCalledWith(
+      expect.objectContaining({ reasonCode: "reply_observation_mismatch" }),
+    );
+  });
+
+  it("keeps a matched webhook delivery refused for another owner's message retryable", async () => {
+    const ports = harness();
+    vi.mocked(ports.recordReply).mockResolvedValue({
+      outcome: "owner_conflict",
+    });
+
+    await expect(
+      reduceInboundObservation(
+        ports,
+        input({
+          deliveryId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+          source: "webhook",
+        }),
+      ),
+    ).resolves.toEqual({
+      errorCode: "reply_owner_conflict",
+      observationPersisted: true,
+      outcome: "incomplete",
+    });
+  });
+
+  it("applies a second observation of an email the writer already recorded for this enrollment", async () => {
+    const ports = harness();
+    vi.mocked(ports.recordReply).mockResolvedValue({
+      handoffState: "pending",
+      messageId: MESSAGE,
+      outcome: "duplicate",
+    });
+
+    await expect(reduceInboundObservation(ports, input())).resolves.toEqual({
+      observationPersisted: true,
+      outcome: "applied",
+      reasonCode: null,
+    });
+    expect(ports.replies.markObservationApplied).toHaveBeenCalledWith(
+      OBSERVATION,
+      NOW,
+    );
+    expect(ports.alerts.raise).not.toHaveBeenCalled();
+    expect(ports.recordReplyContent).not.toHaveBeenCalled();
+  });
+
+  it("attaches the body of an already-applied duplicate before settling it", async () => {
+    const ports = harness();
+    vi.mocked(ports.store.recordInboundObservation).mockResolvedValue({
+      applicationState: "applied",
+      kind: "reply",
+      observationId: OBSERVATION,
+      outcome: "duplicate",
+      sequenceEnrollmentId: ENROLLMENT,
+    });
+
+    await expect(reduceInboundObservation(ports, input())).resolves.toEqual({
+      observationPersisted: false,
+      outcome: "applied",
+      reasonCode: null,
+    });
+    expect(ports.recordReplyContent).toHaveBeenCalledWith({
+      addressDiffers: false,
+      bodyText: "Interested",
+      correlationId: "77777777-7777-4777-8777-777777777777",
+      externalMessageId: "provider-message",
+      externalThreadId: "provider-thread",
+      mailboxAddress: "sender@example.invalid",
+      observationId: OBSERVATION,
+      occurredAt: new Date("2026-09-10T11:59:00.000Z"),
+      providerConnectionId: CONNECTION,
+      replySenderAddress: "candidate@example.invalid",
+      subject: "Re: Role",
+    });
+    expect(ports.recordReply).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "already_available",
+    "content_conflict",
+    "not_found",
+    "observation_mismatch",
+    "owner_conflict",
+  ] as const)(
+    "settles an already-applied duplicate whatever attaching its body answers: %s",
+    async (answer) => {
+      const ports = harness();
+      vi.mocked(ports.store.recordInboundObservation).mockResolvedValue({
+        applicationState: "applied",
+        kind: "reply",
+        observationId: OBSERVATION,
+        outcome: "duplicate",
+        sequenceEnrollmentId: ENROLLMENT,
+      });
+      vi.mocked(ports.recordReplyContent).mockResolvedValue(answer);
+
+      await expect(
+        reduceInboundObservation(ports, input()),
+      ).resolves.toMatchObject({ outcome: "applied" });
+      expect(ports.recordReply).not.toHaveBeenCalled();
+    },
+  );
+
+  it("reproduces an unattributed observation's recorded address comparison when attaching", async () => {
+    const ports = harness();
+    vi.mocked(ports.store.recordInboundObservation).mockResolvedValue({
+      applicationState: "applied",
+      kind: "unattributed_inbound",
+      observationId: OBSERVATION,
+      outcome: "duplicate",
+      sequenceEnrollmentId: null,
+    });
+
+    await reduceInboundObservation(
+      ports,
+      input({
+        envelope: {
+          ...input().envelope,
+          replySenderEmail: "personal@gmail.example",
+        },
+      }),
+    );
+
+    expect(ports.recordReplyContent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        addressDiffers: false,
+        replySenderAddress: "personal@gmail.example",
+      }),
+    );
+  });
+
+  it.each([
+    ["no body", { bodyText: null, contentUnavailable: true }],
+    ["a blank body", { bodyText: " \n\t", contentUnavailable: false }],
+    ["no provider email id", { externalMessageId: null }],
+  ])(
+    "does not try to attach %s to an already-applied duplicate",
+    async (_name, reply) => {
+      const ports = harness();
+      vi.mocked(ports.store.recordInboundObservation).mockResolvedValue({
+        applicationState: "applied",
+        kind: "reply",
+        observationId: OBSERVATION,
+        outcome: "duplicate",
+        sequenceEnrollmentId: ENROLLMENT,
+      });
+
+      await expect(
+        reduceInboundObservation(
+          ports,
+          input({ reply: { ...input().reply, ...reply } }),
+        ),
+      ).resolves.toMatchObject({ outcome: "applied" });
+      expect(ports.recordReplyContent).not.toHaveBeenCalled();
+    },
+  );
 
   it("durably routes a provider lead identity conflict to unmatched Triage", async () => {
     const ports = harness();

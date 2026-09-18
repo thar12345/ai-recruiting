@@ -11,6 +11,7 @@ import {
   triageReplySendRequestedEventName,
   validateOutboxEvent,
   type OutboxEventEnvelope,
+  type OutboxEventName,
 } from "../src/index.js";
 
 function envelope(
@@ -367,6 +368,56 @@ describe("outbox event registry", () => {
     expect(Object.isFrozen(a2OutboxEventNames)).toBe(true);
     expect(Object.isFrozen(a3CompanyBrainOutboxEventNames)).toBe(true);
     expect(Object.isFrozen(genericOutboxEventNames)).toBe(true);
+  });
+
+  it("keeps the OutboxEventName union and the registry keys one set", () => {
+    // A fresh object literal is the only place TypeScript still performs
+    // excess-property checking, so this is the check the registry could not
+    // perform on itself: a registered name missing from the union is an excess
+    // property here, and a union member nothing registers is a missing one.
+    // The registry's own `Record<OutboxEventName, …>` annotation sat on
+    // `Object.freeze`'s return value, which is not fresh, so both Triage names
+    // were registered outside the union and only this shape notices.
+    const everyName = {
+      "provena/campaign-copy.draft.requested.v1": true,
+      "provena/company-brain.generate.requested.v1": true,
+      "provena/enrollment.resume.requested.v1": true,
+      "provena/enrollment.stop.requested.v1": true,
+      "provena/message-draft.generate.requested.v1": true,
+      "provena/outbox.scan.requested.v1": true,
+      "provena/provider-campaign.launch.requested.v1": true,
+      "provena/provider-command.execute.requested.v1": true,
+      "provena/provider.reconcile.requested.v1": true,
+      "provena/publication.enrich.requested.v1": true,
+      "provena/reply.classify.requested.v1": true,
+      "provena/role-brain.diff.requested.v1": true,
+      "provena/role-brain.generate.requested.v1": true,
+      "provena/role-sending.mailbox.requested.v1": true,
+      "provena/role-sending.setup.requested.v1": true,
+      "provena/sending.reconcile.requested.v1": true,
+      "provena/triage-classification.run.requested.v1": true,
+      "provena/triage-reply.send.requested.v1": true,
+      "provena/webhook.process.requested.v1": true,
+    } satisfies Record<OutboxEventName, true>;
+
+    expect(Object.keys(everyName).sort()).toEqual([...outboxEventNames]);
+    expect([...outboxEventNames]).toEqual(
+      Object.keys(outboxEventRegistry).sort(),
+    );
+  });
+
+  it("admits Triage's pinned names to the dispatcher-ownership guard", () => {
+    // `as const satisfies readonly OutboxEventName[]` is what stops the
+    // dispatchers claiming each other's events. It is inoperative for a name
+    // outside the union, which is what the two Triage names were.
+    const triagePinnedNames = [
+      triageClassificationRunRequestedEventName,
+      triageReplySendRequestedEventName,
+    ] as const satisfies readonly OutboxEventName[];
+
+    for (const name of triagePinnedNames) {
+      expect(outboxEventNames).toContain(name);
+    }
   });
 
   describe("provena/reply.classify.requested.v1", () => {

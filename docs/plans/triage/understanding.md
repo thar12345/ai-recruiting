@@ -188,6 +188,32 @@ The observed `reply_received` webhook payload carries no body
 (`packages/application/src/sending/reply-capture.ts:44-46`); full bodies arrive
 through the poll. `app.messages.body_html` is never written on the inbound path.
 
+#### X4: how a late body lands (SND-T4, `20260917044000`)
+
+The webhook keys an observation on its `timestamp` and lead step; the poll keys
+the same email on `timestamp_email` and the email's own step. So the poll's
+observation is new and pending, and `record_reply` (or
+`record_unattributed_inbound`) reaches its external-message fence with a message
+already stored for that email id. The fence now asks
+`private.reply_observation_owns_message` whether the observation that wrote
+that message has the same owner: the same enrollment, or for an ownerless
+reply no enrollment, the same mailbox and the same sender. If so, and the poll
+carried a body, `private.record_reply_content` writes `body_text` and
+`content_availability = 'available'` onto the existing message under the same
+advisory key; the observation is applied and the writer returns `duplicate`.
+One message, reply, handoff and classification event remain. A stored body is
+never overwritten: a different one is `content_conflict`, keeps the first body
+and writes a body-free audit row. A different owner is `owner_conflict`; on the
+poll path the reducer raises a `manual_triage` task against the connection and
+settles the item as `durably_unresolved`, so the page commits and the cursor
+advances. Every other `observation_mismatch` stays incomplete and retries. A
+pending body-less observation redelivered with its body under the same key is
+recorded and then gains the body. A same-key redelivery that is already applied
+is attached by the reducer before its early return. Nothing re-fetches a body from Instantly, so a body that never appears
+in the poll's overlap window never lands. Triage's due list already selects an
+`awaiting_content` reply once its message is `available`; no Triage change is
+needed.
+
 ### 1.7 Handoff, event, acknowledgement
 
 `provena/reply.classify.requested.v1` is declared at
@@ -451,10 +477,10 @@ Condensed to the essentials; each line names the file to open.
    across rows the provider treats as one thread.
 10. **The webhook carries no body; the poll fills it later.** The first
     observation may be `contentUnavailable`, and the later body arrives as a
-    different content hash, which `record_reply` refuses as
-    `observation_mismatch` when the external message id already exists
-    (`20260908050000:3253-3266`). Whether the late body ever lands must be
-    confirmed against the pgTAP suite before the screen promises text.
+    different content hash. Until `20260917044000` (SND-T4, X4) `record_reply`
+    refused it as `observation_mismatch` because the external message id
+    already existed (`20260908050000:3253-3266`), so the body never landed and
+    the poll's inbound cursor stalled. See X4 below for the path now.
 11. **Reply capture already mutates enrollment state.** By the time Triage
     sees a reply, the enrollment is `replied`, the membership `completed`,
     executions cancelled, and sibling enrollments held and stopping. A

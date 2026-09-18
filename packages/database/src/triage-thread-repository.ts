@@ -7,8 +7,6 @@ import type {
   RelabelTriageThreadPortResult,
   TagTriageThreadCommand,
   TagTriageThreadPortResult,
-  TriageActor,
-  TriageConflictResult,
   TriageThreadCommandStorePort,
 } from "@provena/application";
 import {
@@ -18,14 +16,16 @@ import {
 } from "@provena/domain";
 
 import {
+  assertBareRefusal,
   fail,
+  isLockVersion,
   normalizeUuidInput,
+  readActor,
   readBoolean,
+  readConflict,
   readInteger,
   readMember,
   readNull,
-  readNullableInteger,
-  readNullableString,
   readSingleRow,
   readUuid,
   type TriageErrorFactory,
@@ -33,49 +33,6 @@ import {
 } from "./triage-repository-values.ts";
 
 export type TriageThreadQueryExecutor = TriageQueryExecutor;
-
-/** `triage_lock_version` is a non-negative `bigint`. */
-function isLockVersion(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
-function readActor(actor: TriageActor) {
-  const actorMemberId = normalizeUuidInput(actor.actorMemberId);
-  const actorAuthUserId = normalizeUuidInput(actor.actorAuthUserId);
-  return actorMemberId === null || actorAuthUserId === null
-    ? null
-    : { actorAuthUserId, actorMemberId };
-}
-
-function readConflict(
-  row: Readonly<Record<string, unknown>>,
-): TriageConflictResult {
-  if (row.wasReplayed !== false) fail();
-  return Object.freeze({
-    lastActorDisplayName: readNullableString(row.lastActorDisplayName),
-    outcome: "triage_conflict",
-    triageLockVersion: readInteger(row.triageLockVersion, 0),
-  });
-}
-
-/**
- * A refusal writes nothing, so it carries no identifier, actor name or replay
- * flag. Refusals decided after the thread was read echo its version, which the
- * port does not expose because only a conflict is resolved against it.
- */
-function assertBareRefusal(
-  row: Readonly<Record<string, unknown>>,
-  idKey: string,
-): void {
-  readNullableInteger(row.triageLockVersion, 0);
-  if (
-    row[idKey] !== null ||
-    row.lastActorDisplayName !== null ||
-    row.wasReplayed !== false
-  ) {
-    fail();
-  }
-}
 
 const openKeys = ["outcome", "triageState"] as const;
 

@@ -21,6 +21,18 @@ export type InboundObservationRecord = Readonly<{
   sequenceEnrollmentId: string | null;
 }>;
 
+/**
+ * `private.record_reply_content`. `attached` is the only outcome that writes;
+ * the rest describe why nothing was written.
+ */
+export type ReplyContentAttachmentOutcome =
+  | "already_available"
+  | "attached"
+  | "content_conflict"
+  | "not_found"
+  | "observation_mismatch"
+  | "owner_conflict";
+
 export interface InboundObservationStorePort {
   readonly recordInboundObservation: (
     request: Readonly<{
@@ -66,7 +78,34 @@ export interface InboundObservationStorePort {
       senderAddress: string | null;
       subject: string | null;
     }>,
-  ) => Promise<"duplicate" | "not_found" | "observation_mismatch" | "recorded">;
+  ) => Promise<
+    | "duplicate"
+    | "not_found"
+    | "observation_mismatch"
+    | "owner_conflict"
+    | "recorded"
+  >;
+  /**
+   * Attaches a body to the inbound message already recorded for this provider
+   * email, only while that message has none. The body must be the one the
+   * named observation recorded, or that observation's body-less form with this
+   * body added. Never overwrites an available body.
+   */
+  readonly recordReplyContent: (
+    request: Readonly<{
+      addressDiffers: boolean;
+      bodyText: string;
+      correlationId: string;
+      externalMessageId: string;
+      externalThreadId: string | null;
+      mailboxAddress: string | null;
+      observationId: string;
+      occurredAt: Date;
+      providerConnectionId: string;
+      replySenderAddress: string | null;
+      subject: string | null;
+    }>,
+  ) => Promise<ReplyContentAttachmentOutcome>;
 }
 
 export type InboundObservationReductionResult =
@@ -109,6 +148,51 @@ export type InboundObservationReducerPorts = Readonly<{
   replies: ReplyCaptureStorePort;
   store: InboundObservationStorePort;
 }>;
+
+/**
+ * One deduplicated task per refused observation. A webhook names its delivery;
+ * a poll has none, so it names the connection, as the unattributed-inbound
+ * command does for a reconcile-sourced fact.
+ */
+async function raiseRefusedObservation(
+  alerts: OperatorAlertPort,
+  input: InboundObservationReductionInput,
+  observation: InboundObservationRecord,
+  reasonCode: "reply_observation_mismatch" | "reply_owner_conflict",
+): Promise<void> {
+  await alerts.raise({
+    dedupeKey: `${reasonCode}:${observation.observationId}`,
+    reasonCode,
+    subjectId: input.deliveryId ?? input.providerConnectionId,
+    subjectType:
+      input.deliveryId === null ? "provider_connection" : "webhook_inbox",
+    type: "manual_triage",
+  });
+}
+
+/**
+ * A poll-sourced observation the reply writers refused because the provider
+ * email is already recorded for a different owner. That contradiction is
+ * permanent, so it is settled as durably unresolved, the outcome already used
+ * for evidence retained without being reduced, rather than left incomplete: an
+ * incomplete item fails its whole history page, and the page cursor is shared by
+ * every later reply on that campaign and mailbox. The observation row stays
+ * pending as durable evidence and the task makes it visible.
+ *
+ * Only `owner_conflict` settles. An `observation_mismatch` means the supplied
+ * facts or the locked identity disagree with the recorded observation, which a
+ * retry can resolve, so it stays incomplete; settling it could drop a real reply
+ * with no stop. A webhook delivery holds only itself and keeps retrying.
+ */
+function settledOwnerConflict(
+  observationPersisted: boolean,
+): InboundObservationReductionResult {
+  return Object.freeze({
+    observationPersisted,
+    outcome: "durably_unresolved" as const,
+    reasonCode: "reply_owner_conflict",
+  });
+}
 
 /**
  * Reduce one normalized inbound message independently of webhook or polling
@@ -196,10 +280,40 @@ export async function reduceInboundObservation(
   });
   const observationPersisted = observation.outcome !== "duplicate";
 
+  const contentUnavailable =
+    input.reply.contentUnavailable ?? input.reply.bodyText === null;
   if (
     observation.outcome === "duplicate" &&
     observation.applicationState === "applied"
   ) {
+    // The same delivery again, already reduced. The evidence key carries no
+    // body, so a redelivery that now has one is still this duplicate; give the
+    // body to the message the first delivery recorded without one. Whatever the
+    // outcome the observation itself is settled, and a conflicting body raises
+    // its own operator task inside the command.
+    const bodyText = input.reply.bodyText ?? "";
+    if (
+      !contentUnavailable &&
+      /\S/u.test(bodyText) &&
+      input.reply.externalMessageId !== null
+    ) {
+      await ports.store.recordReplyContent({
+        // Must reproduce the recorded content digest: an observation first
+        // recorded as unattributed was hashed without an owner's comparison.
+        addressDiffers:
+          observation.kind === "unattributed_inbound" ? false : addressDiffers,
+        bodyText,
+        correlationId: input.correlationId,
+        externalMessageId: input.reply.externalMessageId,
+        externalThreadId: input.reply.externalThreadId,
+        mailboxAddress: input.envelope.mailboxAddress,
+        observationId: observation.observationId,
+        occurredAt: input.envelope.occurredAt,
+        providerConnectionId: input.providerConnectionId,
+        replySenderAddress: input.envelope.replySenderEmail,
+        subject: input.reply.subject,
+      });
+    }
     return Object.freeze({
       observationPersisted,
       outcome: "applied" as const,
@@ -232,17 +346,21 @@ export async function reduceInboundObservation(
       subject: input.reply.subject,
     });
     if (reduced !== "recorded" && reduced !== "duplicate") {
-      if (input.deliveryId !== null) {
-        await ports.alerts.raise({
-          dedupeKey: `reply_observation_mismatch:${observation.observationId}`,
-          reasonCode: "reply_observation_mismatch",
-          subjectId: input.deliveryId,
-          subjectType: "webhook_inbox",
-          type: "manual_triage",
-        });
+      const reasonCode =
+        reduced === "owner_conflict"
+          ? ("reply_owner_conflict" as const)
+          : ("reply_observation_mismatch" as const);
+      await raiseRefusedObservation(
+        ports.alerts,
+        input,
+        observation,
+        reasonCode,
+      );
+      if (reduced === "owner_conflict" && input.source === "reconcile") {
+        return settledOwnerConflict(observationPersisted);
       }
       return Object.freeze({
-        errorCode: "reply_observation_mismatch",
+        errorCode: reasonCode,
         observationPersisted,
         outcome: "incomplete" as const,
       });
@@ -321,6 +439,12 @@ export async function reduceInboundObservation(
     return Object.freeze({ ...reduced, observationPersisted });
   }
   if (reduced.outcome === "pending_consumer") {
+    if (
+      reduced.reasonCode === "reply_owner_conflict" &&
+      input.source === "reconcile"
+    ) {
+      return settledOwnerConflict(observationPersisted);
+    }
     return Object.freeze({
       errorCode: reduced.reasonCode,
       observationPersisted,

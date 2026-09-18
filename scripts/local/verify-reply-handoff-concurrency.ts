@@ -1102,9 +1102,11 @@ async function main(): Promise<void> {
         );
         throw secondResult.error;
       }
+      // The provider email id already names another message, so this is a
+      // permanent disagreement about ownership rather than a content mismatch.
       assert.equal(
         secondResult.result?.rows[0]?.outcome,
-        "observation_mismatch",
+        "owner_conflict",
         `unmatched reply must fail safely after ${firstLabel} owns the identity`,
       );
       await workerB.query("commit");
@@ -1324,8 +1326,171 @@ async function main(): Promise<void> {
     await firstRace.client.query("commit");
     const secondRace =
       firstRace.client === workerA ? await unmatchedRace : await matchedRace;
-    assert.equal(secondRace.rows[0]?.outcome, "observation_mismatch");
+    // A matched and an ownerless reply for one provider email disagree about its
+    // owner, which is reported as such rather than as a content mismatch.
+    assert.equal(secondRace.rows[0]?.outcome, "owner_conflict");
     await (firstRace.client === workerA ? workerB : workerA).query("commit");
+
+    // A late body: the direct attach of a redelivered observation and a second,
+    // differently keyed poll observation of the same email must serialise on
+    // the external-message identity, so exactly one of them writes the body.
+    const lateEmailId = `snd-t4-late-${randomUUID()}`;
+    const lateSender = `late-${reply.person}@example.test`;
+    const lateAt = new Date(replyOccurredAt.valueOf() + 3_600_000);
+    const latePollAt = new Date(lateAt.valueOf() - 55_000);
+    const lateObservation = async (
+      occurredAt: Date,
+      body: string,
+    ): Promise<string> => {
+      const recorded = await owner.query<{ observation_id: string }>(
+        `select observation_id from private.record_sending_observation(
+         $1,'unattributed_inbound','reconcile',null,'email',$2,$3,$3,$4,null,
+         null,$5,null,null,$6,null,null,$2,null,$7,$8,'Re: late',$9,false)`,
+        [
+          connectionId,
+          lateEmailId,
+          occurredAt,
+          randomUUID().replaceAll("-", "").repeat(2),
+          correlationId,
+          mailboxAddress,
+          body,
+          body === "",
+          lateSender,
+        ],
+      );
+      const observationId = recorded.rows[0]?.observation_id;
+      assert.ok(observationId !== undefined);
+      return observationId;
+    };
+    await owner.query("begin");
+    await owner.query("set local role provena_worker");
+    const lateWebhookObservation = await lateObservation(lateAt, "");
+    assert.equal(
+      (
+        await owner.query<{ outcome: string }>(
+          `select outcome from private.record_unattributed_inbound(
+           $1,$2,null,'',true,'Re: late',$3,$4,$5,$6,false)`,
+          [
+            lateWebhookObservation,
+            lateEmailId,
+            lateSender,
+            mailboxAddress,
+            lateAt,
+            correlationId,
+          ],
+        )
+      ).rows[0]?.outcome,
+      "recorded",
+    );
+    const latePollObservation = await lateObservation(latePollAt, "Late body");
+    await owner.query("commit");
+    await owner.query("begin");
+    await owner.query(
+      `select pg_advisory_xact_lock(hashtextextended(
+       'sending-external-message:' || $1::text || ':email:' || $2::text, 0))`,
+      [connectionId, lateEmailId],
+    );
+    await Promise.all([workerA.query("begin"), workerB.query("begin")]);
+    await Promise.all([
+      workerA.query("set local role provena_worker"),
+      workerB.query("set local role provena_worker"),
+    ]);
+    const directAttach = workerA.query<{ outcome: string }>(
+      `select outcome from private.record_reply_content(
+       $1,$2,$3,null,'Late body','Re: late',$4,$5,$6,false,$7)`,
+      [
+        lateWebhookObservation,
+        connectionId,
+        lateEmailId,
+        lateSender,
+        mailboxAddress,
+        lateAt,
+        correlationId,
+      ],
+    );
+    const pollAttach = workerB.query<{ outcome: string }>(
+      `select outcome from private.record_unattributed_inbound(
+       $1,$2,null,'Late body',false,'Re: late',$3,$4,$5,$6,false)`,
+      [
+        latePollObservation,
+        lateEmailId,
+        lateSender,
+        mailboxAddress,
+        latePollAt,
+        correlationId,
+      ],
+    );
+    let bothWaitForLateContent = false;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const waiting = await owner.query<{ direct: boolean; poll: boolean }>(
+        `select
+         coalesce($1::integer = any(pg_blocking_pids($2::integer)), false) as direct,
+         coalesce($1::integer = any(pg_blocking_pids($3::integer)), false) as poll`,
+        [ownerPid, workerAPid, workerBPid],
+      );
+      if (waiting.rows[0]?.direct && waiting.rows[0]?.poll) {
+        bothWaitForLateContent = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    if (!bothWaitForLateContent) {
+      await owner.query("rollback");
+      await Promise.allSettled([directAttach, pollAttach]);
+      await Promise.allSettled([
+        workerA.query("rollback"),
+        workerB.query("rollback"),
+      ]);
+      assert.fail(
+        "both late-content writers must wait on the same external-message identity",
+      );
+    }
+    await owner.query("commit");
+    const firstLate = await Promise.race([
+      directAttach.then((result) => ({ client: workerA, result })),
+      pollAttach.then((result) => ({ client: workerB, result })),
+    ]);
+    await firstLate.client.query("commit");
+    const secondLate =
+      firstLate.client === workerA ? await pollAttach : await directAttach;
+    await (firstLate.client === workerA ? workerB : workerA).query("commit");
+    const lateOutcomes = [
+      firstLate.client === workerA
+        ? firstLate.result.rows[0]?.outcome
+        : secondLate.rows[0]?.outcome,
+      firstLate.client === workerB
+        ? firstLate.result.rows[0]?.outcome
+        : secondLate.rows[0]?.outcome,
+    ];
+    assert.equal(lateOutcomes[1], "duplicate");
+    assert.ok(
+      lateOutcomes[0] === "attached" || lateOutcomes[0] === "already_available",
+    );
+    const lateMessage = await owner.query<{
+      audits: number;
+      body: string;
+      messages: number;
+      pollState: string;
+    }>(
+      `select
+        (select count(*)::int from app.messages
+         where provider_connection_id=$1 and external_message_id=$2) as messages,
+        (select body_text || '|' || content_availability from app.messages
+         where provider_connection_id=$1 and external_message_id=$2) as body,
+        (select count(*)::int from app.audit_events audit
+         join app.messages message on message.id=audit.resource_id
+         where audit.action='sending.reply_content_attached'
+           and message.external_message_id=$2) as audits,
+        (select application_state from app.sending_observations where id=$3)
+          as "pollState"`,
+      [connectionId, lateEmailId, latePollObservation],
+    );
+    assert.deepEqual(lateMessage.rows[0], {
+      audits: 1,
+      body: "Late body|available",
+      messages: 1,
+      pollState: "applied",
+    });
 
     const historyResourceId = randomUUID();
     const historyOccurredAt = new Date(replyOccurredAt.valueOf() + 86_400_000);
@@ -1375,7 +1540,7 @@ async function main(): Promise<void> {
     assert.deepEqual(recoveredSend.rows[0], { observations: 1, deliveries: 1 });
 
     process.stdout.write(
-      "SND-14 reply handoff, reply/day-control ordering and health/desired-state fencing, final-send/recovery membership-first ordering, thread-identity lock order, Person-first ordering, reply/Resume compensation, cross-writer external-message identity, and concurrent missed-send replay verification passed.\n",
+      "SND-14 reply handoff, reply/day-control ordering and health/desired-state fencing, final-send/recovery membership-first ordering, thread-identity lock order, Person-first ordering, reply/Resume compensation, cross-writer external-message identity, serialised late reply content, and concurrent missed-send replay verification passed.\n",
     );
   } finally {
     await Promise.allSettled([owner.end(), workerA.end(), workerB.end()]);

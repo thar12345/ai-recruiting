@@ -189,6 +189,7 @@ export function sendingEnrollmentFixture(
     pendingAttribution: false,
     identityConflict: false,
     reply: null,
+    triageOutcome: null,
     ...overrides,
   };
 }

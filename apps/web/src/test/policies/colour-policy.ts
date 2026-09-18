@@ -1766,6 +1766,81 @@ function getDiscoverableClassText(expression: ts.Expression) {
     : undefined;
 }
 
+/**
+ * Names that are, everywhere in the file, only `const` bindings initialised by
+ * calling `useRouter` imported from `next/navigation`. A name bound any other
+ * way anywhere in the file (a parameter, a destructured or `let` binding, a
+ * shadowing declaration) is excluded, so shadowing cannot launder a stylesheet.
+ */
+function collectNextRouterBindings(
+  sourceFile: ts.SourceFile,
+): ReadonlySet<string> {
+  const hookNames = new Set<string>();
+  for (const statement of sourceFile.statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      statement.moduleSpecifier.text !== "next/navigation" ||
+      !statement.importClause ||
+      statement.importClause.isTypeOnly
+    ) {
+      continue;
+    }
+    const bindings = statement.importClause.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    for (const element of bindings.elements) {
+      if (
+        !element.isTypeOnly &&
+        (element.propertyName ?? element.name).text === "useRouter"
+      ) {
+        hookNames.add(element.name.text);
+      }
+    }
+  }
+
+  const routerNames = new Set<string>();
+  const otherNames = new Set<string>();
+  function visit(node: ts.Node) {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      const initializer = node.initializer
+        ? unwrapExpression(node.initializer)
+        : undefined;
+      const isConst =
+        ts.isVariableDeclarationList(node.parent) &&
+        (node.parent.flags & ts.NodeFlags.Const) !== 0;
+      if (
+        isConst &&
+        initializer !== undefined &&
+        ts.isCallExpression(initializer) &&
+        initializer.arguments.length === 0 &&
+        ts.isIdentifier(initializer.expression) &&
+        hookNames.has(initializer.expression.text)
+      ) {
+        routerNames.add(node.name.text);
+      } else {
+        otherNames.add(node.name.text);
+      }
+    } else if (
+      (ts.isParameter(node) ||
+        ts.isBindingElement(node) ||
+        ts.isFunctionDeclaration(node) ||
+        ts.isClassDeclaration(node) ||
+        ts.isImportSpecifier(node) ||
+        ts.isImportClause(node) ||
+        ts.isNamespaceImport(node) ||
+        ts.isImportEqualsDeclaration(node)) &&
+      node.name &&
+      ts.isIdentifier(node.name)
+    ) {
+      otherNames.add(node.name.text);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sourceFile);
+
+  return new Set([...routerNames].filter((name) => !otherNames.has(name)));
+}
+
 function unwrapExpression(expression: ts.Expression): ts.Expression {
   while (
     ts.isAsExpression(expression) ||
@@ -1904,6 +1979,7 @@ function auditTypeScriptSource({
   );
   const inlineStyleProperties = new Set<ts.Node>();
   const reportedDynamicClasses = new Set<number>();
+  const nextRouterBindings = collectNextRouterBindings(sourceFile);
 
   function report(node: ts.Node, code: string, message: string) {
     issues.push(
@@ -1993,6 +2069,36 @@ function auditTypeScriptSource({
         );
       }
     }
+  }
+
+  /*
+   * `replace` is the one stylesheet method whose name is shared with common
+   * non-stylesheet APIs, and this audit has no type checker. Only two shapes
+   * are provably not a `CSSStyleSheet` write: `String.prototype.replace` with
+   * a regular-expression pattern and a replacement (a sheet takes one text
+   * argument, so a regex pattern could never carry a rule), and a `const`
+   * bound once in this file to Next's `useRouter()`. Everything else,
+   * including a one-argument call on an unknown receiver, stays reported.
+   */
+  function isKnownNonStylesheetReplace(
+    node: ts.CallExpression,
+    receiver: ts.Expression,
+  ) {
+    const pattern = node.arguments[0];
+    if (
+      node.arguments.length === 2 &&
+      pattern !== undefined &&
+      ts.isRegularExpressionLiteral(unwrapExpression(pattern)) &&
+      !ts.isSpreadElement(node.arguments[1]!)
+    ) {
+      return true;
+    }
+
+    const unwrappedReceiver = unwrapExpression(receiver);
+    return (
+      ts.isIdentifier(unwrappedReceiver) &&
+      nextRouterBindings.has(unwrappedReceiver.text)
+    );
   }
 
   function auditImperativeStyle(node: ts.Node) {
@@ -2123,7 +2229,8 @@ function auditTypeScriptSource({
     if (
       methodName === "insertRule" ||
       methodName === "addRule" ||
-      methodName === "replace" ||
+      (methodName === "replace" &&
+        !isKnownNonStylesheetReplace(node, methodReceiver)) ||
       methodName === "replaceSync"
     ) {
       report(

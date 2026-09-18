@@ -12,6 +12,11 @@ import type {
 } from "@provena/domain";
 
 import type { ReplyHandoffAcknowledgementOutcome } from "../sending/reply-handoff.ts";
+import type {
+  TriageReplySendClaimRefusal,
+  TriageReplySendFailureCode,
+  TriageReplySendStatus,
+} from "./reply-send.ts";
 import type { ReplyClassificationErrorCode } from "./classification.ts";
 import type { TriageActor } from "./ports.ts";
 
@@ -149,11 +154,59 @@ export const triageReplyHandoffStates = Object.freeze([
 
 export type TriageReplyHandoffState = (typeof triageReplyHandoffStates)[number];
 
+export const triageClosingChipKinds = Object.freeze([
+  "standard",
+  "anti_pattern",
+] as const);
+
+export type TriageClosingChipKind = (typeof triageClosingChipKinds)[number];
+
 /**
- * The thread read's fixed shape. Groups whose writers land in later
- * migrations are present and null, and `availability` says which of them are
- * "not yet available" rather than "none", so a later migration flips a flag
- * instead of changing the shape.
+ * A reason recorded when the thread was closed. A standard chip is a domain
+ * code the web labels itself; an anti-pattern is a Role Brain item, labelled
+ * with its text as it stood.
+ */
+export type TriageClosingChip = Readonly<
+  | { code: string; kind: "anti_pattern"; label: string }
+  | { code: string; kind: "standard"; label: null }
+>;
+
+/** Which recorded fact the thread's one-line close reason came from. */
+export const triageCloseReasonSources = Object.freeze([
+  "chip",
+  "brain_item",
+  "text",
+] as const);
+
+export type TriageCloseReasonSource = (typeof triageCloseReasonSources)[number];
+
+export type TriageDeclineAntiPattern = Readonly<{
+  itemId: string;
+  text: string;
+}>;
+
+/**
+ * The candidacy's newest reply send, or the live one when there is one. A
+ * refused or failed send carries the Member's text so the composer reopens
+ * holding it; nothing else carries a body.
+ */
+export type TriageThreadReplySendView = Readonly<{
+  ambiguous: boolean;
+  bodyText: string | null;
+  createdAt: string;
+  errorCode: TriageReplySendClaimRefusal | TriageReplySendFailureCode | null;
+  live: boolean;
+  /** False when the send answers a sibling thread of the same candidacy. */
+  onThisThread: boolean;
+  sendId: string;
+  sentAt: string | null;
+  sentByMemberDisplayName: string | null;
+  status: TriageReplySendStatus;
+}>;
+
+/**
+ * The thread read's fixed shape. `availability` says which groups a database
+ * revision fills, rather than reading an unfilled group as "none".
  */
 export type TriageThreadView = Readonly<{
   acknowledgement: Readonly<{
@@ -161,13 +214,44 @@ export type TriageThreadView = Readonly<{
     outcome: ReplyHandoffAcknowledgementOutcome | null;
     refused: boolean;
   }>;
+  /**
+   * Every fact is null for an unmatched thread, which has no candidacy to
+   * submit or answer for. The reply-send gate is runtime configuration and is
+   * not read here.
+   */
   actionRow: Readonly<{
-    latestReplySendRefusalCode: null;
-    latestReplySendState: null;
-    mailboxUsable: null;
-    providerConnected: null;
-    replySendEnabled: null;
-    submissionInFlight: null;
+    latestReplySend: TriageThreadReplySendView | null;
+    /** The thread's mailbox exists and is not retired, halted or failed. */
+    mailboxUsable: boolean | null;
+    providerConnected: boolean | null;
+    /**
+     * The Person, or the address a linked reply came from, is suppressed at the
+     * Company. The claim's own predicate, so Reply is off wherever the send
+     * would be refused `person_suppressed`.
+     */
+    recipientSuppressed: boolean | null;
+    /** The reply came from an address nobody stored (`recipient_unverified`). */
+    recipientUnverified: boolean | null;
+    replyComposer: Readonly<{
+      /** The newest reply a send would answer; null when none can be. */
+      answerableReplyMessageId: string | null;
+      /**
+       * The mailbox the reply leaves from: the person the closing is composed
+       * from, and the address the composer's header names. Not the thread's
+       * `receivingMailboxAddress`, which only an unmatched thread resolves.
+       */
+      sender: Readonly<{
+        address: string;
+        firstName: string;
+        lastName: string;
+        title: string;
+      }> | null;
+      /** Null when the thread has no subject to answer under. */
+      subject: string | null;
+    }> | null;
+    /** A live send on another thread of the candidacy keeps Reply off. */
+    replySendBlockedBySiblingThread: boolean | null;
+    submissionInFlight: boolean | null;
   }>;
   availability: Readonly<{
     closingDetails: boolean;
@@ -191,20 +275,26 @@ export type TriageThreadView = Readonly<{
     state: ReplyClassificationState;
   }>;
   closing: Readonly<{
-    chips: null;
+    chips: readonly TriageClosingChip[] | null;
     closeOutcome: TriageCloseOutcome | null;
-    closeReasonSummary: null;
+    /** A chip code, an anti-pattern's text or the first of the free text. */
+    closeReasonSummary: string | null;
+    closeReasonSource: TriageCloseReasonSource | null;
     handledAt: string | null;
     handledByDisplayName: string | null;
     reopenedAt: string | null;
     reopenedFromOutcome: TriageCloseOutcome | null;
-    submissionId: null;
-    submissionNote: null;
-    text: null;
+    submissionId: string | null;
+    submissionNote: string | null;
+    text: string | null;
   }>;
   companyId: string | null;
   companyName: string | null;
+  /** For the link to the Company page; null when no Company is resolved. */
+  companySlug: string | null;
   conversationId: string;
+  /** The current Role Brain's anti-patterns, offered by Decline; null unmatched. */
+  declineAntiPatterns: readonly TriageDeclineAntiPattern[] | null;
   edgeTag: Readonly<{
     alternateAddress: string | null;
     detail: string | null;
@@ -228,7 +318,7 @@ export type TriageThreadView = Readonly<{
     acknowledgementRefusedOpen: boolean;
     handoffBudgetExhaustedOpen: boolean;
     intakeFailedOpen: boolean;
-    stopUnconfirmedOpen: null;
+    stopUnconfirmedOpen: boolean | null;
     threadIdentityConflictOpen: boolean;
     unattributedInboundOpen: boolean;
   }>;

@@ -458,6 +458,7 @@ export function SettingsScreen({
   currentMemberId,
   members,
   sendingHealth,
+  triageInboxEnabled = false,
 }: Readonly<{
   connection: SettingsConnectionView | null;
   crustCapabilities?: SettingsCrustCapabilityView;
@@ -465,6 +466,7 @@ export function SettingsScreen({
   currentMemberId: string;
   members: readonly SettingsMember[] | null;
   sendingHealth?: SettingsSendingHealthView;
+  triageInboxEnabled?: boolean;
 }>) {
   const t = useTranslations("Product.Settings");
 
@@ -513,7 +515,11 @@ export function SettingsScreen({
             {sendingHealth === undefined ? null : (
               <>
                 <Separator />
-                <SendingHealth connection={connection} health={sendingHealth} />
+                <SendingHealth
+                  connection={connection}
+                  health={sendingHealth}
+                  triageInboxEnabled={triageInboxEnabled}
+                />
               </>
             )}
           </ConnectionCard>

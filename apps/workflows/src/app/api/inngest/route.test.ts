@@ -10,6 +10,7 @@ import { createOpenAICompanyBrainResearch } from "@provena/integrations/company-
 import { createOpenAIRoleBrainExtractor } from "@provena/integrations/role-brain/openai";
 import { createOpenAIRoleBrainDiffExtractor } from "@provena/integrations/role-brain/openai-diff";
 import { createOpenAISourcingChatAgent } from "@provena/integrations/sourcing-chat/openai";
+import { createOpenAIMessageDrafter } from "@provena/integrations/triage/openai-message-drafter";
 import { createOpenAIReplyClassifier } from "@provena/integrations/triage/openai-reply-classifier";
 
 vi.mock("server-only", () => ({}));
@@ -21,6 +22,7 @@ vi.mock("@provena/config/workflows", () => ({
       snd06InactiveCampaignEnabled: false,
       sendingReleaseEnabled: false,
       triageClassifierEnabled: false,
+      triageReplySendEnabled: false,
       appOrigin: "http://127.0.0.1:3000",
       appVersion: "local-development",
       healthcheckToken: "fake-local-only",
@@ -106,6 +108,11 @@ vi.mock("@provena/integrations/outreach/instantly", () => ({
     resumeWebhook: vi.fn(),
   })),
   createInstantlySendingInfrastructure: vi.fn(),
+  createInstantlySendingReply: vi.fn(() => ({
+    listSentReplies: vi.fn(),
+    replyToEmail: vi.fn(),
+  })),
+  unavailableSendingReply: { listSentReplies: vi.fn(), replyToEmail: vi.fn() },
 }));
 
 vi.mock("@provena/integrations/role-brain/openai-diff", () => ({
@@ -128,6 +135,10 @@ vi.mock("@provena/integrations/sourcing-chat/openai", () => ({
   unavailableSourcingChatAgent: { respond: vi.fn() },
 }));
 
+vi.mock("@provena/integrations/triage/openai-message-drafter", () => ({
+  createOpenAIMessageDrafter: vi.fn(),
+  unavailableMessageDrafter: { draft: vi.fn() },
+}));
 vi.mock("@provena/integrations/triage/openai-reply-classifier", () => ({
   createOpenAIReplyClassifier: vi.fn(),
   unavailableReplyClassifier: { classify: vi.fn() },
@@ -137,6 +148,12 @@ vi.mock("../../../inngest/accept-reply", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../../inngest/accept-reply")>();
   return { createAcceptReply: vi.fn(actual.createAcceptReply) };
+});
+
+vi.mock("../../../inngest/send-triage-reply", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../inngest/send-triage-reply")>();
+  return { createSendTriageReply: vi.fn(actual.createSendTriageReply) };
 });
 
 vi.mock("@provena/integrations/campaign-copy/ingress", () => ({
@@ -160,6 +177,7 @@ vi.mock("../../../observability", () => {
 });
 
 import { createAcceptReply } from "../../../inngest/accept-reply";
+import { createSendTriageReply } from "../../../inngest/send-triage-reply";
 import { GET, PUT } from "./route";
 
 describe("Inngest serve route", () => {
@@ -174,7 +192,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 35,
+      function_count: 39,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -209,9 +227,10 @@ describe("Inngest serve route", () => {
     expect(createOpenAIRoleBrainDiffExtractor).toHaveBeenCalledWith(sharedKey);
     expect(createOpenAICompanyBrainResearch).toHaveBeenCalledWith(sharedKey);
     expect(createOpenAIReplyClassifier).not.toHaveBeenCalled();
+    expect(createOpenAIMessageDrafter).not.toHaveBeenCalled();
   });
 
-  it("selects the reply classifier only with the exact gate and the shared key", async () => {
+  it("selects the reply classifier and message drafter only with the exact gate and the shared key", async () => {
     const sharedKey = "test-only-shared-openai-key";
     vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
       Object.freeze({
@@ -230,6 +249,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(createOpenAIReplyClassifier).toHaveBeenCalledWith(sharedKey);
+    expect(createOpenAIMessageDrafter).toHaveBeenCalledWith(sharedKey);
     expect(vi.mocked(createAcceptReply).mock.lastCall?.[2]).toBe(true);
   });
 
@@ -250,7 +270,51 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(createOpenAIReplyClassifier).not.toHaveBeenCalled();
+    expect(createOpenAIMessageDrafter).not.toHaveBeenCalled();
     expect(vi.mocked(createAcceptReply).mock.lastCall?.[2]).toBe(false);
+  });
+
+  it("keeps reply sending unavailable unless the reply-send gate, execution gate and Instantly key are all present", async () => {
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+    const partial = [
+      { triageReplySendEnabled: true },
+      {
+        instantlyApiKey: "synthetic-instantly-key",
+        triageReplySendEnabled: true,
+      },
+      {
+        instantlyApiKey: "synthetic-instantly-key",
+        instantlyProviderExecutionEnabled: true,
+      },
+    ];
+    for (const overrides of partial) {
+      vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+        Object.freeze({ ...loadWorkflowsConfig(), ...overrides }),
+      );
+      expect((await get()).status).toBe(200);
+      expect(
+        vi.mocked(createSendTriageReply).mock.lastCall?.[1].available,
+      ).toBe(false);
+    }
+
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        instantlyApiKey: "synthetic-instantly-key",
+        instantlyProviderExecutionEnabled: true,
+        triageReplySendEnabled: true,
+      }),
+    );
+    expect((await get()).status).toBe(200);
+    expect(vi.mocked(createSendTriageReply).mock.lastCall?.[1].available).toBe(
+      true,
+    );
   });
 
   it("registers exactly the function ids the deploy workflows assert", async () => {
@@ -299,6 +363,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-execute-provider-command-v1-failure", 1],
         ["provena-workflows-generate-company-brain-v1", 1],
         ["provena-workflows-generate-company-brain-v1-failure", 1],
+        ["provena-workflows-generate-message-draft-v1", 1],
+        ["provena-workflows-generate-message-draft-v1-failure", 1],
         ["provena-workflows-generate-role-brain-diff-v1", 1],
         ["provena-workflows-generate-role-brain-diff-v1-failure", 1],
         ["provena-workflows-generate-role-brain-v1", 1],
@@ -316,6 +382,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-renew-sending-days-v1", 1],
         ["provena-workflows-respond-sourcing-chat-v1", 1],
         ["provena-workflows-respond-sourcing-chat-v1-failure", 1],
+        ["provena-workflows-send-triage-reply-v1", 1],
+        ["provena-workflows-send-triage-reply-v1-failure", 1],
         ["provena-workflows-stop-enrollment-v1", 2],
       ]);
     } finally {

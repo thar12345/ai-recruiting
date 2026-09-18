@@ -17,7 +17,9 @@ const mocks = vi.hoisted(() => ({
   loadRoleWorkspaceData: vi.fn(async () => ({
     status: "ready",
     view: {
+      companyId: "10000000-0000-4000-8000-000000000009",
       companyName: "Synthetic Company",
+      roleId: "10000000-0000-4000-8000-000000000001",
       companySlug: "synthetic-company",
       status: "active",
       title: "Synthetic Role",
@@ -27,10 +29,14 @@ const mocks = vi.hoisted(() => ({
   parseMembersPage: vi.fn(() => 1),
   requireMember: vi.fn(async () => undefined),
   toMembersGate: vi.fn(() => ({ kind: "locked" })),
+  triageInboxEnabled: vi.fn(() => false),
 }));
 
 vi.mock("@/features/outreach/campaign-runtime-availability.server", () => ({
   campaignReleaseRuntimeAvailable: mocks.campaignReleaseRuntimeAvailable,
+}));
+vi.mock("@/features/triage/triage-runtime-availability.server", () => ({
+  triageInboxEnabled: mocks.triageInboxEnabled,
 }));
 vi.mock("@/features/outreach/campaign-sending-state-data", () => ({
   loadCampaignSendingStateData: mocks.loadCampaignSendingStateData,
@@ -83,6 +89,20 @@ describe("Role Outreach route", () => {
     }>;
     expect(element.props.campaignControlsRuntimeAvailable).toBe(true);
     expect(mocks.campaignReleaseRuntimeAvailable).toHaveBeenCalledOnce();
+  });
+
+  it("links the Members card to Unmatched across every Role while Triage is on", async () => {
+    mocks.triageInboxEnabled.mockReturnValueOnce(true);
+    const result = await RoleOutreachPage({
+      params: Promise.resolve({
+        roleId: "10000000-0000-4000-8000-000000000001",
+      }),
+      searchParams: Promise.resolve({}),
+    });
+    const section = result.props.members.props.children;
+    expect(section.props.triageUnmatchedHref).toBe(
+      "/triage?tab=unmatched&scope=all_roles&company=10000000-0000-4000-8000-000000000009&role=10000000-0000-4000-8000-000000000001",
+    );
   });
 
   it("keeps refreshing active Sending when the setup and Members reads fail independently", async () => {

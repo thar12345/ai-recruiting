@@ -12,6 +12,7 @@ import {
   triageConversationStatuses,
   triageEdgeTags,
   triageRowBadges,
+  triageSystemEdgeCaseTypes,
   triageThreadStates,
   type TriageRowBadge,
   type TriageThreadFacts,
@@ -476,6 +477,31 @@ describe("triage thread examples from the screens", () => {
     );
   });
 
+  it("keeps a dismissal a closed pill even when a Member tag stands, and never a tag", () => {
+    const dismissed = facts({
+      closeOutcome: "dismissed",
+      currentLabel: null,
+      currentLabelSource: null,
+      edgeTag: "other",
+      handledAt: handledTime,
+      status: "unmatched",
+      triageState: "handled",
+    });
+    expect(deriveTriageRowBadge(dismissed, { showClosed: true })).toBe(
+      "closed",
+    );
+    expect(deriveTriageRowBadge(dismissed, { showClosed: false })).toBeNull();
+  });
+
+  it("keeps the system dismissal type out of the Member-writable tags", () => {
+    expect(triageSystemEdgeCaseTypes).toStrictEqual(["not_a_candidate"]);
+    expect(
+      triageSystemEdgeCaseTypes.filter((type) =>
+        (triageEdgeTags as readonly string[]).includes(type),
+      ),
+    ).toStrictEqual([]);
+  });
+
   it("shows a tag only when nothing above it applies", () => {
     const tagged = facts({ edgeTag: "referral", triageState: "open" });
     expect(deriveTriageRowBadge(tagged, { showClosed: false })).toBe("tagged");
@@ -493,6 +519,7 @@ describe("triage thread examples from the screens", () => {
       triageConversationStatuses,
       triageCloseOutcomes,
       triageEdgeTags,
+      triageSystemEdgeCaseTypes,
       triageRowBadges,
     ]) {
       expect(Object.isFrozen(set)).toBe(true);

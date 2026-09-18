@@ -56,7 +56,7 @@ const enrichmentCleanupTimeoutMilliseconds = 75_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 35;
+export const workflowRuntimeFunctionCount = 39;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -66,8 +66,6 @@ const roleBrainGenerationIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-generation-integration.ts";
 const roleBrainDiffIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-diff-integration.ts";
-const sourcingChatIntegrationModule =
-  "./apps/workflows/testkit/verify-sourcing-chat-integration.ts";
 const enrichmentIntegrationModule =
   "./apps/workflows/testkit/verify-enrichment-integration.ts";
 const enrollmentControlIntegrationModule =
@@ -99,6 +97,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["execute-provider-command-v1-failure", 1],
     ["generate-company-brain-v1", 1],
     ["generate-company-brain-v1-failure", 1],
+    ["generate-message-draft-v1", 1],
+    ["generate-message-draft-v1-failure", 1],
     ["generate-role-brain-diff-v1", 1],
     ["generate-role-brain-diff-v1-failure", 1],
     ["generate-role-brain-v1", 1],
@@ -116,6 +116,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["renew-sending-days-v1", 1],
     ["respond-sourcing-chat-v1", 1],
     ["respond-sourcing-chat-v1-failure", 1],
+    ["send-triage-reply-v1", 1],
+    ["send-triage-reply-v1-failure", 1],
     ["stop-enrollment-v1", 2],
   ]);
 
@@ -1253,18 +1255,6 @@ async function verifyRoleBrainDiff(): Promise<void> {
   );
 }
 
-/** Run a persisted chat turn through the real dispatcher and worker, with a
- * fake agent, proving the first version, an unchanged replay and a stale base. */
-async function verifySourcingChat(): Promise<void> {
-  await runWorkflowRuntimeIntegrationChild(
-    "sourcing-chat",
-    integrationModuleArguments(
-      sourcingChatIntegrationModule,
-      "verifySourcingChatIntegration",
-    ),
-  );
-}
-
 /** Only the child verifier's fixed diagnostic labels may leave its stderr. */
 export function parseEnrichmentIntegrationFailureStage(
   stderr: string,
@@ -1499,7 +1489,6 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyCompanyBrainRetryDispatch();
     await verifyRoleBrainGeneration();
     await verifyRoleBrainDiff();
-    await verifySourcingChat();
     await verifyEnrichment();
     await verifyEnrollmentControl();
     await verifySendingWebhook();

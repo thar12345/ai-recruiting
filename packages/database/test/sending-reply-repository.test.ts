@@ -73,6 +73,76 @@ describe("sending reply repository", () => {
     ).resolves.toEqual({ outcome: "observation_mismatch" });
   });
 
+  describe("record_reply_content", () => {
+    const request = {
+      addressDiffers: false,
+      bodyText: "Yes, happy to talk.",
+      correlationId,
+      externalMessageId: "provider-email-1",
+      externalThreadId: "provider-thread-1",
+      mailboxAddress: "sender@sending.example.test",
+      observationId,
+      occurredAt: now,
+      providerConnectionId,
+      replySenderAddress: "candidate@example.test",
+      subject: "Re: Role",
+    };
+
+    it.each([
+      "already_available",
+      "attached",
+      "content_conflict",
+      "not_found",
+      "observation_mismatch",
+      "owner_conflict",
+    ] as const)("passes the %s outcome through", async (outcome) => {
+      const execute = vi.fn(async () => [{ outcome }]);
+      await expect(
+        createSendingReplyRepository(execute).recordReplyContent(request),
+      ).resolves.toBe(outcome);
+      expect(String(execute.mock.calls[0]?.[0]?.join("?"))).toContain(
+        "private.record_reply_content(",
+      );
+      expect(execute.mock.calls[0]?.slice(1)).toEqual([
+        observationId,
+        providerConnectionId,
+        "provider-email-1",
+        "provider-thread-1",
+        "Yes, happy to talk.",
+        "Re: Role",
+        "candidate@example.test",
+        "sender@sending.example.test",
+        now,
+        false,
+        correlationId,
+      ]);
+    });
+
+    it.each([
+      ["a blank body", { bodyText: " \n " }],
+      ["a missing provider email id", { externalMessageId: " " }],
+      ["an invalid observation id", { observationId: "not-a-uuid" }],
+      ["an invalid time", { occurredAt: new Date(Number.NaN) }],
+    ])("refuses %s before querying", async (_name, override) => {
+      const execute = vi.fn();
+      await expect(
+        createSendingReplyRepository(execute).recordReplyContent({
+          ...request,
+          ...override,
+        }),
+      ).rejects.toThrow("sending_reply_invalid_input");
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    it("refuses an unknown outcome", async () => {
+      await expect(
+        createSendingReplyRepository(
+          vi.fn(async () => [{ outcome: "overwritten" }]),
+        ).recordReplyContent(request),
+      ).rejects.toThrow("sending_reply_invalid_result");
+    });
+  });
+
   it("maps durable recovery generations without requiring owner ids", async () => {
     const outboxEventId = "99999999-9999-4999-8999-999999999999";
     const repository = createSendingReplyRepository(

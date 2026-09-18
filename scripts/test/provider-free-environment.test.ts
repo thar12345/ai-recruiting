@@ -40,6 +40,7 @@ test("hostile provider values are blank through child and grandchild processes",
     INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1",
     CONTACT_ENRICHMENT_ENABLED: "1",
     TRIAGE_CLASSIFIER_ENABLED: "1",
+    TRIAGE_REPLY_SEND_ENABLED: "1",
     INSTANTLY_API_KEY: "synthetic-instantly-secret",
     INSTANTLY_WEBHOOK_SECRET: "synthetic-instantly-webhook-secret",
     CRUSTDATA_API_KEY: "synthetic-crust-secret",
@@ -52,7 +53,7 @@ test("hostile provider values are blank through child and grandchild processes",
     childValues(isolated),
     providerNames.map(() => ""),
   );
-  assert.equal(providerNames.length, 9);
+  assert.equal(providerNames.length, 10);
   assert.equal(isolated.REQUIRED_LOCAL_VALUE, "preserved");
   assert.equal(inherited.OPENAI_API_KEY, "synthetic-openai-secret");
   assert.equal(inherited.CRUSTDATA_API_KEY, "synthetic-crust-secret");
@@ -105,6 +106,7 @@ test("blank child overrides take precedence over Next local environment files", 
       "1",
       "1",
       "1",
+      null,
       null,
       "synthetic-file-instantly",
       "synthetic-file-instantly-webhook",
@@ -174,5 +176,8 @@ test("sending admission builds before the bounded server-start wait", async () =
   );
   assert.match(suite, /command: "pnpm exec next start /u);
   assert.doesNotMatch(suite, /pnpm build/u);
-  assert.match(suite, /environment: \{ SENDING_RELEASE_ENABLED: "1" \}/u);
+  assert.match(
+    suite,
+    /environment: \{ SENDING_RELEASE_ENABLED: "1", TRIAGE_INBOX_ENABLED: "" \}/u,
+  );
 });

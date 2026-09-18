@@ -1,7 +1,9 @@
 import type {
   SendingMemberFacetRow,
   SendingMemberHold,
+  SendingMemberTriageOutcome,
 } from "@provena/application";
+import { triageDeclineChips, type TriageDeclineChip } from "@provena/domain";
 
 type ResumeDisabledReason =
   | "mailbox_not_releasable"
@@ -29,6 +31,22 @@ type SendingFacts = Readonly<{
   evidence: "pending_attribution" | "identity_conflict" | null;
   actions: SendingActions;
 }>;
+
+/**
+ * The Triage outcome a replied row describes (T29). Only a submission and a
+ * decline read as a line: Not interested already shows through the suppression
+ * cascade, and a dismissal belongs to an unmatched thread no row carries.
+ */
+export type SendingMemberTriageLine =
+  | Readonly<{ kind: "submitted"; handledAt: string }>
+  | Readonly<{
+      kind: "declined";
+      handledAt: string;
+      reason:
+        | Readonly<{ kind: "chip"; code: TriageDeclineChip }>
+        | Readonly<{ kind: "text"; text: string }>
+        | null;
+    }>;
 
 export type SendingMemberView =
   | Readonly<{ kind: "unavailable" }>
@@ -59,6 +77,7 @@ export type SendingMemberView =
         kind: "replied";
         receivedAt: string | null;
         triage: "pending" | "unavailable";
+        outcome: SendingMemberTriageLine | null;
       }>)
   | (SendingFacts & Readonly<{ kind: "completed" }>)
   | (SendingFacts &
@@ -69,6 +88,46 @@ export type SendingMemberView =
         cause: string | null;
       }>)
   | (SendingFacts & Readonly<{ kind: "unknown"; rawCode: string }>);
+
+function isDeclineChip(code: string): code is TriageDeclineChip {
+  return triageDeclineChips.some((chip) => chip === code);
+}
+
+/** The catalogue line ends the sentence, so the reason's own full stop goes. */
+function withoutClosingStop(text: string): string {
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === "." || text[end - 1]?.trim() === ""))
+    end -= 1;
+  return text.slice(0, end);
+}
+
+function declineReason(
+  outcome: SendingMemberTriageOutcome,
+): Extract<SendingMemberTriageLine, { kind: "declined" }>["reason"] {
+  const summary = outcome.reasonSummary;
+  const source = outcome.reasonSource;
+  if (summary === null || source?.kind !== "known") return null;
+  // A chip is stored as its code; a code this build cannot name is left out
+  // rather than shown raw, and the decline still reads.
+  if (source.value === "chip")
+    return isDeclineChip(summary) ? { kind: "chip", code: summary } : null;
+  const text = withoutClosingStop(summary);
+  return text === "" ? null : { kind: "text", text };
+}
+
+function triageLine(
+  outcome: SendingMemberTriageOutcome | null,
+): SendingMemberTriageLine | null {
+  if (outcome === null || outcome.outcome.kind !== "known") return null;
+  if (outcome.outcome.value === "submitted")
+    return { kind: "submitted", handledAt: outcome.handledAt };
+  if (outcome.outcome.value !== "declined") return null;
+  return {
+    kind: "declined",
+    handledAt: outcome.handledAt,
+    reason: declineReason(outcome),
+  };
+}
 
 function holdCode(hold: SendingMemberHold): string {
   return hold.cause.kind === "known" ? hold.cause.value : hold.cause.raw;
@@ -212,6 +271,7 @@ export function projectSendingMember(
         handoff?.kind === "known" && handoff.value === "pending"
           ? "pending"
           : "unavailable",
+      outcome: triageLine(enrollment.triageOutcome),
     };
   }
   if (state === "completed_no_response")

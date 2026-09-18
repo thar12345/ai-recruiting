@@ -72,6 +72,19 @@ export const triageEdgeTags = Object.freeze([
 
 export type TriageEdgeTag = (typeof triageEdgeTags)[number];
 
+/**
+ * Edge case types only a Triage command records, never a Member's tag.
+ * Dismissing an unmatched reply stores its note as `not_a_candidate`, so the
+ * thread reads, which select the newest of the five Member-writable tags, never
+ * show a dismissal as "Tagged" and a dismissed row carries its closed pill.
+ */
+export const triageSystemEdgeCaseTypes = Object.freeze([
+  "not_a_candidate",
+] as const);
+
+export type TriageSystemEdgeCaseType =
+  (typeof triageSystemEdgeCaseTypes)[number];
+
 /** Highest priority first. */
 export const triageRowBadges = Object.freeze([
   "content_not_available",
@@ -101,6 +114,7 @@ export type TriageThreadFacts = Readonly<{
   latestReplyFromDifferentAddress: boolean;
   /** Closed as Not interested and the provider stop is not yet confirmed. */
   providerStopPending: boolean;
+  /** A Member's tag; a system edge case such as a dismissal is never one. */
   edgeTag: TriageEdgeTag | null;
 }>;
 

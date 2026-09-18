@@ -5,8 +5,8 @@ grant provena_worker to postgres with inherit false, set true;
 
 select is(
   (select revision from app.schema_revisions order by revision desc limit 1),
-  '20260918134549',
-  'the database head includes approving a sourcing strategy version after the real sourcing chat agent (assumptions, ai_run_sources, recent turns, prompt v2), sourcing chat turns, the Sourcing workspace read and strategy edit, the removal of the Strategy and Sourcing lanes after Triage intake and inbox, the extracted reply stop cascade, shared Sending history admission, remaining-plan recovery and attribution, Company primary-domain identity, and ambiguous-launch recovery'
+  '20260918140000',
+  'the database head includes the enrollment control read-back millisecond fix, the Triage pre-staging hardening, the reply composer sender address, the submission note prompt activation, the Triage outcome on Members rows, Triage reply sends, the reply classification prompt activation, Triage decisions and submission, late reply content attachment and the receiving-mailbox unmatched count after the Sourcing workspace read and strategy edit, the removal of the Strategy and Sourcing lanes, Triage intake and inbox, the extracted reply stop cascade, shared Sending history admission, remaining-plan recovery and attribution, Company primary-domain identity, and ambiguous-launch recovery'
 );
 
 select is(

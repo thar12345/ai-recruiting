@@ -76,7 +76,6 @@ describe("deployment environment boundaries", () => {
     "CRUSTDATA_API_KEY",
     "CONTACT_ENRICHMENT_ENABLED",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
-    "TRIAGE_CLASSIFIER_ENABLED",
   ])("rejects workflow-only %s from hosted web", (name) => {
     expect(() => assertWebDeploymentBoundary("staging", [name])).toThrow(name);
   });
@@ -92,14 +91,43 @@ describe("deployment environment boundaries", () => {
     ).not.toThrow();
   });
 
-  it.each(["DATABASE_URL", "WORKFLOWS_INTERNAL_BASE_URL"])(
-    "rejects web-only %s from hosted workflows",
-    (name) => {
-      expect(() =>
-        assertWorkflowsDeploymentBoundary("production", [name]),
-      ).toThrow(name);
-    },
-  );
+  it("allows the shared Triage classifier decision on both runtime boundaries", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("staging", ["TRIAGE_CLASSIFIER_ENABLED"]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("production", [
+        "TRIAGE_CLASSIFIER_ENABLED",
+      ]),
+    ).not.toThrow();
+  });
+
+  it("allows the shared Triage reply-send decision on both runtime boundaries", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", ["TRIAGE_REPLY_SEND_ENABLED"]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("staging", [
+        "TRIAGE_REPLY_SEND_ENABLED",
+      ]),
+    ).not.toThrow();
+  });
+
+  it("allows the web-only Triage inbox gate on hosted web", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", ["TRIAGE_INBOX_ENABLED"]),
+    ).not.toThrow();
+  });
+
+  it.each([
+    "DATABASE_URL",
+    "WORKFLOWS_INTERNAL_BASE_URL",
+    "TRIAGE_INBOX_ENABLED",
+  ])("rejects web-only %s from hosted workflows", (name) => {
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("production", [name]),
+    ).toThrow(name);
+  });
 
   it("allows the public workflows origin on both server boundaries", () => {
     expect(() =>

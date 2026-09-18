@@ -167,7 +167,9 @@ operator enrollments or authorizes provider release.
 
 The protected Member Sending projection and controls are stored too. One
 page-scoped read returns a facet for every requested Campaign Membership and the
-Role-wide unmatched-reply count independently of whether that page is empty. It
+Role-wide unmatched-reply count independently of whether that page is empty;
+an unmatched reply has no Role of its own, so it counts on the Role whose
+mailbox received it, retired mailboxes included. It
 chooses the non-terminal enrollment when one exists, otherwise the newest
 terminal enrollment by `(created_at, id)`, so a successor always hides the
 superseded row. Mailbox identity, independent holds, pending provider controls,
@@ -192,15 +194,90 @@ provider row. Runtime-dependent mutations remain default-off.
 Triage's persisted consumer exists: `accept-reply-v1` consumes each reply
 handoff through `private.accept_reply_handoff`, which accepts the reply once,
 moves a matched candidacy to Replied, acknowledges the exact generation and
-requests a classification only when the workflows-only exact-`1`
-`TRIAGE_CLASSIFIER_ENABLED` gate is on; nothing consumes that request yet. A
-local, disposable-only `pnpm triage:backfill` accepts aged handoffs one per
-transaction without spending Sending's backfill budget. The production
-`/triage` route is still an explicit unavailable boundary while the Triage
-screen has not landed. It renders no
-fixture replies, counts, classifications or enabled reply actions. The richer
-Triage fixture component remains unmounted from production navigation for
-development reference only.
+requests a classification only when the exact-`1` `TRIAGE_CLASSIFIER_ENABLED`
+gate is on; `classify-reply-v1` selects the OpenAI reply classifier only with
+that gate, the shared key and an active prompt. `generate-message-draft-v1`
+consumes message draft requests under the same gate, key and prompt rule,
+grounds a submission note in the stored profile and the candidate's messages,
+and records a refusal as `draft_grounding_refused`; the Submit dialog is the
+one screen that requests a draft. A local, disposable-only
+`pnpm triage:backfill` accepts aged handoffs one per transaction without
+spending Sending's backfill budget. The `/triage` route is behind the web-only
+exact-`1` `TRIAGE_INBOX_ENABLED` gate, default off. Closed, it renders the
+explicit unavailable boundary, the shell draws no badge and makes no badge
+read, and the Outreach Members card and Settings sending health keep their
+"not available yet" unmatched-reply copy. Open, the route loads the persisted
+inbox, counts, Company and Role filter options and a `?thread=` deep link as
+independent regions; the sidebar badge counts unread open threads plus
+unmatched ones under the Member's scope and is absent at zero or when the read
+fails; and those two unmatched-reply counts link into the Unmatched tab. With
+the inbox gate open, opening a thread (which marks it read), relabelling it,
+noting why, tagging it and Classify again write PostgreSQL through their
+protected commands. Classify again appends an outbox row that reaches OpenAI
+through `classify-reply-v1` only with the classifier gate, the shared key and an
+active prompt; web reads `TRIAGE_CLASSIFIER_ENABLED` for it, and with that gate
+off the press records the reply as not enabled. Decline and Not interested
+close a thread through `private.decline_triage_thread` and
+`private.close_triage_thread_not_interested`: Decline records a Member-actored
+feedback event and suppresses nobody, while Not interested records a
+person-actored one and suppresses the Person at the Company in the same
+transaction, and the thread reads "Stopping at Instantly…" until Sending's
+read-back settles the queued stop. In the Unmatched workspace an active Member
+searches the published candidates on the receiving mailbox's Role through
+`private.search_unmatched_link_candidates`, same address first, and links the
+reply through `private.link_unmatched_reply`, which moves it to the candidate's
+thread, queues Sending's stop and the reply's classification, and returns the
+surviving thread the pane links to; Not a candidate closes it as Dismissed
+through `private.dismiss_unmatched_reply`. Submit opens a dialog that reads the
+note draft through `private.load_triage_message_draft_state`, polls it every
+three seconds while a job is live, and asks for a first draft or a regeneration
+through `private.request_message_draft` only when the candidate has a stored
+profile snapshot, against the `triage_submission_note` v1 prompt migration
+`20260917090000` activates; a regeneration records what was wrong as a
+`draft_regenerate` feedback event. Nothing in V1 produces a profile snapshot for a replied
+candidate -- PR #497 removed the last writer -- so a submission note is written
+by hand until a producer returns with Sourcing's rework: the dialog offers no
+draft and asks for none, and says there is no stored profile to ground it in
+with no Try again. `private.submit_from_triage` closes the thread
+as Submitted and holds the submission as `awaiting_delivery` with a frozen
+transcript and LinkedIn URL; the candidacy does not move and nothing is posted
+to Slack. The Role overview's Submissions card is still fixture-backed. With
+the web runtime's exact-`1` `TRIAGE_REPLY_SEND_ENABLED` open, Reply is offered
+from the thread read's send facts — off with its reason while the gate is
+closed, the mailbox is retired or unusable, Instantly is disconnected, the
+Person or the address a linked reply came from is suppressed, the reply came
+from an unverified address, or a send on this or a sibling thread of the
+candidacy is live or ambiguous, and never off for a health halt or a paused
+campaign. It opens an inline composer that
+drafts through `private.request_message_draft` with kind `candidate_reply`,
+polls the draft, prefills only a draft whose source reply is the one a send
+would answer (asking for a new one only when none is), records a
+regeneration's complaint as `draft_regenerate`, marks a discarded draft
+through `private.discard_message_draft`,
+never replaces edited text, and checks the text with the domain reply-body
+sanitiser in the browser and again on the server before
+`private.request_triage_reply_send` queues the send and its outbox row. The
+thread then reads Sending your reply… with Reply off, the sent reply in the
+history with the Member who sent it, a refused or failed send's reason with Edit
+and resend reopening the composer holding the text, or TS29 while an ambiguous send is
+reconciled; the reply draft prompt is still seeded inactive, so without it the
+reply is written by hand. `send-triage-reply-v1` consumes
+`provena/triage-reply.send.requested.v1`: it claims the send, re-checking the
+thread's own state, suppression, the recipient and the mailbox -- a send whose
+thread a Member has since closed is refused `thread_closed`, and one unsettled
+for a day is refused `send_expired` rather than delivered late -- appends the
+closing
+`composeSenderClosing` composes, and calls Instantly's `emails.replyTo` once as
+the `instantly_email_reply` provider effect keyed on the send, settling it
+sent, refused, failed or ambiguous and never sending it twice.
+`reconcile-sending-v1` drives sends that never settled through the same claim
+and records an ambiguous send found in the mailbox's sent history by thread,
+subject, text and window, failing it after two passes with its task open. All
+of it is inert unless the exact-`1` `TRIAGE_REPLY_SEND_ENABLED` gate,
+`INSTANTLY_PROVIDER_EXECUTION_ENABLED` and the Instantly key are all present on
+workflows, and it stays off on both apps until the owner-run reply spike and
+the TRI-17 drill have passed. Hosted web deploys forward the Triage gates from
+repository variables.
 
 An active Member can request an exact Role-and-enrollment-bound Stop or resume an enrollment
 paused only because its mailbox was unusable. Both append scoped, immutable
@@ -529,7 +606,14 @@ Resume also refuses unsafe or replied provider lead readback before dispatch.
 Unmatched replies become
 ownerless conversations, messages and replies with durable pending Triage work,
 without guessing an owner. Reply content is canonical plain text, including
-sanitised HTML-only input, or an explicit unavailable state. For a hard bounce,
+sanitised HTML-only input, or an explicit unavailable state. A later observation
+of an email already recorded for the same owner (the webhook and the history poll
+key one email differently) settles as a duplicate, and a body it carries lands
+on a message stored without one through `private.record_reply_content`, which
+never overwrites a stored body; a body-less observation redelivered with its body
+is recorded and then gains it. A poll observation of an email recorded for another
+owner is `owner_conflict`, raises an operator task and is settled rather than
+stalling the inbound history cursor; any other mismatch stays incomplete. For a hard bounce,
 exact provider or frozen-step evidence attributes the message and execution,
 while ambiguous attribution remains pending for bounded transport retry. An
 attributable hard bounce globally invalidates that contact method through the
@@ -908,7 +992,10 @@ execution paths that can make a provider network request. The only other checked
 the globally default-off no-order Instantly verification/simulation route,
 `provision-role-sending-v1`'s domain and mailbox orders, the
 `reconcile-provider-v1` probe and warm-up sync, `stop-enrollment-v1`'s scoped
-lead Stop/Resume controls, and the member-enrichment Crust
+lead Stop/Resume controls, `send-triage-reply-v1`'s single `emails.replyTo`
+call and `reconcile-sending-v1`'s sent-history read for an ambiguous Triage
+reply, both behind `TRIAGE_REPLY_SEND_ENABLED=1`, the execution gate and the
+key, and the member-enrichment Crust
 adapter selected by `lib/enrichment-member-provider.ts` only when the existing
 workflows key is configured and `CONTACT_ENRICHMENT_ENABLED=1`. The key alone
 still permits bounded account discovery but selects the unavailable paid member

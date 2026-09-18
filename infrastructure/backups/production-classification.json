@@ -226,6 +226,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.message_draft_jobs",
+      "disposition": "exported"
+    },
+    {
       "name": "app.message_draft_sources",
       "disposition": "exported"
     },
@@ -514,6 +518,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.submission_transcript_messages",
+      "disposition": "exported"
+    },
+    {
       "name": "app.submissions",
       "disposition": "exported"
     },
@@ -527,6 +535,10 @@
     },
     {
       "name": "app.triage_edge_cases",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.triage_reply_sends",
       "disposition": "exported"
     },
     {
