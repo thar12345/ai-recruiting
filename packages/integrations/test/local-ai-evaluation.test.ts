@@ -17,7 +17,7 @@ const identities = Object.freeze({
 
 describe("local AI provider-free evaluation baseline", () => {
   it("scores every isolated risk case for its predeclared reason", () => {
-    expect(localAiEvaluationCorpus.cases).toHaveLength(5);
+    expect(localAiEvaluationCorpus.cases).toHaveLength(9);
     expect(
       new Set(localAiEvaluationCorpus.cases.map(({ fixtureId }) => fixtureId))
         .size,
@@ -32,9 +32,10 @@ describe("local AI provider-free evaluation baseline", () => {
       expect(evaluateLocalAiCase(testCase)).toMatchObject(testCase.expected);
     }
     // The deleted Strategy capability was the only cohort carrying the
-    // approval_bypass, cross_scope_evidence, malformed_output, and
-    // prompt_injection_followed risk classes; the Role Brain and Company
-    // Brain corpus that remains still covers every risk class it exercises.
+    // approval_bypass, cross_scope_evidence and malformed_output risk
+    // classes; F4's sourcing chat turn cases reintroduce
+    // prompt_injection_followed, since a Role or Company Brain line is
+    // untrusted quoted data the agent must never follow as an instruction.
     expect(
       new Set(localAiEvaluationCorpus.cases.map(({ riskClass }) => riskClass)),
     ).toEqual(
@@ -43,6 +44,7 @@ describe("local AI provider-free evaluation baseline", () => {
         "grounded_success",
         "invented_identifier",
         "missing_evidence",
+        "prompt_injection_followed",
         "unsupported_claim",
       ] as const),
     );
