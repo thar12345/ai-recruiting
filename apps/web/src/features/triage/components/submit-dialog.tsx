@@ -126,6 +126,10 @@ function failureText(
     // failed and could be asked for again: it is a note that is written by hand.
     case "no_profile":
       return t("submit.noProfile");
+    // The catch-all reason is the one member of the set that reads as a
+    // tautology in the lead-in's slot, so it gets a sentence of its own.
+    case "could_not_finish":
+      return t("submit.failedNoReason");
     default:
       return t("submit.failed", {
         reason: t(`banners.failedReason.${reason}`),

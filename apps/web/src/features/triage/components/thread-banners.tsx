@@ -78,9 +78,13 @@ function BannerText({ banner }: { banner: TriageBanner }) {
     case "awaiting_content":
       return t("banners.awaitingContent");
     case "classification_failed":
-      return t("banners.failed", {
-        reason: t(`banners.failedReason.${banner.reason}`),
-      });
+      // The catch-all reason is the one member of the set that reads as a
+      // tautology in the lead-in's slot, so it gets a sentence of its own.
+      return banner.reason === "could_not_finish"
+        ? t("banners.failedNoReason")
+        : t("banners.failed", {
+            reason: t(`banners.failedReason.${banner.reason}`),
+          });
     case "classification_not_enabled":
       return t("banners.notEnabled");
     case "reopened": {

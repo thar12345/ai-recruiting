@@ -330,6 +330,12 @@ test.describe("Triage reply", () => {
 
       // R8: the worker sends it once; the reply appears with its sender.
       await answerReplySendAsWorker(queued.sendId, { kind: "accepted" });
+      // Once is the send's own doing, not the spec calling once: a duplicated
+      // delivery is refused the claim, so it can never reach the provider.
+      expect(await claimReplySendAsWorker(queued.sendId)).toEqual({
+        outcome: "stale",
+        refusalCode: null,
+      });
       await page.reload();
       const confirmed = await waitForLandmark(
         threadRegion(page, interested.candidateName),

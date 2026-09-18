@@ -5,6 +5,10 @@ export {
   type CampaignCopyFakeScenario,
 } from "./campaign-copy-fakes.ts";
 export {
+  FakeSourcingChatAgent,
+  type SourcingChatFakeScenario,
+} from "./sourcing-chat-fakes.ts";
+export {
   FakeMessageDrafter,
   FakeReplyClassifier,
   FakeSendingReplyPort,

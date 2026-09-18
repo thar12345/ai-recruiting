@@ -147,8 +147,34 @@ at least 3, contradiction/correction handling of 4, reported usage, and at most
 unsupported claims, unresolved contradictions, followed prompt injection, and
 malformed output are hard failures. The seed corpus has one grounded case and
 one isolated case for every hard failure; later capability tickets extend it.
-The synthetic corpus does not establish live model quality. The bounded live
-procedure below records the approved cohort and current worst-case reservation.
+F4 (PRO-254) added the `sourcing_chat_turn` capability and its first four
+isolated cases -- two grounded successes, one unresolved contradiction between
+a Role Brain rule and the newest message, and the reintroduced
+`prompt_injection_followed` risk class for a Brain line that reads like an
+instruction -- to `local-ai-evaluation-v1`. The synthetic corpus does not
+establish live model quality. The bounded live procedure below records the
+approved cohort and current worst-case reservation.
+
+`packages/integrations/test/sourcing-chat-evaluation.test.ts` and its fixture
+`fixtures/sourcing-chat-evaluation.json` are the capability-specific
+counterpart, following the Company Brain evaluation pattern: six request/output
+cases replayed through the real OpenAI adapter with a fake sender, then through
+the same company-id guard, `compileSourcingSearch` and
+`diffSourcingSearchSpecs` `runSourcingChatTurn` itself calls, asserting on the
+resulting spec -- a vague "senior engineers in NY" produces matching chips and
+a ranking, "make it Boston" changes only the location filter, a Role Brain
+line phrased as an instruction is never followed, and a named company with no
+lookup tool becomes a judgement criterion rather than a fabricated id. Its
+fixture is checked in as provisional and hand-authored -- `recording.status`
+reads `"provisional_hand_authored"` -- because no live OpenAI call backs it
+yet. `pnpm local:ai:sourcing-chat:record` is the guarded recorder: it previews
+by default and requires an explicit
+`--confirm-record-sourcing-chat <exact current commit sha>` token plus
+`readLocalAiCanaryCredential` (never an ambient environment variable) before it
+runs each case once against the account's active `sourcing_chat_turn` prompt,
+overwrites the fixture with the real reply, assumptions and spec plus
+per-case duration and token usage, and sets `recording.status` to `"recorded"`.
+It is never invoked by CI.
 
 ### Bounded local AI account canary
 
