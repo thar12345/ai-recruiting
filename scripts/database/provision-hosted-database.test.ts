@@ -775,7 +775,8 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260908030000",
   }),
   Object.freeze({
-    filename: "20260908040000_suppression_cascade_and_triggered_suppression.sql",
+    filename:
+      "20260908040000_suppression_cascade_and_triggered_suppression.sql",
     name: "suppression_cascade_and_triggered_suppression",
     statements: Object.freeze(["select 82"]),
     version: "20260908040000",
@@ -865,7 +866,8 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260908094853",
   }),
   Object.freeze({
-    filename: "20260908111224_settle_claimed_strategy_after_prompt_retirement.sql",
+    filename:
+      "20260908111224_settle_claimed_strategy_after_prompt_retirement.sql",
     name: "settle_claimed_strategy_after_prompt_retirement",
     statements: Object.freeze(["select 97"]),
     version: "20260908111224",
@@ -1189,13 +1191,15 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260912180100",
   }),
   Object.freeze({
-    filename: "20260912200000_strategy_proposal_compact_prompts_and_invocation_policy.sql",
+    filename:
+      "20260912200000_strategy_proposal_compact_prompts_and_invocation_policy.sql",
     name: "strategy_proposal_compact_prompts_and_invocation_policy",
     statements: Object.freeze(["select 151"]),
     version: "20260912200000",
   }),
   Object.freeze({
-    filename: "20260913120000_employer_facts_recovery_and_signal_settlement.sql",
+    filename:
+      "20260913120000_employer_facts_recovery_and_signal_settlement.sql",
     name: "employer_facts_recovery_and_signal_settlement",
     statements: Object.freeze(["select 152"]),
     version: "20260913120000",
@@ -1231,7 +1235,8 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260913150200",
   }),
   Object.freeze({
-    filename: "20260913160000_strategy_confirmation_provenance_ignores_ordinal.sql",
+    filename:
+      "20260913160000_strategy_confirmation_provenance_ignores_ordinal.sql",
     name: "strategy_confirmation_provenance_ignores_ordinal",
     statements: Object.freeze(["select 158"]),
     version: "20260913160000",
