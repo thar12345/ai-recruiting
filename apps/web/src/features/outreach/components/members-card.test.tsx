@@ -1048,4 +1048,72 @@ describe("Enrichment's words on the row", () => {
       screen.getAllByText("Enrichment details unavailable")[0],
     ).toBeVisible();
   });
+
+  function replied(
+    outcome: Extract<MemberView["sending"], { kind: "replied" }>["outcome"],
+  ): MemberView["sending"] {
+    return {
+      kind: "replied",
+      enrollmentId: "00000000-0000-4000-8000-000000000701",
+      mailbox: "sender@synthetic.example",
+      senderName: "Synthetic Sender",
+      stepPosition: 1,
+      stepCount: 2,
+      holdCodes: [],
+      unknownCodes: [],
+      evidence: null,
+      actions: { stop: false, resume: null, reassignUnavailable: false },
+      receivedAt: "2026-09-03T09:00:00.000Z",
+      triage: "unavailable",
+      outcome,
+    };
+  }
+
+  it("T29 reads a submission on the row while the badge stays Replied", () => {
+    render(
+      row({
+        sending: replied({
+          kind: "submitted",
+          handledAt: "2026-09-04T15:00:00.000Z",
+        }),
+      }),
+    );
+    expect(screen.getByText("Replied")).toBeVisible();
+    expect(
+      screen.getAllByText("Submitted Sep 4 · awaiting client delivery.")[0],
+    ).toBeVisible();
+    expect(
+      screen.queryByText("Reply recorded; Triage unavailable."),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [{ kind: "chip", code: "too_senior" }, "Declined Sep 4 · too senior."],
+    [
+      { kind: "text", text: "Agency-only background" },
+      "Declined Sep 4 · Agency-only background.",
+    ],
+    [null, "Declined Sep 4."],
+  ] as const)("T29 reads a decline with reason %j", (reason, line) => {
+    render(
+      row({
+        sending: replied({
+          kind: "declined",
+          handledAt: "2026-09-04T23:30:00.000Z",
+          reason,
+        }),
+      }),
+    );
+    expect(screen.getByText("Replied")).toBeVisible();
+    expect(screen.getAllByText(line)[0]).toBeVisible();
+  });
+
+  it("keeps the Triage line when no outcome is recorded", () => {
+    render(row({ sending: replied(null) }));
+    expect(screen.getByText("Replied")).toBeVisible();
+    expect(
+      screen.getAllByText("Reply recorded; Triage unavailable.")[0],
+    ).toBeVisible();
+    expect(screen.queryByText(/^(Submitted|Declined) /u)).toBeNull();
+  });
 });

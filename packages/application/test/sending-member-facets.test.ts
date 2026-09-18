@@ -73,6 +73,7 @@ const facet = {
           receivedAt: "2026-09-10T11:30:00.000Z",
           handoffState: "pending",
         },
+        triageOutcome: null as Record<string, unknown> | null,
       },
     },
   ],
@@ -153,6 +154,80 @@ describe("Sending member facet boundary", () => {
       state: { kind: "unknown", raw: "provider_delayed" },
       activeHolds: [{ cause: { kind: "unknown", raw: "future_hold" } }],
     });
+  });
+
+  it("parses the Triage outcome of the enrollment's thread", () => {
+    const declined = structuredClone(facet);
+    declined.members[0]!.enrollment!.triageOutcome = {
+      outcome: "declined",
+      handledAt: "2026-09-10T12:00:00.000Z",
+      reasonSummary: "too_senior",
+      reasonSource: "chip",
+    };
+    expect(
+      parseSendingMemberFacets(declined, query)?.members[0]?.enrollment
+        ?.triageOutcome,
+    ).toEqual({
+      outcome: { kind: "known", value: "declined" },
+      handledAt: "2026-09-10T12:00:00.000Z",
+      reasonSummary: "too_senior",
+      reasonSource: { kind: "known", value: "chip" },
+    });
+
+    const future = structuredClone(facet);
+    future.members[0]!.enrollment!.triageOutcome = {
+      outcome: "withdrawn",
+      handledAt: "2026-09-10T12:00:00.000Z",
+      reasonSummary: null,
+      reasonSource: null,
+    };
+    expect(
+      parseSendingMemberFacets(future, query)?.members[0]?.enrollment
+        ?.triageOutcome,
+    ).toEqual({
+      outcome: { kind: "unknown", raw: "withdrawn" },
+      handledAt: "2026-09-10T12:00:00.000Z",
+      reasonSummary: null,
+      reasonSource: null,
+    });
+  });
+
+  it.each([
+    {
+      outcome: "submitted",
+      handledAt: "later",
+      reasonSummary: null,
+      reasonSource: null,
+    },
+    {
+      outcome: "declined",
+      handledAt: "2026-09-10T12:00:00.000Z",
+      reasonSummary: "too_senior",
+      reasonSource: null,
+    },
+    {
+      outcome: "declined",
+      handledAt: "2026-09-10T12:00:00.000Z",
+      reasonSummary: "",
+      reasonSource: "text",
+    },
+    {
+      outcome: "",
+      handledAt: "2026-09-10T12:00:00.000Z",
+      reasonSummary: null,
+      reasonSource: null,
+    },
+    {
+      outcome: "submitted",
+      handledAt: "2026-09-10T12:00:00.000Z",
+      reasonSummary: null,
+      reasonSource: null,
+      closedBy: "Taylor",
+    },
+  ])("fails closed on a malformed Triage outcome %#", (triageOutcome) => {
+    const malformed = structuredClone(facet);
+    malformed.members[0]!.enrollment!.triageOutcome = triageOutcome;
+    expect(parseSendingMemberFacets(malformed, query)).toBeNull();
   });
 
   it("parses confirmed-send Role counts without accepting export-shaped extras", () => {

@@ -2422,7 +2422,18 @@
           "reply": {
             "received": "Reply recorded {date} UTC.",
             "triagePending": "Waiting for Triage.",
-            "triageUnavailable": "Reply recorded; Triage unavailable."
+            "triageUnavailable": "Reply recorded; Triage unavailable.",
+            "submitted": "Submitted {date} · awaiting client delivery.",
+            "declined": "Declined {date} · {reason}.",
+            "declinedNoReason": "Declined {date}.",
+            "declineReasons": {
+              "too_senior": "too senior",
+              "too_junior": "too junior",
+              "wrong_domain_or_industry": "wrong domain or industry",
+              "location_does_not_work": "location does not work",
+              "comp_expectations_too_far_apart": "comp expectations too far apart",
+              "not_a_fit_for_role": "not a fit for this Role"
+            }
           },
           "completed": {
             "detail": "No response was recorded."
