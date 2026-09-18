@@ -2,7 +2,7 @@
 -- Fixture roots follow suite144; ambiguity age simulates elapsed time. Every
 -- role grant and fixture row is confined to this rolled-back transaction.
 begin;
-select plan(37);
+select plan(41);
 grant provena_web,provena_worker to postgres with inherit false,set true;
 set local time zone 'UTC';
 create function pg_temp.tid(n integer) returns uuid language sql immutable as $fn$
@@ -260,10 +260,28 @@ values(pg_temp.tid(40),pg_temp.tid(30),
  '2026-09-01T00:00:00Z',pg_temp.tid(42)::text,clock_timestamp()+interval '4 minutes');
 create temporary table baseline on commit drop as
  select cursor_json,watermark_at from app.integration_sync_cursors where id=pg_temp.tid(40);
+-- A duration, not a deadline: the database derives the instant it judges.
 create function pg_temp.admit_triage() returns text language sql volatile as $fn$
  select outcome from private.admit_triage_reply_history_read(pg_temp.du('request','send_id'),
- 'replier1@triage-reply-1.example.test','budget-thread',clock_timestamp()+interval '1 minute');
+ 'replier1@triage-reply-1.example.test','budget-thread',60000);
 $fn$;
+create function pg_temp.admit_sending() returns text language plpgsql volatile as $fn$
+begin
+ return (select outcome from private.admit_sending_history_email_read(pg_temp.tid(40),pg_temp.tid(42)::text));
+end $fn$;
+-- A loop, not a lateral over generate_series: twenty admissions inside one
+-- outer statement share that statement's snapshot of the ledger and each
+-- appends to the same stale array, which reads as a window that never fills.
+-- Each loop iteration is its own statement, as each page read is in a run.
+create function pg_temp.front_load_sending(p_count integer) returns integer
+language plpgsql volatile as $fn$
+declare admitted integer:=0; i integer;
+begin
+ for i in 1..p_count loop
+  if pg_temp.admit_sending()='admitted' then admitted:=admitted+1; end if;
+ end loop;
+ return admitted;
+end $fn$;
 create function pg_temp.admit_mixed(n integer) returns text language plpgsql volatile as $fn$
 begin
  if n%2=0 then return pg_temp.admit_triage(); end if;
@@ -287,22 +305,44 @@ set local role provena_migrator;
 select is(pg_temp.dv('request','outcome'),'queued','fixture has protected durable reply intent');
 select is(pg_temp.dv('claim','outcome'),'claimed','fixture was claimed by the protected worker');
 select is((select status from app.triage_reply_sends where id=pg_temp.du('request','send_id')),'ambiguous','fixture is an ambiguous send, not a new send claim');
-select ok(has_function_privilege('provena_worker','private.admit_triage_reply_history_read(uuid,text,text,timestamptz)','execute'),'worker can admit scoped reads');
+select ok(has_function_privilege('provena_worker','private.admit_triage_reply_history_read(uuid,text,text,integer)','execute'),'worker can admit scoped reads');
 select ok(has_function_privilege('provena_worker','private.record_triage_reply_history_cooldown(uuid,timestamptz)','execute'),'worker can record a scoped cooldown');
 select ok(not exists(select 1 from unnest(array['provena_web','anon','authenticated','provena_backup']) r
- cross join unnest(array['private.admit_triage_reply_history_read(uuid,text,text,timestamptz)',
+ cross join unnest(array['private.admit_triage_reply_history_read(uuid,text,text,integer)',
  'private.record_triage_reply_history_cooldown(uuid,timestamptz)']) f where has_function_privilege(r,f,'execute')),'non-worker roles cannot call either wrapper');
+-- A worker wall clock cannot judge a deadline the database compares against
+-- its own; the signature that took one is gone, not merely unused.
+select is((select pg_catalog.array_agg(pg_catalog.format_type(p.proargtypes[3],null) order by 1)
+ from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
+ where n.nspname='private' and p.proname='admit_triage_reply_history_read'),
+ array['integer'],'the admission takes a budget alone; the deadline signature is retired, not overloaded');
 select ok(not exists(select 1 from unnest(array['provena_worker','provena_web','anon','authenticated','provena_backup']) r
  cross join unnest(array['private.lock_sending_email_endpoint_budget(uuid)',
- 'private.sending_email_endpoint_cooldown(uuid)','private.admit_sending_email_endpoint_read_internal(uuid,timestamptz)']) f
+ 'private.sending_email_endpoint_cooldown(uuid)','private.sending_email_endpoint_cooldown_horizon()',
+ 'private.admit_sending_email_endpoint_read_internal(uuid,timestamptz)']) f
  where has_function_privilege(r,f,'execute')),'connection-only helpers stay owner-only');
 set local role provena_worker;
 select is((select count(*)::integer from generate_series(1,20) n
  cross join lateral (select pg_temp.admit_mixed(n) outcome) a
  where outcome='admitted'),20,'mixed consumers spend twenty slots in one window');
 select is(pg_temp.admit_triage(),'deferred','Triage cannot spend a twenty-first slot');
-select is((select outcome from private.admit_sending_history_email_read(pg_temp.tid(40),pg_temp.tid(42)::text)),
- 'deferred','Sending cannot spend a twenty-first slot either');
+-- Alternating admissions cannot see front-loading. Sending's three resources
+-- run first in a reconcile run, so the ledger alone leaves Triage nothing: the
+-- reservation the worker holds back is what keeps this lane alive.
+set local role provena_migrator;
+update app.integration_sync_cursors set cursor_json='{"schemaVersion":1,"admittedAt":[]}'
+ where resource_type='sending_email_endpoint_budget_v1' and provider_connection_id=pg_temp.tid(30);
+set local role provena_worker;
+select is(pg_temp.front_load_sending(20),20,'Sending alone can front-load the whole window');
+select is(pg_temp.admit_triage(),'deferred','a front-loaded window leaves Triage nothing');
+set local role provena_migrator;
+update app.integration_sync_cursors set cursor_json='{"schemaVersion":1,"admittedAt":[]}'
+ where resource_type='sending_email_endpoint_budget_v1' and provider_connection_id=pg_temp.tid(30);
+set local role provena_worker;
+select is((select count(*)::integer from generate_series(1,20) n
+ cross join lateral (select pg_temp.admit_mixed(n) outcome) a
+ where outcome='admitted'),20,'the window refills once the alternating ledger is cleared');
+select is(pg_temp.admit_sending(),'deferred','Sending cannot spend a twenty-first slot either');
 set local role provena_migrator;
 select is((select jsonb_array_length(cursor_json->'admittedAt') from app.integration_sync_cursors
  where provider_connection_id=pg_temp.tid(30) and resource_type='sending_email_endpoint_budget_v1'),20,'shared ledger has exactly twenty entries');
@@ -314,27 +354,30 @@ update app.integration_sync_cursors set cursor_json='{"schemaVersion":1,"admitte
  where resource_type='sending_email_endpoint_budget_v1' and provider_connection_id=pg_temp.tid(30);
 set local role provena_worker;
 select is((select outcome from private.admit_triage_reply_history_read(pg_temp.du('request','send_id'),
- 'other@example.test','budget-thread',clock_timestamp()+interval '1 minute')),'unavailable','another mailbox cannot borrow a send');
+ 'other@example.test','budget-thread',60000)),'unavailable','another mailbox cannot borrow a send');
 select is((select outcome from private.admit_triage_reply_history_read(pg_temp.du('request','send_id'),
- 'replier1@triage-reply-1.example.test','wrong-thread',clock_timestamp()+interval '1 minute')),'unavailable','another thread cannot borrow a send');
-select is((select outcome from private.admit_triage_reply_history_read(pg_temp.du('request','send_id'),
- 'replier1@triage-reply-1.example.test','budget-thread',clock_timestamp()-interval '1 second')),'unavailable','expired deadline refuses before reserving');
+ 'replier1@triage-reply-1.example.test','wrong-thread',60000)),'unavailable','another thread cannot borrow a send');
+select throws_ok(format('select * from private.admit_triage_reply_history_read(%L::uuid,%L,%L,0)',
+ pg_temp.du('request','send_id'),'replier1@triage-reply-1.example.test','budget-thread'),
+ '22023','Triage history admission input is invalid.','an unusable budget refuses before reserving');
 select is((select outcome from private.admit_triage_reply_history_read(pg_temp.tid(999),
- 'replier1@triage-reply-1.example.test','budget-thread',clock_timestamp()+interval '1 minute')),'unavailable','missing send cannot admit');
+ 'replier1@triage-reply-1.example.test','budget-thread',60000)),'unavailable','missing send cannot admit');
 set local role provena_migrator;
 select is((select jsonb_array_length(cursor_json->'admittedAt') from app.integration_sync_cursors
- where provider_connection_id=pg_temp.tid(30) and resource_type='sending_email_endpoint_budget_v1'),0,'denied scope and deadline spend no slots');
+ where provider_connection_id=pg_temp.tid(30) and resource_type='sending_email_endpoint_budget_v1'),0,'denied scope and an unusable budget spend no slots');
 set local role provena_worker;
+-- Real quota limiters answer `Retry-After: 2592000`. Nothing clears this row on
+-- a committed page, so guidance past the horizon is bounded on the way in.
 select lives_ok(format('select private.record_triage_reply_history_cooldown(%L::uuid,clock_timestamp()+interval ''2 days'')',
  pg_temp.du('request','send_id')),'Triage persists long Retry-After guidance');
-select is((select outcome from private.admit_sending_history_email_read(pg_temp.tid(40),pg_temp.tid(42)::text)),
- 'deferred','Triage cooldown blocks Sending');
-select ok((select retry_at>clock_timestamp()+interval '1 day' from private.admit_triage_reply_history_read(
- pg_temp.du('request','send_id'),'replier1@triage-reply-1.example.test','budget-thread',clock_timestamp()+interval '1 minute')),
- 'Triage cooldown also blocks Triage without clipping to one day');
+select is(pg_temp.admit_sending(),'deferred','Triage cooldown blocks Sending');
+select ok((select retry_at>clock_timestamp() and retry_at<=clock_timestamp()+interval '1 hour'
+ from private.admit_triage_reply_history_read(
+ pg_temp.du('request','send_id'),'replier1@triage-reply-1.example.test','budget-thread',60000)),
+ 'Triage cooldown also blocks Triage, bounded at the one-hour horizon');
 select private.record_triage_reply_history_cooldown(pg_temp.du('request','send_id'),clock_timestamp()+interval '1 minute');
 set local role provena_migrator;
-select ok((select (cursor_json->>'retryAt')::timestamptz from app.integration_sync_cursors where provider_connection_id=pg_temp.tid(30) and resource_type='sending_email_endpoint_cooldown_v1')>clock_timestamp()+interval '1 day','a later shorter Retry-After cannot shorten the shared cooldown');
+select ok((select (cursor_json->>'retryAt')::timestamptz from app.integration_sync_cursors where provider_connection_id=pg_temp.tid(30) and resource_type='sending_email_endpoint_cooldown_v1')>clock_timestamp()+interval '55 minutes','a later shorter Retry-After cannot shorten the shared cooldown');
 set local role provena_migrator;
 delete from app.integration_sync_cursors where resource_type='sending_email_endpoint_cooldown_v1' and provider_connection_id=pg_temp.tid(30);
 update app.integration_sync_cursors set cursor_json=jsonb_set(cursor_json,'{retryAt}',to_jsonb(clock_timestamp()+interval '2 hours')) where id=pg_temp.tid(40);
@@ -379,12 +422,14 @@ select is(pg_temp.admit_triage(),'unavailable','settled send cannot admit furthe
 select lives_ok(format('select private.record_triage_reply_history_cooldown(%L::uuid,clock_timestamp()+interval ''3 hours'')',pg_temp.du('request','send_id')),
  'an already admitted late429 remains durable after concurrent settlement');
 set local role provena_migrator;
-select ok((select (cursor_json->>'retryAt')::timestamptz from app.integration_sync_cursors where provider_connection_id=pg_temp.tid(30) and resource_type='sending_email_endpoint_cooldown_v1')>clock_timestamp()+interval '2 hours','late429 retains exact immutable connection scope');
+select ok((select (cursor_json->>'retryAt')::timestamptz between clock_timestamp()+interval '55 minutes' and clock_timestamp()+interval '1 hour'
+ from app.integration_sync_cursors where provider_connection_id=pg_temp.tid(30) and resource_type='sending_email_endpoint_cooldown_v1'),
+ 'late429 retains exact immutable connection scope, bounded at the horizon');
 select is((select status from app.triage_reply_sends where id=pg_temp.du('request','send_id')),'failed','cooldown publication never resurrects a settled send');
 select is((select reconcile_pass_count::integer from app.triage_reply_sends where id=pg_temp.du('request','send_id')),2,'cooldown publication never changes counted evidence passes');
 select ok(not has_table_privilege('provena_worker','app.integration_sync_cursors','UPDATE'),'worker still has no direct cursor write');
 set local role provena_web;
-select throws_ok(format('select * from private.admit_triage_reply_history_read(%L::uuid,%L,%L,clock_timestamp()+interval ''1 minute'')',
+select throws_ok(format('select * from private.admit_triage_reply_history_read(%L::uuid,%L,%L,60000)',
  pg_temp.du('request','send_id'),'replier1@triage-reply-1.example.test','budget-thread'),'42501',null,'web execution is refused');
 set local role provena_migrator;
 select * from finish();

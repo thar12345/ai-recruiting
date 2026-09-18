@@ -741,7 +741,9 @@ database starts advancing.
 
 ### Shared Sending/Triage history budget cutover
 
-Revision `20260918160000` raises the runtime compatibility floor. Old builds
+Revisions `20260918160000` and `20260918180000` raise the runtime compatibility
+floor; `20260918180000` also drops the retired
+`private.admit_triage_reply_history_read(uuid,text,text,timestamptz)`. Old builds
 fail authenticated readiness and the ordinary release workflow's serving-window
 check. Those checks do not intercept normal Inngest handlers or database methods,
 and do not cancel in-flight requests. An old enabled Triage worker can still

@@ -1166,14 +1166,20 @@ from elsewhere, is not caught downstream.
 ### Sending QA: shared history admission (2026-09-18)
 
 The ambiguous-send hook shares Sending's durable twenty-per-sixty-second
-email-history budget. Before every physical page it calls
+email-history budget, from a slice the reconcile worker holds back so Sending's
+three resources — which run first in the same run — cannot spend the whole
+window and defer every ambiguous send. Before every physical page it calls
 `private.admit_triage_reply_history_read` with the exact send, mailbox, thread
-and run deadline. Denial or 429 ends the pass without counting absent evidence.
+and the run budget still left, which the database turns into a deadline against
+its own clock. A connection-scoped denial or a 429 ends the pass without
+counting absent evidence, and the pass reports which of the two it was; a
+send-scoped refusal skips that send alone.
 `private.record_triage_reply_history_cooldown` preserves provider retry guidance
-for both lanes, including a response arriving after the send settles. The reply
-POST, provider-effect identity, no-resend rule and default-off gate are unchanged.
-Revision `20260918160000` raises the worker minimum and runtime compatibility
-floor, making old builds fail readiness and ordinary release compatibility
+for both lanes, including a response arriving after the send settles, bounded at
+a one-hour horizon so one refusal cannot stall either lane indefinitely. The
+reply POST, provider-effect identity, no-resend rule and default-off gate are
+unchanged. Revisions `20260918160000` and `20260918180000` raise the worker
+minimum and runtime compatibility floor, making old builds fail readiness and ordinary release compatibility
 checks. This is not an execution fence: readiness does not stop old Inngest
 handlers or already-running work. An enabled environment requires a reviewed
 maintenance cutover that disables replies, excludes old invocation endpoints

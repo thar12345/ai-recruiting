@@ -310,7 +310,9 @@ export function createTriageReplySendRepository(
           typeof command.mailboxAddress !== "string" ||
           command.mailboxAddress.length > 320 ||
           !/^[^\s@]+@[^\s@]+$/u.test(command.mailboxAddress) ||
-          !isValidDate(command.deadlineAt)
+          !Number.isInteger(command.budgetMs) ||
+          command.budgetMs < 1 ||
+          command.budgetMs > 600_000
         )
           throw createError();
         const rows = await execute`
@@ -319,13 +321,14 @@ export function createTriageReplySendRepository(
             ${sendId}::pg_catalog.uuid,
             ${command.mailboxAddress}::pg_catalog.text,
             ${command.threadId}::pg_catalog.text,
-            ${command.deadlineAt}::pg_catalog.timestamptz
+            ${command.budgetMs}::pg_catalog.int4
           )
         `;
         const row = readSingleRow(rows, ["outcome", "retryAt"]);
         const outcome = readMember(row.outcome, [
           "admitted",
           "deferred",
+          "expired",
           "unavailable",
         ] as const);
         if (outcome === "deferred") {

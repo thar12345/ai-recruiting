@@ -258,29 +258,48 @@ describe("reconcileSendingHistory", () => {
     },
   );
 
-  it("does not shorten valid Retry-After guidance longer than a day", async () => {
+  // A quota limiter's `Retry-After: 2592000` once became the persisted retry
+  // verbatim, and an unrepresentable one saturated at the JS date ceiling. Both
+  // then needed the row hand-edited; the horizon lets them heal on their own.
+  it.each([172_800_000, 9_007_199_254_740_000])(
+    "bounds Retry-After guidance of %s at the cooldown horizon",
+    async (retryAfterMs) => {
+      const target = harness([claim("cursor-a", "outbound")], async () => ({
+        errorCode: "email_endpoint_rate_limited",
+        outcome: "rate_limited",
+        retryAfterMs,
+      }));
+      await target.run();
+      expect(target.store.settle).toHaveBeenCalledWith(
+        expect.objectContaining({
+          retryAt: new Date("2026-09-09T13:00:00.000Z"),
+        }),
+      );
+    },
+  );
+
+  it("reports and bounds a deferral the shared window caused", async () => {
     const target = harness([claim("cursor-a", "outbound")], async () => ({
-      errorCode: "email_endpoint_rate_limited",
-      outcome: "rate_limited",
-      retryAfterMs: 172_800_000,
+      observationsPersisted: 0,
+      outcome: "committed",
+      pagination: "exhausted",
+      nextCursor: null,
+      watermarkAt: null,
     }));
-    await target.run();
+    vi.mocked(target.store.admitEmailRead).mockResolvedValue({
+      outcome: "deferred",
+      retryAt: new Date("2027-09-09T12:00:00.000Z"),
+    });
+    // Distinct from spending `emailEndpointBudget`, which leaves this false.
+    await expect(target.run()).resolves.toMatchObject({
+      endpointCalls: 0,
+      endpointWindowDeferred: true,
+    });
     expect(target.store.settle).toHaveBeenCalledWith(
       expect.objectContaining({
-        retryAt: new Date("2026-09-11T12:00:00.000Z"),
+        errorCode: "email_endpoint_budget_wait",
+        retryAt: new Date("2026-09-09T13:00:00.000Z"),
       }),
-    );
-  });
-
-  it("fails closed instead of retrying soon for unrepresentable accepted guidance", async () => {
-    const target = harness([claim("cursor-a", "outbound")], async () => ({
-      errorCode: "email_endpoint_rate_limited",
-      outcome: "rate_limited",
-      retryAfterMs: 9_007_199_254_740_000,
-    }));
-    await target.run();
-    expect(target.store.settle).toHaveBeenCalledWith(
-      expect.objectContaining({ retryAt: new Date(8_640_000_000_000_000) }),
     );
   });
   it("shares one endpoint allowance across inbound, outbound, and attribution", async () => {
@@ -541,6 +560,7 @@ describe("reconcileSendingHistory", () => {
 
     expect(result).toEqual({
       endpointCalls: 0,
+      endpointWindowDeferred: false,
       leaseLost: 0,
       observationsPersisted: 0,
       pagesCommitted: 0,
