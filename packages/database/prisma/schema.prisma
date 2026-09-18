@@ -87,6 +87,7 @@ model ai_runs {
   reply_label_events           reply_label_events[]
   role_brain_change_sets       role_brain_change_sets?
   role_brain_versions          role_brain_versions?
+  sourcing_chat_turns          sourcing_chat_turns?
   strategy_expansion_proposals strategy_expansion_proposals[]
   strategy_feedback_reviews    strategy_feedback_reviews[]
   strategy_versions            strategy_versions[]
@@ -482,6 +483,7 @@ model companies {
   sending_inboxes                sending_inboxes[]
   sequence_enrollments           sequence_enrollments[]
   slack_channels                 slack_channels[]
+  sourcing_chat_turns            sourcing_chat_turns[]
 
   @@index([status, name])
   @@schema("app")
@@ -552,6 +554,7 @@ model company_brain_versions {
   other_company_brain_versions                                                company_brain_versions[] @relation("company_brain_versionsTocompany_brain_versions")
   company_brains_company_brains_current_version_id_idTocompany_brain_versions company_brains[]         @relation("company_brains_current_version_id_idTocompany_brain_versions")
   job_runs                                                                    job_runs[]
+  sourcing_chat_turns                                                         sourcing_chat_turns[]
   sourcing_runs                                                               sourcing_runs[]
   strategy_versions                                                           strategy_versions[]
 
@@ -1281,6 +1284,7 @@ model job_runs {
   company_brain_versions          company_brain_versions?    @relation(fields: [base_company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_base_company_brain_version_fkey")
   outbox_events                   outbox_events?             @relation(fields: [workflow_outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_workflow_outbox_event_fkey")
   reply_classification_jobs       reply_classification_jobs?
+  sourcing_chat_turns             sourcing_chat_turns?
 
   @@unique([job_type, idempotency_key, attempt_number], map: "job_runs_job_idempotency_attempt_key")
   @@index([workload_lane, status, created_at], map: "job_runs_lane_status_created_idx")
@@ -1533,6 +1537,7 @@ model members {
   sending_release_authorization_revocations                               sending_release_authorization_revocations[]
   sending_release_authorizations                                          sending_release_authorizations[]
   sending_release_capability_evidence                                     sending_release_capability_evidence[]
+  sourcing_chat_turns                                                     sourcing_chat_turns[]
   sourcing_runs                                                           sourcing_runs[]
   strategy_approvals                                                      strategy_approvals[]
   strategy_expansion_proposals                                            strategy_expansion_proposals[]
@@ -2304,6 +2309,7 @@ model role_brain_versions {
   intake_transcripts                                                                    intake_transcripts?      @relation(fields: [transcript_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   role_brains_role_brains_current_version_id_idTorole_brain_versions                    role_brains[]            @relation("role_brains_current_version_id_idTorole_brain_versions")
   role_brains_role_brains_latest_approved_version_id_idTorole_brain_versions            role_brains[]            @relation("role_brains_latest_approved_version_id_idTorole_brain_versions")
+  sourcing_chat_turns                                                                   sourcing_chat_turns[]
   sourcing_runs                                                                         sourcing_runs[]
   strategy_versions                                                                     strategy_versions[]
   submissions                                                                           submissions[]
@@ -2421,6 +2427,7 @@ model roles {
   job_description_versions_roles_current_job_description_id_idTojob_description_versions job_description_versions?        @relation("roles_current_job_description_id_idTojob_description_versions", fields: [current_job_description_id, id], references: [id, role_id], onUpdate: NoAction, map: "roles_current_job_description_fkey")
   slack_channels                                                                         slack_channels?                  @relation(fields: [slack_channel_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "roles_slack_channel_company_fkey")
   sending_domains                                                                        sending_domains?
+  sourcing_chat_turns                                                                    sourcing_chat_turns[]
   sourcing_runs                                                                          sourcing_runs[]
   strategies                                                                             strategies?
   strategy_expansion_proposals                                                           strategy_expansion_proposals[]
@@ -2702,6 +2709,46 @@ model slack_installations {
   @@schema("app")
 }
 
+model sourcing_chat_turns {
+  id                                                                                     String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                                                                                String                  @db.Uuid
+  company_id                                                                             String                  @db.Uuid
+  strategy_id                                                                            String?                 @db.Uuid
+  member_message                                                                         String
+  agent_reply                                                                            String?
+  status                                                                                 String                  @default("pending")
+  progress_label                                                                         String                  @default("queued")
+  base_version_id                                                                        String?                 @db.Uuid
+  result_version_id                                                                      String?                 @db.Uuid
+  error_code                                                                             String?
+  ai_run_id                                                                              String                  @unique(map: "sourcing_chat_turns_ai_run_key") @db.Uuid
+  job_run_id                                                                             String                  @unique(map: "sourcing_chat_turns_job_run_key") @db.Uuid
+  role_brain_version_id                                                                  String                  @db.Uuid
+  company_brain_version_id                                                               String?                 @db.Uuid
+  credits_used_milli                                                                     Int                     @default(0)
+  tool_call_count                                                                        Int                     @default(0)
+  correlation_id                                                                         String                  @db.Uuid
+  created_by_member_id                                                                   String                  @db.Uuid
+  created_at                                                                             DateTime                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                             DateTime                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  completed_at                                                                           DateTime?               @db.Timestamptz(6)
+  lock_version                                                                           BigInt                  @default(0)
+  active_role_id                                                                         String?                 @unique(map: "sourcing_chat_turns_one_active_key") @default(dbgenerated("\nCASE\n    WHEN (status = ANY (ARRAY['pending'::text, 'processing'::text])) THEN role_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
+  ai_runs                                                                                ai_runs                 @relation(fields: [ai_run_id], references: [id], onUpdate: NoAction, map: "sourcing_chat_turns_ai_run_fkey")
+  strategy_versions_sourcing_chat_turns_base_version_id_strategy_idTostrategy_versions   strategy_versions?      @relation("sourcing_chat_turns_base_version_id_strategy_idTostrategy_versions", fields: [base_version_id, strategy_id], references: [id, strategy_id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_chat_turns_base_version_fkey")
+  company_brain_versions                                                                 company_brain_versions? @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_chat_turns_company_brain_version_fkey")
+  companies                                                                              companies               @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "sourcing_chat_turns_company_fkey")
+  members                                                                                members                 @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction, map: "sourcing_chat_turns_creator_fkey")
+  job_runs                                                                               job_runs                @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "sourcing_chat_turns_job_run_fkey")
+  strategy_versions_sourcing_chat_turns_result_version_id_strategy_idTostrategy_versions strategy_versions?      @relation("sourcing_chat_turns_result_version_id_strategy_idTostrategy_versions", fields: [result_version_id, strategy_id], references: [id, strategy_id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_chat_turns_result_version_fkey")
+  role_brain_versions                                                                    role_brain_versions     @relation(fields: [role_brain_version_id], references: [id], onUpdate: NoAction, map: "sourcing_chat_turns_role_brain_version_fkey")
+  roles                                                                                  roles                   @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "sourcing_chat_turns_role_fkey")
+  strategies                                                                             strategies?             @relation(fields: [strategy_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_chat_turns_strategy_fkey")
+
+  @@index([role_id, created_at(sort: Desc), id(sort: Desc)], map: "sourcing_chat_turns_role_created_idx")
+  @@schema("app")
+}
+
 model sourcing_run_results {
   id                                                                                                                                                 String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   sourcing_run_id                                                                                                                                    String                   @db.Uuid
@@ -2779,17 +2826,18 @@ model sourcing_runs {
 }
 
 model strategies {
-  id                                                                            String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  role_id                                                                       String              @unique @db.Uuid
-  current_version_id                                                            String?             @db.Uuid
-  latest_approved_version_id                                                    String?             @db.Uuid
-  lock_version                                                                  BigInt              @default(0)
-  created_at                                                                    DateTime            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                                                                    DateTime            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  strategy_versions_strategies_current_version_id_idTostrategy_versions         strategy_versions?  @relation("strategies_current_version_id_idTostrategy_versions", fields: [current_version_id, id], references: [id, strategy_id], onUpdate: NoAction, map: "strategies_current_version_fkey")
-  strategy_versions_strategies_latest_approved_version_id_idTostrategy_versions strategy_versions?  @relation("strategies_latest_approved_version_id_idTostrategy_versions", fields: [latest_approved_version_id, id], references: [id, strategy_id], onUpdate: NoAction, map: "strategies_latest_approved_version_fkey")
-  roles                                                                         roles               @relation(fields: [role_id], references: [id], onUpdate: NoAction)
-  strategy_versions_strategy_versions_strategy_idTostrategies                   strategy_versions[] @relation("strategy_versions_strategy_idTostrategies")
+  id                                                                            String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                                                                       String                @unique @db.Uuid
+  current_version_id                                                            String?               @db.Uuid
+  latest_approved_version_id                                                    String?               @db.Uuid
+  lock_version                                                                  BigInt                @default(0)
+  created_at                                                                    DateTime              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                    DateTime              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sourcing_chat_turns                                                           sourcing_chat_turns[]
+  strategy_versions_strategies_current_version_id_idTostrategy_versions         strategy_versions?    @relation("strategies_current_version_id_idTostrategy_versions", fields: [current_version_id, id], references: [id, strategy_id], onUpdate: NoAction, map: "strategies_current_version_fkey")
+  strategy_versions_strategies_latest_approved_version_id_idTostrategy_versions strategy_versions?    @relation("strategies_latest_approved_version_id_idTostrategy_versions", fields: [latest_approved_version_id, id], references: [id, strategy_id], onUpdate: NoAction, map: "strategies_latest_approved_version_fkey")
+  roles                                                                         roles                 @relation(fields: [role_id], references: [id], onUpdate: NoAction)
+  strategy_versions_strategy_versions_strategy_idTostrategies                   strategy_versions[]   @relation("strategy_versions_strategy_idTostrategies")
 
   @@schema("app")
 }
@@ -2909,6 +2957,8 @@ model strategy_versions {
   created_at                                                                                              DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   candidate_evaluations                                                                                   candidate_evaluations[]
   feedback_events                                                                                         feedback_events[]
+  sourcing_chat_turns_sourcing_chat_turns_base_version_id_strategy_idTostrategy_versions                  sourcing_chat_turns[]          @relation("sourcing_chat_turns_base_version_id_strategy_idTostrategy_versions")
+  sourcing_chat_turns_sourcing_chat_turns_result_version_id_strategy_idTostrategy_versions                sourcing_chat_turns[]          @relation("sourcing_chat_turns_result_version_id_strategy_idTostrategy_versions")
   sourcing_runs                                                                                           sourcing_runs[]
   strategies_strategies_current_version_id_idTostrategy_versions                                          strategies[]                   @relation("strategies_current_version_id_idTostrategy_versions")
   strategies_strategies_latest_approved_version_id_idTostrategy_versions                                  strategies[]                   @relation("strategies_latest_approved_version_id_idTostrategy_versions")
