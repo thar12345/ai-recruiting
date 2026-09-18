@@ -1236,6 +1236,7 @@ export {
   type SendingMemberHold,
   type SendingMemberControl,
   type SendingMemberReply,
+  type SendingMemberTriageOutcome,
   type RoleContactCountsQuery,
   type RoleContactCounts,
   type RoleContactCountsPort,

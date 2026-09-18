@@ -430,7 +430,7 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260918002956`, the web minimum is `20260917070000`,
+The checked maximum is `20260918002956`, the web minimum is `20260917080000`,
 and the worker minimum is
 `20260917044000`, and the database compatibility floor is `20260917042941`,
 because the Strategy and Sourcing lane removal dropped tables and functions
