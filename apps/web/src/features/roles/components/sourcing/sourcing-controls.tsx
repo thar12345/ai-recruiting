@@ -51,33 +51,59 @@ function blockedReasonText(
   }
 }
 
-function approvalFeedback(
-  t: Translate,
-  state: SourcingApprovalActionState,
-): Readonly<{ text: string; variant: "destructive" | "success" }> | null {
+const approvalErrorKeys = {
+  conflict: "conflict",
+  "invalid-request": "invalidRequest",
+  "not-found": "notFound",
+  "role-brain-not-approved": "roleBrainNotApproved",
+  "role-locked": "roleLocked",
+  "run-active": "runActive",
+  "strategy-empty": "strategyEmpty",
+  unavailable: "unavailable",
+} as const;
+
+/**
+ * The outcome of approving or withdrawing, in its own component with two
+ * literal returns -- following `ClientReviewFeedback` -- so neither branch's
+ * fixed `aria-live`/`role` sits inside a conditional expression a reviewer
+ * (or the copy-policy lint rule, which treats any nested conditional in a
+ * JSX subtree as a place user copy could hide) would have to read twice.
+ */
+function ApprovalFeedback({
+  id,
+  state,
+  t,
+}: Readonly<{
+  id: string;
+  state: SourcingApprovalActionState;
+  t: Translate;
+}>) {
   if (state.status === "idle") return null;
   if (state.status === "success") {
-    return Object.freeze({
-      text: state.approved
-        ? t("approval.feedback.approved")
-        : t("approval.feedback.withdrawn"),
-      variant: "success" as const,
-    });
+    return (
+      <div className="px-4 pb-4">
+        <Alert aria-live="polite" id={id} role="status" variant="success">
+          <CheckCircle2Icon aria-hidden="true" />
+          <AlertDescription>
+            {state.approved
+              ? t("approval.feedback.approved")
+              : t("approval.feedback.withdrawn")}
+          </AlertDescription>
+        </Alert>
+      </div>
+    );
   }
-  const key = {
-    conflict: "conflict",
-    "invalid-request": "invalidRequest",
-    "not-found": "notFound",
-    "role-brain-not-approved": "roleBrainNotApproved",
-    "role-locked": "roleLocked",
-    "run-active": "runActive",
-    "strategy-empty": "strategyEmpty",
-    unavailable: "unavailable",
-  } as const;
-  return Object.freeze({
-    text: t(`approval.feedback.${key[state.code]}`),
-    variant: "destructive" as const,
-  });
+  return (
+    <div className="px-4 pb-4">
+      <Alert aria-live="assertive" id={id} role="alert" variant="destructive">
+        <CircleAlertIcon aria-hidden="true" />
+        <AlertTitle>{t("approval.feedback.refusedTitle")}</AlertTitle>
+        <AlertDescription>
+          {t(`approval.feedback.${approvalErrorKeys[state.code]}`)}
+        </AlertDescription>
+      </Alert>
+    </div>
+  );
 }
 
 /**
@@ -152,8 +178,6 @@ export function SourcingControls({
       ? blockedReasonText(t, actionBlockedReason)
       : null;
 
-  const feedback = approvalFeedback(t, state);
-
   return (
     <Card className="gap-0 py-0">
       <form
@@ -209,26 +233,7 @@ export function SourcingControls({
         </p>
       )}
 
-      {feedback === null ? null : (
-        <div className="px-4 pb-4">
-          <Alert
-            aria-live={feedback.variant === "success" ? "polite" : "assertive"}
-            id={feedbackId}
-            role={feedback.variant === "success" ? "status" : "alert"}
-            variant={feedback.variant}
-          >
-            {feedback.variant === "success" ? (
-              <CheckCircle2Icon aria-hidden="true" />
-            ) : (
-              <CircleAlertIcon aria-hidden="true" />
-            )}
-            {feedback.variant === "success" ? null : (
-              <AlertTitle>{t("approval.feedback.refusedTitle")}</AlertTitle>
-            )}
-            <AlertDescription>{feedback.text}</AlertDescription>
-          </Alert>
-        </div>
-      )}
+      <ApprovalFeedback id={feedbackId} state={state} t={t} />
 
       <Separator />
 
