@@ -15,7 +15,8 @@ const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 describe("schema compatibility", () => {
   it("requires shared endpoint admission for Triage history reads", () => {
     expect(MAX_SCHEMA_REVISION).toBe("20260918040000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917080000");
+    // The web also requires the reply composer and history sender address.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917100000");
     // The worker calls two new protected history-budget functions.
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918040000");
     // Older enabled Triage workers could bypass the shared quota, so this

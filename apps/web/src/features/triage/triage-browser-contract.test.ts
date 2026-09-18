@@ -14,7 +14,7 @@ import browser from "../../../playwright.triage.config";
 const web = fileURLToPath(new URL("../../../", import.meta.url));
 
 describe("Triage browser suite", () => {
-  it("opens only the two Triage gates on a provider-free server", () => {
+  it("opens only the three Triage gates on a provider-free server", () => {
     const webServer = browser.webServer;
     if (webServer === undefined || Array.isArray(webServer)) {
       throw new Error("The Triage browser suite must own one web server.");
@@ -27,12 +27,14 @@ describe("Triage browser suite", () => {
         APP_ORIGIN: "http://127.0.0.1:3102",
         TRIAGE_CLASSIFIER_ENABLED: "1",
         TRIAGE_INBOX_ENABLED: "1",
+        TRIAGE_REPLY_SEND_ENABLED: "1",
       },
       reuseExistingServer: false,
       url: "http://127.0.0.1:3102/api/health",
     });
     expect(webServer.env).toMatchObject({
       INSTANTLY_API_KEY: "",
+      INSTANTLY_PROVIDER_EXECUTION_ENABLED: "",
       OPENAI_API_KEY: "",
       SENDING_RELEASE_ENABLED: "",
     });
@@ -43,7 +45,7 @@ describe("Triage browser suite", () => {
     ["development", development],
     ["publish harness", publishHarness],
     ["sending release", sendingRelease],
-  ])("keeps both Triage gates off on the %s suite's server", (_, suite) => {
+  ])("keeps every Triage gate off on the %s suite's server", (_, suite) => {
     const webServer = suite.webServer;
     if (webServer === undefined || Array.isArray(webServer)) {
       throw new Error("Every browser suite must own one web server.");
@@ -51,6 +53,7 @@ describe("Triage browser suite", () => {
     expect(webServer.env).toMatchObject({
       TRIAGE_CLASSIFIER_ENABLED: "",
       TRIAGE_INBOX_ENABLED: "",
+      TRIAGE_REPLY_SEND_ENABLED: "",
     });
   });
 

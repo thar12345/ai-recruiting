@@ -19,8 +19,9 @@
 -- - an archived Role (no archive command exists);
 -- - a same-owner provisional duplicate conversation (a provider race; suites
 --   49 and 135);
--- - an elapsed lease (time passing) and the prompt's activation (a later,
---   separate seed, as suite 135 activates the classifier prompt).
+-- - an elapsed lease (time passing) and the prompt's activation, after this
+--   suite rewinds migration 20260917090000's (as suite 135 rewinds the
+--   classifier prompt's).
 --
 -- Not asserted because no producer reaches the state:
 -- - a draft in status `edited`: nothing writes it, so "a hand-edited draft is
@@ -48,6 +49,15 @@ set local role provena_migrator;
 -- The note prompt is seeded inactive
 -- ---------------------------------------------------------------------------
 
+-- Migration 20260917090000 activates v1 (suite 146). This suite proves draft
+-- requests before that activation as well as after it, so it returns v1 to its
+-- seeded lifecycle inside its own rolled-back transaction, as suite 135 rewinds
+-- the classifier prompt, and activates it again below.
+alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
+update app.ai_prompt_versions set activated_at = null
+where id = 'b7000000-0000-4000-8000-000000000002';
+alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
+
 select is(
   (select pg_catalog.count(*)::integer from app.ai_prompt_versions
    where id = 'b7000000-0000-4000-8000-000000000002'
@@ -55,7 +65,7 @@ select is(
      and provider = 'openai' and model_default = 'gpt-5.6-luna'
      and activated_at is null and retired_at is null),
   1,
-  'triage_submission_note v1 is seeded exactly once and inactive');
+  'triage_submission_note v1 is seeded exactly once and starts this suite inactive');
 select is(
   (select output_schema_json from app.ai_prompt_versions
    where capability = 'triage_submission_note' and version_number = 1),
@@ -479,7 +489,7 @@ select ok(
   and not exists(select 1 from app.ai_runs where capability = 'triage_submission_note'),
   'with the note prompt inactive a request is refused and writes no job or AI run');
 
--- The prompt's activation is a later, separate seed.
+-- Migration 20260917090000's activation, rewound above, restored.
 update app.ai_prompt_versions set activated_at = now()
 where capability = 'triage_submission_note' and version_number = 1;
 

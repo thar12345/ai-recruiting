@@ -370,16 +370,20 @@ The stories drive the real webhook route and inbox processor, the history poll's
 
 **Outcome:** Decline, Not interested, Submit and Unmatched are proven end to end, including the suppression cascade through Sending's read-back.
 **Phase:** 2. **Depends on:** TRI-09, 10, 11; SND-T3b.
-**Owned paths:** e2e stories; prompt activation seed for `triage_submission_note`; runbook.
+**Owned paths:** cross-project stories in `apps/workflows/testkit/verify-triage-phase2-acceptance.ts` (run after phase 1's by `pnpm test:triage-acceptance`, the Database workflow step, through `scripts/local/verify-triage-acceptance.ts`); prompt activation seed migration for `triage_submission_note` (`20260917090000_activate_triage_submission_note_prompt`, pgTAP `146`); runbook entry.
 
 **Acceptance:**
 
-- [ ] Decline does not suppress and Not interested does, with the correct feedback sources (handoff §9).
-- [ ] The Members row shows the T29 detail line after each decision (SND-T3b).
-- [ ] An unmatched reply linked by hand appears in the Outreach Members row as Replied and in its Triage tab.
-- [ ] Two Members acting on one thread cannot silently overwrite each other.
+The stories reuse phase 1's harness: replies arrive through the real webhook route and inbox processor, events leave through the generic outbox dispatcher and publisher (sender captured) and are consumed by `accept-reply-v1`, `generate-message-draft-v1`, `classify-reply-v1` and `stop-enrollment-v1` over the worker repositories, with the testkit fake drafter and classifier and an in-memory Instantly lead port; Member commands and reads are the web repositories. No provider is called.
 
-**Validation:** `pnpm test:e2e`, `pnpm check:foundation`, staging evidence.
+- [x] Decline does not suppress and Not interested does, with the correct feedback sources (handoff §9) (story 1: Decline records a Member-actored `triage_decline` event and neither suppresses nor holds the candidate's enrollment on another Role; Not interested records a person-actored `candidate_not_interested` event, suppresses the Person at the Company, and the stop its hold queued on the other Role is performed once and confirmed by `stop-enrollment-v1`'s read-back, clearing the thread's pending stop).
+- [x] The Members row shows the T29 detail line after each decision (SND-T3b) (stories 1 and 2 prove the Members facet document the line is drawn from — `triageOutcome` declined with its chip, and submitted — on a Replied row; the line itself is `sending-member-view.test.ts` and `members-card.test.tsx`).
+- [x] An unmatched reply linked by hand appears in the Outreach Members row as Replied and in its Triage tab (story 3: linked through search on the mailbox's Role, reply `manually_matched` with its address kept, candidacy `replied` once, audited, classification queued and labelled by the fake, the row Replied, the thread in the Role's Interested tab).
+- [x] Two Members acting on one thread cannot silently overwrite each other (story 4: after one Member's relabel, the other's stale Decline, Not interested, Submit and relabel are each `triage_conflict` naming the first Member and write nothing; after the second Member's Decline, the first Member's stale Not interested is `thread_closed` and suppresses nobody).
+- [x] Submit holds the submission for delivery (story 2: a note drafted by the fake from the stored profile and reply under the activated `triage_submission_note` v1, submitted as `awaiting_delivery` with its transcript and LinkedIn URL, the draft approved, the candidacy unmoved and nothing queued for delivery).
+- [ ] Staging: the phase 2 procedure in `docs/OPERATIONS_RUNBOOKS.md` § Runbook: Triage phase 2 decisions, run with synthetic replies, with identifiers recorded. _Needs an operator._
+
+**Validation:** `pnpm test:triage-acceptance`, `pnpm test:e2e`, `pnpm check:foundation`, staging evidence with ids only.
 
 ### TRI-13 — Instantly reply spike (owner-run)
 
@@ -432,8 +436,9 @@ The stories drive the real webhook route and inbox processor, the history poll's
 
 **Acceptance:**
 
-- [ ] TS43–TS44, TS57–TS58, R1–R11: drafting, draft, edit, regenerate, queued ("Sending your reply…" banner, Reply off), sent (message appears with "Reply sent by"), refused or failed (banner, composer reopened with the text), refused because suppressed, candidate wrote mid-typing, provider answer lost (TS29, Reply disabled).
-- [ ] Reply allowed under health halt and campaign pause; blocked for retired/unusable mailbox, disconnected provider, gate off, suppressed person, each with its reason line (T24, §F).
+- [x] TS43–TS44, TS57–TS58, R1–R11: drafting, draft, edit, regenerate, queued ("Sending your reply…" banner, Reply off), sent (message appears with "Reply sent by"), refused or failed (banner, composer reopened with the text), refused because suppressed, candidate wrote mid-typing, provider answer lost (TS29, Reply disabled).
+- [x] Reply allowed under health halt and campaign pause; blocked for retired/unusable mailbox, disconnected provider, gate off, suppressed person, each with its reason line (T24, §F).
+- [x] The §J header names the mailbox the reply leaves from. Revision `20260917100000` adds `address` to the thread read's `replyComposer.sender`, because `receivingMailboxAddress` is resolved for an unmatched thread alone and is null on every thread the composer can open; `WEB_MIN_SCHEMA_REVISION` moves with `MAX`, the worker minimum and the stored floor stay.
 
 **Validation:** component tests; `pnpm test:e2e` with a fake reply-send port through the harness.
 
@@ -543,6 +548,8 @@ Owner items:
 - 2026-09-17 — TRI-14 implemented on `feat/triage-reply-send-migration` (retargeted to `main` after #498–#502 merged): migration `20260917070000_triage_reply_send`, pgTAP 144, reply-send repository and client wiring, draft repository reply kind, draft discard, thread-read reply-send facts, Prisma projection, architecture revision 5. Validated in a private rehearsal cluster.
 - 2026-09-17 — TRI-15 implemented on `feat/triage-reply-send-worker` (stacked on `feat/triage-submit`, #501, retargeted to `main` after #498–#503 merged): `createInstantlySendingReply` (`replyToEmail` over `emails.replyTo`, ten-second deadline, closed rejected/ambiguous sets; `listSentReplies` over `emails.list` searched by thread, because `fetchOutboundPage` is campaign-scoped), `sendTriageReply` (claim → closing → `instantly_email_reply` effect whose reconcile is always indeterminate → record or settle, never resend), `settleAmbiguousTriageReplySends` and `recoverStuckTriageReplySends`, `send-triage-reply-v1` (37 registered functions), both reconcile steps (SND-T2b, failure-isolated, budgeted) and the `TRIAGE_REPLY_SEND_ENABLED` gate on both runtimes, default off. Not enabled: TRI-13 must pass first.
 - 2026-09-18 — TRI-13 run for real twice against the live Instantly account, from a detached worktree on `feat/triage-reply-send-worker`. Run A (`02755afb`) failed step 3: Instantly returns a `body.text` reply as a wrapped HTML document with the subject in `<title>` and the submitted blank lines flattened, and both the spike's hash and the product's `normalizeTriageReplyBodyForMatch` keyed on that, so no real reply could match and an ambiguous send could never settle (no duplicate was possible — the looser candidate test read `inconclusive`, never `none`). Run B on the fix (`7e60d255`, PR #504; one shared normaliser in `@provena/domain`) passed steps 1–4 and 6, including the lost-response drill reconciled with no resend and no duplicate, and skipped step 5, which needs a second connected mailbox. Evidence in `reply-spike-evidence.md`; the copy-to-clipboard fallback is not taken.
+- 2026-09-17 — TRI-12 authored on `feat/triage-phase2-acceptance` (base `main`): four cross-project stories in the phase 1 lane's harness, `triage_submission_note` v1 activated by migration `20260917090000` (floor kept at `20260917042941`; `MAX` only), runbook entry. Staging evidence remains for an operator.
+- 2026-09-17 — TRI-16 implemented on `feat/triage-reply-composer` (stacked on `feat/triage-reply-send-worker`, #504, merged to `main` after #504, #508 and #515 landed): the inline Reply composer drafts a `candidate_reply` and polls it, regenerates with a `draft_regenerate` complaint, never replaces edited text, checks the body with the domain reply sanitiser in the browser and in `triage-reply-actions.ts`, and queues the send; Reply is offered from #503's thread-read send facts with every §F reason under the web `TRIAGE_REPLY_SEND_ENABLED` gate, and the thread draws TS57, the sent reply with its Member, TS58 with Edit and resend reopening the composer holding the text, a draft offered only when its source reply is the thread's answerable reply, Discard marking the draft discarded, and TS29. Migration `20260917100000` carries the sender's address on the composer's facts and on the sent reply in the history. `triage-reply.spec.ts` settles sends through the worker login as the fake reply-send port and runs in CI `Verify`; drafted copy awaits owner approval in the PR. Not enabled: TRI-13 and the TRI-17 drill come first.
 
 ## Completion and archive
 

@@ -960,9 +960,10 @@ Provider observation may open `sending_webhook:resume_required:<provider-connect
 **Status:** checked procedure, not executed in any hosted environment. Phase 1
 is reply intake, classification and the Triage tab. Both gates are
 operator-owned release decisions; this procedure does not authorize flipping
-them. The local and CI evidence is `pnpm test:triage-acceptance`, the five
-cross-project stories in `apps/workflows/testkit/verify-triage-phase1-acceptance.ts`
-with a fake classifier. The staging week of labels and corrections required
+them. The local and CI evidence is `pnpm test:triage-acceptance`, whose first
+lane is the five cross-project stories in
+`apps/workflows/testkit/verify-triage-phase1-acceptance.ts` with a fake
+classifier. The staging week of labels and corrections required
 before phase 2 is still to be recorded by an operator.
 
 ### Enable, in this order
@@ -1022,6 +1023,106 @@ update `app.operator_tasks` directly.
 | `unattributedInboundOpen`    | `sending_unattributed_inbound:<observation id>`   | An unmatched reply. A Member links or dismisses it in Triage, which completes the task.                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `threadIdentityConflictOpen` | `reply_thread_identity_conflict:<observation id>` | Sending could not bind the provider thread. Follow Sending's reconciliation; the reply stays on its own Triage thread.                                                                                                                                                                                                                                                                                                                                                                                 |
 | `stopUnconfirmedOpen`        | `enrollment_stop_unconfirmed:<transition id>`     | A suppression's provider stop is unconfirmed. Follow the suppression or unintended-send runbook; the thread shows the stop as pending.                                                                                                                                                                                                                                                                                                                                                                 |
+
+## Runbook: Triage phase 2 decisions
+
+**Status:** checked procedure, not executed in any hosted environment. Phase 2
+is the thread's decisions: Decline, Not interested, Submit, and linking or
+dismissing an unmatched reply. It adds no gate of its own: every decision is
+live wherever `TRIAGE_INBOX_ENABLED=1` is, so it reaches an environment with
+the migrations below and a release of both apps, and this procedure does not
+authorize that release. The local and CI evidence is `pnpm test:triage-acceptance`,
+whose second lane is the four cross-project stories in
+`apps/workflows/testkit/verify-triage-phase2-acceptance.ts` with a fake drafter
+and classifier and an in-memory Instantly lead port. Staging evidence is still
+to be recorded by an operator.
+
+### Before releasing
+
+1. Confirm phase 1 is enabled in the environment through its runbook, and that
+   migrations `20260917050000` (decisions and submission),
+   `20260917080000` (the Triage outcome on Members rows) and `20260917090000`
+   are applied. The web's minimum revision is `20260917080000`, so a web
+   release is incompatible with an older database.
+2. Confirm the submission note prompt is active. Migration `20260917090000`
+   activates `triage_submission_note` v1. With read-only access:
+
+   ```sql
+   select id, version_number, model_default, activated_at, retired_at
+   from app.ai_prompt_versions
+   where capability = 'triage_submission_note';
+   ```
+
+   Require exactly one row, id `b7000000-0000-4000-8000-000000000002`, with
+   `activated_at` set and `retired_at` null. Anything else means a note draft
+   request is refused as `prompt_unavailable` and the note is written by hand;
+   stop and re-inspect rather than activating a row by hand.
+
+3. Release workflows, then web. Rollback is `TRIAGE_INBOX_ENABLED` off on web;
+   decisions already taken, suppressions and held submissions stay, and no
+   migration is reverted.
+
+### What each decision does
+
+- **Decline** closes the thread as `declined` and records a Member-actored
+  `triage_decline` feedback event. It suppresses nobody and places no
+  suppression hold on the candidate's other enrollments. The Outreach Members
+  row reads "Declined {date} · {reason}."
+- **Not interested** closes the thread as `not_interested`, records a
+  person-actored `candidate_not_interested` feedback event and, in the same
+  transaction, suppresses the Person at the Company through
+  `private.apply_company_suppression` with source `triage`. Every live
+  enrollment of that Person at the Company gets a suppression hold and a queued
+  stop, which `stop-enrollment-v1` performs at Instantly and confirms by reading
+  the lead back. Until then the thread reads "Stopping at Instantly…". A stop
+  the read-back cannot confirm raises `enrollment_stop_unconfirmed:<transition
+id>` and the thread shows it; follow the suppression or unintended-send
+  runbook. An `already_suppressed` answer still closes the thread.
+- **Submit** holds the candidate for the client. `private.submit_from_triage`
+  closes the thread as `submitted` and writes the submission as
+  `awaiting_delivery` with its note, a transcript of every message on the
+  thread and the LinkedIn URL on file. The candidacy does not move, nothing is
+  posted to Slack, and nothing is queued: delivery is a later slice. A note is
+  drafted only when the candidate has a stored profile snapshot, which nothing
+  in V1 produces for a replied candidate, and only when workflows has
+  `TRIAGE_CLASSIFIER_ENABLED=1` and `OPENAI_API_KEY`; otherwise the job fails
+  closed as `configuration_unavailable` and the Member writes the note. To see
+  what is held, with read-only access:
+
+  ```sql
+  select submission.id, submission.role_id, submission.post_requested_at
+  from app.submissions as submission
+  where submission.status = 'awaiting_delivery'
+  order by submission.post_requested_at;
+  ```
+
+  Never move a held submission by hand; there is no delivery to hand it to.
+
+- **Link** moves an unmatched reply onto a published candidate on the receiving
+  mailbox's Role: the reply becomes `manually_matched` with the address it came
+  from kept, the candidacy becomes `replied`, Sending's stop cascade runs for an
+  active enrollment, the reply's classification is requested, the
+  `sending_unattributed_inbound:` task is completed, and the Members row reads
+  Replied. A `provider_connection_mismatch` or `candidate_not_on_role` refusal
+  is correct; do not relink by table edits.
+- **Not a candidate** closes an unmatched reply as `dismissed` with the
+  Member's note and completes its `sending_unattributed_inbound:` task. It
+  suppresses nobody.
+
+Two Members deciding on one thread never overwrite each other: a decision made
+on a version someone else has changed is refused as a conflict that names who
+acted last, and one made after the thread closed is refused as closed. Neither
+writes anything.
+
+### Staging evidence
+
+With synthetic replies only, record identifiers and outcomes, never bodies or
+addresses: one Decline (thread, feedback event, no suppression), one Not
+interested on a candidate also enrolled on a second Role (suppression id, the
+stop transition reaching `done`), one Submit (submission id in
+`awaiting_delivery`), one link and one dismissal of unmatched replies, and one
+two-Member conflict. Record the Members row line after the Decline and the
+Submit.
 
 ### Reopen a dismissed unmatched reply
 

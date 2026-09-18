@@ -39,6 +39,8 @@ import {
 
 /** The `triage_submission_note` prompt is seeded inactive. */
 const submissionNotePromptId = "b7000000-0000-4000-8000-000000000002";
+/** The `triage_reply_draft` prompt is seeded inactive. */
+const replyDraftPromptId = "b7000000-0000-4000-8000-000000000003";
 
 export type TriageFixtureThread = Readonly<{
   candidateName: string;
@@ -1029,6 +1031,13 @@ export function withSubmissionNotePromptActive<T>(
   return withPromptActive(submissionNotePromptId, operation);
 }
 
+/** A Reply draft needs the seeded `triage_reply_draft` prompt. */
+export function withReplyDraftPromptActive<T>(
+  operation: () => Promise<T>,
+): Promise<T> {
+  return withPromptActive(replyDraftPromptId, operation);
+}
+
 /**
  * The candidate writes again on a thread the fixture made, through Sending's
  * real producer; the reply trigger reopens a handled thread (TS24, TS25).
@@ -1705,8 +1714,22 @@ export type TriageNoteDraftJob = Readonly<{
 }>;
 
 /** The newest Submit note job for the thread's candidacy, if any. */
-export async function readLatestNoteDraftJob(
+export function readLatestNoteDraftJob(
   conversationId: string,
+): Promise<TriageNoteDraftJob | null> {
+  return readLatestDraftJob(conversationId, "submission_note");
+}
+
+/** The newest Reply draft job for the thread's candidacy, if any. */
+export function readLatestReplyDraftJob(
+  conversationId: string,
+): Promise<TriageNoteDraftJob | null> {
+  return readLatestDraftJob(conversationId, "candidate_reply");
+}
+
+async function readLatestDraftJob(
+  conversationId: string,
+  kind: "candidate_reply" | "submission_note",
 ): Promise<TriageNoteDraftJob | null> {
   return withMigrator(async (owner) => {
     const result = await owner.query<TriageNoteDraftJob>(
@@ -1718,10 +1741,10 @@ export async function readLatestNoteDraftJob(
          join app.conversations as conversation
            on conversation.candidacy_id = job.candidacy_id
         where conversation.id = $1::uuid
-          and job.kind = 'submission_note'
+          and job.kind = $2::text
         order by job.created_at desc, job.id desc
         limit 1`,
-      [conversationId],
+      [conversationId, kind],
     );
     const [row] = result.rows;
     return row === undefined ? null : Object.freeze(row);
@@ -1865,6 +1888,296 @@ export async function readSubmitFacts(
     return Object.freeze({
       pipelineState: row.pipeline_state,
       threadMessageCount: Number(row.message_count),
+    });
+  });
+}
+
+export type TriageReplySender = Readonly<{
+  firstName: string;
+  lastName: string;
+  mailboxAddress: string;
+  title: string;
+}>;
+
+type ReplyThreadScope = Readonly<{
+  candidacy_id: string;
+  company_id: string;
+  person_id: string;
+  provider_connection_id: string;
+  role_id: string;
+  sending_inbox_id: string;
+}>;
+
+async function readReplyThreadScope(
+  owner: Client,
+  conversationId: string,
+): Promise<ReplyThreadScope> {
+  return only(
+    (
+      await owner.query<ReplyThreadScope>(
+        `select conversation.company_id, conversation.role_id,
+                conversation.candidacy_id, conversation.provider_connection_id,
+                enrollment.person_id, enrollment.sending_inbox_id
+           from app.conversations as conversation
+           join app.sequence_enrollments as enrollment
+             on enrollment.candidacy_id = conversation.candidacy_id
+          where conversation.id = $1::uuid
+          order by enrollment.enrolled_at desc, enrollment.id desc
+          limit 1`,
+        [conversationId],
+      )
+    ).rows,
+    "reply thread scope",
+  );
+}
+
+/**
+ * Makes a fixture thread one a reply can be sent from, as a launched campaign
+ * leaves it: the Instantly connection connected, the enrollment's mailbox
+ * warmed and not halted, and the first step's outbound message on the thread
+ * (Sending's send confirmation), from which the send command derives the
+ * mailbox. Written as the migrator, the way
+ * `supabase/tests/144_triage_reply_send.test.sql` sets the same state.
+ */
+export async function prepareReplyableThread(
+  conversationId: string,
+): Promise<TriageReplySender> {
+  return withMigrator(async (owner) => {
+    const scope = await readReplyThreadScope(owner, conversationId);
+    await owner.query(
+      `update app.provider_connections
+          set status = 'connected',
+              connected_at = coalesce(connected_at, now()),
+              revoked_at = null
+        where id = $1::uuid`,
+      [scope.provider_connection_id],
+    );
+    await owner.query(
+      `update app.sending_inboxes
+          set warmup_status = 'ready', halted_at = null, halt_reason = null,
+              halt_rate = null, halt_window_sent_count = null,
+              halt_evidence_hash = null
+        where id = $1::uuid`,
+      [scope.sending_inbox_id],
+    );
+    const hasOutbound = await owner.query(
+      `select 1
+         from app.messages as message
+        where message.conversation_id = $1::uuid
+          and message.direction = 'outbound'
+          and message.channel = 'email'
+          and message.sender_sending_inbox_id is not null`,
+      [conversationId],
+    );
+    if (hasOutbound.rows.length === 0) {
+      await owner.query(
+        `insert into app.messages (
+           id, conversation_id, company_id, role_id, candidacy_id, person_id,
+           channel, direction, sender_actor_kind, sender_sending_inbox_id,
+           sender_provider_connection_id, subject, body_text,
+           provider_connection_id, delivery_status, occurred_at
+         ) values (
+           $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
+           'email', 'outbound', 'provider', $7::uuid, $8::uuid, 'quick one',
+           'Opening outreach from the synthetic fixture mailbox', $8::uuid,
+           'delivered', now() - interval '2 days'
+         )`,
+        [
+          randomUUID(),
+          conversationId,
+          scope.company_id,
+          scope.role_id,
+          scope.candidacy_id,
+          scope.person_id,
+          scope.sending_inbox_id,
+          scope.provider_connection_id,
+        ],
+      );
+    }
+    const sender = only(
+      (
+        await owner.query<{
+          email: string;
+          first_name: string;
+          last_name: string;
+          title: string;
+        }>(
+          `select inbox.email::text as email, inbox.first_name,
+                  inbox.last_name, inbox.title
+             from app.sending_inboxes as inbox
+            where inbox.id = $1::uuid`,
+          [scope.sending_inbox_id],
+        )
+      ).rows,
+      "reply mailbox",
+    );
+    return Object.freeze({
+      firstName: sender.first_name,
+      lastName: sender.last_name,
+      mailboxAddress: sender.email,
+      title: sender.title,
+    });
+  });
+}
+
+/** T24: a health halt does not stop a manual reply. */
+export async function haltReplyMailbox(conversationId: string): Promise<void> {
+  await withMigrator(async (owner) => {
+    const scope = await readReplyThreadScope(owner, conversationId);
+    await owner.query(
+      `update app.sending_inboxes
+          set halted_at = now(), halt_reason = 'bounce_rate', halt_rate = 0.1,
+              halt_window_sent_count = 10, halt_evidence_hash = repeat('a', 64)
+        where id = $1::uuid`,
+      [scope.sending_inbox_id],
+    );
+  });
+}
+
+/** Retires the thread's mailbox, so the next claim refuses the send. */
+export async function retireReplyMailbox(
+  conversationId: string,
+): Promise<void> {
+  await withMigrator(async (owner) => {
+    const scope = await readReplyThreadScope(owner, conversationId);
+    await owner.query(
+      `update app.sending_inboxes
+          set warmup_status = 'retired', retired_at = now()
+        where id = $1::uuid`,
+      [scope.sending_inbox_id],
+    );
+  });
+}
+
+export type TriageReplySendRecord = Readonly<{
+  bodyText: string;
+  draftId: string | null;
+  errorCode: string | null;
+  requestedByMemberId: string;
+  sendId: string;
+  status: string;
+}>;
+
+/** The newest reply send for the thread's candidacy, if any. */
+export async function readLatestReplySend(
+  conversationId: string,
+): Promise<TriageReplySendRecord | null> {
+  return withMigrator(async (owner) => {
+    const result = await owner.query<TriageReplySendRecord>(
+      `select send.id as "sendId", send.status, send.error_code as "errorCode",
+              send.body_text as "bodyText", send.draft_id as "draftId",
+              send.requested_by_member_id as "requestedByMemberId"
+         from app.triage_reply_sends as send
+         join app.conversations as conversation
+           on conversation.candidacy_id = send.candidacy_id
+        where conversation.id = $1::uuid
+        order by send.created_at desc, send.id desc
+        limit 1`,
+      [conversationId],
+    );
+    const [row] = result.rows;
+    return row === undefined ? null : Object.freeze(row);
+  });
+}
+
+type ReplySendClaim = Readonly<{
+  body_text: string | null;
+  claim_token: string | null;
+  company_name: string | null;
+  outcome: string;
+  refusal_code: string | null;
+  sender_first_name: string | null;
+  sender_last_name: string | null;
+  sender_title: string | null;
+}>;
+
+async function claimReplySend(
+  worker: Client,
+  sendId: string,
+): Promise<ReplySendClaim> {
+  return only(
+    (
+      await worker.query<ReplySendClaim>(
+        `select outcome, claim_token, refusal_code, body_text, company_name,
+                sender_first_name, sender_last_name, sender_title
+           from private.claim_triage_reply_send($1::uuid)`,
+        [sendId],
+      )
+    ).rows,
+    "reply send claim",
+  );
+}
+
+/**
+ * The fake reply-send port. No worker runs in the browser suite and nothing
+ * reaches Instantly: the send is claimed and settled through the worker login
+ * exactly as `send-triage-reply-v1` would after the provider answered.
+ */
+export async function answerReplySendAsWorker(
+  sendId: string,
+  answer:
+    | Readonly<{ kind: "accepted" }>
+    | Readonly<{ code: string; kind: "ambiguous" | "failed" }>,
+): Promise<void> {
+  await withWorker(async (worker) => {
+    const claim = await claimReplySend(worker, sendId);
+    if (claim.outcome !== "claimed" || claim.claim_token === null) {
+      throw new Error(`Synthetic reply send was not claimed: ${claim.outcome}`);
+    }
+    if (answer.kind === "accepted") {
+      const delivered = `${claim.body_text ?? ""}\n\n${claim.sender_first_name ?? ""} ${
+        claim.sender_last_name ?? ""
+      }\n${claim.sender_title ?? ""} @ ${claim.company_name ?? ""}`;
+      const recorded = only(
+        (
+          await worker.query<{ outcome: string }>(
+            `select outcome from private.record_triage_reply_sent(
+               $1::uuid, $2::uuid, $3::text, $4::text, $5::text, now())`,
+            [
+              sendId,
+              claim.claim_token,
+              delivered,
+              `synthetic-email-${randomUUID()}`,
+              `synthetic-thread-${randomUUID()}`,
+            ],
+          )
+        ).rows,
+        "reply send record",
+      );
+      if (recorded.outcome !== "recorded") {
+        throw new Error(
+          `Synthetic reply send was not recorded: ${recorded.outcome}`,
+        );
+      }
+      return;
+    }
+    const settled = only(
+      (
+        await worker.query<{ outcome: string }>(
+          `select outcome from private.settle_triage_reply_send(
+             $1::uuid, $2::uuid, $3::text, $4::text)`,
+          [sendId, claim.claim_token, answer.kind, answer.code],
+        )
+      ).rows,
+      "reply send settlement",
+    );
+    if (settled.outcome !== "settled") {
+      throw new Error(
+        `Synthetic reply send was not settled: ${settled.outcome}`,
+      );
+    }
+  });
+}
+
+/** The claim re-checks the mailbox and suppression; a refusal settles it. */
+export async function claimReplySendAsWorker(
+  sendId: string,
+): Promise<Readonly<{ outcome: string; refusalCode: string | null }>> {
+  return withWorker(async (worker) => {
+    const claim = await claimReplySend(worker, sendId);
+    return Object.freeze({
+      outcome: claim.outcome,
+      refusalCode: claim.refusal_code,
     });
   });
 }

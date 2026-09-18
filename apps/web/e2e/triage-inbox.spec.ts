@@ -709,7 +709,7 @@ test.describe("Triage tab", () => {
     await expect(page).toHaveURL(/\/triage(?:\?|$)/u);
   });
 
-  test("shows the live unmatched workspace, a closed thread and Reply as not available yet", async ({
+  test("shows the live unmatched workspace, a closed thread and the four decisions", async ({
     page,
     member,
   }) => {
@@ -787,14 +787,14 @@ test.describe("Triage tab", () => {
         decisions.getByRole("button", { exact: true, name }),
       ).toBeEnabled();
     }
-    const reply = decisions.getByRole("button", {
-      exact: true,
-      name: triage.actions.reply,
-    });
-    await expect(reply).toBeDisabled();
-    await expect(reply).toHaveAccessibleDescription(
-      triage.actions.reason.not_available_yet,
-    );
+    // Whether Reply is on depends on the thread's mailbox and connection;
+    // `triage-reply.spec.ts` draws each of its states.
+    await expect(
+      decisions.getByRole("button", {
+        exact: true,
+        name: triage.actions.reply,
+      }),
+    ).toBeVisible();
     await expect(
       decisions.getByText(triage.actions.caption, { exact: true }),
     ).toBeVisible();

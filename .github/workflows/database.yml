@@ -112,7 +112,7 @@ jobs:
       - name: Verify enrollment-control concurrency
         run: pnpm test:enrollment-control-concurrency
 
-      - name: Verify Triage phase 1 acceptance stories
+      - name: Verify Triage acceptance stories
         run: pnpm test:triage-acceptance
 
       - name: Upload acceptance Playwright HTML report

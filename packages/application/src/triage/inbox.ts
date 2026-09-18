@@ -229,8 +229,13 @@ export type TriageThreadView = Readonly<{
     replyComposer: Readonly<{
       /** The newest reply a send would answer; null when none can be. */
       answerableReplyMessageId: string | null;
-      /** The mailbox person the closing is composed from. */
+      /**
+       * The mailbox the reply leaves from: the person the closing is composed
+       * from, and the address the composer's header names. Not the thread's
+       * `receivingMailboxAddress`, which only an unmatched thread resolves.
+       */
       sender: Readonly<{
+        address: string;
         firstName: string;
         lastName: string;
         title: string;

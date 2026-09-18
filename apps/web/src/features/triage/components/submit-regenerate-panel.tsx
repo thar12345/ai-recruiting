@@ -2,7 +2,11 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 
-import { triageSubmissionNoteComplaints } from "@provena/domain";
+import {
+  triageReplyDraftComplaints,
+  triageSubmissionNoteComplaints,
+  type TriageMessageDraftKind,
+} from "@provena/domain";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
@@ -15,19 +19,28 @@ export type SubmitRegenerateComplaint = Readonly<{
   wanted: string;
 }>;
 
+const complaintSets = {
+  candidate_reply: triageReplyDraftComplaints,
+  submission_note: triageSubmissionNoteComplaints,
+} as const satisfies Record<TriageMessageDraftKind, readonly string[]>;
+
 /**
- * §I's inline Regenerate panel, not a second dialog. What was wrong is
+ * §I's inline Regenerate panel, not a second dialog, which §J's Reply composer
+ * shares with its own chips. What was wrong is
  * required, as a chip or in Anything else; What you want instead is kept
  * beside it and is never a reason on its own. It keeps what was typed until
  * the parent unmounts it, so a refusal loses nothing.
  */
 export function SubmitRegeneratePanel({
   disabled,
+  draftKind = "submission_note",
   error,
   onCancel,
   onConfirm,
 }: {
   disabled: boolean;
+  /** Which complaint chips to offer. */
+  draftKind?: TriageMessageDraftKind;
   error: string | null;
   onCancel: () => void;
   onConfirm: (complaint: SubmitRegenerateComplaint) => void;
@@ -37,9 +50,9 @@ export function SubmitRegeneratePanel({
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [text, setText] = useState("");
   const [wanted, setWanted] = useState("");
-  const chips = triageSubmissionNoteComplaints.filter((code) =>
-    selected.has(code),
-  );
+  const offered: readonly (typeof complaintSets)[TriageMessageDraftKind][number][] =
+    complaintSets[draftKind];
+  const chips = offered.filter((code) => selected.has(code));
   const hasReason = chips.length > 0 || text.trim() !== "";
   const container = useRef<HTMLDivElement>(null);
 
@@ -56,7 +69,7 @@ export function SubmitRegeneratePanel({
       <fieldset className="flex min-w-0 flex-col gap-2">
         <legend className="mb-2 type-label">{t("complaintsLabel")}</legend>
         <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
-          {triageSubmissionNoteComplaints.map((code) => (
+          {offered.map((code) => (
             <div className="flex min-w-0 items-center gap-2" key={code}>
               <Checkbox
                 checked={selected.has(code)}

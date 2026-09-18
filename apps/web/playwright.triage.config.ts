@@ -11,12 +11,18 @@ const baseURL = "http://127.0.0.1:3102";
  * build `test:e2e` already made rather than building again: run
  * `pnpm --workspace-root run build:test` first when invoking it alone.
  * createBrowserSuite blanks `OPENAI_API_KEY` and every provider gate first; no
- * worker runs, so a Classify again request is stored and never executed.
+ * worker runs, so a Classify again request is stored and never executed, and
+ * `TRIAGE_REPLY_SEND_ENABLED` here opens Reply in the web runtime alone: a
+ * queued send is settled by the spec through the worker login, never sent.
  */
 export default createBrowserSuite({
   baseURL,
   command: "pnpm exec next start --hostname 127.0.0.1 --port 3102",
-  environment: { TRIAGE_CLASSIFIER_ENABLED: "1", TRIAGE_INBOX_ENABLED: "1" },
+  environment: {
+    TRIAGE_CLASSIFIER_ENABLED: "1",
+    TRIAGE_INBOX_ENABLED: "1",
+    TRIAGE_REPLY_SEND_ENABLED: "1",
+  },
   readinessPath: "/api/health",
   reportName: "triage",
   testMatch: "**/triage-*.spec.ts",

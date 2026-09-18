@@ -744,21 +744,32 @@ it to that candidate's thread and queues Sending's stop and its classification,
 or dismissed as not a candidate, which closes it as Dismissed. Submit opens a
 dialog that polls the stored note draft every three seconds while a job is live
 and requests a draft, or a regeneration recorded as `draft_regenerate`
-feedback, only when the candidate has a stored profile snapshot; nothing in V1
+feedback, only when the candidate has a stored profile snapshot, against the
+activated `triage_submission_note` v1 prompt; nothing in V1
 produces one for a replied candidate, so outside seeded tests the note is
 written by hand. Submitting closes the thread as Submitted and holds the
 submission as `awaiting_delivery` with a frozen transcript and LinkedIn URL; the
 candidacy does not move, nothing is posted to Slack, and the Role overview's
-Submissions card is still fixture-backed. Reply stays disabled and no screen
-requests a send. `send-triage-reply-v1` sends a requested reply once through
+Submissions card is still fixture-backed. With the web runtime's
+`TRIAGE_REPLY_SEND_ENABLED=1`, Reply is offered from the thread read's send
+facts, each block with its reason line (a health halt or paused campaign blocks
+nothing), and opens an inline composer that drafts a `candidate_reply`,
+offers only a draft for the reply a send would answer, regenerates with a
+recorded complaint, marks a discarded draft discarded, never replaces edited
+text, checks the
+plain-text body in the browser and on the server, and queues the send; the
+thread then shows it sending, sent with the Member who sent it, refused or
+failed with Edit and resend reopening the composer holding the text, or possibly sent while
+reconciliation decides. The reply draft prompt is seeded inactive, so the reply
+is written by hand until it is activated. `send-triage-reply-v1` sends a requested reply once through
 Instantly's `emails.replyTo` as a claimed provider effect keyed on the send,
 with the composed closing appended, and settles it sent, refused, failed or
 ambiguous; `reconcile-sending-v1` drives unsettled sends through the same claim
 and settles an ambiguous one from the mailbox's sent history, never resending.
 Both are inert unless `TRIAGE_REPLY_SEND_ENABLED=1`,
 `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` and the Instantly key are all present,
-and the gate stays off until the reply spike passes. Hosted web deploys forward
-the Triage gates from repository variables.
+and the gate stays off on both apps until the reply spike and the TRI-17 drill
+pass. Hosted web deploys forward the Triage gates from repository variables.
 
 The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,

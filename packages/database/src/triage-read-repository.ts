@@ -499,7 +499,12 @@ function readReplySendFacts(actionRow: Readonly<Record<string, unknown>>) {
   const sender =
     composer.sender === null
       ? null
-      : readRecord(composer.sender, ["firstName", "lastName", "title"]);
+      : readRecord(composer.sender, [
+          "address",
+          "firstName",
+          "lastName",
+          "title",
+        ]);
   const latestReplySend = readReplySend(actionRow.latestReplySend);
   const replySendBlockedBySiblingThread = readBoolean(
     actionRow.replySendBlockedBySiblingThread,
@@ -526,6 +531,7 @@ function readReplySendFacts(actionRow: Readonly<Record<string, unknown>>) {
         sender === null
           ? null
           : Object.freeze({
+              address: readNonEmptyString(sender.address),
               firstName: readNonEmptyString(sender.firstName),
               lastName: readNonEmptyString(sender.lastName),
               title: readNonEmptyString(sender.title),
