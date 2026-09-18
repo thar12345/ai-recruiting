@@ -2,12 +2,17 @@ import "server-only";
 
 import {
   requestClassificationForArrivedContent,
+  type MessageDrafterPort,
   type ReplyClassificationDuePort,
   type ReplyClassificationJobStorePort,
   type ReplyClassifierPort,
   type RequestClassificationForArrivedContentResult,
 } from "@provena/application";
 import type { WorkflowsConfig } from "@provena/config/workflows";
+import {
+  createOpenAIMessageDrafter,
+  unavailableMessageDrafter,
+} from "@provena/integrations/triage/openai-message-drafter";
 import {
   createOpenAIReplyClassifier,
   unavailableReplyClassifier,
@@ -43,6 +48,24 @@ export function createTriageClassifierAiPort(
   return apiKey === undefined
     ? unavailableReplyClassifier
     : createOpenAIReplyClassifier(apiKey);
+}
+
+/**
+ * The drafting agent shares the classifier's gate (architecture §3.10): one
+ * exact-`1` switch enables both Triage agents, so there is no second value to
+ * keep aligned. The web requests drafts without reading it; with the gate off a
+ * job is still written and fails closed as `configuration_unavailable`, which
+ * the Submit dialog names.
+ */
+export function createTriageMessageDrafterAiPort(
+  config: TriageClassifierAiConfig,
+): MessageDrafterPort {
+  const apiKey = isTriageClassifierAvailable(config)
+    ? config.openAiApiKey
+    : undefined;
+  return apiKey === undefined
+    ? unavailableMessageDrafter
+    : createOpenAIMessageDrafter(apiKey);
 }
 
 /**

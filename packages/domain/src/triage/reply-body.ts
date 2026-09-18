@@ -6,6 +6,9 @@
  * because Instantly would send them literally, and a `{token}` is refused
  * because nothing substitutes variables in a reply. The sender's closing is not
  * part of the text; the worker composes it at send time.
+ *
+ * Reading one back is here too: the provider does not return a reply as it was
+ * submitted, so both readers compare by the same normalisation.
  */
 
 import { matchCampaignVariableTokens } from "../campaign-copy/policy.ts";
@@ -42,4 +45,47 @@ export function sanitizeTriageReplyBody(text: string): TriageReplyBodyResult {
     return Object.freeze({ ok: false, code: "variable" });
   }
   return Object.freeze({ ok: true, text: normalized });
+}
+
+const htmlEntities: readonly (readonly [RegExp, string])[] = Object.freeze([
+  [/&nbsp;/giu, " "],
+  [/&lt;/giu, "<"],
+  [/&gt;/giu, ">"],
+  [/&quot;/giu, '"'],
+  [/&#39;/giu, "'"],
+  // Last, so that "&amp;lt;" decodes to "&lt;" rather than to "<".
+  [/&amp;/giu, "&"],
+]);
+
+/** Everything a `<head>` holds, the `<title>` included. */
+const headElement = /<head\b[^<>]*>[\s\S]*?<\/head>/giu;
+const inertElement = /<(script|style)\b[^<>]*>[\s\S]*?<\/\1>/giu;
+
+/**
+ * The text two records of one sent reply are compared by: what a reader sees,
+ * with every run of whitespace reduced to a single space.
+ *
+ * Instantly does not return a reply as it was submitted. `POST
+ * /api/v2/emails/reply` is given `body.text`, and the listing returns only
+ * `body.html`, re-wrapped as a whole document — `<!DOCTYPE
+ * html><html><head><meta charset><title>Re: {subject}</title></head><body>…` —
+ * with submitted blank lines flattened to a single space. A live spike against
+ * the provider proved that shape on 2026-09-17. So the `<head>` is dropped
+ * before tags are stripped, or the subject would leak into the body; a tag
+ * becomes a space rather than nothing; and line structure cannot be part of the
+ * key, because the provider does not preserve it.
+ *
+ * Both readers of a sent reply compare by this one function: the product's
+ * `settleAmbiguousTriageReplySends` and the owner-run reply spike's
+ * `replyBodyHash`.
+ */
+export function normalizeTriageReplyBodyForMatch(value: string): string {
+  let text = value
+    .replaceAll(headElement, " ")
+    .replaceAll(inertElement, " ")
+    .replaceAll(/<[^<>]*>/gu, " ");
+  for (const [pattern, replacement] of htmlEntities) {
+    text = text.replaceAll(pattern, replacement);
+  }
+  return text.replaceAll(/\s+/gu, " ").trim();
 }

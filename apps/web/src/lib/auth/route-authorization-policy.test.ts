@@ -118,6 +118,11 @@ describe("web authorization inventory", () => {
       "features/roles/role-brain/transcript-actions.ts",
       "features/roles/role-intake-actions.ts",
       "features/settings/member-actions.ts",
+      "features/triage/triage-actions.ts",
+      "features/triage/triage-decision-actions.ts",
+      "features/triage/triage-reply-actions.ts",
+      "features/triage/triage-submit-actions.ts",
+      "features/triage/triage-unmatched-actions.ts",
       "lib/auth/actions.ts",
     ]);
   });
@@ -145,6 +150,11 @@ describe("web authorization inventory", () => {
       "features/roles/role-brain/transcript-actions.ts",
       "features/roles/role-intake-actions.ts",
       "features/settings/member-actions.ts",
+      "features/triage/triage-actions.ts",
+      "features/triage/triage-decision-actions.ts",
+      "features/triage/triage-reply-actions.ts",
+      "features/triage/triage-submit-actions.ts",
+      "features/triage/triage-unmatched-actions.ts",
     ]) {
       const source = readFileSync(path.join(sourceDirectory, file), "utf8");
       expect(source, file).toContain(

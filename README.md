@@ -270,7 +270,8 @@ These paths still require the independent provider/release gates and authority.
 
 SND-16 adds the protected Member Sending handoff consumed by Publish. Its
 page-scoped reader returns one facet per requested Campaign Membership and a
-Role-wide unmatched-reply count even for an empty page. A non-terminal
+Role-wide unmatched-reply count even for an empty page, derived through the
+mailbox that received each unmatched reply. A non-terminal
 enrollment wins; otherwise the newest terminal row by `(created_at, id)` is
 shown, so reassignment history cannot displace its successor. The projection
 keeps mailbox identity, independent holds, pending provider control, reply
@@ -488,6 +489,10 @@ inbound, outbound and attribution history processors together only when
 without both provider reads remain
 unavailable and it claims no history work. Its database-only step recovers due
 pending Triage handoffs through the existing durable retry-generation command.
+After history it runs two bounded, failure-isolated Triage steps: it accepts at
+most 50 due handoffs and requests classification for at most 50 replies whose
+content arrived (or that were `not_enabled` before the classifier gate and key
+were both present).
 Webhook management additionally requires a canonical HTTPS worker origin.
 Local HTTP leaves that capability unavailable without blocking history polling
 or database-only recovery. A matched late reply is shown and counted as Replied
@@ -667,7 +672,16 @@ and preserves unmatched inbound replies as ownerless content plus durable pendin
 Triage work. Reply content is canonical plain text, including sanitised HTML-only
 input, or an explicit unavailable state. Webhook and later reconcile observations
 share the same nullable provenance contract, so polling does not fabricate a
-webhook delivery. A reply match requires mailbox evidence; thread evidence is
+webhook delivery. The webhook and the history poll key one provider email
+differently, so a second observation of an email already recorded for the same
+owner settles as a duplicate of that message, and a body it carries lands on a
+message stored without one through `private.record_reply_content`; a stored body
+is never overwritten, and a different one keeps the first and writes a body-free
+audit row. A body-less observation redelivered with its body under the same
+evidence key is recorded and then gains the body rather than being refused. A
+poll observation of an email recorded for another owner is `owner_conflict`: it
+raises an operator task and is settled as durably unresolved, so it no longer
+holds the inbound history cursor. Any other mismatch stays incomplete and retries. A reply match requires mailbox evidence; thread evidence is
 retained separately for SND-15 convergence. The exact outbound-history page
 adapter preserves provider-opaque cursors. The five-minute history reconciler
 recovers fully missed sends from stable resource IDs through protected identity
@@ -692,10 +706,65 @@ recovery successor was queued. This creates no provider subscription, calls no
 provider and sends no email. Triage's `accept-reply-v1` now consumes each
 handoff through `private.accept_reply_handoff`, and a local disposable-only
 `pnpm triage:backfill` accepts aged handoffs one per transaction; a
-classification is requested only when the workflows-only exact-`1`
-`TRIAGE_CLASSIFIER_ENABLED` gate and the shared OpenAI key are both present, and nothing consumes it yet. The production
-`/triage` route still renders a read-only unavailable boundary with no fixture
-candidates, unread counts or enabled actions until the Triage screen lands.
+classification is requested only when the exact-`1`
+`TRIAGE_CLASSIFIER_ENABLED` gate and the shared OpenAI key are both present, and `classify-reply-v1` selects the OpenAI
+reply classifier only with that gate, the shared key and an active prompt.
+`generate-message-draft-v1` consumes message draft requests under the same gate,
+key and prompt rule, grounds a submission note in the stored profile and the
+candidate's messages, and records a refusal as `draft_grounding_refused`; the
+Submit dialog is the one screen that requests a draft. The
+`/triage` route is behind the web-only exact-`1` `TRIAGE_INBOX_ENABLED` gate,
+default off. Closed, it renders the read-only unavailable boundary, the shell
+makes no badge read, and the Outreach Members card and Settings sending health
+keep their unmatched-reply copy. Open, it loads the persisted inbox, counts,
+filter options and a `?thread=` deep link as independent regions, the sidebar
+badge counts unread open threads plus unmatched ones under the Member's scope
+(absent at zero or when unavailable), and both unmatched-reply counts link into
+the Unmatched tab. With the inbox gate open, opening a thread (marking it read),
+relabelling, a label note, a tag and Classify again write PostgreSQL; Classify
+again appends an outbox row that reaches OpenAI through `classify-reply-v1` only
+with the classifier gate, the shared key and an active prompt. Web reads
+`TRIAGE_CLASSIFIER_ENABLED` for Classify again, and with it off the press
+records the reply as not enabled. Decline and Not interested close a thread
+through their protected commands: Decline suppresses nobody, and Not interested
+suppresses the Person at the Company in the same transaction and shows the
+provider stop as pending until Sending's read-back settles it. An unmatched
+reply can be linked to a published candidate on its mailbox's Role, which moves
+it to that candidate's thread and queues Sending's stop and its classification,
+or dismissed as not a candidate, which closes it as Dismissed. Submit opens a
+dialog that polls the stored note draft every three seconds while a job is live
+and requests a draft, or a regeneration recorded as `draft_regenerate`
+feedback, only when the candidate has a stored profile snapshot, against the
+activated `triage_submission_note` v1 prompt; nothing in V1 produces one for a
+replied candidate, so a submission note is written by hand until a snapshot
+producer returns with Sourcing's rework -- the dialog offers no draft, asks for
+none, and says there is no stored profile to ground it in with no Try again. Submitting closes the thread as Submitted and holds the
+submission as `awaiting_delivery` with a frozen transcript and LinkedIn URL; the
+candidacy does not move, nothing is posted to Slack, and the Role overview's
+Submissions card is still fixture-backed. With the web runtime's
+`TRIAGE_REPLY_SEND_ENABLED=1`, Reply is offered from the thread read's send
+facts, each block with its reason line (a health halt or paused campaign blocks
+nothing), and opens an inline composer that drafts a `candidate_reply`,
+offers only a draft for the reply a send would answer, regenerates with a
+recorded complaint, marks a discarded draft discarded, never replaces edited
+text, checks the
+plain-text body in the browser and on the server, and queues the send; the
+thread then shows it sending, sent with the Member who sent it and the address
+it went to, refused or failed with Edit and resend reopening the composer
+holding the text, or possibly sent while reconciliation decides. Reply is also
+off when the address a linked reply came from is suppressed, which is the fact
+the claim enforces. The reply draft prompt is seeded inactive, so the reply
+is written by hand until it is activated. `send-triage-reply-v1` sends a requested reply once through
+Instantly's `emails.replyTo` as a claimed provider effect keyed on the send,
+with the composed closing appended, and settles it sent, refused, failed or
+ambiguous; a send whose thread a Member closed while it waited is refused
+`thread_closed`, and one unsettled for a day is refused `send_expired` rather
+than delivered late; `reconcile-sending-v1` drives unsettled sends through the same claim
+and settles an ambiguous one from the mailbox's sent history, never resending.
+Both are inert unless `TRIAGE_REPLY_SEND_ENABLED=1`,
+`INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` and the Instantly key are all present,
+and the gate stays off on both apps until the reply spike and the TRI-17 drill
+pass. Hosted web deploys forward the Triage gates from repository variables.
 
 The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,

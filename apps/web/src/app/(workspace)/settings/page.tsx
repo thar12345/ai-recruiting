@@ -4,6 +4,7 @@ import { loadSettingsCrustCapabilityData } from "@/features/settings/settings-cr
 import { loadSettingsEnrichmentData } from "@/features/settings/settings-enrichment-data";
 import { loadSettingsMemberData } from "@/features/settings/settings-member-data";
 import { loadSettingsSendingHealthData } from "@/features/settings/settings-sending-health-data";
+import { triageInboxEnabled } from "@/features/triage/triage-runtime-availability.server";
 import { requireMember } from "@/lib/auth/require-member";
 
 export default async function SettingsPage() {
@@ -25,6 +26,7 @@ export default async function SettingsPage() {
       currentMemberId={data.currentMemberId}
       members={data.members}
       sendingHealth={sendingHealth}
+      triageInboxEnabled={triageInboxEnabled()}
     />
   );
 }

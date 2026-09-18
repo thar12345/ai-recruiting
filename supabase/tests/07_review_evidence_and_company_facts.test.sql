@@ -77,7 +77,8 @@ select is(
     'manual_note',
     'triage_decline',
     'candidate_not_interested',
-    'copy_redraft'
+    'copy_redraft',
+    'draft_regenerate'
   ],
   'feedback kinds cover triage decline and candidate-stated refusal'
 );
