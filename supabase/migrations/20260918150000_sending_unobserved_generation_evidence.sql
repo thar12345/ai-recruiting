@@ -146,7 +146,7 @@ to provena_web;
 -- evidence. Keep the raw observation nullable and the evidence boolean.
 -- This restores the existing read contract without moving runtime floors.
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20260918002956','20260917042941',null);
+values('20260918150000','20260917042941',null);
 
 reset search_path;
 reset role;

@@ -573,6 +573,11 @@ export type TriageBanner =
       kind: "reply_not_sent";
       reason: TriageReplyNotSentReason;
       sendId: string;
+      /**
+       * F6's promise holds only while the thread is open. A closed thread draws
+       * no composer, so the banner does not offer text it cannot reopen.
+       */
+      textKept: boolean;
     }>
   /** TS30. */
   | Readonly<{
@@ -593,7 +598,8 @@ export type TriageReplyNotSentReason =
   | "person_suppressed"
   | "provider_disconnected"
   | "provider_refused"
-  | "recipient_unverified";
+  | "recipient_unverified"
+  | "thread_closed";
 
 type ReplySendErrorCode = NonNullable<
   NonNullable<TriageThreadView["actionRow"]["latestReplySend"]>["errorCode"]
@@ -607,6 +613,7 @@ export function toTriageReplyNotSentReason(
     case "mailbox_unusable":
     case "provider_disconnected":
     case "recipient_unverified":
+    case "thread_closed":
       return code;
     case "send_expired":
       return "expired";
@@ -642,6 +649,7 @@ function replySendBanner(thread: TriageThreadView): TriageBanner | null {
       kind: "reply_not_sent",
       reason: toTriageReplyNotSentReason(send.errorCode),
       sendId: send.sendId,
+      textKept: !isTriageThreadClosed(thread.facts),
     });
   }
   return null;
@@ -1038,7 +1046,12 @@ function replyButton(
   ) {
     return disabled({ kind: "reply_in_flight_elsewhere" });
   }
-  if (thread.candidate?.suppressed === true) {
+  // The claim refuses a suppressed Person *or* a suppressed linked from-address,
+  // so the button reads the fact the command enforces, not Person suppression.
+  if (
+    actionRow.recipientSuppressed === true ||
+    thread.candidate?.suppressed === true
+  ) {
     return disabled({
       companyName: thread.companyName,
       kind: "person_suppressed",

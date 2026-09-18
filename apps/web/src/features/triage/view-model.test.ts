@@ -38,6 +38,7 @@ const replyReady = Object.freeze({
   latestReplySend: null,
   mailboxUsable: true,
   providerConnected: true,
+  recipientSuppressed: false,
   recipientUnverified: false,
   replyComposer: Object.freeze({
     answerableReplyMessageId: "c0000000-0000-4000-8000-000000000004",
@@ -107,6 +108,7 @@ function thread(
       latestReplySend: null,
       mailboxUsable: null,
       providerConnected: null,
+      recipientSuppressed: null,
       recipientUnverified: null,
       replyComposer: null,
       replySendBlockedBySiblingThread: null,
@@ -954,6 +956,11 @@ describe("§F action row, §C label control and §K footer", () => {
     expect(reply({}, { suppressed: true })).toEqual(
       off({ companyName: "Synthetic Co", kind: "person_suppressed" }),
     );
+    // The claim also refuses a suppressed linked from-address, which leaves the
+    // Person unsuppressed; the button reads the fact the command enforces.
+    expect(reply({ recipientSuppressed: true }, { suppressed: false })).toEqual(
+      off({ companyName: "Synthetic Co", kind: "person_suppressed" }),
+    );
     expect(reply({ recipientUnverified: true })).toEqual(
       off({ kind: "recipient_unverified" }),
     );
@@ -1034,6 +1041,7 @@ describe("§F action row, §C label control and §K footer", () => {
       kind: "reply_not_sent",
       reason: "person_suppressed",
       sendId,
+      textKept: true,
     });
     expect(refused.keptReply).toEqual({ sendId, text: "Tuesday works." });
 
@@ -1043,6 +1051,7 @@ describe("§F action row, §C label control and §K footer", () => {
       ["provider_request_invalid", "provider_refused"],
       ["mailbox_unusable", "mailbox_unusable"],
       ["recipient_unverified", "recipient_unverified"],
+      ["thread_closed", "thread_closed"],
       [null, "could_not_send"],
     ] as const) {
       expect(
@@ -1053,6 +1062,31 @@ describe("§F action row, §C label control and §K footer", () => {
     const sent = view(send({ sentAt: generatedAt, status: "sent" }));
     expect(sent.banners.map((banner) => banner.kind)).toEqual(["ai_label"]);
     expect(sent.keptReply).toBeNull();
+
+    // A closed thread draws no composer, so the banner keeps no text (F6).
+    const onClosed = toTriageThreadView(
+      thread(closed, {
+        actionRow: {
+          ...replyReady,
+          latestReplySend: send({
+            bodyText: "Tuesday works.",
+            errorCode: "thread_closed",
+            status: "refused",
+          }),
+        },
+        availability: phaseThree,
+      }),
+      generatedAt,
+      { replySendEnabled: true },
+    );
+    expect(onClosed.banners[0]).toEqual({
+      candidateName: "Synthetic Candidate",
+      companyName: "Synthetic Co",
+      kind: "reply_not_sent",
+      reason: "thread_closed",
+      sendId,
+      textKept: false,
+    });
 
     // A sibling thread's send is that thread's to show.
     const elsewhere = view(

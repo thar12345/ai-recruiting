@@ -132,17 +132,20 @@ function BannerText({ banner }: { banner: TriageBanner }) {
     case "reply_may_have_sent":
       return t("banners.replyMayHaveSent");
     case "reply_not_sent":
-      return t("banners.replyNotSent", {
-        reason:
-          banner.reason === "person_suppressed"
-            ? t("banners.replyNotSentReason.person_suppressed", {
-                company: banner.companyName ?? t("people.thisCompany"),
-                first:
-                  triageCandidateFirstName(banner.candidateName) ??
-                  t("people.theCandidate"),
-              })
-            : t(`banners.replyNotSentReason.${banner.reason}`),
-      });
+      return t(
+        banner.textKept ? "banners.replyNotSent" : "banners.replyNotSentOnly",
+        {
+          reason:
+            banner.reason === "person_suppressed"
+              ? t("banners.replyNotSentReason.person_suppressed", {
+                  company: banner.companyName ?? t("people.thisCompany"),
+                  first:
+                    triageCandidateFirstName(banner.candidateName) ??
+                    t("people.theCandidate"),
+                })
+              : t(`banners.replyNotSentReason.${banner.reason}`),
+        },
+      );
     case "tagged":
       if (banner.tag === "alternate_email") {
         return banner.alternateAddress === null

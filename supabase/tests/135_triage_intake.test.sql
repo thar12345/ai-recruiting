@@ -18,7 +18,7 @@
 -- is the generic outbox dispatcher's write, and a publication time in the past
 -- is time passing.
 begin;
-select plan(179);
+select plan(182);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -1913,6 +1913,45 @@ select is(
    from pg_catalog.jsonb_array_elements(pg_temp.d('due-3')) as page(entry)),
   array[pg_temp.m('rs3')::text],
   'R4: a never-attempted handoff is due before handoffs that were already attempted');
+
+-- ---------------------------------------------------------------------------
+-- A classification that lands after a Member closed the thread
+-- ---------------------------------------------------------------------------
+
+select pg_temp.keep_thread('c2', pg_temp.conv(pg_temp.m('r2')));
+select pg_temp.keep('job-r2', (pg_temp.dv('req-r2', 'job_id'))::uuid, null);
+select pg_temp.keep('ai-r2',
+  (select ai_run_id from app.reply_classification_jobs where id = pg_temp.k('job-r2')), null);
+set local role provena_web;
+insert into tr select 'decline-r2', to_jsonb(r) from private.decline_triage_thread(pg_temp.tid(11),
+  pg_temp.tid(1), pg_temp.k('c2'), pg_temp.kn('c2'), pg_temp.tid(5601), pg_temp.tid(900),
+  '["too_senior"]', null) as r;
+set local role provena_worker;
+insert into tr select 'claim-r2', to_jsonb(c) from private.claim_reply_classification(pg_temp.k('job-r2')) as c;
+insert into tr select 'complete-r2-closed', to_jsonb(c)
+from private.complete_reply_classification(pg_temp.k('job-r2'), pg_temp.k('ai-r2'),
+  (pg_temp.dv('claim-r2', 'claim_token'))::uuid, 'interested', 'Says they are keen.', 1, 1, 0) as c;
+set local role provena_migrator;
+
+select ok(
+  pg_temp.dv('decline-r2', 'outcome') = 'declined'
+  and pg_temp.dv('complete-r2-closed', 'outcome') = 'completed'
+  and pg_temp.dv('complete-r2-closed', 'label_applied') = 'false',
+  'a classification landing on a closed thread completes and reports its label as not applied');
+select ok(
+  (select reply.predicted_label = 'interested' and reply.classification_state = 'labelled'
+     and reply.classification_rationale = 'Says they are keen.'
+     and reply.current_label is distinct from 'interested'
+   from app.replies as reply where reply.message_id = pg_temp.m('r2'))
+  and (select conversation.current_label is distinct from 'interested'
+         and conversation.triage_state = 'handled'
+       from app.conversations as conversation where conversation.id = pg_temp.k('c2')),
+  'the label the CPL decided under stands on the reply and the thread; the prediction is kept beside it');
+select ok(
+  exists (select 1 from app.reply_label_events
+    where reply_message_id = pg_temp.m('r2') and source = 'ai' and to_label = 'interested'
+      and ai_run_id = pg_temp.k('ai-r2')),
+  'the classifier''s disagreement is still recorded as a label event');
 
 -- ---------------------------------------------------------------------------
 -- Commands refuse a thread whose Role is archived or whose Company is not

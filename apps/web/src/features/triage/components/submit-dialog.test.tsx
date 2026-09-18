@@ -79,6 +79,7 @@ function thread(triageLockVersion = 4): TriageThreadView {
       latestReplySend: null,
       mailboxUsable: null,
       providerConnected: null,
+      recipientSuppressed: null,
       recipientUnverified: null,
       replyComposer: null,
       replySendBlockedBySiblingThread: null,
@@ -327,7 +328,7 @@ describe("drafting the note (TS39, TS40, flows S1–S2)", () => {
     const { dialog } = await openDialog();
     expect(
       await within(dialog).findByText(
-        "Could not draft the note: there is no stored profile to ground it in. Write it yourself or try again.",
+        "Could not draft the note: there is no stored profile to ground it in. Write it yourself.",
       ),
     ).toBeVisible();
     expect(

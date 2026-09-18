@@ -13,19 +13,18 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts the sending evidence repair after the Triage reply sender address", () => {
-    // The Sending repair restores boolean evidence for a queued provider
-    // generation after the additive Triage reply sender address revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20260918002956");
-    // The web reads that address on the composer's sender and on a sent reply
-    // in the history, which an earlier database does not fill, beside the
-    // Members facet's per-enrollment Triage outcome an earlier web runtime's
-    // exact reader rejects.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917100000");
-    // The reply-send worker claims, records, settles and lists due sends
-    // through commands the reply-send revision adds, so a worker runtime
-    // cannot run against a database older than that revision.
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917070000");
+  it("accepts the sending evidence repair after the read-back millisecond fix", () => {
+    // Returning false for an unobserved generation restores the existing
+    // protected read contract: the raw observation stays absent and no
+    // signature moves, so it raises the head and neither minimum.
+    expect(MAX_SCHEMA_REVISION).toBe("20260918150000");
+    // The web's exact reader of the thread document rejects a document without
+    // that key, and it reads the recipient on a sent reply in the history that
+    // an earlier database leaves null.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260918120000");
+    // The claim answers a sixth refusal code, `thread_closed`, which an earlier
+    // worker's exact reader rejects.
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918120000");
     // Only the web and worker minimums carry these raises, so the stored
     // compatibility floor does not move past the Strategy and Sourcing removal:
     // an older runtime still reads the newer database.

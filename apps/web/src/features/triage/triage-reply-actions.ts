@@ -306,7 +306,8 @@ export async function sendTriageReplyAction(
   if (!triageInboxEnabled()) return notEnabled;
   // Outside any `try`: revocation redirects, and that is control flow.
   const member = await requireActiveMember();
-  if (!triageReplySendEnabled()) return blocked("reply_send_disabled");
+  const replySendEnabled = triageReplySendEnabled();
+  if (!replySendEnabled) return blocked("reply_send_disabled");
   const parsed = sendSchema.safeParse(input);
   if (!parsed.success) return refused("invalid");
   const body = sanitizeTriageReplyBody(parsed.data.bodyText);
@@ -324,7 +325,7 @@ export async function sendTriageReplyAction(
         draftId: parsed.data.draftId,
         expectedLockVersion: parsed.data.expectedLockVersion,
         idempotencyKey: parsed.data.idempotencyKey,
-        replySendEnabled: true,
+        replySendEnabled,
       });
       switch (result.outcome) {
         case "queued":

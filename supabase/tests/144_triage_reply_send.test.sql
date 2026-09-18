@@ -32,7 +32,7 @@
 -- - an elapsed lease and a send queued a day ago (time passing) and the reply prompt's activation (a
 --   later, separate seed, as suites 135 and 141 activate theirs).
 begin;
-select plan(99);
+select plan(105);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -134,7 +134,8 @@ select ok(
       'private.complete_triage_reply_send_stuck_task(uuid,uuid)',
       'private.record_ambiguous_triage_reply_sent_internal(uuid,uuid,text,text,text,timestamptz,text)',
       'private.raise_triage_reply_send_task(uuid,text)',
-      'private.record_triage_reply_sent_internal(uuid,uuid,text,text,text,timestamptz,text)'
+      'private.record_triage_reply_sent_internal(uuid,uuid,text,text,text,timestamptz,text)',
+      'private.triage_reply_recipient_suppressed(uuid,uuid,uuid)'
     ]) as helper(signature)
     cross join pg_catalog.unnest(array['provena_web', 'provena_worker', 'provena_backup']) as runtime(role_name)
     where has_function_privilege(runtime.role_name, helper.signature, 'execute')),
@@ -418,8 +419,11 @@ $$;
 -- racing an accepted send. Slot 17: a takeover over a completed effect.
 -- Slots 18 and 19: sends stuck queued and claimed, and slot 19's second
 -- thread. Slot 20: an acceptance recorded after a takeover claimed again.
--- Slots 21 and 22: sends queued a day ago.
-select pg_temp.slot(slot) from pg_catalog.generate_series(1, 22) as slot;
+-- Slots 21 and 22: sends queued a day ago. Slot 23: a thread closed while its
+-- reply waited. Slot 24: a send claimed by a worker that never called. Slot 25:
+-- the same, found by recovery. Slot 26: the same with a provider effect row, so
+-- it is ambiguous rather than expired. Slot 27: a sent reply in the history.
+select pg_temp.slot(slot) from pg_catalog.generate_series(1, 27) as slot;
 
 insert into app.role_brains(id, role_id) values (pg_temp.tid(1020), pg_temp.s(1, 'role_id'));
 insert into app.role_brain_versions(
@@ -452,13 +456,14 @@ set constraints all deferred;
 set local role provena_worker;
 select pg_temp.reply(slot, 'r' || slot, 'Synthetic reply from slot ' || slot || '. What is the team like?',
   now() - interval '3 hours')
-from pg_catalog.generate_series(1, 22) as slot;
+from pg_catalog.generate_series(1, 27) as slot;
 select pg_temp.unmatched('u1', (select mailbox_address from ts where slot = 1), 'stranger@example.test',
   now() - interval '2 hours');
 set local role provena_migrator;
 
 select pg_temp.outbound(slot, 'r' || slot)
-from pg_catalog.unnest(array[1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]) as slot;
+from pg_catalog.unnest(array[1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+  23, 24, 25, 26, 27]) as slot;
 update app.messages set external_message_id = null where id = pg_temp.m('r11');
 update app.replies set match_status = 'manually_matched', linked_from_address = 'alias.r12@example.test'
 where message_id = pg_temp.m('r12');
@@ -468,7 +473,7 @@ update app.replies set match_status = 'manually_matched', address_differs = true
 where message_id = pg_temp.m('r15');
 
 select pg_temp.keep_thread('c' || slot, pg_temp.conv(pg_temp.m('r' || slot)))
-from pg_catalog.generate_series(1, 22) as slot;
+from pg_catalog.generate_series(1, 27) as slot;
 select pg_temp.keep_thread('cu1', pg_temp.conv(pg_temp.m('u1')));
 
 -- ---------------------------------------------------------------------------
@@ -722,6 +727,7 @@ select is(
     'latestReplySend', null,
     'mailboxUsable', true,
     'providerConnected', true,
+    'recipientSuppressed', false,
     'recipientUnverified', false,
     'replyComposer', pg_catalog.jsonb_build_object(
       'answerableReplyMessageId', pg_temp.m('r1'),
@@ -735,8 +741,8 @@ select ok(
   (private.load_triage_thread(pg_temp.tid(11), pg_temp.tid(1), pg_temp.k('c1')) #> '{thread,availability,replySend}')
     = 'true'::jsonb
   and pg_temp.d('ar-unmatched') = '{"latestReplySend": null, "mailboxUsable": null, "providerConnected": null,
-    "recipientUnverified": null, "replyComposer": null, "replySendBlockedBySiblingThread": null,
-    "submissionInFlight": null}'::jsonb,
+    "recipientSuppressed": null, "recipientUnverified": null, "replyComposer": null,
+    "replySendBlockedBySiblingThread": null, "submissionInFlight": null}'::jsonb,
   'reply sending is available, and an unmatched thread has no reply-send facts');
 
 set local role provena_web;
@@ -1465,8 +1471,16 @@ select pg_temp.keep_thread('c12', pg_temp.k('c12'));
 set local role provena_web;
 insert into tr select 'rs-12-after', to_jsonb(r) from private.request_triage_reply_send(pg_temp.tid(11), pg_temp.tid(1),
   pg_temp.k('c12'), pg_temp.kn('c12'), pg_temp.tid(7201), pg_temp.tid(900), 'Another reply at slot twelve.', null, true) as r;
+select pg_temp.action_row('ar-12-suppressed', pg_temp.k('c12'));
+select pg_temp.action_row('ar-13-unsuppressed', pg_temp.k('c13'));
 set local role provena_migrator;
 
+select ok(
+  pg_temp.d('ar-12-suppressed') -> 'recipientSuppressed' = 'true'::jsonb
+  and (private.load_triage_thread(pg_temp.tid(11), pg_temp.tid(1), pg_temp.k('c12'))
+    #> '{thread,candidate,suppressed}') = 'false'::jsonb
+  and pg_temp.d('ar-13-unsuppressed') -> 'recipientSuppressed' = 'false'::jsonb,
+  'the thread read reports the suppression the claim enforces, though the Person itself is not suppressed');
 select ok(
   pg_temp.dv('rs-12', 'outcome') = 'queued'
   and private.find_person_suppression(pg_temp.tid(20), pg_temp.s(12, 'person_id')) is null
@@ -1509,6 +1523,114 @@ set local role provena_migrator;
 select ok(
   pg_temp.dv('rs-8', 'outcome') = 'queued' and pg_temp.dv('rs-9', 'outcome') = 'mailbox_unusable',
   'T24: a bounce-rate health halt allows a reply; an operator halt does not');
+
+-- ---------------------------------------------------------------------------
+-- Pre-staging hardening: a closed thread refuses at claim, and the age bound
+-- reaches a claimed send that never called
+-- ---------------------------------------------------------------------------
+
+set local role provena_web;
+insert into tr select 'rs-23', to_jsonb(r) from private.request_triage_reply_send(pg_temp.tid(11), pg_temp.tid(1),
+  pg_temp.k('c23'), pg_temp.kn('c23'), pg_temp.tid(9601), pg_temp.tid(900),
+  'A reply at slot twenty-three.', null, true) as r;
+set local role provena_migrator;
+select pg_temp.keep_thread('c23', pg_temp.k('c23'));
+set local role provena_web;
+insert into tr select 'dc-23', to_jsonb(r) from private.decline_triage_thread(pg_temp.tid(11), pg_temp.tid(1),
+  pg_temp.k('c23'), pg_temp.kn('c23'), pg_temp.tid(9602), pg_temp.tid(900), '["too_senior"]', null) as r;
+set local role provena_worker;
+insert into tr select 'claim-23', to_jsonb(c) from private.claim_triage_reply_send(pg_temp.du('rs-23', 'send_id')) as c;
+set local role provena_migrator;
+
+select ok(
+  pg_temp.dv('rs-23', 'outcome') = 'queued'
+  and pg_temp.dv('dc-23', 'outcome') = 'declined'
+  and pg_temp.dv('claim-23', 'outcome') = 'refused'
+  and pg_temp.dv('claim-23', 'refusal_code') = 'thread_closed'
+  and pg_temp.dv('claim-23', 'claim_token') is null
+  and (select send_row.status = 'refused' and send_row.error_code = 'thread_closed'
+         and send_row.claim_count = 0 and send_row.completed_at is not null
+       from app.triage_reply_sends as send_row where send_row.id = pg_temp.du('rs-23', 'send_id')),
+  'a reply queued on a thread the Member then closed is refused at claim, never answered out of a closed thread');
+
+set local role provena_web;
+insert into tr select 'rs-24', to_jsonb(r) from private.request_triage_reply_send(pg_temp.tid(11), pg_temp.tid(1),
+  pg_temp.k('c24'), pg_temp.kn('c24'), pg_temp.tid(9603), pg_temp.tid(900),
+  'A reply at slot twenty-four.', null, true) as r;
+insert into tr select 'rs-25', to_jsonb(r) from private.request_triage_reply_send(pg_temp.tid(11), pg_temp.tid(1),
+  pg_temp.k('c25'), pg_temp.kn('c25'), pg_temp.tid(9604), pg_temp.tid(900),
+  'A reply at slot twenty-five.', null, true) as r;
+insert into tr select 'rs-26', to_jsonb(r) from private.request_triage_reply_send(pg_temp.tid(11), pg_temp.tid(1),
+  pg_temp.k('c26'), pg_temp.kn('c26'), pg_temp.tid(9605), pg_temp.tid(900),
+  'A reply at slot twenty-six.', null, true) as r;
+set local role provena_worker;
+insert into tr select 'claim-24a', to_jsonb(c) from private.claim_triage_reply_send(pg_temp.du('rs-24', 'send_id')) as c;
+insert into tr select 'claim-25a', to_jsonb(c) from private.claim_triage_reply_send(pg_temp.du('rs-25', 'send_id')) as c;
+insert into tr select 'claim-26a', to_jsonb(c) from private.claim_triage_reply_send(pg_temp.du('rs-26', 'send_id')) as c;
+-- Slot 26's worker reached the executor: its effect row is the evidence the
+-- call may have gone, so age must not settle it.
+insert into tr select 'effect-26', to_jsonb(e) from private.claim_provider_effect('provider_effect:instantly',
+  'v1|instantly_email_reply|' || pg_temp.du('rs-26', 'send_id')::text,
+  'v1|instantly_email_reply|' || pg_temp.du('rs-26', 'send_id')::text, 60) as e;
+set local role provena_migrator;
+select pg_temp.expire_send_lease(pg_temp.du('rs-24', 'send_id'));
+select pg_temp.expire_send_lease(pg_temp.du('rs-25', 'send_id'));
+select pg_temp.expire_send_lease(pg_temp.du('rs-26', 'send_id'));
+select pg_temp.age_send(pg_temp.du('rs-24', 'send_id'));
+select pg_temp.age_send(pg_temp.du('rs-25', 'send_id'));
+select pg_temp.age_send(pg_temp.du('rs-26', 'send_id'));
+set local role provena_worker;
+insert into tr select 'claim-24b', to_jsonb(c) from private.claim_triage_reply_send(pg_temp.du('rs-24', 'send_id')) as c;
+insert into tr select 'due-aged', pg_catalog.jsonb_build_object('ids', coalesce(pg_catalog.jsonb_agg(l.send_id), '[]'))
+  from private.list_triage_reply_sends_due(100, now()) as l;
+insert into tr select 'claim-26b', to_jsonb(c) from private.claim_triage_reply_send(pg_temp.du('rs-26', 'send_id')) as c;
+set local role provena_migrator;
+
+select ok(
+  pg_temp.dv('claim-24a', 'outcome') = 'claimed'
+  and pg_temp.dv('claim-24b', 'outcome') = 'refused'
+  and pg_temp.dv('claim-24b', 'refusal_code') = 'send_expired'
+  and (select send_row.status = 'refused' and send_row.error_code = 'send_expired'
+         and send_row.claim_token is null and send_row.lease_expires_at is null
+         and send_row.claim_count = 1
+       from app.triage_reply_sends as send_row where send_row.id = pg_temp.du('rs-24', 'send_id')),
+  'a send claimed a day ago by a worker that never called is refused as expired rather than delivered late');
+select ok(
+  not (pg_temp.d('due-aged') -> 'ids' ? pg_temp.du('rs-25', 'send_id')::text)
+  and (select status = 'refused' and error_code = 'send_expired'
+       from app.triage_reply_sends where id = pg_temp.du('rs-25', 'send_id')),
+  'recovery expires a day-old claimed send with no provider effect rather than listing it');
+select ok(
+  (pg_temp.d('due-aged') -> 'ids' ? pg_temp.du('rs-26', 'send_id')::text)
+  and pg_temp.dv('claim-26b', 'outcome') = 'stale'
+  and (select status = 'ambiguous' and ambiguous_code = 'provider_timeout' and completed_at is null
+       from app.triage_reply_sends where id = pg_temp.du('rs-26', 'send_id')),
+  'a day-old claimed send whose effect row proves a call was made is made ambiguous, never expired');
+
+-- The Member's reply in the history names who it went to.
+set local role provena_web;
+insert into tr select 'rs-27', to_jsonb(r) from private.request_triage_reply_send(pg_temp.tid(11), pg_temp.tid(1),
+  pg_temp.k('c27'), pg_temp.kn('c27'), pg_temp.tid(9606), pg_temp.tid(900),
+  'A reply at slot twenty-seven.', null, true) as r;
+set local role provena_worker;
+insert into tr select 'claim-27', to_jsonb(c) from private.claim_triage_reply_send(pg_temp.du('rs-27', 'send_id')) as c;
+insert into tr select 'record-27', to_jsonb(r) from private.record_triage_reply_sent(pg_temp.du('rs-27', 'send_id'),
+  pg_temp.du('claim-27', 'claim_token'), 'A reply at slot twenty-seven.', 'provider-email-27',
+  'provider-thread-27', now()) as r;
+set local role provena_migrator;
+select pg_temp.keep_thread('c27', pg_temp.k('c27'));
+set local role provena_web;
+insert into tr select 'thread-27', private.load_triage_thread(pg_temp.tid(11), pg_temp.tid(1), pg_temp.k('c27'));
+set local role provena_migrator;
+
+select ok(
+  pg_temp.dv('record-27', 'outcome') = 'recorded'
+  and exists (
+    select 1
+    from pg_catalog.jsonb_array_elements(pg_temp.d('thread-27') #> '{thread,messages}') as history(entry)
+    where entry ->> 'senderKind' = 'member'
+      and entry ->> 'recipientAddress' = (select lead_email from ts where slot = 27)),
+  'the Member''s sent reply in the history names the address it went to');
 
 -- The provider disconnects. Everything after this uses no connection.
 update app.provider_connections set status = 'disconnected' where id = pg_temp.tid(30);
@@ -1558,8 +1680,8 @@ select is(
   'not_found,not_found,not_found,not_found',
   'every worker command answers not_found for an unknown send');
 select ok(
-  (select pg_catalog.count(*) = 18 from app.triage_reply_sends)
-  and (select pg_catalog.count(*) = 18 from app.outbox_events where event_type = 'provena/triage-reply.send.requested.v1'),
+  (select pg_catalog.count(*) = 23 from app.triage_reply_sends)
+  and (select pg_catalog.count(*) = 23 from app.outbox_events where event_type = 'provena/triage-reply.send.requested.v1'),
   'exactly one event was written per queued send');
 select ok(
   not exists(select 1 from app.triage_reply_sends as send_row

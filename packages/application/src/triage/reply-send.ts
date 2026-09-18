@@ -60,8 +60,10 @@ export const triageReplySendClaimRefusals = Object.freeze([
   "person_suppressed",
   "provider_disconnected",
   "recipient_unverified",
-  /** Queued a day without a claim: refused rather than sent late. */
+  /** Unsettled for a day: refused rather than sent late. */
   "send_expired",
+  /** A Member closed the thread while the send waited. */
+  "thread_closed",
 ] as const);
 
 export type TriageReplySendClaimRefusal =
