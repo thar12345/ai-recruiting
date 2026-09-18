@@ -124,6 +124,32 @@ function AgentBubble({
   );
 }
 
+/** The agent's stated assumptions, at most eight, as a labelled list beside its reply. */
+function AssumptionsList({
+  assumptions,
+  t,
+}: {
+  assumptions: readonly string[];
+  t: Translate;
+}) {
+  if (assumptions.length === 0) return null;
+  return (
+    <div className="mt-2 border-t border-border/60 pt-2">
+      <span className="type-caption font-semibold text-muted-foreground">
+        {t("chat.assumptionsLabel")}
+      </span>
+      <ul
+        aria-label={t("chat.assumptionsLabel")}
+        className="mt-1 list-disc space-y-0.5 pl-4 type-caption text-muted-foreground"
+      >
+        {assumptions.map((assumption, index) => (
+          <li key={index}>{assumption}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function ThinkingBubble({ label, t }: { label: string; t: Translate }) {
   return (
     <li className="flex flex-col items-start gap-1">
@@ -156,7 +182,10 @@ function TurnBubbles({
     <>
       <MemberBubble message={turn.memberMessage} t={t} />
       {turn.status === "succeeded" && turn.agentReply !== null ? (
-        <AgentBubble t={t}>{turn.agentReply}</AgentBubble>
+        <AgentBubble t={t}>
+          {turn.agentReply}
+          <AssumptionsList assumptions={turn.assumptions} t={t} />
+        </AgentBubble>
       ) : null}
       {turn.status === "failed" || turn.status === "dead_lettered" ? (
         <AgentBubble t={t} variant="error">

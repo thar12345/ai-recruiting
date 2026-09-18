@@ -136,6 +136,7 @@ describe("SourcingChat", () => {
           turns: [
             {
               agentReply: null,
+              assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
               errorCode: null,
               id: "turn-1",
@@ -161,6 +162,7 @@ describe("SourcingChat", () => {
           turns: [
             {
               agentReply: "I added a title filter.",
+              assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
               errorCode: null,
               id: "turn-1",
@@ -174,6 +176,66 @@ describe("SourcingChat", () => {
       />,
     );
     expect(screen.getByText("I added a title filter.")).toBeInTheDocument();
+  });
+
+  it("lists the agent's stated assumptions beside a succeeded reply", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            {
+              agentReply: "I added a title filter.",
+              assumptions: [
+                'Read "senior" as the Senior seniority level.',
+                "Treated Ramp as a judgement criterion, not a filter.",
+              ],
+              createdAt: "2026-09-18T00:00:00.000Z",
+              errorCode: null,
+              id: "turn-1",
+              isActive: false,
+              memberMessage: "Find founding AEs",
+              progressLabel: "drafting_filters",
+              status: "succeeded",
+            },
+          ],
+        })}
+      />,
+    );
+    const list = screen.getByRole("list", { name: "Assumptions" });
+    expect(list).toBeInTheDocument();
+    expect(
+      screen.getByText('Read "senior" as the Senior seniority level.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Treated Ramp as a judgement criterion, not a filter."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no assumptions section when the agent stated none", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            {
+              agentReply: "I added a title filter.",
+              assumptions: [],
+              createdAt: "2026-09-18T00:00:00.000Z",
+              errorCode: null,
+              id: "turn-1",
+              isActive: false,
+              memberMessage: "Find founding AEs",
+              progressLabel: "drafting_filters",
+              status: "succeeded",
+            },
+          ],
+        })}
+      />,
+    );
+    expect(
+      screen.queryByRole("list", { name: "Assumptions" }),
+    ).not.toBeInTheDocument();
   });
 
   it.each([
@@ -200,6 +262,7 @@ describe("SourcingChat", () => {
             turns: [
               {
                 agentReply: null,
+                assumptions: [],
                 createdAt: "2026-09-18T00:00:00.000Z",
                 errorCode,
                 id: "turn-1",
@@ -227,6 +290,7 @@ describe("SourcingChat", () => {
           turns: [
             {
               agentReply: null,
+              assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
               errorCode: "provider_timeout",
               id: "turn-1",
@@ -259,6 +323,7 @@ describe("SourcingChat", () => {
           turns: [
             {
               agentReply: null,
+              assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
               errorCode: "provider_timeout",
               id: "turn-1",
@@ -269,6 +334,7 @@ describe("SourcingChat", () => {
             },
             {
               agentReply: null,
+              assumptions: [],
               createdAt: "2026-09-18T00:01:00.000Z",
               errorCode: null,
               id: "turn-2",

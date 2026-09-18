@@ -182,6 +182,100 @@ test.describe("the Sourcing tab's chat", () => {
     await page.clock.runFor(60_000);
     expect(refreshes).toBe(refreshesAtSettlement);
   });
+
+  test("shows the agent's stated assumptions after settling, and after a reload", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "senior engineers in NY",
+    );
+
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    await settleSourcingChatTurn(
+      turn.jobId,
+      cannedSpec,
+      "Current title includes Founding Account Executive",
+      "No ranking criteria yet.",
+      "I set up a search for senior engineers in New York.",
+      ['Read "senior" as the Senior seniority level.'],
+    );
+
+    await page.clock.runFor(2_100);
+    await expect(
+      page.getByText('Read "senior" as the Senior seniority level.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    await page.reload();
+    await expect(
+      page.getByText('Read "senior" as the Senior seniority level.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+  });
+
+  test("a question-only turn leaves the existing chips untouched", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const firstTurn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives",
+    );
+    await settleSourcingChatTurn(
+      firstTurn.jobId,
+      cannedSpec,
+      "Current title includes Founding Account Executive",
+      "No ranking criteria yet.",
+      "I set up a search for founding account executives.",
+    );
+
+    const questionTurn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find people",
+    );
+
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByText("Founding Account Executive", { exact: true }),
+    ).toBeVisible();
+
+    await settleSourcingChatTurn(
+      questionTurn.jobId,
+      null,
+      null,
+      null,
+      "Should this include contractors, or full-time only?",
+      ["The request did not say whether contractors count."],
+    );
+    await page.clock.runFor(2_100);
+
+    await expect(
+      page.getByText("Should this include contractors, or full-time only?", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    // The chip from the first turn is still the only one: a clarifying
+    // question changes nothing about the stored strategy.
+    await expect(
+      page.getByText("Founding Account Executive", { exact: true }),
+    ).toBeVisible();
+    expect(await page.getByText("Founding Account Executive").count()).toBe(1);
+  });
 });
 
 /**

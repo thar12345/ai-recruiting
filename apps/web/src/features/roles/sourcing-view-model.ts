@@ -58,6 +58,8 @@ export type SourcingVersionMetaView = Readonly<{
 /** One message and, once answered, the agent's reply. */
 export type SourcingChatTurnView = Readonly<{
   agentReply: string | null;
+  /** At most eight; empty until the agent has answered. */
+  assumptions: readonly string[];
   createdAt: string;
   errorCode: string | null;
   id: string;
@@ -129,6 +131,7 @@ function toTurnView(turn: SourcingChatTurnSnapshot): SourcingChatTurnView {
   );
   return Object.freeze({
     agentReply: turn.agentReply,
+    assumptions: turn.assumptions,
     createdAt: turn.createdAt.toISOString(),
     errorCode: turn.errorCode,
     id: turn.id,

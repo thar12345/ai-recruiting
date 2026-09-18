@@ -614,6 +614,7 @@
           "memberLabel": "You",
           "agentLabel": "Sourcing agent",
           "emptyState": "Describe who you want, and the agent will set up a search strategy.",
+          "assumptionsLabel": "Assumptions",
           "thinking": {
             "queued": "Waiting to start…",
             "draftingFilters": "Drafting filters…"

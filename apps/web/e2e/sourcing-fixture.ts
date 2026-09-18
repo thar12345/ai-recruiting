@@ -452,9 +452,10 @@ export async function seedSourcingChatTurn(
 export async function settleSourcingChatTurn(
   jobId: string,
   spec: unknown,
-  filtersDisplayText: string,
-  criteriaDisplayText: string,
+  filtersDisplayText: string | null,
+  criteriaDisplayText: string | null,
   agentReply: string,
+  assumptions: readonly string[] = [],
 ): Promise<void> {
   return withWorkerClient(
     "provena_e2e_sourcing_chat_turn_settle",
@@ -478,16 +479,17 @@ export async function settleSourcingChatTurn(
         const completed = await worker.query<{ outcome: string }>(
           `select outcome from private.complete_sourcing_chat_turn(
            $1::uuid, $2::uuid, $3::uuid, $4::jsonb, $5::text, $6::text,
-           $7::text, '{}'::jsonb, 0, 0, 0
+           $7::text, $8::jsonb, '{}'::jsonb, 0, 0, 0
          )`,
           [
             jobId,
             claim.aiRunId,
             claim.claimToken,
-            JSON.stringify(spec),
+            spec === null ? null : JSON.stringify(spec),
             agentReply,
             filtersDisplayText,
             criteriaDisplayText,
+            JSON.stringify(assumptions),
           ],
         );
         if (
