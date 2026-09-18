@@ -222,11 +222,15 @@ export class FakeSendingReplyPort implements SendingReplyPort {
     this.requests.push(request);
     switch (this.#scenario) {
       case "accepted":
+        // Derived from the request, and each identifier distinctly, so a
+        // caller that carries the wrong one through — or none, having hard
+        // coded the same constant on both sides — shows up as a mismatch
+        // rather than passing on a value nothing could have produced.
         return Object.freeze({
-          emailId: "00000000-0000-4000-8000-00000000e001",
-          messageId: "<synthetic-reply@provena.example>",
+          emailId: `synthetic-email-of-${request.replyToUuid}`,
+          messageId: `<synthetic-reply-${request.replyToUuid}@provena.example>`,
           outcome: "accepted" as const,
-          threadId: "00000000-0000-4000-8000-00000000e002",
+          threadId: `synthetic-thread-of-${request.replyToUuid}`,
         }) satisfies SendingReplyOutcome;
       case "rejected":
         return Object.freeze({
