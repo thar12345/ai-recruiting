@@ -310,9 +310,10 @@ test.describe("application shell", () => {
         exact: true,
       }),
     ).toBeVisible();
-    await expect(
-      page.getByText(role.sourcing.preview.note, { exact: true }),
-    ).toBeVisible();
+    // The note shares its paragraph with the sample-data badge, so the
+    // paragraph's own text is the badge and the note together; an exact match
+    // on the note alone selects nothing.
+    await expect(page.getByText(role.sourcing.preview.note)).toBeVisible();
     const run = page.getByRole("button", {
       name: role.sourcing.run.run,
       exact: true,
