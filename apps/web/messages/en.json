@@ -2800,11 +2800,13 @@
         "replySending": "Sending your reply…",
         "replyMayHaveSent": "Your reply may have been sent. We are checking with Instantly and will not send it twice.",
         "replyNotSent": "Your reply was not sent: {reason}. Your text is kept below.",
+        "replyNotSentOnly": "Your reply was not sent: {reason}.",
         "replyNotSentReason": {
           "person_suppressed": "{first} is suppressed at {company}",
           "mailbox_unusable": "the mailbox is not usable",
           "provider_disconnected": "Instantly is not connected",
           "recipient_unverified": "the address they wrote from was never verified",
+          "thread_closed": "you closed the thread before it went out",
           "expired": "it waited more than a day to go out",
           "lost": "Instantly did not confirm it and no sent copy was found",
           "provider_refused": "Instantly refused it",
@@ -2947,7 +2949,7 @@
           "confirm": "Regenerate"
         },
         "failed": "Could not draft the note: {reason}. Write it yourself or try again.",
-        "noProfileReason": "there is no stored profile to ground it in",
+        "noProfile": "Could not draft the note: there is no stored profile to ground it in. Write it yourself.",
         "groundingRefused": "Could not draft the note: the draft made a claim the profile and reply do not support.",
         "tryAgain": "Try again",
         "included": {

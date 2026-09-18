@@ -748,9 +748,10 @@ or dismissed as not a candidate, which closes it as Dismissed. Submit opens a
 dialog that polls the stored note draft every three seconds while a job is live
 and requests a draft, or a regeneration recorded as `draft_regenerate`
 feedback, only when the candidate has a stored profile snapshot, against the
-activated `triage_submission_note` v1 prompt; nothing in V1
-produces one for a replied candidate, so outside seeded tests the note is
-written by hand. Submitting closes the thread as Submitted and holds the
+activated `triage_submission_note` v1 prompt; nothing in V1 produces one for a
+replied candidate, so a submission note is written by hand until a snapshot
+producer returns with Sourcing's rework -- the dialog offers no draft, asks for
+none, and says there is no stored profile to ground it in with no Try again. Submitting closes the thread as Submitted and holds the
 submission as `awaiting_delivery` with a frozen transcript and LinkedIn URL; the
 candidacy does not move, nothing is posted to Slack, and the Role overview's
 Submissions card is still fixture-backed. With the web runtime's
@@ -761,13 +762,17 @@ offers only a draft for the reply a send would answer, regenerates with a
 recorded complaint, marks a discarded draft discarded, never replaces edited
 text, checks the
 plain-text body in the browser and on the server, and queues the send; the
-thread then shows it sending, sent with the Member who sent it, refused or
-failed with Edit and resend reopening the composer holding the text, or possibly sent while
-reconciliation decides. The reply draft prompt is seeded inactive, so the reply
+thread then shows it sending, sent with the Member who sent it and the address
+it went to, refused or failed with Edit and resend reopening the composer
+holding the text, or possibly sent while reconciliation decides. Reply is also
+off when the address a linked reply came from is suppressed, which is the fact
+the claim enforces. The reply draft prompt is seeded inactive, so the reply
 is written by hand until it is activated. `send-triage-reply-v1` sends a requested reply once through
 Instantly's `emails.replyTo` as a claimed provider effect keyed on the send,
 with the composed closing appended, and settles it sent, refused, failed or
-ambiguous; `reconcile-sending-v1` drives unsettled sends through the same claim
+ambiguous; a send whose thread a Member closed while it waited is refused
+`thread_closed`, and one unsettled for a day is refused `send_expired` rather
+than delivered late; `reconcile-sending-v1` drives unsettled sends through the same claim
 and settles an ambiguous one from the mailbox's sent history, never resending.
 Both are inert unless `TRIAGE_REPLY_SEND_ENABLED=1`,
 `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` and the Instantly key are all present,

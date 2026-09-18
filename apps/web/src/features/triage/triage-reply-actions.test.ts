@@ -439,7 +439,7 @@ describe("discardReplyDraftAction", () => {
 });
 
 describe("sendTriageReplyAction", () => {
-  it("queues the sanitised text with the gate, wakes the outbox and refreshes", async () => {
+  it("queues the sanitised text with the gate it read, wakes the outbox and refreshes", async () => {
     mocks.requestTriageReplySend.mockResolvedValue({
       outboxEventId,
       outcome: "queued",
@@ -458,6 +458,9 @@ describe("sendTriageReplyAction", () => {
       idempotencyKey,
       replySendEnabled: true,
     });
+    // The command's own gate parameter carries the value this action read, not
+    // a literal: the database's `reply_send_disabled` outcome keeps a producer.
+    expect(mocks.replySendEnabled).toHaveBeenCalledOnce();
     const correlationId =
       mocks.requestTriageReplySend.mock.calls[0]?.[0].correlationId;
     expect(mocks.scheduleWake).toHaveBeenCalledWith({

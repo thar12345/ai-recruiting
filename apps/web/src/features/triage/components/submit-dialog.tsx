@@ -122,8 +122,10 @@ function failureText(
   switch (reason) {
     case "grounding_refused":
       return t("submit.groundingRefused");
+    // Nothing in V1 produces a profile snapshot, so this is not a draft that
+    // failed and could be asked for again: it is a note that is written by hand.
     case "no_profile":
-      return t("submit.failed", { reason: t("submit.noProfileReason") });
+      return t("submit.noProfile");
     default:
       return t("submit.failed", {
         reason: t(`banners.failedReason.${reason}`),

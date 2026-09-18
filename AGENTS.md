@@ -239,17 +239,20 @@ through `private.request_message_draft` only when the candidate has a stored
 profile snapshot, against the `triage_submission_note` v1 prompt migration
 `20260917090000` activates; a regeneration records what was wrong as a
 `draft_regenerate` feedback event. Nothing in V1 produces a profile snapshot for a replied
-candidate, so outside seeded tests the dialog says there is no stored profile
-and the note is written by hand. `private.submit_from_triage` closes the thread
+candidate -- PR #497 removed the last writer -- so a submission note is written
+by hand until a producer returns with Sourcing's rework: the dialog offers no
+draft and asks for none, and says there is no stored profile to ground it in
+with no Try again. `private.submit_from_triage` closes the thread
 as Submitted and holds the submission as `awaiting_delivery` with a frozen
 transcript and LinkedIn URL; the candidacy does not move and nothing is posted
 to Slack. The Role overview's Submissions card is still fixture-backed. With
 the web runtime's exact-`1` `TRIAGE_REPLY_SEND_ENABLED` open, Reply is offered
 from the thread read's send facts — off with its reason while the gate is
 closed, the mailbox is retired or unusable, Instantly is disconnected, the
-Person is suppressed, the reply came from an unverified address, or a send on
-this or a sibling thread of the candidacy is live or ambiguous, and never off
-for a health halt or a paused campaign. It opens an inline composer that
+Person or the address a linked reply came from is suppressed, the reply came
+from an unverified address, or a send on this or a sibling thread of the
+candidacy is live or ambiguous, and never off for a health halt or a paused
+campaign. It opens an inline composer that
 drafts through `private.request_message_draft` with kind `candidate_reply`,
 polls the draft, prefills only a draft whose source reply is the one a send
 would answer (asking for a new one only when none is), records a
@@ -263,8 +266,11 @@ history with the Member who sent it, a refused or failed send's reason with Edit
 and resend reopening the composer holding the text, or TS29 while an ambiguous send is
 reconciled; the reply draft prompt is still seeded inactive, so without it the
 reply is written by hand. `send-triage-reply-v1` consumes
-`provena/triage-reply.send.requested.v1`: it claims the send, re-checking
-suppression, the recipient and the mailbox, appends the closing
+`provena/triage-reply.send.requested.v1`: it claims the send, re-checking the
+thread's own state, suppression, the recipient and the mailbox -- a send whose
+thread a Member has since closed is refused `thread_closed`, and one unsettled
+for a day is refused `send_expired` rather than delivered late -- appends the
+closing
 `composeSenderClosing` composes, and calls Instantly's `emails.replyTo` once as
 the `instantly_email_reply` provider effect keyed on the send, settling it
 sent, refused, failed or ambiguous and never sending it twice.

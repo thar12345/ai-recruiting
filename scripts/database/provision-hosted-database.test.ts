@@ -1476,16 +1476,28 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260917100000",
   }),
   Object.freeze({
-    filename: "20260918002956_sending_unobserved_generation_evidence.sql",
-    name: "sending_unobserved_generation_evidence",
+    filename: "20260918120000_harden_triage_before_staging.sql",
+    name: "harden_triage_before_staging",
     statements: Object.freeze(["select 198"]),
-    version: "20260918002956",
+    version: "20260918120000",
   }),
   Object.freeze({
-    filename: "20260918040000_shared_triage_history_budget.sql",
-    name: "shared_triage_history_budget",
+    filename: "20260918140000_confirm_readback_in_dispatch_millisecond.sql",
+    name: "confirm_readback_in_dispatch_millisecond",
     statements: Object.freeze(["select 199"]),
-    version: "20260918040000",
+    version: "20260918140000",
+  }),
+  Object.freeze({
+    filename: "20260918150000_sending_unobserved_generation_evidence.sql",
+    name: "sending_unobserved_generation_evidence",
+    statements: Object.freeze(["select 200"]),
+    version: "20260918150000",
+  }),
+  Object.freeze({
+    filename: "20260918160000_shared_triage_history_budget.sql",
+    name: "shared_triage_history_budget",
+    statements: Object.freeze(["select 201"]),
+    version: "20260918160000",
   }),
 ]);
 

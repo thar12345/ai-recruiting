@@ -91,6 +91,7 @@ function thread(messages = [message(), firstReply]): TriageThreadView {
       latestReplySend: null,
       mailboxUsable: true,
       providerConnected: true,
+      recipientSuppressed: false,
       recipientUnverified: false,
       replyComposer: {
         answerableReplyMessageId: replyId,
