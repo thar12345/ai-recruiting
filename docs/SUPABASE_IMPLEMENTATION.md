@@ -430,7 +430,7 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260917060000`, the web minimum is `20260917050000`, the
+The checked maximum is `20260918002956`, the web minimum is `20260917050000`, the
 worker minimum is
 `20260917044000`, and the database compatibility floor is `20260917042941`,
 because the Strategy and Sourcing lane removal dropped tables and functions
@@ -438,7 +438,9 @@ older runtimes still reference. The Triage, reply stop cascade and
 unmatched-reply Role revisions are additive and do not move the floor. The
 Triage decisions and submission revision raises only the web minimum, because
 only the web reads the widened Triage thread document. The reply classification
-prompt activation changes a lifecycle timestamp only and moves no minimum. The late reply content revision raises the
+prompt activation changes a lifecycle timestamp only and moves no minimum.
+The Sending evidence repair returns false for an unobserved generation,
+restoring the existing protected read contract without moving any minimum. The late reply content revision raises the
 worker minimum, because the worker calls the command it adds, and not the floor,
 because both reply writers keep their signatures and an older worker reads the
 newer database unchanged. The email-history budget revision advanced the floor

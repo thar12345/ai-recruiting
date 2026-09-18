@@ -1,6 +1,6 @@
 -- SND-17: protected, exact provider-campaign launch progress read.
 begin;
-select plan(28);
+select plan(35);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 select has_function('private','load_campaign_sending_state',array['uuid','uuid','uuid'],
@@ -149,6 +149,11 @@ select is(private.load_campaign_sending_state(pg_temp.s17(2),pg_temp.s17(1),pg_t
   'false','a waiting or out-of-window authorization cannot be reported current');
 select ok((private.load_campaign_sending_state(pg_temp.s17(2),pg_temp.s17(1),pg_temp.s17(4))::text !~ 'secret-provider-id'),
   'the provider external object id is never exposed');
+select is(private.load_campaign_sending_state(pg_temp.s17(2),pg_temp.s17(1),pg_temp.s17(4))#>'{providerCampaigns,1,observedGeneration}',
+  'null'::jsonb,'a failed campaign with no observation retains a null raw generation');
+select is(private.load_campaign_sending_state(pg_temp.s17(2),pg_temp.s17(1),pg_temp.s17(4))#>'{providerCampaigns,1,currentEvidence}',
+  '{"generation":false,"serializedVersion":false,"authorizationWindow":false}'::jsonb,
+  'a failed unobserved campaign projects three false booleans rather than null evidence');
 
 set local role provena_migrator;
 update app.sending_inboxes set halted_at=now(),halt_reason='bounce_rate',halt_rate=0.2,
@@ -157,6 +162,29 @@ where id=pg_temp.s17(8);
 set local role provena_web;
 select is(private.load_campaign_sending_state(pg_temp.s17(2),pg_temp.s17(1),pg_temp.s17(4))#>>'{providerCampaigns,0,mailboxHealthHalt,reason}',
   'bounce_rate','mailbox-scoped health halt is distinct from local campaign status');
+set local role provena_migrator;
+-- Reuse the second mailbox only after the original failed-transition checks.
+-- A new queued generation has no current transition or provider observation;
+-- the previous failed transition remains immutable historical evidence.
+update app.provider_campaigns set launch_state='queued',desired_generation=2,
+  observed_generation=default,observed_state=default,last_reconciled_at=default
+where id=pg_temp.s17(17);
+set local role provena_web;
+select is(private.load_campaign_sending_state(pg_temp.s17(2),pg_temp.s17(1),pg_temp.s17(4))#>>'{providerCampaigns,1,launchState}',
+  'queued','a queued provider campaign remains visible before the worker observes it');
+select is(private.load_campaign_sending_state(pg_temp.s17(2),pg_temp.s17(1),pg_temp.s17(4))#>'{providerCampaigns,1,observedGeneration}',
+  'null'::jsonb,'queued progress preserves the default null raw observed generation');
+select is(private.load_campaign_sending_state(pg_temp.s17(2),pg_temp.s17(1),pg_temp.s17(4))#>'{providerCampaigns,1,currentEvidence}',
+  '{"generation":false,"serializedVersion":false,"authorizationWindow":false}'::jsonb,
+  'queued unobserved progress returns exactly three false JSON booleans');
+select is(private.load_campaign_sending_state(pg_temp.s17(2),pg_temp.s17(1),pg_temp.s17(4))#>'{providerCampaigns,1,latestTransition}',
+  'null'::jsonb,'the previous failed generation is not presented as the queued generation transition');
+set local role provena_migrator;
+update app.provider_campaigns set observed_generation=desired_generation
+where id=pg_temp.s17(16);
+set local role provena_web;
+select is(private.load_campaign_sending_state(pg_temp.s17(2),pg_temp.s17(1),pg_temp.s17(4))#>'{providerCampaigns,0,currentEvidence,generation}',
+  'true'::jsonb,'a matching observed generation still produces true evidence rather than a constant false');
 set local role provena_migrator;
 update app.provider_campaigns set retired_at=now() where id=pg_temp.s17(17);
 set local role provena_web;

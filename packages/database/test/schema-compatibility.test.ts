@@ -13,10 +13,10 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts the reply classification prompt activation after Triage decisions", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260917060000");
-    // Activating the reviewed prompt changes a lifecycle timestamp only, so the
-    // web minimum stays at Triage decisions and submission.
+  it("accepts the sending evidence repair without changing runtime floors", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260918002956");
+    // The repair restores the existing boolean evidence contract, so the web
+    // minimum stays at Triage decisions and submission.
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917050000");
     // The worker attaches late reply content through a command the late reply
     // content revision adds; nothing it runs today needs a later revision.
