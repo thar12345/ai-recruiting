@@ -312,7 +312,9 @@ That Launch card reads provider progress through the protected
 `private.load_campaign_sending_state` projection. It shows one row per current
 provider campaign, keeps joining or warming setup mailboxes visible before a
 provider campaign exists, and treats generation, serialized version and the
-database-observed authorization window as independent evidence. Unknown,
+database-observed authorization window as independent evidence. Before the first
+provider observation, generation evidence is false and the raw observation stays
+absent, so queued and failed launches retain their progress display. Unknown,
 ambiguous, failed, missing and health-halted states never become Live by
 inference. The release runtime gate remains checked default-off, so controls
 stay visibly unavailable until the reviewed runtime is deployed.

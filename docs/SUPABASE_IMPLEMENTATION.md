@@ -430,7 +430,7 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260918140000`, the web minimum is `20260918134549`,
+The checked maximum is `20260918150000`, the web minimum is `20260918134549`,
 the worker minimum is `20260918120000`, and the database compatibility floor is
 `20260917042941`,
 because the Strategy and Sourcing lane removal dropped tables and functions
@@ -464,7 +464,9 @@ exact reader of the thread document needs the reply-send facts' new
 `recipientSuppressed` key, and the worker's exact reader of a claim refusal
 needs `thread_closed`. The stored floor still does not move. The enrollment
 control read-back millisecond revision rewrites one settlement function body
-without moving a table, signature or grant, so it moves no minimum either. The late
+without moving a table, signature or grant, so it moves no minimum either. The
+Sending evidence repair returns false for an unobserved generation, restoring the
+existing protected read contract without moving any minimum. The late
 reply content revision raised the
 worker minimum, because the worker calls the command it adds, and not the floor,
 because both reply writers keep their signatures and an older worker reads the

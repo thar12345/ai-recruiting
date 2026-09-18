@@ -25,7 +25,10 @@ import { cleanUpWithoutOutranking } from "../../../scripts/local/cleanup-diagnos
 import { localWorkerDatabaseUrl } from "../../../scripts/local/environment.js";
 import { createInstantlyWebhookHandler } from "../src/app/api/webhooks/instantly/[connectionPublicId]/handler.js";
 import { createReconcileSending } from "../src/inngest/reconcile-sending.js";
-import { createSendingWebhookRecoveryRuntime } from "../src/lib/sending-history.js";
+import {
+  createSendingInboundHistoryReducer,
+  createSendingWebhookRecoveryRuntime,
+} from "../src/lib/sending-history.js";
 import {
   createProcessWebhookInbox,
   type ProcessWebhookInboxDatabase,
@@ -1264,7 +1267,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
           reply_text: "I am interested.",
           step: 1,
           timestamp: fixtureTime(5 * 60).toISOString(),
-          thread_id: "matched-thread-" + matched.enrollmentId,
+          // Observed reply webhooks can carry the body and enrollment but no thread.
           workspace: "m12-workspace",
         }),
         headers: { Authorization: "Bearer " + secret },
@@ -1321,6 +1324,145 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
       unknown: 0,
       unmatched: 0,
     });
+
+    // Regression for the actual provider shape: the webhook already has the
+    // body, while a later history observation supplies the thread with no lead
+    // ID. Both observations must converge on the same message and reply without
+    // inventing original webhook evidence or duplicating downstream intent.
+    const readMatchedReply = async () => {
+      await owner.query("begin");
+      transactionOpen = true;
+      await owner.query("set local role provena_migrator");
+      const snapshot = await owner.query<{
+        message_id: string;
+        reply_id: string;
+        body_text: string;
+        content_availability: string;
+        external_thread_id: string | null;
+        external_thread_id_evidence: string | null;
+        message_count: number;
+        reply_count: number;
+        handoff_count: number;
+        pending_handoff_count: number;
+        handoff_event_count: number;
+        stop_count: number;
+        pending_reply_stop_count: number;
+      }>(
+        `select message.id::text as message_id,reply.message_id::text as reply_id,
+           message.body_text,message.content_availability,
+           conversation.external_thread_id,reply.external_thread_id_evidence,
+           (select count(*)::integer from app.messages m
+             where m.conversation_id=conversation.id) as message_count,
+           (select count(*)::integer from app.replies r join app.messages m
+             on m.id=r.message_id where m.conversation_id=conversation.id) as reply_count,
+           (select count(*)::integer from app.reply_classification_handoffs h
+             where h.message_id=message.id) as handoff_count,
+           (select count(*)::integer from app.reply_classification_handoffs h
+             where h.message_id=message.id and h.state='pending') as pending_handoff_count,
+           (select count(*)::integer from app.outbox_events e
+             where e.aggregate_type='reply' and e.aggregate_id=message.id
+               and e.event_type='provena/reply.classify.requested.v1') as handoff_event_count,
+           (select count(*)::integer from app.enrollment_control_transitions t
+             where t.sequence_enrollment_id=$3::uuid) as stop_count,
+           (select count(*)::integer from app.enrollment_control_transitions t
+             where t.sequence_enrollment_id=$3::uuid and t.kind='stop'
+               and t.cause='reply' and t.state='pending') as pending_reply_stop_count
+         from app.messages message join app.replies reply on reply.message_id=message.id
+         join app.conversations conversation on conversation.id=message.conversation_id
+         where message.provider_connection_id=$1::uuid
+           and message.external_message_id=$2::text`,
+        [connectionId, matchedExternalMessageId, matched.enrollmentId],
+      );
+      await owner.query("commit");
+      transactionOpen = false;
+      assert.equal(snapshot.rows.length, 1);
+      return snapshot.rows[0]!;
+    };
+    const beforeHistory = await readMatchedReply();
+    assert.deepEqual(beforeHistory, {
+      message_id: beforeHistory.message_id,
+      reply_id: beforeHistory.reply_id,
+      body_text: "I am interested.",
+      content_availability: "available",
+      external_thread_id: null,
+      external_thread_id_evidence: null,
+      message_count: 1,
+      reply_count: 1,
+      handoff_count: 1,
+      pending_handoff_count: 1,
+      handoff_event_count: 1,
+      stop_count: 1,
+      pending_reply_stop_count: 1,
+    });
+    const history = createSendingHistoryRepository(query, async () => []);
+    const inboundHistory = createSendingInboundHistoryReducer({
+      alerts: { raise: database.raise },
+      identity: { findEnrollment: repository.findSendingEnrollment },
+      replies: replyRepository,
+      store: {
+        recordInboundObservation: history.recordInboundObservation,
+        recordReplyContent: replyRepository.recordReplyContent,
+        recordUnattributedInbound: replyRepository.recordUnattributedInbound,
+      },
+    });
+    const matchedThreadId = "matched-thread-" + matched.enrollmentId;
+    for (let replay = 0; replay < 2; replay += 1) {
+      const reduced = await inboundHistory.reduce({
+        claim: {
+          cursor: null,
+          cursorId: randomUUID(),
+          kind: "inbound",
+          mailboxEmail: matched.mailboxAddress,
+          previousCursors: [],
+          providerCampaignId: matched.externalCampaignId,
+          providerConnectionId: connectionId,
+          scanLowerBound: fixtureTime(0),
+          scanUpperBound: fixtureTime(5 * 60 + 3),
+          watermarkAt: null,
+        },
+        observation: {
+          id: matchedExternalMessageId,
+          externalMessageId: "<synthetic-rfc-message@example.com>",
+          externalConversationId: matchedThreadId,
+          campaignId: matched.externalCampaignId,
+          leadId: null,
+          leadEmail: matched.leadEmail,
+          mailboxEmail: matched.mailboxAddress,
+          direction: "inbound",
+          createdAt: fixtureTime(5 * 60 + 2).toISOString(),
+          occurredAt: fixtureTime(5 * 60 - 1).toISOString(),
+          fromEmail: matched.leadEmail,
+          toEmails: [matched.mailboxAddress],
+          subject: "Re: Matched role",
+          bodyText: "I am interested.",
+          bodyHtml: null,
+          providerStep: "0_0_0",
+          rawType: 2,
+        },
+        observedAt: fixtureTime(5 * 60 + 3),
+      });
+      assert.equal(reduced.outcome, "applied");
+      const redelivery = await new InngestTestEngine({
+        function: createProcessWebhookInbox(
+          inngest(),
+          database,
+          { claimToken: randomUUID, now: () => fixtureTime(5 * 60 + 4) },
+          { record: (fields) => telemetry.push(fields) },
+        ),
+      }).execute({
+        events: [
+          {
+            data: matchedAccepted.rows[0]!.data,
+            name: "provena/webhook.process.requested.v1",
+          },
+        ],
+      });
+      assert.equal(redelivery.error, undefined);
+      assert.deepEqual(await readMatchedReply(), {
+        ...beforeHistory,
+        external_thread_id: matchedThreadId,
+      });
+    }
 
     await owner.query("begin");
     transactionOpen = true;
