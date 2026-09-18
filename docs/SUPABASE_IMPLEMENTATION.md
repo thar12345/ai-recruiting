@@ -430,7 +430,7 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260918002956`, the web minimum is `20260917080000`,
+The checked maximum is `20260918002956`, the web minimum is `20260917100000`,
 and the worker minimum is `20260917070000`. The database compatibility floor
 is `20260917042941`,
 because the Strategy and Sourcing lane removal dropped tables and functions
@@ -442,8 +442,11 @@ Members rows does the same for that facet. The Triage reply send revision raises
 both deployable minimums: the web reads the thread's reply-send facts, and the
 reply-send worker claims, records, settles and lists the sends due through
 commands that revision adds, so an ordered rollout applies the migration,
-deploys the worker, then deploys the web. The reply classification prompt
-activation changes a lifecycle timestamp only and moves no minimum. The Sending
+deploys the worker, then deploys the web. The reply classification and
+submission note prompt activations change a lifecycle timestamp only and move
+no minimum. The reply sender address revision raises only the web minimum again,
+because it adds one key inside the reply-send facts the web already reads and a
+second address arm to the sent reply in the thread's history. The Sending
 evidence repair returns false for an unobserved generation, restoring the
 existing protected read contract without moving any minimum. The late
 reply content revision raised the

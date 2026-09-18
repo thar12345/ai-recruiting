@@ -533,7 +533,12 @@ function thread(overrides: Record<string, unknown> = {}) {
       recipientUnverified: false,
       replyComposer: {
         answerableReplyMessageId: ids.conversation,
-        sender: { firstName: "Sam", lastName: "Lee", title: "Head of Talent" },
+        sender: {
+          address: "sam@mail.warp.example",
+          firstName: "Sam",
+          lastName: "Lee",
+          title: "Head of Talent",
+        },
         subject: "Re: Platform role at Warp",
       },
       replySendBlockedBySiblingThread: false,

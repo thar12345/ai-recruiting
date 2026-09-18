@@ -22,7 +22,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 
-import type { TriageBanner } from "../view-model";
+import { triageCandidateFirstName, type TriageBanner } from "../view-model";
 import { triageMutationAttribute } from "./triage-page-props";
 
 type Tone = "info" | "success" | "warning";
@@ -38,6 +38,8 @@ function bannerTone(banner: TriageBanner): Tone {
     case "awaiting_content":
     case "classification_failed":
     case "reopened_after_not_interested":
+    case "reply_may_have_sent":
+    case "reply_not_sent":
     case "stop_unconfirmed":
       return "warning";
     case "submitted":
@@ -125,6 +127,22 @@ function BannerText({ banner }: { banner: TriageBanner }) {
       return t("banners.stopping");
     case "stop_unconfirmed":
       return t("banners.stopUnconfirmed");
+    case "reply_sending":
+      return t("banners.replySending");
+    case "reply_may_have_sent":
+      return t("banners.replyMayHaveSent");
+    case "reply_not_sent":
+      return t("banners.replyNotSent", {
+        reason:
+          banner.reason === "person_suppressed"
+            ? t("banners.replyNotSentReason.person_suppressed", {
+                company: banner.companyName ?? t("people.thisCompany"),
+                first:
+                  triageCandidateFirstName(banner.candidateName) ??
+                  t("people.theCandidate"),
+              })
+            : t(`banners.replyNotSentReason.${banner.reason}`),
+      });
     case "tagged":
       if (banner.tag === "alternate_email") {
         return banner.alternateAddress === null
@@ -168,6 +186,7 @@ export function ThreadBanners({
   changeTagRef,
   classifyAgainPending,
   onChangeTag,
+  onEditKeptReply = null,
   onTryAgain,
 }: {
   banners: readonly TriageBanner[];
@@ -175,6 +194,8 @@ export function ThreadBanners({
   changeTagRef: Ref<HTMLButtonElement>;
   classifyAgainPending: boolean;
   onChangeTag: () => void;
+  /** TS58's Edit and resend; null while no composer can open for it. */
+  onEditKeptReply?: ((trigger: HTMLButtonElement) => void) | null;
   onTryAgain: () => void;
 }) {
   const t = useTranslations("Product.Triage");
@@ -208,6 +229,15 @@ export function ThreadBanners({
             </Link>
           ) : banner.kind === "submitted" && banner.note !== null ? (
             <SubmissionNote note={banner.note} />
+          ) : banner.kind === "reply_not_sent" && onEditKeptReply !== null ? (
+            <Button
+              onClick={(event) => onEditKeptReply(event.currentTarget)}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              {t("banners.editAndResend")}
+            </Button>
           ) : banner.kind === "tagged" && changeTagOffered ? (
             <Button
               onClick={onChangeTag}

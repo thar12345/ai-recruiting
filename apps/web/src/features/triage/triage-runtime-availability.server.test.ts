@@ -12,6 +12,7 @@ vi.mock("@provena/config/web-server", () => ({
 import {
   triageClassifierEnabled,
   triageInboxEnabled,
+  triageReplySendEnabled,
 } from "./triage-runtime-availability.server";
 
 afterEach(() => vi.clearAllMocks());
@@ -19,11 +20,13 @@ afterEach(() => vi.clearAllMocks());
 describe.each([
   ["triageInboxEnabled", triageInboxEnabled],
   ["triageClassifierEnabled", triageClassifierEnabled],
+  ["triageReplySendEnabled", triageReplySendEnabled],
 ] as const)("%s", (field, read) => {
   it.each([false, true])("returns the parsed web decision %s", (enabled) => {
     mocks.loadWebServerConfig.mockReturnValue({
       triageClassifierEnabled: !enabled,
       triageInboxEnabled: !enabled,
+      triageReplySendEnabled: !enabled,
       [field]: enabled,
     });
 

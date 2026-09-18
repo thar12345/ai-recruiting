@@ -13,12 +13,15 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts the sending evidence repair after Triage outcomes on Members rows", () => {
+  it("accepts the sending evidence repair after the Triage reply sender address", () => {
+    // The Sending repair restores boolean evidence for a queued provider
+    // generation after the additive Triage reply sender address revision.
     expect(MAX_SCHEMA_REVISION).toBe("20260918002956");
-    // The web reads the Members facet's new per-enrollment Triage outcome,
-    // which an earlier web runtime's exact reader rejects, beside the thread
-    // document's reply-send facts an earlier database does not fill.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917080000");
+    // The web reads that address on the composer's sender and on a sent reply
+    // in the history, which an earlier database does not fill, beside the
+    // Members facet's per-enrollment Triage outcome an earlier web runtime's
+    // exact reader rejects.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917100000");
     // The reply-send worker claims, records, settles and lists due sends
     // through commands the reply-send revision adds, so a worker runtime
     // cannot run against a database older than that revision.

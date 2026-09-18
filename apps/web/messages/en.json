@@ -2755,7 +2755,10 @@
         "alsoWaiting": "Also waiting on {roles} (replied here)",
         "identityConflict": "One message may belong to this conversation but could not be attached. An operator has been notified.",
         "showQuoted": "Show quoted text",
-        "hideQuoted": "Hide quoted text"
+        "hideQuoted": "Hide quoted text",
+        "replySentBy": "{name} · {address} · {date} · Reply sent by {member}",
+        "replySentByNoAddress": "{name} · {date} · Reply sent by {member}",
+        "replySentByUnnamedNoAddress": "{name} · {date} · Reply sent by a Member"
       },
       "banners": {
         "aiLabel": "Labelled {label} by the assistant: {rationale}",
@@ -2792,7 +2795,21 @@
         "changeTag": "Change tag",
         "openCompanyPage": "Open Company page",
         "viewNote": "View note",
-        "noteTitle": "Submit note"
+        "noteTitle": "Submit note",
+        "replySending": "Sending your reply…",
+        "replyMayHaveSent": "Your reply may have been sent. We are checking with Instantly and will not send it twice.",
+        "replyNotSent": "Your reply was not sent: {reason}. Your text is kept below.",
+        "replyNotSentReason": {
+          "person_suppressed": "{first} is suppressed at {company}",
+          "mailbox_unusable": "the mailbox is not usable",
+          "provider_disconnected": "Instantly is not connected",
+          "recipient_unverified": "the address they wrote from was never verified",
+          "expired": "it waited more than a day to go out",
+          "lost": "Instantly did not confirm it and no sent copy was found",
+          "provider_refused": "Instantly refused it",
+          "could_not_send": "it could not be sent"
+        },
+        "editAndResend": "Edit and resend"
       },
       "actions": {
         "region": "Decisions",
@@ -2807,7 +2824,15 @@
           "conflictUnnamed": "Changed just now. Reload to continue.",
           "unknown_state": "Decisions are off until this thread's state is known.",
           "submission_in_flight": "Submit is off: a submission is already with the client.",
-          "already_suppressed": "Already suppressed at {company}."
+          "already_suppressed": "Already suppressed at {company}.",
+          "reply_send_disabled": "Reply is off: reply sending is not enabled here.",
+          "mailbox_unusable": "Reply is off: this mailbox is not usable.",
+          "provider_disconnected": "Reply is off: Instantly is not connected.",
+          "person_suppressed": "Reply is off: this person is suppressed at {company}.",
+          "reply_in_flight": "Reply is off while we confirm the last one.",
+          "reply_in_flight_elsewhere": "Reply is off while we confirm a reply on another thread with this candidate.",
+          "recipient_unverified": "Reply is off: they wrote from an address we never wrote to, so suppression cannot be checked.",
+          "no_inbound_to_answer": "Reply is off: there is no reply here to answer."
         },
         "reload": "Reload",
         "closed": {
@@ -2911,7 +2936,9 @@
             "too_generic": "Too generic",
             "wrong_emphasis": "Wrong emphasis",
             "misses_what_they_said": "Misses what they said",
-            "too_long": "Too long"
+            "too_long": "Too long",
+            "wrong_tone": "Wrong tone",
+            "does_not_answer_question": "Does not answer their question"
           },
           "textLabel": "Anything else",
           "wantedLabel": "What you want instead (optional)",
@@ -2936,6 +2963,30 @@
         "recordedNow": "Recorded now. Delivered to the client's Slack when that connection is set up.",
         "roleBrainUnapproved": "Submit is off until the Role Brain is approved.",
         "draftNotUsable": "That draft can no longer be used. Your note is kept."
+      },
+      "reply": {
+        "region": "Reply to {candidate}",
+        "replyAs": "Reply as {name} · {address}",
+        "senderFixed": "Sender cannot be changed",
+        "bodyLabel": "Your reply",
+        "drafting": "Drafting a reply…",
+        "assistantDraft": "Assistant draft",
+        "writeItMyself": "Write it myself",
+        "closing": "Signs off as {name}, {title} @ {company}. This does not restart the sequence.",
+        "regenerate": "Regenerate",
+        "failed": "Could not draft the reply: {reason}. Write it yourself or try again.",
+        "groundingRefused": "Could not draft the reply: the draft said something a reply may not say. Write it yourself or try again.",
+        "tryAgain": "Try again",
+        "wroteAgain": "{first} wrote again while you were typing. Read it before sending.",
+        "changed": "This thread changed while you were typing. Read it, then send again.",
+        "tooLong": "Keep the reply to 4,000 characters or fewer.",
+        "markup": "Write the reply as plain text, without HTML.",
+        "variable": "Remove the placeholder in curly braces: nothing fills it in a reply.",
+        "suppressionChecked": "Suppression is checked again before this goes out.",
+        "discard": "Discard",
+        "send": "Send reply",
+        "pending": "Sending…",
+        "draftReplaced": "That draft was already replaced. Your text is kept; send it or write it yourself."
       },
       "unmatched": {
         "header": "{name} · {address}",

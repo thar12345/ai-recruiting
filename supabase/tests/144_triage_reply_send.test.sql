@@ -32,7 +32,7 @@
 -- - an elapsed lease and a send queued a day ago (time passing) and the reply prompt's activation (a
 --   later, separate seed, as suites 135 and 141 activate theirs).
 begin;
-select plan(98);
+select plan(99);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -725,11 +725,12 @@ select is(
     'recipientUnverified', false,
     'replyComposer', pg_catalog.jsonb_build_object(
       'answerableReplyMessageId', pg_temp.m('r1'),
-      'sender', '{"firstName": "Sender", "lastName": "Synthetic1", "title": "Head of Talent"}'::jsonb,
+      'sender', '{"address": "replier1@triage-reply-1.example.test", "firstName": "Sender",
+        "lastName": "Synthetic1", "title": "Head of Talent"}'::jsonb,
       'subject', 'Re: Synthetic subject'),
     'replySendBlockedBySiblingThread', false,
     'submissionInFlight', false),
-  'the thread read offers Reply: a usable mailbox, a connected provider, the composer''s sender and subject, and no send yet');
+  'the thread read offers Reply: a usable mailbox, a connected provider, the composer''s sender with the address it replies from, its subject, and no send yet');
 select ok(
   (private.load_triage_thread(pg_temp.tid(11), pg_temp.tid(1), pg_temp.k('c1')) #> '{thread,availability,replySend}')
     = 'true'::jsonb
@@ -915,6 +916,20 @@ select ok(
   and exists(select 1 from app.audit_events where action = 'triage.reply_send_sent'
     and resource_id = pg_temp.k('send-1') and after_json::text not like '%remote-first%'),
   'the draft it was written from is sent, the thread''s last message moves and the send is audited without text');
+set local role provena_web;
+insert into tr select 'thread-1-sent',
+  private.load_triage_thread(pg_temp.tid(11), pg_temp.tid(1), pg_temp.k('c1')) #> '{thread,messages}';
+set local role provena_migrator;
+select is(
+  (select pg_catalog.jsonb_build_object(
+     'senderKind', message ->> 'senderKind',
+     'senderDisplayName', message ->> 'senderDisplayName',
+     'senderAddress', message ->> 'senderAddress')
+   from pg_catalog.jsonb_array_elements(pg_temp.d('thread-1-sent')) as message
+   where message ->> 'messageId' = pg_temp.k('msg-1')::text),
+  pg_catalog.jsonb_build_object('senderKind', 'member', 'senderDisplayName', 'Reply synthetic CPL',
+    'senderAddress', (select mailbox_address from ts where slot = 1)),
+  'the sent reply names the Member who sent it and the mailbox address it left from');
 select ok(
   pg_temp.dv('record-1-replay', 'outcome') = 'replayed'
   and pg_temp.du('record-1-replay', 'message_id') = pg_temp.k('msg-1')

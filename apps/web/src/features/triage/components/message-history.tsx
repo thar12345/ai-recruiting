@@ -46,6 +46,12 @@ function senderName(
   thread: TriageThreadView,
   t: Translate,
 ): string {
+  if (message.senderKind === "member") {
+    // A reply goes out as the thread's mailbox person; the Member who sent it
+    // is named on the sender line.
+    const sender = thread.actionRow.replyComposer?.sender ?? null;
+    if (sender !== null) return `${sender.firstName} ${sender.lastName}`;
+  }
   if (message.senderDisplayName !== null) return message.senderDisplayName;
   if (message.direction === "inbound") {
     return (
@@ -59,6 +65,7 @@ function senderName(
 
 function senderLine(
   message: TriageThreadMessage,
+  thread: TriageThreadView,
   name: string,
   t: Translate,
   format: Format,
@@ -75,17 +82,23 @@ function senderLine(
       : t("messages.inboundSender", { date, name });
   }
   const date = format.dateTime(at, "dayMonth");
+  if (message.senderKind === "member") {
+    // A reply's mailbox rides its `from` participant, which the read projects
+    // here. The thread's `receivingMailboxAddress` is an unmatched thread's
+    // receiving mailbox, and is null on every thread a reply can leave from.
+    const { senderAddress: address } = message;
+    const member = message.senderDisplayName;
+    if (member === null) {
+      return address === null
+        ? t("messages.replySentByUnnamedNoAddress", { date, name })
+        : t("messages.replySentByUnnamed", { address, date, name });
+    }
+    return address === null
+      ? t("messages.replySentByNoAddress", { date, member, name })
+      : t("messages.replySentBy", { address, date, member, name });
+  }
   if (message.senderAddress === null) {
     return t("messages.inboundSender", { date, name });
-  }
-  if (message.senderKind === "member") {
-    // The read does not yet name the Member who sent a reply; the named
-    // screens form returns with the reply send that records one.
-    return t("messages.replySentByUnnamed", {
-      address: message.senderAddress,
-      date,
-      name,
-    });
   }
   return message.stepPosition !== null && message.stepCount !== null
     ? t("messages.outboundSender", {
@@ -234,7 +247,7 @@ function MessageItem({
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <p className="type-card-title break-words">
-            {senderLine(message, name, t, format)}
+            {senderLine(message, thread, name, t, format)}
           </p>
           {message.direction === "inbound" && message.addressDiffers ? (
             <Badge variant="info">{t("pills.different_address")}</Badge>

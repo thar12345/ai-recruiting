@@ -292,6 +292,133 @@ export type SubmitFromTriageActionState =
     >;
 
 /**
+ * TRI-16's Reply composer (§J). The reply draft is read and polled like the
+ * Submit note's; the send only queues, and the thread read reports what the
+ * worker made of it.
+ */
+
+export type ReplyDraftFailureReason =
+  | TriageClassificationFailureReason
+  /** The draft said something a reply may not say, so it was withheld. */
+  | "grounding_refused";
+
+export type ReplyDraft = Readonly<{
+  draftId: string;
+  /** The reply the draft answers. */
+  sourceReplyMessageId: string;
+  text: string;
+}>;
+
+/**
+ * The newest reply draft job and draft for the thread's candidacy, which may
+ * answer another thread or an older reply: the composer compares both source
+ * replies with the one a send would answer. A draft that was already sent is
+ * not offered again, so it reads as none.
+ */
+export type ReplyDraftView = Readonly<{
+  draft: ReplyDraft | null;
+  /** The newest job's reply; null when there is no job. */
+  jobSourceReplyMessageId: string | null;
+}> &
+  (
+    | Readonly<{ kind: "idle" }>
+    | Readonly<{ kind: "drafting" }>
+    | Readonly<{ kind: "failed"; reason: ReplyDraftFailureReason }>
+  );
+
+export type LoadReplyDraftStateActionState =
+  | Readonly<{ draft: ReplyDraftView; status: "loaded" }>
+  | TriageStaleActionState
+  | Refusal<CommonRefusalCode>;
+
+export type RequestReplyDraftInput = Readonly<{
+  /** Null asks for a first draft; a regeneration carries what was wrong. */
+  complaint: Readonly<{
+    /** `triageReplyDraftComplaints` codes. */
+    chips: readonly string[];
+    text: string;
+    wanted: string;
+  }> | null;
+  conversationId: string;
+  idempotencyKey: string;
+  /** Required with a complaint, null without one. */
+  previousDraftId: string | null;
+}>;
+
+export type RequestReplyDraftActionState =
+  | Readonly<{ status: "drafting" }>
+  /** Nothing was queued: the reply prompt is not active here. */
+  | Readonly<{ reason: ReplyDraftFailureReason; status: "failed" }>
+  | TriageStaleActionState
+  | Refusal<
+      | CommonRefusalCode
+      | "idempotency_conflict"
+      | "invalid"
+      | "reason_required"
+      | "text_too_long"
+    >;
+
+export type DiscardReplyDraftInput = Readonly<{
+  draftId: string;
+  idempotencyKey: string;
+}>;
+
+export type DiscardReplyDraftActionState =
+  /** Discarded now or already; the next open drafts afresh. */
+  | Readonly<{ status: "discarded" }>
+  | Refusal<
+      | CommonRefusalCode
+      /** Sent, submitted or frozen on a live send: it stays as it is. */
+      | "conflict"
+      | "invalid"
+    >;
+
+/**
+ * Why a reply cannot be queued now. Each is a §F reason line as well as a
+ * refusal, because the command re-checks what the read showed.
+ */
+export type TriageReplyBlockReason =
+  | "mailbox_unusable"
+  | "no_inbound_to_answer"
+  | "person_suppressed"
+  | "provider_disconnected"
+  | "recipient_unverified"
+  | "reply_send_disabled"
+  | "send_in_flight";
+
+export type SendTriageReplyInput = Readonly<{
+  /** Plain text; the domain reply sanitiser decides again on the server. */
+  bodyText: string;
+  conversationId: string;
+  /** The draft the text started from, even when edited; null by hand. */
+  draftId: string | null;
+  expectedLockVersion: number;
+  idempotencyKey: string;
+}>;
+
+export type SendTriageReplyActionState =
+  /** TS57: nothing has gone out yet; the worker sends and confirms. */
+  | Readonly<{ status: "queued" }>
+  /**
+   * The thread moved since it loaded, most often because the candidate wrote
+   * again. Nothing was queued; the text is kept and the read is refreshed.
+   */
+  | Readonly<{ status: "changed" }>
+  /** `thread_closed` or `thread_unmatched`. */
+  | TriageStaleActionState
+  | Readonly<{ reason: TriageReplyBlockReason; status: "blocked" }>
+  | Refusal<
+      | CommonRefusalCode
+      | "idempotency_conflict"
+      | "invalid"
+      /** The reply sanitiser's refusals, drawn against Your reply. */
+      | "body_empty"
+      | "body_markup"
+      | "body_too_long"
+      | "body_variable"
+    >;
+
+/**
  * TRI-11's unmatched workspace. The search lists the published candidates on
  * the Role the receiving mailbox belongs to, same address first.
  */
