@@ -4,12 +4,13 @@ set local statement_timeout = '120s';
 set role provena_migrator;
 set search_path = '';
 
--- The floor stays where `20260918160000` put it. Nothing here removes a door an
--- older build calls: the due listing keeps doing the same per-send maintenance
--- it did before, so a worker built before this revision behaves exactly as it
--- does today and needs no cutover.
+-- The floor stays where `20260918180000` put it when it dropped the
+-- `timestamptz` signature of `admit_triage_reply_history_read`. Nothing here
+-- removes a door an older build calls: the due listing keeps doing the same
+-- per-send maintenance it did before, so a worker built before this revision
+-- behaves exactly as it does today and needs no cutover.
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20260918170000','20260918160000',null);
+values('20260918190000','20260918180000',null);
 
 -- ---------------------------------------------------------------------------
 -- A queued reply send must reach a terminal state with the provider gates off

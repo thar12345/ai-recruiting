@@ -280,18 +280,26 @@ export type SweepStuckTriageReplySendsResult = Readonly<{
 }>;
 
 export interface TriageReplySendStorePort {
-  /** One connection-wide reservation for each physical sent-history page. */
+  /**
+   * One connection-wide reservation for each physical sent-history page. The
+   * database clock judges how long the caller may wait on the shared budget
+   * row, so the request carries the budget still left rather than a worker
+   * wall-clock deadline the database would compare against its own clock.
+   * `expired` means that budget elapsed and ends the pass; `unavailable` is
+   * scoped to this send alone and skips only it.
+   */
   readonly admitTriageReplyHistoryRead: (
     request: Readonly<{
       sendId: string;
       mailboxAddress: string;
       threadId: string;
-      deadlineAt: Date;
+      /** 1 to 600000 milliseconds. */
+      budgetMs: number;
     }>,
   ) => Promise<
     | Readonly<{ outcome: "admitted" }>
     | Readonly<{ outcome: "deferred"; retryAt: Date }>
-    | Readonly<{ outcome: "unavailable" }>
+    | Readonly<{ outcome: "expired" | "unavailable" }>
   >;
   /** A late response still cools down the connection after its send settles. */
   readonly recordTriageReplyHistoryCooldown: (

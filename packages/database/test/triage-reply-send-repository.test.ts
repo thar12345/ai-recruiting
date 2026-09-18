@@ -55,10 +55,10 @@ describe("shared Triage history admission", () => {
     sendId: ids.send,
     mailboxAddress: "sender@example.test",
     threadId: "provider-thread",
-    deadlineAt: lease,
+    budgetMs: 120_000,
   };
 
-  it.each(["admitted", "unavailable"] as const)(
+  it.each(["admitted", "expired", "unavailable"] as const)(
     "maps %s without a retry time",
     async (outcome) => {
       const { port, execute } = repository([{ outcome, retryAt: null }]);
@@ -66,11 +66,13 @@ describe("shared Triage history admission", () => {
         outcome,
       });
       expect(sql(execute)).toContain("private.admit_triage_reply_history_read");
+      // A duration, never a worker timestamp: the database derives the deadline
+      // it then judges against `clock_timestamp()`.
       expect(execute.mock.calls[0]?.slice(1)).toEqual([
         ids.send,
         command.mailboxAddress,
         command.threadId,
-        lease,
+        command.budgetMs,
       ]);
     },
   );
@@ -102,7 +104,11 @@ describe("shared Triage history admission", () => {
     { sendId: "invalid" },
     { mailboxAddress: "invalid" },
     { threadId: "" },
-    { deadlineAt: new Date(NaN) },
+    { budgetMs: 0 },
+    { budgetMs: -1 },
+    { budgetMs: 1.5 },
+    { budgetMs: 600_001 },
+    { budgetMs: Number.NaN },
   ])("refuses invalid admission input before querying %#", async (change) => {
     const { port, execute } = repository([]);
     await expect(

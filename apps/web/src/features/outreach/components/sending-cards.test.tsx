@@ -1463,10 +1463,17 @@ describe("LaunchCard", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "Pause to edit" })).toBeEnabled();
+    const pause = screen.getByRole("button", { name: "Pause to edit" });
+
+    expect(pause).toBeEnabled();
     expect(
       screen.getByText(/you can request a pause.*instantly may keep sending/iu),
     ).toBeVisible();
+    // The button is actionable here, so its one caveat has to be announced at
+    // the control rather than only sitting on the page beside it.
+    expect(pause).toHaveAccessibleDescription(
+      /you can request a pause.*instantly may keep sending/iu,
+    );
   });
 
   it("says why the campaign cannot be paused when the sequence is unreadable", () => {

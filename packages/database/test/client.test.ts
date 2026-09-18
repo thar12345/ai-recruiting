@@ -235,7 +235,7 @@ describe("runtime database client", () => {
           sendId: outboxEventId,
           mailboxAddress: "sender@example.test",
           threadId: "synthetic-thread",
-          deadlineAt: outboxNow,
+          budgetMs: 120_000,
         }),
       ).rejects.toBeInstanceOf(RuntimeDatabaseError);
       await expect(
@@ -254,7 +254,7 @@ describe("runtime database client", () => {
       sendId: outboxEventId,
       mailboxAddress: "sender@example.test",
       threadId: "synthetic-thread",
-      deadlineAt: outboxNow,
+      budgetMs: 120_000,
     };
     const cooldown = {
       sendId: outboxEventId,
@@ -277,7 +277,7 @@ describe("runtime database client", () => {
       admission.sendId,
       admission.mailboxAddress,
       admission.threadId,
-      admission.deadlineAt,
+      admission.budgetMs,
     ]);
     expect(prismaClient.queryRaw.mock.calls[1]?.slice(1)).toEqual([
       cooldown.sendId,

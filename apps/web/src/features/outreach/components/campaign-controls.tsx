@@ -35,6 +35,7 @@ export function PauseCampaignForm({
   const t = useTranslations("Product.Outreach.sequence.live");
   const tControls = useTranslations("Product.Outreach.sending.launch");
   const feedbackId = useId();
+  const noteId = useId();
   const [state, action, pending] = useActionState(
     pauseCampaignAction,
     idleCampaignReviewState,
@@ -51,7 +52,12 @@ export function PauseCampaignForm({
         <input name="campaignId" type="hidden" value={control.campaignId} />
         <input name="lockVersion" type="hidden" value={control.lockVersion} />
         <input name="roleId" type="hidden" value={control.roleId} />
-        <Button disabled={pending} type="submit" variant="outline">
+        <Button
+          {...(runtimeAvailable ? {} : { "aria-describedby": noteId })}
+          disabled={pending}
+          type="submit"
+          variant="outline"
+        >
           {pending ? (
             <LoaderCircleIcon
               aria-hidden="true"
@@ -64,8 +70,11 @@ export function PauseCampaignForm({
           {pending ? t("pausePending") : t("pause")}
         </Button>
       </form>
+      {/* Pause stays actionable without the release runtime, so its one caveat —
+          that sending may continue until the runtime confirms — has to reach a
+          screen reader at the control, not only as text further down the page. */}
       {!runtimeAvailable ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground" id={noteId}>
           {tControls("pauseRuntimeUnavailable")}
         </p>
       ) : null}

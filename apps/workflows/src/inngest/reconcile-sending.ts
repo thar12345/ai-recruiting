@@ -28,8 +28,10 @@ import {
   type SendingCampaignPort,
   type SendingReleaseEffectAdmissionPort,
   type SendingReplyPort,
+  ambiguousTriageReplySendPageBudget,
   recoverStuckTriageReplySends,
   settleAmbiguousTriageReplySends,
+  type SettleAmbiguousTriageReplySendsStopReason,
   stuckTriageReplySendBatchLimit,
   type TriageReplySendStorePort,
   type SendingWebhookRecoveryStore,
@@ -55,7 +57,23 @@ const reconcileRequestedTrigger = Object.freeze({
 });
 
 const runBudgetMilliseconds = 200_000;
-const emailEndpointBudget = 20;
+/**
+ * The durable sixty-second connection window
+ * `private.admit_sending_email_endpoint_read_internal` enforces.
+ */
+const emailEndpointWindowSize = 20;
+/**
+ * Held back from Sending for Triage's ambiguity settlement. Both lanes reserve
+ * from the one ledger and Sending's three resources run first in this run, so
+ * an unreserved window lets them spend all twenty; Triage's first admission is
+ * then refused every run and `provider_lost_no_evidence` never fires. The slice
+ * is one ambiguous send's whole page budget, because a smaller one could never
+ * read a thread's history to its end and so could never conclude anything.
+ */
+const triageReplyHistoryEndpointReservation =
+  ambiguousTriageReplySendPageBudget;
+const emailEndpointBudget =
+  emailEndpointWindowSize - triageReplyHistoryEndpointReservation;
 const leaseSeconds = 240;
 const overlapMilliseconds = 15 * 60_000;
 const pageSize = 100;
@@ -181,9 +199,11 @@ export type ReconcileTriageStuckSendsSummary = Readonly<{
 
 /** Counts only: no send, thread or email identifier leaves the step. */
 export type ReconcileTriageAmbiguousSendsSummary = Readonly<{
+  admissionRefused: number;
   deferred: boolean;
   duplicateEvidence: number;
   enabled: boolean;
+  endpointCalls: number;
   failed: boolean;
   failedLost: number;
   historyUnavailable: number;
@@ -191,8 +211,11 @@ export type ReconcileTriageAmbiguousSendsSummary = Readonly<{
   listed: number;
   pendingSecondPass: number;
   recorded: number;
+  /** ISO-8601: a step result crosses Inngest as JSON, so never a `Date`. */
+  retryAt: string | null;
   rowFailures: number;
   settledElsewhere: number;
+  stopReason: SettleAmbiguousTriageReplySendsStopReason | null;
   threadUnbound: number;
 }>;
 
@@ -708,9 +731,11 @@ export function createReconcileSending(
         "settle-ambiguous-triage-reply-sends",
         async (): Promise<ReconcileTriageAmbiguousSendsSummary> => {
           const empty = {
+            admissionRefused: 0,
             deferred: false,
             duplicateEvidence: 0,
             enabled: replySend?.available ?? false,
+            endpointCalls: 0,
             failed: false,
             failedLost: 0,
             historyUnavailable: 0,
@@ -718,10 +743,12 @@ export function createReconcileSending(
             listed: 0,
             pendingSecondPass: 0,
             recorded: 0,
+            retryAt: null,
             rowFailures: 0,
             settledElsewhere: 0,
+            stopReason: null,
             threadUnbound: 0,
-          };
+          } satisfies ReconcileTriageAmbiguousSendsSummary;
           if (
             replySend === undefined ||
             !replySend.available ||
@@ -729,13 +756,23 @@ export function createReconcileSending(
           )
             return Object.freeze(empty);
           if (triageBudgetSpent())
-            return Object.freeze({ ...empty, deferred: true });
+            return Object.freeze({
+              ...empty,
+              deferred: true,
+              stopReason: "deadline" as const,
+            });
           try {
             const result = await settleAmbiguousTriageReplySends(
               { reply: replySend.reply, store: replySend.store },
               {
                 now: dependencies.now,
                 reconcileRunId: triageReconcileRunId,
+                // Whatever Sending left of the shared window, never below the
+                // slice held back for this lane.
+                endpointBudget: Math.max(
+                  triageReplyHistoryEndpointReservation,
+                  emailEndpointWindowSize - summary.endpointCalls,
+                ),
                 deadlineAt: new Date(runStartedAt + runBudgetMilliseconds),
                 shouldContinue: () => !triageBudgetSpent(),
               },
@@ -744,6 +781,7 @@ export function createReconcileSending(
               ...empty,
               ...result,
               deferred: result.deferred > 0,
+              retryAt: result.retryAt?.toISOString() ?? null,
             });
           } catch {
             return Object.freeze({ ...empty, failed: true });
@@ -755,6 +793,7 @@ export function createReconcileSending(
         workflowsLogger.info(
           {
             endpoint_call_count: summary.endpointCalls,
+            endpoint_window_deferred: summary.endpointWindowDeferred,
             lease_lost_count: summary.leaseLost,
             observations_persisted_count: summary.observationsPersisted,
             pages_committed_count: summary.pagesCommitted,
@@ -840,7 +879,15 @@ export function createReconcileSending(
               triageAmbiguousSends.settledElsewhere,
             triage_reply_ambiguous_row_failure_count:
               triageAmbiguousSends.rowFailures,
+            triage_reply_ambiguous_admission_refused_count:
+              triageAmbiguousSends.admissionRefused,
+            triage_reply_ambiguous_endpoint_call_count:
+              triageAmbiguousSends.endpointCalls,
             triage_reply_ambiguous_deferred: triageAmbiguousSends.deferred,
+            // `window_held` is starvation by the Sending lane; `budget_spent`
+            // is this lane spending its own reserved slice.
+            triage_reply_ambiguous_stop_reason: triageAmbiguousSends.stopReason,
+            triage_reply_ambiguous_retry_at: triageAmbiguousSends.retryAt,
             triage_reply_ambiguous_failed: triageAmbiguousSends.failed,
           },
           "reconcile_sending_completed",

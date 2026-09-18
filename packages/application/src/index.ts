@@ -401,6 +401,7 @@ export {
 } from "./outreach-ports.ts";
 export {
   reconcileSendingHistory,
+  sendingHistoryMaximumCooldownMs,
   sendingHistoryMaximumPageSize,
   sendingHistoryResourceKinds,
   unavailableSendingHistoryCursorStore,
@@ -1543,6 +1544,7 @@ export {
   type SettleAmbiguousTriageReplySendsOptions,
   type SettleAmbiguousTriageReplySendsPorts,
   type SettleAmbiguousTriageReplySendsResult,
+  type SettleAmbiguousTriageReplySendsStopReason,
 } from "./triage/settle-ambiguous-sends.ts";
 export {
   dismissUnmatchedReplyOutcomes,

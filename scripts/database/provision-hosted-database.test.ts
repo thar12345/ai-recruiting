@@ -1500,10 +1500,16 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260918160000",
   }),
   Object.freeze({
-    filename: "20260918170000_triage_reply_send_recovery_reach.sql",
-    name: "triage_reply_send_recovery_reach",
+    filename: "20260918180000_bound_shared_history_admission.sql",
+    name: "bound_shared_history_admission",
     statements: Object.freeze(["select 202"]),
-    version: "20260918170000",
+    version: "20260918180000",
+  }),
+  Object.freeze({
+    filename: "20260918190000_triage_reply_send_recovery_reach.sql",
+    name: "triage_reply_send_recovery_reach",
+    statements: Object.freeze(["select 203"]),
+    version: "20260918190000",
   }),
 ]);
 
