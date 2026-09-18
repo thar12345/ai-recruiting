@@ -434,9 +434,15 @@ The checked maximum, worker minimum and database compatibility floor are
 `20260918040000`; the web minimum remains `20260917080000`. The shared history
 budget revision adds protected Triage admission/cooldown commands and requires
 new builds of both deployables: an older enabled Triage worker bypasses the
-shared endpoint quota. Apply the migration and deploy the compatible worker and
-web before enabling replies. This deliberately does not support old runtimes
-against the new database. The earlier Strategy and Sourcing removal also raised
+shared endpoint quota. The floor fails old builds' readiness and ordinary release
+compatibility checks; it does not intercept Inngest requests or stop existing
+work. Before migrating an enabled environment, disable replies, exclude old
+invocation endpoints and drain or stop old workers through a reviewed
+maintenance cutover. Keep replies off while applying the migration and
+promoting compatible worker/web builds, then verify canonical readiness and
+Inngest routing before enabling. The normal additive rollout cannot bridge this
+raised floor automatically; see the deployment contract
+[under Rollback](ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md#rollback). The earlier Strategy and Sourcing removal also raised
 the floor because it dropped tables and functions older runtimes referenced. The Triage, reply stop cascade and
 unmatched-reply Role revisions are additive and do not move the floor. The
 Triage decisions and submission revision raises only the web minimum, because

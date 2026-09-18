@@ -539,6 +539,11 @@ the reservation. The adapter accepts valid numeric or HTTP-date `Retry-After`
 guidance, including delays longer than a day; missing or invalid guidance uses
 a conservative sixty-second cooldown. These are local admission and recovery
 policies, not a claim that provider requests cannot be rate-limited.
+The raised compatibility floor fails old builds' readiness but does not stop
+their handlers. An enabled deployment needs the reviewed
+[maintenance cutover](docs/ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md#shared-sendingtriage-history-budget-cutover)
+before migration; reply sending stays disabled until old workers are retired
+and compatible deployments and Inngest routing are verified.
 Concrete bounded inbound/outbound page processors and a read-only
 subscription inspector are wired into that production route. A
 bounded outbound-attribution processor shares the cursor allowance, preserves

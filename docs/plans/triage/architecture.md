@@ -1110,5 +1110,10 @@ and run deadline. Denial or 429 ends the pass without counting absent evidence.
 for both lanes, including a response arriving after the send settles. The reply
 POST, provider-effect identity, no-resend rule and default-off gate are unchanged.
 Revision `20260918040000` raises the worker minimum and runtime compatibility
-floor so older enabled workers cannot bypass admission; both deployables require
-a compatible build after migration. This is checked source, not live activation.
+floor, making old builds fail readiness and ordinary release compatibility
+checks. This is not an execution fence: readiness does not stop old Inngest
+handlers or already-running work. An enabled environment requires a reviewed
+maintenance cutover that disables replies, excludes old invocation endpoints
+and drains or stops their runs before migration. Keep the gate off until both
+compatible deployables and canonical Inngest routing are verified. No automatic
+draining or live activation is implemented by this change.

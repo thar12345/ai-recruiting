@@ -739,6 +739,23 @@ current candidates. Its source and target head/floor pairs are exact; it is not
 a general production or bootstrap bypass and is forward-recovery only after the
 database starts advancing.
 
+### Shared Sending/Triage history budget cutover
+
+Revision `20260918040000` raises the runtime compatibility floor. Old builds
+fail authenticated readiness and the ordinary release workflow's serving-window
+check. Those checks do not intercept normal Inngest handlers or database methods,
+and do not cancel in-flight requests. An old enabled Triage worker can still
+bypass history admission until its invocation path is retired.
+
+Before applying this revision to an enabled environment, use a separately
+reviewed maintenance cutover: disable reply sending on serving workers, stop new
+invocations to old deployments, and drain or stop their existing runs. Keep the
+reply-send gate off while migrating and promoting compatible workflow/web builds.
+Verify canonical readiness and Inngest registry routing, including exclusion of
+old enabled deployments, before re-enabling. The exact September 14 bridge above
+is not authorization or tooling for this new cutover. This source change does
+not perform a cutover, automatically drain workers or activate the gate.
+
 ## External account prerequisites
 
 The code foundation and local stack need only Git, Node/pnpm, Docker, and the

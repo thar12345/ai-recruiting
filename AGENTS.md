@@ -690,7 +690,11 @@ a missing reply. Its monotonic durable cooldown also blocks Sending reads.
 Refused admission preserves the page cursor. Valid numeric or HTTP-date
 Retry-After guidance is retained, including delays longer than a day; absent or
 invalid guidance produces a conservative sixty-second cooldown. The migration
-raises the runtime compatibility floor so older workers cannot bypass admission.
+raises the runtime compatibility floor so older builds fail readiness and normal
+release compatibility checks. Readiness does not stop existing Inngest handlers.
+An enabled environment needs a reviewed maintenance cutover that disables reply
+sending and excludes/drains old workers before migration; keep the gate off
+until compatible deployments and canonical Inngest routing are verified.
 Its independent subscription step may call Instantly only
 under the configuration and durable-effect gates below. Its database-only step
 does recover due pending Triage handoffs and, before history, scans at most 25
