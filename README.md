@@ -1041,7 +1041,7 @@ effect.
 | `/not-authorized`                  | generic Auth denial transition with logout                                   |
 | `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                       |
 | `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                         |
-| `/roles/[roleId]/sourcing`         | live stored strategy read + by-hand chip removal; chat/approval/run inactive |
+| `/roles/[roleId]/sourcing`         | live stored strategy + chat with a canned agent; approval/run inactive       |
 | `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                     |
 | `/roles/[roleId]/candidates`       | candidate table and detail drawer                                            |
 | `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                          |
@@ -1058,8 +1058,15 @@ diff (`packages/contracts/src/sourcing-search-spec.ts`,
 `packages/application/src/sourcing-search-compiler.ts`) exist as pure,
 provider-free code pinned by golden tests. `/roles/[roleId]/sourcing` above
 now reads a Role's stored strategy through them and saves a by-hand filter
-removal as a new immutable version; the chat composer, approving a version and
-running a search remain honest, disabled surfaces until F3, F5 and F6 land.
+removal as a new immutable version. Its chat is live with a canned,
+provider-free agent (PRO-253): sending a message writes a durable turn through
+`private.request_sourcing_chat_turn`, the generic outbox dispatcher hands it to
+`respond-sourcing-chat-v1`, and the worker answers through
+`packages/integrations/src/sourcing-chat/canned.ts`, appending an immutable
+`prompt_generated` version -- creating the strategy root on a Role's first turn
+-- or leaving the spec unchanged, and naming one of six failure states
+otherwise. F4 replaces only that agent. Approving a version and running a
+search remain honest, disabled surfaces until F5 and F6 land.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

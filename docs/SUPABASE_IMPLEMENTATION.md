@@ -430,10 +430,14 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and the web runtime minimum are `20260917213106`, because
-the web runtime calls the Sourcing workspace read and strategy-edit functions;
-the worker runtime minimum and the database compatibility floor are
-`20260917042941`, the strategy and sourcing lane removal. The Sourcing
+The checked maximum, the web runtime minimum and the worker runtime minimum are
+all `20260918000000`, the sourcing chat turn revision: the web runtime now also
+calls `private.request_sourcing_chat_turn`, and the worker now calls the
+claim/complete/fail/dead-letter chat-turn doors alongside `load_sourcing_workspace`'s
+replacement. The database compatibility floor stays `20260917042941`, the
+strategy and sourcing lane removal, because the new revision is additive: an
+older worker or web runtime that has not yet upgraded still runs against it,
+it simply cannot reach the new chat-turn functions. The Sourcing
 workspace, Triage and reply stop cascade revisions are additive and do not move
 the floor. The email-history
 budget revision advances the floor because older workers lack its mandatory durable

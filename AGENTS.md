@@ -1027,16 +1027,48 @@ none, and can remove one filter chip by hand through
 `private.save_sourcing_strategy_edit`, which appends one immutable
 `human_edit` version under compare-and-swap and re-checks the strict
 approved-and-current Role Brain form at the door rather than trusting the
-tab's lock. Neither function creates a strategy root: `app.strategies` and
-`app.strategy_versions` are the same precreated empty shells, with no new
-table or column, and a Role with none reads as empty and refuses an edit as
-`conflict` -- the first version is F3's future agent turn. The browser never
-computes or posts a spec: `packages/application/src/sourcing-workspace.ts`
-re-reads the workspace, removes the chip in pure code, re-validates and
-re-renders the stored display text, and only then calls the save door. Chat,
-approving a version and running a search remain out of scope and render as
-honest, disabled surfaces (F3, F5, F6) rather than sample data or a fake
-timer.
+tab's lock. The browser never computes or posts a spec:
+`packages/application/src/sourcing-workspace.ts` re-reads the workspace,
+removes the chip in pure code, re-validates and re-renders the stored display
+text, and only then calls the save door.
+
+Chat plumbing with a fake agent is live too (PRO-253). An active Member sends
+a message through `private.request_sourcing_chat_turn`, which writes the turn,
+its AI run, its job run and one identifiers-only outbox row atomically,
+re-checks the same approved-and-current Role Brain form, and carries the
+Company Brain's current version when one exists without waiting on it. A live
+claim on the Role's one active turn refuses a second message as
+`turn_in_flight`, and so does a queued turn younger than one lease horizon,
+which is only waiting for the dispatcher; a job whose lease expired, or that
+sat unclaimed for longer than that horizon, is dead-lettered inside that same
+request, because `respond-sourcing-chat-v1` carries no Inngest retry budget
+and nothing else recovers a delivery that never reached it. `private.claim_sourcing_chat_turn` leases the turn for 180
+seconds under an exact claim token and reloads the Role Brain's (and, when
+present, the Company Brain's) item lines the way the campaign copy claim
+reloads its sources; `private.complete_sourcing_chat_turn` locks
+`app.strategies` for the Role, fails as `sourcing_chat_base_stale` with the
+strategy untouched when the current pointer has moved since the turn's base,
+succeeds with no version appended when the agent's spec is byte-identical to
+the base, and otherwise creates the strategy root when none exists -- this is
+F3's first writer -- and appends one immutable `prompt_generated` version.
+`packages/integrations/src/sourcing-chat/canned.ts` is F3's whole agent: a
+deterministic, provider-free stand-in that never reads the message text,
+returning a fixed spec for a first turn and the base spec plus one fixed chip
+(or unchanged, if that chip is already present) for a later one.
+`apps/workflows/src/inngest/respond-sourcing-chat.ts` is the worker,
+registered on the generic outbox lane alongside campaign copy drafting; its
+`onFailure` is the sole writer of `workflow_retries_exhausted` for this job
+type. F4 (PRO-254) replaces only the agent behind this port; the plumbing,
+including the six named failure states the Sourcing tab's chat renders,
+already exists.
+
+Neither the request nor the strategy-edit door creates a strategy root by
+itself outside a completed chat turn: `app.strategies` and
+`app.strategy_versions` are the same precreated shells F2 found, with no new
+table or column, and a Role with none reads as empty and refuses a human edit
+as `conflict`. Approving a version and running a search remain out of scope
+and render as honest, disabled surfaces (F5, F6) rather than sample data or a
+fake timer.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
