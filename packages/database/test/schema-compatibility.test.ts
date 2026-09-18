@@ -13,13 +13,21 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("requires the revision that removed the Strategy and Sourcing lanes", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260917042941");
-    // Web and worker code no longer references the dropped Strategy/Sourcing
-    // tables and functions, so both floors move to the removal revision; it
-    // follows the additive Triage intake and inbox revision (20260917010000).
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917042941");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917042941");
+  it("accepts the read-back millisecond fix after the Triage hardening", () => {
+    // Confirming an enrollment control read-back observed in the dispatch
+    // millisecond rewrites one function body: no table, signature or grant
+    // moves, so it raises the head and neither minimum.
+    expect(MAX_SCHEMA_REVISION).toBe("20260918140000");
+    // The web's exact reader of the thread document rejects a document without
+    // that key, and it reads the recipient on a sent reply in the history that
+    // an earlier database leaves null.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260918120000");
+    // The claim answers a sixth refusal code, `thread_closed`, which an earlier
+    // worker's exact reader rejects.
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918120000");
+    // Only the web and worker minimums carry these raises, so the stored
+    // compatibility floor does not move past the Strategy and Sourcing removal:
+    // an older runtime still reads the newer database.
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260917042941");
   });
   it.each([

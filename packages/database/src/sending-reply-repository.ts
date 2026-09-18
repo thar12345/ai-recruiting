@@ -1,6 +1,8 @@
 import type {
   ConversationThreadBindingOutcome,
+  InboundObservationStorePort,
   ObservationApplicationOutcome,
+  ReplyContentAttachmentOutcome,
   ReplyCaptureStorePort,
   ReplyHandoffAcknowledgementOutcome,
   ReplyHandoffAcknowledgementStorePort,
@@ -13,7 +15,11 @@ export type SendingReplyQueryExecutor = (
 ) => Promise<unknown>;
 
 export type UnattributedInboundOutcome =
-  "duplicate" | "not_found" | "observation_mismatch" | "recorded";
+  | "duplicate"
+  | "not_found"
+  | "observation_mismatch"
+  | "owner_conflict"
+  | "recorded";
 
 export interface SendingReplyStore
   extends ReplyCaptureStorePort, ReplyHandoffAcknowledgementStorePort {
@@ -32,6 +38,7 @@ export interface SendingReplyStore
       addressDiffers: boolean;
     }>,
   ) => Promise<UnattributedInboundOutcome>;
+  readonly recordReplyContent: InboundObservationStorePort["recordReplyContent"];
 }
 
 const uuidPattern =
@@ -228,7 +235,8 @@ export function createSendingReplyRepository(
       );
       if (
         result.outcome === "not_found" ||
-        result.outcome === "observation_mismatch"
+        result.outcome === "observation_mismatch" ||
+        result.outcome === "owner_conflict"
       )
         return { outcome: result.outcome };
       const messageId = requireUuid(result.messageId);
@@ -296,11 +304,59 @@ export function createSendingReplyRepository(
           "duplicate",
           "not_found",
           "observation_mismatch",
+          "owner_conflict",
           "recorded",
         ].includes(String(result.outcome))
       )
         throw new Error("sending_reply_invalid_result");
       return result.outcome as UnattributedInboundOutcome;
+    },
+
+    async recordReplyContent(input) {
+      const observationId = uuid(input.observationId);
+      const providerConnectionId = uuid(input.providerConnectionId);
+      const correlationId = uuid(input.correlationId);
+      if (
+        observationId === null ||
+        providerConnectionId === null ||
+        correlationId === null ||
+        !date(input.occurredAt) ||
+        typeof input.addressDiffers !== "boolean" ||
+        typeof input.bodyText !== "string" ||
+        !/\S/u.test(input.bodyText) ||
+        typeof input.externalMessageId !== "string" ||
+        input.externalMessageId.trim() === ""
+      )
+        throw new Error("sending_reply_invalid_input");
+      const result = row(
+        await query`
+        select attached.outcome
+        from private.record_reply_content(
+          ${observationId}::pg_catalog.uuid,
+          ${providerConnectionId}::pg_catalog.uuid,
+          ${input.externalMessageId}::pg_catalog.text,
+          ${input.externalThreadId}::pg_catalog.text,
+          ${input.bodyText}::pg_catalog.text,
+          ${input.subject}::pg_catalog.text,
+          ${input.replySenderAddress}::pg_catalog.text,
+          ${input.mailboxAddress}::pg_catalog.text,
+          ${input.occurredAt}::pg_catalog.timestamptz,
+          ${input.addressDiffers}::pg_catalog.bool,
+          ${correlationId}::pg_catalog.uuid
+        ) as attached
+      `,
+      );
+      const outcomes: readonly ReplyContentAttachmentOutcome[] = [
+        "already_available",
+        "attached",
+        "content_conflict",
+        "not_found",
+        "observation_mismatch",
+        "owner_conflict",
+      ];
+      if (!outcomes.includes(result.outcome as ReplyContentAttachmentOutcome))
+        throw new Error("sending_reply_invalid_result");
+      return result.outcome as ReplyContentAttachmentOutcome;
     },
 
     async acknowledge(input) {

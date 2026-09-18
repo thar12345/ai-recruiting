@@ -5,6 +5,8 @@ import { loadOutreachSendingData } from "@/features/outreach/sending-setup-data"
 import { campaignReleaseRuntimeAvailable } from "@/features/outreach/campaign-runtime-availability.server";
 import { OutreachScreen } from "@/features/roles/components/outreach-screen";
 import { loadRoleWorkspaceData } from "@/features/roles/role-workspace-data";
+import { triageInboxEnabled } from "@/features/triage/triage-runtime-availability.server";
+import { triageHref } from "@/features/triage/triage-search-params";
 import { requireMember } from "@/lib/auth/require-member";
 import { notFound } from "next/navigation";
 
@@ -13,17 +15,20 @@ async function MembersSection({
   page,
   gate,
   refreshSending,
+  triageUnmatchedHref,
 }: {
   roleId: string;
   page: number;
   gate: MembersGate;
   refreshSending: boolean;
+  triageUnmatchedHref: Route | null;
 }) {
   return (
     <MembersCard
       data={await loadMembersData(roleId, page)}
       gate={gate}
       refreshSending={refreshSending}
+      triageUnmatchedHref={triageUnmatchedHref}
     />
   );
 }
@@ -94,12 +99,25 @@ export default async function RoleOutreachPage(
             page={parseMembersPage(searchParams.membersPage)}
             gate={toMembersGate(sequence)}
             refreshSending={refreshSending}
+            triageUnmatchedHref={
+              triageInboxEnabled()
+                ? triageHref({
+                    companyId: workspace.view.companyId,
+                    roleId: workspace.view.roleId,
+                    // An unmatched reply can come from a Role the Member is
+                    // not assigned, so the link asks for every Role.
+                    scope: "all_roles",
+                    tab: "unmatched",
+                  })
+                : null
+            }
           />
         </Suspense>
       }
     />
   );
 }
+import type { Route } from "next";
 import { Suspense } from "react";
 
 import {

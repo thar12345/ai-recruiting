@@ -57,6 +57,18 @@ export type SendingMemberReply = Readonly<{
   handoffState: KnownOrUnknown<"pending" | "accepted" | "failed"> | null;
   receivedAt: string;
 }>;
+/**
+ * How Triage closed the enrollment's thread. Every stored outcome crosses; the
+ * row decides which ones it describes.
+ */
+export type SendingMemberTriageOutcome = Readonly<{
+  outcome: KnownOrUnknown<
+    "submitted" | "declined" | "not_interested" | "dismissed"
+  >;
+  handledAt: string;
+  reasonSummary: string | null;
+  reasonSource: KnownOrUnknown<"chip" | "brain_item" | "text"> | null;
+}>;
 export type SendingMemberEnrollment = Readonly<{
   enrollmentId: string;
   state: KnownOrUnknown<KnownEnrollmentState>;
@@ -78,6 +90,7 @@ export type SendingMemberEnrollment = Readonly<{
   pendingAttribution: boolean;
   identityConflict: boolean;
   reply: SendingMemberReply | null;
+  triageOutcome: SendingMemberTriageOutcome | null;
 }>;
 export type SendingMemberFacetRow = CampaignMemberSendingSummaryRow &
   Readonly<{
@@ -330,6 +343,37 @@ function parseReply(value: unknown): SendingMemberReply | null {
         receivedAt: item.receivedAt,
       });
 }
+function parseTriageOutcome(value: unknown): SendingMemberTriageOutcome | null {
+  const item = record(value);
+  if (
+    item === null ||
+    !exact(item, ["outcome", "handledAt", "reasonSummary", "reasonSource"]) ||
+    !timestamp(item.handledAt) ||
+    (item.reasonSummary !== null &&
+      (typeof item.reasonSummary !== "string" ||
+        item.reasonSummary.length === 0)) ||
+    (item.reasonSummary === null) !== (item.reasonSource === null)
+  )
+    return null;
+  const outcome = enumValue(item.outcome, [
+    "submitted",
+    "declined",
+    "not_interested",
+    "dismissed",
+  ] as const);
+  const reasonSource = nullable(item.reasonSource, (source) =>
+    enumValue(source, ["chip", "brain_item", "text"] as const),
+  );
+  return outcome === null ||
+    (item.reasonSource !== null && reasonSource === null)
+    ? null
+    : Object.freeze({
+        outcome,
+        handledAt: item.handledAt,
+        reasonSummary: item.reasonSummary as string | null,
+        reasonSource,
+      });
+}
 function parseEnrollment(value: unknown): SendingMemberEnrollment | null {
   const item = record(value);
   if (
@@ -355,6 +399,7 @@ function parseEnrollment(value: unknown): SendingMemberEnrollment | null {
       "pendingAttribution",
       "identityConflict",
       "reply",
+      "triageOutcome",
     ]) ||
     !uuid(item.enrollmentId) ||
     !timestamp(item.createdAt) ||
@@ -385,11 +430,13 @@ function parseEnrollment(value: unknown): SendingMemberEnrollment | null {
   const holds = item.activeHolds.map(parseHold);
   const latestControl = nullable(item.latestControl, parseControl);
   const reply = nullable(item.reply, parseReply);
+  const triageOutcome = nullable(item.triageOutcome, parseTriageOutcome);
   if (
     state === null ||
     holds.some((hold) => hold === null) ||
     (item.latestControl !== null && latestControl === null) ||
-    (item.reply !== null && reply === null)
+    (item.reply !== null && reply === null) ||
+    (item.triageOutcome !== null && triageOutcome === null)
   )
     return null;
   return Object.freeze({
@@ -413,6 +460,7 @@ function parseEnrollment(value: unknown): SendingMemberEnrollment | null {
     pendingAttribution: item.pendingAttribution,
     identityConflict: item.identityConflict,
     reply,
+    triageOutcome,
   });
 }
 

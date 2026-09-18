@@ -21,6 +21,9 @@ const webServerConfigKeys = [
   "sendingReleaseEnabled",
   "supabasePublishableKey",
   "supabaseUrl",
+  "triageClassifierEnabled",
+  "triageInboxEnabled",
+  "triageReplySendEnabled",
   "workflowsInternalBaseUrl",
   "workflowsOrigin",
 ].sort();
@@ -42,6 +45,9 @@ describe("web server environment", () => {
       sendingReleaseEnabled: false,
       supabasePublishableKey: "sb_publishable_0123456789abcdefghijklmnop",
       supabaseUrl: "https://staging-project.supabase.co",
+      triageClassifierEnabled: false,
+      triageInboxEnabled: false,
+      triageReplySendEnabled: false,
       workflowsInternalBaseUrl: "https://workflows-staging.provena.example",
       workflowsOrigin: "https://workflows-staging.provena.example",
     });
@@ -82,6 +88,34 @@ describe("web server environment", () => {
       ).toThrow(/SENDING_RELEASE_ENABLED/u);
     },
   );
+
+  it.each([
+    ["TRIAGE_INBOX_ENABLED", "triageInboxEnabled"],
+    ["TRIAGE_CLASSIFIER_ENABLED", "triageClassifierEnabled"],
+    ["TRIAGE_REPLY_SEND_ENABLED", "triageReplySendEnabled"],
+  ] as const)("opens %s only for the exact value 1", (name, field) => {
+    expect(parseWebServerEnv({ ...hostedWebEnv, [name]: "1" })[field]).toBe(
+      true,
+    );
+    expect(parseWebServerEnv(hostedWebEnv)[field]).toBe(false);
+    expect(parseWebServerEnv({ ...hostedWebEnv, [name]: "" })[field]).toBe(
+      false,
+    );
+  });
+
+  it.each(
+    [
+      "TRIAGE_INBOX_ENABLED",
+      "TRIAGE_CLASSIFIER_ENABLED",
+      "TRIAGE_REPLY_SEND_ENABLED",
+    ].flatMap((name) =>
+      ["0", "true", "TRUE", " 1", "1 "].map((value) => [name, value] as const),
+    ),
+  )("rejects non-exact Triage gate %s=%j", (name, value) => {
+    expect(() => parseWebServerEnv({ ...hostedWebEnv, [name]: value })).toThrow(
+      new RegExp(name, "u"),
+    );
+  });
 
   it("allows telemetry to be absent locally", () => {
     const config = parseWebServerEnv(

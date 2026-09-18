@@ -56,7 +56,7 @@ const enrichmentCleanupTimeoutMilliseconds = 75_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 33;
+export const workflowRuntimeFunctionCount = 37;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -97,6 +97,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["execute-provider-command-v1-failure", 1],
     ["generate-company-brain-v1", 1],
     ["generate-company-brain-v1-failure", 1],
+    ["generate-message-draft-v1", 1],
+    ["generate-message-draft-v1-failure", 1],
     ["generate-role-brain-diff-v1", 1],
     ["generate-role-brain-diff-v1-failure", 1],
     ["generate-role-brain-v1", 1],
@@ -112,6 +114,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["redact-webhook-payloads-v1", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],
+    ["send-triage-reply-v1", 1],
+    ["send-triage-reply-v1-failure", 1],
     ["stop-enrollment-v1", 2],
   ]);
 

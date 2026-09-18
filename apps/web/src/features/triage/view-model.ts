@@ -19,8 +19,10 @@ import {
   replyLabels,
   triageCloseOutcomes,
   triageConversationStatuses,
+  triageDeclineChips,
   triageEdgeTags,
   triageInboxTabs,
+  triageNotInterestedChips,
   triageThreadStates,
   type ReplyLabel,
   type ReplyLabelSource,
@@ -545,15 +547,38 @@ export type TriageBanner =
         candidateName: string | null;
         companyId: string | null;
         companyName: string | null;
+        /** Open Company page; absent when the read resolved no Company. */
+        companySlug: string | null;
         kind: "reopened_after_not_interested";
         suppressed: boolean;
       }>)
-  /** TS26: closed as Submitted, or reopened after it. */
-  | (ClosingFacts & Readonly<{ kind: "submitted" }>)
+  /** TS26: closed as Submitted, or reopened after it; `note` is View note's. */
+  | (ClosingFacts &
+      Readonly<{
+        kind: "submitted";
+        note: string | null;
+      }>)
   /** TS27. */
   | Readonly<{ kind: "stopping_at_provider" }>
   /** TS28. */
   | Readonly<{ kind: "stop_unconfirmed" }>
+  /** TS57: the send is queued or being sent; nothing is confirmed yet. */
+  | Readonly<{ kind: "reply_sending" }>
+  /** TS29: the provider's answer was lost; reconciliation settles it. */
+  | Readonly<{ kind: "reply_may_have_sent" }>
+  /** TS58: refused or failed; the composer reopens holding `sendId`'s text. */
+  | Readonly<{
+      candidateName: string | null;
+      companyName: string | null;
+      kind: "reply_not_sent";
+      reason: TriageReplyNotSentReason;
+      sendId: string;
+      /**
+       * F6's promise holds only while the thread is open. A closed thread draws
+       * no composer, so the banner does not offer text it cannot reopen.
+       */
+      textKept: boolean;
+    }>
   /** TS30. */
   | Readonly<{
       alternateAddress: string | null;
@@ -563,6 +588,93 @@ export type TriageBanner =
     }>;
 
 const maximumBanners = 2;
+
+/** TS58's {reason}, from the send's recorded code. */
+export type TriageReplyNotSentReason =
+  | "could_not_send"
+  | "expired"
+  | "lost"
+  | "mailbox_unusable"
+  | "person_suppressed"
+  | "provider_disconnected"
+  | "provider_refused"
+  | "recipient_unverified"
+  | "thread_closed";
+
+type ReplySendErrorCode = NonNullable<
+  NonNullable<TriageThreadView["actionRow"]["latestReplySend"]>["errorCode"]
+>;
+
+export function toTriageReplyNotSentReason(
+  code: ReplySendErrorCode | null,
+): TriageReplyNotSentReason {
+  switch (code) {
+    case "person_suppressed":
+    case "mailbox_unusable":
+    case "provider_disconnected":
+    case "recipient_unverified":
+    case "thread_closed":
+      return code;
+    case "send_expired":
+      return "expired";
+    case "provider_lost_no_evidence":
+      return "lost";
+    case "provider_conflict":
+    case "provider_rate_limited":
+    case "provider_request_invalid":
+    case "provider_unauthorized":
+      return "provider_refused";
+    case null:
+      return "could_not_send";
+    default:
+      return unhandled(code, "could_not_send");
+  }
+}
+
+/**
+ * The reply send this thread is waiting on or last lost, when the read says
+ * reply sending is available. A sibling thread's send is that thread's to show.
+ */
+function replySendBanner(thread: TriageThreadView): TriageBanner | null {
+  const send = thread.actionRow.latestReplySend;
+  if (!thread.availability.replySend || send === null || !send.onThisThread) {
+    return null;
+  }
+  if (send.ambiguous) return Object.freeze({ kind: "reply_may_have_sent" });
+  if (send.live) return Object.freeze({ kind: "reply_sending" });
+  if (send.status === "refused" || send.status === "failed") {
+    return Object.freeze({
+      candidateName: thread.candidate?.name ?? null,
+      companyName: thread.companyName,
+      kind: "reply_not_sent",
+      reason: toTriageReplyNotSentReason(send.errorCode),
+      sendId: send.sendId,
+      textKept: !isTriageThreadClosed(thread.facts),
+    });
+  }
+  return null;
+}
+
+/**
+ * TS58's kept text: the composer reopens holding what the Member wrote. Null
+ * unless the thread's newest send was refused or failed.
+ */
+export type TriageKeptReply = Readonly<{ sendId: string; text: string }>;
+
+function toKeptReply(thread: TriageThreadView): TriageKeptReply | null {
+  const send = thread.actionRow.latestReplySend;
+  if (
+    !thread.availability.replySend ||
+    send === null ||
+    !send.onThisThread ||
+    send.live ||
+    (send.status !== "refused" && send.status !== "failed") ||
+    send.bodyText === null
+  ) {
+    return null;
+  }
+  return Object.freeze({ sendId: send.sendId, text: send.bodyText });
+}
 
 /**
  * Phase-3 facts arrive typed `null` until their migration widens them, so a
@@ -610,6 +722,7 @@ function decisionBanners(thread: TriageThreadView): TriageBanner[] {
     handledAt: closing.handledAt,
     handledByDisplayName: closing.handledByDisplayName,
   };
+  const note = closing.submissionNote;
   const banners: TriageBanner[] = [];
   if (isTriageThreadReopened(facts)) {
     const outcome = closing.reopenedFromOutcome ?? facts.closeOutcome;
@@ -629,12 +742,13 @@ function decisionBanners(thread: TriageThreadView): TriageBanner[] {
           candidateName: thread.candidate?.name ?? null,
           companyId: thread.companyId,
           companyName: thread.companyName,
+          companySlug: thread.companySlug,
           kind: "reopened_after_not_interested",
           suppressed: thread.candidate?.suppressed ?? false,
         });
         break;
       case "submitted":
-        banners.push({ ...closingFacts, kind: "submitted" });
+        banners.push({ ...closingFacts, kind: "submitted", note });
         break;
       // Reopened with no recorded outcome: say nothing rather than guess.
       case null:
@@ -646,7 +760,7 @@ function decisionBanners(thread: TriageThreadView): TriageBanner[] {
     isTriageThreadClosed(facts) &&
     facts.closeOutcome === "submitted"
   ) {
-    banners.push({ ...closingFacts, kind: "submitted" });
+    banners.push({ ...closingFacts, kind: "submitted", note });
   }
   if (isOpenTask(thread.operatorTasks.stopUnconfirmedOpen)) {
     banners.push({ kind: "stop_unconfirmed" });
@@ -669,6 +783,10 @@ export function toTriageBanners(
   conflict: TriageThreadConflict | null,
 ): readonly TriageBanner[] {
   const banners: TriageBanner[] = [];
+  // The reply send leads: its state decides whether Reply is on, and it must
+  // not be the banner the two-banner limit drops.
+  const reply = replySendBanner(thread);
+  if (reply !== null) banners.push(reply);
   if (thread.facts.currentLabelSource === "ai" && thread.label.current) {
     banners.push({
       kind: "ai_label",
@@ -703,11 +821,30 @@ export type TriageActionDisabledReason =
   /** TS33. */
   | Readonly<{ changedByDisplayName: string | null; kind: "conflict" }>
   /**
-   * Phase 1 has no Decline, Not interested, Submit or Reply command. The §F
-   * reasons that need Sending and Submission facts join this union with the
-   * tickets that land those facts (TRI-09, TRI-10 and the reply send).
+   * A decision this read cannot offer yet: any decision whose facts an older
+   * read marks unavailable.
    */
-  | Readonly<{ kind: "not_available_yet" }>;
+  | Readonly<{ kind: "not_available_yet" }>
+  /** §F Submit: a submission for this candidacy is already with the client. */
+  | Readonly<{ kind: "submission_in_flight" }>
+  /** §F Not interested: the Person is already suppressed at the Company. */
+  | Readonly<{ companyName: string | null; kind: "already_suppressed" }>
+  /** §F Reply: `TRIAGE_REPLY_SEND_ENABLED` is off in this web runtime. */
+  | Readonly<{ kind: "reply_send_disabled" }>
+  /** §F Reply: the thread's mailbox is retired or otherwise unusable. */
+  | Readonly<{ kind: "mailbox_unusable" }>
+  /** §F Reply: the Instantly connection is not connected. */
+  | Readonly<{ kind: "provider_disconnected" }>
+  /** §F Reply: the Person is suppressed at the Company. */
+  | Readonly<{ companyName: string | null; kind: "person_suppressed" }>
+  /** §F Reply: TS57 or TS29 on this thread. */
+  | Readonly<{ kind: "reply_in_flight" }>
+  /** One live send per candidacy: another thread's send is being confirmed. */
+  | Readonly<{ kind: "reply_in_flight_elsewhere" }>
+  /** The reply came from an address nobody stored, so suppression cannot be checked. */
+  | Readonly<{ kind: "recipient_unverified" }>
+  /** No inbound reply with a subject to answer under. */
+  | Readonly<{ kind: "no_inbound_to_answer" }>;
 
 export type TriageActionButton =
   | Readonly<{ enabled: true }>
@@ -722,14 +859,60 @@ export const triageActionButtons = Object.freeze([
 
 export type TriageActionButtonName = (typeof triageActionButtons)[number];
 
+/** A decision that resolves inside its own dialog (TS34). */
+export type TriageDecisionDialogName = Exclude<TriageActionButtonName, "reply">;
+
+type StandardClosingChip =
+  | (typeof triageDeclineChips)[number]
+  | (typeof triageNotInterestedChips)[number];
+
+const standardClosingChips: readonly string[] = Object.freeze([
+  ...triageDeclineChips,
+  ...triageNotInterestedChips,
+]);
+
+function isStandardClosingChip(code: string): code is StandardClosingChip {
+  return standardClosingChips.includes(code);
+}
+
+/**
+ * TS35's one-line reason. A standard chip is a code the screen labels itself;
+ * an anti-pattern is the Role Brain item's text as it stood; otherwise the
+ * start of the Member's own words.
+ */
+export type TriageCloseReason =
+  | Readonly<{ code: StandardClosingChip; kind: "chip" }>
+  | Readonly<{ kind: "brain_item"; text: string }>
+  | Readonly<{ kind: "text"; text: string }>;
+
+export type TriageRecordedClosingChip =
+  | Readonly<{ code: StandardClosingChip; kind: "standard" }>
+  | Readonly<{ kind: "anti_pattern"; label: string }>;
+
+/** Everything a Decline or Not interested recorded, for View reasons. */
+export type TriageRecordedReasons = Readonly<{
+  chips: readonly TriageRecordedClosingChip[];
+  text: string | null;
+}>;
+
 export type TriageThreadFooter =
   | Readonly<{
       buttons: Readonly<Record<TriageActionButtonName, TriageActionButton>>;
       kind: "action_row";
     }>
   /** TS35: the row is replaced by the outcome. */
-  | (ClosingFacts & Readonly<{ kind: "closed"; outcome: TriageCloseOutcome }>)
-  /** §K. TS59 until linking and dismissal ship. */
+  | (ClosingFacts &
+      Readonly<{
+        kind: "closed";
+        outcome: TriageCloseOutcome;
+        reason: TriageCloseReason | null;
+        /** Decision 8: offered on every Decline and Not interested with reasons. */
+        recordedReasons: TriageRecordedReasons | null;
+      }>)
+  /**
+   * §K. `linking` governs both the link card and Not a candidate: TS59 while
+   * the read says linking is unavailable, off with the reason on a conflict.
+   */
   | Readonly<{
       kind: "unmatched";
       linking: TriageActionButton;
@@ -761,8 +944,12 @@ export type TriageThreadViewModel = Readonly<{
   classifyAgainOffered: boolean;
   footer: TriageThreadFooter;
   generatedAt: string;
+  /** TS58: what a refused or failed send kept, for the composer to reopen. */
+  keptReply: TriageKeptReply | null;
   labelControl: TriageLabelControl;
   recognition: TriageStateRecognition;
+  /** The web runtime's reply-send gate, carried so a re-derivation keeps it. */
+  replySendEnabled: boolean;
   /** Header pill; TS56 draws Status unavailable with its raw code. */
   statePill: TriageStatePill | null;
   /** Null for an unrecognised state: the screen does not guess a tab. */
@@ -774,47 +961,177 @@ function disabled(reason: TriageActionDisabledReason): TriageActionButton {
   return Object.freeze({ enabled: false, reason: Object.freeze(reason) });
 }
 
-function actionRow(reason: TriageActionDisabledReason): TriageThreadFooter {
+function actionRow(
+  buttons: Record<TriageActionButtonName, TriageActionButton>,
+): TriageThreadFooter {
+  return Object.freeze({ buttons: Object.freeze(buttons), kind: "action_row" });
+}
+
+function allDisabled(reason: TriageActionDisabledReason): TriageThreadFooter {
   const button = disabled(reason);
-  return Object.freeze({
-    buttons: Object.freeze({
-      decline: button,
-      not_interested: button,
-      reply: button,
-      submit: button,
-    }),
-    kind: "action_row",
+  return actionRow({
+    decline: button,
+    not_interested: button,
+    reply: button,
+    submit: button,
   });
+}
+
+const enabled: TriageActionButton = Object.freeze({ enabled: true });
+const notAvailableYet = disabled({ kind: "not_available_yet" });
+
+function toCloseReason(
+  closing: TriageThreadView["closing"],
+): TriageCloseReason | null {
+  const summary = closing.closeReasonSummary?.trim() ?? "";
+  if (summary === "") return null;
+  switch (closing.closeReasonSource) {
+    case "chip":
+      return isStandardClosingChip(summary)
+        ? Object.freeze({ code: summary, kind: "chip" })
+        : null;
+    case "brain_item":
+      return Object.freeze({ kind: "brain_item", text: summary });
+    case "text":
+      return Object.freeze({ kind: "text", text: summary });
+    case null:
+      return null;
+    default:
+      return unhandled(closing.closeReasonSource, null);
+  }
+}
+
+function toRecordedReasons(
+  thread: TriageThreadView,
+  outcome: TriageCloseOutcome,
+): TriageRecordedReasons | null {
+  if (outcome !== "declined" && outcome !== "not_interested") return null;
+  const chips: TriageRecordedClosingChip[] = [];
+  for (const chip of thread.closing.chips ?? []) {
+    if (chip.kind === "anti_pattern") {
+      if (chip.label.trim() !== "") {
+        chips.push(Object.freeze({ kind: "anti_pattern", label: chip.label }));
+      }
+    } else if (isStandardClosingChip(chip.code)) {
+      chips.push(Object.freeze({ code: chip.code, kind: "standard" }));
+    }
+  }
+  const text = thread.closing.text?.trim() ?? "";
+  if (chips.length === 0 && text === "") return null;
+  return Object.freeze({
+    chips: Object.freeze(chips),
+    text: text === "" ? null : text,
+  });
+}
+
+/**
+ * §F Reply, in the order a Member can act on: the gate, a send being
+ * confirmed, then what would refuse a new one. A health halt or a paused
+ * campaign blocks nothing (T24): the read's `mailboxUsable` already allows both.
+ */
+function replyButton(
+  thread: TriageThreadView,
+  replySendEnabled: boolean,
+): TriageActionButton {
+  const { actionRow } = thread;
+  if (!thread.availability.replySend) return notAvailableYet;
+  if (!replySendEnabled) return disabled({ kind: "reply_send_disabled" });
+  const send = actionRow.latestReplySend;
+  if (send !== null && send.onThisThread && (send.live || send.ambiguous)) {
+    return disabled({ kind: "reply_in_flight" });
+  }
+  if (
+    actionRow.replySendBlockedBySiblingThread === true ||
+    (send !== null && !send.onThisThread && (send.live || send.ambiguous))
+  ) {
+    return disabled({ kind: "reply_in_flight_elsewhere" });
+  }
+  // The claim refuses a suppressed Person *or* a suppressed linked from-address,
+  // so the button reads the fact the command enforces, not Person suppression.
+  if (
+    actionRow.recipientSuppressed === true ||
+    thread.candidate?.suppressed === true
+  ) {
+    return disabled({
+      companyName: thread.companyName,
+      kind: "person_suppressed",
+    });
+  }
+  if (actionRow.mailboxUsable !== true) {
+    return disabled({ kind: "mailbox_unusable" });
+  }
+  if (actionRow.providerConnected !== true) {
+    return disabled({ kind: "provider_disconnected" });
+  }
+  if (actionRow.recipientUnverified === true) {
+    return disabled({ kind: "recipient_unverified" });
+  }
+  if (
+    actionRow.replyComposer === null ||
+    actionRow.replyComposer.subject === null ||
+    actionRow.replyComposer.answerableReplyMessageId === null
+  ) {
+    return disabled({ kind: "no_inbound_to_answer" });
+  }
+  return enabled;
 }
 
 function toFooter(
   thread: TriageThreadView,
   recognition: TriageStateRecognition,
   conflict: TriageThreadConflict | null,
+  replySendEnabled: boolean,
 ): TriageThreadFooter {
   if (recognition.kind === "unrecognised") {
-    return actionRow({ kind: "unknown_state" });
+    return allDisabled({ kind: "unknown_state" });
   }
-  const { facts } = thread;
+  const { availability, facts } = thread;
   if (isTriageThreadClosed(facts) && facts.closeOutcome !== null) {
     return Object.freeze({
       handledAt: thread.closing.handledAt,
       handledByDisplayName: thread.closing.handledByDisplayName,
       kind: "closed",
       outcome: facts.closeOutcome,
+      reason: toCloseReason(thread.closing),
+      recordedReasons: toRecordedReasons(thread, facts.closeOutcome),
     });
   }
-  const reason: TriageActionDisabledReason =
+  const conflictReason: TriageActionDisabledReason | null =
     conflict === null
-      ? { kind: "not_available_yet" }
+      ? null
       : {
           changedByDisplayName: conflict.changedByDisplayName,
           kind: "conflict",
         };
   if (facts.status === "unmatched") {
-    return Object.freeze({ kind: "unmatched", linking: disabled(reason) });
+    return Object.freeze({
+      kind: "unmatched",
+      linking:
+        conflictReason !== null
+          ? disabled(conflictReason)
+          : availability.unmatchedLinking
+            ? enabled
+            : notAvailableYet,
+    });
   }
-  return actionRow(reason);
+  if (conflictReason !== null) return allDisabled(conflictReason);
+  return actionRow({
+    decline: availability.closingDetails ? enabled : notAvailableYet,
+    not_interested: !availability.closingDetails
+      ? notAvailableYet
+      : thread.candidate?.suppressed === true
+        ? disabled({
+            companyName: thread.companyName,
+            kind: "already_suppressed",
+          })
+        : enabled,
+    reply: replyButton(thread, replySendEnabled),
+    submit: !availability.submission
+      ? notAvailableYet
+      : thread.actionRow.submissionInFlight === true
+        ? disabled({ kind: "submission_in_flight" })
+        : enabled,
+  });
 }
 
 function toLabelControl(
@@ -860,30 +1177,55 @@ function toLabelControl(
 }
 
 /**
- * Maps the thread read's facts alone. `conflict` is the one input the read
- * cannot carry: pass it after a command is refused as `triage_conflict`.
+ * Maps the thread read's facts. `conflict` and `replySendEnabled` are the
+ * inputs the read cannot carry: a conflict is passed after a command is refused
+ * as `triage_conflict`, and the reply-send gate is web runtime configuration
+ * (closed when omitted).
  */
 export function toTriageThreadView(
   thread: TriageThreadView,
   generatedAt: string,
-  options: Readonly<{ conflict: TriageThreadConflict | null }> = {
-    conflict: null,
-  },
+  options: Readonly<{
+    conflict?: TriageThreadConflict | null;
+    replySendEnabled?: boolean;
+  }> = {},
 ): TriageThreadViewModel {
+  const conflict = options.conflict ?? null;
+  const replySendEnabled = options.replySendEnabled ?? false;
   const recognition = recogniseTriageThreadFacts(thread.facts);
   const recognised = recognition.kind === "recognised";
   return Object.freeze({
-    banners: recognised
-      ? toTriageBanners(thread, options.conflict)
-      : Object.freeze([]),
+    banners: recognised ? toTriageBanners(thread, conflict) : Object.freeze([]),
     classifyAgainOffered:
-      recognised && isClassifyAgainOffered(thread, options.conflict),
-    footer: toFooter(thread, recognition, options.conflict),
+      recognised && isClassifyAgainOffered(thread, conflict),
+    footer: toFooter(thread, recognition, conflict, replySendEnabled),
     generatedAt,
-    labelControl: toLabelControl(thread, recognition, options.conflict),
+    keptReply: recognised ? toKeptReply(thread) : null,
+    labelControl: toLabelControl(thread, recognition, conflict),
     recognition,
+    replySendEnabled,
     statePill: toTriageStatePill(thread.facts, { showClosed: true }),
     tab: recognised ? deriveTriageInboxTab(thread.facts) : null,
     thread,
   });
+}
+
+/**
+ * Decision 7: an unmatched sender's display name is quoted only when it looks
+ * like a fragment, a single token ending in "." or of at most two characters.
+ */
+export function isTriageNameFragment(name: string): boolean {
+  const trimmed = name.trim();
+  return (
+    [...trimmed].length <= 2 || (!/\s/u.test(trimmed) && trimmed.endsWith("."))
+  );
+}
+
+/**
+ * The dialogs address a candidate by first name (§G, §H). The read carries the
+ * full name only, so the first word stands in; null when there is no name.
+ */
+export function triageCandidateFirstName(name: string | null): string | null {
+  const first = name?.trim().split(/\s+/u)[0] ?? "";
+  return first === "" ? null : first;
 }

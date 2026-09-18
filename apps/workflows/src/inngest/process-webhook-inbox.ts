@@ -202,6 +202,7 @@ async function processOne(
               webhookInboxId: deliveryId,
             });
           },
+          recordReplyContent: database.recordReplyContent,
           recordUnattributedInbound: database.recordUnattributedInbound,
         },
       },

@@ -67,6 +67,35 @@ const health = {
 };
 
 describe("SendingHealth", () => {
+  it("links every unmatched reply to Triage under All roles when the inbox is open", () => {
+    renderWithIntl(
+      <SendingHealth
+        connection={connection}
+        health={health}
+        triageInboxEnabled
+      />,
+    );
+    expect(
+      screen.getByRole("link", { name: "2 unmatched replies" }),
+    ).toHaveAttribute("href", "/triage?tab=unmatched&scope=all_roles");
+    expect(
+      screen.queryByText(/Reply matching in Triage is not available yet/u),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the unmatched copy and no Triage link while the inbox is closed", () => {
+    renderWithIntl(
+      <SendingHealth
+        connection={connection}
+        health={{ kind: "unavailable" as const }}
+      />,
+    );
+    expect(
+      screen.getByText(/Reply matching in Triage is not available yet/u),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
   it("renders lag, actual sending, incomplete coverage and operator truth", () => {
     renderWithIntl(<SendingHealth connection={connection} health={health} />);
     expect(screen.getByText(/Webhooks: lagging/u)).toBeInTheDocument();

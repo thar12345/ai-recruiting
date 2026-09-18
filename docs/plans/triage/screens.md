@@ -214,17 +214,17 @@ A row is two lines, and every row is the same two lines, so the list scans.
   thread's row is marked the one way the app marks a selected thing: the
   secondary fill, nothing else. Hover uses the ghost fill. Focus ring visible.
 
-| Priority | Row badge                                                         | Tone                                      | Shown when                                                                                                        |
-| -------- | ----------------------------------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| 1        | **Content not yet available**                                     | destructive                               | The latest inbound message's body has not arrived. Thread sits in Other.                                          |
-| 2        | **Needs a label**                                                 | warning                                   | Classification failed, timed out, or is not enabled. Thread sits in Other.                                        |
-| 3        | **Classifying…**                                                  | info                                      | Classification requested and not yet answered. Thread sits in Other until labelled.                               |
-| 4        | **Unmatched**                                                     | warning                                   | Only in the Unmatched tab; every row there carries it.                                                            |
-| 5        | **Reopened**                                                      | info                                      | The thread was closed and a new inbound message arrived. Stays until a Member opens it.                           |
-| 6        | **Different address**                                             | info                                      | The latest reply came from an address other than the one we wrote to.                                             |
-| 7        | **Stopping at Instantly…**                                        | info                                      | Closed as Not interested and the provider stop is not yet confirmed; shown in place of the closed pill meanwhile. |
-| 8        | **Submitted** / **Declined** / **Not interested** / **Dismissed** | success / neutral / destructive / neutral | Closed threads and dismissed unmatched replies, visible only with Show closed on.                                 |
-| 9        | **Tagged: {tag}**                                                 | neutral                                   | An edge-case tag is set (§L) and nothing above applies, for example **Tagged: alternate address**.                |
+| Priority | Row badge                                                         | Tone                                      | Shown when                                                                                                                                                                                                                          |
+| -------- | ----------------------------------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1        | **Content not yet available**                                     | destructive                               | The latest inbound message's body has not arrived. Thread sits in Other.                                                                                                                                                            |
+| 2        | **Needs a label**                                                 | warning                                   | Classification failed, timed out, or is not enabled. Thread sits in Other.                                                                                                                                                          |
+| 3        | **Classifying…**                                                  | info                                      | Classification requested and not yet answered. Thread sits in Other until labelled.                                                                                                                                                 |
+| 4        | **Unmatched**                                                     | warning                                   | Only in the Unmatched tab; every row there carries it.                                                                                                                                                                              |
+| 5        | **Reopened**                                                      | info                                      | The thread was closed and a new inbound message arrived. Stays until a Member opens it.                                                                                                                                             |
+| 6        | **Different address**                                             | info                                      | The latest reply came from an address other than the one we wrote to.                                                                                                                                                               |
+| 7        | **Stopping at Instantly…**                                        | info                                      | Closed as Not interested while a suppression stop of the person's other live work at this Company is unconfirmed; shown in place of the closed pill meanwhile. A Not interested that stopped nothing shows the closed pill at once. |
+| 8        | **Submitted** / **Declined** / **Not interested** / **Dismissed** | success / neutral / destructive / neutral | Closed threads and dismissed unmatched replies, visible only with Show closed on.                                                                                                                                                   |
+| 9        | **Tagged: {tag}**                                                 | neutral                                   | An edge-case tag is set (§L) and nothing above applies, for example **Tagged: alternate address**.                                                                                                                                  |
 
 | Id   | State                        | Draw                                                                                                                                                                                                                                           |
 | ---- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -339,8 +339,8 @@ reply send and are numbered with the composer: TS57 and TS58 (§J).
 | TS24 | Info    | **Closed as Declined by Hayk on 22 Aug: too senior. Reopened because Marcus wrote again.**                                                                                        | none                  | Reopened thread, until handled again.                                                                                                                                                                                                                               |
 | TS25 | Warning | **Closed as Not interested by Hayk on 4 Sep: happy where they are. Marcus is suppressed at Warp, so replies are off. Revoke the suppression on the Company page to write again.** | **Open Company page** | Reopened after Not interested.                                                                                                                                                                                                                                      |
 | TS26 | Success | **Submitted by Hayk on 4 Sep · Awaiting client delivery.**                                                                                                                        | **View note**         | Closed as Submitted, or reopened after Submit.                                                                                                                                                                                                                      |
-| TS27 | Info    | **Stopping at Instantly… We will confirm once the provider agrees.**                                                                                                              | none                  | After Not interested until read-back confirms.                                                                                                                                                                                                                      |
-| TS28 | Warning | **Instantly has not confirmed the stop after two checks. An operator has been notified.**                                                                                         | none                  | Stop unconfirmed.                                                                                                                                                                                                                                                   |
+| TS27 | Info    | **Stopping at Instantly… We will confirm once the provider agrees.**                                                                                                              | none                  | After Not interested, only while a suppression stop of the person's other live work at this Company is unconfirmed. The replied enrollment is already terminal and takes no hold, so a Not interested with nothing left to stop never shows this banner.            |
+| TS28 | Warning | **Instantly has not confirmed the stop after two checks. An operator has been notified.**                                                                                         | none                  | Such a stop still unconfirmed after two reconcile runs.                                                                                                                                                                                                             |
 | TS29 | Warning | **Your reply may have been sent. We are checking with Instantly and will not send it twice.**                                                                                     | none                  | Reply send got an ambiguous answer.                                                                                                                                                                                                                                 |
 | TS30 | Info    | **Tagged: alternate address · Reply to amira.haddad.home@gmail.com by hand if you want to continue there.**                                                                       | **Change tag**        | An edge-case tag is set.                                                                                                                                                                                                                                            |
 
@@ -429,9 +429,13 @@ reply send and are numbered with the composer: TS57 and TS58 (§J).
   confirm the stop shortly.**
 - Footer: **Cancel**, **Close and suppress** (destructive). Disabled until a
   chip or text.
-- Same refusal behaviour as Decline. After success: thread closed, TS27 banner
-  until the provider confirms, row pill Stopping at Instantly…, then Not
-  interested.
+- Same refusal behaviour as Decline. After success the thread closes as Not
+  interested. The pending-stop states — the TS27 banner and the row pill
+  Stopping at Instantly… — appear only while the suppression still has outreach
+  to stop. This thread's own enrollment already ended when the candidate
+  replied, so it takes no suppression hold; a pending stop comes from the
+  person's other live work at the Company. With nothing left to stop, the
+  thread reads Not interested straight away.
 - The dialog must look clearly different from Decline: different title tone,
   destructive primary, the suppression sentence present. They are never laid
   out as twins.
@@ -468,10 +472,12 @@ footer buttons at full width.
   draft.
 - **Draft failed**: in place of the grounded line, a warning line **Could not
   draft the note: {reason}. Write it yourself or try again.** with a **Try
-  again** link. {reason} uses the same seven phrases as TS22 plus an eighth,
-  **there is no stored profile to ground it in**. A draft the grounding check
-  refused reads **Could not draft the note: the draft made a
-  claim the profile and reply do not support.**
+  again** link. {reason} uses the same seven phrases as TS22. A draft the
+  grounding check refused reads **Could not draft the note: the draft made a
+  claim the profile and reply do not support.** With no stored profile nothing
+  is asked for at all, so the line is its own sentence and offers no Try again:
+  **Could not draft the note: there is no stored profile to ground it in. Write
+  it yourself.**
 - **What goes with it**: a collapsed section **Included with this submission**
   listing: **Email thread · 4 messages** (expands to the transcript preview
   with contact details struck through and marked **held back until intro
@@ -531,7 +537,10 @@ action row stays visible.
   suppressed at send time, the mailbox was unusable, the provider said no —
   a warning banner reads **Your reply was not sent: {reason}. Your text is
   kept below.** and the composer reopens holding the text (TS58). For
-  suppression, {reason} is **Dana is suppressed at Warp**.
+  suppression, {reason} is **Dana is suppressed at Warp**. On a thread the CPL
+  closed while the send waited, {reason} is **you closed the thread before it
+  went out** and the line drops its second sentence -- a closed thread draws no
+  composer, so there is no kept text to reopen.
 - Ambiguous provider answer: the TS57 banner is replaced by TS29, the
   composer stays collapsed and Reply stays off with the same reason line
   until the next reconcile settles it.
@@ -831,9 +840,11 @@ above; this list is the delta, so the mockup source can be rebuilt against it.
    combobox lists names only, without per-Role counts.
 7. **§D.** Quoted text is the tail from the first "On … wrote:" line or run of
    ">" lines, by a domain rule.
-8. **§I.** An eighth draft-failure phrase, **there is no stored profile to
-   ground it in**; **No LinkedIn on file** when the profile has none, and
-   Submit proceeds; the 390 sheet's chrome is stated.
+8. **§I.** An eighth draft-failure line of its own, **Could not draft the note:
+   there is no stored profile to ground it in. Write it yourself.**, with no
+   Try again, because nothing in V1 produces a snapshot and a retry could never
+   succeed; **No LinkedIn on file** when the profile has none, and Submit
+   proceeds; the 390 sheet's chrome is stated.
 9. **§K.** Phase 1 draws the link card and Not a candidate disabled with
    **Linking is not available yet.**; the dialog is titled **Not a candidate**.
 10. **§M and §N.** While a dialog or composer is open the list and counts

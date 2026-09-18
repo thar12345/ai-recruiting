@@ -4,10 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+import { unavailableMessageDrafter } from "@provena/integrations/triage/openai-message-drafter";
 import { unavailableReplyClassifier } from "@provena/integrations/triage/openai-reply-classifier";
 
 import {
   createTriageClassifierAiPort,
+  createTriageMessageDrafterAiPort,
   isTriageClassifierAvailable,
   requestTriageClassificationForArrivedContent,
 } from "./triage-classifier-ai";
@@ -90,4 +92,24 @@ describe("content-arrived hook availability", () => {
       });
     },
   );
+});
+
+describe("Triage message drafter production selection", () => {
+  it.each([
+    [{ openAiApiKey: "synthetic-not-used", triageClassifierEnabled: false }],
+    [{ triageClassifierEnabled: true }],
+  ])("holds the unavailable drafter without gate and key (%j)", (config) => {
+    expect(createTriageMessageDrafterAiPort(config)).toBe(
+      unavailableMessageDrafter,
+    );
+  });
+
+  it("selects the adapter only with the exact gate and key", () => {
+    expect(
+      createTriageMessageDrafterAiPort({
+        openAiApiKey: "synthetic-not-used",
+        triageClassifierEnabled: true,
+      }),
+    ).not.toBe(unavailableMessageDrafter);
+  });
 });

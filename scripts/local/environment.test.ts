@@ -33,7 +33,13 @@ test("builds validated web and worker environment projections", () => {
   assert.equal("OPENAI_API_KEY" in bundle.web, false);
   assert.equal("SND06_INACTIVE_CAMPAIGN_ENABLED" in bundle.web, false);
   assert.equal(bundle.workflows.TRIAGE_CLASSIFIER_ENABLED, "");
-  assert.equal("TRIAGE_CLASSIFIER_ENABLED" in bundle.web, false);
+  // Both apps read the classifier gate; only the web reads the inbox gate.
+  // Local setup writes both closed, and each browser suite pins its own.
+  assert.equal(bundle.web.TRIAGE_CLASSIFIER_ENABLED, "");
+  assert.equal(bundle.web.TRIAGE_INBOX_ENABLED, "");
+  assert.equal("TRIAGE_INBOX_ENABLED" in bundle.workflows, false);
+  assert.equal(bundle.root.TRIAGE_CLASSIFIER_ENABLED, "");
+  assert.equal(bundle.root.TRIAGE_INBOX_ENABLED, "");
   assert.equal("DATABASE_URL" in bundle.workflows, false);
   assert.equal(bundle.root.DATABASE_URL, localWebDatabaseUrl);
   assert.equal(bundle.root.WORKER_DATABASE_URL, localWorkerDatabaseUrl);
