@@ -4,6 +4,7 @@ import type {
   SaveSourcingStrategyEditPortResult,
   SourcingWorkspaceActor,
   SourcingWorkspacePort,
+  SourcingWorkspacePortTurn,
   SourcingWorkspacePortVersion,
 } from "@provena/application";
 
@@ -51,6 +52,20 @@ const loadKeys = Object.freeze([
   "currentVersionId",
   "latestApprovedVersionId",
   "currentVersion",
+  "turns",
+] as const);
+
+const turnKeys = Object.freeze([
+  "id",
+  "status",
+  "progressLabel",
+  "memberMessage",
+  "agentReply",
+  "errorCode",
+  "baseVersionId",
+  "resultVersionId",
+  "createdAt",
+  "completedAt",
 ] as const);
 
 const saveKeys = Object.freeze([
@@ -156,6 +171,28 @@ function mapVersion(value: unknown): SourcingWorkspacePortVersion | null {
   });
 }
 
+function mapTurn(value: unknown): SourcingWorkspacePortTurn {
+  if (!isRecord(value) || !hasExactKeys(value, turnKeys)) fail();
+  return Object.freeze({
+    agentReply: readNullableText(value.agentReply, maximumDisplayTextLength),
+    baseVersionId: readNullableUuid(value.baseVersionId),
+    completedAt:
+      value.completedAt === null ? null : readIsoDate(value.completedAt),
+    createdAt: readIsoDate(value.createdAt),
+    errorCode: readNullableText(value.errorCode, maximumSourceLength),
+    id: readUuid(value.id),
+    memberMessage: readText(value.memberMessage, maximumDisplayTextLength),
+    progressLabel: readText(value.progressLabel, maximumSourceLength),
+    resultVersionId: readNullableUuid(value.resultVersionId),
+    status: readText(value.status, maximumSourceLength),
+  });
+}
+
+function mapTurns(value: unknown): readonly SourcingWorkspacePortTurn[] {
+  if (!Array.isArray(value)) fail();
+  return Object.freeze(value.map(mapTurn));
+}
+
 export function createSourcingWorkspaceRepository(
   execute: SourcingWorkspaceQueryExecutor,
   createError: SourcingWorkspaceErrorFactory,
@@ -184,7 +221,8 @@ export function createSourcingWorkspaceRepository(
             loaded.lock_version as "lockVersion",
             loaded.current_version_id as "currentVersionId",
             loaded.latest_approved_version_id as "latestApprovedVersionId",
-            loaded.current_version_json as "currentVersion"
+            loaded.current_version_json as "currentVersion",
+            loaded.turns_json as "turns"
           from private.load_sourcing_workspace(
             ${actorMemberId}::pg_catalog.uuid,
             ${actorAuthUserId}::pg_catalog.uuid,
@@ -204,6 +242,7 @@ export function createSourcingWorkspaceRepository(
           outcome,
           roleBrainApproved: readBoolean(row.roleBrainApproved),
           strategyId: readNullableUuid(row.strategyId),
+          turns: mapTurns(row.turns),
         });
       } catch {
         throw createError();

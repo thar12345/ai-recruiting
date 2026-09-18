@@ -46,6 +46,19 @@ const storedVersion = Object.freeze({
   versionNumber: 2,
 });
 
+const storedTurn = Object.freeze({
+  agentReply: "I added a title filter.",
+  baseVersionId: null,
+  completedAt: "2026-09-18T00:05:00.000Z",
+  createdAt: "2026-09-18T00:00:00.000Z",
+  errorCode: null,
+  id: "33333333-3333-4333-8333-333333333333",
+  memberMessage: "Find founding AEs",
+  progressLabel: "drafting_filters",
+  resultVersionId: versionId,
+  status: "succeeded",
+});
+
 const loadedRow = Object.freeze({
   currentVersion: storedVersion,
   currentVersionId: versionId,
@@ -54,6 +67,7 @@ const loadedRow = Object.freeze({
   outcome: "loaded",
   roleBrainApproved: true,
   strategyId,
+  turns: Object.freeze([storedTurn]),
 });
 
 const savedRow = Object.freeze({
@@ -112,6 +126,20 @@ describe("reading a stored strategy", () => {
       outcome: "loaded",
       roleBrainApproved: true,
       strategyId,
+      turns: [
+        {
+          agentReply: "I added a title filter.",
+          baseVersionId: null,
+          completedAt: new Date("2026-09-18T00:05:00.000Z"),
+          createdAt: new Date("2026-09-18T00:00:00.000Z"),
+          errorCode: null,
+          id: "33333333-3333-4333-8333-333333333333",
+          memberMessage: "Find founding AEs",
+          progressLabel: "drafting_filters",
+          resultVersionId: versionId,
+          status: "succeeded",
+        },
+      ],
     });
   });
 
@@ -125,6 +153,7 @@ describe("reading a stored strategy", () => {
         outcome: "loaded",
         roleBrainApproved: true,
         strategyId: null,
+        turns: Object.freeze([]),
       }),
     ]);
     const result = await port.loadSourcingWorkspace(actor, roleId);
@@ -136,6 +165,7 @@ describe("reading a stored strategy", () => {
       outcome: "loaded",
       roleBrainApproved: true,
       strategyId: null,
+      turns: [],
     });
   });
 
@@ -149,6 +179,7 @@ describe("reading a stored strategy", () => {
         outcome: "actor_forbidden",
         roleBrainApproved: null,
         strategyId: null,
+        turns: null,
       }),
     ]);
     const result = await port.loadSourcingWorkspace(actor, roleId);

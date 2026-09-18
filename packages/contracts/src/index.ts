@@ -42,6 +42,8 @@ export {
   roleSendingMailboxRequestedEnvelopeSchema,
   roleSendingSetupRequestedEnvelopeSchema,
   sendingReconcileRequestedEnvelopeSchema,
+  sourcingChatTurnRequestedEnvelopeSchema,
+  type SourcingChatTurnRequestedEnvelope,
   messageDraftGenerateRequestedEnvelopeSchema,
   messageDraftGenerateRequestedEventName,
   triageClassificationRunRequestedEnvelopeSchema,

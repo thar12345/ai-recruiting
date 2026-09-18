@@ -25,6 +25,10 @@ import {
   describeSourcingSearchChips,
   type SourcingSearchChip,
 } from "./sourcing-search-compiler.ts";
+import type {
+  SourcingChatTurnSnapshot,
+  SourcingChatTurnStatus,
+} from "./sourcing-chat-turn.ts";
 
 export type SourcingWorkspaceActor = Readonly<{
   actorAuthUserId: string;
@@ -67,8 +71,8 @@ export type SourcingWorkspaceSnapshot = Readonly<{
   /** The A2 operand this door re-checks rather than trusts from a lock. */
   roleBrainApproved: boolean;
   strategyId: string | null;
-  /** F3's placeholder: no chat turn exists until that feature lands. */
-  turns: readonly [];
+  /** The newest twenty chat turns on this Role, oldest first. */
+  turns: readonly SourcingChatTurnSnapshot[];
 }>;
 
 /** What the database handed back, before the spec has been parsed. */
@@ -84,6 +88,20 @@ export type SourcingWorkspacePortVersion = Readonly<{
   versionNumber: number;
 }>;
 
+/** One turn row as the database handed it back, before status is narrowed. */
+export type SourcingWorkspacePortTurn = Readonly<{
+  agentReply: string | null;
+  baseVersionId: string | null;
+  completedAt: Date | null;
+  createdAt: Date;
+  errorCode: string | null;
+  id: string;
+  memberMessage: string;
+  progressLabel: string;
+  resultVersionId: string | null;
+  status: string;
+}>;
+
 export type LoadSourcingWorkspacePortResult =
   | Readonly<{
       currentVersion: SourcingWorkspacePortVersion | null;
@@ -93,6 +111,7 @@ export type LoadSourcingWorkspacePortResult =
       outcome: "loaded";
       roleBrainApproved: boolean;
       strategyId: string | null;
+      turns: readonly SourcingWorkspacePortTurn[];
     }>
   | Readonly<{ outcome: "actor_forbidden" | "role_not_found" }>;
 
@@ -207,6 +226,38 @@ function readSource(value: string): SourcingStrategyVersionSource {
   return value as SourcingStrategyVersionSource;
 }
 
+const chatTurnStatuses = Object.freeze([
+  "pending",
+  "processing",
+  "succeeded",
+  "failed",
+  "dead_lettered",
+] as const);
+
+function readTurnStatus(value: string): SourcingChatTurnStatus {
+  if (!(chatTurnStatuses as readonly string[]).includes(value)) {
+    throw new Error(`Unknown sourcing chat turn status: ${value}`);
+  }
+  return value as SourcingChatTurnStatus;
+}
+
+function toTurnSnapshot(
+  turn: SourcingWorkspacePortTurn,
+): SourcingChatTurnSnapshot {
+  return Object.freeze({
+    agentReply: turn.agentReply,
+    baseVersionId: turn.baseVersionId,
+    completedAt: turn.completedAt,
+    createdAt: turn.createdAt,
+    errorCode: turn.errorCode,
+    id: turn.id,
+    memberMessage: turn.memberMessage,
+    progressLabel: turn.progressLabel,
+    resultVersionId: turn.resultVersionId,
+    status: readTurnStatus(turn.status),
+  });
+}
+
 /**
  * The stored spec is parsed against the same closed schema the agent will one
  * day write through. A stored document this schema refuses is a read failure
@@ -238,7 +289,7 @@ function toSnapshot(
     lockVersion: result.lockVersion,
     roleBrainApproved: result.roleBrainApproved,
     strategyId: result.strategyId,
-    turns: Object.freeze([] as const),
+    turns: Object.freeze(result.turns.map(toTurnSnapshot)),
   });
 }
 

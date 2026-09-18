@@ -111,6 +111,7 @@ function loadedResult(
     outcome: "loaded",
     roleBrainApproved: true,
     strategyId: spec === null ? null : strategyId,
+    turns: Object.freeze([]),
     ...overrides,
   });
 }

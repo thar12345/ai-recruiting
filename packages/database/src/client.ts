@@ -32,6 +32,7 @@ import type {
   CampaignMembersSnapshotPort,
   CampaignSequencePort,
   SourcingWorkspacePort,
+  SourcingChatTurnPort,
   CandidatePipelinePort,
   CompanyBrainEditPort,
   CompanyBrainGenerationPort,
@@ -126,6 +127,7 @@ import { createCampaignReviewRepository } from "./campaign-review-repository.ts"
 import { createCampaignSendingStateRepository } from "./campaign-sending-state-repository.ts";
 import { createCampaignSequenceRepository } from "./campaign-sequence-repository.ts";
 import { createSourcingWorkspaceRepository } from "./sourcing-workspace-repository.ts";
+import { createSourcingChatTurnRepository } from "./sourcing-chat-turn-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
 import { createCompanyBrainEditRepository } from "./company-brain-edit-repository.ts";
@@ -274,6 +276,7 @@ export interface Database
     CampaignMembersSnapshotPort,
     CampaignSequencePort,
     SourcingWorkspacePort,
+    SourcingChatTurnPort,
     CandidatePipelinePort,
     CompanyBrainEditPort,
     CompanyBrainGenerationPort,
@@ -563,6 +566,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sourcingWorkspace = createSourcingWorkspaceRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingChatTurn = createSourcingChatTurnRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2243,6 +2250,50 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingWorkspace.saveSourcingStrategyEdit(...arguments_);
+    },
+    requestSourcingChatTurn: async (
+      ...arguments_: Parameters<SourcingChatTurnPort["requestSourcingChatTurn"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatTurn.requestSourcingChatTurn(...arguments_);
+    },
+    claimSourcingChatTurn: async (
+      ...arguments_: Parameters<SourcingChatTurnPort["claimSourcingChatTurn"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatTurn.claimSourcingChatTurn(...arguments_);
+    },
+    completeSourcingChatTurn: async (
+      ...arguments_: Parameters<
+        SourcingChatTurnPort["completeSourcingChatTurn"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatTurn.completeSourcingChatTurn(...arguments_);
+    },
+    failSourcingChatTurn: async (
+      ...arguments_: Parameters<SourcingChatTurnPort["failSourcingChatTurn"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatTurn.failSourcingChatTurn(...arguments_);
+    },
+    deadLetterSourcingChatTurn: async (
+      ...arguments_: Parameters<
+        SourcingChatTurnPort["deadLetterSourcingChatTurn"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatTurn.deadLetterSourcingChatTurn(...arguments_);
     },
     pauseCampaign: async (
       ...arguments_: Parameters<CampaignReviewPort["pauseCampaign"]>

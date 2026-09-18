@@ -1,0 +1,542 @@
+/**
+ * A Role's sourcing chat turn: send a message, and run one attempt to answer
+ * it with a canned or (later) real agent.
+ *
+ * Modelled directly on `campaign-copy-draft.ts`. The run function is the
+ * whole sensitive operation, so its caller keeps it inside a single
+ * `step.run` and its result carries identifiers and counts only -- never a
+ * fragment of the message or the spec, because Inngest persists step outputs.
+ *
+ * The agent's returned spec is parsed against the same closed
+ * `sourcingSearchSpecSchema` a human edit writes through; there is one
+ * definition of a legal strategy and the agent is not a privileged writer, so
+ * output the schema refuses is `sourcing_chat_output_invalid` and no version
+ * is persisted.
+ */
+
+import {
+  sourcingSearchSpecSchema,
+  type SourcingSearchSpec,
+} from "@provena/contracts";
+
+import { renderSourcingStrategyText } from "./sourcing-workspace.ts";
+
+export type SourcingChatTurnActor = Readonly<{
+  actorAuthUserId: string;
+  actorMemberId: string;
+}>;
+
+/**
+ * Every code a turn row may carry, and the same set the column constraint and
+ * the `fail_sourcing_chat_turn` guard hold. Adding one needs a migration
+ * replacing the shipped function, so this list and the SQL move together or
+ * not at all.
+ */
+export const sourcingChatTurnErrorCodes = [
+  "configuration_unavailable",
+  "provider_authentication_failed",
+  "provider_credits_exhausted",
+  "provider_permission_denied",
+  "provider_rate_limited",
+  "provider_refused",
+  "provider_timeout",
+  "provider_unavailable",
+  "provider_unknown_failure",
+  "sourcing_chat_output_invalid",
+  "sourcing_chat_base_stale",
+  "workflow_retries_exhausted",
+] as const;
+
+export type SourcingChatTurnErrorCode =
+  (typeof sourcingChatTurnErrorCodes)[number];
+
+/**
+ * The stale-base and retry-budget codes are written by `complete` and
+ * `dead_letter` respectively, never by an attempt itself, so both are
+ * excluded here.
+ */
+export type SourcingChatTurnFailureCode = Exclude<
+  SourcingChatTurnErrorCode,
+  "sourcing_chat_base_stale" | "workflow_retries_exhausted"
+>;
+
+export const sourcingChatTurnStatuses = [
+  "pending",
+  "processing",
+  "succeeded",
+  "failed",
+  "dead_lettered",
+] as const;
+
+export type SourcingChatTurnStatus = (typeof sourcingChatTurnStatuses)[number];
+
+export const sourcingChatTurnProgressLabels = [
+  "queued",
+  "drafting_filters",
+] as const;
+
+export type SourcingChatTurnProgressLabel =
+  (typeof sourcingChatTurnProgressLabels)[number];
+
+export type RequestSourcingChatTurnCommand = SourcingChatTurnActor &
+  Readonly<{
+    correlationId: string;
+    idempotencyKey: string;
+    /** What the Member typed, reloaded in the claim rather than carried in the event. */
+    message: string;
+    roleId: string;
+  }>;
+
+export type RequestedSourcingChatTurn = Readonly<{
+  aiRunId: string;
+  companyId: string;
+  jobId: string;
+  outboxEventId: string;
+  roleId: string;
+  /** Null until a strategy root exists for this Role. */
+  strategyId: string | null;
+  turnId: string;
+  wasReplayed: boolean;
+}>;
+
+export type RequestSourcingChatTurnPortResult =
+  | (RequestedSourcingChatTurn & Readonly<{ outcome: "created" | "replayed" }>)
+  | Readonly<{
+      outcome:
+        | "actor_forbidden"
+        | "idempotency_conflict"
+        | "invalid_request"
+        | "prompt_unavailable"
+        | "role_brain_not_approved"
+        | "role_locked"
+        | "role_not_found"
+        | "turn_in_flight";
+    }>;
+
+/** One line of Brain source material the claim reloaded, already labelled. */
+export type SourcingChatTurnSourceLine = Readonly<{
+  kind: "company_brain" | "role_brain";
+  ordinal: number;
+  section: string;
+  text: string;
+}>;
+
+export type SourcingChatTurnClaim = Readonly<{
+  aiRunId: string;
+  /** Null for the Role's first turn, when no strategy root exists yet. */
+  baseSpec: unknown;
+  baseVersionId: string | null;
+  claimToken: string;
+  companyId: string;
+  companyName: string;
+  jobId: string;
+  memberMessage: string;
+  model: string;
+  outputSchema: unknown;
+  promptTemplate: string;
+  promptVersionId: string;
+  roleId: string;
+  roleTitle: string;
+  schemaVersion: number;
+  sources: readonly SourcingChatTurnSourceLine[];
+  strategyId: string | null;
+  turnId: string;
+}>;
+
+export type ClaimSourcingChatTurnPortResult =
+  | Readonly<{ outcome: "already_completed" | "not_found" | "stale" }>
+  | Readonly<{ outcome: "busy"; retryAt: string }>
+  | Readonly<{ claim: SourcingChatTurnClaim; outcome: "claimed" }>;
+
+export type CompleteSourcingChatTurnCommand = Readonly<{
+  agentReply: string;
+  aiRunId: string;
+  claimToken: string;
+  costMinor: number;
+  criteriaDisplayText: string;
+  filtersDisplayText: string;
+  inputTokenCount: number;
+  jobId: string;
+  output: unknown;
+  outputTokenCount: number;
+  spec: SourcingSearchSpec;
+}>;
+
+export type CompleteSourcingChatTurnPortResult = Readonly<{
+  outcome:
+    | "completed"
+    | "not_found"
+    | "recoverable"
+    | "replayed"
+    | "stale"
+    | "unchanged";
+  resultVersionId?: string | null;
+  strategyId?: string | null;
+  turnId?: string;
+  versionNumber?: number | null;
+}>;
+
+export interface SourcingChatTurnPort {
+  readonly claimSourcingChatTurn: (
+    jobId: string,
+  ) => Promise<ClaimSourcingChatTurnPortResult>;
+  readonly completeSourcingChatTurn: (
+    command: CompleteSourcingChatTurnCommand,
+  ) => Promise<CompleteSourcingChatTurnPortResult>;
+  readonly deadLetterSourcingChatTurn: (
+    jobId: string,
+  ) => Promise<
+    | Readonly<{ outcome: "busy"; retryAt: string }>
+    | Readonly<{ outcome: "dead_lettered" | "not_found" | "replayed" }>
+  >;
+  readonly failSourcingChatTurn: (
+    command: Readonly<{
+      aiRunId: string;
+      claimToken: string;
+      errorCode: SourcingChatTurnFailureCode;
+      jobId: string;
+      retryable: boolean;
+    }>,
+  ) => Promise<
+    Readonly<{
+      outcome: "failed" | "not_found" | "recoverable" | "replayed" | "stale";
+    }>
+  >;
+  readonly requestSourcingChatTurn: (
+    command: RequestSourcingChatTurnCommand,
+  ) => Promise<RequestSourcingChatTurnPortResult>;
+}
+
+/** One stored turn, as the Sourcing tab's chat transcript needs it. */
+export type SourcingChatTurnSnapshot = Readonly<{
+  agentReply: string | null;
+  baseVersionId: string | null;
+  completedAt: Date | null;
+  createdAt: Date;
+  errorCode: string | null;
+  id: string;
+  memberMessage: string;
+  progressLabel: string;
+  resultVersionId: string | null;
+  status: SourcingChatTurnStatus;
+}>;
+
+export type RequestSourcingChatTurnResult =
+  | Readonly<{ ok: true; turn: RequestedSourcingChatTurn }>
+  | Readonly<{
+      error: Readonly<{
+        code:
+          | "sourcing_chat_turn_conflict"
+          | "sourcing_chat_turn_forbidden"
+          | "sourcing_chat_turn_role_not_found"
+          | "sourcing_chat_turn_unavailable"
+          | "role_brain_not_approved"
+          | "role_locked";
+        kind: "conflict" | "forbidden" | "not_found" | "unavailable";
+      }>;
+      ok: false;
+    }>;
+
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const maximumMessageLength = 4000;
+
+const requestErrors = {
+  actor_forbidden: {
+    code: "sourcing_chat_turn_forbidden",
+    kind: "forbidden",
+  },
+  idempotency_conflict: {
+    code: "sourcing_chat_turn_conflict",
+    kind: "conflict",
+  },
+  invalid_request: { code: "sourcing_chat_turn_conflict", kind: "conflict" },
+  prompt_unavailable: {
+    code: "sourcing_chat_turn_unavailable",
+    kind: "unavailable",
+  },
+  role_brain_not_approved: {
+    code: "role_brain_not_approved",
+    kind: "forbidden",
+  },
+  role_locked: { code: "role_locked", kind: "conflict" },
+  role_not_found: {
+    code: "sourcing_chat_turn_role_not_found",
+    kind: "not_found",
+  },
+  turn_in_flight: {
+    code: "sourcing_chat_turn_conflict",
+    kind: "conflict",
+  },
+} as const;
+
+function validRequest(command: RequestSourcingChatTurnCommand): boolean {
+  const identifiers = [
+    command.actorAuthUserId,
+    command.actorMemberId,
+    command.correlationId,
+    command.idempotencyKey,
+    command.roleId,
+  ];
+  return (
+    identifiers.every((value) => uuidPattern.test(value)) &&
+    command.message.trim().length > 0 &&
+    command.message.length <= maximumMessageLength
+  );
+}
+
+/** PRO-253. Send a message; the command writes durable intent and no more. */
+export async function requestSourcingChatTurn(
+  port: SourcingChatTurnPort,
+  command: RequestSourcingChatTurnCommand,
+): Promise<RequestSourcingChatTurnResult> {
+  if (!validRequest(command)) {
+    return Object.freeze({
+      error: Object.freeze({
+        code: "sourcing_chat_turn_conflict" as const,
+        kind: "conflict" as const,
+      }),
+      ok: false,
+    });
+  }
+
+  const result = await port.requestSourcingChatTurn(command);
+  if (result.outcome === "created" || result.outcome === "replayed") {
+    return Object.freeze({
+      ok: true,
+      turn: Object.freeze({
+        aiRunId: result.aiRunId,
+        companyId: result.companyId,
+        jobId: result.jobId,
+        outboxEventId: result.outboxEventId,
+        roleId: result.roleId,
+        strategyId: result.strategyId,
+        turnId: result.turnId,
+        wasReplayed: result.wasReplayed,
+      }),
+    });
+  }
+
+  return Object.freeze({
+    error: Object.freeze(requestErrors[result.outcome]),
+    ok: false,
+  });
+}
+
+export type SourcingChatAgentOutcome =
+  | Readonly<{
+      costMinor: number;
+      inputTokenCount: number;
+      outcome: "drafted";
+      outputTokenCount: number;
+      reply: string;
+      spec: unknown;
+    }>
+  | Readonly<{
+      errorCode: SourcingChatTurnFailureCode;
+      outcome: "failed";
+      retryable: boolean;
+    }>;
+
+/**
+ * What the agent adapter is asked for. Every value is already loaded, so a
+ * fake needs no HTTP layer and F4's real one reads nothing itself.
+ */
+export type SourcingChatAgentRequest = Readonly<{
+  baseSpec: unknown;
+  companyName: string;
+  memberMessage: string;
+  model: string;
+  outputSchema: unknown;
+  promptTemplate: string;
+  roleTitle: string;
+  schemaVersion: number;
+  sources: readonly SourcingChatTurnSourceLine[];
+}>;
+
+export interface SourcingChatAgentPort {
+  readonly respond: (
+    request: SourcingChatAgentRequest,
+  ) => Promise<SourcingChatAgentOutcome>;
+}
+
+export type RunSourcingChatTurnResult = Readonly<{
+  jobId: string;
+  outcome:
+    | "already_completed"
+    | "completed"
+    | "failed"
+    | "not_found"
+    | "retryable_failure"
+    | "stale"
+    | "unchanged";
+  resultVersionId: string | null;
+  retryAt: string | null;
+  strategyId: string | null;
+  turnId: string | null;
+  versionNumber: number | null;
+}>;
+
+function safeRunResult(
+  jobId: string,
+  outcome: RunSourcingChatTurnResult["outcome"],
+  details: Readonly<{
+    resultVersionId?: string | null;
+    retryAt?: string;
+    strategyId?: string | null;
+    turnId?: string;
+    versionNumber?: number | null;
+  }> = {},
+): RunSourcingChatTurnResult {
+  return Object.freeze({
+    jobId,
+    outcome,
+    resultVersionId: details.resultVersionId ?? null,
+    retryAt: details.retryAt ?? null,
+    strategyId: details.strategyId ?? null,
+    turnId: details.turnId ?? null,
+    versionNumber: details.versionNumber ?? null,
+  });
+}
+
+/**
+ * Run one attempt to answer a chat turn.
+ *
+ * Every exit records its reason on the turn row before returning, so a
+ * Member is shown a named state rather than a thinking bubble that never
+ * stops. A retryable failure returns `retryable_failure` and the caller
+ * throws to let the worker's own failure handler dead-letter it -- this
+ * worker carries no Inngest retry budget of its own.
+ */
+export async function runSourcingChatTurn(
+  port: SourcingChatTurnPort,
+  agent: SourcingChatAgentPort,
+  jobId: string,
+): Promise<RunSourcingChatTurnResult> {
+  if (!uuidPattern.test(jobId)) return safeRunResult(jobId, "not_found");
+  const claimed = await port.claimSourcingChatTurn(jobId);
+  if (claimed.outcome !== "claimed") {
+    return safeRunResult(
+      jobId,
+      claimed.outcome === "busy" ? "retryable_failure" : claimed.outcome,
+      claimed.outcome === "busy" ? { retryAt: claimed.retryAt } : {},
+    );
+  }
+
+  const { claim } = claimed;
+
+  const terminalFailure = async (
+    errorCode: SourcingChatTurnFailureCode,
+  ): Promise<RunSourcingChatTurnResult> => {
+    const settled = await port.failSourcingChatTurn({
+      aiRunId: claim.aiRunId,
+      claimToken: claim.claimToken,
+      errorCode,
+      jobId,
+      retryable: false,
+    });
+    return safeRunResult(
+      jobId,
+      settled.outcome === "recoverable" || settled.outcome === "not_found"
+        ? "retryable_failure"
+        : "failed",
+      { turnId: claim.turnId },
+    );
+  };
+
+  let answered: SourcingChatAgentOutcome;
+  try {
+    answered = await agent.respond({
+      baseSpec: claim.baseSpec,
+      companyName: claim.companyName,
+      memberMessage: claim.memberMessage,
+      model: claim.model,
+      outputSchema: claim.outputSchema,
+      promptTemplate: claim.promptTemplate,
+      roleTitle: claim.roleTitle,
+      schemaVersion: claim.schemaVersion,
+      sources: claim.sources,
+    });
+  } catch {
+    // The adapter is never trusted not to throw, and a thrown error is the
+    // one failure whose cause is unknown, so it is retryable.
+    answered = Object.freeze({
+      errorCode: "provider_unknown_failure",
+      outcome: "failed",
+      retryable: true,
+    });
+  }
+
+  if (answered.outcome === "failed") {
+    const settled = await port.failSourcingChatTurn({
+      aiRunId: claim.aiRunId,
+      claimToken: claim.claimToken,
+      errorCode: answered.errorCode,
+      jobId,
+      retryable: answered.retryable,
+    });
+    const settlementNeedsRecovery =
+      settled.outcome === "recoverable" || settled.outcome === "not_found";
+    return safeRunResult(
+      jobId,
+      settlementNeedsRecovery ||
+        (settled.outcome === "failed" && answered.retryable)
+        ? "retryable_failure"
+        : "failed",
+      { turnId: claim.turnId },
+    );
+  }
+
+  const parsed = sourcingSearchSpecSchema.safeParse(answered.spec);
+  if (!parsed.success) {
+    return terminalFailure("sourcing_chat_output_invalid");
+  }
+
+  const texts = renderSourcingStrategyText(parsed.data);
+
+  const completed = await port.completeSourcingChatTurn({
+    agentReply: answered.reply,
+    aiRunId: claim.aiRunId,
+    claimToken: claim.claimToken,
+    costMinor: answered.costMinor,
+    criteriaDisplayText: texts.criteriaDisplayText,
+    filtersDisplayText: texts.filtersDisplayText,
+    inputTokenCount: answered.inputTokenCount,
+    jobId,
+    output: answered.spec,
+    outputTokenCount: answered.outputTokenCount,
+    spec: parsed.data,
+  });
+
+  if (
+    completed.outcome === "completed" ||
+    completed.outcome === "replayed" ||
+    completed.outcome === "unchanged"
+  ) {
+    return safeRunResult(
+      jobId,
+      completed.outcome === "replayed" ? "completed" : completed.outcome,
+      {
+        resultVersionId: completed.resultVersionId ?? null,
+        strategyId: completed.strategyId ?? null,
+        turnId: claim.turnId,
+        versionNumber: completed.versionNumber ?? null,
+      },
+    );
+  }
+
+  if (completed.outcome === "stale") {
+    return safeRunResult(jobId, "stale", {
+      strategyId: completed.strategyId ?? null,
+      turnId: claim.turnId,
+    });
+  }
+
+  return safeRunResult(
+    jobId,
+    completed.outcome === "recoverable" || completed.outcome === "not_found"
+      ? "retryable_failure"
+      : completed.outcome,
+    { turnId: claim.turnId },
+  );
+}

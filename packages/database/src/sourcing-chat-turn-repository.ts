@@ -1,0 +1,576 @@
+import type {
+  ClaimSourcingChatTurnPortResult,
+  CompleteSourcingChatTurnCommand,
+  CompleteSourcingChatTurnPortResult,
+  RequestSourcingChatTurnCommand,
+  RequestSourcingChatTurnPortResult,
+  SourcingChatTurnClaim,
+  SourcingChatTurnFailureCode,
+  SourcingChatTurnPort,
+  SourcingChatTurnSourceLine,
+} from "@provena/application";
+
+/**
+ * Adapt the guarded chat-turn doors in `private` to the application port,
+ * following `campaign-copy-draft-repository.ts`. The claim returns one row
+ * per Brain source line; this adapter regroups them and refuses a result it
+ * cannot verify.
+ */
+
+export type SourcingChatTurnQueryExecutor = (
+  query: TemplateStringsArray,
+  ...values: readonly unknown[]
+) => Promise<unknown>;
+
+type ErrorFactory = () => Error;
+
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const canonicalUuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+const failureCodes: ReadonlySet<string> = new Set([
+  "configuration_unavailable",
+  "provider_authentication_failed",
+  "provider_credits_exhausted",
+  "provider_permission_denied",
+  "provider_rate_limited",
+  "provider_refused",
+  "provider_timeout",
+  "provider_unavailable",
+  "provider_unknown_failure",
+  "sourcing_chat_output_invalid",
+]);
+
+const sourceKinds: ReadonlySet<string> = new Set([
+  "company_brain",
+  "role_brain",
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function exactRows(value: unknown, keys: readonly string[]) {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const expected = [...keys].sort();
+  for (const row of value) {
+    if (
+      !isRecord(row) ||
+      Object.keys(row).length !== expected.length ||
+      Object.keys(row)
+        .sort()
+        .some((key, index) => key !== expected[index])
+    ) {
+      return null;
+    }
+  }
+  return value as Record<string, unknown>[];
+}
+
+function normalizeUuid(value: unknown): string | null {
+  return typeof value === "string" && uuidPattern.test(value)
+    ? value.toLowerCase()
+    : null;
+}
+
+function readUuid(value: unknown): string | null {
+  return typeof value === "string" && canonicalUuidPattern.test(value)
+    ? value
+    : null;
+}
+
+function readNullableUuid(value: unknown): string | null | undefined {
+  if (value === null) return null;
+  return readUuid(value) ?? undefined;
+}
+
+function readTimestamp(value: unknown): Date | null | undefined {
+  if (value === null) return null;
+  if (!(value instanceof Date) || Number.isNaN(value.getTime())) {
+    return undefined;
+  }
+  return value;
+}
+
+const requestKeys = [
+  "aiRunId",
+  "companyId",
+  "jobId",
+  "outboxEventId",
+  "outcome",
+  "roleId",
+  "strategyId",
+  "turnId",
+  "wasReplayed",
+] as const;
+
+const requestRefusals: ReadonlySet<string> = new Set([
+  "actor_forbidden",
+  "idempotency_conflict",
+  "invalid_request",
+  "prompt_unavailable",
+  "role_brain_not_approved",
+  "role_locked",
+  "role_not_found",
+  "turn_in_flight",
+]);
+
+function mapRequest(
+  value: unknown,
+  command: RequestSourcingChatTurnCommand,
+): RequestSourcingChatTurnPortResult {
+  const rows = exactRows(value, requestKeys);
+  if (rows === null || rows.length !== 1) {
+    throw new Error("Invalid sourcing chat turn request result.");
+  }
+  const row = rows[0]!;
+  if (typeof row.outcome === "string" && requestRefusals.has(row.outcome)) {
+    if (row.wasReplayed !== false) {
+      throw new Error("Invalid sourcing chat turn request result.");
+    }
+    return Object.freeze({
+      outcome: row.outcome as Exclude<
+        RequestSourcingChatTurnPortResult["outcome"],
+        "created" | "replayed"
+      >,
+    });
+  }
+
+  const turnId = readUuid(row.turnId);
+  const jobId = readUuid(row.jobId);
+  const aiRunId = readUuid(row.aiRunId);
+  const outboxEventId = readUuid(row.outboxEventId);
+  const roleId = readUuid(row.roleId);
+  const companyId = readUuid(row.companyId);
+  const strategyId = readNullableUuid(row.strategyId);
+  if (
+    (row.outcome !== "created" && row.outcome !== "replayed") ||
+    turnId === null ||
+    jobId === null ||
+    aiRunId === null ||
+    outboxEventId === null ||
+    roleId === null ||
+    companyId === null ||
+    strategyId === undefined ||
+    roleId !== command.roleId.toLowerCase() ||
+    row.wasReplayed !== (row.outcome === "replayed")
+  ) {
+    throw new Error("Invalid sourcing chat turn request result.");
+  }
+  return Object.freeze({
+    aiRunId,
+    companyId,
+    jobId,
+    outboxEventId,
+    outcome: row.outcome,
+    roleId,
+    strategyId,
+    turnId,
+    wasReplayed: row.wasReplayed,
+  });
+}
+
+const claimKeys = [
+  "aiRunId",
+  "baseSpec",
+  "baseVersionId",
+  "claimToken",
+  "companyId",
+  "companyName",
+  "jobId",
+  "leaseExpiresAt",
+  "memberMessage",
+  "model",
+  "outcome",
+  "outputSchema",
+  "promptTemplate",
+  "promptVersionId",
+  "roleId",
+  "roleTitle",
+  "schemaVersion",
+  "sourceKind",
+  "sourceOrdinal",
+  "sourceSection",
+  "sourceText",
+  "strategyId",
+  "turnId",
+] as const;
+
+function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
+  const rows = exactRows(value, claimKeys);
+  if (rows === null) {
+    throw new Error("Invalid sourcing chat turn claim result.");
+  }
+  const first = rows[0]!;
+  if (
+    first.outcome === "already_completed" ||
+    first.outcome === "not_found" ||
+    first.outcome === "stale"
+  ) {
+    if (rows.length !== 1 || first.leaseExpiresAt !== null) {
+      throw new Error("Invalid sourcing chat turn claim result.");
+    }
+    return Object.freeze({ outcome: first.outcome });
+  }
+  if (first.outcome === "busy") {
+    const leaseExpiresAt = readTimestamp(first.leaseExpiresAt);
+    if (rows.length !== 1 || !(leaseExpiresAt instanceof Date)) {
+      throw new Error("Invalid sourcing chat turn claim result.");
+    }
+    return Object.freeze({
+      outcome: "busy" as const,
+      retryAt: leaseExpiresAt.toISOString(),
+    });
+  }
+  if (first.outcome !== "claimed") {
+    throw new Error("Invalid sourcing chat turn claim result.");
+  }
+
+  const jobId = readUuid(first.jobId);
+  const turnId = readUuid(first.turnId);
+  const aiRunId = readUuid(first.aiRunId);
+  const claimToken = readUuid(first.claimToken);
+  const roleId = readUuid(first.roleId);
+  const companyId = readUuid(first.companyId);
+  const promptVersionId = readUuid(first.promptVersionId);
+  const strategyId = readNullableUuid(first.strategyId);
+  const baseVersionId = readNullableUuid(first.baseVersionId);
+  if (
+    jobId === null ||
+    turnId === null ||
+    aiRunId === null ||
+    claimToken === null ||
+    roleId === null ||
+    companyId === null ||
+    promptVersionId === null ||
+    strategyId === undefined ||
+    baseVersionId === undefined ||
+    typeof first.memberMessage !== "string" ||
+    first.memberMessage === "" ||
+    typeof first.model !== "string" ||
+    first.model === "" ||
+    typeof first.promptTemplate !== "string" ||
+    first.promptTemplate === "" ||
+    !isRecord(first.outputSchema) ||
+    first.schemaVersion !== 1 ||
+    typeof first.roleTitle !== "string" ||
+    typeof first.companyName !== "string"
+  ) {
+    throw new Error("Invalid sourcing chat turn claim result.");
+  }
+
+  const sources: SourcingChatTurnSourceLine[] = [];
+  for (const row of rows) {
+    if (
+      row.outcome !== "claimed" ||
+      row.jobId !== first.jobId ||
+      row.turnId !== first.turnId ||
+      row.aiRunId !== first.aiRunId ||
+      row.claimToken !== first.claimToken ||
+      row.roleId !== first.roleId ||
+      row.companyId !== first.companyId ||
+      row.promptVersionId !== first.promptVersionId ||
+      row.model !== first.model ||
+      row.promptTemplate !== first.promptTemplate ||
+      row.memberMessage !== first.memberMessage ||
+      row.schemaVersion !== 1
+    ) {
+      throw new Error("Invalid sourcing chat turn claim result.");
+    }
+    // A Role with no Brain items claims with a single all-null source row.
+    if (row.sourceKind === null && row.sourceText === null) continue;
+    if (
+      typeof row.sourceKind !== "string" ||
+      !sourceKinds.has(row.sourceKind) ||
+      !Number.isSafeInteger(row.sourceOrdinal) ||
+      typeof row.sourceSection !== "string" ||
+      typeof row.sourceText !== "string"
+    ) {
+      throw new Error("Invalid sourcing chat turn claim result.");
+    }
+    sources.push(
+      Object.freeze({
+        kind: row.sourceKind as SourcingChatTurnSourceLine["kind"],
+        ordinal: row.sourceOrdinal as number,
+        section: row.sourceSection,
+        text: row.sourceText,
+      }),
+    );
+  }
+
+  const claim: SourcingChatTurnClaim = Object.freeze({
+    aiRunId,
+    baseSpec: first.baseSpec,
+    baseVersionId,
+    claimToken,
+    companyId,
+    companyName: first.companyName,
+    jobId,
+    memberMessage: first.memberMessage,
+    model: first.model,
+    outputSchema: first.outputSchema,
+    promptTemplate: first.promptTemplate,
+    promptVersionId,
+    roleId,
+    roleTitle: first.roleTitle,
+    schemaVersion: 1,
+    sources: Object.freeze(sources),
+    strategyId,
+    turnId,
+  });
+  return Object.freeze({ claim, outcome: "claimed" });
+}
+
+const completeKeys = [
+  "outcome",
+  "resultVersionId",
+  "strategyId",
+  "turnId",
+  "versionNumber",
+] as const;
+
+const completeOutcomes: ReadonlySet<string> = new Set([
+  "completed",
+  "not_found",
+  "recoverable",
+  "replayed",
+  "stale",
+  "unchanged",
+]);
+
+function mapComplete(value: unknown): CompleteSourcingChatTurnPortResult {
+  const rows = exactRows(value, completeKeys);
+  if (rows === null || rows.length !== 1) {
+    throw new Error("Invalid sourcing chat turn completion result.");
+  }
+  const row = rows[0]!;
+  if (typeof row.outcome !== "string" || !completeOutcomes.has(row.outcome)) {
+    throw new Error("Invalid sourcing chat turn completion result.");
+  }
+  const turnId = readNullableUuid(row.turnId);
+  const strategyId = readNullableUuid(row.strategyId);
+  const resultVersionId = readNullableUuid(row.resultVersionId);
+  if (
+    turnId === undefined ||
+    strategyId === undefined ||
+    resultVersionId === undefined ||
+    (row.versionNumber !== null && !Number.isSafeInteger(row.versionNumber))
+  ) {
+    throw new Error("Invalid sourcing chat turn completion result.");
+  }
+  return Object.freeze({
+    outcome: row.outcome as CompleteSourcingChatTurnPortResult["outcome"],
+    resultVersionId,
+    strategyId,
+    ...(turnId === null ? {} : { turnId }),
+    versionNumber: row.versionNumber as number | null,
+  });
+}
+
+function mapOutcomeOnly(value: unknown, accepted: readonly string[]): string {
+  const rows = exactRows(value, ["outcome"]);
+  if (
+    rows === null ||
+    rows.length !== 1 ||
+    typeof rows[0]!.outcome !== "string" ||
+    !accepted.includes(rows[0]!.outcome)
+  ) {
+    throw new Error("Invalid sourcing chat turn result.");
+  }
+  return rows[0]!.outcome as string;
+}
+
+export function createSourcingChatTurnRepository(
+  execute: SourcingChatTurnQueryExecutor,
+  createError: ErrorFactory = () =>
+    new Error("Sourcing chat turn database unavailable."),
+): SourcingChatTurnPort {
+  return Object.freeze({
+    async requestSourcingChatTurn(command: RequestSourcingChatTurnCommand) {
+      try {
+        const identifiers = [
+          command.actorMemberId,
+          command.actorAuthUserId,
+          command.roleId,
+          command.correlationId,
+        ].map(normalizeUuid);
+        if (
+          identifiers.some((value) => value === null) ||
+          command.idempotencyKey.trim() === "" ||
+          command.idempotencyKey.length > 200 ||
+          command.message.trim() === "" ||
+          command.message.length > 4000
+        ) {
+          return Object.freeze({ outcome: "invalid_request" as const });
+        }
+        const rows = await execute`
+          select outcome, turn_id as "turnId", job_id as "jobId",
+            ai_run_id as "aiRunId", outbox_event_id as "outboxEventId",
+            strategy_id as "strategyId", role_id as "roleId",
+            company_id as "companyId", was_replayed as "wasReplayed"
+          from private.request_sourcing_chat_turn(
+            ${identifiers[0]}::pg_catalog.uuid,
+            ${identifiers[1]}::pg_catalog.uuid,
+            ${identifiers[2]}::pg_catalog.uuid,
+            ${command.message}::pg_catalog.text,
+            ${command.idempotencyKey}::pg_catalog.text,
+            ${identifiers[3]}::pg_catalog.uuid
+          )
+        `;
+        return mapRequest(rows, command);
+      } catch {
+        throw createError();
+      }
+    },
+    async claimSourcingChatTurn(jobId: string) {
+      try {
+        const canonicalJobId = normalizeUuid(jobId);
+        if (canonicalJobId === null) {
+          return Object.freeze({ outcome: "not_found" as const });
+        }
+        const rows = await execute`
+          select outcome, job_id as "jobId", turn_id as "turnId",
+            ai_run_id as "aiRunId", claim_token as "claimToken",
+            lease_expires_at as "leaseExpiresAt", role_id as "roleId",
+            company_id as "companyId", strategy_id as "strategyId",
+            member_message as "memberMessage",
+            base_version_id as "baseVersionId", base_spec as "baseSpec",
+            role_title as "roleTitle", company_name as "companyName",
+            prompt_version_id as "promptVersionId", model,
+            prompt_template as "promptTemplate",
+            output_schema_json as "outputSchema",
+            schema_version as "schemaVersion",
+            source_kind as "sourceKind", source_ordinal as "sourceOrdinal",
+            source_section as "sourceSection", source_text as "sourceText"
+          from private.claim_sourcing_chat_turn(${canonicalJobId}::pg_catalog.uuid)
+        `;
+        return mapClaim(rows);
+      } catch {
+        throw createError();
+      }
+    },
+    async completeSourcingChatTurn(command: CompleteSourcingChatTurnCommand) {
+      try {
+        const jobId = normalizeUuid(command.jobId);
+        const aiRunId = normalizeUuid(command.aiRunId);
+        const claimToken = normalizeUuid(command.claimToken);
+        if (
+          jobId === null ||
+          aiRunId === null ||
+          claimToken === null ||
+          !Number.isSafeInteger(command.inputTokenCount) ||
+          command.inputTokenCount < 0 ||
+          !Number.isSafeInteger(command.outputTokenCount) ||
+          command.outputTokenCount < 0 ||
+          !Number.isSafeInteger(command.costMinor) ||
+          command.costMinor < 0
+        ) {
+          return Object.freeze({ outcome: "stale" as const });
+        }
+        const rows = await execute`
+          select outcome, turn_id as "turnId", strategy_id as "strategyId",
+            result_version_id as "resultVersionId",
+            version_number as "versionNumber"
+          from private.complete_sourcing_chat_turn(
+            ${jobId}::pg_catalog.uuid, ${aiRunId}::pg_catalog.uuid,
+            ${claimToken}::pg_catalog.uuid,
+            ${JSON.stringify(command.spec)}::pg_catalog.jsonb,
+            ${command.agentReply}::pg_catalog.text,
+            ${command.filtersDisplayText}::pg_catalog.text,
+            ${command.criteriaDisplayText}::pg_catalog.text,
+            ${JSON.stringify(command.output)}::pg_catalog.jsonb,
+            ${command.inputTokenCount}::pg_catalog.int4,
+            ${command.outputTokenCount}::pg_catalog.int4,
+            ${command.costMinor}::pg_catalog.int4
+          )
+        `;
+        return mapComplete(rows);
+      } catch {
+        throw createError();
+      }
+    },
+    async failSourcingChatTurn(
+      command: Readonly<{
+        aiRunId: string;
+        claimToken: string;
+        errorCode: SourcingChatTurnFailureCode;
+        jobId: string;
+        retryable: boolean;
+      }>,
+    ) {
+      try {
+        const jobId = normalizeUuid(command.jobId);
+        const aiRunId = normalizeUuid(command.aiRunId);
+        const claimToken = normalizeUuid(command.claimToken);
+        if (
+          jobId === null ||
+          aiRunId === null ||
+          claimToken === null ||
+          !failureCodes.has(command.errorCode)
+        ) {
+          return Object.freeze({ outcome: "not_found" as const });
+        }
+        const rows = await execute`
+          select outcome from private.fail_sourcing_chat_turn(
+            ${jobId}::pg_catalog.uuid, ${aiRunId}::pg_catalog.uuid,
+            ${claimToken}::pg_catalog.uuid,
+            ${command.errorCode satisfies SourcingChatTurnFailureCode}::pg_catalog.text,
+            ${command.retryable}::pg_catalog.bool
+          )
+        `;
+        return Object.freeze({
+          outcome: mapOutcomeOnly(rows, [
+            "failed",
+            "not_found",
+            "recoverable",
+            "replayed",
+            "stale",
+          ]) as "failed" | "not_found" | "recoverable" | "replayed" | "stale",
+        });
+      } catch {
+        throw createError();
+      }
+    },
+    async deadLetterSourcingChatTurn(jobId: string) {
+      try {
+        const canonicalJobId = normalizeUuid(jobId);
+        if (canonicalJobId === null) {
+          return Object.freeze({ outcome: "not_found" as const });
+        }
+        const rows = await execute`
+          select outcome, lease_expires_at as "leaseExpiresAt"
+          from private.dead_letter_sourcing_chat_turn(${canonicalJobId}::pg_catalog.uuid)
+        `;
+        const parsed = exactRows(rows, ["leaseExpiresAt", "outcome"]);
+        if (parsed === null || parsed.length !== 1) {
+          throw new Error("Invalid sourcing chat turn dead-letter result.");
+        }
+        const row = parsed[0]!;
+        if (row.outcome === "busy") {
+          const leaseExpiresAt = readTimestamp(row.leaseExpiresAt);
+          if (!(leaseExpiresAt instanceof Date)) {
+            throw new Error("Invalid sourcing chat turn dead-letter result.");
+          }
+          return Object.freeze({
+            outcome: "busy" as const,
+            retryAt: leaseExpiresAt.toISOString(),
+          });
+        }
+        if (
+          row.leaseExpiresAt !== null ||
+          !["dead_lettered", "not_found", "replayed"].includes(
+            row.outcome as string,
+          )
+        ) {
+          throw new Error("Invalid sourcing chat turn dead-letter result.");
+        }
+        return Object.freeze({
+          outcome: row.outcome as "dead_lettered" | "not_found" | "replayed",
+        });
+      } catch {
+        throw createError();
+      }
+    },
+  });
+}
