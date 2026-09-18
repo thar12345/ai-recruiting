@@ -1,15 +1,15 @@
 # Triage implementation plan
 
-| Field                    | Value                                                                                                                                                                                 |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status                   | `Draft` — delivery graph written 2026-09-16 on the accepted architecture; becomes `Active` when the owner assigns the first ticket                                                    |
-| Owner                    | Tharsihan; one writer per ticket, one integration owner for migrations, registry and composition                                                                                      |
-| Tracking                 | [Linear project Triage](https://linear.app/provena-os/project/triage-3eededc085fe); ticket map in [`linear-map.json`](./linear-map.json)                                              |
-| Target                   | V1 email Triage: inbox, classifier, decisions, Submit-and-hold, Unmatched, reply drafting and sending                                                                                 |
-| Target branch            | `main`; a stack uses the recorded predecessor tip                                                                                                                                     |
-| Verified repository base | `02383c49` (`origin/main`, 2026-09-16, schema head `20260916140000`); PRs #473, #477 and #480 merged; no merged migration redefines the reply, handoff or facet objects designed here |
-| Last verified            | `2026-09-16`                                                                                                                                                                          |
-| Review cadence           | Before each ticket is assigned, at each migration handoff, at each phase gate, after any material change to `main` touching replies or messages                                       |
+| Field                    | Value                                                                                                                                                                                                                                             |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status                   | `Active` — TRI-01…TRI-16 and SND-T1…T4 are merged to `main`. What is left is owner-only: TRI-13's cross-mailbox step, TRI-17's ambiguous-send drill, and the staging gate records on TRI-07, TRI-12 and TRI-17. Becomes `Done` when TRI-17 closes |
+| Owner                    | Tharsihan; one writer per ticket, one integration owner for migrations, registry and composition                                                                                                                                                  |
+| Tracking                 | [Linear project Triage](https://linear.app/provena-os/project/triage-3eededc085fe); ticket map in [`linear-map.json`](./linear-map.json)                                                                                                          |
+| Target                   | V1 email Triage: inbox, classifier, decisions, Submit-and-hold, Unmatched, reply drafting and sending                                                                                                                                             |
+| Target branch            | `main`; every TRI branch has merged, so no stack is open                                                                                                                                                                                          |
+| Verified repository base | `61640a58` (`origin/main`, 2026-09-18, schema head `20260917100000`); PRs #484–#508 and #515 merged                                                                                                                                               |
+| Last verified            | `2026-09-18`                                                                                                                                                                                                                                      |
+| Review cadence           | Only the remaining owner runs and gate records; the delivery cadence closed with TRI-16                                                                                                                                                           |
 
 ## Outcome and authority
 
@@ -17,8 +17,9 @@ A CPL opens one inbox, sees every candidate reply sorted by an AI label,
 reads the whole thread, and turns it into a decision: Submit, Decline, Reply or
 Not interested. Every decision is one transaction, every closing decision
 carries its reason, and nothing here restarts a sequence, clears a hold, or
-posts to a client. The requirements (T1–T35, V1-TRI-1…41), screens (TS1–TS56)
-and architecture (S1–S10, AD1–AD8) were accepted by the owner on 2026-09-16.
+posts to a client. The requirements (T1–T35, V1-TRI-1…41), screens (TS1–TS59)
+and architecture (S1–S10, AD1–AD8) were accepted by the owner on 2026-09-16,
+and TRI-01…TRI-16 built all of it.
 
 Plan approval is not provider or release authority: no ticket authorizes a
 paid model call in a hosted environment, an Instantly send, or a gate flip.
@@ -31,6 +32,10 @@ only ones that may be closed on evidence alone.
 
 ## Current evidence
 
+This table is the pre-build starting position, verified at `fa0029ec` before
+any ticket was assigned. It is kept as the record of what was true then; every
+claim in it has since been changed by the tickets below.
+
 | Claim                                                                                | Evidence                                                                      | Verified   |
 | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | ---------- |
 | Sending records every reply and publishes an unconsumed handoff event                | `understanding.md` §1; `packages/contracts/src/outbox-events.ts:327`          | `fa0029ec` |
@@ -42,16 +47,12 @@ only ones that may be closed on evidence alone.
 
 ### Known gaps and assumptions
 
-- X4 (late body lands on the existing message) is false today (recorded
-  2026-09-17 under TRI-02); TRI-04's "content arrived" hook depends on SND-T4
-  adding the late-body path.
-- X1 (cascade helper) is unblocked now that PR #473 is merged; TRI-11 cannot merge before
-  SND-T1.
-- The Instantly reply spike (TRI-13) is owner-run; TRI-15/16/17 stay unmerged
-  to `main` behind their gate until it passes, and can be authored against the
-  documented shape meanwhile.
-- `main` moved seven commits since the docs' verified base; none touch
-  replies, messages, conversations or the outbox registry. Re-verify at TRI-02.
+Every gap the delivery graph carried is closed: X4's late-body path landed in
+PR #496, X1's cascade helper in PR #492, and the Instantly reply spike (TRI-13)
+passed on 2026-09-18, so TRI-15 and TRI-16 merged. What is left is recorded
+under § Open decisions and in the unticked boxes of TRI-07, TRI-10, TRI-12,
+TRI-13 and TRI-17. All three gates are off by default and no gate record has
+been made, so nothing here is reachable in a deployment.
 
 ## Scope
 
@@ -76,9 +77,9 @@ before every handoff; `pnpm check:foundation` for every migration or worker;
 | Question           | Authority                                                                                 | Consequence                                   |
 | ------------------ | ----------------------------------------------------------------------------------------- | --------------------------------------------- |
 | What Triage does   | `requirements.md` T1–T35, V1-TRI-1…41                                                     | Acceptance criteria below cite these ids      |
-| What it looks like | `screens.md` TS1–TS56, flows; mockups                                                     | Component tickets are accepted against TS ids |
-| How it is built    | `architecture.md` S1–S10, AD1–AD8, X1–X5                                                  | Ticket contents and migration order           |
-| What Sending owns  | `../sending/architecture.md`, `decisions.md`                                              | X1–X5 are Sending tickets, never TRI edits    |
+| What it looks like | `screens.md` TS1–TS59, flows; mockups                                                     | Component tickets are accepted against TS ids |
+| How it is built    | `architecture.md` S1–S10, AD1–AD8, X1–X7                                                  | Ticket contents and migration order           |
+| What Sending owns  | `../sending/architecture.md`, `decisions.md`                                              | X1–X7 are Sending's, never TRI edits          |
 | Platform rules     | `AGENTS.md`, `docs/DATABASE_ARCHITECTURE.md`, `docs/INNGEST_AND_INTEGRATION_CONTRACTS.md` | Validation lanes and gates below              |
 
 ## Architecture and contract impact
@@ -123,11 +124,12 @@ Sending   SND-T1 (unblocked), SND-T2a/b, SND-T3a/b, SND-T4
 
 ### Stack rules
 
-Each ticket is its own PR on `main` unless its `Depends on` names a
-predecessor still unmerged, in which case it targets that predecessor's branch
-and is rebased when the predecessor merges. Migration tickets (02, 08, 14)
-merge before their consumers. Phase acceptance tickets merge last in their
-phase and gate the next phase's first assignment.
+Each ticket was its own PR on `main` unless its `Depends on` named a
+predecessor still unmerged, in which case it targeted that predecessor's branch
+and was rebased when the predecessor merged. Migration tickets (02, 08, 14)
+merged before their consumers. Phase acceptance tickets merged last in their
+phase and gated the next phase's first assignment. Every stack has merged: the
+branch names in the progress log are history, not open work.
 
 ## Concurrency and conflict map
 
@@ -335,9 +337,9 @@ The stories drive the real webhook route and inbox processor, the history poll's
 
 **Acceptance:**
 
-- [ ] TS36–TS38, D1–D5, N1–N6 against the real database; both dialogs keep typed text on refusal; Decline suppresses nobody; Not interested writes a person-actored feedback event and the suppression row, and the thread shows "Stopping at provider…" until Sending's read-back confirms.
-- [ ] Visually distinct buttons, never an adjacent identical pair (V1-TRI-6).
-- [ ] Reopen after Not interested shows TS25 with Reply disabled.
+- [x] TS36–TS38, D1–D5, N1–N6 against the real database; both dialogs keep typed text on refusal; Decline suppresses nobody; Not interested writes a person-actored feedback event and the suppression row, and the thread shows "Stopping at Instantly…" until Sending's read-back confirms — which, as screens §H now says, happens only while the Person has other live work at the Company, because the replied enrollment is terminal and takes no suppression hold.
+- [x] Visually distinct buttons, never an adjacent identical pair (V1-TRI-6).
+- [x] Reopen after Not interested shows TS25 with Reply disabled.
 
 **Validation:** component and action tests; `pnpm test:e2e`.
 
@@ -350,7 +352,7 @@ The stories drive the real webhook route and inbox processor, the history poll's
 
 - [x] `generate-message-draft-v1` mirrors the classifier's fencing and failure states; note grounding refuses per TRI-01's validator; sources recorded.
 - [x] TS39–TS42, S1–S10: drafting state, grounded line, regenerate panel with complaint captured as `draft_regenerate`, Write it myself, failure, in-flight refusal, held submission with transcript snapshot and LinkedIn URL; candidacy stays `replied`.
-- [ ] Role overview lists awaiting-delivery submissions with a link to the thread. Not met: the Submissions card lives in the Roles lane's fixture-backed `role-overview-screen.tsx` (decision 4); `private.load_role_submissions_awaiting_delivery` and its port are ready for that follow-up.
+- [ ] Role overview lists awaiting-delivery submissions with a link to the thread. **Not met and not Triage's to build**: the Submissions card lives in the Roles lane's fixture-backed `role-overview-screen.tsx` (decision 4); `private.load_role_submissions_awaiting_delivery` and its port are ready for that lane. Carried as open item 3.
 
 **Validation:** adapter conformance, workflows vitest, component tests, `pnpm test:e2e`.
 
@@ -395,8 +397,11 @@ The stories reuse phase 1's harness: replies arrive through the real webhook rou
 - [x] Steps 1–3: one `emails.replyTo` call is accepted, threads onto the inbound email, and is found exactly once in sent history by thread, subject, body hash and window.
 - [x] Step 4: a reply whose response was lost is reconciled by that same search, with no resend and no duplicate.
 - [x] Step 6: Provena's suppression check refuses before any provider call.
-- [ ] Step 5: a reply sent as a mailbox other than the thread's is refused by the provider. _Needs a second connected mailbox; recorded as not applicable in `reply-spike-evidence.md` and rerun before the TRI-17 gate record._
+- [ ] Step 5: a reply sent as a mailbox other than the thread's is refused by the provider. **Owner-only, still outstanding.** The Instantly workspace had exactly one connected mailbox when run B was performed on 2026-09-18, so the step could not be attempted and is recorded as not applicable in `reply-spike-evidence.md`. It needs a second connected mailbox and must be rerun by the owner before the TRI-17 gate record.
 - [x] Evidence recorded in `reply-spike-evidence.md` with identifiers and outcomes only; step 4's fallback decision is `none`, so in-OS reply sending proceeds.
+
+TRI-13 is otherwise passed. Steps 1–4 and 6 are green from run B; step 5 above
+is the only part of this ticket no code change can close.
 
 **Validation:** operator-run with explicit `--go`; key from env; operator-controlled recipient; nothing persisted to product tables.
 
@@ -448,11 +453,15 @@ The stories reuse phase 1's harness: replies arrive through the real webhook rou
 **Phase:** 3. **Depends on:** TRI-13 passed, TRI-16; SND-T2b.
 **Owned paths:** e2e stories; prompt activation seed for `triage_reply_draft`; gate record; runbook.
 
-**Acceptance:**
+**Acceptance:** every box below is owner-only. TRI-17 has no code left to
+write: TRI-14, TRI-15 and TRI-16 shipped the reply-send migration, worker,
+settlement hooks and composer, and `triage-reply.spec.ts` settles a send
+through the fake port in CI. What remains is an operator running the drill
+against the live Instantly account and recording the gate.
 
-- [ ] Ambiguous send drill: forced lost response, settled by reconcile, no duplicate mail (handoff §9).
-- [ ] Reply never restarts a sequence or clears a hold (checked through Sending's facets).
-- [ ] `TRIAGE_REPLY_SEND_ENABLED=1` in staging with an operator-controlled recipient; evidence recorded with ids only.
+- [ ] Ambiguous send drill against the live provider: forced lost response, settled by reconcile, no duplicate mail (handoff §9). _Owner-only; it sends real mail, so no automated lane can stand in for it._
+- [ ] Reply never restarts a sequence or clears a hold, checked through Sending's facets on that same live drill. _Owner-only._
+- [ ] `TRIAGE_REPLY_SEND_ENABLED=1` in staging with an operator-controlled recipient, after TRI-13 step 5; evidence recorded with ids only. _Owner-only gate record._
 
 **Validation:** `pnpm test:e2e`, staging evidence, operator sign-off.
 
@@ -465,7 +474,10 @@ The stories reuse phase 1's harness: replies arrive through the real webhook rou
 | SND-T3 | X3      | Members facet derives an unmatched reply's Role through the receiving mailbox (T3a, before TRI-07) and renders the T29 detail line from the thread outcome (T3b, before TRI-12)                                                                                                                                           | Two small PRs                |
 | SND-T4 | X4      | pgTAP proving whether a late body lands on the existing message; if not, the path by which it does                                                                                                                                                                                                                        | Before TRI-07                |
 
-X5 is a constraint on Sending, not a ticket.
+X5 and X7 are constraints on Sending, not tickets. X7 — that
+`bind_sending_conversation_thread` re-points `messages` before it deletes the
+duplicate conversation, in one transaction — was raised at TRI-02 and is held
+by Triage's own pgTAP suite `135`.
 
 ## Gates and rollout
 
@@ -510,49 +522,80 @@ evidence with identifiers only.
 
 ## Open decisions
 
-None product-level. Engineering: pgTAP suite numbers and migration timestamps
-are minted at assignment; the Linear project's milestones mirror the phases.
+None product-level. The delivery decisions taken along the way are recorded in
+the architecture's revisions 3–6 and in the progress log below.
 
-Owner items:
+### Open items after the merge
+
+These outlived their tickets. They are recorded here rather than in a PR body
+so the next session finds them.
+
+1. **Submit note drafting has no profile snapshot to ground itself on.**
+   `app.person_profile_snapshots` has had no writer since PR #497 removed
+   Sourcing's functions, so `private.request_message_draft` refuses
+   `no_profile_snapshot` for every Submit outside a seeded test and the CPL
+   writes the note by hand through "Write it myself". Nothing in Triage writes a
+   snapshot, by owner decision. Drafting returns by itself when Shivam's
+   Sourcing rework lands a snapshot producer; no Triage change is needed.
+2. **Classification after a link waits for the dispatcher.**
+   `private.link_unmatched_reply` appends its classification outbox row but does
+   not return the row's id, so `triage-unmatched-actions.ts` has nothing to wake
+   after commit and the generic dispatcher's minute sweep publishes it. The
+   linked thread can therefore sit unlabelled for up to a minute. The fix is for
+   the command to return the outbox event id the way the other Triage commands
+   do, and for the action to wake it best-effort.
+3. **The Role overview Submissions card is unbuilt.** TRI-10's last box. The
+   card belongs to the Roles lane's still fixture-backed
+   `role-overview-screen.tsx`, which Triage does not own (decision 4).
+   `private.load_role_submissions_awaiting_delivery` and its port are written
+   and tested, waiting for that lane to pick them up.
+4. **A shared redaction helper is needed before a transcript reaches a client.**
+   `submit-included.tsx` strikes only the participant addresses its header
+   names, in the preview, and the stored `submission_transcript_messages` rows
+   are the unredacted text. Names, phone numbers and anything else inside a body
+   survive. A Submission transcript must pass a shared redaction helper before
+   the Slack slice ever posts one to a client.
+
+### Owner items
 
 - Draft regeneration has no cap in migration 2; every regeneration must carry
   a complaint. Decide whether a per-Member or per-thread cap is wanted.
-- TRI-08 merges only after the TRI-07 phase-1 gate passes.
-- TRI-08: `app.person_profile_snapshots` has no producer outside Sourcing, and
-  PR #497 removes those functions. Owner decision: note drafting refuses
-  `no_profile_snapshot` until a snapshot producer exists; nothing in Triage
-  writes a snapshot.
-- TRI-08 compatibility (owner decision): migration 2 does not raise the stored
-  runtime floor. `minimum_runtime_revision` stays `20260917042941` and
-  `WORKER_MIN_SCHEMA_REVISION` stays `20260917044000`; only
-  `WEB_MIN_SCHEMA_REVISION` (and `MAX`) moves to `20260917050000`, because only
-  the web reads the widened thread document.
+- TRI-13 step 5 and the whole of TRI-17 need the owner (above); so do the
+  staging boxes on TRI-07 and TRI-12. No gate record has been made for any
+  environment.
+- Compatibility, as settled at TRI-08 and carried through migration 3: the
+  stored `minimum_runtime_revision` stays `20260917042941`.
+  `WORKER_MIN_SCHEMA_REVISION` moved to `20260917070000` with the reply-send
+  worker (TRI-15) and `WEB_MIN_SCHEMA_REVISION` (with `MAX`) to `20260917100000`
+  with the composer's thread read (TRI-16).
 
 ## Progress log
 
 - 2026-09-16 — plan drafted on accepted architecture revision 1; no ticket assigned.
 - 2026-09-16 — Linear project Triage minted with five milestones and 21 issues (PRO-228…248); map in `linear-map.json`.
 - 2026-09-16 — consistency audit (57 findings) reconciled across the set; owner decisions T31–T35 recorded; tickets TRI-02/06/08/15/16 and SND-T2 amended to match.
-- 2026-09-16 — TRI-01 implemented on `feat/triage-contracts` (stacked on PR #478, base `b7b0df8b` over `02383c49`): domain triage module, three registered envelopes, application ports and testkit fakes; campaign-copy detectors extracted without behaviour change. Next: TRI-02 (migration 1).
-- 2026-09-17 — TRI-02 implemented on `feat/triage-intake-migration` (stacked on `feat/triage-contracts`): migration `20260917010000_triage_intake_and_inbox`, pgTAP 135/136, repositories and client wiring, Prisma projection, architecture revision 3. Two independent reviews (authorization/scope; invariants/concurrency) found a sweep deadlock with Sending's reply capture and seven smaller defects, all fixed with regression tests. The shared local stack belongs to the frozen operator install, so database validation ran in a private rehearsal cluster (full replay, all pgTAP, drift, verifiers) with CI's Database job as the `check:foundation` of record. Next: TRI-03 and TRI-05 in parallel.
-- 2026-09-17 — TRI-03 implemented on `feat/triage-intake-worker` (stacked on `feat/triage-intake-migration`): `accept-reply-v1` consumes `provena/reply.classify.requested.v1` and acknowledges the exact generation; `pnpm triage:backfill` accepts due handoffs one per transaction, local only; `TRIAGE_CLASSIFIER_ENABLED` added (workflows, exact `1`); deploy registries at 52 functions. Hosted catch-up of aged handoffs needs a third reconcile hook in SND-T2 (X2). Next: TRI-04 rebased onto this.
-- 2026-09-17 — TRI-05 implemented on `feat/triage-loaders` (stacked on `feat/triage-intake-migration`): four never-throwing loaders, a view model mapping the thread read to every §B pill, §E banner, §F reason and TS56 through the domain derivations, T18 scope fallback; typed codes only, copy left to TRI-06. Reviewed; six findings fixed. Next: TRI-06 after TRI-04.
-- 2026-09-17 — TRI-04 implemented on `feat/triage-classifier` (stacked on `feat/triage-intake-worker`): OpenAI reply classifier adapter, `classify-reply-v1`, content-arrived hook use case for SND-T2a; gate and key select the real adapter; deploy registries at 54 with the gate passed to hosted workers (default off). Reviewed; findings fixed. Next: TRI-06.
-- 2026-09-17 — SND-T2a prepared on `feat/sending-triage-reconcile-hooks` (stacked on `feat/triage-classifier`): `reconcile-sending-v1` gains two steps after history, inside the run budget — accept ≤ 50 due reply handoffs one per transaction (the third X2 hook) and request classification for ≤ 50 content-arrived or `not_enabled` replies with gate and key — each counts-only, failure-isolated and a no-op when Triage is not composed. No migration. Sending-lane change awaiting owner review.
-- 2026-09-17 — TRI-06 implemented on `feat/triage-tab` (stacked on `feat/triage-classifier`, merging `feat/triage-loaders`): the gated Triage tab, list, thread, open/relabel/note/tag/Classify again, badge and touchpoints; CI `Verify` ran the Triage browser suite green (C1–C6, L1–L6, deep link, badge, axe at four widths and 200 %). Phase-1 decisions: sections instead of nested landmarks, Open Company page and Open candidate hidden until phase 2, drafted copy awaiting owner approval (listed in the PR). Next: TRI-07 after SND-T2a, SND-T3a and SND-T4 merge.
-- 2026-09-17 — TRI-08 implemented on `feat/triage-decisions-migration` (stacked on PR #496's `feat/sending-late-reply-content`): migration `20260917050000_triage_decisions_and_submission`, pgTAP 140/141/142, repositories, ports and domain, Prisma projection, the Triage decision concurrency verifier, architecture revision 4. Private rehearsal cluster (shared stack untouched): 191 migrations replayed, 155 pgTAP suites / 6,625 tests passed, ledger and Prisma drift match, static verifiers and all five concurrency verifiers (including the new one) passed. Merge waits for the TRI-07 phase gate.
-- 2026-09-17 — TRI-08 review fixes: link scope re-checked under its locks (retry-safe `triage_conflict`), draft requests serialised per candidacy, mixed-sender unmatched conversations split on link, `provider_connection_mismatch` and `draft_already_submitted` refusals, normalised LinkedIn snapshots, linked-from addresses suppressed by Not interested, the dismissal reopen made operator-only, stale draft claims cancelled, `not valid` then `validate` on populated tables, and the compatibility floor kept with only the web minimum raised. Each has a pgTAP or verifier regression that fails without it.
-- 2026-09-17 — TRI-11 implemented on `feat/triage-unmatched-link` (stacked on `feat/triage-decline-not-interested`): the live Unmatched workspace — search the mailbox's Role same address first, confirm, link by reply id and follow the surviving thread, Not a candidate dismissal with the next-row focus rule — through `triage-unmatched-actions.ts` with the web classifier gate; every refusal named, drafted copy listed in the PR for owner approval. Component and action tests pass locally; `triage-unmatched.spec.ts` (U1–U6, two-Member and replayed link, unpublished candidate refused by name) runs in CI `Verify` as the browser evidence of record. The link line carries no outbox wake: the command does not return the outbox row, so the dispatcher's sweep publishes it.
-- 2026-09-17 — TRI-07 authored on `feat/triage-phase1-acceptance` (base `feat/triage-phase2-base`): five cross-project stories, `reply_classification` v1 activated by migration `20260917060000` (floor kept at `20260917042941`; `MAX` only), runbook entry. Staging boxes remain for an operator.
-- 2026-09-17 — TRI-10 implemented on `feat/triage-submit` (stacked on `feat/triage-decline-not-interested`, with the drafter worker `generate-message-draft-v1`): the Submit dialog drafts a note from the stored profile and reply, polls the draft every 3 s while a job is live, records a regeneration's complaint as `draft_regenerate`, offers Write it myself, names the TS42 failures and holds the submission as `awaiting_delivery`; Submit is enabled from the thread's facts again. No profile snapshot producer exists, so outside seeded tests the note is written by hand (decision 1). The Role overview Submissions card is not built (decision 4, Roles lane). CI `Verify` runs `triage-submit.spec.ts`; drafted copy awaits owner approval in the PR.
-- 2026-09-17 — TRI-14 implemented on `feat/triage-reply-send-migration` (retargeted to `main` after #498–#502 merged): migration `20260917070000_triage_reply_send`, pgTAP 144, reply-send repository and client wiring, draft repository reply kind, draft discard, thread-read reply-send facts, Prisma projection, architecture revision 5. Validated in a private rehearsal cluster.
-- 2026-09-17 — TRI-15 implemented on `feat/triage-reply-send-worker` (stacked on `feat/triage-submit`, #501, retargeted to `main` after #498–#503 merged): `createInstantlySendingReply` (`replyToEmail` over `emails.replyTo`, ten-second deadline, closed rejected/ambiguous sets; `listSentReplies` over `emails.list` searched by thread, because `fetchOutboundPage` is campaign-scoped), `sendTriageReply` (claim → closing → `instantly_email_reply` effect whose reconcile is always indeterminate → record or settle, never resend), `settleAmbiguousTriageReplySends` and `recoverStuckTriageReplySends`, `send-triage-reply-v1` (37 registered functions), both reconcile steps (SND-T2b, failure-isolated, budgeted) and the `TRIAGE_REPLY_SEND_ENABLED` gate on both runtimes, default off. Not enabled: TRI-13 must pass first.
-- 2026-09-18 — TRI-13 run for real twice against the live Instantly account, from a detached worktree on `feat/triage-reply-send-worker`. Run A (`02755afb`) failed step 3: Instantly returns a `body.text` reply as a wrapped HTML document with the subject in `<title>` and the submitted blank lines flattened, and both the spike's hash and the product's `normalizeTriageReplyBodyForMatch` keyed on that, so no real reply could match and an ambiguous send could never settle (no duplicate was possible — the looser candidate test read `inconclusive`, never `none`). Run B on the fix (`7e60d255`, PR #504; one shared normaliser in `@provena/domain`) passed steps 1–4 and 6, including the lost-response drill reconciled with no resend and no duplicate, and skipped step 5, which needs a second connected mailbox. Evidence in `reply-spike-evidence.md`; the copy-to-clipboard fallback is not taken.
-- 2026-09-17 — TRI-12 authored on `feat/triage-phase2-acceptance` (base `main`): four cross-project stories in the phase 1 lane's harness, `triage_submission_note` v1 activated by migration `20260917090000` (floor kept at `20260917042941`; `MAX` only), runbook entry. Staging evidence remains for an operator.
-- 2026-09-17 — TRI-16 implemented on `feat/triage-reply-composer` (stacked on `feat/triage-reply-send-worker`, #504, merged to `main` after #504, #508 and #515 landed): the inline Reply composer drafts a `candidate_reply` and polls it, regenerates with a `draft_regenerate` complaint, never replaces edited text, checks the body with the domain reply sanitiser in the browser and in `triage-reply-actions.ts`, and queues the send; Reply is offered from #503's thread-read send facts with every §F reason under the web `TRIAGE_REPLY_SEND_ENABLED` gate, and the thread draws TS57, the sent reply with its Member, TS58 with Edit and resend reopening the composer holding the text, a draft offered only when its source reply is the thread's answerable reply, Discard marking the draft discarded, and TS29. Migration `20260917100000` carries the sender's address on the composer's facts and on the sent reply in the history. `triage-reply.spec.ts` settles sends through the worker login as the fake reply-send port and runs in CI `Verify`; drafted copy awaits owner approval in the PR. Not enabled: TRI-13 and the TRI-17 drill come first.
+- 2026-09-16 — TRI-01 implemented on `feat/triage-contracts` (stacked on PR #478, base `b7b0df8b` over `02383c49`): domain triage module, three registered envelopes, application ports and testkit fakes; campaign-copy detectors extracted without behaviour change. Merged as PR #484.
+- 2026-09-17 — TRI-02 implemented on `feat/triage-intake-migration` (stacked on `feat/triage-contracts`): migration `20260917010000_triage_intake_and_inbox`, pgTAP 135/136, repositories and client wiring, Prisma projection, architecture revision 3. Two independent reviews (authorization/scope; invariants/concurrency) found a sweep deadlock with Sending's reply capture and seven smaller defects, all fixed with regression tests. The shared local stack belongs to the frozen operator install, so database validation ran in a private rehearsal cluster (full replay, all pgTAP, drift, verifiers) with CI's Database job as the `check:foundation` of record. Merged as PR #487.
+- 2026-09-17 — TRI-05 implemented on `feat/triage-loaders` (stacked on `feat/triage-intake-migration`): four never-throwing loaders, a view model mapping the thread read to every §B pill, §E banner, §F reason and TS56 through the domain derivations, T18 scope fallback; typed codes only, copy left to TRI-06. Reviewed; six findings fixed. Merged as PR #488.
+- 2026-09-17 — TRI-03 implemented on `feat/triage-intake-worker` (stacked on `feat/triage-intake-migration`): `accept-reply-v1` consumes `provena/reply.classify.requested.v1` and acknowledges the exact generation; `pnpm triage:backfill` accepts due handoffs one per transaction, local only; `TRIAGE_CLASSIFIER_ENABLED` added (workflows, exact `1`); deploy registries at 52 functions. Hosted catch-up of aged handoffs needs a third reconcile hook in SND-T2 (X2). Merged as PR #489.
+- 2026-09-17 — TRI-04 implemented on `feat/triage-classifier` (stacked on `feat/triage-intake-worker`): OpenAI reply classifier adapter, `classify-reply-v1`, content-arrived hook use case for SND-T2a; gate and key select the real adapter; deploy registries at 54 with the gate passed to hosted workers (default off). Reviewed; findings fixed. Merged as PR #490.
+- 2026-09-17 — TRI-06 implemented on `feat/triage-tab` (stacked on `feat/triage-classifier`, merging `feat/triage-loaders`): the gated Triage tab, list, thread, open/relabel/note/tag/Classify again, badge and touchpoints; CI `Verify` ran the Triage browser suite green (C1–C6, L1–L6, deep link, badge, axe at four widths and 200 %). Phase-1 decisions: sections instead of nested landmarks, Open Company page and Open candidate hidden until phase 2, drafted copy awaiting owner approval (listed in the PR). Merged as PR #491.
+- 2026-09-17 — SND-T2a prepared on `feat/sending-triage-reconcile-hooks` (stacked on `feat/triage-classifier`): `reconcile-sending-v1` gains two steps after history, inside the run budget — accept ≤ 50 due reply handoffs one per transaction (the third X2 hook) and request classification for ≤ 50 content-arrived or `not_enabled` replies with gate and key — each counts-only, failure-isolated and a no-op when Triage is not composed. No migration. Merged as PR #493.
+- 2026-09-17 — TRI-08 implemented on `feat/triage-decisions-migration` (stacked on PR #496's `feat/sending-late-reply-content`): migration `20260917050000_triage_decisions_and_submission`, pgTAP 140/141/142, repositories, ports and domain, Prisma projection, the Triage decision concurrency verifier, architecture revision 4. Private rehearsal cluster (shared stack untouched): 191 migrations replayed, 155 pgTAP suites / 6,625 tests passed, ledger and Prisma drift match, static verifiers and all five concurrency verifiers (including the new one) passed. Merged as PR #498 after the TRI-07 phase-1 gate. Review fixes: link scope re-checked under its locks (retry-safe `triage_conflict`), draft requests serialised per candidacy, mixed-sender unmatched conversations split on link, `provider_connection_mismatch` and `draft_already_submitted` refusals, normalised LinkedIn snapshots, linked-from addresses suppressed by Not interested, the dismissal reopen made operator-only, stale draft claims cancelled, `not valid` then `validate` on populated tables, and the compatibility floor kept with only the web minimum raised. Each has a pgTAP or verifier regression that fails without it.
+- 2026-09-17 — TRI-07 authored on `feat/triage-phase1-acceptance` (base `feat/triage-phase2-base`): five cross-project stories, `reply_classification` v1 activated by migration `20260917060000` (floor kept at `20260917042941`; `MAX` only), runbook entry. Merged as PR #502; its two staging boxes remain for an operator.
+- 2026-09-17 — TRI-09 implemented on `feat/triage-decline-not-interested` (stacked on `feat/triage-decisions-migration`, PR #499): the phase-2 decision foundations — an action row offered from the thread read's facts with every §F reason, TS35's close reason with a View reasons popover, TS25's Company link and TS26's View note, and one command runner for all nine phase-2 actions — then Decline and Not interested themselves through `triage-decision-actions.ts`. The two share a dialog skeleton and are drawn apart on purpose: reason set, the Role Brain group on Decline alone, the suppression and stop lines on Not interested alone, and a destructive Close and suppress. A refusal keeps every chip and word; a conflict names the Member who moved the thread. `triage-decisions.spec.ts` (D1–D5, the D4 conflict, N1–N6, reopen after Not interested, axe with both dialogs open at three widths) runs in CI `Verify` as the browser evidence; drafted copy was listed in the PR for owner approval.
+- 2026-09-17 — TRI-11 implemented on `feat/triage-unmatched-link` (stacked on `feat/triage-decline-not-interested`): the live Unmatched workspace — search the mailbox's Role same address first, confirm, link by reply id and follow the surviving thread, Not a candidate dismissal with the next-row focus rule — through `triage-unmatched-actions.ts` with the web classifier gate; every refusal named, drafted copy listed in the PR for owner approval. Component and action tests pass locally; `triage-unmatched.spec.ts` (U1–U6, two-Member and replayed link, unpublished candidate refused by name) runs in CI `Verify` as the browser evidence of record. The link line carries no outbox wake: the command does not return the outbox row, so the dispatcher's sweep publishes it. Merged as PR #500; that missing wake is open item 2.
+- 2026-09-17 — TRI-10 implemented on `feat/triage-submit` (stacked on `feat/triage-decline-not-interested`, with the drafter worker `generate-message-draft-v1`): the Submit dialog drafts a note from the stored profile and reply, polls the draft every 3 s while a job is live, records a regeneration's complaint as `draft_regenerate`, offers Write it myself, names the TS42 failures and holds the submission as `awaiting_delivery`; Submit is enabled from the thread's facts again. No profile snapshot producer exists, so outside seeded tests the note is written by hand (decision 1). The Role overview Submissions card is not built (decision 4, Roles lane). CI `Verify` runs `triage-submit.spec.ts`; drafted copy was listed in the PR for owner approval. Merged as PR #501; the missing snapshot producer is open item 1 and the Submissions card open item 3.
+- 2026-09-18 — TRI-14 implemented on `feat/triage-reply-send-migration` (retargeted to `main` after #498–#502 merged): migration `20260917070000_triage_reply_send`, pgTAP 144, reply-send repository and client wiring, draft repository reply kind, draft discard, thread-read reply-send facts, Prisma projection, architecture revision 5. Validated in a private rehearsal cluster. Merged as PR #503.
+- 2026-09-18 — TRI-13 run for real twice against the live Instantly account, from a detached worktree on `feat/triage-reply-send-worker`. Run A (`02755afb`) failed step 3: Instantly returns a `body.text` reply as a wrapped HTML document with the subject in `<title>` and the submitted blank lines flattened, and both the spike's hash and the product's `normalizeTriageReplyBodyForMatch` keyed on that, so no real reply could match and an ambiguous send could never settle (no duplicate was possible — the looser candidate test read `inconclusive`, never `none`). Run B on the fix (`7e60d255`, PR #504; one shared normaliser in `@provena/domain`) passed steps 1–4 and 6, including the lost-response drill reconciled with no resend and no duplicate, and skipped step 5, which needs a second connected mailbox. Evidence in `reply-spike-evidence.md`; the copy-to-clipboard fallback is not taken. The spike script merged as PR #494 and the evidence record as PR #515; step 5 stays outstanding for the owner.
+- 2026-09-18 — TRI-15 implemented on `feat/triage-reply-send-worker` (stacked on `feat/triage-submit`, #501, retargeted to `main` after #498–#503 merged): `createInstantlySendingReply` (`replyToEmail` over `emails.replyTo`, ten-second deadline, closed rejected/ambiguous sets; `listSentReplies` over `emails.list` searched by thread, because `fetchOutboundPage` is campaign-scoped), `sendTriageReply` (claim → closing → `instantly_email_reply` effect whose reconcile is always indeterminate → record or settle, never resend), `settleAmbiguousTriageReplySends` and `recoverStuckTriageReplySends`, `send-triage-reply-v1` (37 registered functions), both reconcile steps (SND-T2b, failure-isolated, budgeted) and the `TRIAGE_REPLY_SEND_ENABLED` gate on both runtimes, default off. Merged as PR #504 once TRI-13 passed; the gate stays off by default and no gate record has been made.
+- 2026-09-18 — TRI-12 authored on `feat/triage-phase2-acceptance` (base `main`): four cross-project stories in the phase 1 lane's harness, `triage_submission_note` v1 activated by migration `20260917090000` (floor kept at `20260917042941`; `MAX` only), runbook entry. Merged as PR #508; staging evidence remains for an operator.
+- 2026-09-18 — TRI-16 implemented on `feat/triage-reply-composer` (stacked on `feat/triage-reply-send-worker`, #504, merged to `main` after #504, #508 and #515 landed): the inline Reply composer drafts a `candidate_reply` and polls it, regenerates with a `draft_regenerate` complaint, never replaces edited text, checks the body with the domain reply sanitiser in the browser and in `triage-reply-actions.ts`, and queues the send; Reply is offered from #503's thread-read send facts with every §F reason under the web `TRIAGE_REPLY_SEND_ENABLED` gate, and the thread draws TS57, the sent reply with its Member, TS58 with Edit and resend reopening the composer holding the text, a draft offered only when its source reply is the thread's answerable reply, Discard marking the draft discarded, and TS29. Migration `20260917100000` carries the sender's address on the composer's facts and on the sent reply in the history. `triage-reply.spec.ts` settles sends through the worker login as the fake reply-send port and runs in CI `Verify`; drafted copy was listed in the PR for owner approval. Merged as PR #505; the send gate stays off until the TRI-17 drill is run.
 
 ## Completion and archive
 
-When TRI-17 closes: move lasting decisions into `docs/PRD.md` §3.5, the
-README boundary and `AGENTS.md`; mark this plan `Done`; the LinkedIn project
-starts from `requirements.md` §V1-TRI-16–21.
+`AGENTS.md` and the README boundary already describe the shipped Triage lane;
+they were updated with each merged slice. When TRI-17 closes: move the lasting
+decisions into `docs/PRD.md` §3.5, mark this plan `Done`, and start the LinkedIn
+project from `requirements.md` §V1-TRI-16–21. The open items above outlive this
+plan and should move with it.

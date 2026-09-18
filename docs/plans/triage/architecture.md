@@ -1,14 +1,14 @@
 # Triage — architecture
 
-| Field                    | Value                                                                                                                                                |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status                   | `Draft — revision 4, 2026-09-17; accepted by the owner as the delivery-planning baseline (revision 2); reconciled with migrations 1 and 2`           |
-| Owner                    | Tharsihan                                                                                                                                            |
-| Inputs                   | [`requirements.md`](./requirements.md) (Draft, T1–T35), [`screens.md`](./screens.md) (TS1–TS59, seven flows), [`mockup-audit.md`](./mockup-audit.md) |
-| Evidence                 | [`understanding.md`](./understanding.md), [`outreach-handoff.md`](./outreach-handoff.md)                                                             |
-| Verified repository base | `02383c49` (`origin/main`, 2026-09-16, schema head `20260916140000`) — Triage-relevant objects unchanged since `df7561e1`                            |
-| Sending QA               | PRs #473, #477 and #480 merged 2026-09-16. Their migrations touch Sending's reply/completion reducers, not the objects designed here                 |
-| Scope                    | Email only. Three phases (T7). No HeyReach, no Slack, no intro email                                                                                 |
+| Field                    | Value                                                                                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status                   | `Draft — revision 6, 2026-09-18; accepted by the owner as the delivery-planning baseline (revision 2); reconciled with migrations 1–3 and the shipped slices` |
+| Owner                    | Tharsihan                                                                                                                                                     |
+| Inputs                   | [`requirements.md`](./requirements.md) (Draft, T1–T35), [`screens.md`](./screens.md) (TS1–TS59, seven flows), [`mockup-audit.md`](./mockup-audit.md)          |
+| Evidence                 | [`understanding.md`](./understanding.md), [`outreach-handoff.md`](./outreach-handoff.md)                                                                      |
+| Verified repository base | `02383c49` (`origin/main`, 2026-09-16, schema head `20260916140000`) — Triage-relevant objects unchanged since `df7561e1`                                     |
+| Sending QA               | PRs #473, #477 and #480 merged 2026-09-16. Their migrations touch Sending's reply/completion reducers, not the objects designed here                          |
+| Scope                    | Email only. Three phases (T7). No HeyReach, no Slack, no intro email                                                                                          |
 
 **Revision 3 (2026-09-17): reconciled with migration 1 implementation.**
 Designing TRI-02 against the schema found sentences here that the code could
@@ -171,6 +171,32 @@ already_discarded | not_found | actor_forbidden | triage_conflict`; a sent,
   mailbox (`sending_inbox`, kept on the AI run only). The Company Brain summary
   is its `what_they_do` items. A thread no mailbox carried is refused
   `not_found`.
+
+**Revision 6 (2026-09-18): the pending provider stop is narrower than the
+screens promised, and the close-out follow-ups are recorded.** Owner-approved
+after TRI-01…TRI-16 merged.
+
+- The pending-stop states after Not interested (screens TS27, TS28 and the row
+  pill) are reachable only while the Person still has live work at this
+  Company. `private.load_triage_thread` derives `providerStopPending` from a
+  `suppression` hold on an unsettled stop transition, and
+  `private.cascade_company_suppression` writes that hold only for enrollments
+  in `pending | active | stopping | paused`. The thread's own enrollment is
+  already `replied` by the time a Member can close the thread —
+  `private.apply_reply_stop_cascade` set it there when the reply landed — so it
+  takes no hold and queues no stop. A Not interested on a Person with no other
+  live enrollment at the Company therefore closes straight to the Not
+  interested pill, with no banner. Screens §H, §B badge 7 and §E TS27/TS28 are
+  narrowed to say so; no command, read or copy changes (§3.4, §3.8).
+- Follow-ups that outlived the tickets and are now carried as open items in
+  [`plan.md`](./plan.md): `app.person_profile_snapshots` has had no writer since
+  PR #497 removed Sourcing's, so `request_message_draft` for a Submit note
+  always refuses `no_profile_snapshot` outside seeded tests (§3.5, §3.6);
+  `private.link_unmatched_reply` does not return the outbox row it appends, so
+  classification after a link waits for the generic dispatcher's next minute
+  rather than a post-commit wake (§3.8); and a Submission transcript is only
+  header-redacted in the preview, so a shared redaction helper is needed before
+  a transcript reaches a client through the Slack slice (§3.6).
 
 This document turns the requirements into systems, persistence, commands,
 background work, transport and tests, in the same shape as

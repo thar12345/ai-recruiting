@@ -303,8 +303,10 @@ distinct and never rendered as an adjacent identical pair.
 
 **What changed.** Adds the pending states both asynchronous decisions need: Not
 interested reads "Stopping at Instantly…" until Instantly's read-back confirms
-the stop; Submit reads "Awaiting client delivery" until the Slack slice posts.
-Adds the disabled reasons (screens §F).
+the stop, but only when the suppression had outreach left to stop — the replied
+enrollment is already terminal, so the pending stop belongs to the person's
+other live work at the Company (screens §H); Submit reads "Awaiting client
+delivery" until the Slack slice posts. Adds the disabled reasons (screens §F).
 
 **Rationale.** Suppression is the whole difference and the consequential
 direction to get wrong.
