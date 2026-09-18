@@ -25,5 +25,7 @@ export default createBrowserSuite({
   },
   readinessPath: "/api/health",
   reportName: "triage",
+  // The mixed gate state needs the opposite environment; it has its own suite.
+  testIgnore: ["**/triage-reply-gate-off.spec.ts"],
   testMatch: "**/triage-*.spec.ts",
 });
