@@ -28,7 +28,10 @@ import {
   unavailableCampaignCopyDrafter,
 } from "@provena/integrations/campaign-copy/openai";
 import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
-import { cannedSourcingChatAgent } from "@provena/integrations/sourcing-chat/canned";
+import {
+  createOpenAISourcingChatAgent,
+  unavailableSourcingChatAgent,
+} from "@provena/integrations/sourcing-chat/openai";
 
 import { createAcceptReply } from "../../../inngest/accept-reply";
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
@@ -123,6 +126,10 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableCampaignCopyDrafter
       : createOpenAICampaignCopyDrafter(config.openAiApiKey);
+  const sourcingChatAgent =
+    config.openAiApiKey === undefined
+      ? unavailableSourcingChatAgent
+      : createOpenAISourcingChatAgent(config.openAiApiKey);
   const replyClassifier = createTriageClassifierAiPort(config);
   const sendingInfrastructure = createSendingInfrastructure(config, {
     fetchApi: fetch,
@@ -274,7 +281,7 @@ function createHandlers(config: WorkflowsConfig) {
           campaignCopyDrafter,
           campaignBodySanitizer,
         ),
-        createRespondSourcingChat(client, database, cannedSourcingChatAgent),
+        createRespondSourcingChat(client, database, sourcingChatAgent),
         createAcceptReply(
           client,
           database,

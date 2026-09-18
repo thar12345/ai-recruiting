@@ -9,6 +9,7 @@ import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingre
 import { createOpenAICompanyBrainResearch } from "@provena/integrations/company-brain/openai";
 import { createOpenAIRoleBrainExtractor } from "@provena/integrations/role-brain/openai";
 import { createOpenAIRoleBrainDiffExtractor } from "@provena/integrations/role-brain/openai-diff";
+import { createOpenAISourcingChatAgent } from "@provena/integrations/sourcing-chat/openai";
 import { createOpenAIReplyClassifier } from "@provena/integrations/triage/openai-reply-classifier";
 
 vi.mock("server-only", () => ({}));
@@ -122,6 +123,11 @@ vi.mock("@provena/integrations/campaign-copy/openai", () => ({
   unavailableCampaignCopyDrafter: { draft: vi.fn() },
 }));
 
+vi.mock("@provena/integrations/sourcing-chat/openai", () => ({
+  createOpenAISourcingChatAgent: vi.fn(),
+  unavailableSourcingChatAgent: { respond: vi.fn() },
+}));
+
 vi.mock("@provena/integrations/triage/openai-reply-classifier", () => ({
   createOpenAIReplyClassifier: vi.fn(),
   unavailableReplyClassifier: { classify: vi.fn() },
@@ -178,6 +184,7 @@ describe("Inngest serve route", () => {
       runtime: "worker",
     });
     expect(createOpenAICompanyBrainResearch).not.toHaveBeenCalled();
+    expect(createOpenAISourcingChatAgent).not.toHaveBeenCalled();
   });
 
   it("keeps the shared key active for A2/A3 without activating A4", async () => {
@@ -198,6 +205,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(createOpenAIRoleBrainExtractor).toHaveBeenCalledWith(sharedKey);
+    expect(createOpenAISourcingChatAgent).toHaveBeenCalledWith(sharedKey);
     expect(createOpenAIRoleBrainDiffExtractor).toHaveBeenCalledWith(sharedKey);
     expect(createOpenAICompanyBrainResearch).toHaveBeenCalledWith(sharedKey);
     expect(createOpenAIReplyClassifier).not.toHaveBeenCalled();

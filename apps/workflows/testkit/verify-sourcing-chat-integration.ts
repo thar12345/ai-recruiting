@@ -5,6 +5,7 @@ import {
   requestSourcingChatTurn,
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
+  type SourcingChatAgentRequest,
 } from "@provena/application";
 import { createDatabase, type Database } from "@provena/database";
 import { RecordingEventPublisher } from "@provena/testkit";
@@ -175,6 +176,7 @@ async function runWorkerOnce(
 }
 
 const cannedOutcome: SourcingChatAgentOutcome = Object.freeze({
+  assumptions: Object.freeze([]),
   costMinor: 0,
   inputTokenCount: 0,
   outcome: "drafted" as const,
@@ -300,6 +302,48 @@ async function exercise(
     [requested.turn.turnId],
   );
   if (versionCountAfterReplay.rows[0]?.count !== "1") fail();
+
+  // ---- A later turn's claim carries the prior succeeded turn as memory. ----
+  const memoryRequested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Make it New York only",
+    roleId: input.roleId,
+  });
+  if (!memoryRequested.ok) fail();
+
+  const memoryPublisher = new RecordingEventPublisher();
+  const memoryDispatched = await scanGenericDispatcher(worker, memoryPublisher);
+  if (memoryDispatched.error !== undefined) fail();
+  const memoryPublication = memoryPublisher.published.find(
+    (event) => event.externalEventId === memoryRequested.turn.outboxEventId,
+  );
+  if (memoryPublication === undefined) fail();
+
+  let capturedRecentTurns: unknown;
+  const memoryRun = await runWorkerOnce(
+    worker,
+    Object.freeze({
+      respond: (request: SourcingChatAgentRequest) => {
+        capturedRecentTurns = request.recentTurns;
+        return Promise.resolve(cannedOutcome);
+      },
+    }),
+    memoryPublication.envelope,
+  );
+  if (memoryRun.error !== undefined) fail();
+  if (
+    !Array.isArray(capturedRecentTurns) ||
+    capturedRecentTurns.length !== 1 ||
+    capturedRecentTurns[0]?.memberMessage !==
+      "Find founding account executives" ||
+    capturedRecentTurns[0]?.agentReply !==
+      "I set up a starting search for founding account executives."
+  ) {
+    fail();
+  }
 
   // ---- A second turn whose base goes stale between claim and completion. ----
   const secondRequested = await requestSourcingChatTurn(web, {

@@ -108,6 +108,7 @@ export function createRespondSourcingChat(
             database,
             agent,
             event.data.recordId,
+            { now: () => new Date() },
           );
           // A retryable failure has already been recorded; throwing is only
           // how `onFailure` is invoked, since this function has no retry
