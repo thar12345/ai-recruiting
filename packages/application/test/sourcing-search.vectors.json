@@ -1,0 +1,1771 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "name": "range operators cover every range row",
+      "asOfDateUtc": "2026-09-17",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "years_of_experience",
+            "max": 10,
+            "min": 3,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          },
+          {
+            "companyIds": null,
+            "field": "current_company_headcount",
+            "max": null,
+            "min": 50,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          },
+          {
+            "companyIds": null,
+            "field": "past_company_headcount",
+            "max": 5000,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          },
+          {
+            "companyIds": null,
+            "field": "current_company_tenure_years",
+            "max": 5,
+            "min": 1,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "expected": {
+        "filters": {
+          "op": "and",
+          "conditions": [
+            {
+              "op": "and",
+              "conditions": [
+                {
+                  "field": "years_of_experience_raw",
+                  "type": "=>",
+                  "value": 3
+                },
+                {
+                  "field": "years_of_experience_raw",
+                  "type": "=<",
+                  "value": 10
+                }
+              ]
+            },
+            {
+              "op": "and",
+              "conditions": [
+                {
+                  "field": "experience.employment_details.current.company_headcount_latest",
+                  "type": "=>",
+                  "value": 50
+                },
+                {
+                  "op": "and",
+                  "conditions": [
+                    {
+                      "field": "experience.employment_details.current.years_at_company_raw",
+                      "type": "=>",
+                      "value": 1
+                    },
+                    {
+                      "field": "experience.employment_details.current.years_at_company_raw",
+                      "type": "=<",
+                      "value": 5
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "field": "experience.employment_details.past.company_headcount_latest",
+              "type": "=<",
+              "value": 5000
+            }
+          ]
+        },
+        "sorts": [{ "field": "crustdata_person_id", "order": "asc" }],
+        "chips": [
+          {
+            "displayGroup": "experience",
+            "field": "years_of_experience",
+            "format": "range",
+            "key": "years_of_experience|include|",
+            "max": 10,
+            "min": 3,
+            "mode": "include",
+            "radiusKm": null,
+            "value": null
+          },
+          {
+            "displayGroup": "companyHeadcount",
+            "field": "current_company_headcount",
+            "format": "range",
+            "key": "current_company_headcount|include|",
+            "max": null,
+            "min": 50,
+            "mode": "include",
+            "radiusKm": null,
+            "value": null
+          },
+          {
+            "displayGroup": "companyHeadcount",
+            "field": "past_company_headcount",
+            "format": "range",
+            "key": "past_company_headcount|include|",
+            "max": 5000,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": null
+          },
+          {
+            "displayGroup": "experience",
+            "field": "current_company_tenure_years",
+            "format": "range",
+            "key": "current_company_tenure_years|include|",
+            "max": 5,
+            "min": 1,
+            "mode": "include",
+            "radiusKm": null,
+            "value": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "enum single value and OR-of-equalities across all six enum rows",
+      "asOfDateUtc": "2026-09-17",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_seniority",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Senior"]
+          },
+          {
+            "companyIds": null,
+            "field": "past_seniority",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Director"]
+          },
+          {
+            "companyIds": null,
+            "field": "any_seniority",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["CXO"]
+          },
+          {
+            "companyIds": null,
+            "field": "current_function",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Engineering", "Sales"]
+          },
+          {
+            "companyIds": null,
+            "field": "past_function",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Marketing"]
+          },
+          {
+            "companyIds": null,
+            "field": "any_function",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Product Management"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "expected": {
+        "filters": {
+          "op": "and",
+          "conditions": [
+            {
+              "op": "and",
+              "conditions": [
+                {
+                  "field": "experience.employment_details.current.seniority_level",
+                  "type": "=",
+                  "value": "Senior"
+                },
+                {
+                  "op": "or",
+                  "conditions": [
+                    {
+                      "field": "experience.employment_details.current.function_category",
+                      "type": "=",
+                      "value": "Engineering"
+                    },
+                    {
+                      "field": "experience.employment_details.current.function_category",
+                      "type": "=",
+                      "value": "Sales"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "op": "and",
+              "conditions": [
+                {
+                  "field": "experience.employment_details.past.seniority_level",
+                  "type": "=",
+                  "value": "Director"
+                },
+                {
+                  "field": "experience.employment_details.past.function_category",
+                  "type": "=",
+                  "value": "Marketing"
+                }
+              ]
+            },
+            {
+              "op": "and",
+              "conditions": [
+                {
+                  "field": "experience.employment_details.seniority_level",
+                  "type": "=",
+                  "value": "CXO"
+                },
+                {
+                  "field": "experience.employment_details.function_category",
+                  "type": "=",
+                  "value": "Product Management"
+                }
+              ]
+            }
+          ]
+        },
+        "sorts": [{ "field": "crustdata_person_id", "order": "asc" }],
+        "chips": [
+          {
+            "displayGroup": "seniority",
+            "field": "current_seniority",
+            "format": "value",
+            "key": "current_seniority|include|Senior",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Senior"
+          },
+          {
+            "displayGroup": "seniority",
+            "field": "past_seniority",
+            "format": "value",
+            "key": "past_seniority|include|Director",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Director"
+          },
+          {
+            "displayGroup": "seniority",
+            "field": "any_seniority",
+            "format": "value",
+            "key": "any_seniority|include|CXO",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "CXO"
+          },
+          {
+            "displayGroup": "function",
+            "field": "current_function",
+            "format": "value",
+            "key": "current_function|include|Engineering",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Engineering"
+          },
+          {
+            "displayGroup": "function",
+            "field": "current_function",
+            "format": "value",
+            "key": "current_function|include|Sales",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Sales"
+          },
+          {
+            "displayGroup": "function",
+            "field": "past_function",
+            "format": "value",
+            "key": "past_function|include|Marketing",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Marketing"
+          },
+          {
+            "displayGroup": "function",
+            "field": "any_function",
+            "format": "value",
+            "key": "any_function|include|Product Management",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Product Management"
+          }
+        ]
+      }
+    },
+    {
+      "name": "text multi-value include is an OR group; multi-value exclude is flat root negatives",
+      "asOfDateUtc": "2026-09-17",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Founding Account Executive", "First Sales Hire"]
+          },
+          {
+            "companyIds": null,
+            "field": "any_title",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "values": ["SDR", "BDR"]
+          }
+        ],
+        "ranking": [],
+        "sort": "recently_updated"
+      },
+      "expected": {
+        "filters": {
+          "op": "and",
+          "conditions": [
+            {
+              "op": "or",
+              "conditions": [
+                {
+                  "field": "experience.employment_details.current.title",
+                  "type": "(.)",
+                  "value": "First Sales Hire"
+                },
+                {
+                  "field": "experience.employment_details.current.title",
+                  "type": "(.)",
+                  "value": "Founding Account Executive"
+                }
+              ]
+            },
+            {
+              "field": "experience.employment_details.title",
+              "type": "(!)",
+              "value": "BDR"
+            },
+            {
+              "field": "experience.employment_details.title",
+              "type": "(!)",
+              "value": "SDR"
+            }
+          ]
+        },
+        "sorts": [
+          { "field": "metadata.updated_at", "order": "desc" },
+          { "field": "crustdata_person_id", "order": "asc" }
+        ],
+        "chips": [
+          {
+            "displayGroup": "currentTitle",
+            "field": "current_title",
+            "format": "value",
+            "key": "current_title|include|First Sales Hire",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "First Sales Hire"
+          },
+          {
+            "displayGroup": "currentTitle",
+            "field": "current_title",
+            "format": "value",
+            "key": "current_title|include|Founding Account Executive",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Founding Account Executive"
+          },
+          {
+            "displayGroup": "anyTitle",
+            "field": "any_title",
+            "format": "value",
+            "key": "any_title|exclude|BDR",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "value": "BDR"
+          },
+          {
+            "displayGroup": "anyTitle",
+            "field": "any_title",
+            "format": "value",
+            "key": "any_title|exclude|SDR",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "value": "SDR"
+          }
+        ]
+      }
+    },
+    {
+      "name": "past title and past company correlate; past industry exclude escapes the group",
+      "asOfDateUtc": "2026-09-17",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "past_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Account Executive"]
+          },
+          {
+            "companyIds": [501],
+            "field": "past_company",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Ramp"]
+          },
+          {
+            "companyIds": null,
+            "field": "past_company_industry",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "values": ["Retail"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "expected": {
+        "filters": {
+          "op": "and",
+          "conditions": [
+            {
+              "op": "and",
+              "conditions": [
+                {
+                  "field": "experience.employment_details.past.title",
+                  "type": "(.)",
+                  "value": "Account Executive"
+                },
+                {
+                  "field": "experience.employment_details.past.company_id",
+                  "type": "in",
+                  "value": [501]
+                }
+              ]
+            },
+            {
+              "field": "experience.employment_details.past.company_industries",
+              "type": "not_in",
+              "value": ["Retail"]
+            }
+          ]
+        },
+        "sorts": [{ "field": "crustdata_person_id", "order": "asc" }],
+        "chips": [
+          {
+            "displayGroup": "pastTitle",
+            "field": "past_title",
+            "format": "value",
+            "key": "past_title|include|Account Executive",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Account Executive"
+          },
+          {
+            "displayGroup": "industry",
+            "field": "past_company_industry",
+            "format": "value",
+            "key": "past_company_industry|exclude|Retail",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "value": "Retail"
+          },
+          {
+            "displayGroup": "pastCompany",
+            "field": "past_company",
+            "format": "value",
+            "key": "past_company|include|Ramp",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Ramp"
+          }
+        ]
+      }
+    },
+    {
+      "name": "founding AE ex-Ramp NYC preview example end to end",
+      "asOfDateUtc": "2026-09-17",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": [
+              "Founding Account Executive",
+              "Account Executive",
+              "First Sales Hire"
+            ]
+          },
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "values": ["SDR", "BDR"]
+          },
+          {
+            "companyIds": [501],
+            "field": "past_company",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Ramp"]
+          },
+          {
+            "companyIds": [777],
+            "field": "current_company",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "values": ["Ramp"]
+          },
+          {
+            "companyIds": null,
+            "field": "person_region",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["New York City Metropolitan Area"]
+          },
+          {
+            "companyIds": null,
+            "field": "current_company_headcount",
+            "max": 50,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          },
+          {
+            "companyIds": null,
+            "field": "years_of_experience",
+            "max": 10,
+            "min": 3,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [
+          {
+            "kind": "signal",
+            "signal": "company_set",
+            "text": null,
+            "weight": "high"
+          },
+          {
+            "kind": "judgement",
+            "signal": null,
+            "text": "Sold to finance teams such as CFOs and controllers",
+            "weight": "medium"
+          }
+        ],
+        "sort": "stable"
+      },
+      "expected": {
+        "filters": {
+          "op": "and",
+          "conditions": [
+            {
+              "field": "basic_profile.location.state",
+              "type": "in",
+              "value": ["New York City Metropolitan Area"]
+            },
+            {
+              "op": "and",
+              "conditions": [
+                {
+                  "field": "years_of_experience_raw",
+                  "type": "=>",
+                  "value": 3
+                },
+                {
+                  "field": "years_of_experience_raw",
+                  "type": "=<",
+                  "value": 10
+                }
+              ]
+            },
+            {
+              "op": "and",
+              "conditions": [
+                {
+                  "op": "or",
+                  "conditions": [
+                    {
+                      "field": "experience.employment_details.current.title",
+                      "type": "(.)",
+                      "value": "Account Executive"
+                    },
+                    {
+                      "field": "experience.employment_details.current.title",
+                      "type": "(.)",
+                      "value": "First Sales Hire"
+                    },
+                    {
+                      "field": "experience.employment_details.current.title",
+                      "type": "(.)",
+                      "value": "Founding Account Executive"
+                    }
+                  ]
+                },
+                {
+                  "field": "experience.employment_details.current.company_headcount_latest",
+                  "type": "=<",
+                  "value": 50
+                }
+              ]
+            },
+            {
+              "field": "experience.employment_details.past.company_id",
+              "type": "in",
+              "value": [501]
+            },
+            {
+              "field": "experience.employment_details.current.title",
+              "type": "(!)",
+              "value": "BDR"
+            },
+            {
+              "field": "experience.employment_details.current.title",
+              "type": "(!)",
+              "value": "SDR"
+            },
+            {
+              "field": "experience.employment_details.current.company_name",
+              "type": "not_in",
+              "value": ["Ramp"]
+            }
+          ]
+        },
+        "sorts": [{ "field": "crustdata_person_id", "order": "asc" }],
+        "chips": [
+          {
+            "displayGroup": "currentTitle",
+            "field": "current_title",
+            "format": "value",
+            "key": "current_title|include|Account Executive",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Account Executive"
+          },
+          {
+            "displayGroup": "currentTitle",
+            "field": "current_title",
+            "format": "value",
+            "key": "current_title|include|First Sales Hire",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "First Sales Hire"
+          },
+          {
+            "displayGroup": "currentTitle",
+            "field": "current_title",
+            "format": "value",
+            "key": "current_title|include|Founding Account Executive",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Founding Account Executive"
+          },
+          {
+            "displayGroup": "currentTitle",
+            "field": "current_title",
+            "format": "value",
+            "key": "current_title|exclude|BDR",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "value": "BDR"
+          },
+          {
+            "displayGroup": "currentTitle",
+            "field": "current_title",
+            "format": "value",
+            "key": "current_title|exclude|SDR",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "value": "SDR"
+          },
+          {
+            "displayGroup": "location",
+            "field": "person_region",
+            "format": "value",
+            "key": "person_region|include|New York City Metropolitan Area",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "New York City Metropolitan Area"
+          },
+          {
+            "displayGroup": "experience",
+            "field": "years_of_experience",
+            "format": "range",
+            "key": "years_of_experience|include|",
+            "max": 10,
+            "min": 3,
+            "mode": "include",
+            "radiusKm": null,
+            "value": null
+          },
+          {
+            "displayGroup": "companyHeadcount",
+            "field": "current_company_headcount",
+            "format": "range",
+            "key": "current_company_headcount|include|",
+            "max": 50,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": null
+          },
+          {
+            "displayGroup": "currentCompany",
+            "field": "current_company",
+            "format": "value",
+            "key": "current_company|exclude|Ramp",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "value": "Ramp"
+          },
+          {
+            "displayGroup": "pastCompany",
+            "field": "past_company",
+            "format": "value",
+            "key": "past_company|include|Ramp",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Ramp"
+          }
+        ]
+      }
+    },
+    {
+      "name": "text and set fields cover headline, summary, skill, education and location",
+      "asOfDateUtc": "2026-09-17",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "headline",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["revenue leader"]
+          },
+          {
+            "companyIds": null,
+            "field": "profile_summary",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "values": ["contract"]
+          },
+          {
+            "companyIds": null,
+            "field": "skill",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Salesforce", "Outreach"]
+          },
+          {
+            "companyIds": null,
+            "field": "education_field_of_study",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Economics"]
+          },
+          {
+            "companyIds": null,
+            "field": "current_company_industry",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Fintech", "Payments"]
+          },
+          {
+            "companyIds": null,
+            "field": "any_company_industry",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "values": ["Retail"]
+          },
+          {
+            "companyIds": null,
+            "field": "person_city",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Brooklyn"]
+          },
+          {
+            "companyIds": null,
+            "field": "person_country",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "values": ["United Kingdom"]
+          }
+        ],
+        "ranking": [],
+        "sort": "recently_updated"
+      },
+      "expected": {
+        "filters": {
+          "op": "and",
+          "conditions": [
+            {
+              "field": "basic_profile.headline",
+              "type": "(.)",
+              "value": "revenue leader"
+            },
+            {
+              "field": "basic_profile.summary",
+              "type": "(!)",
+              "value": "contract"
+            },
+            {
+              "op": "or",
+              "conditions": [
+                {
+                  "field": "skills.professional_network_skills",
+                  "type": "(.)",
+                  "value": "Outreach"
+                },
+                {
+                  "field": "skills.professional_network_skills",
+                  "type": "(.)",
+                  "value": "Salesforce"
+                }
+              ]
+            },
+            {
+              "field": "education.schools.field_of_study",
+              "type": "(.)",
+              "value": "Economics"
+            },
+            {
+              "field": "basic_profile.location.city",
+              "type": "in",
+              "value": ["Brooklyn"]
+            },
+            {
+              "field": "basic_profile.location.country",
+              "type": "not_in",
+              "value": ["United Kingdom"]
+            },
+            {
+              "field": "experience.employment_details.current.company_industries",
+              "type": "in",
+              "value": ["Fintech", "Payments"]
+            },
+            {
+              "field": "experience.employment_details.company_industries",
+              "type": "not_in",
+              "value": ["Retail"]
+            }
+          ]
+        },
+        "sorts": [
+          { "field": "metadata.updated_at", "order": "desc" },
+          { "field": "crustdata_person_id", "order": "asc" }
+        ],
+        "chips": [
+          {
+            "displayGroup": "profile",
+            "field": "headline",
+            "format": "value",
+            "key": "headline|include|revenue leader",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "revenue leader"
+          },
+          {
+            "displayGroup": "profile",
+            "field": "profile_summary",
+            "format": "value",
+            "key": "profile_summary|exclude|contract",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "value": "contract"
+          },
+          {
+            "displayGroup": "skills",
+            "field": "skill",
+            "format": "value",
+            "key": "skill|include|Outreach",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Outreach"
+          },
+          {
+            "displayGroup": "skills",
+            "field": "skill",
+            "format": "value",
+            "key": "skill|include|Salesforce",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Salesforce"
+          },
+          {
+            "displayGroup": "education",
+            "field": "education_field_of_study",
+            "format": "value",
+            "key": "education_field_of_study|include|Economics",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Economics"
+          },
+          {
+            "displayGroup": "industry",
+            "field": "current_company_industry",
+            "format": "value",
+            "key": "current_company_industry|include|Fintech",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Fintech"
+          },
+          {
+            "displayGroup": "industry",
+            "field": "current_company_industry",
+            "format": "value",
+            "key": "current_company_industry|include|Payments",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Payments"
+          },
+          {
+            "displayGroup": "industry",
+            "field": "any_company_industry",
+            "format": "value",
+            "key": "any_company_industry|exclude|Retail",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "value": "Retail"
+          },
+          {
+            "displayGroup": "location",
+            "field": "person_city",
+            "format": "value",
+            "key": "person_city|include|Brooklyn",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Brooklyn"
+          },
+          {
+            "displayGroup": "location",
+            "field": "person_country",
+            "format": "value",
+            "key": "person_country|exclude|United Kingdom",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "value": "United Kingdom"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tenure_months inversion crosses a leap day and a month-end clamp",
+      "asOfDateUtc": "2028-03-31",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_role_tenure_months",
+            "max": 13,
+            "min": 1,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "expected": {
+        "filters": {
+          "op": "and",
+          "conditions": [
+            {
+              "field": "experience.employment_details.current.start_date",
+              "type": "=<",
+              "value": "2028-02-29"
+            },
+            {
+              "field": "experience.employment_details.current.start_date",
+              "type": "=>",
+              "value": "2027-02-28"
+            }
+          ]
+        },
+        "sorts": [{ "field": "crustdata_person_id", "order": "asc" }],
+        "chips": [
+          {
+            "displayGroup": "experience",
+            "field": "current_role_tenure_months",
+            "format": "months",
+            "key": "current_role_tenure_months|include|",
+            "max": 13,
+            "min": 1,
+            "mode": "include",
+            "radiusKm": null,
+            "value": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "recency_months covers past role end and profile update",
+      "asOfDateUtc": "2026-09-17",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "past_role_ended_within",
+            "max": 6,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          },
+          {
+            "companyIds": null,
+            "field": "profile_updated_within",
+            "max": 3,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "recently_changed_jobs"
+      },
+      "expected": {
+        "filters": {
+          "op": "and",
+          "conditions": [
+            {
+              "field": "metadata.updated_at",
+              "type": "=>",
+              "value": "2026-06-17"
+            },
+            {
+              "field": "experience.employment_details.end_date",
+              "type": "=>",
+              "value": "2026-03-17"
+            }
+          ]
+        },
+        "sorts": [
+          { "field": "recently_changed_jobs", "order": "desc" },
+          { "field": "crustdata_person_id", "order": "asc" }
+        ],
+        "chips": [
+          {
+            "displayGroup": "experience",
+            "field": "past_role_ended_within",
+            "format": "months",
+            "key": "past_role_ended_within|include|",
+            "max": 6,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": null
+          },
+          {
+            "displayGroup": "profile",
+            "field": "profile_updated_within",
+            "format": "months",
+            "key": "profile_updated_within|include|",
+            "max": 3,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "radius within and outside a named location",
+      "asOfDateUtc": "2026-09-17",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "person_location_radius",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": 50,
+            "values": ["San Francisco Bay Area"]
+          },
+          {
+            "companyIds": null,
+            "field": "person_location_radius",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": 25,
+            "values": ["Los Angeles"]
+          }
+        ],
+        "ranking": [],
+        "sort": "latest_role_start"
+      },
+      "expected": {
+        "filters": {
+          "op": "and",
+          "conditions": [
+            {
+              "field": "professional_network.location.raw",
+              "type": "geo_distance",
+              "value": {
+                "distance": 50,
+                "location": "San Francisco Bay Area",
+                "unit": "km"
+              }
+            },
+            {
+              "field": "professional_network.location.raw",
+              "type": "geo_exclude",
+              "value": {
+                "distance": 25,
+                "location": "Los Angeles",
+                "unit": "km"
+              }
+            }
+          ]
+        },
+        "sorts": [
+          {
+            "field": "experience.employment_details.start_date",
+            "order": "desc"
+          },
+          { "field": "crustdata_person_id", "order": "asc" }
+        ],
+        "chips": [
+          {
+            "displayGroup": "location",
+            "field": "person_location_radius",
+            "format": "radius",
+            "key": "person_location_radius|include|San Francisco Bay Area",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": 50,
+            "value": "San Francisco Bay Area"
+          },
+          {
+            "displayGroup": "location",
+            "field": "person_location_radius",
+            "format": "radius",
+            "key": "person_location_radius|exclude|Los Angeles",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": 25,
+            "value": "Los Angeles"
+          }
+        ]
+      }
+    },
+    {
+      "name": "flags cover recently changed jobs and open to work",
+      "asOfDateUtc": "2026-09-17",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "recently_changed_jobs",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          },
+          {
+            "companyIds": null,
+            "field": "open_to_work",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "longest_company_tenure"
+      },
+      "expected": {
+        "filters": {
+          "op": "and",
+          "conditions": [
+            { "field": "recently_changed_jobs", "type": "=", "value": true },
+            {
+              "field": "professional_network.open_to_cards",
+              "type": "in",
+              "value": ["CAREER_INTEREST"]
+            }
+          ]
+        },
+        "sorts": [
+          {
+            "field": "experience.employment_details.years_at_company_raw",
+            "order": "desc"
+          },
+          { "field": "crustdata_person_id", "order": "asc" }
+        ],
+        "chips": [
+          {
+            "displayGroup": "signals",
+            "field": "recently_changed_jobs",
+            "format": "flag",
+            "key": "recently_changed_jobs|include|",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": null
+          },
+          {
+            "displayGroup": "signals",
+            "field": "open_to_work",
+            "format": "flag",
+            "key": "open_to_work|include|",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": null
+          }
+        ]
+      }
+    }
+  ],
+  "rejected": [
+    {
+      "name": "empty filters cannot compile",
+      "spec": { "filters": [], "ranking": [], "sort": "stable" },
+      "expectedCode": "empty_filters"
+    },
+    {
+      "name": "unknown field is refused",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "not_a_real_field",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["x"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "expectedCode": "invalid_spec"
+    },
+    {
+      "name": "mode not allowed for an include-only field",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_seniority",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "values": ["Senior"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "expectedCode": "invalid_spec"
+    },
+    {
+      "name": "enum value outside the closed vocabulary",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_seniority",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Intern"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "expectedCode": "invalid_spec"
+    },
+    {
+      "name": "min exceeds max on a range field",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "years_of_experience",
+            "max": 3,
+            "min": 10,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "expectedCode": "invalid_spec"
+    },
+    {
+      "name": "duplicate field and mode pair",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["A"]
+          },
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["B"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "expectedCode": "invalid_spec"
+    },
+    {
+      "name": "same value cannot be both included and excluded",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_company_industry",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Fintech"]
+          },
+          {
+            "companyIds": null,
+            "field": "current_company_industry",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "values": ["Fintech"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "expectedCode": "invalid_spec"
+    },
+    {
+      "name": "company ids and values must be the same length",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": [1, 2],
+            "field": "current_company",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["A"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "expectedCode": "invalid_spec"
+    }
+  ],
+  "diffs": [
+    {
+      "name": "a fresh spec with no previous version reports every filter and criterion as added",
+      "previous": null,
+      "next": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["A"]
+          },
+          {
+            "companyIds": null,
+            "field": "years_of_experience",
+            "max": null,
+            "min": 5,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [
+          {
+            "kind": "signal",
+            "signal": "company_set",
+            "text": null,
+            "weight": "high"
+          }
+        ],
+        "sort": "stable"
+      },
+      "expected": {
+        "changedFilterCount": 2,
+        "filters": {
+          "added": ["current_title|include|A", "years_of_experience|include|"],
+          "changed": [],
+          "removed": []
+        },
+        "ranking": {
+          "added": ["signal|company_set"],
+          "removed": [],
+          "reweighted": []
+        },
+        "sortChanged": false
+      }
+    },
+    {
+      "name": "one value added and one value removed from the same multi-value filter",
+      "previous": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["A", "B"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "next": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["B", "C"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "expected": {
+        "changedFilterCount": 2,
+        "filters": {
+          "added": ["current_title|include|C"],
+          "changed": [],
+          "removed": ["current_title|include|A"]
+        },
+        "ranking": { "added": [], "removed": [], "reweighted": [] },
+        "sortChanged": false
+      }
+    },
+    {
+      "name": "a range bound moves while the chip key stays the same",
+      "previous": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "years_of_experience",
+            "max": 10,
+            "min": 3,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "next": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "years_of_experience",
+            "max": 10,
+            "min": 5,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "expected": {
+        "changedFilterCount": 1,
+        "filters": {
+          "added": [],
+          "changed": ["years_of_experience|include|"],
+          "removed": []
+        },
+        "ranking": { "added": [], "removed": [], "reweighted": [] },
+        "sortChanged": false
+      }
+    },
+    {
+      "name": "a ranking criterion is reweighted without changing filters",
+      "previous": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["A"]
+          }
+        ],
+        "ranking": [
+          {
+            "kind": "signal",
+            "signal": "company_set",
+            "text": null,
+            "weight": "medium"
+          }
+        ],
+        "sort": "stable"
+      },
+      "next": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["A"]
+          }
+        ],
+        "ranking": [
+          {
+            "kind": "signal",
+            "signal": "company_set",
+            "text": null,
+            "weight": "high"
+          }
+        ],
+        "sort": "stable"
+      },
+      "expected": {
+        "changedFilterCount": 0,
+        "filters": { "added": [], "changed": [], "removed": [] },
+        "ranking": {
+          "added": [],
+          "removed": [],
+          "reweighted": ["signal|company_set"]
+        },
+        "sortChanged": false
+      }
+    },
+    {
+      "name": "only the sort changes",
+      "previous": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["A"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "next": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["A"]
+          }
+        ],
+        "ranking": [],
+        "sort": "recently_updated"
+      },
+      "expected": {
+        "changedFilterCount": 0,
+        "filters": { "added": [], "changed": [], "removed": [] },
+        "ranking": { "added": [], "removed": [], "reweighted": [] },
+        "sortChanged": true
+      }
+    }
+  ]
+}

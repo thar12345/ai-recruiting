@@ -1130,6 +1130,7 @@ Application validation improves errors; PostgreSQL constraints protect truth. Th
 19. Every mailbox carries a nonblank first name, last name and title. There is no representation of a mailbox whose sender identity is unknown, and none of a campaign version that names a sender.
 20. Archiving a Role stops its Campaign in the same transaction and leaves the domain and mailboxes attached, so un-archiving restores sending without an operator step. Pausing a Role changes nothing about sending.
 21. A Campaign launches only if at least one of its Role's mailboxes can send. Capacity is `sending_policy.inbox_daily_send_cap` times that count; a refusal reports the mailbox closest to ready rather than a bare no.
+22. A sourcing strategy's approval is a pointer at an exact `app.strategy_versions` row, never a boolean: any later save or completed chat turn that moves `current_version_id` withdraws approval by arithmetic, with no second write. `app.strategy_approvals` is append-only, so re-approving a version already attested keeps its first row rather than writing a second one.
 
 Cross-table conditions that cannot be expressed by a normal `CHECK` belong in narrow, tested transaction functions—not arbitrary triggers scattered through the schema. Four invariants are the deliberate exception, each for a stated reason: `sending_domains_role_company_check`, `sending_inboxes_domain_limit_check` and `campaign_steps_sequence_shape_check` guard shapes that no single command owns, and `roles_archive_stops_campaign` enforces a consequence of an archive command that belongs to a different slice and does not exist yet. A rule that holds only when a caller remembers to invoke it is not a rule; each of the four is narrow, named, and tested in pgTAP.
 
@@ -1144,6 +1145,7 @@ As owning features activate behavior, the protected function surface in `private
 - `set_campaign_client_review`
 - `pause_campaign`
 - `resume_campaign`
+- `set_sourcing_strategy_approval`
 - `set_role_approval_target`
 - `transition_candidacy`
 - `approve_role_brain`
@@ -1241,6 +1243,8 @@ protected sending summary replaces the former scalar count with
 all six counts before deriving a total. The command retains its other gates,
 authorization, lock/version handling and local write effects. No provider
 request or new outbox intent is added.
+
+`set_sourcing_strategy_approval(actor_member_id, actor_auth_user_id, role_id, expected_lock_version, expected_current_version_id, approved, correlation_id)` approves or withdraws approval of a Role's exact current sourcing strategy version, mirroring `set_campaign_client_review`'s pointer design. Approving re-checks the approved-and-current Role Brain form and refuses a version with no filters as `strategy_empty`; withdrawing is the fail-safe direction, gated on neither, and is refused only while a search is active on the Role (`run_active`) — a policy this command owns rather than a constraint, so a future run request must take the same `app.strategies` row lock to serialize against it. Outcomes are `approved`, `withdrawn`, `conflict`, `role_locked`, `role_brain_not_approved`, `role_not_found`, `strategy_empty`, `run_active`, `invalid_request` and `actor_forbidden`; approving or withdrawing a version already in that state is a no-op that writes nothing. `load_sourcing_workspace` carries the approval pointer's version, timestamp and approver name whenever it is set, plus whether a search is currently active, so the Sourcing tab's control and Run's own reason come from the one read.
 
 Define privileged functions with an empty `search_path`, fully qualify every referenced object, revoke `EXECUTE` from `PUBLIC`, `anon`, and `authenticated`, and grant it only to the runtime role that needs the command. Do not give application code permission to bypass them for protected columns.
 

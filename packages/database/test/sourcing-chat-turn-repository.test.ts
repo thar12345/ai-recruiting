@@ -1,0 +1,400 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type { RequestSourcingChatTurnCommand } from "@provena/application";
+
+import {
+  createSourcingChatTurnRepository,
+  type SourcingChatTurnQueryExecutor,
+} from "../src/sourcing-chat-turn-repository.js";
+
+const ids = {
+  aiRun: "66666666-6666-4666-8666-666666666666",
+  authUser: "11111111-1111-4111-8111-111111111111",
+  claim: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+  company: "77777777-7777-4777-8777-777777777777",
+  correlation: "88888888-8888-4888-8888-888888888888",
+  idempotency: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  job: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  member: "22222222-2222-4222-8222-222222222222",
+  outbox: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  prompt: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+  role: "33333333-3333-4333-8333-333333333333",
+  strategy: "44444444-4444-4444-8444-444444444444",
+  turn: "99999999-9999-4999-8999-999999999999",
+  version: "55555555-5555-4555-8555-555555555555",
+} as const;
+
+const safeDatabaseError = "The runtime database is unavailable.";
+
+const command: RequestSourcingChatTurnCommand = Object.freeze({
+  actorAuthUserId: ids.authUser,
+  actorMemberId: ids.member,
+  correlationId: ids.correlation,
+  idempotencyKey: ids.idempotency,
+  message: "Find founding account executives",
+  roleId: ids.role,
+});
+
+function repository(rows: unknown) {
+  const execute = vi.fn().mockResolvedValue(rows);
+  return {
+    execute,
+    port: createSourcingChatTurnRepository(
+      execute as unknown as SourcingChatTurnQueryExecutor,
+      () => new Error(safeDatabaseError),
+    ),
+  };
+}
+
+const claimedRowBase = {
+  aiRunId: ids.aiRun,
+  baseSpec: null,
+  baseVersionId: null,
+  claimToken: ids.claim,
+  companyId: ids.company,
+  companyName: "Warp",
+  jobId: ids.job,
+  leaseExpiresAt: new Date("2026-09-18T00:03:00.000Z"),
+  memberMessage: "Find founding account executives",
+  model: "gpt-5.6-luna",
+  outcome: "claimed",
+  outputSchema: {},
+  promptTemplate: "This prompt is a placeholder.",
+  promptVersionId: ids.prompt,
+  recentTurnsJson: [],
+  roleId: ids.role,
+  roleTitle: "Founding Account Executive",
+  schemaVersion: 2,
+  strategyId: null,
+  turnId: ids.turn,
+};
+
+describe("requesting a sourcing chat turn", () => {
+  it("maps a created result", async () => {
+    const { execute, port } = repository([
+      {
+        aiRunId: ids.aiRun,
+        companyId: ids.company,
+        jobId: ids.job,
+        outboxEventId: ids.outbox,
+        outcome: "created",
+        roleId: ids.role,
+        strategyId: null,
+        turnId: ids.turn,
+        wasReplayed: false,
+      },
+    ]);
+    const result = await port.requestSourcingChatTurn(command);
+    expect(result).toEqual({
+      aiRunId: ids.aiRun,
+      companyId: ids.company,
+      jobId: ids.job,
+      outboxEventId: ids.outbox,
+      outcome: "created",
+      roleId: ids.role,
+      strategyId: null,
+      turnId: ids.turn,
+      wasReplayed: false,
+    });
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it("maps a refusal without reading identifier columns", async () => {
+    const { port } = repository([
+      {
+        aiRunId: null,
+        companyId: null,
+        jobId: null,
+        outboxEventId: null,
+        outcome: "role_locked",
+        roleId: null,
+        strategyId: null,
+        turnId: null,
+        wasReplayed: false,
+      },
+    ]);
+    const result = await port.requestSourcingChatTurn(command);
+    expect(result).toEqual({ outcome: "role_locked" });
+  });
+
+  it("refuses a blank message before sending anything", async () => {
+    const { execute, port } = repository([]);
+    const result = await port.requestSourcingChatTurn(
+      Object.freeze({ ...command, message: "   " }),
+    );
+    expect(result).toEqual({ outcome: "invalid_request" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on a shape the door could not have produced", async () => {
+    const { port } = repository([{ outcome: "created" }]);
+    await expect(port.requestSourcingChatTurn(command)).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
+});
+
+describe("claiming a sourcing chat turn", () => {
+  it("regroups one row per source line into a claim", async () => {
+    const { port } = repository([
+      {
+        ...claimedRowBase,
+        sourceKind: "role_brain",
+        sourceOrdinal: 0,
+        sourceSection: "must_have",
+        sourceText: "Owns pipeline",
+      },
+      {
+        ...claimedRowBase,
+        sourceKind: "company_brain",
+        sourceOrdinal: 0,
+        sourceSection: "mission",
+        sourceText: "Warp builds the modern terminal.",
+      },
+    ]);
+    const result = await port.claimSourcingChatTurn(ids.job);
+    expect(result.outcome).toBe("claimed");
+    if (result.outcome !== "claimed") return;
+    expect(result.claim.sources).toEqual([
+      {
+        kind: "role_brain",
+        ordinal: 0,
+        section: "must_have",
+        text: "Owns pipeline",
+      },
+      {
+        kind: "company_brain",
+        ordinal: 0,
+        section: "mission",
+        text: "Warp builds the modern terminal.",
+      },
+    ]);
+    expect(result.claim.claimToken).toBe(ids.claim);
+    expect(result.claim.baseVersionId).toBeNull();
+    expect(result.claim.recentTurns).toEqual([]);
+  });
+
+  it("carries up to ten recent turns oldest first", async () => {
+    const { port } = repository([
+      {
+        ...claimedRowBase,
+        recentTurnsJson: [
+          {
+            agentReply: "I set up a starting search.",
+            memberMessage: "Find founding AEs",
+          },
+          {
+            agentReply: "I narrowed it to New York.",
+            memberMessage: "Make it New York only",
+          },
+        ],
+        sourceKind: null,
+        sourceOrdinal: null,
+        sourceSection: null,
+        sourceText: null,
+      },
+    ]);
+    const result = await port.claimSourcingChatTurn(ids.job);
+    expect(result.outcome).toBe("claimed");
+    if (result.outcome !== "claimed") return;
+    expect(result.claim.recentTurns).toEqual([
+      {
+        agentReply: "I set up a starting search.",
+        memberMessage: "Find founding AEs",
+      },
+      {
+        agentReply: "I narrowed it to New York.",
+        memberMessage: "Make it New York only",
+      },
+    ]);
+  });
+
+  it("claims with no source lines as a single all-null row", async () => {
+    const { port } = repository([
+      {
+        ...claimedRowBase,
+        sourceKind: null,
+        sourceOrdinal: null,
+        sourceSection: null,
+        sourceText: null,
+      },
+    ]);
+    const result = await port.claimSourcingChatTurn(ids.job);
+    expect(result.outcome).toBe("claimed");
+    if (result.outcome !== "claimed") return;
+    expect(result.claim.sources).toEqual([]);
+  });
+
+  it("maps a busy outcome with its lease", async () => {
+    const allColumnsNull = Object.fromEntries(
+      [
+        ...Object.keys(claimedRowBase),
+        "sourceKind",
+        "sourceOrdinal",
+        "sourceSection",
+        "sourceText",
+      ].map((key) => [key, null]),
+    );
+    const { port } = repository([
+      {
+        ...allColumnsNull,
+        leaseExpiresAt: new Date("2026-09-18T00:03:00.000Z"),
+        outcome: "busy",
+      },
+    ]);
+    const result = await port.claimSourcingChatTurn(ids.job);
+    expect(result).toEqual({
+      outcome: "busy",
+      retryAt: "2026-09-18T00:03:00.000Z",
+    });
+  });
+
+  it("answers not_found for a job id that is not a UUID without a query", async () => {
+    const { execute, port } = repository([]);
+    const result = await port.claimSourcingChatTurn("not-a-uuid");
+    expect(result).toEqual({ outcome: "not_found" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+describe("completing a sourcing chat turn", () => {
+  const completeCommand = Object.freeze({
+    agentReply: "I added a title filter.",
+    aiRunId: ids.aiRun,
+    assumptions: Object.freeze(["Assumed Ramp means the company Ramp."]),
+    claimToken: ids.claim,
+    costMinor: 0,
+    criteriaDisplayText: "No ranking criteria yet.",
+    filtersDisplayText: "Current title includes Founding Account Executive",
+    inputTokenCount: 10,
+    jobId: ids.job,
+    output: { spec: {}, reply: "ok" },
+    outputTokenCount: 20,
+    spec: Object.freeze({
+      filters: Object.freeze([]),
+      ranking: Object.freeze([]),
+      sort: "stable",
+    }) as never,
+  });
+
+  it("sends a null spec and null display text for a clarifying question", async () => {
+    const { execute, port } = repository([
+      {
+        outcome: "unchanged",
+        resultVersionId: null,
+        strategyId: null,
+        turnId: ids.turn,
+        versionNumber: null,
+      },
+    ]);
+    await port.completeSourcingChatTurn(
+      Object.freeze({
+        ...completeCommand,
+        criteriaDisplayText: null,
+        filtersDisplayText: null,
+        spec: null,
+      }),
+    );
+    expect(execute).toHaveBeenCalledOnce();
+    // Positional tagged-template arguments: [strings, jobId, aiRunId,
+    // claimToken, spec, agentReply, filtersDisplayText, criteriaDisplayText, ...].
+    const callArguments = execute.mock.calls[0]!;
+    expect(callArguments[4]).toBeNull(); // spec
+    expect(callArguments[6]).toBeNull(); // filtersDisplayText
+    expect(callArguments[7]).toBeNull(); // criteriaDisplayText
+  });
+
+  it("maps a completed result", async () => {
+    const { port } = repository([
+      {
+        outcome: "completed",
+        resultVersionId: ids.version,
+        strategyId: ids.strategy,
+        turnId: ids.turn,
+        versionNumber: 1,
+      },
+    ]);
+    const result = await port.completeSourcingChatTurn(completeCommand);
+    expect(result).toEqual({
+      outcome: "completed",
+      resultVersionId: ids.version,
+      strategyId: ids.strategy,
+      turnId: ids.turn,
+      versionNumber: 1,
+    });
+  });
+
+  it("maps an unchanged result with no result version", async () => {
+    const { port } = repository([
+      {
+        outcome: "unchanged",
+        resultVersionId: null,
+        strategyId: ids.strategy,
+        turnId: ids.turn,
+        versionNumber: 1,
+      },
+    ]);
+    const result = await port.completeSourcingChatTurn(completeCommand);
+    expect(result.outcome).toBe("unchanged");
+    expect(result.resultVersionId).toBeNull();
+  });
+
+  it("refuses malformed token counts before sending anything", async () => {
+    const { execute, port } = repository([]);
+    const result = await port.completeSourcingChatTurn(
+      Object.freeze({ ...completeCommand, inputTokenCount: -1 }),
+    );
+    expect(result).toEqual({ outcome: "stale" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+describe("failing and dead-lettering a sourcing chat turn", () => {
+  it("maps a failed outcome", async () => {
+    const { port } = repository([{ outcome: "failed" }]);
+    const result = await port.failSourcingChatTurn({
+      aiRunId: ids.aiRun,
+      claimToken: ids.claim,
+      errorCode: "provider_timeout",
+      jobId: ids.job,
+      retryable: true,
+    });
+    expect(result).toEqual({ outcome: "failed" });
+  });
+
+  it("refuses an error code outside the closed allow-list without a query", async () => {
+    const { execute, port } = repository([]);
+    const result = await port.failSourcingChatTurn({
+      aiRunId: ids.aiRun,
+      claimToken: ids.claim,
+      // @ts-expect-error -- exercising the runtime allow-list guard
+      errorCode: "not_a_real_code",
+      jobId: ids.job,
+      retryable: false,
+    });
+    expect(result).toEqual({ outcome: "not_found" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("maps a dead-lettered outcome", async () => {
+    const { port } = repository([
+      { leaseExpiresAt: null, outcome: "dead_lettered" },
+    ]);
+    const result = await port.deadLetterSourcingChatTurn(ids.job);
+    expect(result).toEqual({ outcome: "dead_lettered" });
+  });
+
+  it("maps a busy dead-letter outcome with its lease", async () => {
+    const { port } = repository([
+      {
+        leaseExpiresAt: new Date("2026-09-18T00:03:00.000Z"),
+        outcome: "busy",
+      },
+    ]);
+    const result = await port.deadLetterSourcingChatTurn(ids.job);
+    expect(result).toEqual({
+      outcome: "busy",
+      retryAt: "2026-09-18T00:03:00.000Z",
+    });
+  });
+});

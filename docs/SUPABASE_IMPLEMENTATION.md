@@ -432,7 +432,7 @@ not weaken release verification.
 
 The checked maximum is `20260918190000`; the worker minimum and database
 compatibility floor are `20260918180000` and the web minimum is
-`20260918120000`. The shared history budget revision `20260918160000` added
+`20260918134549`. The shared history budget revision `20260918160000` added
 protected Triage admission/cooldown commands, and `20260918180000` bounds the
 connection-wide cooldown at a one-hour horizon and replaces the Triage
 admission's worker-supplied deadline with the budget still left, which the
@@ -451,8 +451,20 @@ promoting compatible worker/web builds, then verify canonical readiness and
 Inngest routing before enabling. The normal additive rollout cannot bridge this
 raised floor automatically; see the deployment contract
 [under Rollback](ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md#rollback). The earlier Strategy and Sourcing removal also raised
-the floor because it dropped tables and functions older runtimes referenced. The Triage, reply stop cascade and
-unmatched-reply Role revisions are additive and do not move the floor. The
+the floor because it dropped tables and functions older runtimes referenced. The Sourcing workspace read and strategy edit, the sourcing chat
+turn, Triage, reply stop cascade and unmatched-reply Role revisions are additive
+and do not move the floor. The web runtime calls
+`private.load_sourcing_workspace`, `private.save_sourcing_strategy_edit` and
+`private.request_sourcing_chat_turn`, and the worker calls the chat turn's
+claim/complete/fail/dead-letter doors. The sourcing chat agent revision drops and
+recreates the claim and completion doors with wider signatures, which an older
+runtime could not call, but every revision up to it sits below the web and worker
+minimums the Triage hardening already requires, so those move neither. The
+sourcing strategy approval revision does raise the web minimum, because
+`private.set_sourcing_strategy_approval` is new and
+`private.load_sourcing_workspace` is dropped and recreated to also report who
+approved which version and whether a search is active; the worker calls neither,
+so its minimum stays put. The
 Triage decisions and submission revision raises only the web minimum, because
 only the web reads the widened Triage thread document, and the Triage outcome on
 Members rows does the same for that facet. The Triage reply send revision raises

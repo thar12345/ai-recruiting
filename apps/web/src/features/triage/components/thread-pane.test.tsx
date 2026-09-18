@@ -271,7 +271,11 @@ describe("thread pane states (TS49, TS51, TS53, TS54)", () => {
 
   it("leads back to the list when the thread is not available", () => {
     renderPane({ status: "not_found" });
-    expect(screen.getByText("That thread is not available.")).toBeVisible();
+    expect(
+      screen.getByText(
+        "That thread does not exist, or it is not one you can see.",
+      ),
+    ).toBeVisible();
     expect(
       screen.getByRole("link", { name: "Back to Triage" }),
     ).toHaveAttribute("href", "/triage");
@@ -808,6 +812,35 @@ describe("tags and Classify again (TS22, TS30, flows L3–L6)", () => {
       ),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Change tag" })).toBeVisible();
+  });
+
+  it("names a classification that could not finish without repeating itself", () => {
+    renderPane(
+      ready(
+        thread(
+          {
+            classificationState: "failed",
+            currentLabel: null,
+            currentLabelSource: null,
+          },
+          {
+            classification: {
+              attemptNumber: 1,
+              errorCode: "provider_unknown_failure",
+              jobLive: false,
+              predictedLabel: null,
+              rationale: null,
+              state: "failed",
+            },
+          },
+        ),
+      ),
+    );
+    expect(
+      screen.getByText(
+        "Could not label this reply. You can set the label yourself.",
+      ),
+    ).toBeVisible();
   });
 
   it("offers Try again on a failed classification and reports the retry limit", async () => {
@@ -1408,7 +1441,9 @@ describe("phase-2 decisions in the thread (§F, TS25, TS26, TS35)", () => {
     );
     expect(
       within(region).getByRole("button", { name: "Not interested" }),
-    ).toHaveAccessibleDescription("Already suppressed at Warp.");
+    ).toHaveAccessibleDescription(
+      "Not interested is off: already suppressed at Warp.",
+    );
     expect(
       within(region).getByRole("button", { name: "Decline" }),
     ).not.toHaveAttribute("aria-disabled");
@@ -1500,7 +1535,9 @@ describe("phase-2 decisions in the thread (§F, TS25, TS26, TS35)", () => {
     ).toHaveAttribute("aria-disabled", "true");
     expect(
       within(region).getByRole("button", { name: "Not interested" }),
-    ).toHaveAccessibleDescription("Already suppressed at Warp.");
+    ).toHaveAccessibleDescription(
+      "Not interested is off: already suppressed at Warp.",
+    );
   });
 
   it("shows the submitted note from the banner (TS26)", async () => {

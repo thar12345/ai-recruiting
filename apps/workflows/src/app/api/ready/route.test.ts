@@ -65,6 +65,11 @@ function databaseHandle(
     deadLetterCampaignCopyDraft: vi.fn(),
     failCampaignCopyDraft: vi.fn(),
     requestCampaignCopyDraft: vi.fn(),
+    claimSourcingChatTurn: vi.fn(),
+    completeSourcingChatTurn: vi.fn(),
+    deadLetterSourcingChatTurn: vi.fn(),
+    failSourcingChatTurn: vi.fn(),
+    requestSourcingChatTurn: vi.fn(),
     claimCompanyBrainGeneration: vi.fn().mockResolvedValue({
       outcome: "not_found",
       versionId: null,
@@ -247,6 +252,22 @@ function databaseHandle(
     }),
     loadCampaignSequenceVersion: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
+    }),
+    loadSourcingWorkspace: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    saveSourcingStrategyEdit: vi.fn().mockResolvedValue({
+      lockVersion: null,
+      outcome: "actor_forbidden",
+      strategyId: null,
+      versionId: null,
+      versionNumber: null,
+    }),
+    setSourcingStrategyApproval: vi.fn().mockResolvedValue({
+      latestApprovedVersionId: null,
+      lockVersion: null,
+      outcome: "actor_forbidden",
+      strategyId: null,
     }),
     loadCampaignSendingState: vi.fn().mockResolvedValue({
       kind: "unavailable",

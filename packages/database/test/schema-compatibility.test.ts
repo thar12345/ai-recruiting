@@ -15,10 +15,10 @@ const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 describe("schema compatibility", () => {
   it("reaches a stuck Triage reply send with the provider gates off", () => {
     expect(MAX_SCHEMA_REVISION).toBe("20260918190000");
-    // The web's exact reader of the thread document needs the reply-send
-    // facts' `recipientSuppressed` key, and it reads the recipient on a sent
-    // reply in the history that an earlier database leaves null.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260918120000");
+    // The web app calls `private.set_sourcing_strategy_approval` and the
+    // recreated `private.load_sourcing_workspace`, so its floor sits at the
+    // revision that installs them.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260918134549");
     // The Triage admission now takes the budget left rather than a deadline,
     // and the retired signature is dropped, so an older worker cannot call it.
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918180000");

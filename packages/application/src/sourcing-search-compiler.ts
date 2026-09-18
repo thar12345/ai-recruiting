@@ -1,0 +1,565 @@
+import {
+  sourcingFieldCatalog,
+  sourcingSearchSpecSchema,
+  type SourcingFieldKey,
+  type SourcingFilterDisplayGroup,
+  type SourcingFilterMode,
+  type SourcingSearchCriterion,
+  type SourcingSearchFilter,
+  type SourcingSearchSort,
+  type SourcingSearchSpec,
+} from "@provena/contracts";
+
+/** The catalog's own element type, not the exported `SourcingFieldCatalogRow`
+ * union: that type keeps `key: string` generic across variants, while every
+ * row here carries its exact literal key. */
+type SourcingCatalogRow = (typeof sourcingFieldCatalog)[number];
+
+/**
+ * Pure code that owns everything the sourcing chat agent must never write
+ * itself: the Crustdata wire filter tree, the chip descriptors and the diff
+ * between two spec versions ("Updated N filters"). No clock, no fetch, no
+ * database — `asOfDateUtc` is supplied by the caller so this stays
+ * deterministic and testable.
+ */
+
+const employmentScopeOrder = Object.freeze([
+  "current_employment",
+  "past_employment",
+  "any_employment",
+] as const);
+
+export type CompiledSourcingWireLeaf = Readonly<{
+  field: string;
+  type: string;
+  value: unknown;
+}>;
+
+export type CompiledSourcingWireNode =
+  | CompiledSourcingWireLeaf
+  | Readonly<{
+      conditions: readonly CompiledSourcingWireNode[];
+      op: "and" | "or";
+    }>;
+
+export type CompiledSourcingSortEntry = Readonly<{
+  field: string;
+  order: "asc" | "desc";
+}>;
+
+export type CompiledSourcingSort = readonly CompiledSourcingSortEntry[];
+
+export type CompileSourcingSearchErrorCode =
+  "empty_filters" | "invalid_as_of_date" | "invalid_spec";
+
+export type CompileSourcingSearchError = Readonly<{
+  code: CompileSourcingSearchErrorCode;
+  path: string;
+}>;
+
+export type CompileSourcingSearchOptions = Readonly<{ asOfDateUtc: string }>;
+
+export type CompiledSourcingSearch = Readonly<{
+  filters: CompiledSourcingWireNode;
+  sorts: CompiledSourcingSort;
+}>;
+
+export type CompileSourcingSearchResult =
+  | Readonly<{ error: CompileSourcingSearchError; ok: false }>
+  | Readonly<{ ok: true; value: CompiledSourcingSearch }>;
+
+function isUtcCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return (
+    !Number.isNaN(parsed.valueOf()) &&
+    parsed.toISOString().slice(0, 10) === value
+  );
+}
+
+function daysInMonthUtc(year: number, month: number): number {
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  return (
+    [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1] ?? 0
+  );
+}
+
+/**
+ * The same calendar day `months` earlier, clamped to that month's last day.
+ * Copied from the deleted lane's `strategy-calendar.ts`
+ * (`git show 29ff025d^1:packages/application/src/strategy-calendar.ts`); the
+ * logic is reused, not the module.
+ */
+function subtractClampedUtcMonths(asOfDateUtc: string, months: number): string {
+  const year = Number(asOfDateUtc.slice(0, 4));
+  const month = Number(asOfDateUtc.slice(5, 7));
+  const day = Number(asOfDateUtc.slice(8, 10));
+  const targetMonthIndex = year * 12 + month - 1 - months;
+  const targetYear = Math.floor(targetMonthIndex / 12);
+  const zeroBasedTargetMonth = ((targetMonthIndex % 12) + 12) % 12;
+  const targetMonth = zeroBasedTargetMonth + 1;
+  const targetDay = Math.min(day, daysInMonthUtc(targetYear, targetMonth));
+  return `${String(targetYear).padStart(4, "0")}-${String(targetMonth).padStart(
+    2,
+    "0",
+  )}-${String(targetDay).padStart(2, "0")}`;
+}
+
+/** UTF-8 byte order, matching the deleted lane's `compareUtf8` — the ordering
+ * Crustdata's own set-value canonicalization used. */
+function compareUtf8(left: string, right: string): number {
+  const encoder = new TextEncoder();
+  const leftBytes = encoder.encode(left);
+  const rightBytes = encoder.encode(right);
+  const sharedLength = Math.min(leftBytes.length, rightBytes.length);
+  for (let index = 0; index < sharedLength; index += 1) {
+    const difference = (leftBytes[index] ?? 0) - (rightBytes[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return leftBytes.length - rightBytes.length;
+}
+
+function sortedUtf8(values: readonly string[]): readonly string[] {
+  return Object.freeze([...values].sort(compareUtf8));
+}
+
+function leaf(
+  field: string,
+  type: string,
+  value: unknown,
+): CompiledSourcingWireLeaf {
+  return Object.freeze({ field, type, value });
+}
+
+function group(
+  op: "and" | "or",
+  conditions: readonly CompiledSourcingWireNode[],
+): CompiledSourcingWireNode {
+  const first = conditions[0];
+  return conditions.length === 1 && first !== undefined
+    ? first
+    : Object.freeze({ conditions: Object.freeze(conditions), op });
+}
+
+function compileFilterNode(
+  filter: SourcingSearchFilter,
+  row: SourcingCatalogRow,
+  asOfDateUtc: string,
+): CompiledSourcingWireNode {
+  switch (row.valueType) {
+    case "text": {
+      const operator = row.operators[filter.mode];
+      const values = sortedUtf8(filter.values ?? []);
+      // Excluding several values means matching none of them: an `or` of
+      // negatives would admit anyone who misses just one. The caller flattens
+      // this `and` into the root so each negative stays document-level.
+      return group(
+        filter.mode === "include" ? "or" : "and",
+        values.map((value) => leaf(row.providerPath, operator, value)),
+      );
+    }
+    case "set": {
+      const operator = row.operators[filter.mode];
+      return leaf(row.providerPath, operator, sortedUtf8(filter.values ?? []));
+    }
+    case "enum": {
+      const values = sortedUtf8(filter.values ?? []);
+      return group(
+        "or",
+        values.map((value) =>
+          leaf(row.providerPath, row.operators.include, value),
+        ),
+      );
+    }
+    case "range": {
+      const parts: CompiledSourcingWireNode[] = [];
+      if (filter.min !== null) {
+        parts.push(leaf(row.providerPath, row.operators.min, filter.min));
+      }
+      if (filter.max !== null) {
+        parts.push(leaf(row.providerPath, row.operators.max, filter.max));
+      }
+      return group("and", parts);
+    }
+    case "tenure_months": {
+      const parts: CompiledSourcingWireNode[] = [];
+      if (filter.min !== null) {
+        parts.push(
+          leaf(
+            row.providerPath,
+            row.operators.min,
+            subtractClampedUtcMonths(asOfDateUtc, filter.min),
+          ),
+        );
+      }
+      if (filter.max !== null) {
+        parts.push(
+          leaf(
+            row.providerPath,
+            row.operators.max,
+            subtractClampedUtcMonths(asOfDateUtc, filter.max),
+          ),
+        );
+      }
+      return group("and", parts);
+    }
+    case "recency_months": {
+      const months = filter.max ?? 0;
+      return leaf(
+        row.providerPath,
+        row.operators.max,
+        subtractClampedUtcMonths(asOfDateUtc, months),
+      );
+    }
+    case "radius": {
+      const operator = row.operators[filter.mode];
+      const location = (filter.values ?? [])[0] ?? "";
+      return leaf(
+        row.providerPath,
+        operator,
+        Object.freeze({ distance: filter.radiusKm, location, unit: "km" }),
+      );
+    }
+    case "flag": {
+      return leaf(row.providerPath, row.operators.include, row.wireValue);
+    }
+    case "company": {
+      if (filter.mode === "include") {
+        const ids = Object.freeze(
+          [...(filter.companyIds ?? [])].sort((left, right) => left - right),
+        );
+        return leaf(row.providerPath.include, row.operators.include, ids);
+      }
+      const names = sortedUtf8(filter.values ?? []);
+      return leaf(row.providerPath.exclude, row.operators.exclude, names);
+    }
+  }
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+      deepFreeze((value as Record<string, unknown>)[key]);
+    }
+  }
+  return value;
+}
+
+const identitySortEntry: CompiledSourcingSortEntry = Object.freeze({
+  field: "crustdata_person_id",
+  order: "asc",
+});
+
+/** The account's exact five sort tuples; `stable` is the identity sort alone,
+ * the rest lead with one field then break ties on it. */
+function compileSort(sort: SourcingSearchSort): CompiledSourcingSort {
+  switch (sort) {
+    case "stable":
+      return Object.freeze([identitySortEntry]);
+    case "recently_updated":
+      return Object.freeze([
+        Object.freeze({ field: "metadata.updated_at", order: "desc" as const }),
+        identitySortEntry,
+      ]);
+    case "recently_changed_jobs":
+      return Object.freeze([
+        Object.freeze({
+          field: "recently_changed_jobs",
+          order: "desc" as const,
+        }),
+        identitySortEntry,
+      ]);
+    case "latest_role_start":
+      return Object.freeze([
+        Object.freeze({
+          field: "experience.employment_details.start_date",
+          order: "desc" as const,
+        }),
+        identitySortEntry,
+      ]);
+    case "longest_company_tenure":
+      return Object.freeze([
+        Object.freeze({
+          field: "experience.employment_details.years_at_company_raw",
+          order: "desc" as const,
+        }),
+        identitySortEntry,
+      ]);
+  }
+}
+
+/**
+ * Compiles a search spec to the exact Crustdata filter tree and sort tuple.
+ * Tree shape (pinned by the golden tests): root `{op:"and"}` holds every
+ * person-scope leaf directly, then one nested `{op:"and"}` group per
+ * employment scope correlating that scope's include leaves (same job), then
+ * every employment-scope exclude leaf directly — so an exclusion can never be
+ * narrowed into a same-employment group and escape. A single-child group
+ * collapses to its child; the catalog's row order is what makes every part of
+ * this deterministic.
+ */
+export function compileSourcingSearch(
+  spec: unknown,
+  options: CompileSourcingSearchOptions,
+): CompileSourcingSearchResult {
+  if (!isUtcCalendarDate(options.asOfDateUtc)) {
+    return {
+      error: { code: "invalid_as_of_date", path: "asOfDateUtc" },
+      ok: false,
+    };
+  }
+
+  const parsed = sourcingSearchSpecSchema.safeParse(spec);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return {
+      error: {
+        code: "invalid_spec",
+        path: issue === undefined ? "" : issue.path.join("."),
+      },
+      ok: false,
+    };
+  }
+
+  if (parsed.data.filters.length === 0) {
+    return { error: { code: "empty_filters", path: "filters" }, ok: false };
+  }
+
+  const personLeaves: CompiledSourcingWireNode[] = [];
+  const scopeIncludeLeaves: Record<
+    (typeof employmentScopeOrder)[number],
+    CompiledSourcingWireNode[]
+  > = {
+    any_employment: [],
+    current_employment: [],
+    past_employment: [],
+  };
+  const employmentExcludeLeaves: CompiledSourcingWireNode[] = [];
+
+  for (const row of sourcingFieldCatalog) {
+    for (const mode of ["include", "exclude"] as const) {
+      const filter = parsed.data.filters.find(
+        (candidate) => candidate.field === row.key && candidate.mode === mode,
+      );
+      if (filter === undefined) continue;
+      const node = compileFilterNode(filter, row, options.asOfDateUtc);
+      const nodes =
+        mode === "exclude" && "op" in node && node.op === "and"
+          ? node.conditions
+          : [node];
+      if (row.scope === "person") {
+        personLeaves.push(...nodes);
+      } else if (mode === "include") {
+        scopeIncludeLeaves[row.scope].push(...nodes);
+      } else {
+        employmentExcludeLeaves.push(...nodes);
+      }
+    }
+  }
+
+  const rootChildren: CompiledSourcingWireNode[] = [...personLeaves];
+  for (const scope of employmentScopeOrder) {
+    const nodes = scopeIncludeLeaves[scope];
+    if (nodes.length > 0) rootChildren.push(group("and", nodes));
+  }
+  rootChildren.push(...employmentExcludeLeaves);
+
+  return {
+    ok: true,
+    value: Object.freeze({
+      filters: deepFreeze(group("and", rootChildren)),
+      sorts: deepFreeze(compileSort(parsed.data.sort)),
+    }),
+  };
+}
+
+export type SourcingSearchChipFormat =
+  "flag" | "months" | "radius" | "range" | "value";
+
+export type SourcingSearchChip = Readonly<{
+  displayGroup: SourcingFilterDisplayGroup;
+  field: SourcingFieldKey;
+  format: SourcingSearchChipFormat;
+  /** `field|mode|value` — stable across spec versions, which is what a chip
+   * removal command (F2) removes by and what the diff below keys on. */
+  key: string;
+  max: number | null;
+  min: number | null;
+  mode: SourcingFilterMode;
+  radiusKm: number | null;
+  value: string | null;
+}>;
+
+function chip(
+  row: SourcingCatalogRow,
+  filter: SourcingSearchFilter,
+  format: SourcingSearchChipFormat,
+  value: string | null,
+  min: number | null,
+  max: number | null,
+  radiusKm: number | null,
+): SourcingSearchChip {
+  return Object.freeze({
+    displayGroup: row.displayGroup,
+    field: row.key,
+    format,
+    key: `${row.key}|${filter.mode}|${value ?? ""}`,
+    max,
+    min,
+    mode: filter.mode,
+    radiusKm,
+    value,
+  });
+}
+
+/**
+ * One chip per value for a multi-value row (text, set, enum, company), one
+ * chip for the whole filter otherwise. Chips are data only — no English
+ * crosses this boundary; `apps/web/messages/en.json` renders phrasing in F2.
+ */
+export function describeSourcingSearchChips(
+  spec: SourcingSearchSpec,
+): readonly SourcingSearchChip[] {
+  const chips: SourcingSearchChip[] = [];
+  for (const row of sourcingFieldCatalog) {
+    for (const filter of spec.filters) {
+      if (filter.field !== row.key) continue;
+      switch (row.valueType) {
+        case "text":
+        case "set":
+        case "enum":
+        case "company": {
+          for (const value of sortedUtf8(filter.values ?? [])) {
+            chips.push(chip(row, filter, "value", value, null, null, null));
+          }
+          break;
+        }
+        case "range": {
+          chips.push(
+            chip(row, filter, "range", null, filter.min, filter.max, null),
+          );
+          break;
+        }
+        case "tenure_months":
+        case "recency_months": {
+          chips.push(
+            chip(row, filter, "months", null, filter.min, filter.max, null),
+          );
+          break;
+        }
+        case "radius": {
+          const location = (filter.values ?? [])[0] ?? null;
+          chips.push(
+            chip(row, filter, "radius", location, null, null, filter.radiusKm),
+          );
+          break;
+        }
+        case "flag": {
+          chips.push(chip(row, filter, "flag", null, null, null, null));
+          break;
+        }
+      }
+    }
+  }
+  return Object.freeze(chips);
+}
+
+export type SourcingSearchSpecDiff = Readonly<{
+  changedFilterCount: number;
+  filters: Readonly<{
+    added: readonly string[];
+    changed: readonly string[];
+    removed: readonly string[];
+  }>;
+  ranking: Readonly<{
+    added: readonly string[];
+    removed: readonly string[];
+    reweighted: readonly string[];
+  }>;
+  sortChanged: boolean;
+}>;
+
+function criterionKey(criterion: SourcingSearchCriterion): string {
+  return criterion.kind === "signal"
+    ? `signal|${criterion.signal}`
+    : `judgement|${criterion.text}`;
+}
+
+/**
+ * Computed, never stored, styled after
+ * `packages/domain/src/campaign-sequence-diff.ts`. A chip's key already
+ * encodes its value, so only single-chip-per-filter formats (range, months,
+ * radius, flag) can appear as "changed" rather than added/removed — the same
+ * key persisting while its bound moved.
+ */
+export function diffSourcingSearchSpecs(
+  previous: SourcingSearchSpec | null,
+  next: SourcingSearchSpec,
+): SourcingSearchSpecDiff {
+  const previousChips =
+    previous === null ? [] : describeSourcingSearchChips(previous);
+  const nextChips = describeSourcingSearchChips(next);
+  const previousByKey = new Map(
+    previousChips.map((entry) => [entry.key, entry]),
+  );
+  const nextByKey = new Map(nextChips.map((entry) => [entry.key, entry]));
+
+  const added: string[] = [];
+  const changed: string[] = [];
+  for (const [key, current] of nextByKey) {
+    const before = previousByKey.get(key);
+    if (before === undefined) {
+      added.push(key);
+      continue;
+    }
+    if (
+      before.min !== current.min ||
+      before.max !== current.max ||
+      before.radiusKm !== current.radiusKm ||
+      before.value !== current.value
+    ) {
+      changed.push(key);
+    }
+  }
+  const removed = [...previousByKey.keys()].filter(
+    (key) => !nextByKey.has(key),
+  );
+
+  const previousCriteria = previous === null ? [] : previous.ranking;
+  const previousCriteriaByKey = new Map(
+    previousCriteria.map((criterion) => [criterionKey(criterion), criterion]),
+  );
+  const nextCriteriaByKey = new Map(
+    next.ranking.map((criterion) => [criterionKey(criterion), criterion]),
+  );
+
+  const rankingAdded: string[] = [];
+  const reweighted: string[] = [];
+  for (const [key, current] of nextCriteriaByKey) {
+    const before = previousCriteriaByKey.get(key);
+    if (before === undefined) {
+      rankingAdded.push(key);
+      continue;
+    }
+    if (before.weight !== current.weight) reweighted.push(key);
+  }
+  const rankingRemoved = [...previousCriteriaByKey.keys()].filter(
+    (key) => !nextCriteriaByKey.has(key),
+  );
+
+  return Object.freeze({
+    changedFilterCount: added.length + removed.length + changed.length,
+    filters: Object.freeze({
+      added: Object.freeze(added),
+      changed: Object.freeze(changed),
+      removed: Object.freeze(removed),
+    }),
+    ranking: Object.freeze({
+      added: Object.freeze(rankingAdded),
+      removed: Object.freeze(rankingRemoved),
+      reweighted: Object.freeze(reweighted),
+    }),
+    sortChanged: previous !== null && previous.sort !== next.sort,
+  });
+}
