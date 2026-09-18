@@ -395,6 +395,7 @@ describe("outbox event registry", () => {
       "provena/role-sending.mailbox.requested.v1": true,
       "provena/role-sending.setup.requested.v1": true,
       "provena/sending.reconcile.requested.v1": true,
+      "provena/sourcing-chat.turn.requested.v1": true,
       "provena/triage-classification.run.requested.v1": true,
       "provena/triage-reply.send.requested.v1": true,
       "provena/webhook.process.requested.v1": true,
