@@ -1089,9 +1089,28 @@ Neither the request nor the strategy-edit door creates a strategy root by
 itself outside a completed chat turn: `app.strategies` and
 `app.strategy_versions` are the same precreated shells F2 found, with no new
 table or column, and a Role with none reads as empty and refuses a human edit
-as `conflict`. Approving a version and running a search remain out of scope
-and render as honest, disabled surfaces (F5, F6) rather than sample data or a
-fake timer.
+as `conflict`.
+
+Approving the current strategy version is live too (F5, PRO-255). An active
+Member approves or withdraws approval through
+`private.set_sourcing_strategy_approval`, which points
+`app.strategies.latest_approved_version_id` at the exact version approved
+rather than flipping a boolean: any later human edit or completed chat turn
+withdraws approval by arithmetic the moment that pointer stops matching the
+new current version, with no separate write. Approving re-checks the same
+approved-and-current Role Brain form at the door and refuses a version with no
+filters; withdrawing is the fail-safe direction and is refused only while a
+search is active on the Role -- a policy this command owns rather than a
+constraint, so a future run request must take the same `app.strategies` row
+lock to serialize against it. Re-approving an already-attested version keeps
+its first immutable `app.strategy_approvals` row rather than writing a second
+one, and every approve or withdraw is audited.
+`private.load_sourcing_workspace` also reports who approved which version and
+whether a search is currently active, so the Sourcing tab's single
+Approve/Undo control and Run's own disabled reason -- approve first, or not
+available yet -- come from one read. Running a search itself remains out of
+scope and renders as an honest, disabled surface (F6) rather than sample data
+or a fake timer.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

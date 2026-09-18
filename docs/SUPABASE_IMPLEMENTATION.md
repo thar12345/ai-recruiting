@@ -430,20 +430,28 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum, the web runtime minimum and the worker runtime minimum are
-all `20260918010000`, the sourcing chat agent revision: `app.sourcing_chat_turns`
+The checked maximum and the web runtime minimum are both `20260918134549`, the
+sourcing strategy approval revision: `private.set_sourcing_strategy_approval`
+approves or withdraws approval of a Role's exact current strategy version --
+a pointer at `app.strategies.latest_approved_version_id`, never a boolean, so
+a later human edit or completed chat turn withdraws it by arithmetic with no
+separate write -- and `private.load_sourcing_workspace` is dropped and
+recreated to also report who approved which version and whether a search is
+currently active. The worker runtime minimum stays `20260918010000`, the
+sourcing chat agent revision, because the worker calls neither the new
+approval door nor the recreated read: `app.sourcing_chat_turns`
 gains `assumptions_json`, the sourcing chat turn prompt's reviewed v1 placeholder
 is retired and v2 (assumptions, a nullable spec) is activated, `request_sourcing_chat_turn`
 also writes `app.ai_run_sources`, and `claim_sourcing_chat_turn` and
 `complete_sourcing_chat_turn` are dropped and recreated with a wider signature
 (recent turns on the claim; assumptions and a nullable spec/display text on the
-completion) alongside `load_sourcing_workspace`'s turns now carrying
-`assumptions`. The database compatibility floor stays `20260917042941`, the
-strategy and sourcing lane removal, because the new revision is additive: an
-older worker or web runtime that has not yet upgraded still runs against it,
-it simply cannot reach the reshaped chat-turn functions. The Sourcing
-workspace, sourcing chat turn, Triage and reply stop cascade revisions are
-additive and do not move the floor. The email-history
+completion). The database compatibility floor stays `20260917042941`, the
+strategy and sourcing lane removal, because every revision since is additive:
+an older worker or web runtime that has not yet upgraded still runs against
+it, it simply cannot reach the new or reshaped functions. The Sourcing
+workspace, sourcing chat turn, sourcing chat agent, sourcing strategy
+approval, Triage and reply stop cascade revisions are additive and do not
+move the floor. The email-history
 budget revision advances the floor because older workers lack its mandatory durable
 admission and could bypass the shared limit. It requires a coordinated runtime
 upgrade and is not eligible for the ordinary additive hosted rollout. The checked
