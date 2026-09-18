@@ -264,6 +264,21 @@ export type ListTriageReplySendsDueQuery = Readonly<{
   now: Date;
 }>;
 
+export type SweepStuckTriageReplySendsCommand = Readonly<{
+  /** At most one hundred. */
+  limit: number;
+  now: Date;
+}>;
+
+/** Counts only: the sweep says what it did without naming a send. */
+export type SweepStuckTriageReplySendsResult = Readonly<{
+  /** Sends given up on as `send_expired`, each provably never sent. */
+  expired: number;
+  scanned: number;
+  /** Sends unsettled for an hour, whose one operator task is now open. */
+  tasked: number;
+}>;
+
 export interface TriageReplySendStorePort {
   /** One connection-wide reservation for each physical sent-history page. */
   readonly admitTriageReplyHistoryRead: (
@@ -292,6 +307,16 @@ export interface TriageReplySendStorePort {
   readonly listTriageReplySendsDue: (
     query: ListTriageReplySendsDueQuery,
   ) => Promise<readonly TriageReplySendDue[]>;
+  /**
+   * Expires sends nobody delivered in a day and raises the operator task for
+   * sends unsettled for an hour. It contacts no provider, so the worker runs it
+   * whatever its reply-send gates say: otherwise a send queued while the web
+   * gate alone is on never reaches a terminal state, and the candidacy's live
+   * key blocks every later reply for good.
+   */
+  readonly sweepStuckTriageReplySends: (
+    command: SweepStuckTriageReplySendsCommand,
+  ) => Promise<SweepStuckTriageReplySendsResult>;
   readonly recordAmbiguousTriageReplySent: (
     command: RecordAmbiguousTriageReplySentCommand,
   ) => Promise<RecordAmbiguousTriageReplySentPortResult>;

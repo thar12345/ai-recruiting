@@ -1515,6 +1515,8 @@ export {
   type SettleTriageReplySendPortResult,
   type SettleUnmatchedAmbiguousTriageReplySendCommand,
   type SettleUnmatchedAmbiguousTriageReplySendPortResult,
+  type SweepStuckTriageReplySendsCommand,
+  type SweepStuckTriageReplySendsResult,
   type TriageReplySendClaim,
   type TriageReplySendClaimRefusal,
   type TriageReplySendFailureCode,

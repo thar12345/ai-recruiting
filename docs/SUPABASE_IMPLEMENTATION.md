@@ -430,8 +430,12 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum, worker minimum and database compatibility floor are
-`20260918160000`; the web minimum is `20260918120000`. The shared history
+The checked maximum is `20260918170000`; the worker minimum and database
+compatibility floor are `20260918160000` and the web minimum is
+`20260918120000`. The reply-send recovery revision does not move any floor: it
+removes no door an older build calls, because the due listing keeps performing
+the same per-send expiry and operator-task maintenance it did before, and the
+new gate-free sweep is an addition only a newer worker calls. The shared history
 budget revision adds protected Triage admission/cooldown commands and requires
 new builds of both deployables: an older enabled Triage worker bypasses the
 shared endpoint quota. The floor fails old builds' readiness and ordinary release

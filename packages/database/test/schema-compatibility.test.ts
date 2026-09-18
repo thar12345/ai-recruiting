@@ -14,7 +14,7 @@ const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
   it("requires shared endpoint admission for Triage history reads", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260918160000");
+    expect(MAX_SCHEMA_REVISION).toBe("20260918170000");
     // The web's exact reader of the thread document needs the reply-send
     // facts' `recipientSuppressed` key, and it reads the recipient on a sent
     // reply in the history that an earlier database leaves null.

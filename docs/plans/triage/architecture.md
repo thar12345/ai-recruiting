@@ -140,9 +140,19 @@ warming | ready`, and an Instantly connection that is `connected | degraded`.
   (`last_reconcile_pass_at`); a late acceptance on a send a takeover made
   ambiguous is recorded sent, and a takeover over an already completed effect
   records the send sent; `list_triage_reply_sends_due` (worker, at most 100)
-  lists sends queued five minutes or claimed with a lapsed lease for recovery
-  and raises `triage_reply_send_stuck:<sendId>` after an hour, completed when
-  the send settles; the claim returns the Company name for the closing. One live
+  lists every unsettled send reconciliation does not own -- named as excluding
+  `ambiguous`, so a status added later is recovered rather than silently
+  unlisted -- once it is queued five minutes or claimed with a lapsed lease;
+  the age maintenance it applies to each is
+  `private.maintain_stuck_triage_reply_send`, which expires a send unsettled
+  for a day whose provider effect row is absent and raises
+  `triage_reply_send_stuck:<sendId>` after an hour, completed when the send
+  settles. `private.sweep_stuck_triage_reply_sends` (worker, at most 100) runs
+  that same maintenance over every due send and is the path the worker takes
+  whatever its reply-send gates say, because neither expiry nor the task
+  contacts a provider: without it a send queued while only the web's gate is on
+  never reaches a terminal state and its candidacy's live key refuses every
+  later reply for good; the claim returns the Company name for the closing. One live
   send per candidacy means a second thread of the same candidacy waits until the
   first send settles.
 - The thread read (patched in place) makes reply sending available and fills

@@ -33,7 +33,7 @@
 -- every row it writes shares `transaction_timestamp()`. The cause filter is
 -- asserted; the time bound is not.
 begin;
-select plan(77);
+select plan(78);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -1187,6 +1187,37 @@ select ok(
    from app.conversations as conversation
    where conversation.id = (pg_temp.d('ensure9') ->> 'conversation_id')::uuid),
   'R2: the close reason travels with the closing facts from the handled side');
+
+-- ---------------------------------------------------------------------------
+-- A closing chip is standard against its own outcome's set
+--
+-- Each closing command allows only its own six codes, so a cross-set chip
+-- cannot be written through one and is written here directly. The read is the
+-- side that has to hold for ever: the feedback row is immutable, so a chip
+-- labelled against a merged set of all twelve would break this thread's read
+-- for good.
+-- ---------------------------------------------------------------------------
+
+set local role provena_migrator;
+-- The row is immutable, which is the point: only the trigger being lifted here
+-- lets a cross-set chip exist at all.
+alter table app.feedback_events disable trigger feedback_events_immutable;
+update app.feedback_events as feedback_row
+set structured_feedback_json = pg_catalog.jsonb_set(
+  feedback_row.structured_feedback_json, '{chips}', '["too_senior"]'::jsonb)
+where feedback_row.kind = 'candidate_not_interested'
+  and feedback_row.source_id in (
+    select message_row.id from app.messages as message_row
+    where message_row.conversation_id = pg_temp.k('c2'));
+alter table app.feedback_events enable trigger feedback_events_immutable;
+set local role provena_web;
+insert into tr values ('thread-2-cross-set',
+  private.load_triage_thread(pg_temp.tid(11), pg_temp.tid(1), pg_temp.k('c2')));
+set local role provena_migrator;
+
+select is(pg_temp.d('thread-2-cross-set') #> '{thread,closing,chips}',
+  '[{"code": "too_senior", "kind": "anti_pattern", "label": null}]'::jsonb,
+  'a Decline code on a not-interested close is not labelled standard: each outcome is read against its own six');
 
 select * from finish();
 rollback;
