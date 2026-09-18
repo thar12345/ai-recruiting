@@ -232,8 +232,9 @@ through `private.dismiss_unmatched_reply`. Submit opens a dialog that reads the
 note draft through `private.load_triage_message_draft_state`, polls it every
 three seconds while a job is live, and asks for a first draft or a regeneration
 through `private.request_message_draft` only when the candidate has a stored
-profile snapshot; a regeneration records what was wrong as a `draft_regenerate`
-feedback event. Nothing in V1 produces a profile snapshot for a replied
+profile snapshot, against the `triage_submission_note` v1 prompt migration
+`20260917090000` activates; a regeneration records what was wrong as a
+`draft_regenerate` feedback event. Nothing in V1 produces a profile snapshot for a replied
 candidate, so outside seeded tests the dialog says there is no stored profile
 and the note is written by hand. `private.submit_from_triage` closes the thread
 as Submitted and holds the submission as `awaiting_delivery` with a frozen

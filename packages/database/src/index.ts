@@ -124,6 +124,15 @@ export {
   type TriageClassificationRepository,
 } from "./triage-classification-repository.ts";
 export {
+  createTriageDecisionRepository,
+  type TriageDecisionQueryExecutor,
+} from "./triage-decision-repository.ts";
+export {
+  createTriageDraftRepository,
+  type TriageDraftQueryExecutor,
+  type TriageDraftRepository,
+} from "./triage-draft-repository.ts";
+export {
   createTriageIntakeRepository,
   type TriageIntakeQueryExecutor,
   type TriageIntakeRepository,
@@ -136,6 +145,11 @@ export {
   createTriageThreadRepository,
   type TriageThreadQueryExecutor,
 } from "./triage-thread-repository.ts";
+export {
+  createTriageUnmatchedRepository,
+  type TriageUnmatchedQueryExecutor,
+  type TriageUnmatchedRepository,
+} from "./triage-unmatched-repository.ts";
 export {
   createSendingSyncRepository,
   SendingSyncRepositoryError,

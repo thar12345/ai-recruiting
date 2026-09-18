@@ -430,8 +430,9 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and web minimum are `20260917080000`, the worker minimum is
-`20260917070000`, and the database compatibility floor is `20260917042941`,
+The checked maximum is `20260917090000`, the web minimum is `20260917080000`,
+the worker minimum is `20260917070000`, and the database compatibility floor is
+`20260917042941`,
 because the Strategy and Sourcing lane removal dropped tables and functions
 older runtimes still reference. The Triage, reply stop cascade and
 unmatched-reply Role revisions are additive and do not move the floor. The
@@ -441,8 +442,9 @@ Members rows does the same for that facet. The Triage reply send revision raises
 both deployable minimums: the web reads the thread's reply-send facts, and the
 reply-send worker claims, records, settles and lists the sends due through
 commands that revision adds, so an ordered rollout applies the migration,
-deploys the worker, then deploys the web. The reply classification prompt
-activation changes a lifecycle timestamp only and moves no minimum. The late
+deploys the worker, then deploys the web. The reply classification and
+submission note prompt activations change a lifecycle timestamp only and move
+no minimum. The late
 reply content revision raised the
 worker minimum, because the worker calls the command it adds, and not the floor,
 because both reply writers keep their signatures and an older worker reads the

@@ -236,7 +236,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "stderr", "stdout"]),
   ],
   [
-    "scripts/local/verify-triage-phase1-acceptance.ts",
+    "scripts/local/verify-triage-acceptance.ts",
     new Set(["argv", "cwd", "execPath"]),
   ],
   [

@@ -81,11 +81,11 @@ const replyHandoffEventName = "provena/reply.classify.requested.v1";
 const webhookProcessEventName = "provena/webhook.process.requested.v1";
 const dueHandoffAgeMilliseconds = 6 * 60 * 1_000;
 
-type Captured = Readonly<{ data: unknown; id: string; name: string }>;
+export type Captured = Readonly<{ data: unknown; id: string; name: string }>;
 
-function inngest(): Inngest {
+export function inngest(): Inngest {
   return new Inngest({
-    id: "triage-phase1-acceptance",
+    id: "triage-acceptance",
     isDev: true,
     fetch: async () => {
       throw new Error("triage_acceptance_network_forbidden");
@@ -93,7 +93,7 @@ function inngest(): Inngest {
   });
 }
 
-function executor(client: Client): SendingWebhookQueryExecutor {
+export function executor(client: Client): SendingWebhookQueryExecutor {
   return async (strings, ...values) => {
     let text = strings[0] ?? "";
     for (let index = 0; index < values.length; index += 1) {
@@ -104,7 +104,7 @@ function executor(client: Client): SendingWebhookQueryExecutor {
   };
 }
 
-async function one<T extends Record<string, unknown>>(
+export async function one<T extends Record<string, unknown>>(
   client: Client,
   text: string,
   values: readonly unknown[] = [],
@@ -115,7 +115,7 @@ async function one<T extends Record<string, unknown>>(
 }
 
 /** Resolve once `predicate` holds, polling the database. */
-async function eventually(
+export async function eventually(
   predicate: () => Promise<boolean>,
   message: string,
 ): Promise<void> {
@@ -144,7 +144,7 @@ class HeldClassifier implements ReplyClassifierPort {
   };
 }
 
-type Harness = Readonly<{
+export type Harness = Readonly<{
   connectionId: string;
   /** The session superuser, which only the shared fixture helper uses. */
   fixtureOwner: Client;
@@ -156,12 +156,12 @@ type Harness = Readonly<{
   worker: Client;
 }>;
 
-type Story = Readonly<{
+export type Story = Readonly<{
   actor: Readonly<{ actorAuthUserId: string; actorMemberId: string }>;
   fixture: MatchedWebhookFixture;
 }>;
 
-function workerPorts(harness: Harness) {
+export function workerPorts(harness: Harness) {
   const query = executor(harness.worker);
   const alerts = createOperatorAlertRepository(query);
   const webhooks = createSendingWebhookRepository(query);
@@ -182,7 +182,7 @@ function workerPorts(harness: Harness) {
   });
 }
 
-function webPorts(harness: Harness) {
+export function webPorts(harness: Harness) {
   const query = executor(harness.web);
   return Object.freeze({
     reads: createTriageReadRepository(query),
@@ -190,7 +190,7 @@ function webPorts(harness: Harness) {
   });
 }
 
-async function createStory(harness: Harness): Promise<Story> {
+export async function createStory(harness: Harness): Promise<Story> {
   const fixture = matchedWebhookFixture();
   await insertMatchedWebhookFixture(
     harness.fixtureOwner,
@@ -229,18 +229,21 @@ async function createStory(harness: Harness): Promise<Story> {
 }
 
 /** The authenticated route and its inbox processor, as production runs them. */
-async function deliverWebhook(
+export async function deliverWebhook(
   harness: Harness,
   story: Story,
   reply: Readonly<{
     body: string | null;
     emailId: string;
     occurredAt: Date;
+    /** An address no enrollment owns: the reply arrives unmatched. */
+    unknownSender?: string;
     threadId: string;
   }>,
 ): Promise<void> {
   const ports = workerPorts(harness);
   const correlationId = randomUUID();
+  const sender = reply.unknownSender ?? story.fixture.leadEmail;
   const handler = createInstantlyWebhookHandler({
     createStore: () => ({ ...ports.webhooks, close: async () => undefined }),
     loadConfig: () =>
@@ -255,12 +258,14 @@ async function deliverWebhook(
     new Request("http://127.0.0.1/webhook", {
       body: JSON.stringify({
         campaign_id: story.fixture.externalCampaignId,
-        email: story.fixture.leadEmail,
+        email: sender,
         email_account: story.fixture.mailboxAddress,
         email_id: reply.emailId,
         event_type: "reply_received",
-        lead_email: story.fixture.leadEmail,
-        provena_enrollment_id: story.fixture.enrollmentId,
+        lead_email: sender,
+        ...(reply.unknownSender === undefined
+          ? { provena_enrollment_id: story.fixture.enrollmentId }
+          : {}),
         reply_subject: "Re: Synthetic role",
         reply_text: reply.body,
         step: 1,
@@ -303,7 +308,7 @@ async function deliverWebhook(
 }
 
 /** One inbound email as the history poll reduces it. */
-async function deliverPoll(
+export async function deliverPoll(
   harness: Harness,
   story: Story,
   reply: Readonly<{
@@ -368,7 +373,7 @@ async function deliverPoll(
  * The generic dispatcher over exactly `eventTypes`, publishing through the
  * production publisher into a captured sender.
  */
-async function dispatch(
+export async function dispatch(
   harness: Harness,
   eventTypes: readonly string[],
   now: Date = new Date(),
@@ -393,7 +398,7 @@ async function dispatch(
         eventTypes,
         leaseSeconds: 300,
         now,
-        workerId: "triage-phase1-acceptance",
+        workerId: "triage-acceptance",
       },
     );
     for (const outcome of result.outcomes) {
@@ -403,13 +408,13 @@ async function dispatch(
   }
 }
 
-function forMessage(events: readonly Captured[], messageId: string) {
+export function forMessage(events: readonly Captured[], messageId: string) {
   return events.filter(
     (event) => (event.data as { recordId?: unknown }).recordId === messageId,
   );
 }
 
-async function acceptDelivery(
+export async function acceptDelivery(
   harness: Harness,
   event: Captured,
   now: Date = new Date(),
@@ -427,7 +432,7 @@ async function acceptDelivery(
   return result.result as Record<string, unknown>;
 }
 
-async function classifyDelivery(
+export async function classifyDelivery(
   harness: Harness,
   event: Captured,
   classifier: ReplyClassifierPort,
@@ -476,7 +481,7 @@ async function reconcile(harness: Harness, now: Date) {
   assert.equal(result.error, undefined);
 }
 
-async function messageFor(
+export async function messageFor(
   harness: Harness,
   emailId: string,
 ): Promise<Readonly<{ conversationId: string; messageId: string }>> {
@@ -496,7 +501,7 @@ async function messageFor(
   });
 }
 
-async function replyFacts(harness: Harness, messageId: string) {
+export async function replyFacts(harness: Harness, messageId: string) {
   return one<{
     acknowledged_generation: number | null;
     backfill_count: number;
@@ -818,7 +823,7 @@ async function lateReplyReopens(harness: Harness): Promise<void> {
   assert.deepEqual(unchanged, { replied: 1, status: stopped.status });
 }
 
-async function badge(harness: Harness, story: Story): Promise<number> {
+export async function badge(harness: Harness, story: Story): Promise<number> {
   const result = await webPorts(harness).reads.loadTriageBadge(story.actor);
   assert.equal(result.outcome, "loaded");
   return result.outcome === "loaded" ? result.count : -1;
@@ -1025,8 +1030,15 @@ async function handoffOutboxCount(
   return row.count;
 }
 
-export async function verifyTriagePhase1Acceptance(
+/**
+ * Connects the lane's clients, creates its own workspace-scoped Instantly
+ * connection and runs `stories` in order, closing every client afterwards.
+ * `label` names this lane's rows, so two lanes on one database stay apart.
+ */
+export async function runTriageAcceptanceStories(
   databaseUrl: string,
+  label: string,
+  stories: readonly (readonly [string, (harness: Harness) => Promise<void>])[],
 ): Promise<void> {
   const connect = async (name: string, role: string | null) => {
     const client = new Client({
@@ -1046,23 +1058,26 @@ export async function verifyTriagePhase1Acceptance(
     if (role !== null) await client.query(`set role ${role}`);
     return client;
   };
-  const fixtureOwner = await connect("provena_tri07_acceptance_fixture", null);
+  const fixtureOwner = await connect(
+    `provena_${label}_acceptance_fixture`,
+    null,
+  );
   const clients = [fixtureOwner];
   try {
     await fixtureOwner.query(
       "grant provena_web, provena_worker to postgres with inherit false, set true",
     );
     const owner = await connect(
-      "provena_tri07_acceptance_owner",
+      `provena_${label}_acceptance_owner`,
       "provena_migrator",
     );
     clients.push(owner);
     const worker = await connect(
-      "provena_tri07_acceptance_worker",
+      `provena_${label}_acceptance_worker`,
       "provena_worker",
     );
     clients.push(worker);
-    const web = await connect("provena_tri07_acceptance_web", "provena_web");
+    const web = await connect(`provena_${label}_acceptance_web`, "provena_web");
     clients.push(web);
     const connectionId = randomUUID();
     const publicId = randomUUID();
@@ -1076,11 +1091,12 @@ export async function verifyTriagePhase1Acceptance(
       await fixtureOwner.query("set local role provena_migrator");
       await fixtureOwner.query(
         `insert into app.members(id,auth_user_id,email,display_name)
-         values($1::uuid,$2::uuid,$3,'TRI-07 acceptance connection owner')`,
+         values($1::uuid,$2::uuid,$3,$4)`,
         [
           creatorMemberId,
           creatorAuthUserId,
-          `tri07-${creatorMemberId}@example.invalid`,
+          `${label}-${creatorMemberId}@example.invalid`,
+          `${label.toUpperCase()} acceptance connection owner`,
         ],
       );
       // A workspace-scoped connection of its own, so this lane never contends
@@ -1089,9 +1105,15 @@ export async function verifyTriagePhase1Acceptance(
         `insert into app.provider_connections(
            id,provider,scope_type,scope_key,display_name,status,connected_at,
            config_json,capabilities_json,public_id,created_by_member_id)
-         values($1::uuid,'instantly','workspace',$2,'TRI-07 acceptance',
-           'connected',now(),'{}','{}',$3::uuid,$4::uuid)`,
-        [connectionId, "tri07-" + connectionId, publicId, creatorMemberId],
+         values($1::uuid,'instantly','workspace',$2,$3,
+           'connected',now(),'{}','{}',$4::uuid,$5::uuid)`,
+        [
+          connectionId,
+          `${label}-${connectionId}`,
+          `${label.toUpperCase()} acceptance`,
+          publicId,
+          creatorMemberId,
+        ],
       );
       await fixtureOwner.query("commit");
     } catch (error) {
@@ -1103,23 +1125,10 @@ export async function verifyTriagePhase1Acceptance(
       fixtureOwner,
       owner,
       publicId,
-      secret: "tri07-webhook-" + randomUUID(),
+      secret: `${label}-webhook-${randomUUID()}`,
       web,
       worker,
     });
-    const stories: readonly (readonly [string, typeof lateReplyReopens])[] = [
-      ["duplicate webhook and poll", duplicateDeliveriesConverge],
-      [
-        "relabel during a slow classification",
-        relabelSurvivesSlowClassification,
-      ],
-      ["late reply after handling and stop", lateReplyReopens],
-      [
-        "body-less reply classified on arrival",
-        bodylessReplyClassifiedOnArrival,
-      ],
-      ["aged handoffs through the due list", agedHandoffsAcceptedWithoutBudget],
-    ];
     for (const [name, story] of stories) {
       await story(harness);
       console.log(`PASS ${name}`);
@@ -1129,4 +1138,16 @@ export async function verifyTriagePhase1Acceptance(
       await client.end().catch(() => undefined);
     }
   }
+}
+
+export async function verifyTriagePhase1Acceptance(
+  databaseUrl: string,
+): Promise<void> {
+  await runTriageAcceptanceStories(databaseUrl, "tri07", [
+    ["duplicate webhook and poll", duplicateDeliveriesConverge],
+    ["relabel during a slow classification", relabelSurvivesSlowClassification],
+    ["late reply after handling and stop", lateReplyReopens],
+    ["body-less reply classified on arrival", bodylessReplyClassifiedOnArrival],
+    ["aged handoffs through the due list", agedHandoffsAcceptedWithoutBudget],
+  ]);
 }

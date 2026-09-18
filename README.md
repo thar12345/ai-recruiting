@@ -734,7 +734,8 @@ it to that candidate's thread and queues Sending's stop and its classification,
 or dismissed as not a candidate, which closes it as Dismissed. Submit opens a
 dialog that polls the stored note draft every three seconds while a job is live
 and requests a draft, or a regeneration recorded as `draft_regenerate`
-feedback, only when the candidate has a stored profile snapshot; nothing in V1
+feedback, only when the candidate has a stored profile snapshot, against the
+activated `triage_submission_note` v1 prompt; nothing in V1
 produces one for a replied candidate, so outside seeded tests the note is
 written by hand. Submitting closes the thread as Submitted and holds the
 submission as `awaiting_delivery` with a frozen transcript and LinkedIn URL; the

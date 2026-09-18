@@ -13,8 +13,10 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts the Triage outcome on Members rows after Triage reply sends", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260917080000");
+  it("accepts the submission note prompt activation after Triage reply sends", () => {
+    // Activating the reviewed submission note prompt moves a lifecycle
+    // timestamp only, so it raises the head and neither minimum.
+    expect(MAX_SCHEMA_REVISION).toBe("20260917090000");
     // The web reads the Members facet's new per-enrollment Triage outcome,
     // which an earlier web runtime's exact reader rejects, beside the thread
     // document's reply-send facts an earlier database does not fill.
