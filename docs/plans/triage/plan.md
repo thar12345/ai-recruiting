@@ -388,6 +388,12 @@ The stories drive the real webhook route and inbox processor, the history poll's
 
 **Acceptance:** the six steps and pass criteria in `architecture.md` §9. A fail on step 4 records the copy-to-clipboard fallback decision.
 
+- [x] Steps 1–3: one `emails.replyTo` call is accepted, threads onto the inbound email, and is found exactly once in sent history by thread, subject, body hash and window.
+- [x] Step 4: a reply whose response was lost is reconciled by that same search, with no resend and no duplicate.
+- [x] Step 6: Provena's suppression check refuses before any provider call.
+- [ ] Step 5: a reply sent as a mailbox other than the thread's is refused by the provider. _Needs a second connected mailbox; recorded as not applicable in `reply-spike-evidence.md` and rerun before the TRI-17 gate record._
+- [x] Evidence recorded in `reply-spike-evidence.md` with identifiers and outcomes only; step 4's fallback decision is `none`, so in-OS reply sending proceeds.
+
 **Validation:** operator-run with explicit `--go`; key from env; operator-controlled recipient; nothing persisted to product tables.
 
 ### TRI-14 — Migration 3 and reply drafting
@@ -534,6 +540,7 @@ Owner items:
 - 2026-09-17 — TRI-07 authored on `feat/triage-phase1-acceptance` (base `feat/triage-phase2-base`): five cross-project stories, `reply_classification` v1 activated by migration `20260917060000` (floor kept at `20260917042941`; `MAX` only), runbook entry. Staging boxes remain for an operator.
 - 2026-09-17 — TRI-10 implemented on `feat/triage-submit` (stacked on `feat/triage-decline-not-interested`, with the drafter worker `generate-message-draft-v1`): the Submit dialog drafts a note from the stored profile and reply, polls the draft every 3 s while a job is live, records a regeneration's complaint as `draft_regenerate`, offers Write it myself, names the TS42 failures and holds the submission as `awaiting_delivery`; Submit is enabled from the thread's facts again. No profile snapshot producer exists, so outside seeded tests the note is written by hand (decision 1). The Role overview Submissions card is not built (decision 4, Roles lane). CI `Verify` runs `triage-submit.spec.ts`; drafted copy awaits owner approval in the PR.
 - 2026-09-17 — TRI-14 implemented on `feat/triage-reply-send-migration` (retargeted to `main` after #498–#502 merged): migration `20260917070000_triage_reply_send`, pgTAP 144, reply-send repository and client wiring, draft repository reply kind, draft discard, thread-read reply-send facts, Prisma projection, architecture revision 5. Validated in a private rehearsal cluster.
+- 2026-09-18 — TRI-13 run for real twice against the live Instantly account, from a detached worktree on `feat/triage-reply-send-worker`. Run A (`02755afb`) failed step 3: Instantly returns a `body.text` reply as a wrapped HTML document with the subject in `<title>` and the submitted blank lines flattened, and both the spike's hash and the product's `normalizeTriageReplyBodyForMatch` keyed on that, so no real reply could match and an ambiguous send could never settle (no duplicate was possible — the looser candidate test read `inconclusive`, never `none`). Run B on the fix (`7e60d255`, PR #504; one shared normaliser in `@provena/domain`) passed steps 1–4 and 6, including the lost-response drill reconciled with no resend and no duplicate, and skipped step 5, which needs a second connected mailbox. Evidence in `reply-spike-evidence.md`; the copy-to-clipboard fallback is not taken.
 
 ## Completion and archive
 
