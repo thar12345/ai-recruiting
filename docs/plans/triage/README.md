@@ -4,25 +4,27 @@
 `main` (PRs #484–#508 and #515, 2026-09-17/18): three migrations, four workers,
 the gated Triage tab with all four decisions, Unmatched linking, Submit-and-hold,
 and reply drafting and sending.**
-What is left is owner-only: TRI-13's cross-mailbox refusal step, which needs a
-second connected Instantly mailbox; TRI-17's ambiguous-send drill against the
-live provider; and the staging gate records on TRI-07, TRI-12 and TRI-17.
+TRI-13 closed on 2026-09-18 when run C ran its cross-mailbox step from a second
+connected mailbox; the provider accepted the reply rather than refusing it, so
+Provena's own derivation of the mailbox from the thread is the only guard. What
+is left is owner-only: TRI-17's ambiguous-send drill against the live provider,
+and the staging gate records on TRI-07, TRI-12 and TRI-17.
 `TRIAGE_INBOX_ENABLED`, `TRIAGE_CLASSIFIER_ENABLED` and
 `TRIAGE_REPLY_SEND_ENABLED` are off by default and no gate record has been
 made, so nothing here is reachable in a deployment yet. `plan.md` § Open items carries the four
 follow-ups the merge left behind.
 
-| File                                                   | Purpose                                                                                                                                        |
-| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`outreach-handoff.md`](./outreach-handoff.md)         | The Sending QA session's handoff: what exists at the Triage boundary and what Triage must decide                                               |
-| [`understanding.md`](./understanding.md)               | Evidence brief verified against `main` `df7561e1`: live paths, unwritten foundations, gaps, risks                                              |
-| [`requirements.md`](./requirements.md)                 | Product requirements and end behaviour, decisions T1–T35, amended and new `V1-TRI-*` IDs                                                       |
-| [`screens.md`](./screens.md)                           | Every screen state (TS1–TS59), the seven flows, every control, disabled reason and verbatim string                                             |
-| [`mockup-audit.md`](./mockup-audit.md)                 | The 52 choices the screens left open, what was drawn for each, and how to change it                                                            |
-| [`mockups/`](./mockups/README.md)                      | The mockup source: `node build.mjs` rebuilds all 126 artboards from `screens.md`                                                               |
-| [`architecture.md`](./architecture.md)                 | Systems S1–S10, persistence, commands, workers, migrations 1–3, cross-lane requests X1–X7, phases; revisions 3–6 record what the build changed |
-| [`plan.md`](./plan.md)                                 | Delivery graph TRI-01…17 and SND-T1…T4, what each ticket shipped, the gates, and the open items left after the merge                           |
-| [`reply-spike-evidence.md`](./reply-spike-evidence.md) | TRI-13's evidence: the owner-run Instantly reply spike, run 2026-09-18; every step passed but the cross-mailbox refusal                        |
+| File                                                   | Purpose                                                                                                                                                              |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`outreach-handoff.md`](./outreach-handoff.md)         | The Sending QA session's handoff: what exists at the Triage boundary and what Triage must decide                                                                     |
+| [`understanding.md`](./understanding.md)               | Evidence brief verified against `main` `df7561e1`: live paths, unwritten foundations, gaps, risks                                                                    |
+| [`requirements.md`](./requirements.md)                 | Product requirements and end behaviour, decisions T1–T35, amended and new `V1-TRI-*` IDs                                                                             |
+| [`screens.md`](./screens.md)                           | Every screen state (TS1–TS59), the seven flows, every control, disabled reason and verbatim string                                                                   |
+| [`mockup-audit.md`](./mockup-audit.md)                 | The 52 choices the screens left open, what was drawn for each, and how to change it                                                                                  |
+| [`mockups/`](./mockups/README.md)                      | The mockup source: `node build.mjs` rebuilds all 126 artboards from `screens.md`                                                                                     |
+| [`architecture.md`](./architecture.md)                 | Systems S1–S10, persistence, commands, workers, migrations 1–3, cross-lane requests X1–X7, phases; revisions 3–7 record what the build changed                       |
+| [`plan.md`](./plan.md)                                 | Delivery graph TRI-01…17 and SND-T1…T4, what each ticket shipped, the gates, and the open items left after the merge                                                 |
+| [`reply-spike-evidence.md`](./reply-spike-evidence.md) | TRI-13's evidence: the owner-run Instantly reply spike, run three times on 2026-09-18; every step exercised, and the cross-mailbox step accepted rather than refused |
 
 Mockups: [Triage Inbox Mockups](https://claude.ai/artifact/FtCxBMTZw1RdjrpDWL3zCT)
 (126 artboards — every TS state, the seven flows, 768/390, dark, 200% text) and

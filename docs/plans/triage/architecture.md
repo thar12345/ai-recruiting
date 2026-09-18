@@ -1,14 +1,14 @@
 # Triage — architecture
 
-| Field                    | Value                                                                                                                                                         |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status                   | `Draft — revision 6, 2026-09-18; accepted by the owner as the delivery-planning baseline (revision 2); reconciled with migrations 1–3 and the shipped slices` |
-| Owner                    | Tharsihan                                                                                                                                                     |
-| Inputs                   | [`requirements.md`](./requirements.md) (Draft, T1–T35), [`screens.md`](./screens.md) (TS1–TS59, seven flows), [`mockup-audit.md`](./mockup-audit.md)          |
-| Evidence                 | [`understanding.md`](./understanding.md), [`outreach-handoff.md`](./outreach-handoff.md)                                                                      |
-| Verified repository base | `02383c49` (`origin/main`, 2026-09-16, schema head `20260916140000`) — Triage-relevant objects unchanged since `df7561e1`                                     |
-| Sending QA               | PRs #473, #477 and #480 merged 2026-09-16. Their migrations touch Sending's reply/completion reducers, not the objects designed here                          |
-| Scope                    | Email only. Three phases (T7). No HeyReach, no Slack, no intro email                                                                                          |
+| Field                    | Value                                                                                                                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Status                   | `Draft — revision 7, 2026-09-18; accepted by the owner as the delivery-planning baseline (revision 2); reconciled with migrations 1–3, the shipped slices and the reply spike` |
+| Owner                    | Tharsihan                                                                                                                                                                      |
+| Inputs                   | [`requirements.md`](./requirements.md) (Draft, T1–T35), [`screens.md`](./screens.md) (TS1–TS59, seven flows), [`mockup-audit.md`](./mockup-audit.md)                           |
+| Evidence                 | [`understanding.md`](./understanding.md), [`outreach-handoff.md`](./outreach-handoff.md)                                                                                       |
+| Verified repository base | `02383c49` (`origin/main`, 2026-09-16, schema head `20260916140000`) — Triage-relevant objects unchanged since `df7561e1`                                                      |
+| Sending QA               | PRs #473, #477 and #480 merged 2026-09-16. Their migrations touch Sending's reply/completion reducers, not the objects designed here                                           |
+| Scope                    | Email only. Three phases (T7). No HeyReach, no Slack, no intro email                                                                                                           |
 
 **Revision 3 (2026-09-17): reconciled with migration 1 implementation.**
 Designing TRI-02 against the schema found sentences here that the code could
@@ -202,6 +202,17 @@ after TRI-01…TRI-16 merged.
   rather than a post-commit wake (§3.8); and a Submission transcript is only
   header-redacted in the preview, so a shared redaction helper is needed before
   a transcript reaches a client through the Slack slice (§3.6).
+
+**Revision 7 (2026-09-18): reconciled with the reply spike's step 5.** TRI-13's
+third run attempted the cross-mailbox reply §9 assumed the provider would
+refuse, and the provider accepted it. Instantly enforces no mailbox ownership on
+`POST /emails/reply`: any `eaccount` connected to the workspace may reply onto
+any thread in it. Nothing in the design changes, because the design never
+delegated the choice of mailbox to the provider — but I13 loses the safety net
+it was quietly assumed to have, and is now the only thing standing between a
+defect and a reply arriving from a mailbox the candidate has never heard from.
+Recorded in §3.7 against I13 and in §9's risks; evidence in
+[`reply-spike-evidence.md`](./reply-spike-evidence.md).
 
 This document turns the requirements into systems, persistence, commands,
 background work, transport and tests, in the same shape as
@@ -749,13 +760,13 @@ lost and nothing is disclosed.
 
 #### Domain model and invariants
 
-| Id  | Invariant                                                                                                                  | Where enforced                                                                       |
-| --- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| I10 | A send intent is committed before any provider call, with the exact body, mailbox and the provider email id it replies to. | `triage_reply_sends` row + outbox event in one transaction.                          |
-| I11 | Suppression is re-checked in the worker immediately before the call.                                                       | `find_person_suppression` in the claim function; `suppressed` refuses and settles.   |
-| I12 | The provider call is a claimed effect keyed on the send id; ambiguous is settled by reconcile, never re-sent.              | `executeProviderEffect` with subject = send id; `mark_provider_effect_ambiguous`.    |
-| I13 | Sending from any mailbox other than the thread's original is impossible.                                                   | The command derives `sending_inbox_id` from the last outbound message on the thread. |
-| I14 | The reply is refused, not queued, when the mailbox is retired/unusable, the provider is disconnected, or the gate is off.  | Checked in the command from `sending_inboxes` and the connection row.                |
+| Id  | Invariant                                                                                                                  | Where enforced                                                                                                                                                                                                                                                      |
+| --- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| I10 | A send intent is committed before any provider call, with the exact body, mailbox and the provider email id it replies to. | `triage_reply_sends` row + outbox event in one transaction.                                                                                                                                                                                                         |
+| I11 | Suppression is re-checked in the worker immediately before the call.                                                       | `find_person_suppression` in the claim function; `suppressed` refuses and settles.                                                                                                                                                                                  |
+| I12 | The provider call is a claimed effect keyed on the send id; ambiguous is settled by reconcile, never re-sent.              | `executeProviderEffect` with subject = send id; `mark_provider_effect_ambiguous`.                                                                                                                                                                                   |
+| I13 | Sending from any mailbox other than the thread's original is impossible.                                                   | The command derives `sending_inbox_id` from the last outbound message on the thread. **Sole guard** (revision 7): the spike's step 5 found Instantly accepts a reply from any connected `eaccount` onto any thread, so nothing behind this catches a wrong mailbox. |
+| I14 | The reply is refused, not queued, when the mailbox is retired/unusable, the provider is disconnected, or the gate is off.  | Checked in the command from `sending_inboxes` and the connection row.                                                                                                                                                                                               |
 
 #### Persistence
 
@@ -824,6 +835,16 @@ a reply seen in outbound history is never counted against the allowance
 
 `packages/integrations/src/outreach/instantly/emails.ts` gains
 `replyToEmail` on a new `SendingReplyPort` (`packages/application/src/triage/reply-send-port.ts`), request schema `{ eaccount, reply_to_uuid, subject, body: { text } }`, response parsed to `{ emailId, threadId, messageId }` with `safeParse`; unknown shape → `provider_response_malformed`; 5xx/408/timeout → ambiguous as the other mutations. Gated in composition by `INSTANTLY_API_KEY`, `INSTANTLY_PROVIDER_EXECUTION_ENABLED` and `TRIAGE_REPLY_SEND_ENABLED`.
+
+`eaccount` is the whole of the mailbox decision, and the provider checks none
+of it (revision 7, §9). It must reach `replyToEmail` from one place only: the
+address of the `sending_inbox` the claim function read off the send row, which
+the command itself derived from the thread. It is never a parameter of the
+request, never carried on the event, and never re-resolved in the worker; a
+thread whose mailbox has been retired, reassigned or otherwise made unusable
+refuses at request and again at claim (I14) rather than falling back to another
+mailbox. A change that lets an address reach the adapter by any other route is
+a change to I13 and needs the same scrutiny as a change to suppression.
 
 ---
 
@@ -1083,17 +1104,28 @@ and a body whose normalised hash matches; (4) repeat (2) with the client's
 timeout set below the provider's latency to force a lost response, then run
 (3) again and confirm the message can be found by thread + hash + window
 without resending; (5) attempt a reply as a different `eaccount` than the
-thread's and record the refusal; (6) attempt a reply to a suppressed synthetic
-address and confirm Provena's own check refuses before the call. Pass criteria
-are the phase-3 exit above. If (4) cannot be reconciled, in-OS reply sending
-stays off and the composer becomes copy-to-clipboard for this V1.
+thread's and record what the provider does; (6) attempt a reply to a suppressed
+synthetic address and confirm Provena's own check refuses before the call. Pass
+criteria are the phase-3 exit above. If (4) cannot be reconciled, in-OS reply
+sending stays off and the composer becomes copy-to-clipboard for this V1.
+
+**Run, 2026-09-18 — passed, with one finding.** Three runs; the first exposed a
+real body-normalisation defect fixed in PR #504, the third closed every step.
+Step (5) did not produce the refusal it was written to record: the provider
+**accepted** a reply sent as a second connected mailbox onto the first
+mailbox's thread. Ids and outcomes in
+[`reply-spike-evidence.md`](./reply-spike-evidence.md).
 
 **Risks.** X1 is the one change inside Sending's reply command; if it slips,
 phase 2 ships without Unmatched linking. X4 may reveal that late bodies never
 land, which turns "awaiting content" into an operator path. Prompt quality
 for three-way classification on short replies is unmeasured; the label
 history is the measurement. Enum swaps on `submission_status` and
-`feedback_kind` touch tables other slices read; both are additive values.
+`feedback_kind` touch tables other slices read; both are additive values. And,
+from the spike above, the provider refuses no cross-mailbox reply, so I13 is the
+only thing that keeps a reply leaving from the mailbox the candidate knows: a
+defect in the derivation, or any route that lets an `eaccount` reach the adapter
+from elsewhere, is not caught downstream.
 
 ---
 
