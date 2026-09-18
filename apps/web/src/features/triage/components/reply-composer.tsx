@@ -113,16 +113,25 @@ function inboundCount(model: TriageThreadViewModel): number {
 }
 
 function failureText(reason: ReplyDraftFailureReason, t: Translate): string {
-  return reason === "grounding_refused"
-    ? t("reply.groundingRefused")
-    : t("reply.failed", { reason: t(`banners.failedReason.${reason}`) });
+  switch (reason) {
+    case "grounding_refused":
+      return t("reply.groundingRefused");
+    // The catch-all reason is the one member of the set that reads as a
+    // tautology in the lead-in's slot, so it gets a sentence of its own.
+    case "could_not_finish":
+      return t("reply.failedNoReason");
+    default:
+      return t("reply.failed", { reason: t(`banners.failedReason.${reason}`) });
+  }
 }
 
 function bodyProblemText(
-  code: Exclude<TriageReplyBodyRefusalCode, "empty">,
+  code: TriageReplyBodyRefusalCode,
   t: Translate,
 ): string {
   switch (code) {
+    case "empty":
+      return t("reply.empty");
     case "too_long":
       return t("reply.tooLong");
     case "markup":
@@ -146,8 +155,12 @@ function blockedReason(
   }
 }
 
+/** `body_empty` is reported in the body's own slot, so it is not here. */
 function sendRefusalText(
-  code: Extract<SendTriageReplyActionState, { status: "error" }>["code"],
+  code: Exclude<
+    Extract<SendTriageReplyActionState, { status: "error" }>["code"],
+    "body_empty"
+  >,
   t: Translate,
 ): string {
   switch (code) {
@@ -156,7 +169,6 @@ function sendRefusalText(
     case "not_found":
       return t("errors.notFound");
     case "invalid":
-    case "body_empty":
       return t("errors.invalid");
     case "body_markup":
       return t("reply.markup");
@@ -166,7 +178,11 @@ function sendRefusalText(
       return t("reply.variable");
     case "idempotency_conflict":
     case "unavailable":
-      return t("errors.unavailable");
+      // Nothing was being saved and nothing went out, so the Member's question
+      // is whether the candidate received it: §J's TS58 voice, without a
+      // reason the server did not give and without "below", because the kept
+      // text is in the composer this line sits in.
+      return t("reply.notSent");
   }
 }
 
@@ -243,6 +259,9 @@ export function ReplyComposer({
   const [regenerateOpen, setRegenerateOpen] = useState(false);
   const [regenerateError, setRegenerateError] = useState<string | null>(null);
   const [error, setError] = useState<InlineError | null>(null);
+  // A server that read the body as empty is answering the field, not the send,
+  // so it is reported where the body's other problems are.
+  const [emptyRefused, setEmptyRefused] = useState(false);
   const [pending, setPending] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const regenerateRef = useRef<HTMLButtonElement>(null);
@@ -466,8 +485,14 @@ export function ReplyComposer({
   const writeItMyselfOffered = composer.mode === "draft";
 
   const sanitized = sanitizeTriageReplyBody(composer.text);
-  const bodyProblem =
+  const typedProblem =
     !sanitized.ok && sanitized.code !== "empty" ? sanitized.code : null;
+  // Send is off while the browser reads the body as empty, so an empty body is
+  // named only once the server has refused one; that reading wins over the
+  // browser's, because it is the one that refused the send.
+  const bodyProblem: TriageReplyBodyRefusalCode | null = emptyRefused
+    ? "empty"
+    : typedProblem;
   const wroteAgain = inboundCount(model) > openedInbound;
   const sendDisabled = pending || waiting || !sanitized.ok || sendOff !== null;
 
@@ -475,6 +500,7 @@ export function ReplyComposer({
     setComposer({ base: null, mode: "hand", text: "" });
     setRegenerateOpen(false);
     setRequestFailure(null);
+    setEmptyRefused(false);
     pendingFocus.current = "body";
   }
 
@@ -546,6 +572,7 @@ export function ReplyComposer({
   async function send() {
     if (sendDisabled || !sanitized.ok) return;
     setError(null);
+    setEmptyRefused(false);
     setPending(true);
     const draftId = composer.base?.draftId ?? null;
     let state = await request(draftId);
@@ -585,7 +612,9 @@ export function ReplyComposer({
       case "error":
         // Never put the text away: a thread that is gone is drawn by the read.
         if (state.code === "not_found") onRefresh();
-        setError({ kind: "message", text: sendRefusalText(state.code, t) });
+        if (state.code === "body_empty") setEmptyRefused(true);
+        else
+          setError({ kind: "message", text: sendRefusalText(state.code, t) });
     }
   }
 
@@ -664,6 +693,7 @@ export function ReplyComposer({
             id={bodyId}
             onChange={(event) => {
               const text = event.target.value;
+              setEmptyRefused(false);
               setComposer((current) => ({ ...current, text }));
             }}
             placeholder={waiting ? t("reply.drafting") : undefined}

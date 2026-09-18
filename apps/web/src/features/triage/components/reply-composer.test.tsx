@@ -430,6 +430,22 @@ describe("drafting a reply (TS43, flows R2–R4)", () => {
     expect(within(composer).queryByRole("alert")).toBeNull();
   });
 
+  it("names a draft that could not finish without repeating itself", async () => {
+    actions.loadReplyDraftStateAction.mockResolvedValue(
+      loaded({ draft: null, kind: "idle" }),
+    );
+    actions.requestReplyDraftAction.mockResolvedValue({
+      reason: "could_not_finish",
+      status: "failed",
+    });
+    const { composer } = renderComposer();
+    expect(
+      await within(composer).findByText(
+        "Could not draft the reply. Write it yourself or try again.",
+      ),
+    ).toBeVisible();
+  });
+
   it("says the assistant is not configured while the reply prompt is off", async () => {
     actions.loadReplyDraftStateAction.mockResolvedValue(
       loaded({ draft: null, kind: "idle" }),
@@ -711,6 +727,46 @@ describe("sending (TS34, TS57, TS58, flows R7, R9–R10)", () => {
     expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
   });
 
+  it("says the reply was not sent when the send is refused outright", async () => {
+    actions.sendTriageReplyAction.mockResolvedValue({
+      code: "unavailable",
+      status: "error",
+    });
+    const { composer } = renderComposer({ keptText: "Tuesday works." });
+    fireEvent.click(sendButton(composer));
+    expect(
+      await within(composer).findByText(
+        "Your reply was not sent. Your text is kept; try again.",
+      ),
+    ).toBeVisible();
+    expect(body(composer)).toHaveValue("Tuesday works.");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("names an empty body against the body, not as a highlighted field", async () => {
+    actions.sendTriageReplyAction.mockResolvedValue({
+      code: "body_empty",
+      status: "error",
+    });
+    const { composer } = renderComposer({ keptText: "Tuesday works." });
+    fireEvent.click(sendButton(composer));
+    const problem = await within(composer).findByText(
+      "The reply is empty. Write something before sending.",
+    );
+    expect(problem).toBeVisible();
+    expect(
+      within(composer).queryByText(
+        "Check the highlighted field and try again.",
+      ),
+    ).toBeNull();
+    fireEvent.change(body(composer), { target: { value: "Wednesday works." } });
+    expect(
+      within(composer).queryByText(
+        "The reply is empty. Write something before sending.",
+      ),
+    ).toBeNull();
+  });
+
   it("keeps the text when the thread is not found", async () => {
     actions.sendTriageReplyAction.mockResolvedValue({
       code: "not_found",
@@ -719,7 +775,9 @@ describe("sending (TS34, TS57, TS58, flows R7, R9–R10)", () => {
     const { composer } = renderComposer({ keptText: "Tuesday works." });
     fireEvent.click(sendButton(composer));
     expect(
-      await within(composer).findByText("That thread is not available."),
+      await within(composer).findByText(
+        "That thread is no longer available. Nothing was changed.",
+      ),
     ).toBeVisible();
     expect(actions.sendTriageReplyAction).toHaveBeenCalledOnce();
     expect(onRefresh).toHaveBeenCalledOnce();

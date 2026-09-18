@@ -252,7 +252,7 @@ describe("drafting the note (TS39, TS40, flows S1–S2)", () => {
     });
     const { dialog } = await openDialog();
     expect(dialog).toHaveAccessibleDescription(
-      "Two or three sentences the hiring manager will read. The full email thread and Dana's LinkedIn go with it. Dana's email address is held back until they approve the intro.",
+      "Two or three sentences the hiring manager will read. The full email thread and Dana's LinkedIn go with it. Dana's email address is held back until the client approves the intro.",
     );
 
     await waitFor(() =>
@@ -390,6 +390,23 @@ describe("drafting the note (TS39, TS40, flows S1–S2)", () => {
       );
     },
   );
+
+  it("names a note that could not finish without repeating itself", async () => {
+    actions.loadSubmitNoteDraftStateAction.mockResolvedValue(
+      loaded({ draft: null, kind: "idle" }),
+    );
+    actions.requestSubmitNoteDraftAction.mockResolvedValue({
+      reason: "could_not_finish",
+      status: "failed",
+    });
+    const { dialog } = await openDialog();
+    expect(
+      await within(dialog).findByText(
+        "Could not draft the note. Write it yourself or try again.",
+      ),
+    ).toBeVisible();
+    expect(note(dialog)).not.toHaveAttribute("readonly");
+  });
 
   it("says the assistant is not configured when the note prompt is off", async () => {
     actions.loadSubmitNoteDraftStateAction.mockResolvedValue(
