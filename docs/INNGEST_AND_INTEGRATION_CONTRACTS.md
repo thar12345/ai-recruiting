@@ -225,11 +225,12 @@ The exact registered function IDs are:
 - `generate-company-brain-v1` and `generate-company-brain-v1-failure`
 - `enqueue-due-company-brain-refreshes-v1`
 - `reconcile-provider-v1`
-- `reconcile-sending-v1` (registered; controls, provider state, and complete history recover; bounded Triage intake and content-arrived hooks)
+- `reconcile-sending-v1` (registered; controls, provider state, and complete history recover; bounded Triage intake, content-arrived, stuck reply-send and ambiguous reply-send hooks)
 - `provision-role-sending-v1`
 - `draft-campaign-copy-v1` and `draft-campaign-copy-v1-failure`
 - `classify-reply-v1` and `classify-reply-v1-failure`
 - `generate-message-draft-v1` and `generate-message-draft-v1-failure`
+- `send-triage-reply-v1` and `send-triage-reply-v1-failure`
 - `enrich-campaign-member-v1` and `enrich-campaign-member-v1-failure`
 - `enrich-publication-v1`
 - `launch-campaign-v1` and `launch-campaign-v1-failure`
@@ -341,12 +342,37 @@ is recorded as `draft_grounding_refused`, sanitiser or schema rejection as
 job rather than refused. Concurrency is 4 total and 1 per Role, and the failure
 handler waits out a live lease before dead-lettering. Drafting shares the
 classifier's gate and key; otherwise every job fails closed as
-`configuration_unavailable`. Nothing consumes the reply send event yet;
-`send-triage-reply-v1` lands with TRI-15, and the send request is refused while
-its worker gate is off. The message draft event's `recordId` is the
+`configuration_unavailable`. The message draft event's `recordId` is the
 `app.message_draft_jobs` row, because the `app.message_drafts` row is written
 only when the job completes; the reply send event's is the
-`app.triage_reply_sends` row.
+`app.triage_reply_sends` row, and the send request is refused while the gate is
+off. `send-triage-reply-v1` consumes it in one sensitive step that returns codes
+only: `claim_triage_reply_send` re-checks suppression, the recipient and the
+mailbox and returns the frozen text, mailbox person and Company; the worker
+appends the closing `composeSenderClosing` builds and runs the
+`instantly_email_reply` effect keyed on the send, whose one `emails.replyTo`
+call (`{ eaccount, reply_to_uuid, subject, body: { text } }`, ten-second
+deadline, no transport retry) is accepted, rejected with a closed code, or
+ambiguous on a timeout, 408, 425, 5xx or unreadable 2xx. The effect's own
+reconcile always answers indeterminate, so the executor can never read absent
+and call again. Accepted records the outbound message; rejected settles
+`failed`; ambiguous settles `ambiguous` and raises the operator task; a busy
+claim retries after its lease. Concurrency is 4 total and 1 per send, retries
+are 3, and the failure handler only logs, because without the claim token
+nothing may settle or send. Two further steps in `reconcile-sending-v1`, after
+the Triage hooks above and inside the same budget, never throw and log counts
+only: one drives at most 50 sends from `list_triage_reply_sends_due` (queued or
+with a lapsed claim) through the same claim, which settles a lapsed attempt
+from its effect row; the other lists at most 50 ambiguous sends, reads each
+mailbox's sent mail in the send's thread through `emails.list`, records the one
+email whose thread, subject, normalised text and window match, and otherwise
+counts a pass, which fails the send `provider_lost_no_evidence` on the second.
+A listing it cannot read to the end, more than one match, or a thread with no
+provider identifier counts nothing. The worker, both steps and the adapter are
+selected only when the exact-`1` `TRIAGE_REPLY_SEND_ENABLED` gate,
+`INSTANTLY_PROVIDER_EXECUTION_ENABLED` and `INSTANTLY_API_KEY` are all present;
+otherwise the worker claims nothing and both steps are no-ops. The gate stays
+off until the TRI-13 reply spike passes.
 
 ## Function policy
 
@@ -371,6 +397,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `accept-reply-v1` (registered)                  | Reply handoff event                                 | interactive | 5       | 10 total; 1 per reply                |
 | `classify-reply-v1` (registered)                | Triage classification event                         | interactive | 5       | 4 total; 2 per Company               |
 | `generate-message-draft-v1` (registered)        | Message Draft event                                 | interactive | 5       | 4 total; 1 per Role                  |
+| `send-triage-reply-v1` (registered)             | Triage reply send event                             | interactive | 3       | 4 total; 1 per send                  |
 | `provision-role-sending-v1` (live)              | role-sending setup and mailbox events               | interactive | 8       | 4 total; 1 per Role                  |
 | `reconcile-provider-v1` (live)                  | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                    |
 | `reconcile-sending-v1` (registered)             | Sending reconcile event plus `*/5 * * * *` cron     | integration | 3       | 1 per environment                    |

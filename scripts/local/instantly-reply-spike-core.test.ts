@@ -13,7 +13,6 @@ import {
   executeReplySpike,
   guardedReplySend,
   matchReconciledReply,
-  normalizeReplyBodyForHash,
   parseReplySpikeArguments,
   parseReplyToEmailResponse,
   redactAddress,
@@ -469,9 +468,20 @@ describe("reconcile matching", () => {
       ),
       replyBodyHash(body),
     );
+    // Verbatim from a live run on 2026-09-17: a reply submitted as `body.text`
+    // comes back only as `body.html`, re-wrapped as a whole document with the
+    // subject in `<title>` and the blank line flattened to one space.
     assert.equal(
-      normalizeReplyBodyForHash("a &amp; b\r\n\r\n  c "),
-      "a & b\nc",
+      replyBodyHash(`<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8">
+    <title>Re: Provena QA ordinary-day unfinished follow-up</title>
+  </head>
+  <body>
+  Thanks for getting back to me. Second line.</body>
+</html>`),
+      replyBodyHash(body),
     );
     assert.notEqual(replyBodyHash("step 2"), replyBodyHash("step 4"));
   });

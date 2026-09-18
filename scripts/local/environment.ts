@@ -52,6 +52,7 @@ export function createLocalEnvironmentBundle(
     DATABASE_URL: localWebDatabaseUrl,
     TRIAGE_INBOX_ENABLED: "",
     TRIAGE_CLASSIFIER_ENABLED: "",
+    TRIAGE_REPLY_SEND_ENABLED: "",
   } as const;
   const workflows = {
     ...sharedEnvironment,
@@ -63,6 +64,7 @@ export function createLocalEnvironmentBundle(
     SND06_INACTIVE_CAMPAIGN_ENABLED: "",
     INSTANTLY_PROVIDER_EXECUTION_ENABLED: "",
     TRIAGE_CLASSIFIER_ENABLED: "",
+    TRIAGE_REPLY_SEND_ENABLED: "",
     INSTANTLY_API_KEY: "",
     INSTANTLY_WEBHOOK_SECRET: "",
   } as const;

@@ -30,6 +30,7 @@ const workflowsConfigKeys = [
   "snd06InactiveCampaignEnabled",
   "sendingReleaseEnabled",
   "triageClassifierEnabled",
+  "triageReplySendEnabled",
   "workerDatabaseUrl",
   "workflowsOrigin",
 ].sort();
@@ -59,6 +60,7 @@ describe("workflows environment", () => {
       snd06InactiveCampaignEnabled: false,
       sendingReleaseEnabled: false,
       triageClassifierEnabled: false,
+      triageReplySendEnabled: false,
       workerDatabaseUrl: hostedWorkflowsEnv.WORKER_DATABASE_URL,
       workflowsOrigin: "https://workflows-staging.provena.example",
     });
@@ -181,6 +183,31 @@ describe("workflows environment", () => {
         TRIAGE_CLASSIFIER_ENABLED: "true",
       }),
     ).toThrow(/TRIAGE_CLASSIFIER_ENABLED/u);
+  });
+
+  it("defaults the Triage reply-send gate off and accepts only literal one", () => {
+    expect(parseWorkflowsEnv(hostedWorkflowsEnv).triageReplySendEnabled).toBe(
+      false,
+    );
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        TRIAGE_REPLY_SEND_ENABLED: "",
+      }).triageReplySendEnabled,
+    ).toBe(false);
+    const enabled = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      TRIAGE_REPLY_SEND_ENABLED: "1",
+    });
+    expect(enabled.triageReplySendEnabled).toBe(true);
+    expect(enabled.triageClassifierEnabled).toBe(false);
+    expect(enabled.instantlyProviderExecutionEnabled).toBe(false);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        TRIAGE_REPLY_SEND_ENABLED: "true",
+      }),
+    ).toThrow(/TRIAGE_REPLY_SEND_ENABLED/u);
   });
 
   it("defaults the SND-06 provider capability off and enables only exact 1", () => {

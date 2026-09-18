@@ -739,9 +739,16 @@ produces one for a replied candidate, so outside seeded tests the note is
 written by hand. Submitting closes the thread as Submitted and holds the
 submission as `awaiting_delivery` with a frozen transcript and LinkedIn URL; the
 candidacy does not move, nothing is posted to Slack, and the Role overview's
-Submissions card is still fixture-backed. Reply stays disabled and nothing
-sends a reply. Hosted web deploys forward both gates from repository
-variables.
+Submissions card is still fixture-backed. Reply stays disabled and no screen
+requests a send. `send-triage-reply-v1` sends a requested reply once through
+Instantly's `emails.replyTo` as a claimed provider effect keyed on the send,
+with the composed closing appended, and settles it sent, refused, failed or
+ambiguous; `reconcile-sending-v1` drives unsettled sends through the same claim
+and settles an ambiguous one from the mailbox's sent history, never resending.
+Both are inert unless `TRIAGE_REPLY_SEND_ENABLED=1`,
+`INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` and the Instantly key are all present,
+and the gate stays off until the reply spike passes. Hosted web deploys forward
+the Triage gates from repository variables.
 
 The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,

@@ -1325,6 +1325,9 @@ export {
   type SendingReplyPort,
   type SendingReplyRejectionCode,
   type SendingReplyRequest,
+  type SentReplyListOutcome,
+  type SentReplyListRequest,
+  type SentReplyObservation,
   type TriageActor,
 } from "./triage/ports.ts";
 export type {
@@ -1519,6 +1522,26 @@ export {
   type TriageReplySendStatus,
   type TriageReplySendStorePort,
 } from "./triage/reply-send.ts";
+export {
+  composeTriageReplyDeliveredText,
+  sendTriageReply,
+  triageReplyEffectLeaseSeconds,
+  TriageReplySendRetryableError,
+  type SendTriageReplyPorts,
+  type SendTriageReplyResult,
+} from "./triage/reply-send.ts";
+export {
+  ambiguousTriageReplySendBatchLimit,
+  ambiguousTriageReplySendPageBudget,
+  recoverStuckTriageReplySends,
+  settleAmbiguousTriageReplySends,
+  stuckTriageReplySendBatchLimit,
+  type RecoverStuckTriageReplySendsPorts,
+  type RecoverStuckTriageReplySendsResult,
+  type SettleAmbiguousTriageReplySendsOptions,
+  type SettleAmbiguousTriageReplySendsPorts,
+  type SettleAmbiguousTriageReplySendsResult,
+} from "./triage/settle-ambiguous-sends.ts";
 export {
   dismissUnmatchedReplyOutcomes,
   isUnmatchedLinkEligibleMembershipState,

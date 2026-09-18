@@ -60,6 +60,7 @@ import { createRedactWebhookPayloads } from "../../../inngest/redact-webhook-pay
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
 import { createReconcileSending } from "../../../inngest/reconcile-sending";
 import { createReleaseSends } from "../../../inngest/release-sends";
+import { createSendTriageReply } from "../../../inngest/send-triage-reply";
 import {
   createSendingInfrastructure,
   createSendingCampaign,
@@ -73,6 +74,10 @@ import {
   createTriageMessageDrafterAiPort,
   isTriageClassifierAvailable,
 } from "../../../lib/triage-classifier-ai";
+import {
+  createTriageReplySendPort,
+  isTriageReplySendAvailable,
+} from "../../../lib/triage-reply-send";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import {
   createSendingDayControlRunner,
@@ -125,6 +130,8 @@ function createHandlers(config: WorkflowsConfig) {
       : createOpenAICampaignCopyDrafter(config.openAiApiKey);
   const replyClassifier = createTriageClassifierAiPort(config);
   const messageDrafter = createTriageMessageDrafterAiPort(config);
+  const triageReplySendAvailable = isTriageReplySendAvailable(config);
+  const triageReply = createTriageReplySendPort(config, { fetchApi: fetch });
   const sendingInfrastructure = createSendingInfrastructure(config, {
     fetchApi: fetch,
     telemetry: instantlyTelemetry,
@@ -240,7 +247,16 @@ function createHandlers(config: WorkflowsConfig) {
                 runner: sendingDayControl,
               }
             : null,
-          { config, store: database },
+          {
+            config,
+            replySend: {
+              available: triageReplySendAvailable,
+              idempotency: providerIdempotencyFor(database),
+              reply: triageReply,
+              store: database,
+            },
+            store: database,
+          },
         ),
         createProvisionRoleSending(client, database, sendingInfrastructure),
         createLaunchCampaign(
@@ -284,6 +300,14 @@ function createHandlers(config: WorkflowsConfig) {
         ),
         createClassifyReply(client, database, replyClassifier),
         createGenerateMessageDraft(client, database, messageDrafter),
+        createSendTriageReply(client, {
+          available: triageReplySendAvailable,
+          ports: {
+            idempotency: providerIdempotencyFor(database),
+            reply: triageReply,
+            store: database,
+          },
+        }),
       ],
     }),
   };

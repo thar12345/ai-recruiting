@@ -11,6 +11,7 @@ vi.mock("../observability", () => ({ workflowsLogger: logger }));
 import type {
   SendingHistoryPageProcessor,
   SendingHistoryResourceKind,
+  SentReplyListOutcome,
 } from "@provena/application";
 
 import { inngestCheckpoints } from "../test/inngest-checkpoints";
@@ -105,8 +106,104 @@ function loggedTriage(): Record<string, unknown> {
   const call = logger.info.mock.calls.at(-1);
   const fields = (call?.[0] ?? {}) as Record<string, unknown>;
   return Object.fromEntries(
-    Object.entries(fields).filter(([key]) => key.startsWith("triage_")),
+    Object.entries(fields).filter(
+      ([key]) => key.startsWith("triage_") && !key.startsWith("triage_reply_"),
+    ),
   );
+}
+
+/** The run's ambiguity settlement counts, as the summary step logs them. */
+function loggedReplySend(): Record<string, unknown> {
+  const call = logger.info.mock.calls.at(-1);
+  const fields = (call?.[0] ?? {}) as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(fields).filter(([key]) => key.startsWith("triage_reply_")),
+  );
+}
+
+const ambiguousSend = Object.freeze({
+  ambiguousAt: "2026-09-17T11:40:00.000Z",
+  bodyText: "Synthetic reply: the team is remote-first.",
+  companyName: "Warp",
+  expectedProviderThreadId: "00000000-0000-4000-8000-00000000c001",
+  mailboxAddress: "sam@warp-talent.example",
+  reconcilePassCount: 0,
+  sendId: "00000000-0000-4000-8000-00000000c002",
+  sender: Object.freeze({
+    firstName: "Sam",
+    lastName: "Lee",
+    title: "Head of Talent",
+  }),
+  sendingInboxId: "00000000-0000-4000-8000-00000000c003",
+  subject: "Re: A Staff role at Warp",
+  windowStartedAt: "2026-09-17T11:39:00.000Z",
+});
+
+const stuckSend = Object.freeze({
+  candidacyId: "00000000-0000-4000-8000-00000000d001",
+  companyId: "00000000-0000-4000-8000-00000000d002",
+  createdAt: "2026-09-17T11:00:00.000Z",
+  leaseExpiresAt: null,
+  outboxEventId: "00000000-0000-4000-8000-00000000d003",
+  roleId: "00000000-0000-4000-8000-00000000d004",
+  sendId: "00000000-0000-4000-8000-00000000d005",
+  status: "queued" as const,
+});
+
+function replySendRuntime(
+  available: boolean,
+  history: SentReplyListOutcome = {
+    items: [
+      {
+        bodyText:
+          "Synthetic reply: the team is remote-first.\n\nSam Lee\nHead of Talent @ Warp",
+        createdAt: "2026-09-17T11:39:30.000Z",
+        emailId: "00000000-0000-4000-8000-00000000c004",
+        mailboxAddress: "sam@warp-talent.example",
+        subject: "Re: A Staff role at Warp",
+        threadId: "00000000-0000-4000-8000-00000000c001",
+      },
+    ],
+    nextCursor: null,
+    outcome: "listed",
+  },
+) {
+  return {
+    available,
+    idempotency: {
+      claim: vi.fn(async () => ({ outcome: "claimed" as const })),
+      complete: vi.fn(async () => undefined),
+      fail: vi.fn(async () => undefined),
+      markAmbiguous: vi.fn(async () => undefined),
+      release: vi.fn(async () => undefined),
+    },
+    reply: {
+      listSentReplies: vi.fn(async () => history),
+      replyToEmail: vi.fn(async () => ({
+        emailId: "00000000-0000-4000-8000-00000000c005",
+        messageId: "<m@warp-talent.example>",
+        outcome: "accepted" as const,
+        threadId: "00000000-0000-4000-8000-00000000c001",
+      })),
+    },
+    store: {
+      claimTriageReplySend: vi.fn(async () => ({ outcome: "stale" as const })),
+      listTriageReplySendsDue: vi.fn(async () => [stuckSend]),
+      recordTriageReplySent: vi.fn(async () => ({
+        outcome: "recorded" as const,
+      })),
+      settleTriageReplySend: vi.fn(async () => ({
+        outcome: "settled" as const,
+      })),
+      listAmbiguousTriageReplySendsDue: vi.fn(async () => [ambiguousSend]),
+      recordAmbiguousTriageReplySent: vi.fn(async () => ({
+        outcome: "recorded" as const,
+      })),
+      settleUnmatchedAmbiguousTriageReplySend: vi.fn(async () => ({
+        outcome: "pending_second_pass" as const,
+      })),
+    },
+  };
 }
 
 function run(function_: ReturnType<typeof reconciler>["function_"]) {
@@ -432,6 +529,133 @@ describe("reconcile-sending-v1 Triage hooks", () => {
       triage_content_arrived_failed: false,
       triage_handoff_deferred: true,
       triage_handoff_failed: false,
+    });
+  });
+
+  it("settles ambiguous reply sends after both hooks, counts only", async () => {
+    const replySend = replySendRuntime(true);
+    logger.info.mockClear();
+    const { function_ } = reconciler({
+      triage: { config: enabledConfig, replySend, store: triageStore() },
+    });
+
+    const result = await run(function_);
+
+    expect(result.error).toBeUndefined();
+    expect(
+      replySend.store.listAmbiguousTriageReplySendsDue,
+    ).toHaveBeenCalledWith({ limit: 50, now });
+    expect(replySend.store.recordAmbiguousTriageReplySent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerEmailId: "00000000-0000-4000-8000-00000000c004",
+        sendId: ambiguousSend.sendId,
+      }),
+    );
+    expect(loggedReplySend()).toMatchObject({
+      triage_reply_ambiguous_enabled: true,
+      triage_reply_ambiguous_failed: false,
+      triage_reply_ambiguous_listed_count: 1,
+      triage_reply_ambiguous_recorded_count: 1,
+    });
+    const persisted = JSON.stringify([result.result, logger.info.mock.calls]);
+    expect(persisted).not.toContain(ambiguousSend.sendId);
+    expect(persisted).not.toContain("remote-first");
+  });
+
+  it("counts an unmatched pass against the captured run id", async () => {
+    const replySend = replySendRuntime(true, {
+      items: [],
+      nextCursor: null,
+      outcome: "listed",
+    });
+    logger.info.mockClear();
+    const { function_ } = reconciler({
+      triage: { config: enabledConfig, replySend, store: triageStore() },
+    });
+
+    await run(function_);
+
+    expect(
+      replySend.store.settleUnmatchedAmbiguousTriageReplySend,
+    ).toHaveBeenCalledWith({
+      now,
+      reconcileRunId: "00000000-0000-4000-8000-000000000999",
+      sendId: ambiguousSend.sendId,
+    });
+    expect(loggedReplySend()).toMatchObject({
+      triage_reply_ambiguous_pending_second_pass_count: 1,
+    });
+  });
+
+  it("drives a stuck send through the worker claim before settling ambiguity", async () => {
+    const replySend = replySendRuntime(true);
+    logger.info.mockClear();
+    const { function_ } = reconciler({
+      triage: { config: enabledConfig, replySend, store: triageStore() },
+    });
+
+    const result = await run(function_);
+
+    expect(result.error).toBeUndefined();
+    expect(replySend.store.listTriageReplySendsDue).toHaveBeenCalledWith({
+      limit: 50,
+      now,
+    });
+    expect(replySend.store.claimTriageReplySend).toHaveBeenCalledWith({
+      now,
+      sendId: stuckSend.sendId,
+    });
+    // A stale claim means another attempt settled it: nothing is sent.
+    expect(replySend.reply.replyToEmail).not.toHaveBeenCalled();
+    expect(loggedReplySend()).toMatchObject({
+      triage_reply_stuck_enabled: true,
+      triage_reply_stuck_listed_count: 1,
+      triage_reply_stuck_sent_count: 0,
+      triage_reply_stuck_unchanged_count: 1,
+    });
+    expect(JSON.stringify(logger.info.mock.calls)).not.toContain(
+      stuckSend.sendId,
+    );
+  });
+
+  it("reads no history and settles nothing while reply sending is unavailable", async () => {
+    const replySend = replySendRuntime(false);
+    logger.info.mockClear();
+    const { function_ } = reconciler({
+      triage: { config: enabledConfig, replySend, store: triageStore() },
+    });
+
+    const result = await run(function_);
+
+    expect(result.error).toBeUndefined();
+    expect(
+      replySend.store.listAmbiguousTriageReplySendsDue,
+    ).not.toHaveBeenCalled();
+    expect(replySend.store.listTriageReplySendsDue).not.toHaveBeenCalled();
+    expect(replySend.store.claimTriageReplySend).not.toHaveBeenCalled();
+    expect(replySend.reply.listSentReplies).not.toHaveBeenCalled();
+    expect(loggedReplySend()).toMatchObject({
+      triage_reply_ambiguous_enabled: false,
+      triage_reply_ambiguous_listed_count: 0,
+    });
+  });
+
+  it("reports a failed settlement step without failing Sending's reconcile", async () => {
+    const replySend = replySendRuntime(true);
+    replySend.store.listAmbiguousTriageReplySendsDue.mockRejectedValue(
+      new Error("synthetic due-list outage"),
+    );
+    logger.info.mockClear();
+    const { database, function_ } = reconciler({
+      triage: { config: enabledConfig, replySend, store: triageStore() },
+    });
+
+    const result = await run(function_);
+
+    expect(result.error).toBeUndefined();
+    expect(database.claimNext).toHaveBeenCalledTimes(1);
+    expect(loggedReplySend()).toMatchObject({
+      triage_reply_ambiguous_failed: true,
     });
   });
 });

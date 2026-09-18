@@ -44,6 +44,7 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "SENDING_RELEASE_ENABLED",
   "TRIAGE_INBOX_ENABLED",
   "TRIAGE_CLASSIFIER_ENABLED",
+  "TRIAGE_REPLY_SEND_ENABLED",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
@@ -68,6 +69,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
   "CONTACT_ENRICHMENT_ENABLED",
   "TRIAGE_CLASSIFIER_ENABLED",
+  "TRIAGE_REPLY_SEND_ENABLED",
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
   "INSTANTLY_API_KEY",
@@ -100,6 +102,7 @@ const webServerSchema = z.object({
   SENDING_RELEASE_ENABLED: optionalEnabledSchema,
   TRIAGE_INBOX_ENABLED: optionalEnabledSchema,
   TRIAGE_CLASSIFIER_ENABLED: optionalEnabledSchema,
+  TRIAGE_REPLY_SEND_ENABLED: optionalEnabledSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
@@ -124,6 +127,7 @@ const workflowsSchema = z.object({
   INSTANTLY_PROVIDER_EXECUTION_ENABLED: optionalEnabledSchema,
   CONTACT_ENRICHMENT_ENABLED: optionalEnabledSchema,
   TRIAGE_CLASSIFIER_ENABLED: optionalEnabledSchema,
+  TRIAGE_REPLY_SEND_ENABLED: optionalEnabledSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
   INSTANTLY_API_KEY: optionalStringSchema,
@@ -165,6 +169,12 @@ export interface WebServerConfig {
    * Web passes it to Classify again because the database cannot read it.
    */
   readonly triageClassifierEnabled: boolean;
+  /**
+   * Exact-`1` `TRIAGE_REPLY_SEND_ENABLED`, the same switch the workers read.
+   * Web passes it to `request_triage_reply_send`, which refuses
+   * `reply_send_disabled` while it is off.
+   */
+  readonly triageReplySendEnabled: boolean;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
   readonly otelExporterOtlpHeaders?: string;
@@ -196,6 +206,13 @@ export interface WorkflowsConfig {
    * message drafter for `generate-message-draft-v1`.
    */
   readonly triageClassifierEnabled: boolean;
+  /**
+   * Exact-`1` `TRIAGE_REPLY_SEND_ENABLED`. With `INSTANTLY_API_KEY` and
+   * `INSTANTLY_PROVIDER_EXECUTION_ENABLED` it selects the Instantly reply-send
+   * adapter for `send-triage-reply-v1` and the ambiguity settlement step;
+   * otherwise neither claims a send nor reads provider history.
+   */
+  readonly triageReplySendEnabled: boolean;
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
   readonly instantlyApiKey?: string;
@@ -314,6 +331,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     SENDING_RELEASE_ENABLED: environment.SENDING_RELEASE_ENABLED,
     TRIAGE_INBOX_ENABLED: environment.TRIAGE_INBOX_ENABLED,
     TRIAGE_CLASSIFIER_ENABLED: environment.TRIAGE_CLASSIFIER_ENABLED,
+    TRIAGE_REPLY_SEND_ENABLED: environment.TRIAGE_REPLY_SEND_ENABLED,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
@@ -417,6 +435,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     sendingReleaseEnabled: parsed.SENDING_RELEASE_ENABLED === "1",
     triageInboxEnabled: parsed.TRIAGE_INBOX_ENABLED === "1",
     triageClassifierEnabled: parsed.TRIAGE_CLASSIFIER_ENABLED === "1",
+    triageReplySendEnabled: parsed.TRIAGE_REPLY_SEND_ENABLED === "1",
     ...(parsed.SENTRY_DSN === undefined
       ? {}
       : { sentryDsn: parsed.SENTRY_DSN }),
@@ -457,6 +476,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       environment.INSTANTLY_PROVIDER_EXECUTION_ENABLED,
     CONTACT_ENRICHMENT_ENABLED: environment.CONTACT_ENRICHMENT_ENABLED,
     TRIAGE_CLASSIFIER_ENABLED: environment.TRIAGE_CLASSIFIER_ENABLED,
+    TRIAGE_REPLY_SEND_ENABLED: environment.TRIAGE_REPLY_SEND_ENABLED,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
     INSTANTLY_API_KEY: environment.INSTANTLY_API_KEY,
@@ -632,6 +652,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       parsed.INSTANTLY_PROVIDER_EXECUTION_ENABLED === "1",
     contactEnrichmentEnabled: parsed.CONTACT_ENRICHMENT_ENABLED === "1",
     triageClassifierEnabled: parsed.TRIAGE_CLASSIFIER_ENABLED === "1",
+    triageReplySendEnabled: parsed.TRIAGE_REPLY_SEND_ENABLED === "1",
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
     ...(parsed.INSTANTLY_API_KEY === undefined

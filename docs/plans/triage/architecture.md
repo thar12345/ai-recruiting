@@ -153,8 +153,9 @@ warming | ready`, and an Instantly connection that is `connected | degraded`.
   (`sender` and `subject`) and `replySendBlockedBySiblingThread`; the
   migration-1 placeholders `latestReplySendState`, `latestReplySendRefusalCode`
   and `replySendEnabled` are gone, because the gate is runtime configuration.
-  `WEB_MIN_SCHEMA_REVISION` moves to migration 3; the stored floor and
-  `WORKER_MIN` stay. A send the database itself records sent (a takeover over a
+  `WEB_MIN_SCHEMA_REVISION` moves to migration 3 with the thread read, and
+  `WORKER_MIN_SCHEMA_REVISION` moves there with the reply-send worker; the
+  stored floor stays. A send the database itself records sent (a takeover over a
   completed effect) stores the delivered text with the composed closing; a late
   acceptance under the effect key is recorded even while a takeover holds a
   newer claim; a send queued a day is refused `send_expired` at claim and by
@@ -776,8 +777,9 @@ reopens holding it (screens TS58).
 run (Sending-owned function; Triage contributes a hook use case,
 `settleAmbiguousTriageReplySends`, called from a new step that Sending adds —
 cross-lane request): for each `ambiguous` send older than five minutes, read
-the mailbox's outbound mail since the claim time through the existing
-`fetchOutboundPage`; a page item whose `thread_id` equals the send's expected
+the mailbox's outbound mail since the claim time through the reply port's
+`listSentReplies` (`emails.list` searched by thread: `fetchOutboundPage` is
+scoped to a campaign, and a reply need not carry one); a page item whose `thread_id` equals the send's expected
 thread, whose subject matches, and whose body's normalised text equals the
 send's body hash is the sent message → record sent; after two reconciles with
 no match → settle `failed` with `provider_lost_no_evidence`, keep the task
@@ -948,12 +950,16 @@ None of these change Sending's contracts as its requirements state them.
 ## 5. Migrations, in order
 
 Timestamps are minted at implementation (`pnpm db:migration:new`), in merge
-order, each bumping `MAX_SCHEMA_REVISION`; `WEB_MIN` moves at 1 and 2,
+order, each bumping `MAX_SCHEMA_REVISION`; `WEB_MIN` moves at 1, 2 and 3,
 `WORKER_MIN` at 1 and 3. Migration 2's thread read fills closing details,
 submission state and keys an earlier web runtime's exact reader rejects, and
 only the web reads it, so `WEB_MIN` moves to `20260917050000` while the stored
 `minimum_runtime_revision` stays `20260917042941` and `WORKER_MIN` stays
-`20260917044000`. pgTAP suite numbers are allocated at implementation
+`20260917044000`. Migration 3 moves both deployable minimums to
+`20260917070000`, the web for the thread's reply-send facts and the worker for
+the claim, record, settle and due-list commands, so its rollout applies the
+migration, deploys the worker, then deploys the web. pgTAP suite numbers are
+allocated at implementation
 (the suite namespace is no longer unique); names are `NN_triage_<slug>`.
 
 | #   | Migration                         | Contents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Depends       | Phase     |

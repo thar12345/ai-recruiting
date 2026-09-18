@@ -23,6 +23,7 @@ import {
 } from "@provena/application";
 import {
   normalizeSuppressionEmail,
+  normalizeTriageReplyBodyForMatch,
   sanitizeTriageReplyBody,
 } from "@provena/domain";
 
@@ -366,31 +367,14 @@ export async function readInboundEmail(
 }
 
 /**
- * The normalised text a body hash is taken over. Instantly may return a reply
- * as `text`, as `html`, or both; the HTML is reduced to the text a reader sees.
+ * The body hash both sides of a reconcile are keyed by. The normalisation is
+ * `@provena/domain`'s, shared with the product's
+ * `settleAmbiguousTriageReplySends`, so the spike proves the key the product
+ * uses rather than one of its own.
  */
-export function normalizeReplyBodyForHash(value: string): string {
-  return value
-    .replaceAll(/<br\s*\/?>/giu, "\n")
-    .replaceAll(/<\/(?:p|div)>/giu, "\n")
-    .replaceAll(/<[^<>]*>/gu, "")
-    .replaceAll("&nbsp;", " ")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&#39;", "'")
-    .replaceAll("&amp;", "&")
-    .replaceAll(/\r\n?/gu, "\n")
-    .split("\n")
-    .map((line) => line.replaceAll(/[ \t ]+/gu, " ").trim())
-    .join("\n")
-    .replaceAll(/\n{2,}/gu, "\n")
-    .trim();
-}
-
 export function replyBodyHash(value: string): string {
   return createHash("sha256")
-    .update(normalizeReplyBodyForHash(value), "utf8")
+    .update(normalizeTriageReplyBodyForMatch(value), "utf8")
     .digest("hex");
 }
 
