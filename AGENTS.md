@@ -903,7 +903,7 @@ relation.
 
 Hosted Auth, Member bootstrap, and provider-account activation remain
 environment-owned release decisions. The checked A2 Role Brain, A3 Company
-Brain, and campaign-copy drafting adapters are the only AI
+Brain, campaign-copy drafting, and sourcing chat turn adapters are the only AI
 execution paths that can make a provider network request. The only other checked provider network paths are
 the globally default-off no-order Instantly verification/simulation route,
 `provision-role-sending-v1`'s domain and mailbox orders, the
@@ -1032,35 +1032,58 @@ tab's lock. The browser never computes or posts a spec:
 removes the chip in pure code, re-validates and re-renders the stored display
 text, and only then calls the save door.
 
-Chat plumbing with a fake agent is live too (PRO-253). An active Member sends
-a message through `private.request_sourcing_chat_turn`, which writes the turn,
-its AI run, its job run and one identifiers-only outbox row atomically,
-re-checks the same approved-and-current Role Brain form, and carries the
-Company Brain's current version when one exists without waiting on it. A live
-claim on the Role's one active turn refuses a second message as
-`turn_in_flight`, and so does a queued turn younger than one lease horizon,
-which is only waiting for the dispatcher; a job whose lease expired, or that
-sat unclaimed for longer than that horizon, is dead-lettered inside that same
-request, because `respond-sourcing-chat-v1` carries no Inngest retry budget
-and nothing else recovers a delivery that never reached it. `private.claim_sourcing_chat_turn` leases the turn for 180
-seconds under an exact claim token and reloads the Role Brain's (and, when
-present, the Company Brain's) item lines the way the campaign copy claim
-reloads its sources; `private.complete_sourcing_chat_turn` locks
-`app.strategies` for the Role, fails as `sourcing_chat_base_stale` with the
-strategy untouched when the current pointer has moved since the turn's base,
-succeeds with no version appended when the agent's spec is byte-identical to
-the base, and otherwise creates the strategy root when none exists -- this is
-F3's first writer -- and appends one immutable `prompt_generated` version.
-`packages/integrations/src/sourcing-chat/canned.ts` is F3's whole agent: a
-deterministic, provider-free stand-in that never reads the message text,
-returning a fixed spec for a first turn and the base spec plus one fixed chip
-(or unchanged, if that chip is already present) for a later one.
+Chat with a real, tool-free agent is live too (PRO-253/PRO-254). An active
+Member sends a message through `private.request_sourcing_chat_turn`, which
+writes the turn, its AI run and `app.ai_run_sources` rows for the exact Role
+Brain (and, when present, Company Brain) version it was asked against, its job
+run and one identifiers-only outbox row atomically, re-checks the same
+approved-and-current Role Brain form, and carries the Company Brain's current
+version when one exists without waiting on it. A live claim on the Role's one
+active turn refuses a second message as `turn_in_flight`, and so does a
+queued turn younger than one lease horizon, which is only waiting for the
+dispatcher; a job whose lease expired, or that sat unclaimed for longer than
+that horizon, is dead-lettered inside that same request, because
+`respond-sourcing-chat-v1` carries no Inngest retry budget and nothing else
+recovers a delivery that never reached it. `private.claim_sourcing_chat_turn`
+leases the turn for 180 seconds under an exact claim token and reloads the
+Role Brain's (and, when present, the Company Brain's) item lines the way the
+campaign copy claim reloads its sources, plus up to ten prior succeeded turns
+on the Role, oldest first, as the agent's only memory of a running
+conversation.
+`packages/integrations/src/sourcing-chat/openai-sourcing-chat.ts` is the real
+agent: one strict, tool-free OpenAI Responses call, selected only when the
+shared `OPENAI_API_KEY` is configured -- absent it, the turn fails closed as
+`configuration_unavailable` and nothing is spent. Its instructions teach the
+closed field catalog and a named method for five kinds of request (a named
+thing, a kind of company, a kind of person, expertise, a career-shape claim),
+precedence when the newest message, the current spec and the two Brains
+disagree, and that Brains shape ranking but are only ever suggested, never
+silently applied as filters. The model returns the full new spec, its reply
+and its stated assumptions; a genuinely ambiguous first-turn request may
+return a null spec and one clarifying question instead of guessing, which is a
+valid answer, not a failure. `runSourcingChatTurn` in
+`packages/application/src/sourcing-chat-turn.ts` owns what the model is never
+trusted to enforce itself: every `companyIds` entry in a returned spec must
+already exist in the base spec's own company ids, so a named company this
+tool-free feature cannot resolve becomes a judgement criterion and a stated
+assumption instead of a fabricated id, and the spec must compile through
+`compileSourcingSearch` -- an empty filter set included -- before it is ever
+persisted. `private.complete_sourcing_chat_turn` locks `app.strategies` for
+the Role, fails as `sourcing_chat_base_stale` with the strategy untouched when
+the current pointer has moved since the turn's base, succeeds with no version
+appended when the spec is null or byte-identical to the base -- a first turn's
+clarifying question creates no strategy root -- and otherwise creates the
+strategy root when none exists and appends one immutable `prompt_generated`
+version, storing the agent's assumptions on the turn either way.
 `apps/workflows/src/inngest/respond-sourcing-chat.ts` is the worker,
 registered on the generic outbox lane alongside campaign copy drafting; its
 `onFailure` is the sole writer of `workflow_retries_exhausted` for this job
-type. F4 (PRO-254) replaces only the agent behind this port; the plumbing,
-including the six named failure states the Sourcing tab's chat renders,
-already exists.
+type. F4 ships with no tools on purpose, per the delivery plan; later
+features add one general-purpose tool at a time, judged against the
+evaluation corpus in `packages/integrations/test/sourcing-chat-evaluation.test.ts`
+and its fixture, which is provisional and hand-authored pending an
+owner-approved `pnpm local:ai:sourcing-chat:record` run against the real
+account.
 
 Neither the request nor the strategy-edit door creates a strategy root by
 itself outside a completed chat turn: `app.strategies` and

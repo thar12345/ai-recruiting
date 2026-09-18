@@ -354,6 +354,28 @@ is recorded by `fail_sourcing_chat_turn` and then dead-lettered immediately by
 `onFailure`, since there is no next attempt to ask for; this is the only path
 that writes `workflow_retries_exhausted` for this job type.
 
+`respond-sourcing-chat-v1`'s agent adapter (`packages/integrations/src/sourcing-chat/openai-sourcing-chat.ts`,
+F4/PRO-254) is selected only when the shared `OPENAI_API_KEY` is configured; a
+missing key selects `unavailableSourcingChatAgent` and the turn fails closed as
+`configuration_unavailable` with nothing spent. It ships with no tools on
+purpose. One strict, unstored (`store: false`), unretried (`maxRetries: 0`)
+OpenAI Responses call with a sixty-second deadline -- comfortably under both
+the 180-second worker lease and the Sourcing tab's 180-second poll budget --
+carries the field catalog and the prompt template from the claim's stored
+`ai_prompt_versions` row, and the Role title, Company name, both Brains'
+source lines, the current spec, up to ten prior succeeded turns and the
+newest message as one `untrustedRequest` JSON object, in that key order. The
+raw JSON envelope is validated against `sourcingChatTurnOutputSchema` before
+the adapter returns it; a refusal content part maps to `provider_refused`, a
+truncated response to a retryable `provider_unavailable`, and unparsable or
+envelope-invalid output to `sourcing_chat_output_invalid` -- the same
+terminal code `runSourcingChatTurn` also uses when the closed
+`sourcingSearchSpecSchema` rejects a non-null spec, when a returned
+`companyIds` entry does not already exist in the base spec's own company ids,
+or when the spec fails to compile through `compileSourcingSearch`. A `null`
+spec is a valid, non-failing answer: a first-turn clarifying question that
+settles the turn without changing the stored strategy.
+
 `process-webhook-inbox-v1` is the exception to the keyed pattern above, and
 deliberately so. Its claim is scan-shaped — `claim(batchSize, leaseSeconds)`
 returns whatever is due on any connection — and its one-minute recovery cron

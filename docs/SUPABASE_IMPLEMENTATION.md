@@ -431,15 +431,19 @@ requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
 The checked maximum, the web runtime minimum and the worker runtime minimum are
-all `20260918000000`, the sourcing chat turn revision: the web runtime now also
-calls `private.request_sourcing_chat_turn`, and the worker now calls the
-claim/complete/fail/dead-letter chat-turn doors alongside `load_sourcing_workspace`'s
-replacement. The database compatibility floor stays `20260917042941`, the
+all `20260918010000`, the sourcing chat agent revision: `app.sourcing_chat_turns`
+gains `assumptions_json`, the sourcing chat turn prompt's reviewed v1 placeholder
+is retired and v2 (assumptions, a nullable spec) is activated, `request_sourcing_chat_turn`
+also writes `app.ai_run_sources`, and `claim_sourcing_chat_turn` and
+`complete_sourcing_chat_turn` are dropped and recreated with a wider signature
+(recent turns on the claim; assumptions and a nullable spec/display text on the
+completion) alongside `load_sourcing_workspace`'s turns now carrying
+`assumptions`. The database compatibility floor stays `20260917042941`, the
 strategy and sourcing lane removal, because the new revision is additive: an
 older worker or web runtime that has not yet upgraded still runs against it,
-it simply cannot reach the new chat-turn functions. The Sourcing
-workspace, Triage and reply stop cascade revisions are additive and do not move
-the floor. The email-history
+it simply cannot reach the reshaped chat-turn functions. The Sourcing
+workspace, sourcing chat turn, Triage and reply stop cascade revisions are
+additive and do not move the floor. The email-history
 budget revision advances the floor because older workers lack its mandatory durable
 admission and could bypass the shared limit. It requires a coordinated runtime
 upgrade and is not eligible for the ordinary additive hosted rollout. The checked
