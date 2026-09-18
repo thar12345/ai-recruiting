@@ -13,9 +13,11 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts the Triage hardening after the reply sender's address", () => {
-    // The reply-send facts gain `recipientSuppressed`, so it raises the head.
-    expect(MAX_SCHEMA_REVISION).toBe("20260918120000");
+  it("accepts the read-back millisecond fix after the Triage hardening", () => {
+    // Confirming an enrollment control read-back observed in the dispatch
+    // millisecond rewrites one function body: no table, signature or grant
+    // moves, so it raises the head and neither minimum.
+    expect(MAX_SCHEMA_REVISION).toBe("20260918140000");
     // The web's exact reader of the thread document rejects a document without
     // that key, and it reads the recipient on a sent reply in the history that
     // an earlier database leaves null.
