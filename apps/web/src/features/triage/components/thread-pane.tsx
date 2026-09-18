@@ -34,6 +34,7 @@ import { DeclineDialog } from "./decline-dialog";
 import { LabelControl, type TriageRelabelConfirmation } from "./label-control";
 import { MessageHistory, ThreadScrollBody } from "./message-history";
 import { NotInterestedDialog } from "./not-interested-dialog";
+import { ReplyComposer, type ReplyComposerClose } from "./reply-composer";
 import { SubmitDialog } from "./submit-dialog";
 import {
   TagPopover,
@@ -154,6 +155,17 @@ function ReadyThread({
     null,
   );
   const decisionReturnFocus = useRef<HTMLElement | null>(null);
+  // Null while closed. `kept` is the refused or failed send the Member chose
+  // to edit and resend (TS58); a later read never swaps what is being typed.
+  const [replyOpen, setReplyOpen] = useState<Readonly<{
+    kept: Readonly<{ sendId: string; text: string }> | null;
+  }> | null>(null);
+  // TS58's kept texts the Member has already acted on: sent again or discarded.
+  const [settledKeptSendIds, setSettledKeptSendIds] = useState<
+    ReadonlySet<string>
+  >(new Set());
+  const replyTrigger = useRef<HTMLElement | null>(null);
+  const replyFocusPending = useRef(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const overflowRef = useRef<HTMLButtonElement>(null);
   const changeTagRef = useRef<HTMLButtonElement>(null);
@@ -167,7 +179,10 @@ function ReadyThread({
   const model =
     conflict === null
       ? latest
-      : toTriageThreadView(latest.thread, latest.generatedAt, { conflict });
+      : toTriageThreadView(latest.thread, latest.generatedAt, {
+          conflict,
+          replySendEnabled: latest.replySendEnabled,
+        });
   const { thread } = model;
   const { conversationId, triageLockVersion, triageState } = thread;
   const recognised = model.recognition.kind === "recognised";
@@ -200,6 +215,17 @@ function ReadyThread({
   useEffect(() => {
     if (focusOnMount) headingRef.current?.focus({ preventScroll: true });
   }, [focusOnMount]);
+
+  useEffect(() => {
+    // The composer collapsed: focus goes back to Reply, which stays reachable
+    // with its reason while the send is confirmed.
+    if (!replyFocusPending.current) return;
+    replyFocusPending.current = false;
+    (replyTrigger.current?.isConnected
+      ? replyTrigger.current
+      : headingRef.current
+    )?.focus({ preventScroll: true });
+  });
 
   useEffect(() => {
     // Pressing the row of the thread TS1 selected opens it where it stands.
@@ -357,13 +383,37 @@ function ReadyThread({
     setTagOpen(true);
   }
 
+  const keptReply =
+    model.keptReply !== null && !settledKeptSendIds.has(model.keptReply.sendId)
+      ? model.keptReply
+      : null;
+  // TS58's Edit and resend: offered on the banner while no composer is open,
+  // so a refused send never reopens by itself on a reload.
+  const editKeptReply =
+    keptReply !== null &&
+    replyOpen === null &&
+    model.footer.kind === "action_row"
+      ? keptReply
+      : null;
   const history = <MessageHistory thread={thread} />;
   const banners = (
     <ThreadBanners
-      banners={model.banners}
+      banners={model.banners.filter(
+        (banner) =>
+          banner.kind !== "reply_not_sent" ||
+          !settledKeptSendIds.has(banner.sendId),
+      )}
       changeTagOffered={tagOffered}
       changeTagRef={changeTagRef}
       classifyAgainPending={classifyPending}
+      onEditKeptReply={
+        editKeptReply === null
+          ? null
+          : (trigger) => {
+              replyTrigger.current = trigger;
+              setReplyOpen({ kept: editKeptReply });
+            }
+      }
       onChangeTag={() => openTag(changeTagRef.current)}
       onTryAgain={() => void classifyAgain()}
     />
@@ -422,6 +472,27 @@ function ReadyThread({
     if (!open) setDecision(null);
   }
 
+  const replyButton =
+    footer.kind === "action_row" ? footer.buttons.reply : null;
+  // §J: Reply opens the composer, and TS58's Edit and resend opens it holding
+  // the refused text. Once the thread closes, the composer goes with the row.
+  const composerOpen = footer.kind === "action_row" && replyOpen !== null;
+
+  function openReply(trigger: HTMLElement) {
+    replyTrigger.current = trigger;
+    setReplyOpen({ kept: null });
+  }
+
+  function closeReply(result: ReplyComposerClose) {
+    const sendId = replyOpen?.kept?.sendId ?? null;
+    if (sendId !== null) {
+      setSettledKeptSendIds((current) => new Set(current).add(sendId));
+    }
+    setReplyOpen(null);
+    replyFocusPending.current = true;
+    if (result !== "discarded") refreshNow();
+  }
+
   return (
     <>
       <div className="shrink-0 px-4 pt-4">
@@ -476,9 +547,28 @@ function ReadyThread({
         {history}
         {banners}
         {threadErrorLine}
+        {composerOpen ? (
+          <ReplyComposer
+            key={conversationId}
+            keptText={replyOpen?.kept?.text ?? null}
+            model={model}
+            onClose={closeReply}
+            onRefresh={reload}
+            sendOff={
+              replyButton === null || replyButton.enabled
+                ? null
+                : replyButton.reason
+            }
+          />
+        ) : null}
       </ThreadScrollBody>
       {footer.kind === "unmatched" ? null : (
-        <ActionRow footer={footer} onDecide={decide} onReload={reload} />
+        <ActionRow
+          footer={footer}
+          onDecide={decide}
+          onReload={reload}
+          onReply={openReply}
+        />
       )}
       <SubmitDialog
         model={model}

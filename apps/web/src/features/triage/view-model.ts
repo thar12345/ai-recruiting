@@ -562,6 +562,18 @@ export type TriageBanner =
   | Readonly<{ kind: "stopping_at_provider" }>
   /** TS28. */
   | Readonly<{ kind: "stop_unconfirmed" }>
+  /** TS57: the send is queued or being sent; nothing is confirmed yet. */
+  | Readonly<{ kind: "reply_sending" }>
+  /** TS29: the provider's answer was lost; reconciliation settles it. */
+  | Readonly<{ kind: "reply_may_have_sent" }>
+  /** TS58: refused or failed; the composer reopens holding `sendId`'s text. */
+  | Readonly<{
+      candidateName: string | null;
+      companyName: string | null;
+      kind: "reply_not_sent";
+      reason: TriageReplyNotSentReason;
+      sendId: string;
+    }>
   /** TS30. */
   | Readonly<{
       alternateAddress: string | null;
@@ -571,6 +583,90 @@ export type TriageBanner =
     }>;
 
 const maximumBanners = 2;
+
+/** TS58's {reason}, from the send's recorded code. */
+export type TriageReplyNotSentReason =
+  | "could_not_send"
+  | "expired"
+  | "lost"
+  | "mailbox_unusable"
+  | "person_suppressed"
+  | "provider_disconnected"
+  | "provider_refused"
+  | "recipient_unverified";
+
+type ReplySendErrorCode = NonNullable<
+  NonNullable<TriageThreadView["actionRow"]["latestReplySend"]>["errorCode"]
+>;
+
+export function toTriageReplyNotSentReason(
+  code: ReplySendErrorCode | null,
+): TriageReplyNotSentReason {
+  switch (code) {
+    case "person_suppressed":
+    case "mailbox_unusable":
+    case "provider_disconnected":
+    case "recipient_unverified":
+      return code;
+    case "send_expired":
+      return "expired";
+    case "provider_lost_no_evidence":
+      return "lost";
+    case "provider_conflict":
+    case "provider_rate_limited":
+    case "provider_request_invalid":
+    case "provider_unauthorized":
+      return "provider_refused";
+    case null:
+      return "could_not_send";
+    default:
+      return unhandled(code, "could_not_send");
+  }
+}
+
+/**
+ * The reply send this thread is waiting on or last lost, when the read says
+ * reply sending is available. A sibling thread's send is that thread's to show.
+ */
+function replySendBanner(thread: TriageThreadView): TriageBanner | null {
+  const send = thread.actionRow.latestReplySend;
+  if (!thread.availability.replySend || send === null || !send.onThisThread) {
+    return null;
+  }
+  if (send.ambiguous) return Object.freeze({ kind: "reply_may_have_sent" });
+  if (send.live) return Object.freeze({ kind: "reply_sending" });
+  if (send.status === "refused" || send.status === "failed") {
+    return Object.freeze({
+      candidateName: thread.candidate?.name ?? null,
+      companyName: thread.companyName,
+      kind: "reply_not_sent",
+      reason: toTriageReplyNotSentReason(send.errorCode),
+      sendId: send.sendId,
+    });
+  }
+  return null;
+}
+
+/**
+ * TS58's kept text: the composer reopens holding what the Member wrote. Null
+ * unless the thread's newest send was refused or failed.
+ */
+export type TriageKeptReply = Readonly<{ sendId: string; text: string }>;
+
+function toKeptReply(thread: TriageThreadView): TriageKeptReply | null {
+  const send = thread.actionRow.latestReplySend;
+  if (
+    !thread.availability.replySend ||
+    send === null ||
+    !send.onThisThread ||
+    send.live ||
+    (send.status !== "refused" && send.status !== "failed") ||
+    send.bodyText === null
+  ) {
+    return null;
+  }
+  return Object.freeze({ sendId: send.sendId, text: send.bodyText });
+}
 
 /**
  * Phase-3 facts arrive typed `null` until their migration widens them, so a
@@ -679,6 +775,10 @@ export function toTriageBanners(
   conflict: TriageThreadConflict | null,
 ): readonly TriageBanner[] {
   const banners: TriageBanner[] = [];
+  // The reply send leads: its state decides whether Reply is on, and it must
+  // not be the banner the two-banner limit drops.
+  const reply = replySendBanner(thread);
+  if (reply !== null) banners.push(reply);
   if (thread.facts.currentLabelSource === "ai" && thread.label.current) {
     banners.push({
       kind: "ai_label",
@@ -713,14 +813,30 @@ export type TriageActionDisabledReason =
   /** TS33. */
   | Readonly<{ changedByDisplayName: string | null; kind: "conflict" }>
   /**
-   * A decision this read cannot offer yet: Reply until reply sending lands,
-   * and any decision whose facts an older read marks unavailable.
+   * A decision this read cannot offer yet: any decision whose facts an older
+   * read marks unavailable.
    */
   | Readonly<{ kind: "not_available_yet" }>
   /** §F Submit: a submission for this candidacy is already with the client. */
   | Readonly<{ kind: "submission_in_flight" }>
   /** §F Not interested: the Person is already suppressed at the Company. */
-  | Readonly<{ companyName: string | null; kind: "already_suppressed" }>;
+  | Readonly<{ companyName: string | null; kind: "already_suppressed" }>
+  /** §F Reply: `TRIAGE_REPLY_SEND_ENABLED` is off in this web runtime. */
+  | Readonly<{ kind: "reply_send_disabled" }>
+  /** §F Reply: the thread's mailbox is retired or otherwise unusable. */
+  | Readonly<{ kind: "mailbox_unusable" }>
+  /** §F Reply: the Instantly connection is not connected. */
+  | Readonly<{ kind: "provider_disconnected" }>
+  /** §F Reply: the Person is suppressed at the Company. */
+  | Readonly<{ companyName: string | null; kind: "person_suppressed" }>
+  /** §F Reply: TS57 or TS29 on this thread. */
+  | Readonly<{ kind: "reply_in_flight" }>
+  /** One live send per candidacy: another thread's send is being confirmed. */
+  | Readonly<{ kind: "reply_in_flight_elsewhere" }>
+  /** The reply came from an address nobody stored, so suppression cannot be checked. */
+  | Readonly<{ kind: "recipient_unverified" }>
+  /** No inbound reply with a subject to answer under. */
+  | Readonly<{ kind: "no_inbound_to_answer" }>;
 
 export type TriageActionButton =
   | Readonly<{ enabled: true }>
@@ -820,8 +936,12 @@ export type TriageThreadViewModel = Readonly<{
   classifyAgainOffered: boolean;
   footer: TriageThreadFooter;
   generatedAt: string;
+  /** TS58: what a refused or failed send kept, for the composer to reopen. */
+  keptReply: TriageKeptReply | null;
   labelControl: TriageLabelControl;
   recognition: TriageStateRecognition;
+  /** The web runtime's reply-send gate, carried so a re-derivation keeps it. */
+  replySendEnabled: boolean;
   /** Header pill; TS56 draws Status unavailable with its raw code. */
   statePill: TriageStatePill | null;
   /** Null for an unrecognised state: the screen does not guess a tab. */
@@ -896,10 +1016,58 @@ function toRecordedReasons(
   });
 }
 
+/**
+ * §F Reply, in the order a Member can act on: the gate, a send being
+ * confirmed, then what would refuse a new one. A health halt or a paused
+ * campaign blocks nothing (T24): the read's `mailboxUsable` already allows both.
+ */
+function replyButton(
+  thread: TriageThreadView,
+  replySendEnabled: boolean,
+): TriageActionButton {
+  const { actionRow } = thread;
+  if (!thread.availability.replySend) return notAvailableYet;
+  if (!replySendEnabled) return disabled({ kind: "reply_send_disabled" });
+  const send = actionRow.latestReplySend;
+  if (send !== null && send.onThisThread && (send.live || send.ambiguous)) {
+    return disabled({ kind: "reply_in_flight" });
+  }
+  if (
+    actionRow.replySendBlockedBySiblingThread === true ||
+    (send !== null && !send.onThisThread && (send.live || send.ambiguous))
+  ) {
+    return disabled({ kind: "reply_in_flight_elsewhere" });
+  }
+  if (thread.candidate?.suppressed === true) {
+    return disabled({
+      companyName: thread.companyName,
+      kind: "person_suppressed",
+    });
+  }
+  if (actionRow.mailboxUsable !== true) {
+    return disabled({ kind: "mailbox_unusable" });
+  }
+  if (actionRow.providerConnected !== true) {
+    return disabled({ kind: "provider_disconnected" });
+  }
+  if (actionRow.recipientUnverified === true) {
+    return disabled({ kind: "recipient_unverified" });
+  }
+  if (
+    actionRow.replyComposer === null ||
+    actionRow.replyComposer.subject === null ||
+    actionRow.replyComposer.answerableReplyMessageId === null
+  ) {
+    return disabled({ kind: "no_inbound_to_answer" });
+  }
+  return enabled;
+}
+
 function toFooter(
   thread: TriageThreadView,
   recognition: TriageStateRecognition,
   conflict: TriageThreadConflict | null,
+  replySendEnabled: boolean,
 ): TriageThreadFooter {
   if (recognition.kind === "unrecognised") {
     return allDisabled({ kind: "unknown_state" });
@@ -944,8 +1112,7 @@ function toFooter(
             kind: "already_suppressed",
           })
         : enabled,
-    // Reply sending is phase 3.
-    reply: notAvailableYet,
+    reply: replyButton(thread, replySendEnabled),
     submit: !availability.submission
       ? notAvailableYet
       : thread.actionRow.submissionInFlight === true
@@ -997,28 +1164,33 @@ function toLabelControl(
 }
 
 /**
- * Maps the thread read's facts alone. `conflict` is the one input the read
- * cannot carry: pass it after a command is refused as `triage_conflict`.
+ * Maps the thread read's facts. `conflict` and `replySendEnabled` are the
+ * inputs the read cannot carry: a conflict is passed after a command is refused
+ * as `triage_conflict`, and the reply-send gate is web runtime configuration
+ * (closed when omitted).
  */
 export function toTriageThreadView(
   thread: TriageThreadView,
   generatedAt: string,
-  options: Readonly<{ conflict: TriageThreadConflict | null }> = {
-    conflict: null,
-  },
+  options: Readonly<{
+    conflict?: TriageThreadConflict | null;
+    replySendEnabled?: boolean;
+  }> = {},
 ): TriageThreadViewModel {
+  const conflict = options.conflict ?? null;
+  const replySendEnabled = options.replySendEnabled ?? false;
   const recognition = recogniseTriageThreadFacts(thread.facts);
   const recognised = recognition.kind === "recognised";
   return Object.freeze({
-    banners: recognised
-      ? toTriageBanners(thread, options.conflict)
-      : Object.freeze([]),
+    banners: recognised ? toTriageBanners(thread, conflict) : Object.freeze([]),
     classifyAgainOffered:
-      recognised && isClassifyAgainOffered(thread, options.conflict),
-    footer: toFooter(thread, recognition, options.conflict),
+      recognised && isClassifyAgainOffered(thread, conflict),
+    footer: toFooter(thread, recognition, conflict, replySendEnabled),
     generatedAt,
-    labelControl: toLabelControl(thread, recognition, options.conflict),
+    keptReply: recognised ? toKeptReply(thread) : null,
+    labelControl: toLabelControl(thread, recognition, conflict),
     recognition,
+    replySendEnabled,
     statePill: toTriageStatePill(thread.facts, { showClosed: true }),
     tab: recognised ? deriveTriageInboxTab(thread.facts) : null,
     thread,

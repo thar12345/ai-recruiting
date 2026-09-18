@@ -1,6 +1,7 @@
 import "server-only";
 
 import { runTriageRead, triageReadRefused } from "./triage-read";
+import { triageReplySendEnabled } from "./triage-runtime-availability.server";
 import {
   toTriageThreadView,
   type TriageRegionData,
@@ -22,7 +23,9 @@ export async function loadTriageThreadData(
       case "loaded":
         return Object.freeze({
           status: "ready" as const,
-          view: toTriageThreadView(result.thread, result.generatedAt),
+          view: toTriageThreadView(result.thread, result.generatedAt, {
+            replySendEnabled: triageReplySendEnabled(),
+          }),
         });
       case "not_found":
       case "invalid_request":

@@ -32,7 +32,8 @@ function reasonKey(reason: TriageActionDisabledReason): string {
     case "conflict":
       return `conflict:${reason.changedByDisplayName ?? ""}`;
     case "already_suppressed":
-      return `already_suppressed:${reason.companyName ?? ""}`;
+    case "person_suppressed":
+      return `${reason.kind}:${reason.companyName ?? ""}`;
     default:
       return reason.kind;
   }
@@ -49,6 +50,10 @@ export function actionReasonText(
         : t("actions.reason.conflict", { name: reason.changedByDisplayName });
     case "already_suppressed":
       return t("actions.reason.already_suppressed", {
+        company: reason.companyName ?? t("people.thisCompany"),
+      });
+    case "person_suppressed":
+      return t("actions.reason.person_suppressed", {
         company: reason.companyName ?? t("people.thisCompany"),
       });
     default:
@@ -213,13 +218,14 @@ function ClosedFooter({
 /**
  * §F, pinned under the thread. A disabled button stays focusable so its
  * reason, in its description and on a line beneath the row, is reachable by
- * keyboard. Submit, Decline and Not interested open their dialogs; Reply has
- * no command until reply sending lands.
+ * keyboard. Submit, Decline and Not interested open their dialogs; Reply opens
+ * the inline composer (§J).
  */
 export function ActionRow({
   footer,
   onDecide,
   onReload,
+  onReply,
 }: {
   footer: Exclude<TriageThreadFooter, { kind: "unmatched" }>;
   /** Absent where no decision can be offered: the unmatched workspace. */
@@ -228,6 +234,8 @@ export function ActionRow({
     trigger: HTMLButtonElement,
   ) => void;
   onReload: () => void;
+  /** Absent where Reply is never offered. */
+  onReply?: (trigger: HTMLButtonElement) => void;
 }) {
   const t = useTranslations("Product.Triage");
   const reasonIdPrefix = useId();
@@ -265,8 +273,9 @@ export function ActionRow({
                 )}
                 key={name}
                 onClick={(event) => {
-                  if (!button.enabled || name === "reply") return;
-                  onDecide?.(name, event.currentTarget);
+                  if (!button.enabled) return;
+                  if (name === "reply") onReply?.(event.currentTarget);
+                  else onDecide?.(name, event.currentTarget);
                 }}
                 type="button"
                 variant={buttonVariants[name]}

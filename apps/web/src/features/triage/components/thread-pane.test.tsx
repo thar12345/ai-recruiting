@@ -36,6 +36,12 @@ const submitActions = vi.hoisted(() => ({
   submitFromTriageAction: vi.fn(),
 }));
 vi.mock("@/features/triage/triage-submit-actions", () => submitActions);
+const replyActions = vi.hoisted(() => ({
+  loadReplyDraftStateAction: vi.fn(),
+  requestReplyDraftAction: vi.fn(),
+  sendTriageReplyAction: vi.fn(),
+}));
+vi.mock("@/features/triage/triage-reply-actions", () => replyActions);
 const unmatchedActions = vi.hoisted(() => ({
   dismissUnmatchedReplyAction: vi.fn(),
   linkUnmatchedReplyAction: vi.fn(),
@@ -1902,5 +1908,336 @@ describe("Decline and Not interested (§G, §H, flows D1–D5, N1–N3)", () => 
     fireEvent.click(within(dialog).getByRole("button", { name: "Decline" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(refresher.refreshNow).toHaveBeenCalled();
+  });
+});
+
+describe("Reply (§J, TS29, TS57, TS58, flows R1, R7–R9, R11)", () => {
+  const sendId = "c0000000-0000-4000-8000-0000000000aa";
+
+  function replyThread(
+    actionRow: Partial<TriageThreadView["actionRow"]> = {},
+    overrides: Partial<TriageThreadView> = {},
+  ): TriageThreadView {
+    return thread(
+      { currentLabelSource: "member" },
+      {
+        actionRow: {
+          latestReplySend: null,
+          mailboxUsable: true,
+          providerConnected: true,
+          recipientUnverified: false,
+          replyComposer: {
+            answerableReplyMessageId: reply.messageId,
+            sender: {
+              address: "sarah@warpcareers.example",
+              firstName: "Sarah",
+              lastName: "Chen",
+              title: "Head of Talent",
+            },
+            subject: "Re: Founding sales at Warp",
+          },
+          replySendBlockedBySiblingThread: false,
+          submissionInFlight: false,
+          ...actionRow,
+        },
+        availability: {
+          closingDetails: true,
+          replySend: true,
+          submission: true,
+          unmatchedLinking: true,
+        },
+        ...overrides,
+      },
+    );
+  }
+
+  function readyReply(
+    view: TriageThreadView,
+    replySendEnabled = true,
+  ): TriageRegionData<TriageThreadViewModel> {
+    return {
+      status: "ready",
+      view: toTriageThreadView(view, generatedAt, { replySendEnabled }),
+    };
+  }
+
+  function send(
+    overrides: Partial<
+      NonNullable<TriageThreadView["actionRow"]["latestReplySend"]>
+    >,
+  ): NonNullable<TriageThreadView["actionRow"]["latestReplySend"]> {
+    return {
+      ambiguous: false,
+      bodyText: null,
+      createdAt: generatedAt,
+      errorCode: null,
+      live: false,
+      onThisThread: true,
+      sendId,
+      sentAt: null,
+      sentByMemberDisplayName: "Hayk",
+      status: "queued",
+      ...overrides,
+    };
+  }
+
+  function replyButton() {
+    return within(decisions()).getByRole("button", { name: "Reply" });
+  }
+
+  function composer() {
+    return screen.queryByRole("group", { name: "Reply to Dana Fox" });
+  }
+
+  beforeEach(() => {
+    replyActions.loadReplyDraftStateAction.mockResolvedValue({
+      draft: { draft: null, kind: "drafting" },
+      status: "loaded",
+    });
+  });
+
+  it("R1: Reply opens the composer above the row, and Discard returns focus to Reply", async () => {
+    renderPane(readyReply(replyThread()));
+    expect(replyButton()).not.toHaveAttribute("aria-disabled");
+    expect(composer()).toBeNull();
+
+    fireEvent.click(replyButton());
+    const opened = composer();
+    expect(opened).not.toBeNull();
+    await waitFor(() =>
+      expect(
+        within(opened as HTMLElement).getByRole("textbox", {
+          name: "Your reply",
+        }),
+      ).toHaveFocus(),
+    );
+    expect(decisions()).toBeVisible();
+
+    fireEvent.click(
+      within(opened as HTMLElement).getByRole("button", { name: "Discard" }),
+    );
+    expect(composer()).toBeNull();
+    await waitFor(() => expect(replyButton()).toHaveFocus());
+    expect(replyActions.sendTriageReplyAction).not.toHaveBeenCalled();
+  });
+
+  it("R7: a queued send collapses the composer and reads the thread again", async () => {
+    replyActions.sendTriageReplyAction.mockResolvedValue({ status: "queued" });
+    renderPane(readyReply(replyThread()));
+    fireEvent.click(replyButton());
+    const opened = composer() as HTMLElement;
+    fireEvent.click(
+      within(opened).getByRole("button", { name: "Write it myself" }),
+    );
+    fireEvent.change(
+      within(opened).getByRole("textbox", { name: "Your reply" }),
+      {
+        target: { value: "Tuesday at ten works." },
+      },
+    );
+    fireEvent.click(within(opened).getByRole("button", { name: "Send reply" }));
+    await waitFor(() => expect(composer()).toBeNull());
+    expect(refresher.refreshNow).toHaveBeenCalled();
+    await waitFor(() => expect(replyButton()).toHaveFocus());
+  });
+
+  it("TS57: Sending your reply… with Reply off and its reason", () => {
+    renderPane(
+      readyReply(
+        replyThread({
+          latestReplySend: send({ live: true, status: "queued" }),
+        }),
+      ),
+    );
+    expect(screen.getByText("Sending your reply…")).toBeVisible();
+    expect(replyButton()).toHaveAttribute("aria-disabled", "true");
+    expect(replyButton()).toHaveAccessibleDescription(
+      "Reply is off while we confirm the last one.",
+    );
+    fireEvent.click(replyButton());
+    expect(composer()).toBeNull();
+  });
+
+  it("TS29 and TS44: a lost provider answer keeps Reply off", () => {
+    renderPane(
+      readyReply(
+        replyThread({
+          latestReplySend: send({
+            ambiguous: true,
+            live: true,
+            status: "ambiguous",
+          }),
+        }),
+      ),
+    );
+    expect(
+      screen.getByText(
+        "Your reply may have been sent. We are checking with Instantly and will not send it twice.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("Sending your reply…")).toBeNull();
+    expect(replyButton()).toHaveAccessibleDescription(
+      "Reply is off while we confirm the last one.",
+    );
+  });
+
+  it("R8: the sent reply appears in the history with the Member who sent it", () => {
+    const sent = message({
+      body: "Tuesday at ten works.\n\nSarah Chen\nHead of Talent @ Warp",
+      occurredAt: "2026-09-05T10:00:00.000Z",
+      // The mailbox rides the `from` participant of a Member-attributed reply,
+      // which the read projects here; the thread carries no receiving address.
+      senderAddress: "sarah@warpcareers.example",
+      senderDisplayName: "Hayk",
+      senderKind: "member",
+      stepCount: null,
+      stepPosition: null,
+    });
+    renderPane(
+      readyReply(
+        replyThread(
+          {
+            latestReplySend: send({
+              sentAt: "2026-09-05T10:00:00.000Z",
+              status: "sent",
+            }),
+          },
+          {
+            messages: [message(), reply, sent],
+            receivingMailboxAddress: null,
+          },
+        ),
+      ),
+    );
+    expect(
+      screen.getByText(
+        "Sarah Chen · sarah@warpcareers.example · Sep 5 · Reply sent by Hayk",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("Sending your reply…")).toBeNull();
+    expect(replyButton()).not.toHaveAttribute("aria-disabled");
+  });
+
+  const refusedSend = () =>
+    send({
+      bodyText: "Tuesday at ten works.",
+      errorCode: "person_suppressed",
+      status: "refused",
+    });
+  const refusedLine =
+    "Your reply was not sent: Dana is suppressed at Warp. Your text is kept below.";
+
+  it("R9 and TS58: a refused send offers Edit and resend, which opens the composer holding the text", async () => {
+    renderPane(
+      readyReply(
+        replyThread(
+          { latestReplySend: refusedSend() },
+          {
+            candidate: {
+              currentCompanyName: "Plaid",
+              currentTitle: "SDR II",
+              name: "Dana Fox",
+              suppressed: true,
+            },
+          },
+        ),
+      ),
+    );
+    expect(screen.getByText(refusedLine)).toBeVisible();
+    // Never reopened by a read: a reload after Discard shows only the banner.
+    expect(composer()).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit and resend" }));
+    const opened = composer() as HTMLElement;
+    const text = within(opened).getByRole("textbox", { name: "Your reply" });
+    expect(text).toHaveValue("Tuesday at ten works.");
+    await waitFor(() => expect(text).toHaveFocus());
+    expect(
+      screen.queryByRole("button", { name: "Edit and resend" }),
+    ).toBeNull();
+    expect(replyActions.requestReplyDraftAction).not.toHaveBeenCalled();
+    const sendReply = within(opened).getByRole("button", {
+      name: "Send reply",
+    });
+    expect(sendReply).toBeDisabled();
+    expect(sendReply).toHaveAccessibleDescription(
+      "Suppression is checked again before this goes out. Reply is off: this person is suppressed at Warp.",
+    );
+
+    fireEvent.click(within(opened).getByRole("button", { name: "Discard" }));
+    expect(composer()).toBeNull();
+    expect(screen.queryByText(refusedLine)).toBeNull();
+  });
+
+  it("keeps a Member's typing when another Member's send on the thread fails", async () => {
+    const { rerender } = renderPane(readyReply(replyThread()));
+    fireEvent.click(replyButton());
+    const opened = composer() as HTMLElement;
+    fireEvent.click(
+      await within(opened).findByRole("button", { name: "Write it myself" }),
+    );
+    fireEvent.change(
+      within(opened).getByRole("textbox", { name: "Your reply" }),
+      { target: { value: "My own words." } },
+    );
+
+    rerender(
+      <ThreadPane
+        listHref="/triage"
+        thread={{
+          status: "ready",
+          view: toTriageThreadView(
+            replyThread({ latestReplySend: refusedSend() }),
+            "2026-09-16T10:05:00.000Z",
+            { replySendEnabled: true },
+          ),
+        }}
+        threadId={conversationId}
+      />,
+    );
+    expect(screen.getByText(refusedLine)).toBeVisible();
+    expect(
+      within(composer() as HTMLElement).getByRole("textbox", {
+        name: "Your reply",
+      }),
+    ).toHaveValue("My own words.");
+  });
+
+  it.each([
+    [
+      "the gate is off",
+      replyThread(),
+      false,
+      "Reply is off: reply sending is not enabled here.",
+    ],
+    [
+      "the mailbox is unusable",
+      replyThread({ mailboxUsable: false }),
+      true,
+      "Reply is off: this mailbox is not usable.",
+    ],
+    [
+      "Instantly is disconnected",
+      replyThread({ providerConnected: false }),
+      true,
+      "Reply is off: Instantly is not connected.",
+    ],
+    [
+      "the recipient is unverified",
+      replyThread({ recipientUnverified: true }),
+      true,
+      "Reply is off: they wrote from an address we never wrote to, so suppression cannot be checked.",
+    ],
+    [
+      "a sibling thread's send is live",
+      replyThread({ replySendBlockedBySiblingThread: true }),
+      true,
+      "Reply is off while we confirm a reply on another thread with this candidate.",
+    ],
+  ] as const)("keeps Reply off when %s", (_, view, enabled, reason) => {
+    renderPane(readyReply(view, enabled));
+    expect(replyButton()).toHaveAttribute("aria-disabled", "true");
+    expect(replyButton()).toHaveAccessibleDescription(reason);
+    expect(within(decisions()).getByText(reason)).toBeVisible();
   });
 });

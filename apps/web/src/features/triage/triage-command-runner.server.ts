@@ -21,13 +21,17 @@ export type TriageOperation =
   | "classify_again"
   | "close_not_interested"
   | "decline"
+  | "discard_reply_draft"
   | "dismiss_unmatched"
   | "link_unmatched"
   | "load_note_draft"
+  | "load_reply_draft"
   | "open"
   | "relabel"
   | "request_note_draft"
+  | "request_reply_draft"
   | "search_unmatched"
+  | "send_reply"
   | "submit"
   | "tag";
 

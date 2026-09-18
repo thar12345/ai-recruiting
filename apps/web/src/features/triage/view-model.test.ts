@@ -28,6 +28,51 @@ const phaseTwo = Object.freeze({
   unmatchedLinking: true,
 });
 
+/** What migration 3's thread read says is available. */
+const phaseThree = Object.freeze({ ...phaseTwo, replySend: true });
+
+const sendId = "c0000000-0000-4000-8000-0000000000aa";
+
+/** The action row of a thread a reply can be sent from. */
+const replyReady = Object.freeze({
+  latestReplySend: null,
+  mailboxUsable: true,
+  providerConnected: true,
+  recipientUnverified: false,
+  replyComposer: Object.freeze({
+    answerableReplyMessageId: "c0000000-0000-4000-8000-000000000004",
+    sender: Object.freeze({
+      address: "sarah@warpcareers.example",
+      firstName: "Sarah",
+      lastName: "Chen",
+      title: "Head of Talent",
+    }),
+    subject: "Re: Synthetic subject",
+  }),
+  replySendBlockedBySiblingThread: false,
+  submissionInFlight: false,
+});
+
+function send(
+  overrides: Partial<
+    NonNullable<TriageThreadView["actionRow"]["latestReplySend"]>
+  > = {},
+): NonNullable<TriageThreadView["actionRow"]["latestReplySend"]> {
+  return {
+    ambiguous: false,
+    bodyText: null,
+    createdAt: generatedAt,
+    errorCode: null,
+    live: false,
+    onThisThread: true,
+    sendId,
+    sentAt: null,
+    sentByMemberDisplayName: "Hayk",
+    status: "queued",
+    ...overrides,
+  };
+}
+
 function facts(overrides: Partial<TriageThreadFacts> = {}): TriageThreadFacts {
   return {
     classificationJobLive: false,
@@ -851,6 +896,172 @@ describe("§F action row, §C label control and §K footer", () => {
         submit: conflict,
       },
     });
+  });
+
+  it("T24 offers Reply by the read's send facts, each block with its reason", () => {
+    const reply = (
+      actionRow: Partial<TriageThreadView["actionRow"]>,
+      options: Readonly<{
+        replySendEnabled?: boolean;
+        suppressed?: boolean;
+        availability?: TriageThreadView["availability"];
+      }> = {},
+    ) => {
+      const base = thread();
+      const view = toTriageThreadView(
+        thread(
+          {},
+          {
+            actionRow: { ...replyReady, ...actionRow },
+            availability: options.availability ?? phaseThree,
+            candidate: {
+              ...(base.candidate ?? {
+                currentCompanyName: null,
+                currentTitle: null,
+                name: "",
+                suppressed: false,
+              }),
+              suppressed: options.suppressed ?? false,
+            },
+          },
+        ),
+        generatedAt,
+        { replySendEnabled: options.replySendEnabled ?? true },
+      );
+      return view.footer.kind === "action_row"
+        ? view.footer.buttons.reply
+        : null;
+    };
+    const off = (reason: Readonly<Record<string, unknown>>) => ({
+      enabled: false,
+      reason,
+    });
+
+    // A health halt and a paused campaign leave the mailbox usable (T24).
+    expect(reply({})).toEqual({ enabled: true });
+    expect(reply({}, { availability: phaseTwo })).toEqual(
+      off({ kind: "not_available_yet" }),
+    );
+    expect(reply({}, { replySendEnabled: false })).toEqual(
+      off({ kind: "reply_send_disabled" }),
+    );
+    expect(reply({ mailboxUsable: false })).toEqual(
+      off({ kind: "mailbox_unusable" }),
+    );
+    expect(reply({ providerConnected: false })).toEqual(
+      off({ kind: "provider_disconnected" }),
+    );
+    expect(reply({}, { suppressed: true })).toEqual(
+      off({ companyName: "Synthetic Co", kind: "person_suppressed" }),
+    );
+    expect(reply({ recipientUnverified: true })).toEqual(
+      off({ kind: "recipient_unverified" }),
+    );
+    expect(
+      reply({ replyComposer: { ...replyReady.replyComposer, subject: null } }),
+    ).toEqual(off({ kind: "no_inbound_to_answer" }));
+    for (const status of ["queued", "claimed"] as const) {
+      expect(reply({ latestReplySend: send({ live: true, status }) })).toEqual(
+        off({ kind: "reply_in_flight" }),
+      );
+    }
+    expect(
+      reply({
+        latestReplySend: send({
+          ambiguous: true,
+          live: true,
+          status: "ambiguous",
+        }),
+      }),
+    ).toEqual(off({ kind: "reply_in_flight" }));
+    expect(
+      reply({
+        latestReplySend: send({
+          live: true,
+          onThisThread: false,
+          status: "queued",
+        }),
+        replySendBlockedBySiblingThread: true,
+      }),
+    ).toEqual(off({ kind: "reply_in_flight_elsewhere" }));
+    // A send in flight outranks what would refuse the next one.
+    expect(
+      reply(
+        { latestReplySend: send({ live: true, status: "queued" }) },
+        { suppressed: true },
+      ),
+    ).toEqual(off({ kind: "reply_in_flight" }));
+    expect(
+      reply({ latestReplySend: send({ status: "sent", sentAt: generatedAt }) }),
+    ).toEqual({ enabled: true });
+  });
+
+  it("TS57, TS29 and TS58 lead the banners and a refused send keeps its text", () => {
+    const view = (latestReplySend: ReturnType<typeof send>) =>
+      toTriageThreadView(
+        thread(
+          {},
+          {
+            actionRow: { ...replyReady, latestReplySend },
+            availability: phaseThree,
+          },
+        ),
+        generatedAt,
+        { replySendEnabled: true },
+      );
+
+    const queued = view(send({ live: true, status: "queued" }));
+    expect(queued.banners.map((banner) => banner.kind)).toEqual([
+      "reply_sending",
+      "ai_label",
+    ]);
+    expect(queued.keptReply).toBeNull();
+    expect(
+      view(send({ ambiguous: true, live: true, status: "ambiguous" }))
+        .banners[0],
+    ).toEqual({ kind: "reply_may_have_sent" });
+
+    const refused = view(
+      send({
+        bodyText: "Tuesday works.",
+        errorCode: "person_suppressed",
+        status: "refused",
+      }),
+    );
+    expect(refused.banners[0]).toEqual({
+      candidateName: "Synthetic Candidate",
+      companyName: "Synthetic Co",
+      kind: "reply_not_sent",
+      reason: "person_suppressed",
+      sendId,
+    });
+    expect(refused.keptReply).toEqual({ sendId, text: "Tuesday works." });
+
+    for (const [errorCode, reason] of [
+      ["send_expired", "expired"],
+      ["provider_lost_no_evidence", "lost"],
+      ["provider_request_invalid", "provider_refused"],
+      ["mailbox_unusable", "mailbox_unusable"],
+      ["recipient_unverified", "recipient_unverified"],
+      [null, "could_not_send"],
+    ] as const) {
+      expect(
+        view(send({ bodyText: "Hi", errorCode, status: "failed" })).banners[0],
+      ).toMatchObject({ kind: "reply_not_sent", reason });
+    }
+
+    const sent = view(send({ sentAt: generatedAt, status: "sent" }));
+    expect(sent.banners.map((banner) => banner.kind)).toEqual(["ai_label"]);
+    expect(sent.keptReply).toBeNull();
+
+    // A sibling thread's send is that thread's to show.
+    const elsewhere = view(
+      send({ bodyText: "Hi", onThisThread: false, status: "failed" }),
+    );
+    expect(elsewhere.banners.map((banner) => banner.kind)).toEqual([
+      "ai_label",
+    ]);
+    expect(elsewhere.keptReply).toBeNull();
   });
 
   it("first names come from the full name's first word", () => {

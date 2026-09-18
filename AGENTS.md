@@ -239,8 +239,26 @@ candidate, so outside seeded tests the dialog says there is no stored profile
 and the note is written by hand. `private.submit_from_triage` closes the thread
 as Submitted and holds the submission as `awaiting_delivery` with a frozen
 transcript and LinkedIn URL; the candidacy does not move and nothing is posted
-to Slack. The Role overview's Submissions card is still fixture-backed. Reply
-stays disabled and nothing sends a reply. `send-triage-reply-v1` consumes
+to Slack. The Role overview's Submissions card is still fixture-backed. With
+the web runtime's exact-`1` `TRIAGE_REPLY_SEND_ENABLED` open, Reply is offered
+from the thread read's send facts — off with its reason while the gate is
+closed, the mailbox is retired or unusable, Instantly is disconnected, the
+Person is suppressed, the reply came from an unverified address, or a send on
+this or a sibling thread of the candidacy is live or ambiguous, and never off
+for a health halt or a paused campaign. It opens an inline composer that
+drafts through `private.request_message_draft` with kind `candidate_reply`,
+polls the draft, prefills only a draft whose source reply is the one a send
+would answer (asking for a new one only when none is), records a
+regeneration's complaint as `draft_regenerate`, marks a discarded draft
+through `private.discard_message_draft`,
+never replaces edited text, and checks the text with the domain reply-body
+sanitiser in the browser and again on the server before
+`private.request_triage_reply_send` queues the send and its outbox row. The
+thread then reads Sending your reply… with Reply off, the sent reply in the
+history with the Member who sent it, a refused or failed send's reason with Edit
+and resend reopening the composer holding the text, or TS29 while an ambiguous send is
+reconciled; the reply draft prompt is still seeded inactive, so without it the
+reply is written by hand. `send-triage-reply-v1` consumes
 `provena/triage-reply.send.requested.v1`: it claims the send, re-checking
 suppression, the recipient and the mailbox, appends the closing
 `composeSenderClosing` composes, and calls Instantly's `emails.replyTo` once as
@@ -251,9 +269,9 @@ and records an ambiguous send found in the mailbox's sent history by thread,
 subject, text and window, failing it after two passes with its task open. All
 of it is inert unless the exact-`1` `TRIAGE_REPLY_SEND_ENABLED` gate,
 `INSTANTLY_PROVIDER_EXECUTION_ENABLED` and the Instantly key are all present on
-workflows, and it stays off until the owner-run reply spike has passed; no
-screen requests a send yet. Hosted web deploys forward both gates
-from repository variables.
+workflows, and it stays off on both apps until the owner-run reply spike and
+the TRI-17 drill have passed. Hosted web deploys forward the Triage gates from
+repository variables.
 
 An active Member can request an exact Role-and-enrollment-bound Stop or resume an enrollment
 paused only because its mailbox was unusable. Both append scoped, immutable
