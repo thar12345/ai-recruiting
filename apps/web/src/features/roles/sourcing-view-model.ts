@@ -68,8 +68,7 @@ export type SourcingApprovalView =
 
 /** Why the Approve control is disabled; empty and unapproved fail closed. */
 export type SourcingApprovalBlockedReason =
-  | "brain_not_approved"
-  | "empty_strategy";
+  "brain_not_approved" | "empty_strategy";
 
 /** Why Undo is disabled: a search is running against this Role's strategy. */
 export type SourcingUndoBlockedReason = "run_active";

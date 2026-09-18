@@ -137,9 +137,7 @@ describe("SourcingControls", () => {
         }}
       />,
     );
-    expect(
-      screen.getByRole("button", { name: "Undo approval" }),
-    ).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Undo approval" })).toBeEnabled();
     expect(screen.getByText(/Sam Whitfield/u)).toBeInTheDocument();
     expect(
       screen.getByText("Running a search isn't available yet."),

@@ -619,7 +619,8 @@ describe("setSourcingStrategyApproval", () => {
   });
 
   it("refuses without calling the door when the version pointer is stale", async () => {
-    const setApproval = vi.fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>();
+    const setApproval =
+      vi.fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>();
     const result = await setSourcingStrategyApproval(
       port({
         loadSourcingWorkspace: vi
@@ -642,7 +643,8 @@ describe("setSourcingStrategyApproval", () => {
   });
 
   it("refuses without calling the door when there is no current version", async () => {
-    const setApproval = vi.fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>();
+    const setApproval =
+      vi.fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>();
     const result = await setSourcingStrategyApproval(
       port({
         loadSourcingWorkspace: vi
@@ -670,7 +672,8 @@ describe("setSourcingStrategyApproval", () => {
       ranking: Object.freeze([]),
       sort: "stable",
     });
-    const setApproval = vi.fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>();
+    const setApproval =
+      vi.fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>();
     const result = await setSourcingStrategyApproval(
       port({
         loadSourcingWorkspace: vi

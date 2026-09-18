@@ -33,9 +33,7 @@ type Translate = ReturnType<typeof useTranslations<"Product.Role.sourcing">>;
 
 /** F5's one combined disabled-reason vocabulary for Approve and Undo alike. */
 type SourcingControlBlockedReason =
-  | "archived"
-  | SourcingApprovalBlockedReason
-  | SourcingUndoBlockedReason;
+  "archived" | SourcingApprovalBlockedReason | SourcingUndoBlockedReason;
 
 function blockedReasonText(
   t: Translate,
@@ -138,9 +136,7 @@ export function SourcingControls({
     // `unavailable` (no strategy yet) and `not_approved` both offer the same
     // Approve control, disabled for the same reasons an edit is: the Brain,
     // or a spec with nothing to approve.
-    const blocked = archived
-      ? "archived"
-      : view.approveBlockedReason;
+    const blocked = archived ? "archived" : view.approveBlockedReason;
     return blocked === null
       ? t("approval.status.notApproved")
       : blockedReasonText(t, blocked);
@@ -171,7 +167,11 @@ export function SourcingControls({
           type="hidden"
           value={view.currentVersionId ?? ""}
         />
-        <input name="lockVersion" type="hidden" value={view.lockVersion ?? ""} />
+        <input
+          name="lockVersion"
+          type="hidden"
+          value={view.lockVersion ?? ""}
+        />
         <input
           name="approved"
           type="hidden"

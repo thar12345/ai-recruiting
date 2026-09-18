@@ -240,10 +240,7 @@ describe("toSourcingWorkspaceView approval", () => {
   });
 
   it("blocks undo while a search is active", () => {
-    const view = toSourcingWorkspaceView(
-      snapshot({ runActive: true }),
-      roleId,
-    );
+    const view = toSourcingWorkspaceView(snapshot({ runActive: true }), roleId);
     expect(view.undoBlockedReason).toBe("run_active");
     expect(view.runActive).toBe(true);
   });

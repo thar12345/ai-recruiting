@@ -314,6 +314,73 @@ export async function appendConcurrentStrategyVersion(
   );
 }
 
+/**
+ * F5. An active search run against the Role's current strategy version, so
+ * the Undo control's `run_active` refusal is exercised against a real
+ * `app.sourcing_runs` row rather than an assumption: nothing yet creates one
+ * in production (F6), so the fixture writes it directly, the way it writes
+ * the strategy root itself.
+ */
+export async function seedActiveSourcingRun(
+  roleId: string,
+  memberId: string,
+): Promise<string> {
+  return withOwnerClient("provena_e2e_sourcing_run_seed", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      const strategy = await owner.query<{
+        currentVersionId: string | null;
+      }>(
+        `select current_version_id as "currentVersionId"
+         from app.strategies where role_id = $1::uuid`,
+        [roleId],
+      );
+      const currentVersionId = strategy.rows[0]?.currentVersionId;
+      if (currentVersionId === undefined || currentVersionId === null) {
+        fail(new Error("A strategy root is needed before seeding a run"));
+      }
+
+      const brain = await owner.query<{ versionId: string | null }>(
+        `select current_version_id as "versionId"
+         from app.role_brains where role_id = $1::uuid`,
+        [roleId],
+      );
+      const roleBrainVersionId = brain.rows[0]?.versionId;
+      if (roleBrainVersionId === undefined || roleBrainVersionId === null) {
+        fail(new Error("Role Brain must be approved before seeding a run"));
+      }
+
+      const runId = randomUUID();
+      await owner.query(
+        `insert into app.sourcing_runs (
+           id, role_id, run_number, source, strategy_version_id,
+           role_brain_version_id, requested_batch_size, status,
+           requested_by_member_id
+         ) values (
+           $1::uuid, $2::uuid,
+           coalesce(
+             (
+               select max(run_number) + 1
+               from app.sourcing_runs
+               where role_id = $2::uuid
+             ),
+             1
+           ),
+           'crust_search'::app.run_source, $3::uuid, $4::uuid, 300,
+           'running'::app.run_status, $5::uuid
+         )`,
+        [runId, roleId, currentVersionId, roleBrainVersionId, memberId],
+      );
+      await owner.query("commit");
+      return runId;
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      fail(error);
+    }
+  });
+}
+
 export type SeededSourcingChatTurn = Readonly<{
   aiRunId: string;
   jobId: string;
