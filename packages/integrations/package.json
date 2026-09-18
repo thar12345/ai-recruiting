@@ -19,7 +19,7 @@
     },
     "./role-brain/openai": "./src/role-brain/openai-role-brain.ts",
     "./role-brain/openai-diff": "./src/role-brain/openai-role-brain-diff.ts",
-    "./sourcing-chat/canned": "./src/sourcing-chat/canned.ts",
+    "./sourcing-chat/openai": "./src/sourcing-chat/openai-sourcing-chat.ts",
     "./triage/openai-reply-classifier": "./src/triage/openai-reply-classifier.ts",
     "./crust": {
       "types": "./src/crust/index.ts",
@@ -50,6 +50,7 @@
   "dependencies": {
     "@instantlyai/sdk": "1.0.0-beta.1",
     "@provena/application": "workspace:*",
+    "@provena/contracts": "workspace:*",
     "@provena/domain": "workspace:*",
     "openai": "7.9.0",
     "parse5": "8.0.1",
@@ -57,7 +58,6 @@
     "zod": "4.4.3"
   },
   "devDependencies": {
-    "@provena/contracts": "workspace:*",
     "vitest": "4.1.11"
   }
 }
