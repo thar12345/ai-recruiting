@@ -683,8 +683,11 @@ processors are composed together when the Instantly key is configured; without
 the key the provider read port stays unavailable and claims no history work.
 Every history page requires worker-only database admission against a shared
 twenty-per-sixty-second rolling budget for the global connection. Reservations
-survive worker restarts and are shared by inbound, outbound and attribution
-reads. Refused admission preserves the page cursor. Valid numeric or HTTP-date
+survive worker restarts and are shared by inbound, outbound, attribution and
+Triage ambiguous-reply reads. Triage checks its exact send, mailbox, thread and
+deadline before each page; denial or 429 stops the history pass without counting
+a missing reply. Its monotonic durable cooldown also blocks Sending reads.
+Refused admission preserves the page cursor. Valid numeric or HTTP-date
 Retry-After guidance is retained, including delays longer than a day; absent or
 invalid guidance produces a conservative sixty-second cooldown. The migration
 raises the runtime compatibility floor so older workers cannot bypass admission.

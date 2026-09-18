@@ -97,6 +97,8 @@ export type ReconcileTriageReplySendRuntime = Readonly<{
   reply: SendingReplyPort;
   store: Pick<
     TriageReplySendStorePort,
+    | "admitTriageReplyHistoryRead"
+    | "recordTriageReplyHistoryCooldown"
     | "claimTriageReplySend"
     | "listAmbiguousTriageReplySendsDue"
     | "listTriageReplySendsDue"
@@ -508,10 +510,11 @@ export function createReconcileSending(
 
       // Triage's hooks run after history and inside the same run budget, each
       // in its own step that never throws: a Triage failure is reported as a
-      // flag and cannot fail, retry or starve Sending's reconcile. Both read
-      // only stored rows, at most fifty, and write one reply per transaction.
-      // The budget is checked before every row as well as before each step,
-      // and a row that throws is counted without stopping the rows behind it.
+      // flag and cannot fail, retry or starve Sending's reconcile. Each hook
+      // lists at most fifty stored rows. The run budget is checked before rows
+      // and steps; reply history additionally admits every physical page through
+      // the shared endpoint quota. Ordinary row failures are isolated, while
+      // exhausted admission or a provider cooldown stops that history pass.
       const triageBudgetSpent = () =>
         dependencies.now().valueOf() >= runStartedAt + runBudgetMilliseconds;
       const triageHandoffs = await step.run(
@@ -692,6 +695,7 @@ export function createReconcileSending(
               {
                 now: dependencies.now,
                 reconcileRunId: triageReconcileRunId,
+                deadlineAt: new Date(runStartedAt + runBudgetMilliseconds),
                 shouldContinue: () => !triageBudgetSpent(),
               },
             );

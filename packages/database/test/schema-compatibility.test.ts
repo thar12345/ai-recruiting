@@ -13,20 +13,14 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts the sending evidence repair after Triage outcomes on Members rows", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260918002956");
-    // The web reads the Members facet's new per-enrollment Triage outcome,
-    // which an earlier web runtime's exact reader rejects, beside the thread
-    // document's reply-send facts an earlier database does not fill.
+  it("requires shared endpoint admission for Triage history reads", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260918040000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917080000");
-    // The reply-send worker claims, records, settles and lists due sends
-    // through commands the reply-send revision adds, so a worker runtime
-    // cannot run against a database older than that revision.
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917070000");
-    // Only the web and worker minimums carry these raises, so the stored
-    // compatibility floor does not move past the Strategy and Sourcing removal:
-    // an older runtime still reads the newer database.
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260917042941");
+    // The worker calls two new protected history-budget functions.
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918040000");
+    // Older enabled Triage workers could bypass the shared quota, so this
+    // release intentionally requires a new build of both deployables.
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260918040000");
   });
   it.each([
     {
@@ -69,12 +63,12 @@ describe("schema compatibility", () => {
     });
   });
 
-  it("requires current sending day authority and recovery doors for the worker runtime", () => {
+  it("requires shared history admission commands for the worker runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {
-          currentRevision: "20260915020000",
-          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+          currentRevision: "20260918002956",
+          minimumRuntimeRevision: "20260917042941",
         },
         WORKER_MIN_SCHEMA_REVISION,
       ),

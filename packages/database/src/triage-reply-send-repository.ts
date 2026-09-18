@@ -297,6 +297,73 @@ export function createTriageReplySendRepository(
     new Error("Triage reply send database unavailable."),
 ): TriageReplySendRepository {
   return Object.freeze({
+    async admitTriageReplyHistoryRead(
+      command: Parameters<
+        TriageReplySendStorePort["admitTriageReplyHistoryRead"]
+      >[0],
+    ) {
+      try {
+        const sendId = normalizeUuidInput(command.sendId);
+        if (
+          sendId === null ||
+          !isProviderIdentifier(command.threadId) ||
+          typeof command.mailboxAddress !== "string" ||
+          command.mailboxAddress.length > 320 ||
+          !/^[^\s@]+@[^\s@]+$/u.test(command.mailboxAddress) ||
+          !isValidDate(command.deadlineAt)
+        )
+          throw createError();
+        const rows = await execute`
+          select outcome, retry_at as "retryAt"
+          from private.admit_triage_reply_history_read(
+            ${sendId}::pg_catalog.uuid,
+            ${command.mailboxAddress}::pg_catalog.text,
+            ${command.threadId}::pg_catalog.text,
+            ${command.deadlineAt}::pg_catalog.timestamptz
+          )
+        `;
+        const row = readSingleRow(rows, ["outcome", "retryAt"]);
+        const outcome = readMember(row.outcome, [
+          "admitted",
+          "deferred",
+          "unavailable",
+        ] as const);
+        if (outcome === "deferred") {
+          return Object.freeze({
+            outcome,
+            retryAt: new Date(readDate(row.retryAt)),
+          });
+        }
+        readNull(row.retryAt);
+        return Object.freeze({ outcome });
+      } catch {
+        throw createError();
+      }
+    },
+
+    async recordTriageReplyHistoryCooldown(
+      command: Parameters<
+        TriageReplySendStorePort["recordTriageReplyHistoryCooldown"]
+      >[0],
+    ) {
+      try {
+        const sendId = normalizeUuidInput(command.sendId);
+        if (sendId === null || !isValidDate(command.retryAt))
+          throw createError();
+        const rows = await execute`
+          select true as recorded
+          from private.record_triage_reply_history_cooldown(
+            ${sendId}::pg_catalog.uuid,
+            ${command.retryAt}::pg_catalog.timestamptz
+          )
+        `;
+        const row = readSingleRow(rows, ["recorded"]);
+        if (readBoolean(row.recorded) !== true) fail();
+      } catch {
+        throw createError();
+      }
+    },
+
     async requestTriageReplySend(command: RequestTriageReplySendCommand) {
       try {
         const actor = readActor(command.actor);

@@ -1,5 +1,7 @@
 import { normalizeTriageReplyBodyForMatch } from "@provena/domain";
 
+import { rateLimitRetryAt } from "../sending/reconcile-history.ts";
+
 import type { SendingReplyPort, SentReplyObservation } from "./ports.ts";
 import {
   composeTriageReplyDeliveredText,
@@ -27,6 +29,8 @@ export type SettleAmbiguousTriageReplySendsPorts = Readonly<{
   reply: Pick<SendingReplyPort, "listSentReplies">;
   store: Pick<
     TriageReplySendStorePort,
+    | "admitTriageReplyHistoryRead"
+    | "recordTriageReplyHistoryCooldown"
     | "listAmbiguousTriageReplySendsDue"
     | "recordAmbiguousTriageReplySent"
     | "settleUnmatchedAmbiguousTriageReplySend"
@@ -35,6 +39,8 @@ export type SettleAmbiguousTriageReplySendsPorts = Readonly<{
 
 export type SettleAmbiguousTriageReplySendsOptions = Readonly<{
   limit?: number;
+  /** Absolute run budget, also checked by SQL after admission lock waits. */
+  deadlineAt: Date;
   now: () => Date;
   /** Keys the counted pass, so a retried step does not count it twice. */
   reconcileRunId: string;
@@ -63,7 +69,7 @@ export type SettleAmbiguousTriageReplySendsResult = Readonly<{
   /** A pass without a match, recorded or not yet due to count. */
   pendingSecondPass: number;
   recorded: number;
-  /** Rows whose settlement threw; the rows behind them still ran. */
+  /** Row failures; admission or cooldown storage failures also stop the pass. */
   rowFailures: number;
   /** Settled by someone else between the list and the write. */
   settledElsewhere: number;
@@ -109,17 +115,31 @@ function matches(item: SentReplyObservation, expected: Expectation): boolean {
 }
 
 type Search =
+  | Readonly<{
+      outcome: "stopped";
+      historyUnavailable: boolean;
+      failed: boolean;
+    }>
   | Readonly<{ item: SentReplyObservation; outcome: "matched" }>
   | Readonly<{
       outcome: "duplicate" | "inconclusive" | "none" | "unavailable";
     }>;
 
 async function searchHistory(
-  reply: SettleAmbiguousTriageReplySendsPorts["reply"],
+  ports: SettleAmbiguousTriageReplySendsPorts,
+  options: SettleAmbiguousTriageReplySendsOptions,
   due: AmbiguousTriageReplySendDue,
   threadId: string,
   now: Date,
 ): Promise<Search> {
+  const stopped = (historyUnavailable = false, failed = false): Search => ({
+    outcome: "stopped",
+    historyUnavailable,
+    failed,
+  });
+  const canContinue = () =>
+    options.now().valueOf() < options.deadlineAt.valueOf() &&
+    (options.shouldContinue?.() ?? true);
   const expected: Expectation = Object.freeze({
     from: Date.parse(due.windowStartedAt) - windowSkewMilliseconds,
     mailboxAddress: due.mailboxAddress.toLowerCase(),
@@ -134,13 +154,42 @@ async function searchHistory(
   let candidates = 0;
   let cursor: string | null = null;
   for (let page = 0; page < ambiguousTriageReplySendPageBudget; page += 1) {
-    const listed = await reply.listSentReplies({
+    if (!canContinue()) return stopped();
+    let admission: Awaited<
+      ReturnType<TriageReplySendStorePort["admitTriageReplyHistoryRead"]>
+    >;
+    try {
+      admission = await ports.store.admitTriageReplyHistoryRead({
+        sendId: due.sendId,
+        mailboxAddress: due.mailboxAddress,
+        threadId,
+        deadlineAt: options.deadlineAt,
+      });
+    } catch {
+      return stopped(false, true);
+    }
+    // The durable reservation remains spent if the run deadline elapsed while waiting.
+    if (admission.outcome !== "admitted" || !canContinue()) return stopped();
+    const listed = await ports.reply.listSentReplies({
       createdFrom: new Date(expected.from),
       createdThrough: new Date(expected.through),
       cursor,
       mailboxAddress: due.mailboxAddress,
       threadId,
     });
+    if (listed.outcome === "rate_limited") {
+      try {
+        await ports.store.recordTriageReplyHistoryCooldown({
+          sendId: due.sendId,
+          retryAt: rateLimitRetryAt(options.now(), listed.retryAfterMs),
+        });
+      } catch {
+        // A failed cooldown write cannot permit the next row to hit the provider.
+        return stopped(true, true);
+      }
+      return stopped(true);
+    }
+    if (!canContinue()) return stopped();
     if (listed.outcome !== "listed") return { outcome: "unavailable" };
     found.push(...listed.items.filter((item) => matches(item, expected)));
     candidates += listed.items.filter((item) =>
@@ -177,6 +226,8 @@ export async function settleAmbiguousTriageReplySends(
   ports: SettleAmbiguousTriageReplySendsPorts,
   options: SettleAmbiguousTriageReplySendsOptions,
 ): Promise<SettleAmbiguousTriageReplySendsResult> {
+  if (!Number.isFinite(options.deadlineAt.valueOf()))
+    throw new Error("invalid_history_deadline");
   const limit = Math.min(
     options.limit ?? ambiguousTriageReplySendBatchLimit,
     ambiguousTriageReplySendBatchLimit,
@@ -201,7 +252,10 @@ export async function settleAmbiguousTriageReplySends(
   counts.listed = due.length;
 
   for (const [index, send] of due.entries()) {
-    if (options.shouldContinue !== undefined && !options.shouldContinue()) {
+    if (
+      options.now().valueOf() >= options.deadlineAt.valueOf() ||
+      (options.shouldContinue !== undefined && !options.shouldContinue())
+    ) {
       counts.deferred = due.length - index;
       break;
     }
@@ -212,11 +266,18 @@ export async function settleAmbiguousTriageReplySends(
       }
       const now = options.now();
       const search = await searchHistory(
-        ports.reply,
+        ports,
+        options,
         send,
         send.expectedProviderThreadId,
         now,
       );
+      if (search.outcome === "stopped") {
+        counts.deferred = due.length - index;
+        if (search.historyUnavailable) counts.historyUnavailable += 1;
+        if (search.failed) counts.rowFailures += 1;
+        break;
+      }
       switch (search.outcome) {
         case "unavailable":
           counts.historyUnavailable += 1;

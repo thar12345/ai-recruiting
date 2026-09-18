@@ -132,7 +132,7 @@ const emptySummary: ReconcileSendingHistorySummary = Object.freeze({
 export const sendingHistoryMaximumPageSize = 100;
 const rateLimitFallbackMilliseconds = 60_000;
 
-function rateLimitRetryAt(settledAt: Date, delay: number | null): Date {
+export function rateLimitRetryAt(settledAt: Date, delay: number | null): Date {
   const validDelay = delay !== null && Number.isSafeInteger(delay) && delay > 0;
   const retryAt =
     settledAt.valueOf() + (validDelay ? delay : rateLimitFallbackMilliseconds);

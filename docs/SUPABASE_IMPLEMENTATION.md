@@ -430,11 +430,14 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260918002956`, the web minimum is `20260917080000`,
-and the worker minimum is `20260917070000`. The database compatibility floor
-is `20260917042941`,
-because the Strategy and Sourcing lane removal dropped tables and functions
-older runtimes still reference. The Triage, reply stop cascade and
+The checked maximum, worker minimum and database compatibility floor are
+`20260918040000`; the web minimum remains `20260917080000`. The shared history
+budget revision adds protected Triage admission/cooldown commands and requires
+new builds of both deployables: an older enabled Triage worker bypasses the
+shared endpoint quota. Apply the migration and deploy the compatible worker and
+web before enabling replies. This deliberately does not support old runtimes
+against the new database. The earlier Strategy and Sourcing removal also raised
+the floor because it dropped tables and functions older runtimes referenced. The Triage, reply stop cascade and
 unmatched-reply Role revisions are additive and do not move the floor. The
 Triage decisions and submission revision raises only the web minimum, because
 only the web reads the widened Triage thread document, and the Triage outcome on

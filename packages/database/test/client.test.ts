@@ -226,6 +226,73 @@ describe("runtime database client", () => {
     expect(poolConfig).not.toHaveProperty("lock_timeout");
   });
 
+  it.each(["web", "web-readiness", "worker-readiness"] as const)(
+    "refuses shared Triage history admission and cooldown on a %s handle before querying",
+    async (runtime) => {
+      const database = createDatabase(connectionString, { runtime });
+      await expect(
+        database.admitTriageReplyHistoryRead({
+          sendId: outboxEventId,
+          mailboxAddress: "sender@example.test",
+          threadId: "synthetic-thread",
+          deadlineAt: outboxNow,
+        }),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      await expect(
+        database.recordTriageReplyHistoryCooldown({
+          sendId: outboxEventId,
+          retryAt: outboxNow,
+        }),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+      await database.close();
+    },
+  );
+
+  it("forwards both shared history operations only while the worker handle is open", async () => {
+    const admission = {
+      sendId: outboxEventId,
+      mailboxAddress: "sender@example.test",
+      threadId: "synthetic-thread",
+      deadlineAt: outboxNow,
+    };
+    const cooldown = {
+      sendId: outboxEventId,
+      retryAt: new Date(outboxNow.valueOf() + 60000),
+    };
+    prismaClient.queryRaw
+      .mockResolvedValueOnce([
+        { outcome: "deferred", retryAt: cooldown.retryAt },
+      ])
+      .mockResolvedValueOnce([{ recorded: true }]);
+    const database = createDatabase(connectionString, { runtime: "worker" });
+    await expect(
+      database.admitTriageReplyHistoryRead(admission),
+    ).resolves.toEqual({ outcome: "deferred", retryAt: cooldown.retryAt });
+    await expect(
+      database.recordTriageReplyHistoryCooldown(cooldown),
+    ).resolves.toBeUndefined();
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(2);
+    expect(prismaClient.queryRaw.mock.calls[0]?.slice(1)).toEqual([
+      admission.sendId,
+      admission.mailboxAddress,
+      admission.threadId,
+      admission.deadlineAt,
+    ]);
+    expect(prismaClient.queryRaw.mock.calls[1]?.slice(1)).toEqual([
+      cooldown.sendId,
+      cooldown.retryAt,
+    ]);
+    await database.close();
+    await expect(
+      database.admitTriageReplyHistoryRead(admission),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.recordTriageReplyHistoryCooldown(cooldown),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps provisional send evidence lookup worker-only", async () => {
     prismaClient.queryRaw.mockResolvedValue([]);
     const input = {

@@ -263,6 +263,23 @@ export type ListTriageReplySendsDueQuery = Readonly<{
 }>;
 
 export interface TriageReplySendStorePort {
+  /** One connection-wide reservation for each physical sent-history page. */
+  readonly admitTriageReplyHistoryRead: (
+    request: Readonly<{
+      sendId: string;
+      mailboxAddress: string;
+      threadId: string;
+      deadlineAt: Date;
+    }>,
+  ) => Promise<
+    | Readonly<{ outcome: "admitted" }>
+    | Readonly<{ outcome: "deferred"; retryAt: Date }>
+    | Readonly<{ outcome: "unavailable" }>
+  >;
+  /** A late response still cools down the connection after its send settles. */
+  readonly recordTriageReplyHistoryCooldown: (
+    request: Readonly<{ sendId: string; retryAt: Date }>,
+  ) => Promise<void>;
   /** The database clock grants and judges the lease; `now` is not sent. */
   readonly claimTriageReplySend: (
     command: Readonly<{ now: Date; sendId: string }>,

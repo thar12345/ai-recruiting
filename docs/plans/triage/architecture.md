@@ -1099,3 +1099,16 @@ history is the measurement. Enum swaps on `submission_status` and
 | AD7 | Reopen by trigger on reply insert, not by a Sending change.                                                                                                                                                                                                                                                                                      | Additive, Triage-owned, and `record_reply` stays untouched during its QA.                  |
 | AD9 | Audit reconciliation 2026-09-16: a human label is final (no re-query); the open thread keeps polling while a composer is open; scope is not persisted; phase 1 shows Unmatched with linking disabled; Submit proceeds without a LinkedIn URL; the reply-send gate is read by both runtimes; outbound Triage replies carry the mailbox on `from`. | Owner decisions on audit items 4, 10, 15, 29, 34; schema facts on 1, 2, 3, 16.             |
 | AD8 | Web gate separate from worker gates.                                                                                                                                                                                                                                                                                                             | Intake must run before the inbox is shown so the sweep is done by the time a CPL looks.    |
+
+### Sending QA: shared history admission (2026-09-18)
+
+The ambiguous-send hook shares Sending's durable twenty-per-sixty-second
+email-history budget. Before every physical page it calls
+`private.admit_triage_reply_history_read` with the exact send, mailbox, thread
+and run deadline. Denial or 429 ends the pass without counting absent evidence.
+`private.record_triage_reply_history_cooldown` preserves provider retry guidance
+for both lanes, including a response arriving after the send settles. The reply
+POST, provider-effect identity, no-resend rule and default-off gate are unchanged.
+Revision `20260918040000` raises the worker minimum and runtime compatibility
+floor so older enabled workers cannot bypass admission; both deployables require
+a compatible build after migration. This is checked source, not live activation.
