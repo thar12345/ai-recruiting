@@ -155,7 +155,6 @@ test.describe("approving a Role's sourcing strategy", () => {
       "No ranking criteria yet.",
     );
 
-    await page.clock.install();
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await page.getByRole("button", { name: sourcing.approval.approve }).click();
     await expect(
@@ -168,6 +167,16 @@ test.describe("approving a Role's sourcing strategy", () => {
       fixture.memberId,
       "Change the title to Head of Sales",
     );
+    // The poller only starts once the server-rendered view already carries a
+    // pending turn, following `sourcing-chat.spec.ts`: seeding one behind the
+    // browser's back does nothing until a render sees it. The fake clock is
+    // installed only after that reload, since it does not survive navigation.
+    await page.reload();
+    await expect(
+      page.getByText(sourcing.chat.thinking.queued, { exact: true }),
+    ).toBeVisible();
+    await page.clock.install();
+
     await settleSourcingChatTurn(
       turn.jobId,
       changedSpec,
