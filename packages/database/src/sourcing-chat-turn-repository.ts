@@ -4,6 +4,7 @@ import type {
   CompleteSourcingChatTurnPortResult,
   RequestSourcingChatTurnCommand,
   RequestSourcingChatTurnPortResult,
+  SourcingChatRecentTurn,
   SourcingChatTurnClaim,
   SourcingChatTurnFailureCode,
   SourcingChatTurnPort,
@@ -186,6 +187,7 @@ const claimKeys = [
   "outputSchema",
   "promptTemplate",
   "promptVersionId",
+  "recentTurnsJson",
   "roleId",
   "roleTitle",
   "schemaVersion",
@@ -196,6 +198,27 @@ const claimKeys = [
   "strategyId",
   "turnId",
 ] as const;
+
+function readRecentTurns(value: unknown): readonly SourcingChatRecentTurn[] {
+  if (!Array.isArray(value)) {
+    throw new Error("Invalid sourcing chat turn claim result.");
+  }
+  return Object.freeze(
+    value.map((entry) => {
+      if (
+        !isRecord(entry) ||
+        typeof entry.memberMessage !== "string" ||
+        typeof entry.agentReply !== "string"
+      ) {
+        throw new Error("Invalid sourcing chat turn claim result.");
+      }
+      return Object.freeze({
+        agentReply: entry.agentReply,
+        memberMessage: entry.memberMessage,
+      });
+    }),
+  );
+}
 
 function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
   const rows = exactRows(value, claimKeys);
@@ -253,12 +276,14 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
     typeof first.promptTemplate !== "string" ||
     first.promptTemplate === "" ||
     !isRecord(first.outputSchema) ||
-    first.schemaVersion !== 1 ||
+    first.schemaVersion !== 2 ||
     typeof first.roleTitle !== "string" ||
     typeof first.companyName !== "string"
   ) {
     throw new Error("Invalid sourcing chat turn claim result.");
   }
+
+  const recentTurns = readRecentTurns(first.recentTurnsJson);
 
   const sources: SourcingChatTurnSourceLine[] = [];
   for (const row of rows) {
@@ -274,7 +299,7 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
       row.model !== first.model ||
       row.promptTemplate !== first.promptTemplate ||
       row.memberMessage !== first.memberMessage ||
-      row.schemaVersion !== 1
+      row.schemaVersion !== 2
     ) {
       throw new Error("Invalid sourcing chat turn claim result.");
     }
@@ -312,9 +337,10 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
     outputSchema: first.outputSchema,
     promptTemplate: first.promptTemplate,
     promptVersionId,
+    recentTurns,
     roleId,
     roleTitle: first.roleTitle,
-    schemaVersion: 1,
+    schemaVersion: 2,
     sources: Object.freeze(sources),
     strategyId,
     turnId,
@@ -441,6 +467,7 @@ export function createSourcingChatTurnRepository(
             prompt_template as "promptTemplate",
             output_schema_json as "outputSchema",
             schema_version as "schemaVersion",
+            recent_turns_json as "recentTurnsJson",
             source_kind as "sourceKind", source_ordinal as "sourceOrdinal",
             source_section as "sourceSection", source_text as "sourceText"
           from private.claim_sourcing_chat_turn(${canonicalJobId}::pg_catalog.uuid)
@@ -475,10 +502,11 @@ export function createSourcingChatTurnRepository(
           from private.complete_sourcing_chat_turn(
             ${jobId}::pg_catalog.uuid, ${aiRunId}::pg_catalog.uuid,
             ${claimToken}::pg_catalog.uuid,
-            ${JSON.stringify(command.spec)}::pg_catalog.jsonb,
+            ${command.spec === null ? null : JSON.stringify(command.spec)}::pg_catalog.jsonb,
             ${command.agentReply}::pg_catalog.text,
             ${command.filtersDisplayText}::pg_catalog.text,
             ${command.criteriaDisplayText}::pg_catalog.text,
+            ${JSON.stringify([...command.assumptions])}::pg_catalog.jsonb,
             ${JSON.stringify(command.output)}::pg_catalog.jsonb,
             ${command.inputTokenCount}::pg_catalog.int4,
             ${command.outputTokenCount}::pg_catalog.int4,

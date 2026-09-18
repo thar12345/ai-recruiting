@@ -61,9 +61,10 @@ const claimedRowBase = {
   outputSchema: {},
   promptTemplate: "This prompt is a placeholder.",
   promptVersionId: ids.prompt,
+  recentTurnsJson: [],
   roleId: ids.role,
   roleTitle: "Founding Account Executive",
-  schemaVersion: 1,
+  schemaVersion: 2,
   strategyId: null,
   turnId: ids.turn,
 };
@@ -170,6 +171,42 @@ describe("claiming a sourcing chat turn", () => {
     ]);
     expect(result.claim.claimToken).toBe(ids.claim);
     expect(result.claim.baseVersionId).toBeNull();
+    expect(result.claim.recentTurns).toEqual([]);
+  });
+
+  it("carries up to ten recent turns oldest first", async () => {
+    const { port } = repository([
+      {
+        ...claimedRowBase,
+        recentTurnsJson: [
+          {
+            agentReply: "I set up a starting search.",
+            memberMessage: "Find founding AEs",
+          },
+          {
+            agentReply: "I narrowed it to New York.",
+            memberMessage: "Make it New York only",
+          },
+        ],
+        sourceKind: null,
+        sourceOrdinal: null,
+        sourceSection: null,
+        sourceText: null,
+      },
+    ]);
+    const result = await port.claimSourcingChatTurn(ids.job);
+    expect(result.outcome).toBe("claimed");
+    if (result.outcome !== "claimed") return;
+    expect(result.claim.recentTurns).toEqual([
+      {
+        agentReply: "I set up a starting search.",
+        memberMessage: "Find founding AEs",
+      },
+      {
+        agentReply: "I narrowed it to New York.",
+        memberMessage: "Make it New York only",
+      },
+    ]);
   });
 
   it("claims with no source lines as a single all-null row", async () => {
@@ -224,6 +261,7 @@ describe("completing a sourcing chat turn", () => {
   const completeCommand = Object.freeze({
     agentReply: "I added a title filter.",
     aiRunId: ids.aiRun,
+    assumptions: Object.freeze(["Assumed Ramp means the company Ramp."]),
     claimToken: ids.claim,
     costMinor: 0,
     criteriaDisplayText: "No ranking criteria yet.",
@@ -237,6 +275,33 @@ describe("completing a sourcing chat turn", () => {
       ranking: Object.freeze([]),
       sort: "stable",
     }) as never,
+  });
+
+  it("sends a null spec and null display text for a clarifying question", async () => {
+    const { execute, port } = repository([
+      {
+        outcome: "unchanged",
+        resultVersionId: null,
+        strategyId: null,
+        turnId: ids.turn,
+        versionNumber: null,
+      },
+    ]);
+    await port.completeSourcingChatTurn(
+      Object.freeze({
+        ...completeCommand,
+        criteriaDisplayText: null,
+        filtersDisplayText: null,
+        spec: null,
+      }),
+    );
+    expect(execute).toHaveBeenCalledOnce();
+    // Positional tagged-template arguments: [strings, jobId, aiRunId,
+    // claimToken, spec, agentReply, filtersDisplayText, criteriaDisplayText, ...].
+    const callArguments = execute.mock.calls[0]!;
+    expect(callArguments[4]).toBeNull(); // spec
+    expect(callArguments[6]).toBeNull(); // filtersDisplayText
+    expect(callArguments[7]).toBeNull(); // criteriaDisplayText
   });
 
   it("maps a completed result", async () => {

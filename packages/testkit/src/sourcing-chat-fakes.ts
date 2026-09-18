@@ -12,6 +12,8 @@ import type {
 export type SourcingChatFakeScenario =
   /** A fixed valid spec and reply, as the real canned agent would answer. */
   | "canned"
+  /** A first-turn clarifying question: `spec` is null, nothing changes. */
+  | "question"
   /** Well-formed JSON that `sourcingSearchSpecSchema` rejects. */
   | "schema_violation"
   | Readonly<{
@@ -52,6 +54,8 @@ function output(
   switch (scenario) {
     case "canned":
       return cannedSpec;
+    case "question":
+      return null;
     case "schema_violation":
       // `sort` is outside the closed vocabulary the schema accepts.
       return Object.freeze({
@@ -87,11 +91,18 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
     }
 
     return Object.freeze({
+      assumptions:
+        scenario === "question"
+          ? Object.freeze(["The request did not say full-time or contract."])
+          : Object.freeze([]),
       costMinor: 0,
       inputTokenCount: 0,
       outcome: "drafted" as const,
       outputTokenCount: 0,
-      reply: "A fake agent answered this turn.",
+      reply:
+        scenario === "question"
+          ? "Should this include contractors, or full-time only?"
+          : "A fake agent answered this turn.",
       spec: output(scenario),
     }) satisfies SourcingChatAgentOutcome;
   };

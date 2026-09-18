@@ -74,9 +74,10 @@ function claim(
     outputSchema: {},
     promptTemplate: "This prompt is a placeholder.",
     promptVersionId: ids.prompt,
+    recentTurns: Object.freeze([]),
     roleId: ids.role,
     roleTitle: "Founding Account Executive",
-    schemaVersion: 1,
+    schemaVersion: 2,
     sources: Object.freeze([
       {
         kind: "role_brain",
@@ -95,8 +96,16 @@ function agent(outcome: SourcingChatAgentOutcome): SourcingChatAgentPort {
   return Object.freeze({ respond: vi.fn().mockResolvedValue(outcome) });
 }
 
-function drafted(spec: unknown = validSpec): SourcingChatAgentOutcome {
+const clock = Object.freeze({
+  now: () => new Date("2026-09-18T00:00:00.000Z"),
+});
+
+function drafted(
+  spec: unknown = validSpec,
+  assumptions: readonly string[] = [],
+): SourcingChatAgentOutcome {
   return Object.freeze({
+    assumptions,
     costMinor: 0,
     inputTokenCount: 10,
     outcome: "drafted" as const,
@@ -211,8 +220,9 @@ describe("running a sourcing chat turn", () => {
     const database = port();
     const result = await runSourcingChatTurn(
       database,
-      agent(drafted()),
+      agent(drafted(validSpec, ["Assumed Ramp means the company Ramp."])),
       ids.job,
+      clock,
     );
 
     expect(result).toStrictEqual({
@@ -228,11 +238,146 @@ describe("running a sourcing chat turn", () => {
       expect.objectContaining({
         agentReply: "I added a title filter.",
         aiRunId: ids.aiRun,
+        assumptions: ["Assumed Ramp means the company Ramp."],
         claimToken: ids.claimToken,
+        criteriaDisplayText: "No ranking criteria yet.",
+        filtersDisplayText: expect.any(String),
         jobId: ids.job,
         spec: validSpec,
       }),
     );
+  });
+
+  it("completes a first-turn clarifying question with a null spec and no display text", async () => {
+    const database = port({
+      completeSourcingChatTurn: vi.fn().mockResolvedValue({
+        outcome: "unchanged",
+        resultVersionId: null,
+        strategyId: null,
+        turnId: ids.turn,
+        versionNumber: null,
+      }),
+    });
+    const result = await runSourcingChatTurn(
+      database,
+      agent(
+        Object.freeze({
+          assumptions: [],
+          costMinor: 0,
+          inputTokenCount: 5,
+          outcome: "drafted" as const,
+          outputTokenCount: 5,
+          reply: "Should this include contractors, or full-time only?",
+          spec: null,
+        }),
+      ),
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("unchanged");
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentReply: "Should this include contractors, or full-time only?",
+        criteriaDisplayText: null,
+        filtersDisplayText: null,
+        spec: null,
+      }),
+    );
+  });
+
+  it("fails terminally when a company id is not already in the base spec", async () => {
+    const database = port();
+    const specWithUnknownCompanyId = Object.freeze({
+      filters: Object.freeze([
+        Object.freeze({
+          companyIds: Object.freeze([999]),
+          field: "current_company",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: Object.freeze(["Ramp"]),
+        }),
+      ]),
+      ranking: Object.freeze([]),
+      sort: "stable",
+    });
+    const result = await runSourcingChatTurn(
+      database,
+      agent(drafted(specWithUnknownCompanyId)),
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("failed");
+    expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorCode: "sourcing_chat_output_invalid",
+        retryable: false,
+      }),
+    );
+    expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
+  });
+
+  it("accepts a company id already carried by the base spec", async () => {
+    const specWithKnownCompanyId = Object.freeze({
+      filters: Object.freeze([
+        Object.freeze({
+          companyIds: Object.freeze([42]),
+          field: "current_company",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: Object.freeze(["Ramp"]),
+        }),
+      ]),
+      ranking: Object.freeze([]),
+      sort: "stable",
+    });
+    const database = port({
+      claimSourcingChatTurn: vi.fn().mockResolvedValue({
+        claim: claim({ baseSpec: specWithKnownCompanyId }),
+        outcome: "claimed",
+      }),
+    });
+    const result = await runSourcingChatTurn(
+      database,
+      agent(drafted(specWithKnownCompanyId)),
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("completed");
+    expect(database.failSourcingChatTurn).not.toHaveBeenCalled();
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ spec: specWithKnownCompanyId }),
+    );
+  });
+
+  it("fails terminally when the spec compiles to no filters at all", async () => {
+    const database = port();
+    const emptySpec = Object.freeze({
+      filters: Object.freeze([]),
+      ranking: Object.freeze([]),
+      sort: "stable",
+    });
+    const result = await runSourcingChatTurn(
+      database,
+      agent(drafted(emptySpec)),
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("failed");
+    expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorCode: "sourcing_chat_output_invalid",
+        retryable: false,
+      }),
+    );
+    expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
   });
 
   it("reports an unchanged spec without treating it as a failure", async () => {
@@ -249,6 +394,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted()),
       ids.job,
+      clock,
     );
     expect(result.outcome).toBe("unchanged");
     expect(result.resultVersionId).toBeNull();
@@ -260,6 +406,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted({ not: "a valid spec" })),
       ids.job,
+      clock,
     );
 
     expect(result.outcome).toBe("failed");
@@ -282,6 +429,7 @@ describe("running a sourcing chat turn", () => {
         retryable: true,
       }),
       ids.job,
+      clock,
     );
 
     expect(result.outcome).toBe("retryable_failure");
@@ -303,6 +451,7 @@ describe("running a sourcing chat turn", () => {
         retryable: false,
       }),
       ids.job,
+      clock,
     );
     expect(result.outcome).toBe("failed");
   });
@@ -312,7 +461,12 @@ describe("running a sourcing chat turn", () => {
     const throwing: SourcingChatAgentPort = Object.freeze({
       respond: vi.fn().mockRejectedValue(new Error("network exploded")),
     });
-    const result = await runSourcingChatTurn(database, throwing, ids.job);
+    const result = await runSourcingChatTurn(
+      database,
+      throwing,
+      ids.job,
+      clock,
+    );
     expect(result.outcome).toBe("retryable_failure");
     expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
       expect.objectContaining({ errorCode: "provider_unknown_failure" }),
@@ -331,6 +485,7 @@ describe("running a sourcing chat turn", () => {
       database,
       Object.freeze({ respond }),
       ids.job,
+      clock,
     );
     expect(result).toStrictEqual({
       jobId: ids.job,
@@ -356,6 +511,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted()),
       ids.job,
+      clock,
     );
     expect(result.outcome).toBe("stale");
     expect(result.strategyId).toBe(ids.strategy);
@@ -367,6 +523,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted()),
       "not-a-uuid",
+      clock,
     );
     expect(result.outcome).toBe("not_found");
     expect(database.claimSourcingChatTurn).not.toHaveBeenCalled();

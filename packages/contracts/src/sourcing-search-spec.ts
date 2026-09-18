@@ -399,6 +399,33 @@ export const sourcingSearchSpecSchema = z
 
 export type SourcingSearchSpec = z.infer<typeof sourcingSearchSpecSchema>;
 
+const maximumAssumptionCount = 8;
+const maximumAssumptionLength = 300;
+const maximumReplyLength = 4_000;
+
+/**
+ * The sourcing chat agent's whole answer envelope: a reply, its stated
+ * assumptions, and a spec or `null` for a first-turn clarifying question. This
+ * is the shape an OpenAI adapter validates the raw JSON envelope against --
+ * `spec` is deliberately left `unknown` here rather than parsed against
+ * `sourcingSearchSpecSchema`, because a null spec is a valid answer this
+ * schema alone must accept, and the closed spec shape is
+ * `runSourcingChatTurn`'s concern once `spec` is non-null.
+ */
+export const sourcingChatTurnOutputSchema = z
+  .object({
+    assumptions: z
+      .array(z.string().trim().min(1).max(maximumAssumptionLength))
+      .max(maximumAssumptionCount),
+    reply: z.string().trim().min(1).max(maximumReplyLength),
+    spec: z.unknown().nullable(),
+  })
+  .strict();
+
+export type SourcingChatTurnOutput = z.infer<
+  typeof sourcingChatTurnOutputSchema
+>;
+
 /**
  * Hand-written strict JSON Schema for OpenAI Structured Outputs, following
  * `campaign-copy-draft.ts:37-62`: `additionalProperties: false` everywhere,

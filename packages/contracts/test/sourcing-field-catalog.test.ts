@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  renderSourcingFieldCatalogPrompt,
   sourcingFieldCatalog,
   sourcingFieldCatalogRow,
   sourcingFieldKeys,
@@ -90,5 +91,60 @@ describe("sourcing field catalog", () => {
     for (const key of excluded) {
       expect(sourcingFieldKeys).not.toContain(key);
     }
+  });
+});
+
+describe("renderSourcingFieldCatalogPrompt", () => {
+  // Pinned exact text so a catalog change is visible in review rather than
+  // silently reshaping the sourcing chat agent's cached prompt prefix.
+  it("renders key, group, scope, modes, type, bounds and vocabulary with no wire detail", () => {
+    expect(renderSourcingFieldCatalogPrompt()).toBe(
+      [
+        "Field catalog (key | group | scope | modes | type | bounds | vocabulary):",
+        "- current_title | currentTitle | current_employment | include,exclude | text | none | free_text",
+        "- past_title | pastTitle | past_employment | include,exclude | text | none | free_text",
+        "- any_title | anyTitle | any_employment | include,exclude | text | none | free_text",
+        "- headline | profile | person | include,exclude | text | none | free_text",
+        "- profile_summary | profile | person | include,exclude | text | none | free_text",
+        "- skill | skills | person | include,exclude | text | none | free_text",
+        "- education_field_of_study | education | person | include,exclude | text | none | free_text",
+        "- current_company_industry | industry | current_employment | include,exclude | set | 1-25 | autocomplete:experience.employment_details.current.company_industries",
+        "- past_company_industry | industry | past_employment | include,exclude | set | 1-25 | autocomplete:experience.employment_details.past.company_industries",
+        "- any_company_industry | industry | any_employment | include,exclude | set | 1-25 | autocomplete:experience.employment_details.company_industries",
+        "- person_city | location | person | include,exclude | set | 1-25 | autocomplete:basic_profile.location.city",
+        "- person_region | location | person | include,exclude | set | 1-25 | autocomplete:basic_profile.location.state",
+        "- person_country | location | person | include,exclude | set | 1-25 | autocomplete:basic_profile.location.country",
+        "- current_seniority | seniority | current_employment | include | enum | 1-12 | closed:seniority",
+        "- past_seniority | seniority | past_employment | include | enum | 1-12 | closed:seniority",
+        "- any_seniority | seniority | any_employment | include | enum | 1-12 | closed:seniority",
+        "- current_function | function | current_employment | include | enum | 1-12 | closed:function",
+        "- past_function | function | past_employment | include | enum | 1-12 | closed:function",
+        "- any_function | function | any_employment | include | enum | 1-12 | closed:function",
+        "- years_of_experience | experience | person | include | range | 0-60 | none",
+        "- current_company_headcount | companyHeadcount | current_employment | include | range | 1-10000000 | none",
+        "- past_company_headcount | companyHeadcount | past_employment | include | range | 1-10000000 | none",
+        "- current_company_tenure_years | experience | current_employment | include | range | 0-60 | none",
+        "- current_role_tenure_months | experience | current_employment | include | tenure_months | 0-600 | none",
+        "- past_role_ended_within | experience | past_employment | include | recency_months | 0-600 | none",
+        "- profile_updated_within | profile | person | include | recency_months | 0-600 | none",
+        "- person_location_radius | location | person | include,exclude | radius | 1-500 | free_text",
+        "- recently_changed_jobs | signals | person | include | flag | none | none",
+        "- open_to_work | signals | person | include | flag | none | none",
+        "- current_company | currentCompany | current_employment | include,exclude | company | 1-50 | company_identify",
+        "- past_company | pastCompany | past_employment | include,exclude | company | 1-50 | company_identify",
+        "",
+        `Closed seniority vocabulary: ${sourcingSeniorityVocabulary.join(", ")}`,
+        `Closed function vocabulary: ${sourcingFunctionVocabulary.join(", ")}`,
+      ].join("\n"),
+    );
+    expect(renderSourcingFieldCatalogPrompt()).not.toContain("providerPath");
+    expect(renderSourcingFieldCatalogPrompt()).not.toContain("operators");
+  });
+
+  it("renders exactly one row per catalog entry", () => {
+    const lineCount = renderSourcingFieldCatalogPrompt()
+      .split("\n")
+      .filter((line) => line.startsWith("- ")).length;
+    expect(lineCount).toBe(sourcingFieldCatalog.length);
   });
 });

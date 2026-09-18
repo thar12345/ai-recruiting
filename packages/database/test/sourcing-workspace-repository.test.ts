@@ -48,6 +48,7 @@ const storedVersion = Object.freeze({
 
 const storedTurn = Object.freeze({
   agentReply: "I added a title filter.",
+  assumptions: Object.freeze(["Assumed Ramp means the company Ramp."]),
   baseVersionId: null,
   completedAt: "2026-09-18T00:05:00.000Z",
   createdAt: "2026-09-18T00:00:00.000Z",
@@ -129,6 +130,7 @@ describe("reading a stored strategy", () => {
       turns: [
         {
           agentReply: "I added a title filter.",
+          assumptions: ["Assumed Ramp means the company Ramp."],
           baseVersionId: null,
           completedAt: new Date("2026-09-18T00:05:00.000Z"),
           createdAt: new Date("2026-09-18T00:00:00.000Z"),

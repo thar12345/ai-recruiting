@@ -91,6 +91,8 @@ export type SourcingWorkspacePortVersion = Readonly<{
 /** One turn row as the database handed it back, before status is narrowed. */
 export type SourcingWorkspacePortTurn = Readonly<{
   agentReply: string | null;
+  /** Already an array of strings; the database function bounds it to eight. */
+  assumptions: readonly string[];
   baseVersionId: string | null;
   completedAt: Date | null;
   createdAt: Date;
@@ -246,6 +248,7 @@ function toTurnSnapshot(
 ): SourcingChatTurnSnapshot {
   return Object.freeze({
     agentReply: turn.agentReply,
+    assumptions: turn.assumptions,
     baseVersionId: turn.baseVersionId,
     completedAt: turn.completedAt,
     createdAt: turn.createdAt,

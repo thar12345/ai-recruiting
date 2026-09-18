@@ -117,6 +117,7 @@ export {
   type SendingOrderResponse,
 } from "./sending-orders.ts";
 export {
+  renderSourcingFieldCatalogPrompt,
   sourcingFieldCatalog,
   sourcingFieldCatalogRow,
   sourcingFieldKeys,
@@ -143,11 +144,13 @@ export {
   type SourcingTextFieldRow,
 } from "./sourcing-field-catalog.ts";
 export {
+  sourcingChatTurnOutputSchema,
   sourcingSearchCriterionWeights,
   sourcingSearchSignals,
   sourcingSearchSorts,
   sourcingSearchSpecJsonSchema,
   sourcingSearchSpecSchema,
+  type SourcingChatTurnOutput,
   type SourcingSearchCriterion,
   type SourcingSearchCriterionWeight,
   type SourcingSearchFilter,

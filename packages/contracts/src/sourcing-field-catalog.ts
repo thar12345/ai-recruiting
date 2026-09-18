@@ -629,3 +629,36 @@ export function sourcingFieldCatalogRow(
   }
   return row;
 }
+
+function boundsText(row: SourcingFieldCatalogRow): string {
+  return row.bounds === null
+    ? "none"
+    : `${String(row.bounds.min)}-${String(row.bounds.max)}`;
+}
+
+/**
+ * Pure text rendering of the field catalog for the sourcing chat agent's
+ * cached prompt prefix: key, group, scope, modes, value type, bounds and
+ * vocabulary source for every filterable field, followed by the two closed
+ * vocabularies a model must match exactly. `providerPath` and `operators` are
+ * deliberately absent -- the model never sees the wire format, only the
+ * closed spec it may emit through `sourcingSearchSpecSchema`. Snapshot-tested
+ * so a catalog change is visible in review rather than silently reshaping the
+ * prompt.
+ */
+export function renderSourcingFieldCatalogPrompt(): string {
+  const rows = sourcingFieldCatalog
+    .map(
+      (row) =>
+        `- ${row.key} | ${row.displayGroup} | ${row.scope} | ${row.modes.join(",")} | ${row.valueType} | ${boundsText(row)} | ${row.vocabulary}`,
+    )
+    .join("\n");
+
+  return [
+    "Field catalog (key | group | scope | modes | type | bounds | vocabulary):",
+    rows,
+    "",
+    `Closed seniority vocabulary: ${sourcingSeniorityVocabulary.join(", ")}`,
+    `Closed function vocabulary: ${sourcingFunctionVocabulary.join(", ")}`,
+  ].join("\n");
+}

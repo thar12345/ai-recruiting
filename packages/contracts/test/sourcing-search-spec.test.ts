@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  sourcingChatTurnOutputSchema,
   sourcingFieldKeys,
   sourcingFilterModes,
   sourcingSearchCriterionWeights,
@@ -355,5 +356,61 @@ describe("sourcing search spec contract", () => {
     it("is frozen", () => {
       expect(Object.isFrozen(sourcingSearchSpecJsonSchema)).toBe(true);
     });
+  });
+});
+
+describe("sourcing chat turn output schema", () => {
+  it("accepts a reply, assumptions and a spec", () => {
+    const parsed = sourcingChatTurnOutputSchema.safeParse({
+      assumptions: ['Read "senior" as the Senior seniority level.'],
+      reply: "I set up a search for senior engineers in New York.",
+      spec: baseSpec(),
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("accepts a null spec for a first-turn clarifying question", () => {
+    const parsed = sourcingChatTurnOutputSchema.safeParse({
+      assumptions: [],
+      reply: "Should this include contractors, or full-time only?",
+      spec: null,
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("does not itself validate the spec's own shape", () => {
+    // A malformed spec is rejected downstream by sourcingSearchSpecSchema;
+    // this envelope only proves the top-level shape the agent must return.
+    const parsed = sourcingChatTurnOutputSchema.safeParse({
+      assumptions: [],
+      reply: "ok",
+      spec: { not: "a valid spec" },
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("refuses more than eight assumptions, a blank reply and extra keys", () => {
+    expect(
+      sourcingChatTurnOutputSchema.safeParse({
+        assumptions: Array.from({ length: 9 }, (_, index) => `a${index}`),
+        reply: "ok",
+        spec: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingChatTurnOutputSchema.safeParse({
+        assumptions: [],
+        reply: "   ",
+        spec: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingChatTurnOutputSchema.safeParse({
+        assumptions: [],
+        reply: "ok",
+        spec: null,
+        toolCalls: [],
+      }).success,
+    ).toBe(false);
   });
 });

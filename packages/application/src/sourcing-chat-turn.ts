@@ -19,6 +19,10 @@ import {
   type SourcingSearchSpec,
 } from "@provena/contracts";
 
+import {
+  compileSourcingSearch,
+  diffSourcingSearchSpecs,
+} from "./sourcing-search-compiler.ts";
 import { renderSourcingStrategyText } from "./sourcing-workspace.ts";
 
 export type SourcingChatTurnActor = Readonly<{
@@ -121,6 +125,12 @@ export type SourcingChatTurnSourceLine = Readonly<{
   text: string;
 }>;
 
+/** One earlier succeeded turn on the same Role, oldest first. */
+export type SourcingChatRecentTurn = Readonly<{
+  agentReply: string;
+  memberMessage: string;
+}>;
+
 export type SourcingChatTurnClaim = Readonly<{
   aiRunId: string;
   /** Null for the Role's first turn, when no strategy root exists yet. */
@@ -135,6 +145,8 @@ export type SourcingChatTurnClaim = Readonly<{
   outputSchema: unknown;
   promptTemplate: string;
   promptVersionId: string;
+  /** Up to ten succeeded turns before this one, oldest first. */
+  recentTurns: readonly SourcingChatRecentTurn[];
   roleId: string;
   roleTitle: string;
   schemaVersion: number;
@@ -151,15 +163,19 @@ export type ClaimSourcingChatTurnPortResult =
 export type CompleteSourcingChatTurnCommand = Readonly<{
   agentReply: string;
   aiRunId: string;
+  /** At most eight, as the agent stated them and the column bounds them. */
+  assumptions: readonly string[];
   claimToken: string;
   costMinor: number;
-  criteriaDisplayText: string;
-  filtersDisplayText: string;
+  /** Null exactly when `spec` is null: a clarifying question changes nothing. */
+  criteriaDisplayText: string | null;
+  filtersDisplayText: string | null;
   inputTokenCount: number;
   jobId: string;
   output: unknown;
   outputTokenCount: number;
-  spec: SourcingSearchSpec;
+  /** Null for a first-turn clarifying question that changes nothing. */
+  spec: SourcingSearchSpec | null;
 }>;
 
 export type CompleteSourcingChatTurnPortResult = Readonly<{
@@ -210,6 +226,8 @@ export interface SourcingChatTurnPort {
 /** One stored turn, as the Sourcing tab's chat transcript needs it. */
 export type SourcingChatTurnSnapshot = Readonly<{
   agentReply: string | null;
+  /** At most eight; empty on a turn the agent never answered. */
+  assumptions: readonly string[];
   baseVersionId: string | null;
   completedAt: Date | null;
   createdAt: Date;
@@ -325,11 +343,14 @@ export async function requestSourcingChatTurn(
 
 export type SourcingChatAgentOutcome =
   | Readonly<{
+      /** At most eight, as the agent stated them. */
+      assumptions: readonly string[];
       costMinor: number;
       inputTokenCount: number;
       outcome: "drafted";
       outputTokenCount: number;
       reply: string;
+      /** Null for a first-turn clarifying question that changes nothing. */
       spec: unknown;
     }>
   | Readonly<{
@@ -349,6 +370,7 @@ export type SourcingChatAgentRequest = Readonly<{
   model: string;
   outputSchema: unknown;
   promptTemplate: string;
+  recentTurns: readonly SourcingChatRecentTurn[];
   roleTitle: string;
   schemaVersion: number;
   sources: readonly SourcingChatTurnSourceLine[];
@@ -399,6 +421,83 @@ function safeRunResult(
   });
 }
 
+function completedRunResult(
+  completed: CompleteSourcingChatTurnPortResult,
+  jobId: string,
+  turnId: string,
+): RunSourcingChatTurnResult {
+  if (
+    completed.outcome === "completed" ||
+    completed.outcome === "replayed" ||
+    completed.outcome === "unchanged"
+  ) {
+    return safeRunResult(
+      jobId,
+      completed.outcome === "replayed" ? "completed" : completed.outcome,
+      {
+        resultVersionId: completed.resultVersionId ?? null,
+        strategyId: completed.strategyId ?? null,
+        turnId,
+        versionNumber: completed.versionNumber ?? null,
+      },
+    );
+  }
+
+  if (completed.outcome === "stale") {
+    return safeRunResult(jobId, "stale", {
+      strategyId: completed.strategyId ?? null,
+      turnId,
+    });
+  }
+
+  return safeRunResult(
+    jobId,
+    completed.outcome === "recoverable" || completed.outcome === "not_found"
+      ? "retryable_failure"
+      : completed.outcome,
+    { turnId },
+  );
+}
+
+/**
+ * The base spec if it parses, or null. The claim's `baseSpec` is either a
+ * previously stored, previously validated spec or null for a first turn, so
+ * a parse failure is treated exactly like "no base" rather than thrown.
+ */
+function parsedBaseSpec(baseSpec: unknown): SourcingSearchSpec | null {
+  const parsed = sourcingSearchSpecSchema.safeParse(baseSpec);
+  return parsed.success ? parsed.data : null;
+}
+
+/** Every non-null `companyIds` entry across a spec's filters. */
+function knownCompanyIds(spec: SourcingSearchSpec | null): ReadonlySet<number> {
+  const ids = new Set<number>();
+  if (spec === null) return ids;
+  for (const filter of spec.filters) {
+    if (filter.companyIds === null) continue;
+    for (const id of filter.companyIds) ids.add(id);
+  }
+  return ids;
+}
+
+/**
+ * Every company id the new spec carries must already exist in the base
+ * spec's own company ids: a named company the agent has no tool to resolve
+ * becomes a judgement criterion and an assumption instead, never a
+ * fabricated id. With no tools in this feature, a first turn's base is
+ * always empty, so a first turn can never introduce a company id at all.
+ */
+function everyCompanyIdKnown(
+  spec: SourcingSearchSpec,
+  known: ReadonlySet<number>,
+): boolean {
+  return spec.filters.every(
+    (filter) =>
+      filter.companyIds === null ||
+      filter.companyIds.every((id) => known.has(id)),
+  );
+}
+
 /**
  * Run one attempt to answer a chat turn.
  *
@@ -412,6 +511,7 @@ export async function runSourcingChatTurn(
   port: SourcingChatTurnPort,
   agent: SourcingChatAgentPort,
   jobId: string,
+  clock: Readonly<{ now: () => Date }>,
 ): Promise<RunSourcingChatTurnResult> {
   if (!uuidPattern.test(jobId)) return safeRunResult(jobId, "not_found");
   const claimed = await port.claimSourcingChatTurn(jobId);
@@ -453,6 +553,7 @@ export async function runSourcingChatTurn(
       model: claim.model,
       outputSchema: claim.outputSchema,
       promptTemplate: claim.promptTemplate,
+      recentTurns: claim.recentTurns,
       roleTitle: claim.roleTitle,
       schemaVersion: claim.schemaVersion,
       sources: claim.sources,
@@ -487,56 +588,82 @@ export async function runSourcingChatTurn(
     );
   }
 
+  // A first-turn clarifying question is a valid, non-failing answer: nothing
+  // was decided, so nothing changes and no version is appended.
+  if (answered.spec === null) {
+    const completed = await port.completeSourcingChatTurn({
+      agentReply: answered.reply,
+      aiRunId: claim.aiRunId,
+      assumptions: answered.assumptions,
+      claimToken: claim.claimToken,
+      costMinor: answered.costMinor,
+      criteriaDisplayText: null,
+      filtersDisplayText: null,
+      inputTokenCount: answered.inputTokenCount,
+      jobId,
+      output: Object.freeze({
+        assumptions: answered.assumptions,
+        reply: answered.reply,
+        spec: null,
+      }),
+      outputTokenCount: answered.outputTokenCount,
+      spec: null,
+    });
+    return completedRunResult(completed, jobId, claim.turnId);
+  }
+
   const parsed = sourcingSearchSpecSchema.safeParse(answered.spec);
   if (!parsed.success) {
     return terminalFailure("sourcing_chat_output_invalid");
   }
+
+  const basePreviousSpec = parsedBaseSpec(claim.baseSpec);
+
+  if (!everyCompanyIdKnown(parsed.data, knownCompanyIds(basePreviousSpec))) {
+    return terminalFailure("sourcing_chat_output_invalid");
+  }
+
+  // A version that cannot run is never persisted: any compile error,
+  // including an all-excluded or otherwise empty filter set, is the same
+  // terminal output-invalid code a schema violation would be.
+  const compiled = compileSourcingSearch(parsed.data, {
+    asOfDateUtc: clock.now().toISOString().slice(0, 10),
+  });
+  if (!compiled.ok) {
+    return terminalFailure("sourcing_chat_output_invalid");
+  }
+
+  const diff = diffSourcingSearchSpecs(basePreviousSpec, parsed.data);
 
   const texts = renderSourcingStrategyText(parsed.data);
 
   const completed = await port.completeSourcingChatTurn({
     agentReply: answered.reply,
     aiRunId: claim.aiRunId,
+    assumptions: answered.assumptions,
     claimToken: claim.claimToken,
     costMinor: answered.costMinor,
     criteriaDisplayText: texts.criteriaDisplayText,
     filtersDisplayText: texts.filtersDisplayText,
     inputTokenCount: answered.inputTokenCount,
     jobId,
-    output: answered.spec,
+    output: Object.freeze({
+      assumptions: answered.assumptions,
+      diffSummary: Object.freeze({
+        filtersAdded: diff.filters.added.length,
+        filtersChanged: diff.filters.changed.length,
+        filtersRemoved: diff.filters.removed.length,
+        rankingAdded: diff.ranking.added.length,
+        rankingRemoved: diff.ranking.removed.length,
+        rankingReweighted: diff.ranking.reweighted.length,
+        sortChanged: diff.sortChanged,
+      }),
+      reply: answered.reply,
+      spec: answered.spec,
+    }),
     outputTokenCount: answered.outputTokenCount,
     spec: parsed.data,
   });
 
-  if (
-    completed.outcome === "completed" ||
-    completed.outcome === "replayed" ||
-    completed.outcome === "unchanged"
-  ) {
-    return safeRunResult(
-      jobId,
-      completed.outcome === "replayed" ? "completed" : completed.outcome,
-      {
-        resultVersionId: completed.resultVersionId ?? null,
-        strategyId: completed.strategyId ?? null,
-        turnId: claim.turnId,
-        versionNumber: completed.versionNumber ?? null,
-      },
-    );
-  }
-
-  if (completed.outcome === "stale") {
-    return safeRunResult(jobId, "stale", {
-      strategyId: completed.strategyId ?? null,
-      turnId: claim.turnId,
-    });
-  }
-
-  return safeRunResult(
-    jobId,
-    completed.outcome === "recoverable" || completed.outcome === "not_found"
-      ? "retryable_failure"
-      : completed.outcome,
-    { turnId: claim.turnId },
-  );
+  return completedRunResult(completed, jobId, claim.turnId);
 }

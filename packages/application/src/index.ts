@@ -1526,6 +1526,7 @@ export {
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
   type SourcingChatAgentRequest,
+  type SourcingChatRecentTurn,
   type SourcingChatTurnActor,
   type SourcingChatTurnClaim,
   type SourcingChatTurnErrorCode,

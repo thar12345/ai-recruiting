@@ -11,8 +11,9 @@ const request = Object.freeze({
   model: "synthetic-model",
   outputSchema: {},
   promptTemplate: "synthetic prompt",
+  recentTurns: Object.freeze([]),
   roleTitle: "Staff Platform Engineer",
-  schemaVersion: 1,
+  schemaVersion: 2,
   sources: Object.freeze([]),
 });
 
@@ -40,6 +41,16 @@ describe("sourcing chat agent fake", () => {
         false,
       );
     }
+  });
+
+  it("answers a null-spec clarifying question with a stated assumption", async () => {
+    const fake = new FakeSourcingChatAgent("question");
+    const result = await fake.respond(request);
+    expect(result.outcome).toBe("drafted");
+    if (result.outcome !== "drafted") return;
+    expect(result.spec).toBeNull();
+    expect(result.assumptions).toHaveLength(1);
+    expect(result.reply.length).toBeGreaterThan(0);
   });
 
   it("returns a named failure when configured to fail", async () => {

@@ -61,12 +61,16 @@ const turnKeys = Object.freeze([
   "progressLabel",
   "memberMessage",
   "agentReply",
+  "assumptions",
   "errorCode",
   "baseVersionId",
   "resultVersionId",
   "createdAt",
   "completedAt",
 ] as const);
+
+const maximumAssumptionCount = 8;
+const maximumAssumptionLength = 300;
 
 const saveKeys = Object.freeze([
   "outcome",
@@ -171,10 +175,18 @@ function mapVersion(value: unknown): SourcingWorkspacePortVersion | null {
   });
 }
 
+function readAssumptions(value: unknown): readonly string[] {
+  if (!Array.isArray(value) || value.length > maximumAssumptionCount) fail();
+  return Object.freeze(
+    value.map((entry) => readText(entry, maximumAssumptionLength)),
+  );
+}
+
 function mapTurn(value: unknown): SourcingWorkspacePortTurn {
   if (!isRecord(value) || !hasExactKeys(value, turnKeys)) fail();
   return Object.freeze({
     agentReply: readNullableText(value.agentReply, maximumDisplayTextLength),
+    assumptions: readAssumptions(value.assumptions),
     baseVersionId: readNullableUuid(value.baseVersionId),
     completedAt:
       value.completedAt === null ? null : readIsoDate(value.completedAt),
