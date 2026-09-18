@@ -179,6 +179,7 @@ describe("triage closed sets", () => {
       "provider_disconnected",
       "recipient_unverified",
       "send_expired",
+      "thread_closed",
     ]);
     expect(triageReplyProviderEffectName).toBe("instantly_email_reply");
   });

@@ -135,7 +135,7 @@ function submitButton(dialog: Locator): Locator {
 }
 
 function noProfileSentence(): string {
-  return message(submitCopy.failed, { reason: submitCopy.noProfileReason });
+  return submitCopy.noProfile;
 }
 
 async function waitForJob(

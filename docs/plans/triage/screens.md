@@ -472,10 +472,12 @@ footer buttons at full width.
   draft.
 - **Draft failed**: in place of the grounded line, a warning line **Could not
   draft the note: {reason}. Write it yourself or try again.** with a **Try
-  again** link. {reason} uses the same seven phrases as TS22 plus an eighth,
-  **there is no stored profile to ground it in**. A draft the grounding check
-  refused reads **Could not draft the note: the draft made a
-  claim the profile and reply do not support.**
+  again** link. {reason} uses the same seven phrases as TS22. A draft the
+  grounding check refused reads **Could not draft the note: the draft made a
+  claim the profile and reply do not support.** With no stored profile nothing
+  is asked for at all, so the line is its own sentence and offers no Try again:
+  **Could not draft the note: there is no stored profile to ground it in. Write
+  it yourself.**
 - **What goes with it**: a collapsed section **Included with this submission**
   listing: **Email thread · 4 messages** (expands to the transcript preview
   with contact details struck through and marked **held back until intro
@@ -535,7 +537,10 @@ action row stays visible.
   suppressed at send time, the mailbox was unusable, the provider said no —
   a warning banner reads **Your reply was not sent: {reason}. Your text is
   kept below.** and the composer reopens holding the text (TS58). For
-  suppression, {reason} is **Dana is suppressed at Warp**.
+  suppression, {reason} is **Dana is suppressed at Warp**. On a thread the CPL
+  closed while the send waited, {reason} is **you closed the thread before it
+  went out** and the line drops its second sentence -- a closed thread draws no
+  composer, so there is no kept text to reopen.
 - Ambiguous provider answer: the TS57 banner is replaced by TS29, the
   composer stays collapsed and Reply stays off with the same reason line
   until the next reconcile settles it.
@@ -835,9 +840,11 @@ above; this list is the delta, so the mockup source can be rebuilt against it.
    combobox lists names only, without per-Role counts.
 7. **§D.** Quoted text is the tail from the first "On … wrote:" line or run of
    ">" lines, by a domain rule.
-8. **§I.** An eighth draft-failure phrase, **there is no stored profile to
-   ground it in**; **No LinkedIn on file** when the profile has none, and
-   Submit proceeds; the 390 sheet's chrome is stated.
+8. **§I.** An eighth draft-failure line of its own, **Could not draft the note:
+   there is no stored profile to ground it in. Write it yourself.**, with no
+   Try again, because nothing in V1 produces a snapshot and a retry could never
+   succeed; **No LinkedIn on file** when the profile has none, and Submit
+   proceeds; the 390 sheet's chrome is stated.
 9. **§K.** Phase 1 draws the link card and Not a candidate disabled with
    **Linking is not available yet.**; the dialog is titled **Not a candidate**.
 10. **§M and §N.** While a dialog or composer is open the list and counts

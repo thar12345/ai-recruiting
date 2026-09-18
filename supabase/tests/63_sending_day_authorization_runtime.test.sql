@@ -5,8 +5,8 @@ grant provena_worker to postgres with inherit false, set true;
 
 select is(
   (select revision from app.schema_revisions order by revision desc limit 1),
-  '20260917100000',
-  'the database head includes the reply composer sender address, the submission note prompt activation, the Triage outcome on Members rows, Triage reply sends, the reply classification prompt activation, Triage decisions and submission, late reply content attachment and the receiving-mailbox unmatched count after the removal of the Strategy and Sourcing lanes, Triage intake and inbox, the extracted reply stop cascade, shared Sending history admission, remaining-plan recovery and attribution, Company primary-domain identity, and ambiguous-launch recovery'
+  '20260918120000',
+  'the database head includes the Triage pre-staging hardening, the reply composer sender address, the submission note prompt activation, the Triage outcome on Members rows, Triage reply sends, the reply classification prompt activation, Triage decisions and submission, late reply content attachment and the receiving-mailbox unmatched count after the removal of the Strategy and Sourcing lanes, Triage intake and inbox, the extracted reply stop cascade, shared Sending history admission, remaining-plan recovery and attribution, Company primary-domain identity, and ambiguous-launch recovery'
 );
 
 select is(

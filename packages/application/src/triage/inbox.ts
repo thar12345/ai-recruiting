@@ -224,6 +224,12 @@ export type TriageThreadView = Readonly<{
     /** The thread's mailbox exists and is not retired, halted or failed. */
     mailboxUsable: boolean | null;
     providerConnected: boolean | null;
+    /**
+     * The Person, or the address a linked reply came from, is suppressed at the
+     * Company. The claim's own predicate, so Reply is off wherever the send
+     * would be refused `person_suppressed`.
+     */
+    recipientSuppressed: boolean | null;
     /** The reply came from an address nobody stored (`recipient_unverified`). */
     recipientUnverified: boolean | null;
     replyComposer: Readonly<{

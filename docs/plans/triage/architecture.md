@@ -153,13 +153,18 @@ warming | ready`, and an Instantly connection that is `connected | degraded`.
   (`sender` and `subject`) and `replySendBlockedBySiblingThread`; the
   migration-1 placeholders `latestReplySendState`, `latestReplySendRefusalCode`
   and `replySendEnabled` are gone, because the gate is runtime configuration.
+  `recipientSuppressed` is the claim's own suppression predicate, so Reply is
+  off wherever the send would be refused `person_suppressed` -- including an
+  address-only suppression the Person does not carry.
   `WEB_MIN_SCHEMA_REVISION` moves to migration 3 with the thread read, and
   `WORKER_MIN_SCHEMA_REVISION` moves there with the reply-send worker; the
   stored floor stays. A send the database itself records sent (a takeover over a
   completed effect) stores the delivered text with the composed closing; a late
   acceptance under the effect key is recorded even while a takeover holds a
-  newer claim; a send queued a day is refused `send_expired` at claim and by
-  recovery.
+  newer claim; a send unsettled for a day with no provider effect row of its own
+  is refused `send_expired` at claim and by recovery, whether it is queued or
+  claimed, and a send whose thread a Member closed while it waited is refused
+  `thread_closed` at claim.
 - For the composer: `replyComposer.answerableReplyMessageId` names the reply a
   send would answer, `load_triage_message_draft_state` gives `job` and `draft`
   a `sourceReplyMessageId`, and the web-granted `discard_message_draft`

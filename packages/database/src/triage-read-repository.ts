@@ -486,6 +486,7 @@ function readReplySendFacts(actionRow: Readonly<Record<string, unknown>>) {
     "latestReplySend",
     "mailboxUsable",
     "providerConnected",
+    "recipientSuppressed",
     "recipientUnverified",
     "replyComposer",
     "replySendBlockedBySiblingThread",
@@ -522,6 +523,7 @@ function readReplySendFacts(actionRow: Readonly<Record<string, unknown>>) {
     latestReplySend,
     mailboxUsable: readBoolean(actionRow.mailboxUsable),
     providerConnected: readBoolean(actionRow.providerConnected),
+    recipientSuppressed: readBoolean(actionRow.recipientSuppressed),
     recipientUnverified: readBoolean(actionRow.recipientUnverified),
     replyComposer: Object.freeze({
       answerableReplyMessageId: readNullableUuid(
@@ -650,6 +652,7 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
     "latestReplySend",
     "mailboxUsable",
     "providerConnected",
+    "recipientSuppressed",
     "recipientUnverified",
     "replyComposer",
     "replySendBlockedBySiblingThread",
@@ -788,6 +791,7 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
       latestReplySend: replySendFacts?.latestReplySend ?? null,
       mailboxUsable: replySendFacts?.mailboxUsable ?? null,
       providerConnected: replySendFacts?.providerConnected ?? null,
+      recipientSuppressed: replySendFacts?.recipientSuppressed ?? null,
       recipientUnverified: replySendFacts?.recipientUnverified ?? null,
       replyComposer: replySendFacts?.replyComposer ?? null,
       replySendBlockedBySiblingThread:

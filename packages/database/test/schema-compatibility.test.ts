@@ -13,19 +13,16 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts the reply sender's address after the submission note prompt", () => {
-    // The reply composer's sender gains the mailbox address inside an existing
-    // object, so it raises the head.
-    expect(MAX_SCHEMA_REVISION).toBe("20260917100000");
-    // The web reads that address on the composer's sender and on a sent reply
-    // in the history, which an earlier database does not fill, beside the
-    // Members facet's per-enrollment Triage outcome an earlier web runtime's
-    // exact reader rejects.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917100000");
-    // The reply-send worker claims, records, settles and lists due sends
-    // through commands the reply-send revision adds, so a worker runtime
-    // cannot run against a database older than that revision.
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260917070000");
+  it("accepts the Triage hardening after the reply sender's address", () => {
+    // The reply-send facts gain `recipientSuppressed`, so it raises the head.
+    expect(MAX_SCHEMA_REVISION).toBe("20260918120000");
+    // The web's exact reader of the thread document rejects a document without
+    // that key, and it reads the recipient on a sent reply in the history that
+    // an earlier database leaves null.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260918120000");
+    // The claim answers a sixth refusal code, `thread_closed`, which an earlier
+    // worker's exact reader rejects.
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918120000");
     // Only the web and worker minimums carry these raises, so the stored
     // compatibility floor does not move past the Strategy and Sourcing removal:
     // an older runtime still reads the newer database.

@@ -141,6 +141,7 @@ function thread(
       latestReplySend: null,
       mailboxUsable: null,
       providerConnected: null,
+      recipientSuppressed: null,
       recipientUnverified: null,
       replyComposer: null,
       replySendBlockedBySiblingThread: null,
@@ -1925,6 +1926,7 @@ describe("Reply (§J, TS29, TS57, TS58, flows R1, R7–R9, R11)", () => {
           latestReplySend: null,
           mailboxUsable: true,
           providerConnected: true,
+          recipientSuppressed: false,
           recipientUnverified: false,
           replyComposer: {
             answerableReplyMessageId: reply.messageId,
@@ -2167,6 +2169,38 @@ describe("Reply (§J, TS29, TS57, TS58, flows R1, R7–R9, R11)", () => {
     fireEvent.click(within(opened).getByRole("button", { name: "Discard" }));
     expect(composer()).toBeNull();
     expect(screen.queryByText(refusedLine)).toBeNull();
+  });
+
+  it("says the reply was not sent on a closed thread without promising kept text", () => {
+    renderPane(
+      readyReply(
+        replyThread(
+          {
+            latestReplySend: send({
+              bodyText: "Tuesday at ten works.",
+              errorCode: "thread_closed",
+              status: "refused",
+            }),
+          },
+          {
+            facts: {
+              ...facts({ currentLabelSource: "member" }),
+              closeOutcome: "declined",
+              handledAt: generatedAt,
+              triageState: "handled",
+            },
+          },
+        ),
+      ),
+    );
+    expect(
+      screen.getByText(
+        "Your reply was not sent: you closed the thread before it went out.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Edit and resend" }),
+    ).toBeNull();
   });
 
   it("keeps a Member's typing when another Member's send on the thread fails", async () => {

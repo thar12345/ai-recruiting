@@ -534,9 +534,15 @@ so the next session finds them.
    `app.person_profile_snapshots` has had no writer since PR #497 removed
    Sourcing's functions, so `private.request_message_draft` refuses
    `no_profile_snapshot` for every Submit outside a seeded test and the CPL
-   writes the note by hand through "Write it myself". Nothing in Triage writes a
-   snapshot, by owner decision. Drafting returns by itself when Shivam's
-   Sourcing rework lands a snapshot producer; no Triage change is needed.
+   writes the note by hand. Nothing in Triage writes a snapshot, by owner
+   decision. Owner decision, 2026-09-18 pre-staging review: **a submission note
+   is written by hand until a snapshot producer returns with Sourcing's
+   rework**, and the dialog says so rather than offering a draft that cannot
+   land. It asks for nothing when the read says no snapshot exists and reads
+   "there is no stored profile to ground it in. Write it yourself." with no Try
+   again, because a retry could never succeed. Neither the drafting path nor the
+   activated `triage_submission_note` prompt is removed: drafting returns by
+   itself when Shivam's Sourcing rework lands a producer.
 2. **Classification after a link waits for the dispatcher.**
    `private.link_unmatched_reply` appends its classification outbox row but does
    not return the row's id, so `triage-unmatched-actions.ts` has nothing to wake
@@ -567,7 +573,11 @@ so the next session finds them.
   stored `minimum_runtime_revision` stays `20260917042941`.
   `WORKER_MIN_SCHEMA_REVISION` moved to `20260917070000` with the reply-send
   worker (TRI-15) and `WEB_MIN_SCHEMA_REVISION` (with `MAX`) to `20260917100000`
-  with the composer's thread read (TRI-16).
+  with the composer's thread read (TRI-16). The pre-staging hardening revision
+  `20260918120000` moves both, and `MAX`, to itself: the web's exact reader of
+  the thread document needs the reply-send facts' `recipientSuppressed` key and
+  the worker's exact reader of a claim refusal needs `thread_closed`. The stored
+  floor still does not move.
 
 ## Progress log
 
@@ -591,6 +601,7 @@ so the next session finds them.
 - 2026-09-18 — TRI-15 implemented on `feat/triage-reply-send-worker` (stacked on `feat/triage-submit`, #501, retargeted to `main` after #498–#503 merged): `createInstantlySendingReply` (`replyToEmail` over `emails.replyTo`, ten-second deadline, closed rejected/ambiguous sets; `listSentReplies` over `emails.list` searched by thread, because `fetchOutboundPage` is campaign-scoped), `sendTriageReply` (claim → closing → `instantly_email_reply` effect whose reconcile is always indeterminate → record or settle, never resend), `settleAmbiguousTriageReplySends` and `recoverStuckTriageReplySends`, `send-triage-reply-v1` (37 registered functions), both reconcile steps (SND-T2b, failure-isolated, budgeted) and the `TRIAGE_REPLY_SEND_ENABLED` gate on both runtimes, default off. Merged as PR #504 once TRI-13 passed; the gate stays off by default and no gate record has been made.
 - 2026-09-18 — TRI-12 authored on `feat/triage-phase2-acceptance` (base `main`): four cross-project stories in the phase 1 lane's harness, `triage_submission_note` v1 activated by migration `20260917090000` (floor kept at `20260917042941`; `MAX` only), runbook entry. Merged as PR #508; staging evidence remains for an operator.
 - 2026-09-18 — TRI-16 implemented on `feat/triage-reply-composer` (stacked on `feat/triage-reply-send-worker`, #504, merged to `main` after #504, #508 and #515 landed): the inline Reply composer drafts a `candidate_reply` and polls it, regenerates with a `draft_regenerate` complaint, never replaces edited text, checks the body with the domain reply sanitiser in the browser and in `triage-reply-actions.ts`, and queues the send; Reply is offered from #503's thread-read send facts with every §F reason under the web `TRIAGE_REPLY_SEND_ENABLED` gate, and the thread draws TS57, the sent reply with its Member, TS58 with Edit and resend reopening the composer holding the text, a draft offered only when its source reply is the thread's answerable reply, Discard marking the draft discarded, and TS29. Migration `20260917100000` carries the sender's address on the composer's facts and on the sent reply in the history. `triage-reply.spec.ts` settles sends through the worker login as the fake reply-send port and runs in CI `Verify`; drafted copy was listed in the PR for owner approval. Merged as PR #505; the send gate stays off until the TRI-17 drill is run.
+- 2026-09-18 — pre-staging hardening on `fix/triage-pre-staging-hardening` (base `main` after #519): a fresh-eyes adversarial review of the merged lane found send-once, suppression, authorization and provider gating intact and seven seam defects around them. Migration `20260918120000` moves the 24-hour bound from `queued` to any unsettled send with no provider effect row of its own (a lapsed claim that holds one is still made ambiguous), refuses a send `thread_closed` when a Member closed the thread while it waited, makes `triage_reply_recipient_suppressed` the one predicate the claim enforces and the thread read projects as `recipientSuppressed`, keeps a closed thread's label when a classification lands late (the `reply_label_events` row still records the disagreement), and gives the message projection the `member` arm for `recipientAddress` that revision `20260917100000` added one arm above for the sender. The web stops promising "or try again" on the no-snapshot note line, drops the kept-text sentence on a closed thread, and passes the gate it read to `request_triage_reply_send`. `MAX`, `WEB_MIN_SCHEMA_REVISION` and `WORKER_MIN_SCHEMA_REVISION` move to the new revision; the stored floor stays. pgTAP 135 and 144 cover every SQL change.
 
 ## Completion and archive
 
