@@ -530,6 +530,7 @@ function thread(overrides: Record<string, unknown> = {}) {
       latestReplySend: null,
       mailboxUsable: true,
       providerConnected: true,
+      recipientSuppressed: false,
       recipientUnverified: false,
       replyComposer: {
         answerableReplyMessageId: ids.conversation,
@@ -746,6 +747,7 @@ describe("loadTriageThread", () => {
             latestReplySend: null,
             mailboxUsable: null,
             providerConnected: null,
+            recipientSuppressed: null,
             recipientUnverified: null,
             replyComposer: null,
             replySendBlockedBySiblingThread: null,

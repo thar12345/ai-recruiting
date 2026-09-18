@@ -14,14 +14,16 @@ const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
   it("requires shared endpoint admission for Triage history reads", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260918040000");
-    // The web also requires the reply composer and history sender address.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260917100000");
+    expect(MAX_SCHEMA_REVISION).toBe("20260918160000");
+    // The web's exact reader of the thread document needs the reply-send
+    // facts' `recipientSuppressed` key, and it reads the recipient on a sent
+    // reply in the history that an earlier database leaves null.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260918120000");
     // The worker calls two new protected history-budget functions.
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918040000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918160000");
     // Older enabled Triage workers could bypass the shared quota, so this
     // release intentionally requires a new build of both deployables.
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260918040000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260918160000");
   });
   it.each([
     {

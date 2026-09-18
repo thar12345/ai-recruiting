@@ -207,9 +207,11 @@ describe("the history list", () => {
     await openHistory();
 
     expect(
+      await screen.findByRole("button", { name: "Restore v3" }),
+    ).toBeVisible();
+    expect(
       screen.queryByRole("button", { name: "Restore v4" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Restore v3" })).toBeVisible();
   });
 
   it("says when older versions were left behind", async () => {
@@ -255,7 +257,7 @@ describe("reading a stored version", () => {
     renderWithIntl(<SequenceHistorySheet view={view()} />);
     await openHistory();
 
-    fireEvent.click(screen.getByRole("button", { name: "View v3" }));
+    fireEvent.click(await screen.findByRole("button", { name: "View v3" }));
     const reading = await screen.findByRole("group", {
       name: "Version 3, read-only",
     });
@@ -284,7 +286,7 @@ describe("restoring a version", () => {
     renderWithIntl(<SequenceHistorySheet view={view()} />);
     await openHistory();
 
-    fireEvent.click(screen.getByRole("button", { name: "Restore v3" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Restore v3" }));
     const dialog = await screen.findByRole("dialog", {
       name: "Restore version 3?",
     });
@@ -309,7 +311,7 @@ describe("restoring a version", () => {
     renderWithIntl(<SequenceHistorySheet view={view()} />);
     await openHistory();
 
-    fireEvent.click(screen.getByRole("button", { name: "Restore v3" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Restore v3" }));
     fireEvent.click(
       screen.getByRole("button", { name: sequence.history.restore.confirm }),
     );
@@ -348,7 +350,7 @@ describe("restoring a version", () => {
     );
     await openHistory();
 
-    fireEvent.click(screen.getByRole("button", { name: "Restore v3" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Restore v3" }));
     const dialog = await screen.findByRole("dialog", {
       name: "Restore version 3?",
     });
@@ -371,7 +373,7 @@ describe("restoring a version", () => {
     renderWithIntl(<SequenceHistorySheet view={view()} />);
     await openHistory();
 
-    fireEvent.click(screen.getByRole("button", { name: "Restore v3" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Restore v3" }));
     fireEvent.click(
       screen.getByRole("button", { name: sequence.history.restore.confirm }),
     );
@@ -389,7 +391,7 @@ describe("restoring a version", () => {
     renderWithIntl(<SequenceHistorySheet view={view()} />);
     await openHistory();
 
-    fireEvent.click(screen.getByRole("button", { name: "Restore v3" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Restore v3" }));
     fireEvent.click(
       screen.getByRole("button", { name: sequence.history.restore.confirm }),
     );

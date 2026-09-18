@@ -6,7 +6,7 @@ set search_path = '';
 
 -- Older reply workers bypass this shared admission; they must fail readiness.
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20260918040000','20260918040000',null);
+values('20260918160000','20260918160000',null);
 
 -- All wrappers lock only their own operand before this shared row. No caller
 -- takes a thread, Person or connection row lock after acquiring the budget.
