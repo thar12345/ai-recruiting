@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { InngestTestEngine } from "@inngest/test";
 import type {
@@ -458,11 +459,48 @@ async function stopDelivery(
   event: Captured,
   provider: SendingCampaignPort,
 ) {
+  const transitionId = (event.data as { recordId: string }).recordId;
+  let readbackAt: Date | null = null;
+  // PostgreSQL records dispatch in microseconds, but the worker's Date clock
+  // has millisecond precision. An immediate fake can otherwise return inside
+  // the dispatch millisecond and correctly fail the production ordering fence.
+  // Wait for a causally later real clock reading in this fake transport only;
+  // never round dispatch down or fabricate a future observation.
+  const observedProvider: SendingCampaignPort = {
+    ...provider,
+    async listLeads(...args) {
+      const observation = await provider.listLeads(...args);
+      const dispatch = await one<{ firstObservableMillisecond: number }>(
+        harness.owner,
+        `select ceil(extract(epoch from dispatched_at) * 1000)::double precision
+           as "firstObservableMillisecond"
+         from app.enrollment_control_transitions where id=$1::uuid`,
+        [transitionId],
+      );
+      assert.ok(Number.isFinite(dispatch.firstObservableMillisecond));
+      const deadline = Date.now() + 2_000;
+      for (;;) {
+        const now = new Date();
+        if (now.getTime() >= dispatch.firstObservableMillisecond) {
+          readbackAt = now;
+          return observation;
+        }
+        assert.ok(
+          Date.now() < deadline,
+          "the fake readback clock did not reach dispatch",
+        );
+        await delay(
+          Math.min(dispatch.firstObservableMillisecond - now.getTime(), 10),
+        );
+      }
+    },
+  };
   const result = await new InngestTestEngine({
     function: createStopEnrollment(
       inngest(),
       createEnrollmentControlRepository(executor(harness.worker)),
-      provider,
+      observedProvider,
+      { now: () => readbackAt ?? new Date(), uuid: randomUUID },
     ),
   }).execute({ events: [{ data: event.data, name: event.name }] });
   assert.equal(result.error, undefined);

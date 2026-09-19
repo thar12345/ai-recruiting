@@ -175,6 +175,151 @@ describe("stop-enrollment-v1", () => {
     );
   });
 
+  it("retries an unconfirmed readback through reconciliation without a second Stop", async () => {
+    const transitionId = id("1");
+    const connectionId = id("2");
+    const providerCampaignId = id("3");
+    const correlationId = id("4");
+    const outboxEventId = id("5");
+    const companyId = id("6");
+    const roleId = id("7");
+    const claimToken = id("8");
+    const effectToken = id("9");
+    const target = database();
+    const performed = {
+      cause: "suppression",
+      claimMode: "perform",
+      controlGeneration: 1,
+      controlRequestId: id("10"),
+      correlationId,
+      effectClaimToken: effectToken,
+      effectGeneration: 1,
+      kind: "stop",
+      leadEmail: "person@example.test",
+      outcome: "claimed",
+      ownerGeneration: 1,
+      providerCampaignExternalId: "provider-campaign-1",
+      providerCampaignId,
+      providerConnectionId: connectionId,
+      transitionId,
+    } as const;
+    vi.mocked(target.claimEnrollmentControl)
+      .mockResolvedValueOnce(performed)
+      .mockResolvedValue({
+        ...performed,
+        claimMode: "reconcile",
+        effectGeneration: 2,
+        ownerGeneration: 2,
+      });
+    vi.mocked(target.markEnrollmentControlDispatched).mockResolvedValue(
+      "dispatched",
+    );
+    vi.mocked(target.settleEnrollmentControl)
+      .mockResolvedValueOnce({ outcome: "unconfirmed", unconfirmedAttempts: 1 })
+      .mockResolvedValue({
+        outcome: "stopped",
+        unconfirmedAttempts: 0,
+      });
+    const provider = {
+      listLeads: vi.fn().mockResolvedValue({
+        outcome: "accepted",
+        value: {
+          items: [
+            {
+              campaignId: "provider-campaign-1",
+              email: "person@example.test",
+              enrollmentId: transitionId,
+              id: "provider-lead-1",
+              interestStatus: -1,
+              lastStep: null,
+              rawStatus: 1,
+              replyCount: 0,
+              status: "active",
+            },
+          ],
+          nextCursor: null,
+          pagination: "exhausted",
+        },
+      }),
+      provider: "instantly",
+      stopLead: vi.fn().mockResolvedValue({
+        outcome: "accepted",
+        value: { acknowledged: true },
+      }),
+    } as unknown as SendingCampaignPort;
+    let instant = new Date("2026-09-08T14:00:01.000Z");
+    const deniedRelease = {
+      admit: vi.fn(async () => ({
+        outcome: "denied" as const,
+        reason: "authorization_revoked" as const,
+      })),
+    };
+    const fn = createStopEnrollment(
+      new Inngest({ id: "stop-enrollment-test", isDev: true }),
+      target,
+      provider,
+      {
+        now: () => instant,
+        uuid: vi
+          .fn()
+          .mockReturnValueOnce(claimToken)
+          .mockReturnValue(effectToken),
+      },
+      deniedRelease,
+    );
+    const deliver = () =>
+      new InngestTestEngine({ function: fn }).execute({
+        events: [
+          {
+            data: {
+              candidacyId: null,
+              causationId: null,
+              companyId,
+              correlationId,
+              outboxEventId,
+              recordId: transitionId,
+              roleId,
+              schemaVersion: 1,
+            },
+            name: "provena/enrollment.stop.requested.v1",
+          },
+        ],
+      });
+    const refused = await deliver();
+    expect(refused.error).toMatchObject({
+      message: "enrollment_control_retry:unconfirmed",
+    });
+    expect(provider.stopLead).toHaveBeenCalledTimes(1);
+    expect(target.settleEnrollmentControl).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        readback: expect.objectContaining({ observedAt: instant }),
+      }),
+    );
+    // A later queue claim permits reconciliation only. The SQL acceptance
+    // lane proves that an earlier millisecond readback cannot confirm Stop.
+    instant = new Date("2026-09-08T14:01:01.001Z");
+    const result = await deliver();
+    expect(result.error).toBeUndefined();
+    expect(provider.listLeads).toHaveBeenCalledTimes(2);
+    expect(target.markEnrollmentControlDispatched).toHaveBeenCalledTimes(1);
+    expect(target.settleEnrollmentControl).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        readback: expect.objectContaining({ observedAt: instant }),
+      }),
+    );
+    expect(result.result).toEqual({
+      outcome: "settled",
+      reasonCode: "stopped",
+    });
+    expect(provider.stopLead).toHaveBeenCalledTimes(1);
+    expect(deniedRelease.admit).not.toHaveBeenCalled();
+    expect(target.settleEnrollmentControl).toHaveBeenCalledWith(
+      expect.objectContaining({ claimToken, transitionId }),
+    );
+  });
+
   it("binds release authority before an individual Resume mutation", async () => {
     const transitionId = id("30");
     const claimToken = id("31");

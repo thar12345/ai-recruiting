@@ -1455,7 +1455,7 @@ describe("LaunchCard", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("blocks pause while campaign execution is unavailable", () => {
+  it("allows a pause request while explaining that provider confirmation is pending", () => {
     renderWithIntl(
       <LaunchCard
         control={control()}
@@ -1463,12 +1463,17 @@ describe("LaunchCard", () => {
       />,
     );
 
+    const pause = screen.getByRole("button", { name: "Pause to edit" });
+
+    expect(pause).toBeEnabled();
     expect(
-      screen.getByRole("button", { name: "Pause to edit" }),
-    ).toBeDisabled();
-    expect(
-      screen.getByText(/campaign controls are unavailable/iu),
+      screen.getByText(/you can request a pause.*instantly may keep sending/iu),
     ).toBeVisible();
+    // The button is actionable here, so its one caveat has to be announced at
+    // the control rather than only sitting on the page beside it.
+    expect(pause).toHaveAccessibleDescription(
+      /you can request a pause.*instantly may keep sending/iu,
+    );
   });
 
   it("says why the campaign cannot be paused when the sequence is unreadable", () => {

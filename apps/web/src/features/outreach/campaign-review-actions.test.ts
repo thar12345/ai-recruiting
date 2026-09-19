@@ -266,18 +266,37 @@ describe("pausing and resuming", () => {
     });
   });
 
-  it("fails closed before opening the database while campaign execution is unavailable", async () => {
+  it("refuses resume before opening the database while campaign execution is unavailable", async () => {
     mocks.campaignReleaseRuntimeAvailable = false;
     mocks.createDatabase.mockReset();
 
-    await expect(
-      pauseCampaignAction(idleCampaignReviewState, pauseForm()),
-    ).resolves.toEqual({ code: "unavailable", status: "error" });
     await expect(
       resumeCampaignAction(idleCampaignReviewState, resumeForm()),
     ).resolves.toEqual({ code: "unavailable", status: "error" });
     expect(mocks.createDatabase).not.toHaveBeenCalled();
     expect(mocks.pauseCampaign).not.toHaveBeenCalled();
+    expect(mocks.resumeCampaign).not.toHaveBeenCalled();
+  });
+
+  it("records a fenced pause while positive sending release is unavailable", async () => {
+    mocks.campaignReleaseRuntimeAvailable = false;
+    mocks.pauseCampaign.mockResolvedValue({
+      campaignId,
+      lockVersion: BigInt(5),
+      outcome: "paused",
+    });
+
+    await expect(
+      pauseCampaignAction(idleCampaignReviewState, pauseForm()),
+    ).resolves.toEqual({ code: "paused", status: "success" });
+    expect(mocks.pauseCampaign).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorAuthUserId,
+        actorMemberId,
+        campaignId,
+        expectedLockVersion: BigInt(4),
+      }),
+    );
     expect(mocks.resumeCampaign).not.toHaveBeenCalled();
   });
 
