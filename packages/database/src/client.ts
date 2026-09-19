@@ -1932,6 +1932,15 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return triageReplySends.listTriageReplySendsDue(...arguments_);
     },
+    sweepStuckTriageReplySends: async (
+      ...arguments_: Parameters<
+        TriageReplySendStorePort["sweepStuckTriageReplySends"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageReplySends.sweepStuckTriageReplySends(...arguments_);
+    },
     admitTriageReplyHistoryRead: async (
       ...arguments_: Parameters<
         TriageReplySendStorePort["admitTriageReplyHistoryRead"]

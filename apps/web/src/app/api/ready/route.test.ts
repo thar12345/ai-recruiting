@@ -456,6 +456,7 @@ function databaseHandle(
     admitTriageReplyHistoryRead: vi.fn(),
     recordTriageReplyHistoryCooldown: vi.fn(),
     listTriageReplySendsDue: vi.fn(),
+    sweepStuckTriageReplySends: vi.fn(),
     claimMessageDraft: vi.fn(),
     completeMessageDraft: vi.fn(),
     failMessageDraft: vi.fn(),

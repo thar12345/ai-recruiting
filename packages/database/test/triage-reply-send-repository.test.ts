@@ -734,6 +734,47 @@ describe("listTriageReplySendsDue", () => {
   });
 });
 
+describe("sweepStuckTriageReplySends", () => {
+  it("reads the counts the gate-free sweep reports", async () => {
+    const { execute, port } = repository([
+      { expired: 2, scanned: 5, tasked: 1 },
+    ]);
+
+    await expect(
+      port.sweepStuckTriageReplySends({ limit: 50, now }),
+    ).resolves.toStrictEqual({ expired: 2, scanned: 5, tasked: 1 });
+    expect(sql(execute)).toContain(
+      "from private.sweep_stuck_triage_reply_sends(",
+    );
+    expect(execute.mock.calls[0]?.slice(1)).toStrictEqual([50, now]);
+  });
+
+  it.each([0, 101])(
+    "throws without querying for a limit of %s",
+    async (limit) => {
+      const { execute, port } = repository([]);
+
+      await expect(
+        port.sweepStuckTriageReplySends({ limit, now }),
+      ).rejects.toThrow(safeDatabaseError);
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["no row at all", []],
+    ["a count above what was scanned", [{ expired: 3, scanned: 2, tasked: 0 }]],
+    ["a negative count", [{ expired: -1, scanned: 2, tasked: 0 }]],
+    ["a scan beyond the limit", [{ expired: 0, scanned: 51, tasked: 0 }]],
+  ])("fails closed on %s", async (_name, rows) => {
+    const { port } = repository(rows);
+
+    await expect(
+      port.sweepStuckTriageReplySends({ limit: 50, now }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+});
+
 describe("reconciliation", () => {
   const found: RecordAmbiguousTriageReplySentCommand = Object.freeze({
     deliveredBodyText: "Happy to share more.",

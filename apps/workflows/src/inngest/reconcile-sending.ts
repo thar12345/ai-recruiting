@@ -32,6 +32,7 @@ import {
   recoverStuckTriageReplySends,
   settleAmbiguousTriageReplySends,
   type SettleAmbiguousTriageReplySendsStopReason,
+  stuckTriageReplySendBatchLimit,
   type TriageReplySendStorePort,
   type SendingWebhookRecoveryStore,
 } from "@provena/application";
@@ -132,11 +133,17 @@ export type ReconcileTriageReplySendRuntime = Readonly<{
  * lists and the one-reply commands behind them. The config supplies the
  * classifier gate and key, read through the same availability predicate that
  * selects the classifier adapter.
+ *
+ * `sweepStuckTriageReplySends` sits here rather than on the reply-send runtime
+ * because it must not be gated: it expires sends nobody can deliver and raises
+ * their operator task without touching a provider, so a worker whose reply
+ * sending is off still has to run it.
  */
 export type ReconcileSendingTriageRuntime = Readonly<{
   config: Pick<WorkflowsConfig, "openAiApiKey" | "triageClassifierEnabled">;
   store: ReplyClassificationDuePort &
     Pick<ReplyClassificationJobStorePort, "requestReplyClassification"> &
+    Pick<TriageReplySendStorePort, "sweepStuckTriageReplySends"> &
     ReplyHandoffDuePort &
     ReplyIntakeStorePort;
   replySend?: ReconcileTriageReplySendRuntime;
@@ -166,6 +173,15 @@ export type ReconcileTriageContentArrivedSummary = Readonly<{
   requestFailures: number;
   requested: number;
   skipped: number;
+}>;
+
+/** Counts only: no send identifier leaves the step. */
+export type ReconcileTriageStuckSweepSummary = Readonly<{
+  expired: number;
+  /** The sweep threw; nothing was expired or tasked this run. */
+  failed: boolean;
+  scanned: number;
+  tasked: number;
 }>;
 
 /** Counts only: no send identifier leaves the step. */
@@ -624,6 +640,31 @@ export function createReconcileSending(
         },
       );
 
+      // Before anything that asks whether replies can be sent. Expiry and the
+      // stuck operator task make no provider call, so they must not sit behind
+      // the reply-send gates: a send queued while only the web's gate is on
+      // would otherwise stay `queued` for ever and its candidacy's live key
+      // would refuse every later reply, with no operator task to say so. One
+      // bounded statement, so the run budget does not gate it either.
+      const triageStuckSweep = await step.run(
+        "sweep-stuck-triage-reply-sends",
+        async (): Promise<ReconcileTriageStuckSweepSummary> => {
+          const empty = { expired: 0, failed: false, scanned: 0, tasked: 0 };
+          if (triage === null) return Object.freeze(empty);
+          try {
+            return Object.freeze({
+              ...(await triage.store.sweepStuckTriageReplySends({
+                limit: stuckTriageReplySendBatchLimit,
+                now: dependencies.now(),
+              })),
+              failed: false,
+            });
+          } catch {
+            return Object.freeze({ ...empty, failed: true });
+          }
+        },
+      );
+
       const replySend = triage?.replySend;
       // Sends that never settled go through the worker's own claim, which
       // settles a lapsed attempt from its effect row and calls the provider
@@ -804,6 +845,10 @@ export function createReconcileSending(
               triageContentArrived.requestFailures,
             triage_content_arrived_deferred: triageContentArrived.deferred,
             triage_content_arrived_failed: triageContentArrived.failed,
+            triage_reply_stuck_sweep_scanned_count: triageStuckSweep.scanned,
+            triage_reply_stuck_sweep_expired_count: triageStuckSweep.expired,
+            triage_reply_stuck_sweep_tasked_count: triageStuckSweep.tasked,
+            triage_reply_stuck_sweep_failed: triageStuckSweep.failed,
             triage_reply_stuck_enabled: triageStuckSends.enabled,
             triage_reply_stuck_listed_count: triageStuckSends.listed,
             triage_reply_stuck_sent_count: triageStuckSends.sent,

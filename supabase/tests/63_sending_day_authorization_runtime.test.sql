@@ -5,8 +5,8 @@ grant provena_worker to postgres with inherit false, set true;
 
 select is(
   (select revision from app.schema_revisions order by revision desc limit 1),
-  '20260918180000',
-  'the database head bounds the shared history cooldown and derives the Triage admission deadline from the database clock, and includes shared Triage/Sending endpoint admission and cooldown, boolean evidence for unobserved sending generations, the enrollment control read-back millisecond fix, the Triage pre-staging hardening, the reply composer sender address, the submission note prompt activation, the Triage outcome on Members rows, Triage reply sends, the reply classification prompt activation, Triage decisions and submission, late reply content attachment and the receiving-mailbox unmatched count after the Sourcing workspace read and strategy edit, the removal of the Strategy and Sourcing lanes, Triage intake and inbox, the extracted reply stop cascade, shared Sending history admission, remaining-plan recovery and attribution, Company primary-domain identity, and ambiguous-launch recovery'
+  '20260918190000',
+  'the database head includes the gate-free Triage reply send sweep and the per-outcome closing chip sets, bounds the shared history cooldown and derives the Triage admission deadline from the database clock, and includes shared Triage/Sending endpoint admission and cooldown, boolean evidence for unobserved sending generations, the enrollment control read-back millisecond fix, the Triage pre-staging hardening, the reply composer sender address, the submission note prompt activation, the Triage outcome on Members rows, Triage reply sends, the reply classification prompt activation, Triage decisions and submission, late reply content attachment and the receiving-mailbox unmatched count after the Sourcing workspace read and strategy edit, the removal of the Strategy and Sourcing lanes, Triage intake and inbox, the extracted reply stop cascade, shared Sending history admission, remaining-plan recovery and attribution, Company primary-domain identity, and ambiguous-launch recovery'
 );
 
 select is(

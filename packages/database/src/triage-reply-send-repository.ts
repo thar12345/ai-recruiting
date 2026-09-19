@@ -19,6 +19,8 @@ import {
   type SettleTriageReplySendPortResult,
   type SettleUnmatchedAmbiguousTriageReplySendCommand,
   type SettleUnmatchedAmbiguousTriageReplySendPortResult,
+  type SweepStuckTriageReplySendsCommand,
+  type SweepStuckTriageReplySendsResult,
   type TriageReplySendStorePort,
 } from "@provena/application";
 
@@ -631,6 +633,37 @@ export function createTriageReplySendRepository(
         const due = mapStuck(rows);
         if (due.length > query.limit) fail();
         return due;
+      } catch {
+        throw createError();
+      }
+    },
+
+    async sweepStuckTriageReplySends(
+      command: SweepStuckTriageReplySendsCommand,
+    ) {
+      try {
+        if (
+          !Number.isSafeInteger(command.limit) ||
+          command.limit < 1 ||
+          command.limit > maximumStuckSends ||
+          !isValidDate(command.now)
+        ) {
+          throw createError();
+        }
+        const rows = await execute`
+          select scanned, expired, tasked
+          from private.sweep_stuck_triage_reply_sends(
+            ${command.limit}::pg_catalog.int4,
+            ${command.now}::pg_catalog.timestamptz
+          )
+        `;
+        const row = readSingleRow(rows, ["expired", "scanned", "tasked"]);
+        const scanned = readInteger(row.scanned, 0, command.limit);
+        return Object.freeze({
+          expired: readInteger(row.expired, 0, scanned),
+          scanned,
+          tasked: readInteger(row.tasked, 0, scanned),
+        } satisfies SweepStuckTriageReplySendsResult);
       } catch {
         throw createError();
       }

@@ -55,6 +55,9 @@ function triageStore(
     requestReplyClassification: vi.fn<
       ReconcileSendingTriageRuntime["store"]["requestReplyClassification"]
     >(async () => ({ outcome: "not_enabled" })),
+    sweepStuckTriageReplySends: vi.fn<
+      ReconcileSendingTriageRuntime["store"]["sweepStuckTriageReplySends"]
+    >(async () => ({ expired: 0, scanned: 0, tasked: 0 })),
     ...overrides,
   };
 }
@@ -778,6 +781,71 @@ describe("reconcile-sending-v1 Triage hooks", () => {
     expect(loggedReplySend()).toMatchObject({
       triage_reply_ambiguous_enabled: false,
       triage_reply_ambiguous_listed_count: 0,
+    });
+  });
+
+  it("expires stuck sends and raises their tasks while reply sending is unavailable", async () => {
+    const replySend = replySendRuntime(false);
+    const sweep = vi.fn<
+      ReconcileSendingTriageRuntime["store"]["sweepStuckTriageReplySends"]
+    >(async () => ({ expired: 2, scanned: 3, tasked: 1 }));
+    const store = triageStore({ sweepStuckTriageReplySends: sweep });
+    logger.info.mockClear();
+    const { function_ } = reconciler({
+      triage: { config: enabledConfig, replySend, store },
+    });
+
+    const result = await run(function_);
+
+    expect(result.error).toBeUndefined();
+    // The gates decide whether a reply can be sent, never whether one that
+    // cannot be sent reaches a terminal state.
+    expect(sweep).toHaveBeenCalledWith({ limit: 50, now });
+    expect(replySend.store.listTriageReplySendsDue).not.toHaveBeenCalled();
+    expect(loggedReplySend()).toMatchObject({
+      triage_reply_stuck_sweep_expired_count: 2,
+      triage_reply_stuck_sweep_failed: false,
+      triage_reply_stuck_sweep_scanned_count: 3,
+      triage_reply_stuck_sweep_tasked_count: 1,
+    });
+  });
+
+  it("sweeps stuck sends with no reply-send runtime composed at all", async () => {
+    const store = triageStore();
+    logger.info.mockClear();
+    const { function_ } = reconciler({
+      triage: { config: enabledConfig, store },
+    });
+
+    const result = await run(function_);
+
+    expect(result.error).toBeUndefined();
+    expect(store.sweepStuckTriageReplySends).toHaveBeenCalledWith({
+      limit: 50,
+      now,
+    });
+  });
+
+  it("reports a failed stuck sweep without failing Sending's reconcile", async () => {
+    const store = triageStore({
+      sweepStuckTriageReplySends: vi.fn<
+        ReconcileSendingTriageRuntime["store"]["sweepStuckTriageReplySends"]
+      >(async () => {
+        throw new Error("synthetic sweep outage");
+      }),
+    });
+    logger.info.mockClear();
+    const { database, function_ } = reconciler({
+      triage: { config: enabledConfig, store },
+    });
+
+    const result = await run(function_);
+
+    expect(result.error).toBeUndefined();
+    expect(database.claimNext).toHaveBeenCalledTimes(1);
+    expect(loggedReplySend()).toMatchObject({
+      triage_reply_stuck_sweep_expired_count: 0,
+      triage_reply_stuck_sweep_failed: true,
     });
   });
 

@@ -55,7 +55,7 @@ The worker requires revision `20260918180000` or later and the web app
 requires `20260918134549` or later (`WORKER_MIN_SCHEMA_REVISION` and
 `WEB_MIN_SCHEMA_REVISION` in
 `packages/database/src/schema-compatibility.ts`). `MAX_SCHEMA_REVISION` is
-`20260918180000`.
+`20260918190000`.
 
 Confirm the deployed worker against the deployed database:
 

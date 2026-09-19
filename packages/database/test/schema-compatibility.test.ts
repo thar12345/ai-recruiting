@@ -13,8 +13,8 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("requires a bounded, database-judged Triage history admission", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260918180000");
+  it("reaches a stuck Triage reply send with the provider gates off", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260918190000");
     // The web app calls `private.set_sourcing_strategy_approval` and the
     // recreated `private.load_sourcing_workspace`, so its floor sits at the
     // revision that installs them.
