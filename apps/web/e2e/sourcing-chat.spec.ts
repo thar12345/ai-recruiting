@@ -228,7 +228,7 @@ test.describe("the Sourcing tab's chat", () => {
         { exact: true },
       ),
     ).toBeVisible();
-    await expect(page.getByText("Fake Preview Person")).toBeVisible();
+    await expect(page.getByText("Fake Preview Person", { exact: true })).toBeVisible();
     const linkedinLink = page.getByRole("link", {
       name: sourcing.chat.preview.linkedinLink.replace(
         "{name}",
@@ -244,7 +244,7 @@ test.describe("the Sourcing tab's chat", () => {
         { exact: true },
       ),
     ).toBeVisible();
-    await expect(page.getByText("Fake Preview Person")).toBeVisible();
+    await expect(page.getByText("Fake Preview Person", { exact: true })).toBeVisible();
   });
 
   test("F9 (PRO-259): a turn with no kept preview shows no sample list", async ({
@@ -561,7 +561,7 @@ test.describe("the Sourcing tab's chat at desktop width", () => {
         { exact: true },
       ),
     ).toBeVisible();
-    await expect(page.getByText("Fake Preview Person")).toBeVisible();
+    await expect(page.getByText("Fake Preview Person", { exact: true })).toBeVisible();
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-chat-desktop-axe-results",
