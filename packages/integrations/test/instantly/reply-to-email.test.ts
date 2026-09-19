@@ -36,12 +36,13 @@ const request: SendingReplyRequest = Object.freeze({
   subject: "Re: A Staff role at Warp",
 });
 
-function harness(route: FakeRoute) {
+function harness(route: FakeRoute, now?: () => number) {
   const { fetchApi, requests } = createFakeFetch(route);
   const events: InstantlyReplyTelemetryEvent[] = [];
   const port = createInstantlySendingReply({
     apiKey: API_KEY,
     fetchApi,
+    ...(now === undefined ? {} : { now }),
     telemetry: {
       record: (event) => {
         assertNoPersonalData("reply telemetry event", event);
@@ -276,7 +277,6 @@ describe("listSentReplies", () => {
 
   it.each([
     ["an HTTP failure", () => jsonResponse({}, 500)],
-    ["a rate limit", () => jsonResponse({}, 429)],
     [
       "an unreadable item",
       () =>
@@ -298,6 +298,71 @@ describe("listSentReplies", () => {
       });
     },
   );
+
+  it.each([
+    [undefined, null],
+    ["30", 30_000],
+    ["0", 0],
+    ["999999", 999_999_000],
+    ["9007199254740", 9_007_199_254_740_000],
+    ["9007199254741", null],
+    ["-1", null],
+    ["1.5", null],
+    ["1e3", null],
+    ["not-a-delay", null],
+    ["Wed, 31 Feb 2027 13:00:00 GMT", null],
+    ["Thu, 16 Sep 2026 13:00:00 GMT", null],
+    ["2026-09-17T13:00:00Z", null],
+    ["Wed, 16 Sep 2026 11:59:59 GMT", 0],
+  ] as const)(
+    "preserves rate-limit guidance %s without retrying or exposing provider content",
+    async (header, retryAfterMs) => {
+      const { events, port, requests } = harness(
+        () =>
+          jsonResponse(
+            { error: `${mailbox} ${bodyText}` },
+            429,
+            header === undefined ? {} : { "retry-after": header },
+          ),
+        () => Date.parse("2026-09-16T12:00:00.000Z"),
+      );
+      await expect(port.listSentReplies(listRequest)).resolves.toStrictEqual({
+        outcome: "rate_limited",
+        retryAfterMs,
+      });
+      expect(requests).toHaveLength(1);
+      expect(events).toStrictEqual([
+        expect.objectContaining({
+          code: "provider_http_429",
+          method: "list_sent_replies",
+          outcome: "rejected",
+          statusBucket: "http_4xx",
+        }),
+      ]);
+      expect(JSON.stringify(events)).not.toContain(mailbox);
+      expect(JSON.stringify(events)).not.toContain(bodyText);
+    },
+  );
+
+  it.each([
+    "Thu, 17 Sep 2026 13:00:00 GMT",
+    "Thursday, 17-Sep-26 13:00:00 GMT",
+    "Thu Sep 17 13:00:00 2026",
+  ])("calculates Retry-After %s at response time", async (header) => {
+    let now = Date.parse("2026-09-16T12:00:00.000Z");
+    const { port, requests } = harness(
+      () => {
+        now += 1_234;
+        return jsonResponse({}, 429, { "retry-after": header });
+      },
+      () => now,
+    );
+    await expect(port.listSentReplies(listRequest)).resolves.toStrictEqual({
+      outcome: "rate_limited",
+      retryAfterMs: 90_000_000 - 1_234,
+    });
+    expect(requests).toHaveLength(1);
+  });
 
   it("refuses a repeated cursor rather than looping", async () => {
     const { port } = harness(() =>

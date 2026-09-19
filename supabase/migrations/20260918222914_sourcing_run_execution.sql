@@ -1636,7 +1636,7 @@ grant execute on function
 to provena_web;
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20260918222914', '20260917042941', null);
+values ('20260918222914', '20260918180000', null);
 
 reset search_path;
 reset role;

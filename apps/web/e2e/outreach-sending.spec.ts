@@ -4,11 +4,13 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { outreachTab, waitForLandmark, workspaceMain } from "./landmarks";
+import { sequenceCard } from "./outreach-page";
 import {
   countMailboxIntents,
   countSetupIntents,
   createOutreachFixture,
   readCampaignExecutionState,
+  readCampaignControlFootprint,
   setSyntheticProviderPauseEvidence,
   type OutreachFixture,
   type OutreachFixtureState,
@@ -488,6 +490,78 @@ test.describe("outreach sending setup", () => {
         });
       },
     );
+  });
+
+  test("records a pause with release disabled and keeps resume unavailable", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const sequence = englishMessages.Product.Outreach.sequence;
+    const fixture = await createOutreachFixture(
+      "live",
+      syntheticSession.ids.memberId,
+      { approveRoleBrain: true },
+    );
+    const before = await readCampaignControlFootprint(fixture.roleId);
+    expect(before).toMatchObject({ status: "launched", transitions: [] });
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    await page
+      .getByRole("button", { exact: true, name: sequence.toggle })
+      .click();
+    const card = sequenceCard(page);
+    await expect(
+      card.getByText(sending.launch.pauseRuntimeUnavailable),
+    ).toBeVisible();
+    const pause = card.getByRole("button", {
+      exact: true,
+      name: sequence.live.pause,
+    });
+    await expect(pause).toBeEnabled();
+    await testInfo.attach("pause-available-with-release-disabled", {
+      contentType: "image/png",
+      body: await card.screenshot({ animations: "disabled" }),
+    });
+    await pause.click();
+    await expect(
+      page.getByText(sending.launch.paused.pendingTitle, { exact: true }),
+    ).toBeVisible();
+    const paused = await readCampaignControlFootprint(fixture.roleId);
+    expect(paused).toEqual({
+      ...before,
+      status: "paused",
+      controlOutboxEvents: before.controlOutboxEvents + 1,
+      providers: before.providers.map((provider) => ({
+        ...provider,
+        desiredGeneration: provider.desiredGeneration + 1,
+        desiredState: "paused",
+      })),
+      transitions: [
+        {
+          kind: "pause",
+          state: "pending",
+          step: "pause",
+          generation: before.providers[0]!.desiredGeneration + 1,
+        },
+      ],
+    });
+    await page.reload();
+    await expect(
+      page.getByText(sending.launch.paused.pendingTitle, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sending.launch.paused.confirmedTitle, { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", {
+        exact: true,
+        name: sending.launch.resume.action,
+      }),
+    ).toBeDisabled();
+    expect(await readCampaignControlFootprint(fixture.roleId)).toEqual(paused);
+    await testInfo.attach("pause-recorded-provider-confirmation-pending", {
+      contentType: "image/png",
+      body: await page.screenshot({ animations: "disabled" }),
+    });
   });
 
   for (const scenario of [

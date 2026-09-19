@@ -12,6 +12,7 @@ import type {
   SendingHistoryPageProcessor,
   SendingHistoryResourceKind,
   SentReplyListOutcome,
+  TriageReplySendStorePort,
 } from "@provena/application";
 
 import { inngestCheckpoints } from "../test/inngest-checkpoints";
@@ -54,6 +55,9 @@ function triageStore(
     requestReplyClassification: vi.fn<
       ReconcileSendingTriageRuntime["store"]["requestReplyClassification"]
     >(async () => ({ outcome: "not_enabled" })),
+    sweepStuckTriageReplySends: vi.fn<
+      ReconcileSendingTriageRuntime["store"]["sweepStuckTriageReplySends"]
+    >(async () => ({ expired: 0, scanned: 0, tasked: 0 })),
     ...overrides,
   };
 }
@@ -61,7 +65,9 @@ function triageStore(
 function reconciler(
   options: Readonly<{
     clock?: () => number;
+    database?: Partial<ReconcileSendingDatabase>;
     order?: string[];
+    processPage?: SendingHistoryPageProcessor["processPage"];
     recovery?: ReconcileSendingRecoveryDatabase | null;
     triage: ReconcileSendingTriageRuntime | null;
   }>,
@@ -72,9 +78,12 @@ function reconciler(
       options.order?.push("history");
       return null;
     }),
-    settle: vi.fn(),
+    settle: vi.fn(async () => "settled" as const),
+    ...options.database,
   };
-  const processor: SendingHistoryPageProcessor = { processPage: vi.fn() };
+  const processor: SendingHistoryPageProcessor = {
+    processPage: vi.fn(options.processPage),
+  };
   const processors: Record<
     SendingHistoryResourceKind,
     SendingHistoryPageProcessor
@@ -195,6 +204,10 @@ function replySendRuntime(
       settleTriageReplySend: vi.fn(async () => ({
         outcome: "settled" as const,
       })),
+      admitTriageReplyHistoryRead: vi.fn<
+        TriageReplySendStorePort["admitTriageReplyHistoryRead"]
+      >(async () => ({ outcome: "admitted" })),
+      recordTriageReplyHistoryCooldown: vi.fn(async () => undefined),
       listAmbiguousTriageReplySendsDue: vi.fn(async () => [ambiguousSend]),
       recordAmbiguousTriageReplySent: vi.fn(async () => ({
         outcome: "recorded" as const,
@@ -545,6 +558,12 @@ describe("reconcile-sending-v1 Triage hooks", () => {
     expect(
       replySend.store.listAmbiguousTriageReplySendsDue,
     ).toHaveBeenCalledWith({ limit: 50, now });
+    expect(replySend.store.admitTriageReplyHistoryRead).toHaveBeenCalledWith({
+      sendId: ambiguousSend.sendId,
+      mailboxAddress: ambiguousSend.mailboxAddress,
+      threadId: ambiguousSend.expectedProviderThreadId,
+      budgetMs: 200000,
+    });
     expect(replySend.store.recordAmbiguousTriageReplySent).toHaveBeenCalledWith(
       expect.objectContaining({
         providerEmailId: "00000000-0000-4000-8000-00000000c004",
@@ -560,6 +579,130 @@ describe("reconcile-sending-v1 Triage hooks", () => {
     const persisted = JSON.stringify([result.result, logger.info.mock.calls]);
     expect(persisted).not.toContain(ambiguousSend.sendId);
     expect(persisted).not.toContain("remote-first");
+  });
+
+  /**
+   * Sending's three resources run first in this run against the same durable
+   * twenty-per-sixty-second ledger. Reading history front to back, they spent
+   * every slot, and Triage's first admission was refused on every run: no
+   * ambiguous send ever settled and its operator task never closed.
+   */
+  it("keeps a slice of the shared window when Sending front-loads it", async () => {
+    const admittedAt: number[] = [];
+    const sharedLedger = () => {
+      const live = admittedAt.filter((at) => at > now.valueOf() - 60_000);
+      admittedAt.length = 0;
+      admittedAt.push(...live);
+      if (live.length >= 20)
+        return {
+          outcome: "deferred" as const,
+          retryAt: new Date(now.valueOf() + 60_000),
+        };
+      admittedAt.push(now.valueOf());
+      return { outcome: "admitted" as const };
+    };
+    let claimed = 0;
+    const replySend = replySendRuntime(true);
+    replySend.store.admitTriageReplyHistoryRead.mockImplementation(async () =>
+      sharedLedger(),
+    );
+    logger.info.mockClear();
+    const { function_ } = reconciler({
+      database: {
+        admitEmailRead: vi.fn(async () => sharedLedger()),
+        claimNext: vi.fn(async () =>
+          claimed++ < 30
+            ? {
+                cursor: null,
+                cursorId: `cursor-${claimed}`,
+                kind: "outbound" as const,
+                mailboxEmail: "sender@example.invalid",
+                previousCursors: [],
+                providerCampaignId: "00000000-0000-4000-8000-0000000000c1",
+                providerConnectionId: "00000000-0000-4000-8000-0000000000c2",
+                scanLowerBound: new Date(now.valueOf() - 60_000),
+                scanUpperBound: now,
+                watermarkAt: null,
+              }
+            : null,
+        ),
+      },
+      processPage: async () => ({
+        nextCursor: null,
+        observationsPersisted: 0,
+        outcome: "committed" as const,
+        pagination: "exhausted" as const,
+        watermarkAt: now,
+      }),
+      triage: { config: enabledConfig, replySend, store: triageStore() },
+    });
+
+    expect((await run(function_)).error).toBeUndefined();
+
+    expect(admittedAt).toHaveLength(16);
+    expect(loggedReplySend()).toMatchObject({
+      triage_reply_ambiguous_endpoint_call_count: 1,
+      triage_reply_ambiguous_recorded_count: 1,
+      triage_reply_ambiguous_stop_reason: null,
+    });
+  });
+
+  it("defers Triage history when the shared connection quota refuses admission", async () => {
+    const replySend = replySendRuntime(true);
+    replySend.store.admitTriageReplyHistoryRead.mockResolvedValue({
+      outcome: "deferred",
+      retryAt: new Date(now.valueOf() + 60000),
+    });
+    logger.info.mockClear();
+    const { function_ } = reconciler({
+      triage: { config: enabledConfig, replySend, store: triageStore() },
+    });
+    expect((await run(function_)).error).toBeUndefined();
+    expect(replySend.reply.listSentReplies).not.toHaveBeenCalled();
+    expect(replySend.reply.replyToEmail).not.toHaveBeenCalled();
+    expect(
+      replySend.store.settleUnmatchedAmbiguousTriageReplySend,
+    ).not.toHaveBeenCalled();
+    expect(loggedReplySend()).toMatchObject({
+      triage_reply_ambiguous_deferred: true,
+      triage_reply_ambiguous_endpoint_call_count: 0,
+      triage_reply_ambiguous_pending_second_pass_count: 0,
+      triage_reply_ambiguous_retry_at: new Date(
+        now.valueOf() + 60000,
+      ).toISOString(),
+      triage_reply_ambiguous_stop_reason: "window_held",
+    });
+  });
+  it("stores a Triage history429 cooldown and counts no lost-reply pass", async () => {
+    const replySend = replySendRuntime(true, {
+      outcome: "rate_limited",
+      retryAfterMs: 120000,
+    });
+    logger.info.mockClear();
+    const { function_ } = reconciler({
+      triage: { config: enabledConfig, replySend, store: triageStore() },
+    });
+    expect((await run(function_)).error).toBeUndefined();
+    expect(replySend.reply.listSentReplies).toHaveBeenCalledTimes(1);
+    expect(
+      replySend.store.recordTriageReplyHistoryCooldown,
+    ).toHaveBeenCalledWith({
+      sendId: ambiguousSend.sendId,
+      retryAt: new Date(now.valueOf() + 120000),
+    });
+    expect(
+      replySend.store.settleUnmatchedAmbiguousTriageReplySend,
+    ).not.toHaveBeenCalled();
+    expect(loggedReplySend()).toMatchObject({
+      // The one listed row is reported by its own outcome, so nothing is left
+      // over; the cooldown and its retry time say why the pass ended.
+      triage_reply_ambiguous_deferred: false,
+      triage_reply_ambiguous_history_unavailable_count: 1,
+      triage_reply_ambiguous_retry_at: new Date(
+        now.valueOf() + 120000,
+      ).toISOString(),
+      triage_reply_ambiguous_stop_reason: "provider_cooldown",
+    });
   });
 
   it("counts an unmatched pass against the captured run id", async () => {
@@ -634,9 +777,75 @@ describe("reconcile-sending-v1 Triage hooks", () => {
     expect(replySend.store.listTriageReplySendsDue).not.toHaveBeenCalled();
     expect(replySend.store.claimTriageReplySend).not.toHaveBeenCalled();
     expect(replySend.reply.listSentReplies).not.toHaveBeenCalled();
+    expect(replySend.store.admitTriageReplyHistoryRead).not.toHaveBeenCalled();
     expect(loggedReplySend()).toMatchObject({
       triage_reply_ambiguous_enabled: false,
       triage_reply_ambiguous_listed_count: 0,
+    });
+  });
+
+  it("expires stuck sends and raises their tasks while reply sending is unavailable", async () => {
+    const replySend = replySendRuntime(false);
+    const sweep = vi.fn<
+      ReconcileSendingTriageRuntime["store"]["sweepStuckTriageReplySends"]
+    >(async () => ({ expired: 2, scanned: 3, tasked: 1 }));
+    const store = triageStore({ sweepStuckTriageReplySends: sweep });
+    logger.info.mockClear();
+    const { function_ } = reconciler({
+      triage: { config: enabledConfig, replySend, store },
+    });
+
+    const result = await run(function_);
+
+    expect(result.error).toBeUndefined();
+    // The gates decide whether a reply can be sent, never whether one that
+    // cannot be sent reaches a terminal state.
+    expect(sweep).toHaveBeenCalledWith({ limit: 50, now });
+    expect(replySend.store.listTriageReplySendsDue).not.toHaveBeenCalled();
+    expect(loggedReplySend()).toMatchObject({
+      triage_reply_stuck_sweep_expired_count: 2,
+      triage_reply_stuck_sweep_failed: false,
+      triage_reply_stuck_sweep_scanned_count: 3,
+      triage_reply_stuck_sweep_tasked_count: 1,
+    });
+  });
+
+  it("sweeps stuck sends with no reply-send runtime composed at all", async () => {
+    const store = triageStore();
+    logger.info.mockClear();
+    const { function_ } = reconciler({
+      triage: { config: enabledConfig, store },
+    });
+
+    const result = await run(function_);
+
+    expect(result.error).toBeUndefined();
+    expect(store.sweepStuckTriageReplySends).toHaveBeenCalledWith({
+      limit: 50,
+      now,
+    });
+  });
+
+  it("reports a failed stuck sweep without failing Sending's reconcile", async () => {
+    const store = triageStore({
+      sweepStuckTriageReplySends: vi.fn<
+        ReconcileSendingTriageRuntime["store"]["sweepStuckTriageReplySends"]
+      >(async () => {
+        throw new Error("synthetic sweep outage");
+      }),
+    });
+    logger.info.mockClear();
+    const { database, function_ } = reconciler({
+      triage: { config: enabledConfig, store },
+    });
+
+    const result = await run(function_);
+
+    expect(result.error).toBeUndefined();
+    expect(database.claimNext).toHaveBeenCalledTimes(1);
+    expect(loggedReplySend()).toMatchObject({
+      triage_reply_stuck_sweep_expired_count: 0,
+      triage_reply_stuck_sweep_failed: true,
     });
   });
 

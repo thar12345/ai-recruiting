@@ -1939,6 +1939,33 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return triageReplySends.listTriageReplySendsDue(...arguments_);
     },
+    sweepStuckTriageReplySends: async (
+      ...arguments_: Parameters<
+        TriageReplySendStorePort["sweepStuckTriageReplySends"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageReplySends.sweepStuckTriageReplySends(...arguments_);
+    },
+    admitTriageReplyHistoryRead: async (
+      ...arguments_: Parameters<
+        TriageReplySendStorePort["admitTriageReplyHistoryRead"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageReplySends.admitTriageReplyHistoryRead(...arguments_);
+    },
+    recordTriageReplyHistoryCooldown: async (
+      ...arguments_: Parameters<
+        TriageReplySendStorePort["recordTriageReplyHistoryCooldown"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageReplySends.recordTriageReplyHistoryCooldown(...arguments_);
+    },
     listAmbiguousTriageReplySendsDue: async (
       ...arguments_: Parameters<
         TriageReplySendStorePort["listAmbiguousTriageReplySendsDue"]

@@ -202,8 +202,8 @@ stored campaign state — launched, paused, or stopped because the Role was
 archived — and says plainly when no release, send or delivery is recorded.
 The protected launch, pause and resume functions, their public Server Actions
 and controls, and the matching campaign release consumer and recovery path are
-checked. The public controls still fail closed behind the code-level campaign
-runtime gate; activating that gate and the independently default-off provider
+checked. The public Launch and Resume controls fail closed behind the campaign
+runtime gate; authenticated, fenced Pause requests remain available; activating that gate and the independently default-off provider
 workers remains an environment-owned release decision. Retiring is refused once
 a mailbox has sent and
 while the Role's campaign is launched or paused. No mailbox stores a free-text
@@ -242,11 +242,14 @@ thirty-a-day per-mailbox cap are stored rows, so moving either is a settings
 change. The same row stores the ramp, the sending window and the bounce and
 complaint halt thresholds.
 
-The public Launch, Pause and Resume controls use the same exact
+The public Launch and Resume controls use the same exact
 `SENDING_RELEASE_ENABLED=1` release decision on the web deployment before they
 can append durable control intent. Missing, blank, malformed or unreadable web
-configuration leaves the controls disabled and direct Server Action posts
-fail closed. That admission does not select a provider adapter: the workflows
+configuration leaves those controls disabled and direct Server Action posts
+fail closed. Pause remains available to an active Member with the current campaign
+lock: it records durable stop intent even while positive release is disabled. The
+interface warns that Instantly may keep sending until the runtime confirms the
+pause. That admission does not select a provider adapter: the workflows
 deployment must independently satisfy the release and narrower Instantly gates.
 Pause/Resume success messages describe recorded requests, not confirmed provider
 state; the reviewed-resume dialog directs Members to Sending progress before
@@ -312,7 +315,9 @@ That Launch card reads provider progress through the protected
 `private.load_campaign_sending_state` projection. It shows one row per current
 provider campaign, keeps joining or warming setup mailboxes visible before a
 provider campaign exists, and treats generation, serialized version and the
-database-observed authorization window as independent evidence. Unknown,
+database-observed authorization window as independent evidence. Before the first
+provider observation, generation evidence is false and the raw observation stays
+absent, so queued and failed launches retain their progress display. Unknown,
 ambiguous, failed, missing and health-halted states never become Live by
 inference. The release runtime gate remains checked default-off, so controls
 stay visibly unavailable until the reviewed runtime is deployed.
@@ -529,11 +534,19 @@ their frozen bounds and cursor; a provider retry time is stored with that cursor
 and a claim releases without returning provider work until the retry is due.
 Before each page read, a protected database command reserves one of twenty
 email-history admissions in the global connection's rolling sixty-second
-window, shared across runs and all three consumers. A crash does not refund
+window, shared across runs, the three Sending consumers and Triage ambiguous-reply
+history. Triage validates its exact send, mailbox, thread and run deadline before
+each page. A denied admission or provider 429 ends that history pass without
+counting a missing reply. Its durable cooldown also blocks Sending reads. A crash does not refund
 the reservation. The adapter accepts valid numeric or HTTP-date `Retry-After`
 guidance, including delays longer than a day; missing or invalid guidance uses
 a conservative sixty-second cooldown. These are local admission and recovery
 policies, not a claim that provider requests cannot be rate-limited.
+The raised compatibility floor fails old builds' readiness but does not stop
+their handlers. An enabled deployment needs the reviewed
+[maintenance cutover](docs/ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md#shared-sendingtriage-history-budget-cutover)
+before migration; reply sending stays disabled until old workers are retired
+and compatible deployments and Inngest routing are verified.
 Concrete bounded inbound/outbound page processors and a read-only
 subscription inspector are wired into that production route. A
 bounded outbound-attribution processor shares the cursor allowance, preserves

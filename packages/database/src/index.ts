@@ -142,6 +142,11 @@ export {
   type TriageReadQueryExecutor,
 } from "./triage-read-repository.ts";
 export {
+  createTriageReplySendRepository,
+  type TriageReplySendQueryExecutor,
+  type TriageReplySendRepository,
+} from "./triage-reply-send-repository.ts";
+export {
   createTriageThreadRepository,
   type TriageThreadQueryExecutor,
 } from "./triage-thread-repository.ts";

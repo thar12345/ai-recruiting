@@ -109,7 +109,7 @@ exposing an error.
 | `NEXT_PUBLIC_APP_ENV`                  | safe environment label for browser diagnostics                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | web                      |
 | `NEXT_PUBLIC_SUPABASE_URL`             | environment Supabase project URL                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | web browser/server       |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | publishable Auth/Storage key                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | web browser/server       |
-| `SENDING_RELEASE_ENABLED`              | exact `1` admits public campaign controls in web and selects the sole lead-release adapter only with the other worker/provider gates; absent/blank defaults both sides off                                                                                                                                                                                                                                                                                                                                                                                                                 | both apps                |
+| `SENDING_RELEASE_ENABLED`              | exact `1` admits public Launch/Resume controls in web and selects the sole lead-release adapter only with the other worker/provider gates; absent/blank defaults those paths off; authenticated fenced Pause remains available                                                                                                                                                                                                                                                                                                                                                             | both apps                |
 | `INSTANTLY_PROVIDER_EXECUTION_ENABLED` | exact `1` permits any outbound Instantly adapter only with `INSTANTLY_API_KEY`; absent/blank keeps order, simulation, reconciliation, warm-up, campaign, lead-control, webhook-management and history reads unavailable                                                                                                                                                                                                                                                                                                                                                                    | workflows                |
 | `CONTACT_ENRICHMENT_ENABLED`           | exact `1` selects paid member enrichment only with `CRUSTDATA_API_KEY`; absent/blank leaves key-only discovery available                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | workflows                |
 | `TRIAGE_CLASSIFIER_ENABLED`            | exact `1` with `OPENAI_API_KEY` lets intake request classification and, with an active prompt, selects OpenAI reply classifier and drafter; web passes it to Classify again; absent/blank (default) requests none, records a Classify again press on the reply as not enabled (TS23) without queuing work, and fails any job as `configuration_unavailable`. Web cannot see the workflows-only key, so never set the gate on web unless workflows holds `OPENAI_API_KEY`: Classify again would queue jobs that fail `configuration_unavailable`, at most three per reply, spending nothing | both apps                |
@@ -738,6 +738,25 @@ deployments, applies only the checked forward migrations, and then promotes the
 current candidates. Its source and target head/floor pairs are exact; it is not
 a general production or bootstrap bypass and is forward-recovery only after the
 database starts advancing.
+
+### Shared Sending/Triage history budget cutover
+
+Revisions `20260918160000` and `20260918180000` raise the runtime compatibility
+floor; `20260918180000` also drops the retired
+`private.admit_triage_reply_history_read(uuid,text,text,timestamptz)`. Old builds
+fail authenticated readiness and the ordinary release workflow's serving-window
+check. Those checks do not intercept normal Inngest handlers or database methods,
+and do not cancel in-flight requests. An old enabled Triage worker can still
+bypass history admission until its invocation path is retired.
+
+Before applying this revision to an enabled environment, use a separately
+reviewed maintenance cutover: disable reply sending on serving workers, stop new
+invocations to old deployments, and drain or stop their existing runs. Keep the
+reply-send gate off while migrating and promoting compatible workflow/web builds.
+Verify canonical readiness and Inngest registry routing, including exclusion of
+old enabled deployments, before re-enabling. The exact September 14 bridge above
+is not authorization or tooling for this new cutover. This source change does
+not perform a cutover, automatically drain workers or activate the gate.
 
 ## External account prerequisites
 

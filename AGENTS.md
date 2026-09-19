@@ -40,7 +40,7 @@ local campaign state only; no send worker or provider activation is added.
 
 The protected launch, pause and resume database functions, their public Server
 Actions and controls, and the matching campaign release consumer and recovery
-path are checked. The public controls deliberately fail closed behind the
+path are checked. Public Launch and Resume deliberately fail closed behind the
 temporary code-level runtime gate, and the provider workers have independent
 default-off gates. Completed preparation gates therefore do not make Launch
 available in the default deployable.
@@ -51,11 +51,15 @@ archived Role reads as stopped and withdraws every ordering and correction
 control on the tab, and the card names what is not recorded — release, send and
 delivery counts — instead of standing a zero or a cap in for it. The stored
 pause and resume commands remain on `private.pause_campaign` and
-`private.resume_campaign`. Launch, Pause and Resume admit durable intent only
+`private.resume_campaign`. Launch and Resume admit durable intent only
 when the web runtime parses exact `SENDING_RELEASE_ENABLED=1`; absent, blank,
 malformed or unreadable configuration keeps both the rendered controls and a
-direct Server Action POST closed. The worker independently requires the same
-gate plus its narrower provider capability gates. Suppression on
+direct Server Action POST closed for those positive controls. Authenticated,
+fenced Pause remains available to record durable stop intent while release is
+disabled; the interface says Instantly may keep sending until the runtime
+confirms the pause. Positive release worker paths independently require the same
+gate plus their narrower provider capability gates. Provider Pause still requires
+provider execution configuration, but not positive release permission. Suppression on
 the tab is a statement of the rule and a link to the Company page that owns the
 record; it holds no control of its own.
 
@@ -708,11 +712,18 @@ processors are composed together when the Instantly key is configured; without
 the key the provider read port stays unavailable and claims no history work.
 Every history page requires worker-only database admission against a shared
 twenty-per-sixty-second rolling budget for the global connection. Reservations
-survive worker restarts and are shared by inbound, outbound and attribution
-reads. Refused admission preserves the page cursor. Valid numeric or HTTP-date
+survive worker restarts and are shared by inbound, outbound, attribution and
+Triage ambiguous-reply reads. Triage checks its exact send, mailbox, thread and
+deadline before each page; denial or 429 stops the history pass without counting
+a missing reply. Its monotonic durable cooldown also blocks Sending reads.
+Refused admission preserves the page cursor. Valid numeric or HTTP-date
 Retry-After guidance is retained, including delays longer than a day; absent or
 invalid guidance produces a conservative sixty-second cooldown. The migration
-raises the runtime compatibility floor so older workers cannot bypass admission.
+raises the runtime compatibility floor so older builds fail readiness and normal
+release compatibility checks. Readiness does not stop existing Inngest handlers.
+An enabled environment needs a reviewed maintenance cutover that disables reply
+sending and excludes/drains old workers before migration; keep the gate off
+until compatible deployments and canonical Inngest routing are verified.
 Its independent subscription step may call Instantly only
 under the configuration and durable-effect gates below. Its database-only step
 does recover due pending Triage handoffs and, before history, scans at most 25

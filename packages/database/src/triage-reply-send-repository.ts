@@ -19,6 +19,8 @@ import {
   type SettleTriageReplySendPortResult,
   type SettleUnmatchedAmbiguousTriageReplySendCommand,
   type SettleUnmatchedAmbiguousTriageReplySendPortResult,
+  type SweepStuckTriageReplySendsCommand,
+  type SweepStuckTriageReplySendsResult,
   type TriageReplySendStorePort,
 } from "@provena/application";
 
@@ -297,6 +299,76 @@ export function createTriageReplySendRepository(
     new Error("Triage reply send database unavailable."),
 ): TriageReplySendRepository {
   return Object.freeze({
+    async admitTriageReplyHistoryRead(
+      command: Parameters<
+        TriageReplySendStorePort["admitTriageReplyHistoryRead"]
+      >[0],
+    ) {
+      try {
+        const sendId = normalizeUuidInput(command.sendId);
+        if (
+          sendId === null ||
+          !isProviderIdentifier(command.threadId) ||
+          typeof command.mailboxAddress !== "string" ||
+          command.mailboxAddress.length > 320 ||
+          !/^[^\s@]+@[^\s@]+$/u.test(command.mailboxAddress) ||
+          !Number.isInteger(command.budgetMs) ||
+          command.budgetMs < 1 ||
+          command.budgetMs > 600_000
+        )
+          throw createError();
+        const rows = await execute`
+          select outcome, retry_at as "retryAt"
+          from private.admit_triage_reply_history_read(
+            ${sendId}::pg_catalog.uuid,
+            ${command.mailboxAddress}::pg_catalog.text,
+            ${command.threadId}::pg_catalog.text,
+            ${command.budgetMs}::pg_catalog.int4
+          )
+        `;
+        const row = readSingleRow(rows, ["outcome", "retryAt"]);
+        const outcome = readMember(row.outcome, [
+          "admitted",
+          "deferred",
+          "expired",
+          "unavailable",
+        ] as const);
+        if (outcome === "deferred") {
+          return Object.freeze({
+            outcome,
+            retryAt: new Date(readDate(row.retryAt)),
+          });
+        }
+        readNull(row.retryAt);
+        return Object.freeze({ outcome });
+      } catch {
+        throw createError();
+      }
+    },
+
+    async recordTriageReplyHistoryCooldown(
+      command: Parameters<
+        TriageReplySendStorePort["recordTriageReplyHistoryCooldown"]
+      >[0],
+    ) {
+      try {
+        const sendId = normalizeUuidInput(command.sendId);
+        if (sendId === null || !isValidDate(command.retryAt))
+          throw createError();
+        const rows = await execute`
+          select true as recorded
+          from private.record_triage_reply_history_cooldown(
+            ${sendId}::pg_catalog.uuid,
+            ${command.retryAt}::pg_catalog.timestamptz
+          )
+        `;
+        const row = readSingleRow(rows, ["recorded"]);
+        if (readBoolean(row.recorded) !== true) fail();
+      } catch {
+        throw createError();
+      }
+    },
+
     async requestTriageReplySend(command: RequestTriageReplySendCommand) {
       try {
         const actor = readActor(command.actor);
@@ -561,6 +633,37 @@ export function createTriageReplySendRepository(
         const due = mapStuck(rows);
         if (due.length > query.limit) fail();
         return due;
+      } catch {
+        throw createError();
+      }
+    },
+
+    async sweepStuckTriageReplySends(
+      command: SweepStuckTriageReplySendsCommand,
+    ) {
+      try {
+        if (
+          !Number.isSafeInteger(command.limit) ||
+          command.limit < 1 ||
+          command.limit > maximumStuckSends ||
+          !isValidDate(command.now)
+        ) {
+          throw createError();
+        }
+        const rows = await execute`
+          select scanned, expired, tasked
+          from private.sweep_stuck_triage_reply_sends(
+            ${command.limit}::pg_catalog.int4,
+            ${command.now}::pg_catalog.timestamptz
+          )
+        `;
+        const row = readSingleRow(rows, ["expired", "scanned", "tasked"]);
+        const scanned = readInteger(row.scanned, 0, command.limit);
+        return Object.freeze({
+          expired: readInteger(row.expired, 0, scanned),
+          scanned,
+          tasked: readInteger(row.tasked, 0, scanned),
+        } satisfies SweepStuckTriageReplySendsResult);
       } catch {
         throw createError();
       }

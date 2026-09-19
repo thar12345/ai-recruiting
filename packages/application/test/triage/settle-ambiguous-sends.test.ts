@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  ambiguousTriageReplySendPageBudget,
   recoverStuckTriageReplySends,
+  sendingHistoryMaximumCooldownMs,
   settleAmbiguousTriageReplySends,
   type AmbiguousTriageReplySendDue,
   type SentReplyListOutcome,
@@ -9,11 +11,15 @@ import {
   type SentReplyObservation,
   type SettleAmbiguousTriageReplySendsPorts,
   type SettleUnmatchedAmbiguousTriageReplySendPortResult,
+  type TriageReplySendStorePort,
 } from "../../src/index.ts";
 
 const now = new Date("2026-09-17T12:30:00.000Z");
+const deadlineAt = new Date(now.valueOf() + 60_000);
 const runId = "88888888-8888-4888-8888-888888888888";
 const threadId = "0199a1b2-0000-7000-8000-000000000003";
+/** The slice the reconcile worker holds back from Sending for this lane. */
+const endpointBudget = ambiguousTriageReplySendPageBudget;
 
 function due(
   overrides: Partial<AmbiguousTriageReplySendDue> = {},
@@ -63,6 +69,10 @@ function harness(
   const listRequests: SentReplyListRequest[] = [];
   const pages = [...(options.history ?? [])];
   const store = {
+    admitTriageReplyHistoryRead: vi.fn<
+      TriageReplySendStorePort["admitTriageReplyHistoryRead"]
+    >(async () => ({ outcome: "admitted" })),
+    recordTriageReplyHistoryCooldown: vi.fn(async () => undefined),
     listAmbiguousTriageReplySendsDue: vi.fn(async () => options.due ?? [due()]),
     recordAmbiguousTriageReplySent: vi.fn(async () =>
       Object.freeze({ outcome: "recorded" as const }),
@@ -95,6 +105,409 @@ const listed = (
   Object.freeze({ items, nextCursor, outcome: "listed" });
 
 describe("settleAmbiguousTriageReplySends", () => {
+  it("stops all rows if admission throws", async () => {
+    const { ports, store, listRequests } = harness({
+      due: [due(), due({ sendId: "other" })],
+    });
+    store.admitTriageReplyHistoryRead.mockRejectedValue(
+      new Error("quota unavailable"),
+    );
+    expect(
+      await settleAmbiguousTriageReplySends(ports, {
+        now: () => now,
+        deadlineAt,
+        endpointBudget,
+        reconcileRunId: runId,
+      }),
+    ).toMatchObject({ deferred: 1, rowFailures: 1, stopReason: "row_failure" });
+    expect(listRequests).toHaveLength(0);
+    expect(
+      store.settleUnmatchedAmbiguousTriageReplySend,
+    ).not.toHaveBeenCalled();
+  });
+  it("does not read after the deadline expires while admission waits", async () => {
+    let clock = now;
+    const { ports, store, listRequests } = harness();
+    store.admitTriageReplyHistoryRead.mockImplementation(async () => {
+      clock = deadlineAt;
+      return { outcome: "admitted" };
+    });
+    expect(
+      await settleAmbiguousTriageReplySends(ports, {
+        now: () => clock,
+        deadlineAt,
+        endpointBudget,
+        reconcileRunId: runId,
+      }),
+    ).toMatchObject({ deferred: 1 });
+    expect(listRequests).toHaveLength(0);
+    expect(
+      store.settleUnmatchedAmbiguousTriageReplySend,
+    ).not.toHaveBeenCalled();
+  });
+  it("rechecks caller cancellation after admission without issuing HTTP", async () => {
+    let proceed = true;
+    const { ports, store, listRequests } = harness();
+    store.admitTriageReplyHistoryRead.mockImplementation(async () => {
+      proceed = false;
+      return { outcome: "admitted" };
+    });
+    await settleAmbiguousTriageReplySends(ports, {
+      now: () => now,
+      deadlineAt,
+      endpointBudget,
+      reconcileRunId: runId,
+      shouldContinue: () => proceed,
+    });
+    expect(listRequests).toHaveLength(0);
+  });
+  it("does not admit a page or settle absence after an already expired deadline", async () => {
+    const { ports, store, listRequests } = harness();
+    await settleAmbiguousTriageReplySends(ports, {
+      now: () => deadlineAt,
+      deadlineAt,
+      endpointBudget,
+      reconcileRunId: runId,
+    });
+    expect(store.admitTriageReplyHistoryRead).not.toHaveBeenCalled();
+    expect(listRequests).toHaveLength(0);
+    expect(
+      store.settleUnmatchedAmbiguousTriageReplySend,
+    ).not.toHaveBeenCalled();
+  });
+  it("discards a completed read when its await exhausted the run deadline", async () => {
+    let clock = now;
+    const { ports, store } = harness();
+    const scoped: SettleAmbiguousTriageReplySendsPorts = {
+      ...ports,
+      reply: {
+        listSentReplies: async () => {
+          clock = deadlineAt;
+          return listed([]);
+        },
+      },
+    };
+    expect(
+      await settleAmbiguousTriageReplySends(scoped, {
+        now: () => clock,
+        deadlineAt,
+        endpointBudget,
+        reconcileRunId: runId,
+      }),
+    ).toMatchObject({ deferred: 1 });
+    expect(
+      store.settleUnmatchedAmbiguousTriageReplySend,
+    ).not.toHaveBeenCalled();
+  });
+  it("never settles an early match when a later page loses admission", async () => {
+    const { ports, store, listRequests } = harness({
+      history: [listed([sent()], "next")],
+      due: [due(), due({ sendId: "other" })],
+    });
+    store.admitTriageReplyHistoryRead
+      .mockResolvedValueOnce({ outcome: "admitted" })
+      .mockResolvedValue({ outcome: "deferred", retryAt: deadlineAt });
+    expect(
+      await settleAmbiguousTriageReplySends(ports, {
+        now: () => now,
+        deadlineAt,
+        endpointBudget,
+        reconcileRunId: runId,
+      }),
+    ).toMatchObject({ deferred: 2, recorded: 0 });
+    expect(listRequests).toHaveLength(1);
+    expect(store.recordAmbiguousTriageReplySent).not.toHaveBeenCalled();
+    expect(
+      store.settleUnmatchedAmbiguousTriageReplySend,
+    ).not.toHaveBeenCalled();
+  });
+  // A real quota limiter answers `Retry-After: 2592000`. The shared row is the
+  // one no committed page clears, so guidance past the horizon is bounded on
+  // the way in rather than stalling both lanes until someone edits the row.
+  it.each([null, 172800000, 9007199254740000])(
+    "persists response-clock cooldown %s within the horizon and stops the rest",
+    async (delay) => {
+      let clock = now;
+      const { ports, store, listRequests } = harness({
+        history: [{ outcome: "rate_limited", retryAfterMs: delay }],
+        due: [due(), due({ sendId: "other" })],
+      });
+      const read = ports.reply.listSentReplies;
+      const scoped: SettleAmbiguousTriageReplySendsPorts = {
+        ...ports,
+        reply: {
+          listSentReplies: async (request) => {
+            clock = new Date(now.valueOf() + 70000);
+            return read(request);
+          },
+        },
+      };
+      expect(
+        await settleAmbiguousTriageReplySends(scoped, {
+          now: () => clock,
+          deadlineAt,
+          endpointBudget,
+          reconcileRunId: runId,
+        }),
+      ).toMatchObject({
+        deferred: 1,
+        historyUnavailable: 1,
+        stopReason: "provider_cooldown",
+      });
+      expect(store.recordTriageReplyHistoryCooldown).toHaveBeenCalledWith({
+        sendId: due().sendId,
+        retryAt: new Date(
+          Math.min(
+            clock.valueOf() + (delay ?? 60000),
+            clock.valueOf() + sendingHistoryMaximumCooldownMs,
+          ),
+        ),
+      });
+      expect(listRequests).toHaveLength(1);
+      expect(
+        store.settleUnmatchedAmbiguousTriageReplySend,
+      ).not.toHaveBeenCalled();
+    },
+  );
+  it("does not continue or count absence if recording the429 cooldown fails", async () => {
+    const { ports, store, listRequests } = harness({
+      history: [{ outcome: "rate_limited", retryAfterMs: 60000 }],
+      due: [due(), due({ sendId: "other" })],
+    });
+    store.recordTriageReplyHistoryCooldown.mockRejectedValue(
+      new Error("database unavailable"),
+    );
+    expect(
+      await settleAmbiguousTriageReplySends(ports, {
+        now: () => now,
+        deadlineAt,
+        endpointBudget,
+        reconcileRunId: runId,
+      }),
+    ).toMatchObject({
+      deferred: 1,
+      historyUnavailable: 1,
+      rowFailures: 1,
+      stopReason: "row_failure",
+    });
+    expect(listRequests).toHaveLength(1);
+    expect(
+      store.settleUnmatchedAmbiguousTriageReplySend,
+    ).not.toHaveBeenCalled();
+  });
+  it("admits every physical page with exact send scope before reading it", async () => {
+    const { ports, store, listRequests } = harness({
+      history: [listed([], "next"), listed([sent()])],
+    });
+    const read = ports.reply.listSentReplies;
+    const guarded: SettleAmbiguousTriageReplySendsPorts = {
+      ...ports,
+      reply: {
+        listSentReplies: async (request) => {
+          expect(store.admitTriageReplyHistoryRead).toHaveBeenCalledTimes(
+            listRequests.length + 1,
+          );
+          return read(request);
+        },
+      },
+    };
+    await settleAmbiguousTriageReplySends(guarded, {
+      now: () => now,
+      deadlineAt,
+      endpointBudget,
+      reconcileRunId: runId,
+    });
+    expect(store.admitTriageReplyHistoryRead).toHaveBeenCalledTimes(2);
+    // The database judges the wait on the shared budget row against its own
+    // clock, so it is sent the budget still left, never this worker's deadline.
+    expect(store.admitTriageReplyHistoryRead).toHaveBeenCalledWith({
+      sendId: due().sendId,
+      mailboxAddress: due().mailboxAddress,
+      threadId,
+      budgetMs: deadlineAt.valueOf() - now.valueOf(),
+    });
+  });
+
+  it("sends the budget left rather than a wall-clock deadline", async () => {
+    let clock = new Date(now.valueOf() + 25_000);
+    const { ports, store } = harness();
+    const scoped: SettleAmbiguousTriageReplySendsPorts = {
+      ...ports,
+      reply: {
+        listSentReplies: async () => {
+          clock = new Date(clock.valueOf() + 5_000);
+          return listed([], "next");
+        },
+      },
+    };
+    await settleAmbiguousTriageReplySends(scoped, {
+      now: () => clock,
+      deadlineAt,
+      endpointBudget: 2,
+      reconcileRunId: runId,
+    });
+    expect(
+      store.admitTriageReplyHistoryRead.mock.calls.map(
+        ([request]) => request.budgetMs,
+      ),
+    ).toStrictEqual([35_000, 30_000]);
+  });
+
+  it("skips one send whose admission is refused and settles the next", async () => {
+    const { ports, store, listRequests } = harness({
+      due: [due(), due({ sendId: "other" })],
+    });
+    store.admitTriageReplyHistoryRead.mockResolvedValueOnce({
+      outcome: "unavailable",
+    });
+    expect(
+      await settleAmbiguousTriageReplySends(ports, {
+        now: () => now,
+        deadlineAt,
+        endpointBudget,
+        reconcileRunId: runId,
+      }),
+    ).toMatchObject({
+      admissionRefused: 1,
+      deferred: 0,
+      pendingSecondPass: 1,
+      stopReason: null,
+    });
+    expect(listRequests).toHaveLength(1);
+    expect(store.settleUnmatchedAmbiguousTriageReplySend).toHaveBeenCalledTimes(
+      1,
+    );
+  });
+
+  it("ends the pass when the run budget elapsed inside the database", async () => {
+    const { ports, store, listRequests } = harness({
+      due: [due(), due({ sendId: "other" })],
+    });
+    store.admitTriageReplyHistoryRead.mockResolvedValue({ outcome: "expired" });
+    expect(
+      await settleAmbiguousTriageReplySends(ports, {
+        now: () => now,
+        deadlineAt,
+        endpointBudget,
+        reconcileRunId: runId,
+      }),
+    ).toMatchObject({
+      admissionRefused: 0,
+      deferred: 2,
+      stopReason: "deadline",
+    });
+    expect(listRequests).toHaveLength(0);
+    expect(store.admitTriageReplyHistoryRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("spends no more of the shared window than its reserved slice", async () => {
+    const { ports, store } = harness({
+      due: Array.from({ length: 4 }, (_value, index) =>
+        due({ sendId: `77777777-7777-4777-8777-77777777777${index}` }),
+      ),
+    });
+    expect(
+      await settleAmbiguousTriageReplySends(ports, {
+        now: () => now,
+        deadlineAt,
+        endpointBudget: 2,
+        reconcileRunId: runId,
+      }),
+    ).toMatchObject({
+      deferred: 2,
+      endpointCalls: 2,
+      pendingSecondPass: 2,
+      stopReason: "budget_spent",
+    });
+    expect(store.admitTriageReplyHistoryRead).toHaveBeenCalledTimes(2);
+  });
+
+  it("names the other lane holding the window, not its own slice", async () => {
+    const { ports, store } = harness({
+      due: [due(), due({ sendId: "other" })],
+    });
+    const retryAt = new Date(now.valueOf() + 45_000);
+    store.admitTriageReplyHistoryRead.mockResolvedValue({
+      outcome: "deferred",
+      retryAt,
+    });
+    expect(
+      await settleAmbiguousTriageReplySends(ports, {
+        now: () => now,
+        deadlineAt,
+        endpointBudget,
+        reconcileRunId: runId,
+      }),
+    ).toMatchObject({
+      deferred: 2,
+      endpointCalls: 0,
+      retryAt,
+      stopReason: "window_held",
+    });
+  });
+
+  it.each([0, -1, 1.5, Number.NaN])(
+    "refuses an unusable endpoint budget %s",
+    async (budget) => {
+      const { ports, store } = harness();
+      await expect(
+        settleAmbiguousTriageReplySends(ports, {
+          now: () => now,
+          deadlineAt,
+          endpointBudget: budget,
+          reconcileRunId: runId,
+        }),
+      ).rejects.toThrow("invalid_history_endpoint_budget");
+      expect(store.listAmbiguousTriageReplySendsDue).not.toHaveBeenCalled();
+    },
+  );
+  // A connection-scoped refusal ends the pass; a send-scoped one skips that
+  // send. Conflating them let one row the listing keeps offering, but the
+  // admission never accepts, block every row behind it on every run.
+  it.each([
+    {
+      admissions: 1,
+      expected: { admissionRefused: 0, deferred: 2, stopReason: "window_held" },
+      name: "the shared window is held",
+      outcome: { outcome: "deferred", retryAt: deadlineAt } as const,
+    },
+    {
+      admissions: 2,
+      expected: {
+        admissionRefused: 2,
+        deferred: 0,
+        stopReason: null,
+      },
+      name: "this send alone is refused",
+      outcome: { outcome: "unavailable" } as const,
+    },
+  ])(
+    "records no absence evidence when $name",
+    async ({ admissions, expected, outcome }) => {
+      const { ports, store, listRequests } = harness({
+        due: [due(), due({ sendId: "other" })],
+      });
+      store.admitTriageReplyHistoryRead.mockResolvedValue(outcome);
+      const result = await settleAmbiguousTriageReplySends(ports, {
+        now: () => now,
+        deadlineAt,
+        endpointBudget,
+        reconcileRunId: runId,
+      });
+      expect(result).toMatchObject({
+        ...expected,
+        pendingSecondPass: 0,
+        failedLost: 0,
+      });
+      expect(listRequests).toHaveLength(0);
+      expect(store.admitTriageReplyHistoryRead).toHaveBeenCalledTimes(
+        admissions,
+      );
+      expect(
+        store.settleUnmatchedAmbiguousTriageReplySend,
+      ).not.toHaveBeenCalled();
+    },
+  );
   it("records the one email matching thread, subject, text and window", async () => {
     const { listRequests, ports, store } = harness({
       history: [
@@ -113,6 +526,8 @@ describe("settleAmbiguousTriageReplySends", () => {
       settleAmbiguousTriageReplySends(ports, {
         now: () => now,
         reconcileRunId: runId,
+        deadlineAt,
+        endpointBudget,
       }),
     ).resolves.toMatchObject({ listed: 1, recorded: 1, pendingSecondPass: 0 });
 
@@ -148,6 +563,8 @@ describe("settleAmbiguousTriageReplySends", () => {
     await settleAmbiguousTriageReplySends(ports, {
       now: () => now,
       reconcileRunId: runId,
+      deadlineAt,
+      endpointBudget,
     });
 
     expect(listRequests.map((request) => request.cursor)).toStrictEqual([
@@ -163,6 +580,8 @@ describe("settleAmbiguousTriageReplySends", () => {
       settleAmbiguousTriageReplySends(first.ports, {
         now: () => now,
         reconcileRunId: runId,
+        deadlineAt,
+        endpointBudget,
       }),
     ).resolves.toMatchObject({ failedLost: 0, pendingSecondPass: 1 });
     expect(
@@ -181,6 +600,8 @@ describe("settleAmbiguousTriageReplySends", () => {
       settleAmbiguousTriageReplySends(second.ports, {
         now: () => now,
         reconcileRunId: "99999999-9999-4999-8999-999999999999",
+        deadlineAt,
+        endpointBudget,
       }),
     ).resolves.toMatchObject({ failedLost: 1, pendingSecondPass: 0 });
     expect(second.store.recordAmbiguousTriageReplySent).not.toHaveBeenCalled();
@@ -215,6 +636,8 @@ describe("settleAmbiguousTriageReplySends", () => {
         settleAmbiguousTriageReplySends(ports, {
           now: () => now,
           reconcileRunId: runId,
+          deadlineAt,
+          endpointBudget,
         }),
       ).resolves.toMatchObject({
         inconclusiveEvidence: 1,
@@ -243,6 +666,8 @@ describe("settleAmbiguousTriageReplySends", () => {
       settleAmbiguousTriageReplySends(ports, {
         now: () => now,
         reconcileRunId: runId,
+        deadlineAt,
+        endpointBudget,
       }),
     ).resolves.toMatchObject({ inconclusiveEvidence: 0, pendingSecondPass: 1 });
     expect(store.settleUnmatchedAmbiguousTriageReplySend).toHaveBeenCalledTimes(
@@ -265,6 +690,8 @@ describe("settleAmbiguousTriageReplySends", () => {
       settleAmbiguousTriageReplySends(ports, {
         now: () => now,
         reconcileRunId: runId,
+        deadlineAt,
+        endpointBudget,
       }),
     ).resolves.toMatchObject({ historyUnavailable: 1 });
     expect(
@@ -282,6 +709,8 @@ describe("settleAmbiguousTriageReplySends", () => {
       settleAmbiguousTriageReplySends(ports, {
         now: () => now,
         reconcileRunId: runId,
+        deadlineAt,
+        endpointBudget,
       }),
     ).resolves.toMatchObject({ duplicateEvidence: 1 });
     expect(store.recordAmbiguousTriageReplySent).not.toHaveBeenCalled();
@@ -299,6 +728,8 @@ describe("settleAmbiguousTriageReplySends", () => {
       settleAmbiguousTriageReplySends(ports, {
         now: () => now,
         reconcileRunId: runId,
+        deadlineAt,
+        endpointBudget,
       }),
     ).resolves.toMatchObject({ threadUnbound: 1 });
     expect(listRequests).toHaveLength(0);
@@ -315,17 +746,15 @@ describe("settleAmbiguousTriageReplySends", () => {
     store.settleUnmatchedAmbiguousTriageReplySend.mockRejectedValueOnce(
       new Error("database unavailable"),
     );
-    let calls = 0;
-
     await expect(
       settleAmbiguousTriageReplySends(ports, {
         limit: 500,
         now: () => now,
         reconcileRunId: runId,
-        shouldContinue: () => {
-          calls += 1;
-          return calls <= 2;
-        },
+        deadlineAt,
+        endpointBudget,
+        shouldContinue: () =>
+          store.settleUnmatchedAmbiguousTriageReplySend.mock.calls.length < 2,
       }),
     ).resolves.toMatchObject({
       deferred: 1,
@@ -374,6 +803,8 @@ describe("settleAmbiguousTriageReplySends", () => {
       settleAmbiguousTriageReplySends(ports, {
         now: () => now,
         reconcileRunId: runId,
+        deadlineAt,
+        endpointBudget,
       }),
     ).resolves.toMatchObject({ inconclusiveEvidence: 0, recorded: 1 });
     expect(store.recordAmbiguousTriageReplySent).toHaveBeenCalledWith(
@@ -401,6 +832,8 @@ describe("settleAmbiguousTriageReplySends", () => {
       settleAmbiguousTriageReplySends(ports, {
         now: () => now,
         reconcileRunId: runId,
+        deadlineAt,
+        endpointBudget,
       }),
     ).resolves.toMatchObject({ inconclusiveEvidence: 1, recorded: 0 });
     expect(store.recordAmbiguousTriageReplySent).not.toHaveBeenCalled();

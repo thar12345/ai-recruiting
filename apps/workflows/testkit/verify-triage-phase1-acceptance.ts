@@ -22,6 +22,7 @@ import {
   createSendingWebhookRepository,
   createTriageClassificationRepository,
   createTriageIntakeRepository,
+  createTriageReplySendRepository,
   createTriageReadRepository,
   createTriageThreadRepository,
   type SendingWebhookQueryExecutor,
@@ -169,6 +170,7 @@ export function workerPorts(harness: Harness) {
   const history = createSendingHistoryRepository(query, async () => []);
   const intake = createTriageIntakeRepository(query);
   const classification = createTriageClassificationRepository(query);
+  const replySends = createTriageReplySendRepository(query);
   const outbox = createOutboxRepository(query);
   return Object.freeze({
     alerts,
@@ -178,6 +180,7 @@ export function workerPorts(harness: Harness) {
     invalidation: createContactInvalidationRepository(query),
     outbox,
     replies,
+    replySends,
     webhooks,
   });
 }
@@ -470,7 +473,14 @@ async function reconcile(harness: Harness, now: Date) {
       null,
       {
         config: { openAiApiKey: "unused-fake", triageClassifierEnabled: true },
-        store: { ...ports.intake, ...ports.classification },
+        store: {
+          ...ports.intake,
+          ...ports.classification,
+          // The gate-free stuck sweep runs in every reconcile, so this
+          // phase-1 run drives the real function too.
+          sweepStuckTriageReplySends:
+            ports.replySends.sweepStuckTriageReplySends,
+        },
       },
     ),
   }).execute({

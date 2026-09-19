@@ -430,11 +430,31 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260918140000`, the web minimum is `20260918134549`,
-the worker minimum is `20260918120000`, and the database compatibility floor is
-`20260917042941`,
-because the Strategy and Sourcing lane removal dropped tables and functions
-older runtimes still reference. The Sourcing workspace read and strategy edit, the sourcing chat
+The checked maximum and both runtime minimums are `20260918222914`, the
+sourcing run execution revision: the web runtime calls
+`private.request_sourcing_run` and `private.load_sourcing_run_results_page`, and
+the worker calls the run's claim, chunk, complete, fail and dead-letter
+commands. That revision is additive and leaves the database compatibility floor
+at `20260918180000`. The shared history budget revision `20260918160000` added
+protected Triage admission/cooldown commands, and `20260918180000` bounds the
+connection-wide cooldown at a one-hour horizon and replaces the Triage
+admission's worker-supplied deadline with the budget still left, which the
+database turns into a deadline against its own clock. Both require new builds of
+both deployables: an older enabled Triage worker bypasses the shared endpoint
+quota, and the retired admission signature is dropped. The reply-send recovery
+revision `20260918190000` moves no floor further: it removes no door an older
+build calls, because the due listing keeps performing the same per-send expiry
+and operator-task maintenance it did before, and the new gate-free sweep is an
+addition only a newer worker calls. The floor fails old builds' readiness and ordinary release
+compatibility checks; it does not intercept Inngest requests or stop existing
+work. Before migrating an enabled environment, disable replies, exclude old
+invocation endpoints and drain or stop old workers through a reviewed
+maintenance cutover. Keep replies off while applying the migration and
+promoting compatible worker/web builds, then verify canonical readiness and
+Inngest routing before enabling. The normal additive rollout cannot bridge this
+raised floor automatically; see the deployment contract
+[under Rollback](ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md#rollback). The earlier Strategy and Sourcing removal also raised
+the floor because it dropped tables and functions older runtimes referenced. The Sourcing workspace read and strategy edit, the sourcing chat
 turn, Triage, reply stop cascade and unmatched-reply Role revisions are additive
 and do not move the floor. The web runtime calls
 `private.load_sourcing_workspace`, `private.save_sourcing_strategy_edit` and
@@ -464,7 +484,9 @@ exact reader of the thread document needs the reply-send facts' new
 `recipientSuppressed` key, and the worker's exact reader of a claim refusal
 needs `thread_closed`. The stored floor still does not move. The enrollment
 control read-back millisecond revision rewrites one settlement function body
-without moving a table, signature or grant, so it moves no minimum either. The late
+without moving a table, signature or grant, so it moves no minimum either. The
+Sending evidence repair returns false for an unobserved generation, restoring the
+existing protected read contract without moving any minimum. The late
 reply content revision raised the
 worker minimum, because the worker calls the command it adds, and not the floor,
 because both reply writers keep their signatures and an older worker reads the

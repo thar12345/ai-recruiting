@@ -264,7 +264,47 @@ export type ListTriageReplySendsDueQuery = Readonly<{
   now: Date;
 }>;
 
+export type SweepStuckTriageReplySendsCommand = Readonly<{
+  /** At most one hundred. */
+  limit: number;
+  now: Date;
+}>;
+
+/** Counts only: the sweep says what it did without naming a send. */
+export type SweepStuckTriageReplySendsResult = Readonly<{
+  /** Sends given up on as `send_expired`, each provably never sent. */
+  expired: number;
+  scanned: number;
+  /** Sends unsettled for an hour, whose one operator task is now open. */
+  tasked: number;
+}>;
+
 export interface TriageReplySendStorePort {
+  /**
+   * One connection-wide reservation for each physical sent-history page. The
+   * database clock judges how long the caller may wait on the shared budget
+   * row, so the request carries the budget still left rather than a worker
+   * wall-clock deadline the database would compare against its own clock.
+   * `expired` means that budget elapsed and ends the pass; `unavailable` is
+   * scoped to this send alone and skips only it.
+   */
+  readonly admitTriageReplyHistoryRead: (
+    request: Readonly<{
+      sendId: string;
+      mailboxAddress: string;
+      threadId: string;
+      /** 1 to 600000 milliseconds. */
+      budgetMs: number;
+    }>,
+  ) => Promise<
+    | Readonly<{ outcome: "admitted" }>
+    | Readonly<{ outcome: "deferred"; retryAt: Date }>
+    | Readonly<{ outcome: "expired" | "unavailable" }>
+  >;
+  /** A late response still cools down the connection after its send settles. */
+  readonly recordTriageReplyHistoryCooldown: (
+    request: Readonly<{ sendId: string; retryAt: Date }>,
+  ) => Promise<void>;
   /** The database clock grants and judges the lease; `now` is not sent. */
   readonly claimTriageReplySend: (
     command: Readonly<{ now: Date; sendId: string }>,
@@ -275,6 +315,16 @@ export interface TriageReplySendStorePort {
   readonly listTriageReplySendsDue: (
     query: ListTriageReplySendsDueQuery,
   ) => Promise<readonly TriageReplySendDue[]>;
+  /**
+   * Expires sends nobody delivered in a day and raises the operator task for
+   * sends unsettled for an hour. It contacts no provider, so the worker runs it
+   * whatever its reply-send gates say: otherwise a send queued while the web
+   * gate alone is on never reaches a terminal state, and the candidacy's live
+   * key blocks every later reply for good.
+   */
+  readonly sweepStuckTriageReplySends: (
+    command: SweepStuckTriageReplySendsCommand,
+  ) => Promise<SweepStuckTriageReplySendsResult>;
   readonly recordAmbiguousTriageReplySent: (
     command: RecordAmbiguousTriageReplySentCommand,
   ) => Promise<RecordAmbiguousTriageReplySentPortResult>;

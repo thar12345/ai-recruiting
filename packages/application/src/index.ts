@@ -401,6 +401,7 @@ export {
 } from "./outreach-ports.ts";
 export {
   reconcileSendingHistory,
+  sendingHistoryMaximumCooldownMs,
   sendingHistoryMaximumPageSize,
   sendingHistoryResourceKinds,
   unavailableSendingHistoryCursorStore,
@@ -1515,6 +1516,8 @@ export {
   type SettleTriageReplySendPortResult,
   type SettleUnmatchedAmbiguousTriageReplySendCommand,
   type SettleUnmatchedAmbiguousTriageReplySendPortResult,
+  type SweepStuckTriageReplySendsCommand,
+  type SweepStuckTriageReplySendsResult,
   type TriageReplySendClaim,
   type TriageReplySendClaimRefusal,
   type TriageReplySendFailureCode,
@@ -1541,6 +1544,7 @@ export {
   type SettleAmbiguousTriageReplySendsOptions,
   type SettleAmbiguousTriageReplySendsPorts,
   type SettleAmbiguousTriageReplySendsResult,
+  type SettleAmbiguousTriageReplySendsStopReason,
 } from "./triage/settle-ambiguous-sends.ts";
 export {
   compileSourcingSearch,

@@ -100,6 +100,12 @@ export interface SendingHistoryPageProcessor {
 
 export type ReconcileSendingHistorySummary = Readonly<{
   endpointCalls: number;
+  /**
+   * An admission was refused although this lane had allowance left: the shared
+   * connection window is held elsewhere, or a cooldown is in force. Distinct
+   * from spending `emailEndpointBudget`, which ends the pass with this false.
+   */
+  endpointWindowDeferred: boolean;
   leaseLost: number;
   observationsPersisted: number;
   pagesCommitted: number;
@@ -121,6 +127,7 @@ export type ReconcileSendingHistoryOptions = Readonly<{
 
 const emptySummary: ReconcileSendingHistorySummary = Object.freeze({
   endpointCalls: 0,
+  endpointWindowDeferred: false,
   leaseLost: 0,
   observationsPersisted: 0,
   pagesCommitted: 0,
@@ -132,14 +139,25 @@ const emptySummary: ReconcileSendingHistorySummary = Object.freeze({
 export const sendingHistoryMaximumPageSize = 100;
 const rateLimitFallbackMilliseconds = 60_000;
 
-function rateLimitRetryAt(settledAt: Date, delay: number | null): Date {
+/**
+ * The furthest ahead any history cooldown may be persisted. Real quota
+ * limiters answer `Retry-After: 2592000`, and the connection-wide Triage
+ * cooldown is the one no committed page clears: unbounded, a single refusal
+ * stalls Triage and all three Sending consumers until someone edits the row.
+ * The provider window this ledger models is sixty seconds and the reconcile
+ * cron is five minutes, so an hour is far past any legitimate backoff and still
+ * self-heals. `record_triage_reply_history_cooldown` applies the same horizon
+ * to the shared row it owns, so a stale worker cannot persist a longer one.
+ */
+export const sendingHistoryMaximumCooldownMs = 60 * 60_000;
+
+export function rateLimitRetryAt(settledAt: Date, delay: number | null): Date {
   const validDelay = delay !== null && Number.isSafeInteger(delay) && delay > 0;
   const retryAt =
     settledAt.valueOf() + (validDelay ? delay : rateLimitFallbackMilliseconds);
-  // Accepted but unrepresentable provider guidance must never become a short
-  // fallback retry. Saturate at the JS timestamp ceiling, effectively requiring
-  // operator repair; SQL discovery also fails closed on an unreadable date.
-  return new Date(Math.min(retryAt, 8_640_000_000_000_000));
+  return new Date(
+    Math.min(retryAt, settledAt.valueOf() + sendingHistoryMaximumCooldownMs),
+  );
 }
 
 function validateOptions(options: ReconcileSendingHistoryOptions): void {
@@ -217,6 +235,10 @@ export async function reconcileSendingHistory(
         break;
       }
       if (admission.outcome === "deferred") {
+        // Below `emailEndpointBudget` by construction: the loop condition ends
+        // the pass once this lane spends its own allowance, so a refusal here
+        // is the shared window held elsewhere or a persisted cooldown.
+        summary = { ...summary, endpointWindowDeferred: true };
         admissionRetryAt = admission.retryAt;
         page = {
           outcome: "rate_limited",
@@ -268,8 +290,16 @@ export async function reconcileSendingHistory(
           : null,
       retryAt:
         admissionRetryAt !== null
-          ? new Date(
-              Math.max(admissionRetryAt.valueOf(), settledAt.valueOf() + 1_000),
+          ? // A shared-window deferral must not write a longer wait onto this
+            // resource than the horizon the cooldown itself is bounded to.
+            new Date(
+              Math.min(
+                Math.max(
+                  admissionRetryAt.valueOf(),
+                  settledAt.valueOf() + 1_000,
+                ),
+                settledAt.valueOf() + sendingHistoryMaximumCooldownMs,
+              ),
             )
           : page.outcome === "rate_limited"
             ? rateLimitRetryAt(settledAt, page.retryAfterMs)

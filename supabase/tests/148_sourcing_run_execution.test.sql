@@ -11,7 +11,7 @@ select ok(
     select 1
     from app.schema_revisions as revision
     where revision.revision = '20260918222914'
-      and revision.minimum_runtime_revision = '20260917042941'
+      and revision.minimum_runtime_revision = '20260918180000'
       and revision.release_sha is null
   ),
   'the sourcing run execution revision is additive over the confirm-readback floor'

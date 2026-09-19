@@ -24,9 +24,9 @@ describe("schema compatibility", () => {
     expect(MAX_SCHEMA_REVISION).toBe("20260918222914");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260918222914");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918222914");
-    // This migration does not bump the stored compatibility floor: an older
-    // runtime still reads the newer database, unaware of the new doors.
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260917042941");
+    // This migration keeps the stored compatibility floor the shared Triage
+    // history budget raised; it does not raise it again.
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260918180000");
   });
   it.each([
     {
@@ -69,12 +69,12 @@ describe("schema compatibility", () => {
     });
   });
 
-  it("requires current sending day authority and recovery doors for the worker runtime", () => {
+  it("requires shared history admission commands for the worker runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {
-          currentRevision: "20260915020000",
-          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+          currentRevision: "20260918150000",
+          minimumRuntimeRevision: "20260917042941",
         },
         WORKER_MIN_SCHEMA_REVISION,
       ),

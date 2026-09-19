@@ -32,7 +32,7 @@
 -- - an elapsed lease and a send queued a day ago (time passing) and the reply prompt's activation (a
 --   later, separate seed, as suites 135 and 141 activate theirs).
 begin;
-select plan(105);
+select plan(110);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -121,8 +121,12 @@ select ok(
   and not has_function_privilege('provena_web',
     'private.list_triage_reply_sends_due(integer,timestamptz)', 'execute')
   and not has_function_privilege('provena_web',
-    'private.settle_unmatched_ambiguous_triage_reply_send(uuid,uuid,timestamptz)', 'execute'),
-  'the web requests a send; only the worker claims, records, settles, reconciles and lists');
+    'private.settle_unmatched_ambiguous_triage_reply_send(uuid,uuid,timestamptz)', 'execute')
+  and has_function_privilege('provena_worker',
+    'private.sweep_stuck_triage_reply_sends(integer,timestamptz)', 'execute')
+  and not has_function_privilege('provena_web',
+    'private.sweep_stuck_triage_reply_sends(integer,timestamptz)', 'execute'),
+  'the web requests a send; only the worker claims, records, settles, reconciles, lists and sweeps');
 select ok(
   not exists (
     select 1 from pg_catalog.unnest(array[
@@ -135,7 +139,8 @@ select ok(
       'private.record_ambiguous_triage_reply_sent_internal(uuid,uuid,text,text,text,timestamptz,text)',
       'private.raise_triage_reply_send_task(uuid,text)',
       'private.record_triage_reply_sent_internal(uuid,uuid,text,text,text,timestamptz,text)',
-      'private.triage_reply_recipient_suppressed(uuid,uuid,uuid)'
+      'private.triage_reply_recipient_suppressed(uuid,uuid,uuid)',
+      'private.maintain_stuck_triage_reply_send(uuid,timestamptz)'
     ]) as helper(signature)
     cross join pg_catalog.unnest(array['provena_web', 'provena_worker', 'provena_backup']) as runtime(role_name)
     where has_function_privilege(runtime.role_name, helper.signature, 'execute')),
@@ -219,11 +224,15 @@ begin
 end $fn$;
 -- Time passing: a send was queued a day ago. The lifecycle trigger freezes
 -- `created_at`, so it is set around it.
-create function pg_temp.age_send(p_send uuid) returns void language plpgsql as $fn$
+create function pg_temp.age_send_by(p_send uuid, p_age interval) returns void language plpgsql as $fn$
 begin
   alter table app.triage_reply_sends disable trigger triage_reply_sends_protected;
-  update app.triage_reply_sends set created_at = now() - interval '25 hours' where id = p_send;
+  update app.triage_reply_sends set created_at = now() - p_age where id = p_send;
   alter table app.triage_reply_sends enable trigger triage_reply_sends_protected;
+end $fn$;
+create function pg_temp.age_send(p_send uuid) returns void language plpgsql as $fn$
+begin
+  perform pg_temp.age_send_by(p_send, interval '25 hours');
 end $fn$;
 -- Time passing: a send's lease elapses.
 create function pg_temp.expire_send_lease(p_send uuid) returns void language plpgsql as $fn$
@@ -423,7 +432,8 @@ $$;
 -- reply waited. Slot 24: a send claimed by a worker that never called. Slot 25:
 -- the same, found by recovery. Slot 26: the same with a provider effect row, so
 -- it is ambiguous rather than expired. Slot 27: a sent reply in the history.
-select pg_temp.slot(slot) from pg_catalog.generate_series(1, 27) as slot;
+-- Slots 28 and 29: sends the gate-free sweep expires and raises a task for.
+select pg_temp.slot(slot) from pg_catalog.generate_series(1, 29) as slot;
 
 insert into app.role_brains(id, role_id) values (pg_temp.tid(1020), pg_temp.s(1, 'role_id'));
 insert into app.role_brain_versions(
@@ -456,14 +466,14 @@ set constraints all deferred;
 set local role provena_worker;
 select pg_temp.reply(slot, 'r' || slot, 'Synthetic reply from slot ' || slot || '. What is the team like?',
   now() - interval '3 hours')
-from pg_catalog.generate_series(1, 27) as slot;
+from pg_catalog.generate_series(1, 29) as slot;
 select pg_temp.unmatched('u1', (select mailbox_address from ts where slot = 1), 'stranger@example.test',
   now() - interval '2 hours');
 set local role provena_migrator;
 
 select pg_temp.outbound(slot, 'r' || slot)
 from pg_catalog.unnest(array[1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-  23, 24, 25, 26, 27]) as slot;
+  23, 24, 25, 26, 27, 28, 29]) as slot;
 update app.messages set external_message_id = null where id = pg_temp.m('r11');
 update app.replies set match_status = 'manually_matched', linked_from_address = 'alias.r12@example.test'
 where message_id = pg_temp.m('r12');
@@ -473,7 +483,7 @@ update app.replies set match_status = 'manually_matched', address_differs = true
 where message_id = pg_temp.m('r15');
 
 select pg_temp.keep_thread('c' || slot, pg_temp.conv(pg_temp.m('r' || slot)))
-from pg_catalog.generate_series(1, 27) as slot;
+from pg_catalog.generate_series(1, 29) as slot;
 select pg_temp.keep_thread('cu1', pg_temp.conv(pg_temp.m('u1')));
 
 -- ---------------------------------------------------------------------------
@@ -1607,6 +1617,76 @@ select ok(
        from app.triage_reply_sends where id = pg_temp.du('rs-26', 'send_id')),
   'a day-old claimed send whose effect row proves a call was made is made ambiguous, never expired');
 
+-- ---------------------------------------------------------------------------
+-- The stuck sweep is reachable with the provider gates off
+--
+-- The worker calls the sweep whatever `isTriageReplySendAvailable` says, so
+-- these sends settle without any due listing or claim. Nothing else in this
+-- suite is old enough for the sweep to read.
+-- ---------------------------------------------------------------------------
+
+set local role provena_web;
+insert into tr select 'rs-28', to_jsonb(r) from private.request_triage_reply_send(pg_temp.tid(11), pg_temp.tid(1),
+  pg_temp.k('c28'), pg_temp.kn('c28'), pg_temp.tid(9607), pg_temp.tid(900),
+  'A reply at slot twenty-eight.', null, true) as r;
+insert into tr select 'rs-29', to_jsonb(r) from private.request_triage_reply_send(pg_temp.tid(11), pg_temp.tid(1),
+  pg_temp.k('c29'), pg_temp.kn('c29'), pg_temp.tid(9608), pg_temp.tid(900),
+  'A reply at slot twenty-nine.', null, true) as r;
+set local role provena_migrator;
+select pg_temp.age_send(pg_temp.du('rs-28', 'send_id'));
+select pg_temp.age_send_by(pg_temp.du('rs-29', 'send_id'), interval '2 hours');
+set local role provena_worker;
+insert into tr select 'sweep', to_jsonb(w) from private.sweep_stuck_triage_reply_sends(100, now()) as w;
+set local role provena_migrator;
+select pg_temp.keep_thread('c28', pg_temp.k('c28'));
+set local role provena_web;
+-- The live key is the candidacy's; the expired send must have freed it.
+insert into tr select 'rs-28-again', to_jsonb(r) from private.request_triage_reply_send(pg_temp.tid(11), pg_temp.tid(1),
+  pg_temp.k('c28'), pg_temp.kn('c28'), pg_temp.tid(9609), pg_temp.tid(900),
+  'A second reply at slot twenty-eight.', null, true) as r;
+set local role provena_migrator;
+
+select ok(
+  (select send_row.status = 'refused' and send_row.error_code = 'send_expired'
+     and send_row.completed_at is not null and send_row.claim_count = 0
+   from app.triage_reply_sends as send_row where send_row.id = pg_temp.du('rs-28', 'send_id'))
+  and pg_temp.dv('rs-28-again', 'outcome') = 'queued',
+  'the sweep expires a day-old queued send with no listing or claim, and the candidacy takes a reply again');
+select ok(
+  (select send_row.status = 'queued' and send_row.completed_at is null
+   from app.triage_reply_sends as send_row where send_row.id = pg_temp.du('rs-29', 'send_id'))
+  and exists(select 1 from app.operator_tasks
+    where dedupe_key = 'triage_reply_send_stuck:' || pg_temp.du('rs-29', 'send_id')::text
+      and status = 'open' and type = 'provider_failure'),
+  'the sweep raises the operator task for a send unsettled an hour and leaves the send where it is');
+-- Slot 26's send is a day old and unsettled, and is the one the sweep must not
+-- read: a scan of two is the two sends above and nothing else.
+select ok(
+  (select status = 'ambiguous' and completed_at is null
+   from app.triage_reply_sends where id = pg_temp.du('rs-26', 'send_id'))
+  and (pg_temp.d('sweep') ->> 'scanned')::integer = 2
+  and (pg_temp.d('sweep') ->> 'expired')::integer = 1
+  and (pg_temp.d('sweep') ->> 'tasked')::integer = 1,
+  'the sweep reads neither a settled send nor the ambiguous one reconciliation owns, and reports counts alone');
+set local role provena_worker;
+select throws_ok($$select * from private.sweep_stuck_triage_reply_sends(101, now())$$, '22023', null,
+  'the sweep reads at most one hundred sends per call');
+set local role provena_migrator;
+
+-- A seventh status cannot be created here, so the scan is read instead: it must
+-- exclude the one status reconciliation owns rather than name the two it wants.
+select ok(
+  pg_catalog.pg_get_functiondef(
+    'private.list_triage_reply_sends_due(integer,timestamptz)'::pg_catalog.regprocedure)
+    like '%send_row.status <> ''ambiguous''%'
+  and pg_catalog.pg_get_functiondef(
+    'private.list_triage_reply_sends_due(integer,timestamptz)'::pg_catalog.regprocedure)
+    not like '%send_row.status = ''queued''%'
+  and pg_catalog.pg_get_functiondef(
+    'private.sweep_stuck_triage_reply_sends(integer,timestamptz)'::pg_catalog.regprocedure)
+    like '%send_row.status <> ''ambiguous''%',
+  'recovery and the sweep name the status they exclude, so a status added later is still recovered');
+
 -- The Member's reply in the history names who it went to.
 set local role provena_web;
 insert into tr select 'rs-27', to_jsonb(r) from private.request_triage_reply_send(pg_temp.tid(11), pg_temp.tid(1),
@@ -1680,8 +1760,8 @@ select is(
   'not_found,not_found,not_found,not_found',
   'every worker command answers not_found for an unknown send');
 select ok(
-  (select pg_catalog.count(*) = 23 from app.triage_reply_sends)
-  and (select pg_catalog.count(*) = 23 from app.outbox_events where event_type = 'provena/triage-reply.send.requested.v1'),
+  (select pg_catalog.count(*) = 26 from app.triage_reply_sends)
+  and (select pg_catalog.count(*) = 26 from app.outbox_events where event_type = 'provena/triage-reply.send.requested.v1'),
   'exactly one event was written per queued send');
 select ok(
   not exists(select 1 from app.triage_reply_sends as send_row
