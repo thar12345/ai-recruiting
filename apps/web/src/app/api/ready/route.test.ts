@@ -453,6 +453,8 @@ function databaseHandle(
     recordAmbiguousTriageReplySent: vi.fn(),
     settleUnmatchedAmbiguousTriageReplySend: vi.fn(),
     listAmbiguousTriageReplySendsDue: vi.fn(),
+    admitTriageReplyHistoryRead: vi.fn(),
+    recordTriageReplyHistoryCooldown: vi.fn(),
     listTriageReplySendsDue: vi.fn(),
     claimMessageDraft: vi.fn(),
     completeMessageDraft: vi.fn(),

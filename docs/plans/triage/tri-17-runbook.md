@@ -51,11 +51,11 @@ then from the first `reconcile_sending_completed` log line after the redeploy:
 
 ### 1.2 Schema revision
 
-The worker requires revision `20260918120000` or later and the web app
+The worker requires revision `20260918180000` or later and the web app
 requires `20260918134549` or later (`WORKER_MIN_SCHEMA_REVISION` and
 `WEB_MIN_SCHEMA_REVISION` in
 `packages/database/src/schema-compatibility.ts`). `MAX_SCHEMA_REVISION` is
-`20260918150000`.
+`20260918180000`.
 
 Confirm the deployed worker against the deployed database:
 
@@ -65,8 +65,8 @@ curl -sS -H "Authorization: Bearer $HEALTHCHECK_TOKEN" \
 ```
 
 A `200` with `"status":"ready"` means the compatibility windows overlap. Read
-`schemaRevision` from the response: it must be `20260918120000` or higher, and
-`runtimeMinimumSchemaRevision` must read `20260918120000`, the worker's own
+`schemaRevision` from the response: it must be `20260918180000` or higher, and
+`runtimeMinimumSchemaRevision` must read `20260918180000`, the worker's own
 minimum. A `503` with `schema_incompatible` means the migration and the build
 disagree; stop and fix that before anything else. Run the same check against
 the web host, where `runtimeMinimumSchemaRevision` reads `20260918134549`

@@ -1162,3 +1162,27 @@ from elsewhere, is not caught downstream.
 | AD7 | Reopen by trigger on reply insert, not by a Sending change.                                                                                                                                                                                                                                                                                      | Additive, Triage-owned, and `record_reply` stays untouched during its QA.                  |
 | AD9 | Audit reconciliation 2026-09-16: a human label is final (no re-query); the open thread keeps polling while a composer is open; scope is not persisted; phase 1 shows Unmatched with linking disabled; Submit proceeds without a LinkedIn URL; the reply-send gate is read by both runtimes; outbound Triage replies carry the mailbox on `from`. | Owner decisions on audit items 4, 10, 15, 29, 34; schema facts on 1, 2, 3, 16.             |
 | AD8 | Web gate separate from worker gates.                                                                                                                                                                                                                                                                                                             | Intake must run before the inbox is shown so the sweep is done by the time a CPL looks.    |
+
+### Sending QA: shared history admission (2026-09-18)
+
+The ambiguous-send hook shares Sending's durable twenty-per-sixty-second
+email-history budget, from a slice the reconcile worker holds back so Sending's
+three resources — which run first in the same run — cannot spend the whole
+window and defer every ambiguous send. Before every physical page it calls
+`private.admit_triage_reply_history_read` with the exact send, mailbox, thread
+and the run budget still left, which the database turns into a deadline against
+its own clock. A connection-scoped denial or a 429 ends the pass without
+counting absent evidence, and the pass reports which of the two it was; a
+send-scoped refusal skips that send alone.
+`private.record_triage_reply_history_cooldown` preserves provider retry guidance
+for both lanes, including a response arriving after the send settles, bounded at
+a one-hour horizon so one refusal cannot stall either lane indefinitely. The
+reply POST, provider-effect identity, no-resend rule and default-off gate are
+unchanged. Revisions `20260918160000` and `20260918180000` raise the worker
+minimum and runtime compatibility floor, making old builds fail readiness and ordinary release compatibility
+checks. This is not an execution fence: readiness does not stop old Inngest
+handlers or already-running work. An enabled environment requires a reviewed
+maintenance cutover that disables replies, excludes old invocation endpoints
+and drains or stops their runs before migration. Keep the gate off until both
+compatible deployables and canonical Inngest routing are verified. No automatic
+draining or live activation is implemented by this change.

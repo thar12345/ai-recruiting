@@ -430,11 +430,23 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260918150000`, the web minimum is `20260918134549`,
-the worker minimum is `20260918120000`, and the database compatibility floor is
-`20260917042941`,
-because the Strategy and Sourcing lane removal dropped tables and functions
-older runtimes still reference. The Sourcing workspace read and strategy edit, the sourcing chat
+The checked maximum, worker minimum and database compatibility floor are
+`20260918180000`; the web minimum is `20260918134549`. The shared history budget
+revision `20260918160000` added protected Triage admission/cooldown commands,
+and `20260918180000` bounds the connection-wide cooldown at a one-hour horizon
+and replaces the Triage admission's worker-supplied deadline with the budget
+still left, which the database turns into a deadline against its own clock. Both
+require new builds of both deployables: an older enabled Triage worker bypasses
+the shared endpoint quota, and the retired admission signature is dropped. The floor fails old builds' readiness and ordinary release
+compatibility checks; it does not intercept Inngest requests or stop existing
+work. Before migrating an enabled environment, disable replies, exclude old
+invocation endpoints and drain or stop old workers through a reviewed
+maintenance cutover. Keep replies off while applying the migration and
+promoting compatible worker/web builds, then verify canonical readiness and
+Inngest routing before enabling. The normal additive rollout cannot bridge this
+raised floor automatically; see the deployment contract
+[under Rollback](ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md#rollback). The earlier Strategy and Sourcing removal also raised
+the floor because it dropped tables and functions older runtimes referenced. The Sourcing workspace read and strategy edit, the sourcing chat
 turn, Triage, reply stop cascade and unmatched-reply Role revisions are additive
 and do not move the floor. The web runtime calls
 `private.load_sourcing_workspace`, `private.save_sourcing_strategy_edit` and

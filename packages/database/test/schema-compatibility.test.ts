@@ -13,23 +13,18 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("accepts the sending evidence repair after the sourcing strategy approval", () => {
-    // Returning false for an unobserved generation restores the existing
-    // protected read contract: the raw observation stays absent and no
-    // signature moves, so it raises the head and neither minimum.
-    expect(MAX_SCHEMA_REVISION).toBe("20260918150000");
-    // The web app now also calls `private.set_sourcing_strategy_approval` and
-    // the recreated `private.load_sourcing_workspace`, so its floor moves past
-    // the Triage hardening to the revision that installs them.
+  it("requires a bounded, database-judged Triage history admission", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260918180000");
+    // The web app calls `private.set_sourcing_strategy_approval` and the
+    // recreated `private.load_sourcing_workspace`, so its floor sits at the
+    // revision that installs them.
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260918134549");
-    // The worker calls neither of those, and the claim it does call answers a
-    // sixth refusal code, `thread_closed`, which an earlier worker's exact
-    // reader rejects.
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918120000");
-    // Only the web and worker minimums carry these raises, so the stored
-    // compatibility floor does not move past the Strategy and Sourcing removal:
-    // an older runtime still reads the newer database.
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260917042941");
+    // The Triage admission now takes the budget left rather than a deadline,
+    // and the retired signature is dropped, so an older worker cannot call it.
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918180000");
+    // Older enabled Triage workers could bypass the shared quota, so this
+    // release intentionally requires a new build of both deployables.
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260918180000");
   });
   it.each([
     {
@@ -72,12 +67,12 @@ describe("schema compatibility", () => {
     });
   });
 
-  it("requires current sending day authority and recovery doors for the worker runtime", () => {
+  it("requires shared history admission commands for the worker runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {
-          currentRevision: "20260915020000",
-          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+          currentRevision: "20260918150000",
+          minimumRuntimeRevision: "20260917042941",
         },
         WORKER_MIN_SCHEMA_REVISION,
       ),

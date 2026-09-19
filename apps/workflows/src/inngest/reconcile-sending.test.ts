@@ -351,6 +351,7 @@ describe("reconcile-sending-v1", () => {
     expect(result.error).toBeUndefined();
     expect(result.result).toEqual({
       endpointCalls: 0,
+      endpointWindowDeferred: false,
       leaseLost: 0,
       observationsPersisted: 0,
       pagesCommitted: 0,

@@ -15,6 +15,7 @@ import {
 } from "@provena/application";
 import { z } from "zod";
 import { ProviderCallError } from "../execution.ts";
+import { parseInstantlyRetryAfter } from "./retry-after.ts";
 import {
   type CampaignRunner,
   requestValue,
@@ -570,6 +571,22 @@ export function createSendingReplyOperations(
           return unavailable("no_response", "provider_timeout");
         }
         if (error instanceof ResponseError) {
+          if (error.response.status === 429) {
+            record(
+              "list_sent_replies",
+              startedAt,
+              bucketHttpStatus(429),
+              "rejected",
+              "provider_http_429",
+            );
+            return Object.freeze({
+              outcome: "rate_limited" as const,
+              retryAfterMs: parseInstantlyRetryAfter(
+                error.response.headers.get("retry-after"),
+                now(),
+              ),
+            });
+          }
           return unavailable(
             bucketHttpStatus(error.response.status),
             `provider_http_${String(error.response.status)}`,

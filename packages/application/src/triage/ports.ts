@@ -113,4 +113,5 @@ export type SentReplyListOutcome =
       nextCursor: string | null;
       outcome: "listed";
     }>
+  | Readonly<{ outcome: "rate_limited"; retryAfterMs: number | null }>
   | Readonly<{ outcome: "unavailable" }>;

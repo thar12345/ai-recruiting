@@ -39,7 +39,13 @@ separate connection-scoped cursor retains at most twenty admission timestamps
 in a rolling sixty-second window. PostgreSQL rechecks the lease and wall clock
 after the shared-row lock; a refused admission makes no provider call and
 preserves the scan. Reservations are not refunded after crashes. Provider
-cooldowns apply across all three resources and are rechecked at admission.
+cooldowns apply across all three resources and Triage ambiguous-reply history,
+and are rechecked at admission. The Triage wrapper derives the connection from
+the exact send, validates its mailbox, thread, due state and run deadline, and
+shares the same admission ledger. A separate connection-scoped resource stores
+Triage 429 cooldowns monotonically; a late 429 remains recordable after the send
+settles. Only worker wrappers are executable; the common budget helpers are
+owner-only. Denial or 429 stops the Triage history pass without counting absence.
 Numeric and HTTP-date Retry-After values remain provider guidance; missing or
 invalid guidance uses a local sixty-second fallback. This bounds admission
 across runs, not network arrival time or other clients using the same provider
@@ -368,7 +374,9 @@ from its effect row; the other lists at most 50 ambiguous sends, reads each
 mailbox's sent mail in the send's thread through `emails.list`, records the one
 email whose thread, subject, normalised text and window match, and otherwise
 counts a pass, which fails the send `provider_lost_no_evidence` on the second.
-A listing it cannot read to the end, more than one match, or a thread with no
+Every page first reserves shared Sending email-endpoint capacity. Admission
+denial, an elapsed run deadline or 429 ends the pass; 429 guidance is persisted
+for both lanes, even if the send settled meanwhile. A listing it cannot read to the end, more than one match, or a thread with no
 provider identifier counts nothing. The worker, both steps and the adapter are
 selected only when the exact-`1` `TRIAGE_REPLY_SEND_ENABLED` gate,
 `INSTANTLY_PROVIDER_EXECUTION_ENABLED` and `INSTANTLY_API_KEY` are all present;

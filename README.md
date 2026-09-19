@@ -531,11 +531,19 @@ their frozen bounds and cursor; a provider retry time is stored with that cursor
 and a claim releases without returning provider work until the retry is due.
 Before each page read, a protected database command reserves one of twenty
 email-history admissions in the global connection's rolling sixty-second
-window, shared across runs and all three consumers. A crash does not refund
+window, shared across runs, the three Sending consumers and Triage ambiguous-reply
+history. Triage validates its exact send, mailbox, thread and run deadline before
+each page. A denied admission or provider 429 ends that history pass without
+counting a missing reply. Its durable cooldown also blocks Sending reads. A crash does not refund
 the reservation. The adapter accepts valid numeric or HTTP-date `Retry-After`
 guidance, including delays longer than a day; missing or invalid guidance uses
 a conservative sixty-second cooldown. These are local admission and recovery
 policies, not a claim that provider requests cannot be rate-limited.
+The raised compatibility floor fails old builds' readiness but does not stop
+their handlers. An enabled deployment needs the reviewed
+[maintenance cutover](docs/ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md#shared-sendingtriage-history-budget-cutover)
+before migration; reply sending stays disabled until old workers are retired
+and compatible deployments and Inngest routing are verified.
 Concrete bounded inbound/outbound page processors and a read-only
 subscription inspector are wired into that production route. A
 bounded outbound-attribution processor shares the cursor allowance, preserves

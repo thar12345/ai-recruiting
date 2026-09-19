@@ -50,6 +50,99 @@ function sql(execute: ReturnType<typeof vi.fn>) {
   return (execute.mock.calls[0]?.[0] as TemplateStringsArray).join("?");
 }
 
+describe("shared Triage history admission", () => {
+  const command = {
+    sendId: ids.send,
+    mailboxAddress: "sender@example.test",
+    threadId: "provider-thread",
+    budgetMs: 120_000,
+  };
+
+  it.each(["admitted", "expired", "unavailable"] as const)(
+    "maps %s without a retry time",
+    async (outcome) => {
+      const { port, execute } = repository([{ outcome, retryAt: null }]);
+      await expect(port.admitTriageReplyHistoryRead(command)).resolves.toEqual({
+        outcome,
+      });
+      expect(sql(execute)).toContain("private.admit_triage_reply_history_read");
+      // A duration, never a worker timestamp: the database derives the deadline
+      // it then judges against `clock_timestamp()`.
+      expect(execute.mock.calls[0]?.slice(1)).toEqual([
+        ids.send,
+        command.mailboxAddress,
+        command.threadId,
+        command.budgetMs,
+      ]);
+    },
+  );
+
+  it("preserves the database cooldown deadline", async () => {
+    const { port } = repository([{ outcome: "deferred", retryAt: lease }]);
+    await expect(port.admitTriageReplyHistoryRead(command)).resolves.toEqual({
+      outcome: "deferred",
+      retryAt: lease,
+    });
+  });
+
+  it.each([
+    [{ outcome: "admitted", retryAt: lease }],
+    [{ outcome: "deferred", retryAt: null }],
+    [{ outcome: "deferred", retryAt: new Date(NaN) }],
+    [{ outcome: "deferred", retryAt: lease.toISOString() }],
+    [{ outcome: "unknown", retryAt: null }],
+    [{ outcome: "admitted", retryAt: null, extra: true }],
+    [],
+  ])("refuses malformed admission results %#", async (...rows) => {
+    const { port } = repository(rows);
+    await expect(port.admitTriageReplyHistoryRead(command)).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
+
+  it.each([
+    { sendId: "invalid" },
+    { mailboxAddress: "invalid" },
+    { threadId: "" },
+    { budgetMs: 0 },
+    { budgetMs: -1 },
+    { budgetMs: 1.5 },
+    { budgetMs: 600_001 },
+    { budgetMs: Number.NaN },
+  ])("refuses invalid admission input before querying %#", async (change) => {
+    const { port, execute } = repository([]);
+    await expect(
+      port.admitTriageReplyHistoryRead({ ...command, ...change }),
+    ).rejects.toThrow(safeDatabaseError);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("persists the send-scoped cooldown through the protected function", async () => {
+    const { port, execute } = repository([{ recorded: true }]);
+    await expect(
+      port.recordTriageReplyHistoryCooldown({
+        sendId: ids.send,
+        retryAt: lease,
+      }),
+    ).resolves.toBeUndefined();
+    expect(sql(execute)).toContain(
+      "private.record_triage_reply_history_cooldown",
+    );
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([ids.send, lease]);
+  });
+
+  it("redacts a failed cooldown write", async () => {
+    const { port, execute } = repository([]);
+    execute.mockRejectedValue(new Error("private provider response"));
+    await expect(
+      port.recordTriageReplyHistoryCooldown({
+        sendId: ids.send,
+        retryAt: lease,
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+});
+
 const request: RequestTriageReplySendCommand = Object.freeze({
   actor: {
     actorAuthUserId: ids.authUser.toUpperCase(),
