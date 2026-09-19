@@ -161,7 +161,11 @@ The default state, sketched:
   expandable to its Roles by name, within the current scope; no count sits
   beside a Company or a Role. Placeholder **All Companies**. Choosing
   a Company narrows to it; choosing a Role narrows further. The selected
-  filter shows as a chip with a clear control.
+  filter shows as a chip with a clear control. When the options could not be
+  loaded, the filter is still on and the chip says so: **Filtered (name
+  unavailable)**, cleared by a control named **Clear this filter**. The chip
+  never falls back to the field's own label, which reads as an unfilled
+  placeholder.
 - **Search**: an input with placeholder **Search by name or email**. Matches
   candidate name and any address seen on the thread. Searching does not change
   tabs; counts reflect the search.
@@ -241,7 +245,8 @@ A row is two lines, and every row is the same two lines, so the list scans.
 ## C · Thread header and label control
 
 - Line 1: candidate name as the pane heading (section title style). Beside it
-  the channel pill **Email**.
+  the channel pill **Email**. A thread with no candidate name reads **Unknown
+  sender**, the same words its list row uses for that state.
 - Line 2, muted: current title and company from their profile, a middle dot,
   then the Role: **SDR II at Plaid · Warp, Sr SDR**. The Role part is a link to
   that Role's Candidates tab.
@@ -306,7 +311,7 @@ A row is two lines, and every row is the same two lines, so the list scans.
 - A reply Instantly could not tie to this thread with certainty (a
   thread-identity conflict raised for an operator) shows a muted line at the
   top: **One message may belong to this conversation but could not be
-  attached. An operator has been notified.**
+  attached. Provena has been notified; there is nothing for you to do.**
 - Long messages are shown in full; quoted history the candidate's mail client
   appended is collapsed behind **Show quoted text**. Quoted text is the tail
   of a body from the first line reading "On … wrote:" or from the first run
@@ -339,8 +344,8 @@ reply send and are numbered with the composer: TS57 and TS58 (§J).
 | TS24 | Info    | **Closed as Declined by Hayk on 22 Aug: too senior. Reopened because Marcus wrote again.**                                                                                        | none                  | Reopened thread, until handled again.                                                                                                                                                                                                                                                                                                                             |
 | TS25 | Warning | **Closed as Not interested by Hayk on 4 Sep: happy where they are. Marcus is suppressed at Warp, so replies are off. Revoke the suppression on the Company page to write again.** | **Open Company page** | Reopened after Not interested.                                                                                                                                                                                                                                                                                                                                    |
 | TS26 | Success | **Submitted by Hayk on 4 Sep · Awaiting client delivery.**                                                                                                                        | **View note**         | Closed as Submitted, or reopened after Submit.                                                                                                                                                                                                                                                                                                                    |
-| TS27 | Info    | **Stopping at Instantly… We will confirm once the provider agrees.**                                                                                                              | none                  | After Not interested, only while a suppression stop of the person's other live work at this Company is unconfirmed. The replied enrollment is already terminal and takes no hold, so a Not interested with nothing left to stop never shows this banner.                                                                                                          |
-| TS28 | Warning | **Instantly has not confirmed the stop after two checks. An operator has been notified.**                                                                                         | none                  | Such a stop still unconfirmed after two reconcile runs.                                                                                                                                                                                                                                                                                                           |
+| TS27 | Info    | **Stopping at Instantly… We will confirm when the stop goes through.**                                                                                                            | none                  | After Not interested, only while a suppression stop of the person's other live work at this Company is unconfirmed. The replied enrollment is already terminal and takes no hold, so a Not interested with nothing left to stop never shows this banner.                                                                                                          |
+| TS28 | Warning | **Instantly has not confirmed the stop after two checks. Provena has been notified; there is nothing for you to do.**                                                             | none                  | Such a stop still unconfirmed after two reconcile runs.                                                                                                                                                                                                                                                                                                           |
 | TS29 | Warning | **Your reply may have been sent. We are checking with Instantly and will not send it twice.**                                                                                     | none                  | Reply send got an ambiguous answer.                                                                                                                                                                                                                                                                                                                               |
 | TS30 | Info    | **Tagged: alternate address · Reply to amira.haddad.home@gmail.com by hand if you want to continue there.**                                                                       | **Change tag**        | An edge-case tag is set.                                                                                                                                                                                                                                                                                                                                          |
 
@@ -489,8 +494,8 @@ footer buttons at full width.
 - Footer: **Cancel**, **Submit** (primary; the label is **Submit** because
   nothing is sent to Slack yet). Disabled while the note is empty or drafting;
   while drafting, the muted line under it reads **Submit turns on when the
-  note is ready.** Otherwise, under the button, muted: **Recorded now. Delivered to the client's Slack
-  when that connection is set up.**
+  note is ready.** Otherwise, under the button, muted: **This is recorded now, and delivered to the
+  client's Slack once that connection is set up.**
 - After success: dialog closes, thread shows TS26 and TS35 with Submitted, row
   leaves the open list. The Role overview's Submissions card gains a row.
 
@@ -517,8 +522,8 @@ action row stays visible.
   above it until the CPL edits, then disappears. **Write it myself** clears
   and unlocks immediately.
 - Under the text area, muted: **Signs off as Sarah Chen, Head of Talent @
-  Warp. This does not restart the sequence.** The closing is composed by
-  Provena and is not part of the editable text.
+  Warp.** The closing is composed by Provena and is not part of the editable
+  text.
 - **Regenerate** opens the same inline panel as the submit note, with chips
   **Inaccurate**, **Wrong tone**, **Too long**, **Does not answer their
   question**, **Wrong emphasis**.
@@ -526,8 +531,10 @@ action row stays visible.
   and **Could not draft the reply. Write it yourself or try again.** for
   anything else; composer stays usable by hand.
 - Footer: **Discard**, **Send reply** (primary). Send disabled while empty or
-  drafting. Before sending, the muted line under the button reads
-  **Suppression is checked again before this goes out.**
+  drafting. Before sending, the muted line under the button reads **This does
+  not restart the sequence. Suppression is checked again before this goes
+  out.** Both sentences describe the press, so they sit here rather than in
+  the caption about the composed closing.
 - Pressing Send queues the send; nothing has gone out when the server
   answers. The composer collapses and the thread shows an info banner
   **Sending your reply…** with Reply off and its reason line **Reply is off
@@ -581,8 +588,8 @@ message history and banners are the same components.
   address**.
 - Pressing Link opens a small confirm: **Link this reply to Jay Patel?**
   **Jay's sequence will be marked replied and stopped, the reply will be
-  labelled, and this address is kept as evidence. This cannot be undone
-  here.** Buttons **Cancel**, **Link**.
+  labelled, and this address is kept as evidence. This cannot be undone.**
+  Buttons **Cancel**, **Link**.
 - After linking, the thread leaves Unmatched, appears in Other with
   Classifying…, then in its labelled tab. A success toast is not available in
   this app; instead the pane shows a one-line confirmation **Linked to Jay

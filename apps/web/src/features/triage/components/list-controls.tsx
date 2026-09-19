@@ -203,9 +203,12 @@ function CompanyRoleFilter({
     const role = company?.roles.find(
       (candidate) => candidate.roleId === query.roleId,
     );
+    // The options read can fail, or land without the filtered Company: the
+    // filter is still active, so the chip says that rather than falling back
+    // to the field's own label, which reads as an unfilled placeholder.
     const name =
       company === undefined
-        ? t("label")
+        ? null
         : role === undefined
           ? company.companyName
           : t("chipRole", {
@@ -217,12 +220,14 @@ function CompanyRoleFilter({
         data-slot="triage-filter-chip"
         className="inline-flex h-8 max-w-full min-w-0 items-center gap-1 rounded-lg bg-secondary pr-1 pl-2.5 type-control font-semibold text-secondary-foreground"
       >
-        <span className="min-w-0 truncate">{name}</span>
+        <span className="min-w-0 truncate">{name ?? t("chipUnnamed")}</span>
         <Button
           type="button"
           variant="ghost"
           size="icon-xs"
-          aria-label={t("chipClear", { name })}
+          aria-label={
+            name === null ? t("chipClearUnnamed") : t("chipClear", { name })
+          }
           onClick={() => {
             focusInputOnMount.current = true;
             navigate({ companyId: null, roleId: null });

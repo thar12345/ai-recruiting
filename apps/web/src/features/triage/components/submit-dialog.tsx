@@ -9,6 +9,7 @@ import {
   type RefObject,
 } from "react";
 
+import { triageDraftComplaintTextMaxLength } from "@provena/domain";
 import { LoaderCircleIcon, SparklesIcon, XIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 
@@ -168,7 +169,9 @@ function regenerateRefusalText(
     case "reason_required":
       return t("decisions.reasonRequired");
     case "text_too_long":
-      return t("decisions.textTooLong");
+      return t("decisions.textTooLong", {
+        max: triageDraftComplaintTextMaxLength,
+      });
     case "invalid":
       return t("errors.invalid");
     case "not_enabled":
@@ -576,7 +579,7 @@ function SubmitForm({
         />
         {tooLong ? (
           <p className="type-caption text-destructive" id={tooLongId}>
-            {t("submit.noteTooLong")}
+            {t("submit.noteTooLong", { max: submitNoteMaxLength })}
           </p>
         ) : null}
 

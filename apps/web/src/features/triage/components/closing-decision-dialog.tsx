@@ -115,7 +115,9 @@ function refusalText(
     case "reason_required":
       return t("decisions.reasonRequired");
     case "text_too_long":
-      return t("decisions.textTooLong");
+      return t("decisions.textTooLong", {
+        max: triageDecisionReasonTextMaxLength,
+      });
     case "stale_reason":
       return t("decisions.staleReason");
     case "no_suppression_identifier":
@@ -349,7 +351,9 @@ function DecisionForm({
         </p>
         {tooLong ? (
           <p className="type-caption text-destructive" id={tooLongId}>
-            {t("decisions.textTooLong")}
+            {t("decisions.textTooLong", {
+              max: triageDecisionReasonTextMaxLength,
+            })}
           </p>
         ) : null}
       </div>

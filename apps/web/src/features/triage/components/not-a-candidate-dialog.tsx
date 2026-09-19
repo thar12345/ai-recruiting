@@ -39,7 +39,7 @@ function refusalText(
 ): string {
   switch (code) {
     case "note_too_long":
-      return t("decisions.textTooLong");
+      return t("decisions.textTooLong", { max: unmatchedDismissNoteMaxLength });
     case "not_enabled":
       return t("errors.notEnabled");
     case "not_found":
@@ -183,7 +183,9 @@ function DismissForm({
         </p>
         {tooLong ? (
           <p className="type-caption text-destructive" id={tooLongId}>
-            {t("decisions.textTooLong")}
+            {t("decisions.textTooLong", {
+              max: unmatchedDismissNoteMaxLength,
+            })}
           </p>
         ) : null}
       </div>
