@@ -31,8 +31,20 @@ export type SourcingRunSearchFakeScenario =
       kind: "failure";
     }>;
 
-/** Two synthetic accepted-response profile rows. Names, ids and URLs are
- * fixed synthetic replacements; this is not a captured provider response. */
+/**
+ * Two synthetic accepted-response profile rows. Names, ids and URLs are
+ * fixed synthetic replacements; this is not a captured provider response.
+ *
+ * F7 (PRO-257) gave these rows dated job history so
+ * `scoreSourcingRunRows` has something to compute against: employment key
+ * names (`name`, `crustdata_company_id`, `start_date`, `end_date`) and date
+ * shape (month-granularity ISO datetimes, always the first of the month)
+ * follow the owner-authorized probe recorded in
+ * `docs/INTEGRATION_API_READINESS.md` and
+ * `packages/integrations/test/fixtures/crust/sourcing-search-row.ts`. Sam
+ * Rivera's single dateless current role deliberately keeps one row's history
+ * unknown, so fixture-driven tests still exercise that path.
+ */
 export const sourcingRunFakeAcceptedProfiles: readonly unknown[] =
   Object.freeze([
     Object.freeze({
@@ -44,15 +56,29 @@ export const sourcingRunFakeAcceptedProfiles: readonly unknown[] =
       }),
       crustdata_person_id: "crust-fake-1",
       education: Object.freeze({
-        schools: Object.freeze([Object.freeze({ name: "NYU" })]),
+        schools: Object.freeze([
+          Object.freeze({ end_year: 2016, school: "NYU", start_year: 2012 }),
+        ]),
       }),
       experience: Object.freeze({
         employment_details: Object.freeze({
           current: Object.freeze([
-            Object.freeze({ employer_name: "Ramp", title: "Founding AE" }),
+            Object.freeze({
+              crustdata_company_id: 5_001_001,
+              end_date: null,
+              name: "Ramp",
+              start_date: "2022-01-01T00:00:00",
+              title: "Founding Account Executive",
+            }),
           ]),
           past: Object.freeze([
-            Object.freeze({ employer_name: "Stripe", title: "SDR" }),
+            Object.freeze({
+              crustdata_company_id: 5_001_002,
+              end_date: "2021-12-01T00:00:00",
+              name: "Stripe",
+              start_date: "2019-01-01T00:00:00",
+              title: "SDR",
+            }),
           ]),
         }),
       }),
@@ -77,7 +103,13 @@ export const sourcingRunFakeAcceptedProfiles: readonly unknown[] =
       experience: Object.freeze({
         employment_details: Object.freeze({
           current: Object.freeze([
-            Object.freeze({ employer_name: "Notion", title: "AE" }),
+            Object.freeze({
+              crustdata_company_id: 5_001_003,
+              end_date: null,
+              name: "Notion",
+              start_date: null,
+              title: "AE",
+            }),
           ]),
           past: Object.freeze([]),
         }),

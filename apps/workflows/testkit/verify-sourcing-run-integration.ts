@@ -63,6 +63,11 @@ function fixture(): RunFixture {
   });
 }
 
+// F7 (PRO-257): a company_set criterion on "Notion" scores the fixture's
+// second profile (Sam Rivera, provider rank 2, currently at Notion) above
+// its first (Jane Doe, provider rank 1, currently at Ramp) -- proving
+// stored match_rank reorders away from provider order rather than merely
+// carrying it forward.
 const canonicalSpec = Object.freeze({
   filters: Object.freeze([
     Object.freeze({
@@ -75,7 +80,18 @@ const canonicalSpec = Object.freeze({
       values: Object.freeze(["Founding Account Executive"]),
     }),
   ]),
-  ranking: Object.freeze([]),
+  ranking: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      kind: "signal",
+      max: null,
+      min: null,
+      signal: "company_set",
+      text: null,
+      values: Object.freeze(["Notion"]),
+      weight: "high",
+    }),
+  ]),
   sort: "stable",
 });
 
@@ -150,7 +166,7 @@ async function insertFixture(owner: Client, input: RunFixture): Promise<void> {
          change_reason, created_by_member_id
        ) values (
          $1::uuid, $2::uuid, 1, 'human_edit', $3::uuid, $4::jsonb,
-         'Founding Account Executive', 'No ranking criteria yet.',
+         'Founding Account Executive', 'Company set: Notion (high)',
          'Synthetic integration fixture.', $5::uuid
        )`,
       [
@@ -279,10 +295,13 @@ async function exercise(
   const results = await owner.query<{
     candidacy_id: string | null;
     eligibility: string;
+    match_rank: number;
+    match_score: string | null;
     person_id: string;
     provider_rank: number;
   }>(
-    `select person_id, candidacy_id, eligibility, provider_rank
+    `select person_id, candidacy_id, eligibility, provider_rank, match_rank,
+       match_score::text
      from app.sourcing_run_results
      where sourcing_run_id = $1::uuid
      order by provider_rank asc`,
@@ -295,6 +314,23 @@ async function exercise(
     ) ||
     results.rows[0]?.provider_rank !== 1 ||
     results.rows[1]?.provider_rank !== 2
+  ) {
+    fail();
+  }
+  // F7 (PRO-257): the second profile (Sam Rivera, at Notion) outscores the
+  // first (Jane Doe, at Ramp) against the fixture's "Notion" company_set
+  // criterion, so match_rank inverts provider order and every score is
+  // present -- never null, since the criterion was scorable for both rows.
+  const byProviderRank = new Map(
+    results.rows.map((row) => [row.provider_rank, row]),
+  );
+  if (
+    byProviderRank.get(1)?.match_rank !== 2 ||
+    byProviderRank.get(2)?.match_rank !== 1 ||
+    byProviderRank.get(1)?.match_score === null ||
+    byProviderRank.get(2)?.match_score === null ||
+    Number(byProviderRank.get(2)?.match_score) <=
+      Number(byProviderRank.get(1)?.match_score)
   ) {
     fail();
   }

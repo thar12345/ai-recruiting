@@ -562,9 +562,9 @@ select outcome, persisted_count, identity_conflict_count
 from private.persist_sourcing_run_chunk(
   :'second_run_job_run_id'::uuid, :'second_claim_claim_token'::uuid,
   ('[' ||
-    '{"providerRank":1,"providerPersonId":"crust-new-1","linkedinUrl":"https://www.linkedin.com/in/new-candidate","firstName":null,"lastName":null,"fullName":"New Candidate","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"fullName":"New Candidate"},"contentChecksum":"1111111111111111111111111111111111111111111111111111111111111111"},' ||
-    '{"providerRank":2,"providerPersonId":null,"linkedinUrl":"https://www.linkedin.com/in/existing-candidate","firstName":null,"lastName":null,"fullName":"Existing Candidate","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"fullName":"Existing Candidate"},"contentChecksum":"2222222222222222222222222222222222222222222222222222222222222222"},' ||
-    '{"providerRank":3,"providerPersonId":null,"linkedinUrl":"https://www.linkedin.com/in/suppressed-candidate","firstName":null,"lastName":null,"fullName":"Suppressed Candidate","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"fullName":"Suppressed Candidate"},"contentChecksum":"3333333333333333333333333333333333333333333333333333333333333333"}' ||
+    '{"providerRank":1,"providerPersonId":"crust-new-1","linkedinUrl":"https://www.linkedin.com/in/new-candidate","firstName":null,"lastName":null,"fullName":"New Candidate","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"fullName":"New Candidate"},"contentChecksum":"1111111111111111111111111111111111111111111111111111111111111111","matchRank":1,"matchScore":null,"signalScores":{"schemaVersion":1,"criteria":[],"judgementPending":0,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}},' ||
+    '{"providerRank":2,"providerPersonId":null,"linkedinUrl":"https://www.linkedin.com/in/existing-candidate","firstName":null,"lastName":null,"fullName":"Existing Candidate","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"fullName":"Existing Candidate"},"contentChecksum":"2222222222222222222222222222222222222222222222222222222222222222","matchRank":2,"matchScore":null,"signalScores":{"schemaVersion":1,"criteria":[],"judgementPending":0,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}},' ||
+    '{"providerRank":3,"providerPersonId":null,"linkedinUrl":"https://www.linkedin.com/in/suppressed-candidate","firstName":null,"lastName":null,"fullName":"Suppressed Candidate","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"fullName":"Suppressed Candidate"},"contentChecksum":"3333333333333333333333333333333333333333333333333333333333333333","matchRank":3,"matchScore":null,"signalScores":{"schemaVersion":1,"criteria":[],"judgementPending":0,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}}' ||
   ']')::jsonb
 ) \gset chunk1_
 
@@ -598,7 +598,7 @@ insert into app.person_identifiers (
 select outcome, persisted_count, identity_conflict_count
 from private.persist_sourcing_run_chunk(
   :'second_run_job_run_id'::uuid, :'second_claim_claim_token'::uuid,
-  '[{"providerRank":4,"providerPersonId":"crust-conflict-a","linkedinUrl":"https://www.linkedin.com/in/conflict-two","firstName":null,"lastName":null,"fullName":"Conflicted","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"fullName":"Conflicted"},"contentChecksum":"5555555555555555555555555555555555555555555555555555555555555555"}]'::jsonb
+  '[{"providerRank":4,"providerPersonId":"crust-conflict-a","linkedinUrl":"https://www.linkedin.com/in/conflict-two","firstName":null,"lastName":null,"fullName":"Conflicted","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"fullName":"Conflicted"},"contentChecksum":"5555555555555555555555555555555555555555555555555555555555555555","matchRank":4,"matchScore":null,"signalScores":{"schemaVersion":1,"criteria":[],"judgementPending":0,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}}]'::jsonb
 ) \gset chunk2_
 
 select is(
@@ -629,7 +629,7 @@ select outcome, persisted_count, identity_conflict_count
 from private.persist_sourcing_run_chunk(
   :'second_run_job_run_id'::uuid, :'second_claim_claim_token'::uuid,
   ('[' ||
-    '{"providerRank":1,"providerPersonId":"crust-new-1","linkedinUrl":"https://www.linkedin.com/in/new-candidate","firstName":null,"lastName":null,"fullName":"New Candidate","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"fullName":"New Candidate"},"contentChecksum":"1111111111111111111111111111111111111111111111111111111111111111"}' ||
+    '{"providerRank":1,"providerPersonId":"crust-new-1","linkedinUrl":"https://www.linkedin.com/in/new-candidate","firstName":null,"lastName":null,"fullName":"New Candidate","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"fullName":"New Candidate"},"contentChecksum":"1111111111111111111111111111111111111111111111111111111111111111","matchRank":1,"matchScore":null,"signalScores":{"schemaVersion":1,"criteria":[],"judgementPending":0,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}}' ||
   ']')::jsonb
 ) \gset replay_
 
