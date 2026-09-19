@@ -354,21 +354,23 @@ export async function seedActiveSourcingRun(
 
       const runId = randomUUID();
       const jobId = randomUUID();
+      const correlationId = randomUUID();
       await owner.query(
         `insert into app.job_runs (
            id, job_type, workload_lane, subject_type, subject_id, status,
-           attempt_number, idempotency_key, input_json
+           attempt_number, idempotency_key, input_json, correlation_id
          ) values (
            $1::uuid, 'execute-sourcing-run-v1', 'bulk', 'sourcing_run',
-           $2::uuid, 'processing'::app.work_status, 1, $1::text, '{}'::jsonb
+           $2::uuid, 'processing'::app.work_status, 1, $1::text, '{}'::jsonb,
+           $3::uuid
          )`,
-        [jobId, runId],
+        [jobId, runId, correlationId],
       );
       await owner.query(
         `insert into app.sourcing_runs (
            id, role_id, run_number, source, strategy_version_id,
            role_brain_version_id, requested_batch_size, status,
-           requested_by_member_id, job_run_id
+           requested_by_member_id, job_run_id, correlation_id
          ) values (
            $1::uuid, $2::uuid,
            coalesce(
@@ -380,9 +382,17 @@ export async function seedActiveSourcingRun(
              1
            ),
            'crust_search'::app.run_source, $3::uuid, $4::uuid, 300,
-           'running'::app.run_status, $5::uuid, $6::uuid
+           'running'::app.run_status, $5::uuid, $6::uuid, $7::uuid
          )`,
-        [runId, roleId, currentVersionId, roleBrainVersionId, memberId, jobId],
+        [
+          runId,
+          roleId,
+          currentVersionId,
+          roleBrainVersionId,
+          memberId,
+          jobId,
+          correlationId,
+        ],
       );
       await owner.query("commit");
       return runId;

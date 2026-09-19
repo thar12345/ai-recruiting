@@ -434,7 +434,6 @@ export function SourcingControls({
             </label>
             <Select
               disabled={isRunPending || view.runActive}
-              name="batchSizePicker"
               onValueChange={(value) =>
                 setBatchSize(Number(value) as SourcingRunBatchSize)
               }

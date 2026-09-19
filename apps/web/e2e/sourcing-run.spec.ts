@@ -130,7 +130,7 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(
       page.getByText("Found 1 new out of 1 returned.", { exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("Candidate 1")).toBeVisible();
+    await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
     await expect(
       page.getByRole("link", { name: "LinkedIn profile for Candidate 1" }),
     ).toBeVisible();
@@ -142,7 +142,7 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(
       page.getByText("Found 1 new out of 1 returned.", { exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("Candidate 1")).toBeVisible();
+    await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
   });
 
   test("stops polling once the run reaches a terminal state", async ({
@@ -193,8 +193,8 @@ test.describe("the Sourcing tab's Run", () => {
     await settleQueuedSourcingRun(fixture.roleId, rows);
     await page.reload();
 
-    await expect(page.getByText("Candidate 1")).toBeVisible();
-    await expect(page.getByText("Candidate 50")).toBeVisible();
+    await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
+    await expect(page.getByText("Candidate 50", { exact: true })).toBeVisible();
     await expect(page.getByText("Candidate 51")).not.toBeVisible();
     const previousLink = page.getByRole("link", {
       name: sourcing.results.pagination.previous,
@@ -204,19 +204,25 @@ test.describe("the Sourcing tab's Run", () => {
     await page
       .getByRole("link", { name: sourcing.results.pagination.next })
       .click();
-    await expect(page.getByText("Candidate 51")).toBeVisible();
-    await expect(page.getByText("Candidate 100")).toBeVisible();
-    await expect(page.getByText("Candidate 1")).not.toBeVisible();
+    await expect(page.getByText("Candidate 51", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Candidate 100", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Candidate 1", { exact: true }),
+    ).not.toBeVisible();
 
     await page.reload();
-    await expect(page.getByText("Candidate 51")).toBeVisible();
-    await expect(page.getByText("Candidate 100")).toBeVisible();
+    await expect(page.getByText("Candidate 51", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Candidate 100", { exact: true }),
+    ).toBeVisible();
 
     await page
       .getByRole("link", { name: sourcing.results.pagination.previous })
       .click();
-    await expect(page.getByText("Candidate 1")).toBeVisible();
-    await expect(page.getByText("Candidate 50")).toBeVisible();
+    await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
+    await expect(page.getByText("Candidate 50", { exact: true })).toBeVisible();
   });
 });
 
@@ -287,7 +293,7 @@ test.describe("the Sourcing tab's Run card at phone width", () => {
     await requestRun(page);
     await settleQueuedSourcingRun(fixture.roleId, [fixtureRow(1)]);
     await page.reload();
-    await expect(page.getByText("Candidate 1")).toBeVisible();
+    await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
 
     const hasHorizontalOverflow = await page.evaluate(
       () =>
@@ -316,7 +322,7 @@ test.describe("the Sourcing tab's Run card at desktop width", () => {
     await requestRun(page);
     await settleQueuedSourcingRun(fixture.roleId, [fixtureRow(1)]);
     await page.reload();
-    await expect(page.getByText("Candidate 1")).toBeVisible();
+    await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-run-desktop-axe-results",
