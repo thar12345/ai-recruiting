@@ -6,8 +6,8 @@
 | Owner                    | Sending engineering; integration and operational rollout owned by the root QA session                     |
 | Tracking                 | Current Sending QA request; PR not opened                                                                 |
 | Target                   | One existing Role's normal CPL sending journey with explicit bounded authority                            |
-| Target branch            | `feat/sending-staging-acceptance`; latest main integration pending                                        |
-| Verified repository base | `4a33c699`                                                                                                |
+| Target branch            | `feat/sending-staging-acceptance`; current main integrated                                                |
+| Verified repository base | `aa53fe7d`                                                                                                |
 | Last verified            | `2026-09-19`                                                                                              |
 | Review cadence           | Before implementation, after integrating the updated PR #514/#516 ancestry, and before runtime activation |
 
@@ -74,7 +74,7 @@ scope, final copy and grant activation remain pending. Do not transfer the
 historical local scope or authority to staging.
 
 GitHub main has since advanced to `aa53fe7d` through Triage PR #538. Its concurrency
-coverage has been inspected but is not yet integrated into this task worktree.
+coverage is integrated into this task worktree.
 The other session owns merging Triage PRs.
 
 ## Scope and invariant contract
@@ -172,7 +172,7 @@ do not ship a permissive schema or flag ahead of its consumers.
 
 | ID  | Outcome                                                                                   | Branch / actual base                                                                                               | Dependencies                                                            | Status                     |
 | --- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- | -------------------------- |
-| P1  | Reviewed scoped policy, shipping implementation, durable recovery and regression coverage | `feat/sending-staging-acceptance` on `4a33c699`; preserved September 18 work from `feat/scoped-sending-acceptance` | Policy decisions below; reviewed #514/#516 integration                  | In progress; no activation |
+| P1  | Reviewed scoped policy, shipping implementation, durable recovery and regression coverage | `feat/sending-staging-acceptance` on `aa53fe7d`; preserved September 18 work from `feat/scoped-sending-acceptance` | Policy decisions below; reviewed #514/#516 integration                  | In progress; no activation |
 | P2  | Existing-campaign UI acceptance through the deployed shipping composition                 | Same branch/resulting reviewed commit; exact SHA recorded when available                                           | P1 green locally and in CI; reviewed operator upgrade and private grant | Not started                |
 
 The root integration owner serializes metadata/migration inventory changes,

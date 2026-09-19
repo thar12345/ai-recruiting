@@ -198,14 +198,26 @@ For Sending:
   Confirm the exact connected sender, eligible recipient contacts, no prior
   unexplained sends, and no concurrent account test using that mailbox.
 - If the actual staging campaign is still Not launched, first complete its normal
-  non-runtime launch prerequisites and client review. Under the archived-and-drained
-  worker window, expose the normal web launch control with `SENDING_RELEASE_ENABLED=1`
-  while keeping `INSTANTLY_PROVIDER_EXECUTION_ENABLED` closed and verifying that
-  resolved workflow setting. Use normal Launch and then normal Pause to record
+  non-runtime launch prerequisites and client review. The maintenance schema
+  bridge itself requires all positive gates closed. After it succeeds, use an
+  ordinary release with `SENDING_RELEASE_ENABLED=1` on both deployables,
+  `INSTANTLY_PROVIDER_EXECUTION_ENABLED=0`, and
+  `SND06_INACTIVE_CAMPAIGN_ENABLED=0`. Verify the resolved settings. The ordinary
+  deployment syncs Inngest and requires its app and handlers to be unarchived;
+  only after that deployment completes, archive the exact compatible app again
+  and verify every invocation has drained. Keep that window closed through
+  Launch, Pause, saving, grant approval and reviewed Resume. Use normal Launch
+  and then normal Pause to record
   local intent without allowing a provider consumer to run. The grant command
   intentionally accepts only paused/launched campaigns; do not bypass it by
   changing status in SQL. The user can then finish/save the desired copy while
   paused. Old queued intents remain fenced by their generation; do not delete them.
+  The checked boundaries are `campaign-runtime-availability.server.ts`,
+  `sending-actions.ts`, and `campaign-review-actions.ts` under
+  `apps/web/src/features/outreach`, and the registry sync in
+  `.github/workflows/deploy-staging.yml`. Launch and Resume require the web release
+  gate; Pause remains available independently. These intent commands require no
+  general provider-capability evidence and make no provider call.
 - Let the user pause and save the existing desired sequence. The final saved
   three-step copy, contacts and calendar must be the ones the operator command
   freezes. Approval while paused grants no positive dispatch; normal Resume
@@ -216,10 +228,36 @@ For Sending:
   `SENDING_AUTHORITY_POLICY=scoped_acceptance_v1` with that exact
   `SENDING_SCOPED_GRANT_ID` in the protected staging GitHub environment. Both
   values go only to workflows, and neither value creates permission.
+  Approval also requires a connected, error-free provider connection with the
+  exact workspace identity and a health observation no older than thirty minutes,
+  rechecked after taking locks. Plan that prerequisite explicitly: with provider
+  execution closed, `createSendingInfrastructure` returns no adapter, so
+  `reconcile-provider-v1` cannot refresh the provider observation and records
+  `disconnected` / `provider_not_configured` if it runs. General enabled
+  reconciliation also configures mailboxes. Scoped composition selects
+  observation-only sending sync, but still requires provider execution and its
+  handler includes other reconciliation work; it is not a standalone probe
+  shortcut.
+  If the observation expires during maintenance, stop before approval and review
+  a fresh observation operation; do not backdate health or fabricate evidence.
+  These checks live in
+  `supabase/migrations/20260920010000_scoped_sending_acceptance.sql` and
+  `apps/workflows/src/lib/sending-infrastructure.ts`.
+  After approval, the CPL can use normal reviewed Resume while provider execution
+  remains closed and workers remain archived and drained. Resume must attest the
+  exact saved version frozen by the grant; changing copy after approval invalidates
+  that tuple. This queues the selected join without dispatching it.
 - Enable the already authorized, bounded provider/release path only after
   reviewing the private sender/recipient/calendar tuple and positive-effect
   ceilings. The grant permits at most three recipients times three lifetime
   email obligations; it cannot be extended by reissuing permission.
+  Actual dispatch needs the exact scoped selector/grant, the matching workflow
+  credential, and all three gates `SENDING_RELEASE_ENABLED=1`,
+  `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1`, and
+  `SND06_INACTIVE_CAMPAIGN_ENABLED=1`, followed by verified compatible Inngest
+  registration and admission. The composition is in
+  `apps/workflows/src/app/api/inngest/route.ts`; scoped day/effect admission does
+  not require or manufacture the general seven-capability proof.
 - Observe real worker authorization, exact provider readback, mailbox receipt,
   threading, composed closing, progress/reload, reply/suppression stops, and
   independent end-of-window/final shutdown. Keep the grant's actual elapsed-day
