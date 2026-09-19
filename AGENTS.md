@@ -1245,11 +1245,61 @@ name -- queued, running, a completed count, or one of the closed failure
 codes -- with an unrecognised or reconciliation-only code reading as one
 honest "could not finish" rather than inventing a seventh state. The results
 table beneath it is `private.load_sourcing_run_results_page`: the newest
-**completed** run's summary plus a fifty-row keyset page on `provider_rank`,
-read through its own independent Suspense boundary and `?resultsAfter=`/
-`?resultsBefore=` cursor, so a slow or failed results read never blocks the
-strategy or Run cards above it, and `no_completed_run` reads as an honest
-empty state distinct from a completed run that found nothing.
+**completed** run's summary plus a fifty-row keyset page on `match_rank` (F7;
+`provider_rank` through F6), read through its own independent Suspense
+boundary and `?resultsAfter=`/`?resultsBefore=` cursor, so a slow or failed
+results read never blocks the strategy or Run cards above it, and
+`no_completed_run` reads as an honest empty state distinct from a completed
+run that found nothing.
+
+A completed run's table is code-ranked, not AI-judged (F7, PRO-257). A ranking
+criterion gained parameter slots -- `values`/`companyIds` for `company_set`,
+`values` for `title_match` and `school_set`, `min`/`max` years for
+`experience_fit`; `promotion_velocity`, `tenure_stability` and
+`job_change_recency` never carry parameters. Every stored pre-F7 version still
+parses (the four slots default null), duplicating a signal across two ranking
+criteria is refused, and a parameterized signal carrying none of its slots
+stays a valid, storable criterion the scorer reads as `not_scorable` rather
+than a validation error. `packages/application/src/sourcing-signal-scorer.ts`
+is the one pure, deterministic producer of a row's score: no clock, no fetch,
+no database, `asOfDateUtc` injected exactly like the F1 compiler's own option
+of that name. It merges a person's `currentEmployment`/`pastEmployment`
+entries into whole-company tenure by `companyId`, else normalized name --
+never resetting at a promotion the way the provider's own
+`years_at_company_raw` does, and never reading `company_headcount_latest` --
+and always computes a `trajectory` (label, promotions, span) and `tenure`
+(average, current, employer count) fact block independently of which
+criteria are on the spec. Each signal criterion's fulfilment is `0..1`, with
+status `scored`, `unknown` (evidence missing, stays in the weighted
+denominator) or `not_scorable` (no parameters, excluded from it); judgement
+criteria are never scored and are counted in `judgementPending` for F13.
+The blend mirrors `docs/PRD.md` V1-SRC-8's own weight semantics -- high/
+medium/low magnitudes 3/2/1 over one denominator of every scored-or-unknown
+criterion's weight -- clamped `0..100` and rounded once to four decimal
+places; a spec with no scorable signal criterion leaves `matchScore` null.
+`matchRank` is a dense 1..N ordinal over the whole persisted batch by
+`(matchScore desc nulls last, providerRank asc)`, assigned before chunking so
+a spec with no ranking criteria degenerates to exactly F6's provider order.
+`runSourcingRun` calls the scorer once per run, merging `matchScore`,
+`matchRank` and `signalScores` onto each normalized row before
+`private.persist_sourcing_run_chunk` validates and writes the three new
+`app.sourcing_run_results` columns and reads `profile_schema_version` from
+the row's own `profileJson.schemaVersion` (defaulting to 1) rather than a
+hardcoded literal. The normalizer's schema v2 keeps a person's dated job
+history -- `packages/application/src/sourcing-run-normalizer.ts` reads an
+employment entry's company name from `name` (not the F6-era `employer_name`
+guess an owner-authorized, bounded probe corrected), its provider company id
+from `crustdata_company_id`, and `start_date`/`end_date` at month precision;
+a school entry carries only a bare `start_year`/`end_year`, read at year
+precision. `years_at_company_raw` and `company_headcount_latest` are
+deliberately never stored. The Sourcing tab's results table adds Match,
+Growth trajectory and Tenure columns beside Candidate, Current role and
+Status; a ranking criterion the scorer could not evaluate shows "Needs
+details" on the Ranking tab, and a judgement criterion there is labelled
+"Scored in a later pass". Prompt v3 teaches the seven signals, their
+parameters and the code-signal-vs-judgement routing rule; F4's tool-free,
+no-lookup agent still cannot resolve a named company, so a `company_set`
+ranking criterion can only be reweighted, never newly named, until F8.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

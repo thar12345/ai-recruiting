@@ -1174,6 +1174,20 @@ profiles are normalized through an allow-list before
 eligibility. The results table reads the newest completed run through its own
 independent, keyset-paginated Suspense boundary, so a slow or failed results
 page never blocks the strategy or Run cards above it.
+A completed run's table is code-ranked (F7, PRO-257), not AI-judged: a
+ranking criterion gained closed parameter slots (`values`/`companyIds` for
+`company_set`, `values` for `title_match`/`school_set`, `min`/`max` years for
+`experience_fit`), and the pure, deterministic
+`packages/application/src/sourcing-signal-scorer.ts` blends every scorable
+signal criterion's `0..1` fulfilment into a `0..100` `matchScore` and a dense
+`matchRank`, so a spec with no ranking criteria still degenerates to F6's
+provider order. It merges a person's dated job history into whole-company
+tenure across a promotion rather than resetting the way the provider's own
+per-position counter does, and always computes a Growth trajectory and Tenure
+fact pair the results table renders in two new columns alongside Match;
+judgement criteria stay unscored until F13 and are named as such. The
+normalizer's schema v2 keeps those employment dates, reading the shape an
+owner-authorized, bounded probe confirmed against the real account.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives
