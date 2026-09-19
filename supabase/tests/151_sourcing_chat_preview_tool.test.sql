@@ -413,29 +413,40 @@ select is(
   'the turn stores the kept preview'
 );
 
--- `turns_json` orders the newest twenty turns oldest first, so index 0 is
--- the earlier (failed) turn and index 1 is the later, completed one.
+-- Both turns share one `created_at` (`transaction_timestamp()` is fixed for
+-- the whole test transaction), so `turns_json`'s position between them is
+-- not deterministic; find each by its own id instead of by index. `->>`
+-- (not `->`) is required for the null check: `->` never collapses a JSON
+-- `null` value to SQL NULL, only `->>` does.
 select is(
   (
-    select workspace.turns_json -> 1 -> 'preview' ->> 'matchCount'
+    select turn_element -> 'preview' ->> 'matchCount'
     from private.load_sourcing_workspace(
       '00000000-0000-4000-8000-000000015111',
       '00000000-0000-4000-8000-000000015101',
       '00000000-0000-4000-8000-000000015131'
-    ) as workspace
+    ) as workspace,
+    lateral pg_catalog.jsonb_array_elements(workspace.turns_json) as turn_element
+    where turn_element ->> 'id' = (
+      select claimed.turn_id::text from second_preview_turn_claim as claimed limit 1
+    )
   ),
   '1240',
-  'load_sourcing_workspace projects the newest turn''s kept preview'
+  'load_sourcing_workspace projects the completed turn''s kept preview'
 );
 
 select is(
   (
-    select (workspace.turns_json -> 0 -> 'preview') is null
+    select (turn_element ->> 'preview') is null
     from private.load_sourcing_workspace(
       '00000000-0000-4000-8000-000000015111',
       '00000000-0000-4000-8000-000000015101',
       '00000000-0000-4000-8000-000000015131'
-    ) as workspace
+    ) as workspace,
+    lateral pg_catalog.jsonb_array_elements(workspace.turns_json) as turn_element
+    where turn_element ->> 'id' = (
+      select claimed.turn_id::text from preview_turn_claim as claimed limit 1
+    )
   ),
   true,
   'the earlier failed turn (F9 (PRO-259) turn a) projects a null preview'
