@@ -163,13 +163,22 @@ export {
   type SourcingSearchSpec,
 } from "./sourcing-search-spec.ts";
 export {
+  previewPeopleToolArgumentsSchema,
+  previewPeopleToolJsonSchema,
+  previewPeopleToolName,
   resolveToolArgumentsSchema,
   resolveToolJsonSchema,
   resolveToolName,
   sourcingChatToolMaximumCallsPerTurn,
+  sourcingChatToolMaximumPreviewsPerTurn,
   sourcingChatToolMaximumQueriesPerTurn,
+  sourcingChatTurnPreviewSampleSchema,
+  sourcingChatTurnPreviewSchema,
   sourcingResolveKinds,
+  type PreviewPeopleToolArguments,
   type ResolveToolArguments,
+  type SourcingChatTurnPreview,
+  type SourcingChatTurnPreviewSample,
   type SourcingResolveKind,
 } from "./sourcing-chat-tools.ts";
 export {

@@ -4,12 +4,14 @@ import {
   requestSourcingChatTurn,
   runSourcingChatTurn,
   sourcingChatTurnErrorCodes,
+  unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
   type RequestSourcingChatTurnCommand,
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
   type SourcingChatTurnClaim,
   type SourcingChatTurnPort,
+  type SourcingPeoplePreviewPort,
   type SourcingResolvePort,
 } from "../src/index.ts";
 
@@ -227,7 +229,10 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted(validSpec, ["Assumed Ramp means the company Ramp."])),
-      unavailableSourcingResolve,
+      {
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -279,7 +284,10 @@ describe("running a sourcing chat turn", () => {
           spec: null,
         }),
       ),
-      unavailableSourcingResolve,
+      {
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -315,7 +323,10 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted(specWithUnknownCompanyId)),
-      unavailableSourcingResolve,
+      {
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -355,7 +366,10 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted(specWithKnownCompanyId)),
-      unavailableSourcingResolve,
+      {
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -377,7 +391,10 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted(emptySpec)),
-      unavailableSourcingResolve,
+      {
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -405,7 +422,10 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted()),
-      unavailableSourcingResolve,
+      {
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -418,7 +438,10 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted({ not: "a valid spec" })),
-      unavailableSourcingResolve,
+      {
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -442,7 +465,10 @@ describe("running a sourcing chat turn", () => {
         outcome: "failed",
         retryable: true,
       }),
-      unavailableSourcingResolve,
+      {
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -465,7 +491,10 @@ describe("running a sourcing chat turn", () => {
         outcome: "failed",
         retryable: false,
       }),
-      unavailableSourcingResolve,
+      {
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -480,7 +509,10 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       throwing,
-      unavailableSourcingResolve,
+      {
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -501,7 +533,10 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       Object.freeze({ respond }),
-      unavailableSourcingResolve,
+      {
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -529,7 +564,10 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted()),
-      unavailableSourcingResolve,
+      {
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -542,7 +580,10 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted()),
-      unavailableSourcingResolve,
+      {
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       "not-a-uuid",
       clock,
     );
@@ -604,6 +645,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
           await request.tools.executeRound([
             {
               callId: "call-1",
+              name: "resolve",
               rawArguments: JSON.stringify({
                 kind: "company",
                 queries: ["Ramp"],
@@ -623,7 +665,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     const result = await runSourcingChatTurn(
       database,
       toolUsingAgent(specWithToolGroundedId),
-      resolvePort(),
+      { preview: unavailableSourcingPeoplePreview, resolve: resolvePort() },
       ids.job,
       clock,
     );
@@ -638,7 +680,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     await runSourcingChatTurn(
       database,
       toolUsingAgent(specWithToolGroundedId),
-      resolvePort(),
+      { preview: unavailableSourcingPeoplePreview, resolve: resolvePort() },
       ids.job,
       clock,
     );
@@ -669,30 +711,33 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     const result = await runSourcingChatTurn(
       database,
       toolUsingAgent(twoRamps),
-      resolvePort({
-        resolveCompanies: vi.fn().mockResolvedValue({
-          outcome: "answered",
-          results: [
-            {
-              matches: [
-                {
-                  companyId: 101,
-                  confidence: 1,
-                  domain: "ramp.com",
-                  name: "Ramp",
-                },
-                {
-                  companyId: 202,
-                  confidence: 1,
-                  domain: "ramp.agency",
-                  name: "Ramp",
-                },
-              ],
-              query: "Ramp",
-            },
-          ],
+      {
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort({
+          resolveCompanies: vi.fn().mockResolvedValue({
+            outcome: "answered",
+            results: [
+              {
+                matches: [
+                  {
+                    companyId: 101,
+                    confidence: 1,
+                    domain: "ramp.com",
+                    name: "Ramp",
+                  },
+                  {
+                    companyId: 202,
+                    confidence: 1,
+                    domain: "ramp.agency",
+                    name: "Ramp",
+                  },
+                ],
+                query: "Ramp",
+              },
+            ],
+          }),
         }),
-      }),
+      },
       ids.job,
       clock,
     );
@@ -725,7 +770,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted(specWithUngroundedId)),
-      resolvePort(),
+      { preview: unavailableSourcingPeoplePreview, resolve: resolvePort() },
       ids.job,
       clock,
     );
@@ -742,7 +787,10 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     await runSourcingChatTurn(
       database,
       Object.freeze({ respond }),
-      unavailableSourcingResolve,
+      {
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -758,7 +806,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     await runSourcingChatTurn(
       database,
       Object.freeze({ respond }),
-      resolvePort(),
+      { preview: unavailableSourcingPeoplePreview, resolve: resolvePort() },
       ids.job,
       clock,
     );
@@ -784,6 +832,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
           await request.tools.executeRound([
             {
               callId: "call-1",
+              name: "resolve",
               rawArguments: JSON.stringify({
                 kind: "company",
                 queries: ["Ramp"],
@@ -800,7 +849,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     const result = await runSourcingChatTurn(
       staleDatabase,
       staleAgent,
-      resolvePort(),
+      { preview: unavailableSourcingPeoplePreview, resolve: resolvePort() },
       ids.job,
       clock,
     );
@@ -808,5 +857,175 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     expect(result.outcome).toBe("stale");
     expect(staleDatabase.completeSourcingChatTurn).not.toHaveBeenCalled();
     expect(staleDatabase.failSourcingChatTurn).not.toHaveBeenCalled();
+  });
+});
+
+describe("preview_people's filters-equality rule (F9, PRO-259)", () => {
+  const syntheticPreviewRow = Object.freeze({
+    basic_profile: Object.freeze({
+      current_title: "Founding Account Executive",
+      headline: "Founding AE",
+      location: "New York, NY",
+      name: "Synthetic Sample Person",
+    }),
+    crustdata_person_id: "crust-synthetic-preview-1",
+    education: Object.freeze({ schools: Object.freeze([]) }),
+    experience: Object.freeze({
+      employment_details: Object.freeze({ current: [], past: [] }),
+    }),
+    professional_network: Object.freeze({}),
+    social_handles: Object.freeze({
+      professional_network_identifier: Object.freeze({
+        profile_url: "https://www.linkedin.com/in/synthetic-sample-person",
+      }),
+    }),
+  });
+
+  function previewPort(overrides: Partial<SourcingPeoplePreviewPort> = {}) {
+    return Object.freeze({
+      provider: "crust" as const,
+      previewPeople: vi.fn().mockResolvedValue({
+        creditsUsedMilli: 30,
+        dispatched: true,
+        outcome: "accepted" as const,
+        profiles: [syntheticPreviewRow],
+        remarks: [],
+        totalCount: 42,
+        totalCountRelation: null,
+      }),
+      ...overrides,
+    }) satisfies SourcingPeoplePreviewPort;
+  }
+
+  /** Drives one `preview_people` round with the given spec before answering
+   * with `finalSpec` (defaults to the same spec, so the compiled filters
+   * match unless the caller changes it). */
+  function previewingAgent(
+    previewSpec: unknown,
+    finalSpec: unknown = previewSpec,
+  ): SourcingChatAgentPort {
+    return Object.freeze({
+      respond: vi.fn(async (request) => {
+        if (request.tools !== null) {
+          await request.tools.executeRound([
+            {
+              callId: "preview-1",
+              name: "preview_people",
+              rawArguments: JSON.stringify({ sample: 5, spec: previewSpec }),
+            },
+          ]);
+        }
+        return drafted(finalSpec);
+      }),
+    });
+  }
+
+  it("keeps the preview's samples when its compiled filters equal the final saved spec", async () => {
+    const database = port();
+    await runSourcingChatTurn(
+      database,
+      previewingAgent(validSpec),
+      { preview: previewPort(), resolve: unavailableSourcingResolve },
+      ids.job,
+      clock,
+    );
+
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        preview: expect.objectContaining({
+          matchCount: 42,
+          samples: expect.arrayContaining([
+            expect.objectContaining({ fullName: "Synthetic Sample Person" }),
+          ]),
+        }),
+      }),
+    );
+  });
+
+  it("discards the preview's samples when the final saved spec differs from what was previewed", async () => {
+    const differentSpec = Object.freeze({
+      filters: Object.freeze([
+        Object.freeze({
+          companyIds: null,
+          field: "current_title",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: Object.freeze(["Head of Sales"]),
+        }),
+      ]),
+      ranking: Object.freeze([]),
+      sort: "stable",
+    });
+    const database = port();
+    await runSourcingChatTurn(
+      database,
+      previewingAgent(validSpec, differentSpec),
+      { preview: previewPort(), resolve: unavailableSourcingResolve },
+      ids.job,
+      clock,
+    );
+
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ preview: null }),
+    );
+  });
+
+  it("passes a null preview for a question-only turn even after a preview call", async () => {
+    const database = port();
+    const respond = vi.fn(async (request) => {
+      if (request.tools !== null) {
+        await request.tools.executeRound([
+          {
+            callId: "preview-1",
+            name: "preview_people",
+            rawArguments: JSON.stringify({ sample: 5, spec: validSpec }),
+          },
+        ]);
+      }
+      return Object.freeze({
+        assumptions: [],
+        costMinor: 0,
+        inputTokenCount: 5,
+        outcome: "drafted" as const,
+        outputTokenCount: 5,
+        reply: "Should this include contractors, or full-time only?",
+        spec: null,
+      });
+    });
+    await runSourcingChatTurn(
+      database,
+      Object.freeze({ respond }),
+      { preview: previewPort(), resolve: unavailableSourcingResolve },
+      ids.job,
+      clock,
+    );
+
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ preview: null, spec: null }),
+    );
+  });
+
+  it("offers preview_people to the agent when a real preview port is configured", async () => {
+    const database = port();
+    const respond = vi.fn().mockResolvedValue(drafted());
+    await runSourcingChatTurn(
+      database,
+      Object.freeze({ respond }),
+      { preview: previewPort(), resolve: unavailableSourcingResolve },
+      ids.job,
+      clock,
+    );
+
+    expect(respond).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tools: expect.objectContaining({
+          definitions: expect.arrayContaining([
+            expect.objectContaining({ name: "preview_people" }),
+          ]),
+        }),
+      }),
+    );
   });
 });

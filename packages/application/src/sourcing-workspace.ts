@@ -16,9 +16,11 @@
  */
 
 import {
+  sourcingChatTurnPreviewSchema,
   sourcingRunFailureCodes,
   sourcingRunStatuses,
   sourcingSearchSpecSchema,
+  type SourcingChatTurnPreview,
   type SourcingRunFailureCode,
   type SourcingRunStatus,
   type SourcingSearchSpec,
@@ -152,6 +154,10 @@ export type SourcingWorkspacePortTurn = Readonly<{
   errorCode: string | null;
   id: string;
   memberMessage: string;
+  /** F9 (PRO-259). Opaque jsonb the loader handed back, still to be parsed
+   * against `sourcingChatTurnPreviewSchema`. Null for a turn nothing kept a
+   * matching preview for. */
+  preview: unknown;
   progressDetail: string | null;
   progressLabel: string;
   resultVersionId: string | null;
@@ -383,6 +389,18 @@ function toLatestRunSnapshot(
   });
 }
 
+/**
+ * The stored preview is opaque jsonb, parsed against the same closed schema
+ * a tool result is built from. A document this schema refuses is a read
+ * failure -- thrown, following `toSnapshot`'s own spec-parsing precedent --
+ * rather than silently dropped, because that would hide a shape neither this
+ * deployable nor the schema can any longer describe.
+ */
+function toPreviewSnapshot(value: unknown): SourcingChatTurnPreview | null {
+  if (value === null) return null;
+  return sourcingChatTurnPreviewSchema.parse(value);
+}
+
 function toTurnSnapshot(
   turn: SourcingWorkspacePortTurn,
 ): SourcingChatTurnSnapshot {
@@ -395,6 +413,7 @@ function toTurnSnapshot(
     errorCode: turn.errorCode,
     id: turn.id,
     memberMessage: turn.memberMessage,
+    preview: toPreviewSnapshot(turn.preview),
     progressDetail: turn.progressDetail,
     progressLabel: turn.progressLabel,
     resultVersionId: turn.resultVersionId,

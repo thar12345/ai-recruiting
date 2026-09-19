@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { isCanonicalWireLiteral } from "./sourcing-search-spec.ts";
+import {
+  isCanonicalWireLiteral,
+  sourcingSearchSpecJsonSchema,
+  sourcingSearchSpecSchema,
+} from "./sourcing-search-spec.ts";
 
 /**
  * F8 (PRO-258): the one free-standing tool the sourcing chat agent is given,
@@ -82,3 +86,121 @@ export const resolveToolJsonSchema = Object.freeze({
  * adapter's own `max_tool_calls` would otherwise allow. */
 export const sourcingChatToolMaximumCallsPerTurn = 8 as const;
 export const sourcingChatToolMaximumQueriesPerTurn = 25 as const;
+
+/**
+ * F9 (PRO-259): the agent's second tool, `preview_people(spec, sample)`. One
+ * small paid `/person/search` call the tool executor issues at most three
+ * times per turn (also counted inside the shared eight-call cap above), so
+ * the agent can test a draft spec against the real dataset -- how many people
+ * match, the provider's own zero-result `remarks`, and a handful of real
+ * sample profiles -- and repair it in the same turn rather than guessing.
+ */
+export const previewPeopleToolName = "preview_people" as const;
+
+export const sourcingChatToolMaximumPreviewsPerTurn = 3 as const;
+
+const minimumPreviewSample = 1;
+const maximumPreviewSample = 10;
+
+export const previewPeopleToolArgumentsSchema = z
+  .object({
+    sample: z
+      .number()
+      .int()
+      .min(minimumPreviewSample)
+      .max(maximumPreviewSample),
+    spec: sourcingSearchSpecSchema,
+  })
+  .strict();
+
+export type PreviewPeopleToolArguments = z.infer<
+  typeof previewPeopleToolArgumentsSchema
+>;
+
+/**
+ * Hand-written strict JSON Schema for the `preview_people` function tool,
+ * reusing `sourcingSearchSpecJsonSchema`'s own `$defs` and `spec` shape
+ * rather than duplicating the filter/ranking definitions: `$ref` paths such
+ * as `#/$defs/filter` resolve against this schema's own root regardless of
+ * how deep `spec` is nested, so promoting the shared `$defs` here is enough.
+ * `additionalProperties: false`, every property in `required`, no
+ * `uniqueItems` -- the same conventions `resolveToolJsonSchema` follows.
+ */
+export const previewPeopleToolJsonSchema = Object.freeze({
+  $defs: sourcingSearchSpecJsonSchema.$defs,
+  additionalProperties: false,
+  properties: {
+    sample: {
+      maximum: maximumPreviewSample,
+      minimum: minimumPreviewSample,
+      type: "integer",
+    },
+    spec: {
+      additionalProperties: sourcingSearchSpecJsonSchema.additionalProperties,
+      properties: sourcingSearchSpecJsonSchema.properties,
+      required: sourcingSearchSpecJsonSchema.required,
+      type: sourcingSearchSpecJsonSchema.type,
+    },
+  },
+  required: ["spec", "sample"],
+  type: "object",
+} as const);
+
+const maximumPreviewSamples = 5;
+const maximumPreviewNameLength = 300;
+const maximumPreviewTitleLength = 300;
+const maximumPreviewCompanyNameLength = 300;
+const maximumPreviewMatchCountRelationLength = 100;
+
+/**
+ * One sample profile as the tool executor keeps it and the Sourcing tab
+ * renders it: display-only, and never crossed back into a tool result the
+ * model reads (owner decision: the model never sees a sample's name or URL).
+ */
+export const sourcingChatTurnPreviewSampleSchema = z
+  .object({
+    currentCompanyName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(maximumPreviewCompanyNameLength)
+      .nullable(),
+    currentTitle: z
+      .string()
+      .trim()
+      .min(1)
+      .max(maximumPreviewTitleLength)
+      .nullable(),
+    fullName: z.string().trim().min(1).max(maximumPreviewNameLength),
+    linkedinUrl: z.url().max(2048).nullable(),
+  })
+  .strict();
+
+export type SourcingChatTurnPreviewSample = z.infer<
+  typeof sourcingChatTurnPreviewSampleSchema
+>;
+
+/**
+ * The last successful preview's stored shape (owner decision: samples are
+ * kept only when that preview's compiled filters equal the final saved
+ * spec's compiled filters -- `runSourcingChatTurn` decides that equality, not
+ * this schema). Persisted on the turn as `preview_json`.
+ */
+export const sourcingChatTurnPreviewSchema = z
+  .object({
+    matchCount: z.number().int().min(0).nullable(),
+    matchCountRelation: z
+      .string()
+      .trim()
+      .min(1)
+      .max(maximumPreviewMatchCountRelationLength)
+      .nullable(),
+    samples: z
+      .array(sourcingChatTurnPreviewSampleSchema)
+      .max(maximumPreviewSamples),
+  })
+  .strict();
+
+export type SourcingChatTurnPreview = z.infer<
+  typeof sourcingChatTurnPreviewSchema
+>;

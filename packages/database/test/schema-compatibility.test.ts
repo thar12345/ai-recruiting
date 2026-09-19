@@ -30,10 +30,15 @@ describe("schema compatibility", () => {
     // F8 (PRO-258) adds the two worker-only resolve-tool doors and recreates
     // `load_sourcing_workspace` for the new `progressDetail` projection, so
     // both floors and the head raise again to the revision it replaces.
-    expect(MAX_SCHEMA_REVISION).toBe("20260919130000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260919130000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260919130000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260919120000");
+    //
+    // F9 (PRO-259) reshapes `record_sourcing_chat_turn_progress` (credits)
+    // and `complete_sourcing_chat_turn` (preview) and recreates
+    // `load_sourcing_workspace` again for the new `preview` projection, so
+    // both floors and the head raise once more.
+    expect(MAX_SCHEMA_REVISION).toBe("20260919140000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260919140000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260919140000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260919130000");
   });
   it.each([
     {

@@ -93,6 +93,7 @@ const turnKeys = Object.freeze([
   "memberMessage",
   "agentReply",
   "assumptions",
+  "preview",
   "errorCode",
   "baseVersionId",
   "resultVersionId",
@@ -246,6 +247,10 @@ function mapTurn(value: unknown): SourcingWorkspacePortTurn {
     errorCode: readNullableText(value.errorCode, maximumSourceLength),
     id: readUuid(value.id),
     memberMessage: readText(value.memberMessage, maximumDisplayTextLength),
+    // Opaque jsonb (or null): the application layer parses it against
+    // `sourcingChatTurnPreviewSchema`, a business contract this adapter has
+    // no reason to know, exactly like the version's own `spec` field.
+    preview: value.preview,
     progressDetail: readNullableText(
       value.progressDetail,
       maximumProgressDetailLength,

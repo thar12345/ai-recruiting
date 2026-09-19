@@ -3,10 +3,11 @@
 -- shared account-wide Crust pacing gate -- their grants, fencing, the
 -- `looking_up` progress label/detail constraint, monotonic `tool_call_count`,
 -- the widened gate endpoint set, `load_sourcing_workspace`'s new
--- `progressDetail` projection, and prompt v4 as the sole active prompt.
+-- `progressDetail` projection, and prompt v4 (F9, PRO-259 retires it for v5;
+-- see suite 151).
 begin;
 
-select plan(25);
+select plan(26);
 
 select ok(
   exists (
@@ -35,7 +36,7 @@ select is(
     from pg_catalog.pg_proc as function_row
     where function_row.oid in (
       pg_catalog.to_regprocedure(
-        'private.record_sourcing_chat_turn_progress(uuid,uuid,text,text,integer)'
+        'private.record_sourcing_chat_turn_progress(uuid,uuid,text,text,integer,integer)'
       ),
       pg_catalog.to_regprocedure(
         'private.admit_sourcing_chat_lookup(uuid,uuid,text)'
@@ -54,7 +55,7 @@ select is(
     select pg_catalog.count(*)::integer
     from pg_catalog.unnest(
       array[
-        'private.record_sourcing_chat_turn_progress(uuid,uuid,text,text,integer)',
+        'private.record_sourcing_chat_turn_progress(uuid,uuid,text,text,integer,integer)',
         'private.admit_sourcing_chat_lookup(uuid,uuid,text)'
       ]
     ) as signatures(signature)
@@ -77,7 +78,7 @@ select ok(
     ) as role_names(role_name)
     cross join pg_catalog.unnest(
       array[
-        'private.record_sourcing_chat_turn_progress(uuid,uuid,text,text,integer)',
+        'private.record_sourcing_chat_turn_progress(uuid,uuid,text,text,integer,integer)',
         'private.admit_sourcing_chat_lookup(uuid,uuid,text)'
       ]
     ) as signatures(signature)
@@ -242,7 +243,7 @@ select is(
   (
     select outcome from private.record_sourcing_chat_turn_progress(
       pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid(),
-      'drafting_filters', null, 0
+      'drafting_filters', null, 0, 0
     )
   ),
   'not_found',
@@ -254,7 +255,7 @@ select is(
     select progress.outcome
     from resolve_turn_claim as claimed
     cross join lateral private.record_sourcing_chat_turn_progress(
-      claimed.job_id, pg_catalog.gen_random_uuid(), 'drafting_filters', null, 0
+      claimed.job_id, pg_catalog.gen_random_uuid(), 'drafting_filters', null, 0, 0
     ) as progress
     limit 1
   ),
@@ -268,7 +269,7 @@ select throws_ok(
     from private.record_sourcing_chat_turn_progress(
       (select job_id from resolve_turn_claim limit 1),
       (select claim_token from resolve_turn_claim limit 1),
-      'looking_up', null, 1
+      'looking_up', null, 1, 0
     )
   $$,
   '22023',
@@ -282,7 +283,7 @@ select throws_ok(
     from private.record_sourcing_chat_turn_progress(
       (select job_id from resolve_turn_claim limit 1),
       (select claim_token from resolve_turn_claim limit 1),
-      'drafting_filters', 'Ramp', 1
+      'drafting_filters', 'Ramp', 1, 0
     )
   $$,
   '22023',
@@ -295,7 +296,7 @@ select is(
     select progress.outcome
     from resolve_turn_claim as claimed
     cross join lateral private.record_sourcing_chat_turn_progress(
-      claimed.job_id, claimed.claim_token, 'looking_up', 'Ramp', 1
+      claimed.job_id, claimed.claim_token, 'looking_up', 'Ramp', 1, 0
     ) as progress
     limit 1
   ),
@@ -321,7 +322,7 @@ select is(
     select progress.outcome
     from resolve_turn_claim as claimed
     cross join lateral private.record_sourcing_chat_turn_progress(
-      claimed.job_id, claimed.claim_token, 'looking_up', 'Robinhood', 0
+      claimed.job_id, claimed.claim_token, 'looking_up', 'Robinhood', 0, 0
     ) as progress
     limit 1
   ),
@@ -344,7 +345,7 @@ select is(
     select progress.outcome
     from resolve_turn_claim as claimed
     cross join lateral private.record_sourcing_chat_turn_progress(
-      claimed.job_id, claimed.claim_token, 'drafting_filters', null, 2
+      claimed.job_id, claimed.claim_token, 'drafting_filters', null, 2, 0
     ) as progress
     limit 1
   ),
@@ -445,8 +446,8 @@ select is(
       and prompt_row.activated_at is not null
       and prompt_row.retired_at is null
   ),
-  '4:openai:gpt-5.6-luna',
-  'the active prompt is version 4 on the reviewed provider and model'
+  '5:openai:gpt-5.6-luna',
+  'the active prompt is version 5 on the reviewed provider and model, after F9 retires v4'
 );
 
 select ok(
@@ -460,6 +461,19 @@ select ok(
       and prompt_row.retired_at is not null
   ),
   'the v3 prompt is retired rather than deleted'
+);
+
+select ok(
+  exists (
+    select 1
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.id = 'c7000000-0000-4000-8000-000000000004'
+      and prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.version_number = 4
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is not null
+  ),
+  'the v4 prompt is retired rather than deleted, once F9''s migration runs'
 );
 
 select * from finish();

@@ -270,6 +270,7 @@ describe("completing a sourcing chat turn", () => {
     jobId: ids.job,
     output: { spec: {}, reply: "ok" },
     outputTokenCount: 20,
+    preview: null,
     spec: Object.freeze({
       filters: Object.freeze([]),
       ranking: Object.freeze([]),
@@ -404,6 +405,7 @@ describe("recording sourcing chat turn progress (F8)", () => {
     const { execute, port } = repository([{ outcome: "recorded" }]);
     const result = await port.recordSourcingChatTurnProgress({
       claimToken: ids.claim,
+      creditsUsedMilli: 0,
       jobId: ids.job,
       progressDetail: "Ramp",
       progressLabel: "looking_up",
@@ -419,6 +421,7 @@ describe("recording sourcing chat turn progress (F8)", () => {
       const { port } = repository([{ outcome }]);
       const result = await port.recordSourcingChatTurnProgress({
         claimToken: ids.claim,
+        creditsUsedMilli: 0,
         jobId: ids.job,
         progressDetail: null,
         progressLabel: "drafting_filters",
@@ -432,6 +435,7 @@ describe("recording sourcing chat turn progress (F8)", () => {
     const { execute, port } = repository([]);
     const result = await port.recordSourcingChatTurnProgress({
       claimToken: ids.claim,
+      creditsUsedMilli: 0,
       jobId: "not-a-uuid",
       progressDetail: null,
       progressLabel: "drafting_filters",
@@ -450,6 +454,7 @@ describe("recording sourcing chat turn progress (F8)", () => {
     await expect(
       port.recordSourcingChatTurnProgress({
         claimToken: ids.claim,
+        creditsUsedMilli: 0,
         jobId: ids.job,
         progressDetail: null,
         progressLabel: "drafting_filters",

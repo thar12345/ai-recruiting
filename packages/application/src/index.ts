@@ -1550,6 +1550,7 @@ export {
   compileSourcingSearch,
   describeSourcingSearchChips,
   diffSourcingSearchSpecs,
+  sourcingCompiledFiltersEqual,
   type CompiledSourcingSearch,
   type CompiledSourcingSort,
   type CompiledSourcingSortEntry,
@@ -1640,9 +1641,13 @@ export {
   type AdmitSourcingChatLookupPortResult,
   type RecordSourcingChatTurnProgressCommand,
   type RecordSourcingChatTurnProgressPortResult,
+  type SourcingChatTurnTools,
 } from "./sourcing-chat-turn.ts";
 export {
   createSourcingChatToolExecutor,
+  everySourcingSpecCompanyIdKnown,
+  knownSourcingSpecCompanyIds,
+  withGroundedSourcingSpecNames,
   type SourcingChatToolCall,
   type SourcingChatToolDefinition,
   type SourcingChatToolExecutor,
@@ -1650,6 +1655,7 @@ export {
   type SourcingChatToolExecutorResult,
   type SourcingChatToolOutput,
   type SourcingChatToolSet,
+  type SourcingChatTurnPreviewState,
 } from "./sourcing-chat-tools.ts";
 export {
   unavailableSourcingResolve,
@@ -1661,6 +1667,15 @@ export {
   type SourcingSuggestedField,
   type SourcingSuggestValuesOutcome,
 } from "./sourcing-resolve-port.ts";
+export {
+  unavailableSourcingPeoplePreview,
+  type SourcingPeoplePreviewCallContext,
+  type SourcingPeoplePreviewErrorCode,
+  type SourcingPeoplePreviewOutcome,
+  type SourcingPeoplePreviewPort,
+  type SourcingPeoplePreviewRemark,
+  type SourcingPeoplePreviewRequest,
+} from "./sourcing-people-preview-port.ts";
 export {
   loadSourcingRunResultsPage,
   requestSourcingRun,

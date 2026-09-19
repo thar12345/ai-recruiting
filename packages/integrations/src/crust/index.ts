@@ -39,6 +39,7 @@ export {
   type ProfessionalSearchMetadata,
   type ProfessionalSearchOutcome,
   type ProfessionalSearchPort,
+  type ProfessionalSearchRemark,
 } from "./professional-search-contract.ts";
 export {
   createCrustPersonEnrich,

@@ -5,7 +5,16 @@ import {
   type SourcingChatToolCall,
   type SourcingChatToolExecutorPort,
 } from "../src/sourcing-chat-tools.ts";
+import {
+  unavailableSourcingPeoplePreview,
+  type SourcingPeoplePreviewPort,
+} from "../src/sourcing-people-preview-port.ts";
+import { unavailableSourcingResolve } from "../src/sourcing-resolve-port.ts";
 import type { SourcingResolvePort } from "../src/sourcing-resolve-port.ts";
+import {
+  sourcingSearchSpecSchema,
+  type SourcingSearchSpec,
+} from "@provena/contracts";
 
 const claim = Object.freeze({
   claimToken: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
@@ -16,10 +25,38 @@ const clock = Object.freeze({
   now: () => new Date("2026-09-19T00:00:00.000Z"),
 });
 
+const titleFilterSpec: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
+  filters: [
+    {
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: ["Founding Account Executive"],
+    },
+  ],
+  ranking: [],
+  sort: "stable",
+});
+
 function call(kind: string, queries: readonly string[]): SourcingChatToolCall {
   return Object.freeze({
     callId: `call-${kind}-${queries.join("-")}`,
+    name: "resolve",
     rawArguments: JSON.stringify({ kind, queries }),
+  });
+}
+
+function previewCall(
+  spec: unknown = titleFilterSpec,
+  sample = 5,
+): SourcingChatToolCall {
+  return Object.freeze({
+    callId: `preview-${Math.random().toString(36).slice(2)}`,
+    name: "preview_people",
+    rawArguments: JSON.stringify({ sample, spec }),
   });
 }
 
@@ -65,26 +102,100 @@ function resolvingPort(
   });
 }
 
-function executor(
-  portOverrides: Partial<SourcingChatToolExecutorPort> = {},
-  resolveOverrides: Partial<SourcingResolvePort> = {},
-) {
-  return createSourcingChatToolExecutor({
-    claim,
-    clock,
-    port: admittingPort(portOverrides),
-    resolve: resolvingPort(resolveOverrides),
+const syntheticPreviewRow = Object.freeze({
+  basic_profile: Object.freeze({
+    current_title: "Founding Account Executive",
+    headline: "Founding AE @ Synthetic Fintech Co",
+    location: "New York, NY",
+    name: "Synthetic Sample Person",
+  }),
+  crustdata_person_id: "crust-synthetic-preview-1",
+  education: Object.freeze({ schools: Object.freeze([]) }),
+  experience: Object.freeze({
+    employment_details: Object.freeze({
+      current: Object.freeze([]),
+      past: Object.freeze([]),
+    }),
+  }),
+  professional_network: Object.freeze({}),
+  social_handles: Object.freeze({
+    professional_network_identifier: Object.freeze({
+      profile_url: "https://www.linkedin.com/in/synthetic-sample-person",
+    }),
+  }),
+});
+
+function previewingPort(
+  overrides: Partial<SourcingPeoplePreviewPort> = {},
+): SourcingPeoplePreviewPort {
+  return Object.freeze({
+    provider: "crust" as const,
+    previewPeople: vi.fn().mockResolvedValue({
+      creditsUsedMilli: 30,
+      dispatched: true,
+      outcome: "accepted" as const,
+      profiles: [syntheticPreviewRow],
+      remarks: [],
+      totalCount: 1_240,
+      totalCountRelation: null,
+    }),
+    ...overrides,
   });
 }
 
-describe("the resolve tool definition", () => {
-  it("offers exactly one strict function tool named resolve", () => {
+function executor(options?: {
+  baseSpec?: SourcingSearchSpec | null;
+  port?: Partial<SourcingChatToolExecutorPort>;
+  preview?: Partial<SourcingPeoplePreviewPort>;
+  resolve?: Partial<SourcingResolvePort>;
+}) {
+  return createSourcingChatToolExecutor({
+    baseSpec: options?.baseSpec ?? null,
+    claim,
+    clock,
+    port: admittingPort(options?.port),
+    preview: previewingPort(options?.preview),
+    resolve: resolvingPort(options?.resolve),
+  });
+}
+
+describe("tool definitions", () => {
+  it("offers both strict function tools when both ports are configured", () => {
     const tools = executor();
-    expect(tools.toolSet.definitions).toHaveLength(1);
-    expect(tools.toolSet.definitions[0]).toMatchObject({
-      name: "resolve",
-      strict: true,
+    expect(tools.toolSet.definitions).toHaveLength(2);
+    expect(tools.toolSet.definitions.map((d) => d.name)).toEqual([
+      "resolve",
+      "preview_people",
+    ]);
+    for (const definition of tools.toolSet.definitions) {
+      expect(definition.strict).toBe(true);
+    }
+  });
+
+  it("offers no tools when both ports are the unavailable sentinel", () => {
+    const tools = createSourcingChatToolExecutor({
+      baseSpec: null,
+      claim,
+      clock,
+      port: admittingPort(),
+      preview: unavailableSourcingPeoplePreview,
+      resolve: unavailableSourcingResolve,
     });
+    expect(tools.toolSet.definitions).toHaveLength(0);
+  });
+
+  it("offers only preview_people when only that port is configured", () => {
+    const tools = createSourcingChatToolExecutor({
+      baseSpec: null,
+      claim,
+      clock,
+      port: admittingPort(),
+      preview: previewingPort(),
+      resolve: unavailableSourcingResolve,
+    });
+    expect(tools.toolSet.definitions.map((d) => d.name)).toEqual([
+      "preview_people",
+    ]);
   });
 });
 
@@ -104,11 +215,12 @@ describe("resolving a company call", () => {
     const recordSourcingChatTurnProgress = vi
       .fn()
       .mockResolvedValue({ outcome: "recorded" });
-    const tools = executor({ recordSourcingChatTurnProgress });
+    const tools = executor({ port: { recordSourcingChatTurnProgress } });
     await tools.toolSet.executeRound([call("company", ["Ramp", "Ramp"])]);
 
     expect(recordSourcingChatTurnProgress).toHaveBeenNthCalledWith(1, {
       claimToken: claim.claimToken,
+      creditsUsedMilli: 0,
       jobId: claim.jobId,
       progressDetail: "Ramp",
       progressLabel: "looking_up",
@@ -116,6 +228,7 @@ describe("resolving a company call", () => {
     });
     expect(recordSourcingChatTurnProgress).toHaveBeenNthCalledWith(2, {
       claimToken: claim.claimToken,
+      creditsUsedMilli: 0,
       jobId: claim.jobId,
       progressDetail: null,
       progressLabel: "drafting_filters",
@@ -130,7 +243,7 @@ describe("resolving a non-company call", () => {
       outcome: "answered",
       results: [{ field: "current_title", suggestions: ["Head of Sales"] }],
     });
-    const tools = executor({}, { suggestValues });
+    const tools = executor({ resolve: { suggestValues } });
     const result = await tools.toolSet.executeRound([
       call("title", ["Head of Sales", "Head of Sales"]),
     ]);
@@ -148,9 +261,13 @@ describe("resolving a non-company call", () => {
 describe("argument validation", () => {
   it("refuses invalid JSON without calling the resolve port, but still counts the call", async () => {
     const resolveCompanies = vi.fn();
-    const tools = executor({}, { resolveCompanies });
+    const tools = executor({ resolve: { resolveCompanies } });
     const result = await tools.toolSet.executeRound([
-      Object.freeze({ callId: "bad-json", rawArguments: "not json" }),
+      Object.freeze({
+        callId: "bad-json",
+        name: "resolve",
+        rawArguments: "not json",
+      }),
     ]);
 
     expect(result.outcome).toBe("completed");
@@ -168,6 +285,7 @@ describe("argument validation", () => {
     const result = await tools.toolSet.executeRound([
       Object.freeze({
         callId: "missing-kind",
+        name: "resolve",
         rawArguments: JSON.stringify({ queries: ["Ramp"] }),
       }),
     ]);
@@ -177,6 +295,24 @@ describe("argument validation", () => {
         untrustedToolResult: { status: "invalid_arguments" },
       });
     }
+  });
+
+  it("refuses an unrecognised tool name as invalid_arguments, still burning a call", async () => {
+    const tools = executor();
+    const result = await tools.toolSet.executeRound([
+      Object.freeze({
+        callId: "unknown-tool",
+        name: "not_a_real_tool",
+        rawArguments: "{}",
+      }),
+    ]);
+    expect(result.outcome).toBe("completed");
+    if (result.outcome === "completed") {
+      expect(JSON.parse(result.outputs[0]!.output)).toEqual({
+        untrustedToolResult: { status: "invalid_arguments" },
+      });
+    }
+    expect(tools.toolCallCount()).toBe(1);
   });
 });
 
@@ -229,7 +365,7 @@ describe("gate admission", () => {
     const admitSourcingChatLookup = vi
       .fn()
       .mockResolvedValue({ outcome: "waiting" });
-    const tools = executor({ admitSourcingChatLookup });
+    const tools = executor({ port: { admitSourcingChatLookup } });
     const result = await tools.toolSet.executeRound([
       call("company", ["Ramp"]),
     ]);
@@ -247,7 +383,7 @@ describe("gate admission", () => {
     const admitSourcingChatLookup = vi
       .fn()
       .mockResolvedValue({ outcome: "stale" });
-    const tools = executor({ admitSourcingChatLookup });
+    const tools = executor({ port: { admitSourcingChatLookup } });
     const result = await tools.toolSet.executeRound([
       call("company", ["Ramp"]),
     ]);
@@ -260,7 +396,7 @@ describe("gate admission", () => {
     const admitSourcingChatLookup = vi
       .fn()
       .mockResolvedValue({ outcome: "not_found" });
-    const tools = executor({ admitSourcingChatLookup });
+    const tools = executor({ port: { admitSourcingChatLookup } });
     const result = await tools.toolSet.executeRound([call("title", ["Head"])]);
     expect(result).toStrictEqual({ outcome: "stale" });
   });
@@ -271,7 +407,7 @@ describe("stale progress writes", () => {
     const recordSourcingChatTurnProgress = vi
       .fn()
       .mockResolvedValue({ outcome: "stale" });
-    const tools = executor({ recordSourcingChatTurnProgress });
+    const tools = executor({ port: { recordSourcingChatTurnProgress } });
     const result = await tools.toolSet.executeRound([
       call("company", ["Ramp"]),
     ]);
@@ -283,7 +419,7 @@ describe("stale progress writes", () => {
     const recordSourcingChatTurnProgress = vi
       .fn()
       .mockResolvedValue({ outcome: "stale" });
-    const tools = executor({ recordSourcingChatTurnProgress });
+    const tools = executor({ port: { recordSourcingChatTurnProgress } });
     await tools.toolSet.executeRound([call("company", ["Ramp"])]);
     const second = await tools.toolSet.executeRound([
       call("company", ["Robinhood"]),
@@ -297,7 +433,7 @@ describe("an empty round", () => {
     const recordSourcingChatTurnProgress = vi
       .fn()
       .mockResolvedValue({ outcome: "recorded" });
-    const tools = executor({ recordSourcingChatTurnProgress });
+    const tools = executor({ port: { recordSourcingChatTurnProgress } });
     const result = await tools.toolSet.executeRound([]);
     expect(result).toStrictEqual({
       outcome: "completed",
@@ -305,5 +441,249 @@ describe("an empty round", () => {
       toolCallCount: 0,
     });
     expect(recordSourcingChatTurnProgress).not.toHaveBeenCalled();
+  });
+});
+
+describe("preview_people (F9, PRO-259)", () => {
+  it("writes previewing_people progress with no detail", async () => {
+    const recordSourcingChatTurnProgress = vi
+      .fn()
+      .mockResolvedValue({ outcome: "recorded" });
+    const tools = executor({ port: { recordSourcingChatTurnProgress } });
+    await tools.toolSet.executeRound([previewCall()]);
+
+    expect(recordSourcingChatTurnProgress).toHaveBeenNthCalledWith(1, {
+      claimToken: claim.claimToken,
+      creditsUsedMilli: 0,
+      jobId: claim.jobId,
+      progressDetail: null,
+      progressLabel: "previewing_people",
+      toolCallCount: 0,
+    });
+  });
+
+  it("prefers looking_up over previewing_people when both a resolve and a preview call share a round", async () => {
+    const recordSourcingChatTurnProgress = vi
+      .fn()
+      .mockResolvedValue({ outcome: "recorded" });
+    const tools = executor({ port: { recordSourcingChatTurnProgress } });
+    await tools.toolSet.executeRound([
+      call("company", ["Ramp"]),
+      previewCall(),
+    ]);
+
+    expect(recordSourcingChatTurnProgress).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ progressLabel: "looking_up" }),
+    );
+  });
+
+  it("calls the preview port with the compiled filters and requested sample size", async () => {
+    const previewPeople = vi.fn().mockResolvedValue({
+      creditsUsedMilli: 30,
+      dispatched: true,
+      outcome: "accepted",
+      profiles: [syntheticPreviewRow],
+      remarks: [],
+      totalCount: 1_240,
+      totalCountRelation: null,
+    });
+    const tools = executor({ preview: { previewPeople } });
+    const result = await tools.toolSet.executeRound([
+      previewCall(titleFilterSpec, 7),
+    ]);
+
+    expect(result.outcome).toBe("completed");
+    expect(previewPeople).toHaveBeenCalledTimes(1);
+    expect(previewPeople).toHaveBeenCalledWith(
+      expect.objectContaining({ limit: 7 }),
+      expect.objectContaining({ correlationId: claim.jobId }),
+    );
+    if (result.outcome === "completed") {
+      const output = JSON.parse(result.outputs[0]!.output).untrustedToolResult;
+      expect(output.matchCount).toBe(1_240);
+      expect(output.matchCountRelation).toBeNull();
+      expect(output.remarks).toEqual([]);
+      expect(output.samples).toHaveLength(1);
+      // The model never sees a sample's name, URL, photo or provider id.
+      expect(output.samples[0]).not.toHaveProperty("fullName");
+      expect(output.samples[0]).not.toHaveProperty("linkedinUrl");
+      expect(output.samples[0]).not.toHaveProperty("providerPersonId");
+      expect(output.samples[0]).toMatchObject({
+        currentTitle: "Founding Account Executive",
+        headline: "Founding AE @ Synthetic Fintech Co",
+      });
+    }
+  });
+
+  it("keeps the last accepted preview's compiled filters and stored samples with identity fields", async () => {
+    const tools = executor();
+    await tools.toolSet.executeRound([previewCall(titleFilterSpec, 5)]);
+
+    const last = tools.lastPreview();
+    expect(last).not.toBeNull();
+    expect(last?.preview.matchCount).toBe(1_240);
+    expect(last?.preview.samples).toEqual([
+      {
+        currentCompanyName: null,
+        currentTitle: "Founding Account Executive",
+        fullName: "Synthetic Sample Person",
+        linkedinUrl: "https://www.linkedin.com/in/synthetic-sample-person",
+      },
+    ]);
+  });
+
+  it("accumulates known credits across calls without guessing unknown ones", async () => {
+    const previewPeople = vi
+      .fn()
+      .mockResolvedValueOnce({
+        creditsUsedMilli: 30,
+        dispatched: true,
+        outcome: "accepted",
+        profiles: [],
+        remarks: [],
+        totalCount: 0,
+        totalCountRelation: null,
+      })
+      .mockResolvedValueOnce({
+        creditsUsedMilli: null,
+        dispatched: true,
+        outcome: "ambiguous",
+      });
+    const tools = executor({ preview: { previewPeople } });
+    await tools.toolSet.executeRound([previewCall()]);
+    await tools.toolSet.executeRound([previewCall()]);
+
+    expect(tools.creditsUsedMilli()).toBe(30);
+  });
+
+  it("spends the preview cap on a failed or ambiguous call, never retrying it", async () => {
+    const previewPeople = vi.fn().mockResolvedValue({
+      creditsUsedMilli: null,
+      dispatched: true,
+      outcome: "ambiguous",
+    });
+    const tools = executor({ preview: { previewPeople } });
+    await tools.toolSet.executeRound([previewCall()]);
+    await tools.toolSet.executeRound([previewCall()]);
+    await tools.toolSet.executeRound([previewCall()]);
+    expect(previewPeople).toHaveBeenCalledTimes(3);
+
+    const result = await tools.toolSet.executeRound([previewCall()]);
+    expect(result.outcome).toBe("completed");
+    if (result.outcome === "completed") {
+      expect(JSON.parse(result.outputs[0]!.output)).toEqual({
+        untrustedToolResult: { status: "cap_reached" },
+      });
+    }
+    expect(previewPeople).toHaveBeenCalledTimes(3);
+  });
+
+  it("refuses a draft spec naming an ungrounded company id, without calling the preview port", async () => {
+    const previewPeople = vi.fn();
+    const tools = executor({ preview: { previewPeople } });
+    const specWithUngroundedCompany: SourcingSearchSpec =
+      sourcingSearchSpecSchema.parse({
+        ...titleFilterSpec,
+        filters: [
+          {
+            companyIds: [999_999],
+            field: "past_company",
+            max: null,
+            min: null,
+            mode: "include",
+            radiusKm: null,
+            values: ["Unknown Co"],
+          },
+        ],
+      });
+    const result = await tools.toolSet.executeRound([
+      previewCall(specWithUngroundedCompany),
+    ]);
+
+    expect(result.outcome).toBe("completed");
+    if (result.outcome === "completed") {
+      expect(JSON.parse(result.outputs[0]!.output)).toEqual({
+        untrustedToolResult: { status: "ungrounded_company" },
+      });
+    }
+    expect(previewPeople).not.toHaveBeenCalled();
+  });
+
+  it("allows a draft naming a company id already known from the base spec", async () => {
+    const baseSpec: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
+      ...titleFilterSpec,
+      filters: [
+        {
+          companyIds: [101],
+          field: "past_company",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: ["Ramp"],
+        },
+      ],
+    });
+    const previewPeople = vi.fn().mockResolvedValue({
+      creditsUsedMilli: 30,
+      dispatched: true,
+      outcome: "accepted",
+      profiles: [],
+      remarks: [],
+      totalCount: 0,
+      totalCountRelation: null,
+    });
+    const tools = executor({ baseSpec, preview: { previewPeople } });
+    const result = await tools.toolSet.executeRound([previewCall(baseSpec)]);
+
+    expect(result.outcome).toBe("completed");
+    expect(previewPeople).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a spec with no filters as spec_invalid, without calling the preview port", async () => {
+    const previewPeople = vi.fn();
+    const tools = executor({ preview: { previewPeople } });
+    const emptySpec: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
+      filters: [],
+      ranking: [],
+      sort: "stable",
+    });
+    const result = await tools.toolSet.executeRound([previewCall(emptySpec)]);
+
+    expect(result.outcome).toBe("completed");
+    if (result.outcome === "completed") {
+      expect(
+        JSON.parse(result.outputs[0]!.output).untrustedToolResult,
+      ).toMatchObject({ status: "spec_invalid" });
+    }
+    expect(previewPeople).not.toHaveBeenCalled();
+  });
+
+  it("admits the search endpoint through the shared gate", async () => {
+    const admitSourcingChatLookup = vi
+      .fn()
+      .mockResolvedValue({ outcome: "admitted" });
+    const tools = executor({ port: { admitSourcingChatLookup } });
+    await tools.toolSet.executeRound([previewCall()]);
+
+    expect(admitSourcingChatLookup).toHaveBeenCalledWith(
+      expect.objectContaining({ endpoint: "search" }),
+    );
+  });
+
+  it("aborts the whole round and turn when the search gate reports the claim is stale", async () => {
+    const admitSourcingChatLookup = vi
+      .fn()
+      .mockResolvedValue({ outcome: "stale" });
+    const previewPeople = vi.fn();
+    const tools = executor({
+      port: { admitSourcingChatLookup },
+      preview: { previewPeople },
+    });
+    const result = await tools.toolSet.executeRound([previewCall()]);
+
+    expect(result).toStrictEqual({ outcome: "stale" });
+    expect(previewPeople).not.toHaveBeenCalled();
   });
 });

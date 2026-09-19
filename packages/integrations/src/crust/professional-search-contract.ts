@@ -146,6 +146,13 @@ export const crustSearchResponseEnvelopeSchema = z
     profiles: z.array(z.unknown()).max(500),
     total_count: z.number().int().min(0).optional(),
     next_cursor: z.string().min(1).max(16_384).nullable().optional(),
+    // Left as `unknown` rather than validated here: F9's owner-authorized
+    // probe (`packages/integrations/test/fixtures/crust/preview-people.ts`)
+    // observed both fields absent or shaped unexpectedly must never fail an
+    // otherwise-valid response, so `readCrustSearchRemarks`/
+    // `readCrustTotalCountRelation` below fail soft on each value instead.
+    total_count_relation: z.unknown().optional(),
+    remarks: z.unknown().optional(),
   })
   .passthrough();
 
@@ -166,9 +173,32 @@ export type ProfessionalSearchErrorCode =
   | "provider_response_oversized"
   | "provider_response_over_cardinality";
 
+/**
+ * F9 (PRO-259): one zero-result diagnostic the provider returns instead of a
+ * profile row, e.g. naming the exact filter condition that eliminates every
+ * result. `code` is a bounded-open string, not a closed enum: the probe
+ * observed `condition_eliminates_all` and the vendor tool description
+ * documents a second code, `no_single_culprit`, this repository has not yet
+ * observed. `path` indexes the compiled filter tree the caller sent (e.g.
+ * `filters.conditions[2]`), useful to the model alongside `message`.
+ */
+export type ProfessionalSearchRemark = Readonly<{
+  code: string;
+  hint: string | null;
+  matchesWithout: number | null;
+  message: string;
+  path: string | null;
+}>;
+
 export type ProfessionalSearchReceipt = Readonly<{
   profiles: readonly unknown[];
   totalCount: number | null;
+  /** Always `null` in the probe evidence; kept as an open bounded string
+   * rather than a closed enum until a non-null value is observed. */
+  totalCountRelation: string | null;
+  /** At most five, bounded and control-character-free; an oversized or
+   * ill-typed remark is dropped rather than failing the response. */
+  remarks: readonly ProfessionalSearchRemark[];
   nextCursor: string | null;
   cursorState: "more_available" | "provider_exhausted" | "unreported";
   responseBytes: number;
@@ -280,6 +310,71 @@ export function parseCrustProfessionalSearchRequest(
   return { ok: true, value: parsed.data };
 }
 
+const maximumRemarkCount = 5;
+const maximumRemarkCodeLength = 100;
+const maximumRemarkPathLength = 200;
+const maximumRemarkMessageLength = 500;
+const maximumRemarkHintLength = 500;
+const maximumTotalCountRelationLength = 100;
+
+const controlCharacterPattern = /[\u0000-\u001f\u007f]/gu;
+
+/** `null`/wrong type/empty/oversized all fail soft to `null` rather than
+ * rejecting the surrounding remark or response. */
+function boundedCleanString(value: unknown, maxLength: number): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = value.replaceAll(controlCharacterPattern, "").trim();
+  if (cleaned === "" || cleaned.length > maxLength) return null;
+  return cleaned;
+}
+
+function parseOneRemark(value: unknown): ProfessionalSearchRemark | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const code = boundedCleanString(record.code, maximumRemarkCodeLength);
+  const message = boundedCleanString(
+    record.message,
+    maximumRemarkMessageLength,
+  );
+  // `code` and `message` are the two fields the model reads to repair a
+  // spec; a remark missing either is dropped outright rather than kept half.
+  if (code === null || message === null) return null;
+  const matchesWithout =
+    typeof record.matches_without === "number" &&
+    Number.isInteger(record.matches_without) &&
+    record.matches_without >= 0
+      ? record.matches_without
+      : null;
+  return Object.freeze({
+    code,
+    hint: boundedCleanString(record.hint, maximumRemarkHintLength),
+    matchesWithout,
+    message,
+    path: boundedCleanString(record.path, maximumRemarkPathLength),
+  });
+}
+
+/** At most five well-formed remarks, in provider order; every other entry is dropped. */
+function readCrustSearchRemarks(
+  value: unknown,
+): readonly ProfessionalSearchRemark[] {
+  if (!Array.isArray(value)) return Object.freeze([]);
+  const remarks: ProfessionalSearchRemark[] = [];
+  for (const entry of value) {
+    if (remarks.length >= maximumRemarkCount) break;
+    const parsed = parseOneRemark(entry);
+    if (parsed !== null) remarks.push(parsed);
+  }
+  return Object.freeze(remarks);
+}
+
+function readCrustTotalCountRelation(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  return boundedCleanString(value, maximumTotalCountRelationLength);
+}
+
 /**
  * Retains only the reviewed envelope. Profile rows remain opaque until an
  * application-layer normalizer independently accepts or quarantines each one.
@@ -311,6 +406,10 @@ export function parseCrustProfessionalSearchResponse(
     value: Object.freeze({
       profiles: Object.freeze([...parsed.data.profiles]),
       totalCount: parsed.data.total_count ?? null,
+      totalCountRelation: readCrustTotalCountRelation(
+        parsed.data.total_count_relation,
+      ),
+      remarks: readCrustSearchRemarks(parsed.data.remarks),
       nextCursor: parsed.data.next_cursor ?? null,
       cursorState:
         parsed.data.next_cursor !== null &&
