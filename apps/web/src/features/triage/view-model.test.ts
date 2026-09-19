@@ -944,8 +944,16 @@ describe("§F action row, §C label control and §K footer", () => {
     expect(reply({}, { availability: phaseTwo })).toEqual(
       off({ kind: "not_available_yet" }),
     );
+    // The gate carries the mailbox a send would have left from, so the reason
+    // can name the inbox to answer from by hand rather than dead-ending.
     expect(reply({}, { replySendEnabled: false })).toEqual(
-      off({ kind: "reply_send_disabled" }),
+      off({
+        kind: "reply_send_disabled",
+        mailboxAddress: "sarah@warpcareers.example",
+      }),
+    );
+    expect(reply({ replyComposer: null }, { replySendEnabled: false })).toEqual(
+      off({ kind: "reply_send_disabled", mailboxAddress: null }),
     );
     expect(reply({ mailboxUsable: false })).toEqual(
       off({ kind: "mailbox_unusable" }),

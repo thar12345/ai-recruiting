@@ -829,8 +829,12 @@ export type TriageActionDisabledReason =
   | Readonly<{ kind: "submission_in_flight" }>
   /** §F Not interested: the Person is already suppressed at the Company. */
   | Readonly<{ companyName: string | null; kind: "already_suppressed" }>
-  /** §F Reply: `TRIAGE_REPLY_SEND_ENABLED` is off in this web runtime. */
-  | Readonly<{ kind: "reply_send_disabled" }>
+  /**
+   * §F Reply: `TRIAGE_REPLY_SEND_ENABLED` is off in this web runtime. The
+   * mailbox a send would have left from is carried so the reason can name the
+   * inbox to answer from by hand; null when the thread resolves none.
+   */
+  | Readonly<{ kind: "reply_send_disabled"; mailboxAddress: string | null }>
   /** §F Reply: the thread's mailbox is retired or otherwise unusable. */
   | Readonly<{ kind: "mailbox_unusable" }>
   /** §F Reply: the Instantly connection is not connected. */
@@ -1035,7 +1039,12 @@ function replyButton(
 ): TriageActionButton {
   const { actionRow } = thread;
   if (!thread.availability.replySend) return notAvailableYet;
-  if (!replySendEnabled) return disabled({ kind: "reply_send_disabled" });
+  if (!replySendEnabled) {
+    return disabled({
+      kind: "reply_send_disabled",
+      mailboxAddress: actionRow.replyComposer?.sender?.address ?? null,
+    });
+  }
   const send = actionRow.latestReplySend;
   if (send !== null && send.onThisThread && (send.live || send.ambiguous)) {
     return disabled({ kind: "reply_in_flight" });

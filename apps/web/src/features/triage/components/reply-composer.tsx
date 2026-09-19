@@ -150,6 +150,12 @@ function blockedReason(
       return { companyName: model.thread.companyName, kind: reason };
     case "send_in_flight":
       return { kind: "reply_in_flight" };
+    case "reply_send_disabled":
+      return {
+        kind: reason,
+        mailboxAddress:
+          model.thread.actionRow.replyComposer?.sender?.address ?? null,
+      };
     default:
       return { kind: reason };
   }
