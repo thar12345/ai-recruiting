@@ -1008,8 +1008,10 @@ call and `reconcile-sending-v1`'s sent-history read for an ambiguous Triage
 reply, both behind `TRIAGE_REPLY_SEND_ENABLED=1`, the execution gate and the
 key, the member-enrichment Crust
 adapter selected by `lib/enrichment-member-provider.ts` only when the existing
-workflows key is configured and `CONTACT_ENRICHMENT_ENABLED=1`, and F6's
-`execute-sourcing-run-v1` search adapter, selected only when that same
+workflows key is configured and `CONTACT_ENRICHMENT_ENABLED=1`, F6's
+`execute-sourcing-run-v1` search adapter, and F8's `resolve` tool
+(`company-identify.ts`, `search-autocomplete.ts`, composed by
+`createSourcingChatResolve`), each selected only when that same
 `CRUSTDATA_API_KEY` is configured, with no separate execution flag. The key alone
 still permits bounded account discovery but selects the unavailable paid member
 port. Its registered child still requires M4 admission;
@@ -1164,11 +1166,12 @@ return a null spec and one clarifying question instead of guessing, which is a
 valid answer, not a failure. `runSourcingChatTurn` in
 `packages/application/src/sourcing-chat-turn.ts` owns what the model is never
 trusted to enforce itself: every `companyIds` entry in a returned spec must
-already exist in the base spec's own company ids, so a named company this
-tool-free feature cannot resolve becomes a judgement criterion and a stated
-assumption instead of a fabricated id, and the spec must compile through
-`compileSourcingSearch` -- an empty filter set included -- before it is ever
-persisted. `private.complete_sourcing_chat_turn` locks `app.strategies` for
+already exist in the base spec's own company ids or among the ids this
+turn's `resolve` tool calls actually grounded (F8, PRO-258, below), so a
+named company neither source confirms becomes a judgement criterion and a
+stated assumption instead of a fabricated id, and the spec must compile
+through `compileSourcingSearch` -- an empty filter set included -- before it
+is ever persisted. `private.complete_sourcing_chat_turn` locks `app.strategies` for
 the Role, fails as `sourcing_chat_base_stale` with the strategy untouched when
 the current pointer has moved since the turn's base, succeeds with no version
 appended when the spec is null or byte-identical to the base -- a first turn's
@@ -1178,12 +1181,12 @@ version, storing the agent's assumptions on the turn either way.
 `apps/workflows/src/inngest/respond-sourcing-chat.ts` is the worker,
 registered on the generic outbox lane alongside campaign copy drafting; its
 `onFailure` is the sole writer of `workflow_retries_exhausted` for this job
-type. F4 ships with no tools on purpose, per the delivery plan; later
-features add one general-purpose tool at a time, judged against the
-evaluation corpus in `packages/integrations/test/sourcing-chat-evaluation.test.ts`
-and its fixture, which is provisional and hand-authored pending an
-owner-approved `pnpm local:ai:sourcing-chat:record` run against the real
-account.
+type. F4 shipped with no tools on purpose, per the delivery plan; F8 added
+the first one, and later features add one general-purpose tool at a time,
+judged against the evaluation corpus in
+`packages/integrations/test/sourcing-chat-evaluation.test.ts` and its
+fixture, which is provisional and hand-authored pending an owner-approved
+`pnpm local:ai:sourcing-chat:record` run against the real account.
 
 Neither the request nor the strategy-edit door creates a strategy root by
 itself outside a completed chat turn: `app.strategies` and
@@ -1296,10 +1299,66 @@ deliberately never stored. The Sourcing tab's results table adds Match,
 Growth trajectory and Tenure columns beside Candidate, Current role and
 Status; a ranking criterion the scorer could not evaluate shows "Needs
 details" on the Ranking tab, and a judgement criterion there is labelled
-"Scored in a later pass". Prompt v3 teaches the seven signals, their
-parameters and the code-signal-vs-judgement routing rule; F4's tool-free,
-no-lookup agent still cannot resolve a named company, so a `company_set`
-ranking criterion can only be reweighted, never newly named, until F8.
+"Scored in a later pass". Prompt v3 taught the seven signals, their
+parameters and the code-signal-vs-judgement routing rule; before F8 the
+tool-free agent could not resolve a named company, so a `company_set`
+ranking criterion could only be reweighted, never newly named.
+
+The agent's first tool is live too (F8, PRO-258). `resolve(kind, queries[])`
+is one free-standing, strict OpenAI function tool covering seven kinds --
+company, school, title, location, skill, industry, investor -- offered only
+when a resolve port is actually configured; with none, `request.tools` is
+`null` and the adapter sends the exact byte-identical tool-free body F4
+always has. `packages/application/src/sourcing-chat-tools.ts`'s
+`createSourcingChatToolExecutor` owns every rule a round must obey no matter
+what the model or the adapter would otherwise allow: strict argument
+validation, a per-turn cap of eight tool calls and twenty-five total
+queries, one write of `looking_up` progress (a bounded, sanitized,
+deduped query-name detail) per round through the new worker-only
+`private.record_sourcing_chat_turn_progress`, admission of every call
+through the new worker-only `private.admit_sourcing_chat_lookup` -- itself a
+thin fence in front of the existing shared account-wide
+`private.admit_crust_token_rate` gate, whose closed endpoint set F8 widens
+with `identify` and `autocomplete`, both admitted with no per-call spacing
+(owner decision) -- and the turn's own set of grounded company ids. A stale
+progress write or admission (another attempt has already taken over the
+job's claim) aborts the whole loop as the turn's own `stale` outcome, never a
+partial write. `packages/integrations/src/sourcing-chat/openai-sourcing-chat.ts`
+owns the round mechanics only: `store: false` means every round replays the
+original user item plus every prior round's reasoning and function-call
+output items verbatim (`include: ["reasoning.encrypted_content"]` is what
+keeps a reasoning item replayable) plus one `function_call_output` per
+`call_id`; at most four tool rounds run before a forced final round with
+`tool_choice: "none"`, also forced early when the executor's own per-turn
+caps are hit or fewer than forty-five seconds remain of the 120-second
+overall deadline (comfortably inside the 180-second worker lease); a
+forced-final round that still returns a `function_call` is
+`sourcing_chat_output_invalid`; usage is summed across every round.
+`packages/integrations/src/crust/company-identify.ts`
+(`POST /company/identify`, batched up to twenty-five names, a 0.8
+confidence floor below which a match is not offered as groundable) and
+`search-autocomplete.ts` (`POST /person/search/autocomplete` and
+`POST /company/search/autocomplete`, one query per call, `location` fanning
+out to three calls labelled `person_city`/`person_region`/`person_country`)
+are the two Crust adapters; both keep the same free-endpoint rule every
+other Crust adapter here follows -- a nonzero credit charge on a free call
+invalidates the answer rather than being trusted. `createSourcingChatResolve`
+in `apps/workflows/src/lib/sourcing-chat-resolve.ts` is the one anti-corruption
+composition of both, selected only when the existing `CRUSTDATA_API_KEY` is
+configured, with no separate execution flag. A tool-grounded company id's
+parallel `values[i]` is overwritten with the tool's own canonical name before
+a spec is ever persisted -- a company exclude filter compiles to
+`company_name not_in` on that literal, so the exact string matters, and the
+model's own placeholder text is discarded. Prompt v4 teaches the tool and the
+grounding rule -- resolve a named thing before using it, ambiguous matches
+are picked only when the Brains clearly prefer one and the pick is a stated
+assumption, an unresolved name is named in the reply and used as a judgement
+criterion instead -- retiring v3 through the same reviewed retire-then-activate
+migration shape the prompt versions before it used; the output schema and
+`schema_version` literal are unchanged, because grounding is a tool-loop and
+application-layer concern, not a spec-shape one. The Sourcing tab's thinking
+bubble renders a third label, `looking_up`, with the stored detail when one
+is present or a generic fallback otherwise.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
