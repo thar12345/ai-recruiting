@@ -148,6 +148,7 @@ describe("SourcingChat", () => {
               id: "turn-1",
               isActive: true,
               memberMessage: "Find founding AEs",
+              preview: null,
               progressDetail: null,
               progressLabel: "drafting_filters",
               status: "processing",
@@ -176,6 +177,7 @@ describe("SourcingChat", () => {
               id: "turn-1",
               isActive: true,
               memberMessage: "Find founding AEs who worked at Ramp",
+              preview: null,
               progressDetail: "Ramp",
               progressLabel: "looking_up",
               status: "processing",
@@ -202,6 +204,7 @@ describe("SourcingChat", () => {
               id: "turn-1",
               isActive: true,
               memberMessage: "Find founding AEs",
+              preview: null,
               progressDetail: null,
               progressLabel: "looking_up",
               status: "processing",
@@ -227,6 +230,7 @@ describe("SourcingChat", () => {
               id: "turn-1",
               isActive: false,
               memberMessage: "Find founding AEs",
+              preview: null,
               progressDetail: null,
               progressLabel: "drafting_filters",
               status: "succeeded",
@@ -255,6 +259,7 @@ describe("SourcingChat", () => {
               id: "turn-1",
               isActive: false,
               memberMessage: "Find founding AEs",
+              preview: null,
               progressDetail: null,
               progressLabel: "drafting_filters",
               status: "succeeded",
@@ -287,6 +292,7 @@ describe("SourcingChat", () => {
               id: "turn-1",
               isActive: false,
               memberMessage: "Find founding AEs",
+              preview: null,
               progressDetail: null,
               progressLabel: "drafting_filters",
               status: "succeeded",
@@ -330,6 +336,7 @@ describe("SourcingChat", () => {
                 id: "turn-1",
                 isActive: false,
                 memberMessage: "Find founding AEs",
+                preview: null,
                 progressDetail: null,
                 progressLabel: "drafting_filters",
                 status: "failed",
@@ -359,6 +366,7 @@ describe("SourcingChat", () => {
               id: "turn-1",
               isActive: false,
               memberMessage: "Find founding AEs who worked at Ramp",
+              preview: null,
               progressDetail: null,
               progressLabel: "drafting_filters",
               status: "failed",
@@ -393,6 +401,7 @@ describe("SourcingChat", () => {
               id: "turn-1",
               isActive: false,
               memberMessage: "Find founding AEs",
+              preview: null,
               progressDetail: null,
               progressLabel: "drafting_filters",
               status: "failed",
@@ -405,6 +414,7 @@ describe("SourcingChat", () => {
               id: "turn-2",
               isActive: true,
               memberMessage: "Find founding AEs who worked at Ramp",
+              preview: null,
               progressDetail: null,
               progressLabel: "queued",
               status: "pending",
@@ -441,5 +451,110 @@ describe("SourcingChat", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("A message is already being answered.");
+  });
+
+  it("shows the previewing_people thinking label (F9, PRO-259)", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          hasActiveTurn: true,
+          turns: [
+            {
+              agentReply: null,
+              assumptions: [],
+              createdAt: "2026-09-18T00:00:00.000Z",
+              errorCode: null,
+              id: "turn-1",
+              isActive: true,
+              memberMessage: "Find founding AEs",
+              preview: null,
+              progressDetail: null,
+              progressLabel: "previewing_people",
+              status: "processing",
+            },
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByText("Checking who matches…")).toBeInTheDocument();
+  });
+
+  it("shows the match count and sample list for a kept preview (F9, PRO-259)", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            {
+              agentReply: "I set up a search for founding AEs.",
+              assumptions: [],
+              createdAt: "2026-09-18T00:00:00.000Z",
+              errorCode: null,
+              id: "turn-1",
+              isActive: false,
+              memberMessage: "Find founding AEs",
+              preview: {
+                matchCount: 1_240,
+                matchCountRelation: null,
+                samples: [
+                  {
+                    currentCompanyName: "Fake Fintech Co",
+                    currentTitle: "Founding Account Executive",
+                    fullName: "Fake Preview Person",
+                    linkedinUrl: "https://www.linkedin.com/in/fake-preview-person",
+                  },
+                ],
+              },
+              progressDetail: null,
+              progressLabel: "drafting_filters",
+              status: "succeeded",
+            },
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByText("About 1240 people match.")).toBeInTheDocument();
+    expect(screen.getByText("Fake Preview Person")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Founding Account Executive · Fake Fintech Co",
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", {
+        name: "LinkedIn profile for Fake Preview Person",
+      }),
+    ).toHaveAttribute(
+      "href",
+      "https://www.linkedin.com/in/fake-preview-person",
+    );
+  });
+
+  it("shows no sample list when the turn kept no preview", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            {
+              agentReply: "I set up a search for founding AEs.",
+              assumptions: [],
+              createdAt: "2026-09-18T00:00:00.000Z",
+              errorCode: null,
+              id: "turn-1",
+              isActive: false,
+              memberMessage: "Find founding AEs",
+              preview: null,
+              progressDetail: null,
+              progressLabel: "drafting_filters",
+              status: "succeeded",
+            },
+          ],
+        })}
+      />,
+    );
+    expect(screen.queryByText("Sample matches")).not.toBeInTheDocument();
   });
 });

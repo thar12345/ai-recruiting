@@ -1123,7 +1123,7 @@ effect.
 | `/not-authorized`                  | generic Auth denial transition with logout                                                   |
 | `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                       |
 | `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                         |
-| `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real agent, one `resolve` tool + approval + run + results |
+| `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real agent, `resolve` + `preview_people` tools + approval + run + results |
 | `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                                     |
 | `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                            |
 | `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                          |
@@ -1213,6 +1213,23 @@ and `search-autocomplete.ts` are the two Crust adapters
 `createSourcingChatResolve` composes, selected only by the existing
 `CRUSTDATA_API_KEY` with no separate execution flag. Prompt v4 teaches the
 tool and the grounding rule.
+The agent's second tool is live too (F9, PRO-259): `preview_people(spec,
+sample)` runs one small **paid** Crust `/person/search` call, at most three
+times per turn, so the agent can test a draft spec's real match count and a
+few sample profiles before answering and repair a spec matching nobody in the
+same turn using the provider's own zero-result remark. It is offered only
+when a preview port is configured (`apps/workflows/src/lib/sourcing-chat-preview.ts`,
+selected only by the existing `CRUSTDATA_API_KEY`); the executor routes every
+call by name across zero to two offered tools, applies the same grounding
+guard and compiler the final spec goes through before ever calling the
+provider, admits through the shared Crust gate now widened with a `search`
+endpoint, and tracks a running `credits_used_milli` a progress write persists
+every round so a turn that spends and then fails still keeps its spent
+credits recorded. The model never sees a sample's name, LinkedIn URL, photo or
+provider id; `runSourcingChatTurn` keeps the last successful preview's
+Member-facing samples only when its compiled filters still equal the final
+saved spec's own, and never for a null-spec clarifying question. Prompt v5
+retired v4, teaching the test-then-answer method.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

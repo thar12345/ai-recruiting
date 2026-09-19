@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import {
   runSourcingChatTurn,
+  unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
   type CompleteSourcingChatTurnCommand,
   type SourcingChatTurnClaim,
@@ -285,7 +286,10 @@ async function runCase(testCase: EvaluationCase) {
   const result = await runSourcingChatTurn(
     port,
     agent,
-    resolvePortFor(testCase),
+    {
+      preview: unavailableSourcingPeoplePreview,
+      resolve: resolvePortFor(testCase),
+    },
     ids.job,
     clock,
   );
@@ -464,7 +468,10 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
     const result = await runSourcingChatTurn(
       port,
       agent,
-      resolvePortFor(testCase),
+      {
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePortFor(testCase),
+      },
       ids.job,
       clock,
     );

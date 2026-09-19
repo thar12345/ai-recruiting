@@ -174,7 +174,16 @@ by default and requires an explicit
 runs each case once against the account's active `sourcing_chat_turn` prompt,
 overwrites the fixture with the real reply, assumptions and spec plus
 per-case duration and token usage, and sets `recording.status` to `"recorded"`.
-It is never invoked by CI.
+It is never invoked by CI. The account's active prompt is now v5 (F9,
+PRO-259 retires v4): it teaches the `preview_people` tool and the
+test-then-answer method alongside F8's `resolve` and grounding rule; the
+output schema and `schema_version` literal 2 are unchanged. The recorder
+builds the real toolset (`resolve` and `preview_people`, whichever ports the
+local `CRUSTDATA_API_KEY` selects) through the same
+`createSourcingChatToolExecutor` production code uses, rather than the
+empty-`definitions` stub an earlier revision passed -- that stub dead-ended
+every case at `configuration_unavailable` under F8's adapter, which refuses a
+non-null `tools` value carrying no offered definition.
 
 ### Bounded local AI account canary
 

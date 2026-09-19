@@ -436,29 +436,37 @@ that writes `workflow_retries_exhausted` for this job type.
 F4/PRO-254) is selected only when the shared `OPENAI_API_KEY` is configured; a
 missing key selects `unavailableSourcingChatAgent` and the turn fails closed as
 `configuration_unavailable` with nothing spent. F4 shipped with no tools on
-purpose; F8 (PRO-258) added the first one, `resolve`, and the adapter now owns
-two request shapes. **Tool-free** (`request.tools === null`, when no resolve
-port is configured): one strict, unstored (`store: false`), unretried
+purpose; F8 (PRO-258) added the first one, `resolve`, F9 (PRO-259) added the
+second, `preview_people`, and the adapter now owns two request shapes.
+**Tool-free** (`request.tools === null`, when neither tool port is
+configured): one strict, unstored (`store: false`), unretried
 (`maxRetries: 0`) OpenAI Responses call with a sixty-second deadline --
 comfortably under both the 180-second worker lease and the Sourcing tab's
 180-second poll budget -- with `input` a plain string, byte-identical to F4's
 original body (no `tools`, `tool_choice`, `parallel_tool_calls` or `include`).
-**Tool loop** (a resolve port is configured): `input` becomes an item array
+**Tool loop** (either tool port is configured): `input` becomes an item array
 so every round can replay the original user item plus every prior round's
 `reasoning` and `function_call` output items verbatim (`include:
 ["reasoning.encrypted_content"]` is what keeps a reasoning item replayable),
-plus one `function_call_output` per `call_id` the executor answered; the
-adapter owns only the round mechanics -- `max_tool_calls`, up to four tool
-rounds before a forced final round with `tool_choice: "none"` (also forced
-early when the executor's own per-turn caps are hit or fewer than
-forty-five seconds remain of the 120-second overall deadline), and summing
-usage across rounds -- and never the rules a round must obey, which live in
+plus one `function_call_output` per `call_id` the executor answered; `tools`
+now carries zero to two entries -- `resolve`, `preview_people`, both or
+neither -- and every function-call item's `name` is carried into the call the
+executor routes by. The adapter owns only the round mechanics --
+`max_tool_calls`, up to four tool rounds before a forced final round with
+`tool_choice: "none"` (also forced early when the executor's own per-turn
+caps are hit or fewer than forty-five seconds remain of the 120-second
+overall deadline), and summing usage across rounds -- and never the rules a
+round must obey, which live in
 `packages/application/src/sourcing-chat-tools.ts`'s `createSourcingChatToolExecutor`
-(strict argument validation, the per-turn call/query caps, admission through
-the new worker-only `private.admit_sourcing_chat_lookup`, one `looking_up`
-progress write per round through the new worker-only
-`private.record_sourcing_chat_turn_progress`, and the turn's own grounded
-company-id set). Both paths carry the field catalog and the prompt template
+(strict per-tool argument validation, the per-turn call/query caps plus
+`preview_people`'s own three-per-turn preview cap, admission through the
+worker-only `private.admit_sourcing_chat_lookup` (widened with a third
+endpoint, `search`), one `looking_up`/`previewing_people` progress write per
+round through the worker-only `private.record_sourcing_chat_turn_progress`
+(which now also persists a monotonic `credits_used_milli` total every
+round), the turn's own grounded company-id set, and the last successful
+preview's compiled filters and samples). Both paths carry the field catalog
+and the prompt template
 from the claim's stored `ai_prompt_versions` row, and the Role title,
 Company name, both Brains' source lines, the current spec, up to ten prior
 succeeded turns and the newest message as one `untrustedRequest` JSON
@@ -488,6 +496,26 @@ composition of the two Crust adapters `resolve` calls --
 three labelled calls) -- selected only when the existing `CRUSTDATA_API_KEY`
 is configured, with no separate execution flag, and `unavailableSourcingResolve`
 otherwise, which is also what selects the tool-free request path.
+
+`createSourcingChatPreview` (`apps/workflows/src/lib/sourcing-chat-preview.ts`,
+F9, PRO-259) is the one implementation of `preview_people`'s port: it joins
+the F1 compiler's filter/sort tree with the fixed V1 Crust field projection
+and calls the same professional-search port F6 uses, selected only when the
+existing `CRUSTDATA_API_KEY` is configured -- no separate execution flag --
+and `unavailableSourcingPeoplePreview` otherwise. The Crust professional-search
+contract (`packages/integrations/src/crust/professional-search-contract.ts`)
+now also parses the provider's `remarks` and `total_count_relation`, corrected
+against one owner-authorized, bounded probe
+(`packages/integrations/test/fixtures/crust/preview-people.ts`, one impossible
+filter set and one ordinary limit-1 search): `remarks` is a bounded array of
+diagnostic objects (`code`, optional `path`/`hint`/`matchesWithout`, `message`),
+not the array of plain strings an earlier plan assumed, and an oversized or
+ill-typed entry is dropped rather than failing an otherwise-valid response,
+since the shape was observed through the vendor's own MCP wrapper rather than
+this adapter calling `POST /person/search` directly. `previewPeople` is issued
+at most once per call and never retried; every call whether accepted, failed
+or ambiguous reports its own `creditsUsedMilli`, added to the turn's running
+total only when known.
 
 `execute-sourcing-run-v1` (F6, PRO-256) is a second `retries: 0` exception,
 for the same reason: `private.claim_sourcing_run` never reclaims an expired

@@ -5,6 +5,7 @@ import { Inngest } from "inngest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
   type SourcingChatTurnPort,
 } from "@provena/application";
@@ -101,6 +102,7 @@ function workflow(
     db,
     agent,
     unavailableSourcingResolve,
+    unavailableSourcingPeoplePreview,
   );
   return { agent, engine: new InngestTestEngine({ function: fn }) };
 }

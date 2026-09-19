@@ -18,6 +18,11 @@ export {
   FakeSourcingResolve,
 } from "./sourcing-resolve-fakes.ts";
 export {
+  FakeSourcingPeoplePreview,
+  sourcingPeoplePreviewFakeRow,
+  type SourcingPeoplePreviewFakeScenario,
+} from "./sourcing-people-preview-fakes.ts";
+export {
   FakeMessageDrafter,
   FakeReplyClassifier,
   FakeSendingReplyPort,

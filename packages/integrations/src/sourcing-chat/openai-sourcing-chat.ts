@@ -22,12 +22,13 @@ import {
 } from "../openai-provider-failure.ts";
 
 /**
- * F4's real sourcing chat agent, and F8's (PRO-258) bounded tool loop on top
- * of it. On a narrow sender a test can fake with no HTTP layer, with the
- * contract constants -- `store: false`, `strict: true`, the sender's
- * `maxRetries: 0` -- as literal types where a round's timeout allows.
+ * F4's real sourcing chat agent, F8's (PRO-258) bounded tool loop on top of
+ * it, and F9's (PRO-259) second tool. On a narrow sender a test can fake with
+ * no HTTP layer, with the contract constants -- `store: false`, `strict:
+ * true`, the sender's `maxRetries: 0` -- as literal types where a round's
+ * timeout allows.
  *
- * **Tool-free path.** `request.tools === null` (the resolve port is
+ * **Tool-free path.** `request.tools === null` (both tool ports are
  * unavailable) produces a body byte-identical to F4's: no `tools`,
  * `tool_choice`, `parallel_tool_calls` or `include`, `input` stays a plain
  * string, and the deadline stays a flat sixty seconds. This is the exact
@@ -37,21 +38,24 @@ import {
  * **Tool loop.** With tools, this adapter owns the round mechanics only --
  * replay, `max_tool_calls`, the deadline, forcing a final round -- and never
  * the rules a round must obey (those live in
- * `packages/application/src/sourcing-chat-tools.ts`'s executor). `store:
- * false` means nothing is persisted between calls, so every round replays
- * the original user item plus every prior round's reasoning and
- * function_call output items verbatim (`include:
- * ["reasoning.encrypted_content"]` is what makes a reasoning item
- * replayable), plus one `function_call_output` per `call_id` the executor
- * answered. A tool result is untrusted text the executor has already wrapped
- * as `{"untrustedToolResult": …}`; this adapter forwards it unread. At most
- * four tool rounds run before a forced final round with `tool_choice:
- * "none"`, which is also forced early when fewer than forty-five seconds
- * remain of the overall 120-second deadline (comfortably inside the
- * 180-second worker lease) or the executor's own reported `toolCallCount`
- * already reached the per-turn cap. A forced-final round that still returns
- * a `function_call` is a protocol violation, reported as
- * `sourcing_chat_output_invalid`. Usage is summed across every round.
+ * `packages/application/src/sourcing-chat-tools.ts`'s executor). `tools.definitions`
+ * carries zero to two entries -- `resolve`, `preview_people`, both or
+ * neither, whichever ports are configured -- and every function-call item's
+ * `name` is carried into the call the executor routes by. `store: false`
+ * means nothing is persisted between calls, so every round replays the
+ * original user item plus every prior round's reasoning and function_call
+ * output items verbatim (`include: ["reasoning.encrypted_content"]` is what
+ * makes a reasoning item replayable), plus one `function_call_output` per
+ * `call_id` the executor answered. A tool result is untrusted text the
+ * executor has already wrapped as `{"untrustedToolResult": …}`; this adapter
+ * forwards it unread. At most four tool rounds run before a forced final
+ * round with `tool_choice: "none"`, which is also forced early when fewer
+ * than forty-five seconds remain of the overall 120-second deadline
+ * (comfortably inside the 180-second worker lease) or the executor's own
+ * reported `toolCallCount` already reached the per-turn cap. A forced-final
+ * round that still returns a `function_call` is a protocol violation,
+ * reported as `sourcing_chat_output_invalid`. Usage is summed across every
+ * round.
  *
  * The model, the prompt and the JSON schema come from the stored
  * `ai_prompt_versions` row the claim loaded, never from a constant here. The
@@ -106,14 +110,12 @@ type SourcingChatOpenAIToolRequest = Readonly<{
     }>;
   }>;
   tool_choice: "auto" | "none";
-  tools: readonly [
-    Readonly<{
-      name: string;
-      parameters: Record<string, unknown>;
-      strict: true;
-      type: "function";
-    }>,
-  ];
+  tools: readonly Readonly<{
+    name: string;
+    parameters: Record<string, unknown>;
+    strict: true;
+    type: "function";
+  }>[];
 }>;
 
 type SourcingChatOpenAIRequest =
@@ -305,10 +307,17 @@ export function createOpenAISourcingChatAgentFromSender(
 
       // --- The bounded tool loop -------------------------------------------
       const tools = request.tools;
-      const toolDefinition = tools.definitions[0];
-      if (toolDefinition === undefined) {
+      if (tools.definitions.length === 0) {
         return failure("configuration_unavailable", false);
       }
+      const toolDefinitions = tools.definitions.map((definition) =>
+        Object.freeze({
+          name: definition.name,
+          parameters: definition.parameters,
+          strict: true as const,
+          type: "function" as const,
+        }),
+      );
 
       const startedAt = Date.now();
       let totalInputTokens = 0;
@@ -346,14 +355,7 @@ export function createOpenAISourcingChatAgentFromSender(
               stream: false,
               text: textFormatValue,
               tool_choice: forceFinal ? "none" : "auto",
-              tools: [
-                Object.freeze({
-                  name: toolDefinition.name,
-                  parameters: toolDefinition.parameters,
-                  strict: true as const,
-                  type: "function" as const,
-                }),
-              ],
+              tools: toolDefinitions,
             },
             {
               maxRetries: 0,
@@ -404,6 +406,7 @@ export function createOpenAISourcingChatAgentFromSender(
         );
         const calls = functionCalls.map((item) => ({
           callId: item.call_id,
+          name: item.name,
           rawArguments: item.arguments,
         }));
 

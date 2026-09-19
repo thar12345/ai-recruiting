@@ -450,3 +450,244 @@ describe("OpenAI sourcing chat adapter", () => {
     });
   });
 });
+
+describe("the bounded tool loop (F8/F9)", () => {
+  const resolveDefinition = Object.freeze({
+    description: "Resolve a named thing.",
+    name: "resolve",
+    parameters: { type: "object" },
+    strict: true as const,
+  });
+  const previewDefinition = Object.freeze({
+    description: "Preview people matching a draft spec.",
+    name: "preview_people",
+    parameters: { type: "object" },
+    strict: true as const,
+  });
+
+  function toolCallOutput(callId: string, name: string) {
+    return {
+      arguments: "{}",
+      call_id: callId,
+      id: `fc_${callId}`,
+      name,
+      status: "completed",
+      type: "function_call",
+    };
+  }
+
+  function toolCallResponse(
+    calls: readonly { callId: string; name: string }[],
+    overrides: Record<string, unknown> = {},
+  ) {
+    return {
+      error: null,
+      id: "resp_tool_round",
+      incomplete_details: null,
+      output: [
+        {
+          content: [{ text: "reasoning", type: "reasoning_text" }],
+          id: "reasoning_synthetic",
+          type: "reasoning",
+        },
+        ...calls.map((call) => toolCallOutput(call.callId, call.name)),
+      ],
+      output_text: "",
+      status: "completed",
+      usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+      ...overrides,
+    } as never;
+  }
+
+  it("offers every configured tool's definition and routes each call's name to executeRound", async () => {
+    const executeRound = vi.fn().mockResolvedValue({
+      outcome: "completed",
+      outputs: [
+        { callId: "call-1", output: '{"untrustedToolResult":{}}' },
+        { callId: "call-2", output: '{"untrustedToolResult":{}}' },
+      ],
+      toolCallCount: 2,
+    });
+    const sender = {
+      create: vi
+        .fn()
+        .mockResolvedValueOnce(
+          toolCallResponse([
+            { callId: "call-1", name: "resolve" },
+            { callId: "call-2", name: "preview_people" },
+          ]),
+        )
+        .mockResolvedValueOnce(response()),
+    };
+
+    const result = await createOpenAISourcingChatAgentFromSender(
+      sender,
+    ).respond({
+      ...request,
+      tools: {
+        definitions: [resolveDefinition, previewDefinition],
+        executeRound,
+      },
+    });
+
+    expect(result.outcome).toBe("drafted");
+    expect(sender.create).toHaveBeenCalledTimes(2);
+    const [firstBody] = sender.create.mock.calls[0]!;
+    expect(firstBody.tools).toEqual([
+      {
+        name: "resolve",
+        parameters: { type: "object" },
+        strict: true,
+        type: "function",
+      },
+      {
+        name: "preview_people",
+        parameters: { type: "object" },
+        strict: true,
+        type: "function",
+      },
+    ]);
+    expect(executeRound).toHaveBeenCalledWith([
+      { callId: "call-1", name: "resolve", rawArguments: "{}" },
+      { callId: "call-2", name: "preview_people", rawArguments: "{}" },
+    ]);
+  });
+
+  it("replays the reasoning item and each function_call_output verbatim into the next round", async () => {
+    const executeRound = vi.fn().mockResolvedValue({
+      outcome: "completed",
+      outputs: [
+        { callId: "call-1", output: '{"untrustedToolResult":{"ok":true}}' },
+      ],
+      toolCallCount: 1,
+    });
+    const sender = {
+      create: vi
+        .fn()
+        .mockResolvedValueOnce(
+          toolCallResponse([{ callId: "call-1", name: "resolve" }]),
+        )
+        .mockResolvedValueOnce(response()),
+    };
+
+    await createOpenAISourcingChatAgentFromSender(sender).respond({
+      ...request,
+      tools: { definitions: [resolveDefinition], executeRound },
+    });
+
+    const [secondBody] = sender.create.mock.calls[1]!;
+    expect(secondBody.input[0]).toMatchObject({ role: "user" });
+    const replayTypes = secondBody.input
+      .slice(1)
+      .map((item: { type: string }) => item.type);
+    expect(replayTypes).toEqual([
+      "reasoning",
+      "function_call",
+      "function_call_output",
+    ]);
+    const outputItem = secondBody.input.at(-1);
+    expect(outputItem).toEqual({
+      call_id: "call-1",
+      output: '{"untrustedToolResult":{"ok":true}}',
+      type: "function_call_output",
+    });
+  });
+
+  it("forces a final tool_choice: none round after four rounds and rejects a fifth-round tool call as invalid output", async () => {
+    const executeRound = vi.fn().mockResolvedValue({
+      outcome: "completed",
+      outputs: [{ callId: "call-1", output: "{}" }],
+      toolCallCount: 1,
+    });
+    const sender = {
+      create: vi
+        .fn()
+        .mockResolvedValue(
+          toolCallResponse([{ callId: "call-1", name: "resolve" }]),
+        ),
+    };
+
+    const result = await createOpenAISourcingChatAgentFromSender(
+      sender,
+    ).respond({
+      ...request,
+      tools: { definitions: [resolveDefinition], executeRound },
+    });
+
+    // Rounds 1-4 call with tool_choice "auto"; round 5 is forced to "none"
+    // and, since the model still returned a tool call, that is a protocol
+    // violation this adapter reports rather than continuing forever.
+    expect(sender.create).toHaveBeenCalledTimes(5);
+    expect(sender.create.mock.calls[3]![0].tool_choice).toBe("auto");
+    expect(sender.create.mock.calls[4]![0].tool_choice).toBe("none");
+    expect(result).toEqual({
+      errorCode: "sourcing_chat_output_invalid",
+      outcome: "failed",
+      retryable: false,
+    });
+  });
+
+  it("forces a final round once the executor reports the shared call cap reached", async () => {
+    const executeRound = vi.fn().mockResolvedValue({
+      outcome: "completed",
+      outputs: [{ callId: "call-1", output: "{}" }],
+      toolCallCount: 8,
+    });
+    const sender = {
+      create: vi
+        .fn()
+        .mockResolvedValueOnce(
+          toolCallResponse([{ callId: "call-1", name: "resolve" }]),
+        )
+        .mockResolvedValueOnce(response()),
+    };
+
+    await createOpenAISourcingChatAgentFromSender(sender).respond({
+      ...request,
+      tools: { definitions: [resolveDefinition], executeRound },
+    });
+
+    expect(sender.create).toHaveBeenCalledTimes(2);
+    expect(sender.create.mock.calls[1]![0].tool_choice).toBe("none");
+  });
+
+  it("reports configuration_unavailable when no tool is offered despite a non-null toolset", async () => {
+    const executeRound = vi.fn();
+    const sender = { create: vi.fn() };
+
+    const result = await createOpenAISourcingChatAgentFromSender(
+      sender,
+    ).respond({ ...request, tools: { definitions: [], executeRound } });
+
+    expect(result).toEqual({
+      errorCode: "configuration_unavailable",
+      outcome: "failed",
+      retryable: false,
+    });
+    expect(sender.create).not.toHaveBeenCalled();
+  });
+
+  it("stops the loop as an unavailable retryable failure when executeRound reports stale", async () => {
+    const executeRound = vi.fn().mockResolvedValue({ outcome: "stale" });
+    const sender = {
+      create: vi
+        .fn()
+        .mockResolvedValue(
+          toolCallResponse([{ callId: "call-1", name: "resolve" }]),
+        ),
+    };
+
+    const result = await createOpenAISourcingChatAgentFromSender(
+      sender,
+    ).respond({
+      ...request,
+      tools: { definitions: [resolveDefinition], executeRound },
+    });
+
+    expect(result).toEqual({
+      errorCode: "provider_unavailable",
+      outcome: "failed",
+      retryable: true,
+    });
+  });
+});

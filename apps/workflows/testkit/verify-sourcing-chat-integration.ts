@@ -3,15 +3,18 @@ import { randomUUID } from "node:crypto";
 import {
   loadSourcingWorkspace,
   requestSourcingChatTurn,
+  unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
   type SourcingChatAgentRequest,
+  type SourcingPeoplePreviewPort,
   type SourcingResolvePort,
 } from "@provena/application";
 import { createDatabase, type Database } from "@provena/database";
 import {
   fakeResolvedCompanies,
+  FakeSourcingPeoplePreview,
   FakeSourcingResolve,
   RecordingEventPublisher,
 } from "@provena/testkit";
@@ -169,12 +172,14 @@ async function runWorkerOnce(
   agent: SourcingChatAgentPort,
   envelope: unknown,
   resolve: SourcingResolvePort = unavailableSourcingResolve,
+  preview: SourcingPeoplePreviewPort = unavailableSourcingPeoplePreview,
 ) {
   const workerFunction = createRespondSourcingChat(
     new Inngest({ id: "local-sourcing-chat-worker", isDev: true }),
     worker,
     agent,
     resolve,
+    preview,
   );
   return new InngestTestEngine({ function: workerFunction }).execute({
     events: [
@@ -484,6 +489,7 @@ async function exercise(
       const outcome = await request.tools.executeRound([
         Object.freeze({
           callId,
+          name: "resolve",
           rawArguments: JSON.stringify({
             kind: "company",
             queries: ["Ramp"],
@@ -659,6 +665,283 @@ async function exercise(
   ) {
     fail();
   }
+
+  // ---- F9 (PRO-259): preview_people tests a draft against a fake preview
+  // port, reads a zero-result remark, repairs the spec, and the kept
+  // preview survives only because its compiled filters equal the final
+  // saved spec. ----
+  const zeroResultSpec = Object.freeze({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: null,
+        field: "person_city",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze(["Nowhereville"]),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable",
+  });
+  const repairedSpec = Object.freeze({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze(["Engineer"]),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable",
+  });
+
+  const previewRequested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Find engineers in a city that does not exist",
+    roleId: input.roleId,
+  });
+  if (!previewRequested.ok) fail();
+  const previewPublisher = new RecordingEventPublisher();
+  const previewDispatched = await scanGenericDispatcher(
+    worker,
+    previewPublisher,
+  );
+  if (previewDispatched.error !== undefined) fail();
+  const previewPublication = previewPublisher.published.find(
+    (event) => event.externalEventId === previewRequested.turn.outboxEventId,
+  );
+  if (previewPublication === undefined) fail();
+
+  const fakePreview = new FakeSourcingPeoplePreview("empty_with_remarks");
+  const previewingAgent: SourcingChatAgentPort = Object.freeze({
+    respond: async (request: SourcingChatAgentRequest) => {
+      if (request.tools === null) throw new Error("expected tools");
+      const zeroResult = await request.tools.executeRound([
+        Object.freeze({
+          callId: "preview-zero",
+          name: "preview_people",
+          rawArguments: JSON.stringify({ sample: 5, spec: zeroResultSpec }),
+        }),
+      ]);
+      if (zeroResult.outcome !== "completed") {
+        throw new Error("expected completed");
+      }
+      fakePreview.setScenario("accepted");
+      const repaired = await request.tools.executeRound([
+        Object.freeze({
+          callId: "preview-repaired",
+          name: "preview_people",
+          rawArguments: JSON.stringify({ sample: 5, spec: repairedSpec }),
+        }),
+      ]);
+      if (repaired.outcome !== "completed") {
+        throw new Error("expected completed");
+      }
+      return Object.freeze({
+        assumptions: Object.freeze([
+          "Relaxed the city filter after it matched nobody.",
+        ]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply: "I widened the search after the city filter matched nobody.",
+        spec: repairedSpec,
+      });
+    },
+  });
+
+  const previewCompleted = await runWorkerOnce(
+    worker,
+    previewingAgent,
+    previewPublication.envelope,
+    new FakeSourcingResolve(),
+    fakePreview,
+  );
+  if (previewCompleted.error !== undefined) fail();
+
+  const previewSettled = await owner.query<{
+    credits_used_milli: number;
+    preview_json: Readonly<{
+      matchCount: number | null;
+      samples: readonly unknown[];
+    }> | null;
+    tool_call_count: number;
+    turn_status: string;
+  }>(
+    `select status as turn_status, tool_call_count, credits_used_milli,
+       preview_json
+     from app.sourcing_chat_turns where id = $1::uuid`,
+    [previewRequested.turn.turnId],
+  );
+  const previewRow = previewSettled.rows[0];
+  if (
+    previewRow?.turn_status !== "succeeded" ||
+    previewRow.tool_call_count !== 2 ||
+    previewRow.credits_used_milli !== 60 ||
+    previewRow.preview_json === null ||
+    previewRow.preview_json.matchCount !== 1_240 ||
+    previewRow.preview_json.samples.length !== 1
+  ) {
+    fail();
+  }
+
+  // ---- A preview whose compiled filters differ from the final saved spec
+  // is discarded: preview_json is null even though a preview_people call
+  // succeeded this turn. ----
+  const discardRequested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Actually, only sales titles",
+    roleId: input.roleId,
+  });
+  if (!discardRequested.ok) fail();
+  const discardPublisher = new RecordingEventPublisher();
+  const discardDispatched = await scanGenericDispatcher(
+    worker,
+    discardPublisher,
+  );
+  if (discardDispatched.error !== undefined) fail();
+  const discardPublication = discardPublisher.published.find(
+    (event) => event.externalEventId === discardRequested.turn.outboxEventId,
+  );
+  if (discardPublication === undefined) fail();
+
+  const finalSpec = Object.freeze({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze(["Account Executive"]),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable",
+  });
+  const changedMindAgent: SourcingChatAgentPort = Object.freeze({
+    respond: async (request: SourcingChatAgentRequest) => {
+      if (request.tools === null) throw new Error("expected tools");
+      const previewed = await request.tools.executeRound([
+        Object.freeze({
+          callId: "preview-1",
+          name: "preview_people",
+          rawArguments: JSON.stringify({ sample: 5, spec: repairedSpec }),
+        }),
+      ]);
+      if (previewed.outcome !== "completed") {
+        throw new Error("expected completed");
+      }
+      return Object.freeze({
+        assumptions: Object.freeze([]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply: "I changed it to sales titles instead.",
+        spec: finalSpec,
+      });
+    },
+  });
+
+  const discardCompleted = await runWorkerOnce(
+    worker,
+    changedMindAgent,
+    discardPublication.envelope,
+    new FakeSourcingResolve(),
+    new FakeSourcingPeoplePreview("accepted"),
+  );
+  if (discardCompleted.error !== undefined) fail();
+
+  const discardSettled = await owner.query<{
+    preview_json: unknown;
+    turn_status: string;
+  }>(
+    `select status as turn_status, preview_json
+     from app.sourcing_chat_turns where id = $1::uuid`,
+    [discardRequested.turn.turnId],
+  );
+  if (
+    discardSettled.rows[0]?.turn_status !== "succeeded" ||
+    discardSettled.rows[0]?.preview_json !== null
+  ) {
+    fail();
+  }
+
+  // ---- A fourth preview_people call in one turn answers cap_reached
+  // without a fourth provider call. ----
+  const cappedRequested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Try a few different searches",
+    roleId: input.roleId,
+  });
+  if (!cappedRequested.ok) fail();
+  const cappedPublisher = new RecordingEventPublisher();
+  const cappedDispatched = await scanGenericDispatcher(worker, cappedPublisher);
+  if (cappedDispatched.error !== undefined) fail();
+  const cappedPublication = cappedPublisher.published.find(
+    (event) => event.externalEventId === cappedRequested.turn.outboxEventId,
+  );
+  if (cappedPublication === undefined) fail();
+
+  const fakeCapPreview = new FakeSourcingPeoplePreview("accepted");
+  let fourthPreviewStatus: unknown;
+  const previewHungryAgent: SourcingChatAgentPort = Object.freeze({
+    respond: async (request: SourcingChatAgentRequest) => {
+      if (request.tools === null) throw new Error("expected tools");
+      const outcome = await request.tools.executeRound(
+        Array.from({ length: 4 }, (_unused, index) =>
+          Object.freeze({
+            callId: `preview-cap-${String(index)}`,
+            name: "preview_people",
+            rawArguments: JSON.stringify({ sample: 5, spec: repairedSpec }),
+          }),
+        ),
+      );
+      if (outcome.outcome !== "completed") {
+        throw new Error("expected completed");
+      }
+      fourthPreviewStatus = JSON.parse(outcome.outputs[3]!.output)
+        .untrustedToolResult.status;
+      return Object.freeze({
+        assumptions: Object.freeze([]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply: "I tested a few variations and settled on this one.",
+        spec: repairedSpec,
+      });
+    },
+  });
+
+  const cappedCompleted = await runWorkerOnce(
+    worker,
+    previewHungryAgent,
+    cappedPublication.envelope,
+    new FakeSourcingResolve(),
+    fakeCapPreview,
+  );
+  if (cappedCompleted.error !== undefined) fail();
+  if (fourthPreviewStatus !== "cap_reached") fail();
+  if (fakeCapPreview.requests.length !== 3) fail();
 }
 
 async function removeFixture(owner: Client, input: ChatFixture): Promise<void> {
@@ -666,6 +949,11 @@ async function removeFixture(owner: Client, input: ChatFixture): Promise<void> {
   try {
     await owner.query("set local session_replication_role = replica");
     await owner.query("set local role provena_migrator");
+    // The resolve and preview_people exercises admit through the shared
+    // account-wide Crust pacing gate; reset it so a later run of this or
+    // another verifier never inherits its state, following
+    // `verify-sourcing-run-integration.ts`'s own teardown.
+    await owner.query("delete from app.crust_token_rate_gate where singleton");
     await owner.query(
       `delete from app.outbox_events where aggregate_id in (
          select id from app.sourcing_chat_turns where role_id = $1::uuid

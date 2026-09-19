@@ -620,7 +620,15 @@
             "queued": "Waiting to start…",
             "draftingFilters": "Drafting filters…",
             "lookingUp": "Looking up {names}…",
-            "lookingUpGeneric": "Looking something up…"
+            "lookingUpGeneric": "Looking something up…",
+            "previewingPeople": "Checking who matches…"
+          },
+          "preview": {
+            "label": "Sample matches",
+            "matchCount": "About {count} people match.",
+            "matchCountAtLeast": "At least {count} people match.",
+            "noCurrentRole": "Not available",
+            "linkedinLink": "LinkedIn profile for {name}"
           },
           "resend": "Resend",
           "resending": "Resending…",

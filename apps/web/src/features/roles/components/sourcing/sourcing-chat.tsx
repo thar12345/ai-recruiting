@@ -29,10 +29,13 @@ import {
   type SourcingChatActionState,
 } from "@/features/roles/sourcing-action-state";
 import type {
+  SourcingChatPreviewView,
   SourcingChatTurnView,
   SourcingWorkspaceView,
 } from "@/features/roles/sourcing-view-model";
 import { cn } from "@/lib/utils";
+
+import { currentRoleText } from "./sourcing-current-role-text";
 
 const pollIntervalMilliseconds = 2_000;
 const maximumPollTicks = 90;
@@ -150,6 +153,68 @@ function AssumptionsList({
   );
 }
 
+/**
+ * F9 (PRO-259). "About {count} people match" plus a compact labelled list of
+ * real sample profiles for the preview_people call this turn kept -- its
+ * compiled filters equal the final saved spec's own, so this is display
+ * evidence about the spec that was actually saved, not a stale draft.
+ */
+function PreviewSampleList({
+  preview,
+  t,
+}: {
+  preview: SourcingChatPreviewView;
+  t: Translate;
+}) {
+  if (preview.matchCount === null && preview.samples.length === 0) return null;
+  return (
+    <div className="mt-2 border-t border-border/60 pt-2">
+      {preview.matchCount === null ? null : (
+        <p className="type-caption font-semibold text-muted-foreground">
+          {preview.matchCountRelation === null
+            ? t("chat.preview.matchCount", {
+                count: String(preview.matchCount),
+              })
+            : t("chat.preview.matchCountAtLeast", {
+                count: String(preview.matchCount),
+              })}
+        </p>
+      )}
+      {preview.samples.length === 0 ? null : (
+        <ul
+          aria-label={t("chat.preview.label")}
+          className="mt-1 space-y-1 type-caption text-muted-foreground"
+        >
+          {preview.samples.map((sample, index) => (
+            <li key={index}>
+              <span className="font-medium text-foreground">
+                {sample.fullName}
+              </span>
+              {" · "}
+              {currentRoleText(sample) ?? t("chat.preview.noCurrentRole")}
+              {sample.linkedinUrl === null ? null : (
+                <>
+                  {" · "}
+                  <a
+                    className="underline underline-offset-2"
+                    href={sample.linkedinUrl}
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    {t("chat.preview.linkedinLink", {
+                      name: sample.fullName,
+                    })}
+                  </a>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function ThinkingBubble({ label, t }: { label: string; t: Translate }) {
   return (
     <li className="flex flex-col items-start gap-1">
@@ -185,6 +250,9 @@ function TurnBubbles({
         <AgentBubble t={t}>
           <p>{turn.agentReply}</p>
           <AssumptionsList assumptions={turn.assumptions} t={t} />
+          {turn.preview === null ? null : (
+            <PreviewSampleList preview={turn.preview} t={t} />
+          )}
         </AgentBubble>
       ) : null}
       {turn.status === "failed" || turn.status === "dead_lettered" ? (
@@ -381,9 +449,11 @@ export function SourcingChat({
                           names: activeTurn.progressDetail,
                         })
                       : t("chat.thinking.lookingUpGeneric")
-                    : activeTurn?.progressLabel === "drafting_filters"
-                      ? t("chat.thinking.draftingFilters")
-                      : t("chat.thinking.queued")
+                    : activeTurn?.progressLabel === "previewing_people"
+                      ? t("chat.thinking.previewingPeople")
+                      : activeTurn?.progressLabel === "drafting_filters"
+                        ? t("chat.thinking.draftingFilters")
+                        : t("chat.thinking.queued")
                 }
                 t={t}
               />

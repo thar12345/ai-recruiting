@@ -1009,9 +1009,11 @@ reply, both behind `TRIAGE_REPLY_SEND_ENABLED=1`, the execution gate and the
 key, the member-enrichment Crust
 adapter selected by `lib/enrichment-member-provider.ts` only when the existing
 workflows key is configured and `CONTACT_ENRICHMENT_ENABLED=1`, F6's
-`execute-sourcing-run-v1` search adapter, and F8's `resolve` tool
+`execute-sourcing-run-v1` search adapter, F8's `resolve` tool
 (`company-identify.ts`, `search-autocomplete.ts`, composed by
-`createSourcingChatResolve`), each selected only when that same
+`createSourcingChatResolve`), and F9's `preview_people` tool
+(`apps/workflows/src/lib/sourcing-chat-preview.ts`, one small paid
+`/person/search` call per admitted call), each selected only when that same
 `CRUSTDATA_API_KEY` is configured, with no separate execution flag. The key alone
 still permits bounded account discovery but selects the unavailable paid member
 port. Its registered child still requires M4 admission;
@@ -1359,6 +1361,60 @@ migration shape the prompt versions before it used; the output schema and
 application-layer concern, not a spec-shape one. The Sourcing tab's thinking
 bubble renders a third label, `looking_up`, with the stored detail when one
 is present or a generic fallback otherwise.
+
+The agent's second tool is live too (F9, PRO-259). `preview_people(spec,
+sample)` is one small **paid** Crust `/person/search` call the tool executor
+may issue at most three times per turn (also counted inside F8's shared
+eight-call cap), offered only when a preview port is actually configured;
+with none, that tool is simply absent from `request.tools` -- both tools
+absent is still the exact byte-identical tool-free body F4 always has.
+`packages/application/src/sourcing-chat-tools.ts`'s executor now routes every
+call by the model-supplied tool name across zero to two offered definitions,
+and owns `preview_people`'s own rules: a grounding guard identical to the
+final-spec check (a draft's `companyIds` must come from the base spec or this
+turn's own resolve results), compiling the draft through the F1 compiler
+before ever calling the provider, admission through the same shared
+account-wide Crust gate widened with a third endpoint, `search`, and a
+running `credits_used_milli` total that a progress write persists every round
+-- so a turn that spends and then fails still keeps its spent credits
+recorded. A call refused before it reaches the provider (the cap, invalid
+arguments, an ungrounded company, an uncompilable spec, or the gate) spends
+neither a preview nor a credit; one admitted and dispatched always spends its
+preview slot, win or lose, and is never retried. The model reads back the
+match count (respecting the provider's own relation), its zero-result
+`remarks`, and up to five sample profiles with every identity field stripped
+-- no name, LinkedIn URL, photo or provider id (owner decision) -- built from
+`packages/application/src/sourcing-run-normalizer.ts`'s own `profileJson`
+reading, the same allow-list projection F6/F7 already trust. The executor
+keeps only the most recent *successful* preview's compiled filters and
+Member-facing samples (name and URL included); `runSourcingChatTurn` persists
+that preview beside the final spec only when its compiled filters still
+equal the spec that was actually saved, and never for a null-spec
+clarifying-question turn -- a sample shown for a spec the Member's own answer
+then changed again would be stale evidence about a search nobody saved. The
+Crust professional-search contract now also parses the provider's `remarks`
+and `total_count_relation`, corrected against one owner-authorized, bounded
+probe (`packages/integrations/test/fixtures/crust/preview-people.ts`) that
+found `remarks` shaped as bounded diagnostic objects, not the array of plain
+strings an earlier plan assumed; an oversized or ill-typed remark is dropped
+rather than failing an otherwise-valid response, since the shape was observed
+through the vendor's own MCP wrapper rather than this repository's adapter
+calling the endpoint directly. `apps/workflows/src/lib/sourcing-chat-preview.ts`
+is the one implementation, selected only by the existing `CRUSTDATA_API_KEY`
+with no separate execution flag, following `sourcing-chat-resolve.ts`'s own
+precedent exactly. Prompt v5 retired v4 through the same reviewed
+retire-then-activate shape, teaching the agent to test a draft before
+answering, read a zero-result remark and repair the eliminating condition
+rather than guess, and warn on an over-broad pool or a sample that
+contradicts the request; the output schema and `schema_version` literal are
+unchanged, because this is a tool-loop and application-layer concern like
+F8's grounding rule, not a spec-shape one. The Sourcing tab's thinking bubble
+renders a fourth label, `previewing_people`, and a succeeded turn whose kept
+preview survived shows "About N people match" (or "At least N" when the
+provider reports a relation) beside a compact, display-only sample list.
+Nothing here opens a Candidacy, creates a Person, or sends the sample data
+anywhere but the Member's own screen and, stripped of identity, the model's
+next round.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

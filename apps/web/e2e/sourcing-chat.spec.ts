@@ -10,6 +10,7 @@ import {
   deadLetterSourcingChatTurn,
   failSourcingChatTurn,
   markSourcingChatTurnLookingUp,
+  markSourcingChatTurnPreviewing,
   seedSourcingChatTurn,
   settleSourcingChatTurn,
 } from "./sourcing-fixture";
@@ -175,6 +176,105 @@ test.describe("the Sourcing tab's chat", () => {
         exact: true,
       }),
     ).toBeVisible();
+  });
+
+  test("F9 (PRO-259): a previewing_people turn shows its label, then settles with a sample list that survives reload", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives",
+    );
+    const claim = await markSourcingChatTurnPreviewing(turn.jobId);
+
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByText(sourcing.chat.thinking.previewingPeople, {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    const preview = Object.freeze({
+      matchCount: 1_240,
+      matchCountRelation: null,
+      samples: Object.freeze([
+        Object.freeze({
+          currentCompanyName: "Fake Fintech Co",
+          currentTitle: "Founding Account Executive",
+          fullName: "Fake Preview Person",
+          linkedinUrl: "https://www.linkedin.com/in/fake-preview-person",
+        }),
+      ]),
+    });
+    await completeClaimedSourcingChatTurn(
+      turn.jobId,
+      claim,
+      cannedSpec,
+      "Current title includes Founding Account Executive",
+      "No ranking criteria yet.",
+      "I set up a search for founding account executives.",
+      [],
+      preview,
+    );
+    await page.clock.runFor(2_100);
+    await expect(
+      page.getByText(
+        sourcing.chat.preview.matchCount.replace("{count}", "1240"),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByText("Fake Preview Person")).toBeVisible();
+    const linkedinLink = page.getByRole("link", {
+      name: sourcing.chat.preview.linkedinLink.replace(
+        "{name}",
+        "Fake Preview Person",
+      ),
+    });
+    await expect(linkedinLink).toBeVisible();
+
+    await page.reload();
+    await expect(
+      page.getByText(
+        sourcing.chat.preview.matchCount.replace("{count}", "1240"),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByText("Fake Preview Person")).toBeVisible();
+  });
+
+  test("F9 (PRO-259): a turn with no kept preview shows no sample list", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives",
+    );
+    await settleSourcingChatTurn(
+      turn.jobId,
+      cannedSpec,
+      "Current title includes Founding Account Executive",
+      "No ranking criteria yet.",
+      "I set up a search for founding account executives.",
+    );
+
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByText("I set up a search for founding account executives.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sourcing.chat.preview.label),
+    ).not.toBeVisible();
   });
 
   test("stops polling once the turn reaches a terminal state", async ({
@@ -433,12 +533,27 @@ test.describe("the Sourcing tab's chat at desktop width", () => {
       fixture.memberId,
       "Find founding account executives",
     );
+    // F9 (PRO-259): settle with a kept preview so the sample list's own
+    // headings, list and link semantics are part of this accessibility scan.
     await settleSourcingChatTurn(
       turn.jobId,
       cannedSpec,
       "Current title includes Founding Account Executive",
       "No ranking criteria yet.",
       "I added a title filter for founding account executives.",
+      [],
+      {
+        matchCount: 1_240,
+        matchCountRelation: null,
+        samples: [
+          {
+            currentCompanyName: "Fake Fintech Co",
+            currentTitle: "Founding Account Executive",
+            fullName: "Fake Preview Person",
+            linkedinUrl: "https://www.linkedin.com/in/fake-preview-person",
+          },
+        ],
+      },
     );
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
@@ -448,6 +563,7 @@ test.describe("the Sourcing tab's chat at desktop width", () => {
         { exact: true },
       ),
     ).toBeVisible();
+    await expect(page.getByText("Fake Preview Person")).toBeVisible();
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-chat-desktop-axe-results",
