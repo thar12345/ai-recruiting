@@ -19,6 +19,8 @@ import {
   type SettleTriageReplySendPortResult,
   type SettleUnmatchedAmbiguousTriageReplySendCommand,
   type SettleUnmatchedAmbiguousTriageReplySendPortResult,
+  type SweepStaleAmbiguousTriageReplySendsCommand,
+  type SweepStaleAmbiguousTriageReplySendsResult,
   type SweepStuckTriageReplySendsCommand,
   type SweepStuckTriageReplySendsResult,
   type TriageReplySendStorePort,
@@ -664,6 +666,36 @@ export function createTriageReplySendRepository(
           scanned,
           tasked: readInteger(row.tasked, 0, scanned),
         } satisfies SweepStuckTriageReplySendsResult);
+      } catch {
+        throw createError();
+      }
+    },
+
+    async sweepStaleAmbiguousTriageReplySends(
+      command: SweepStaleAmbiguousTriageReplySendsCommand,
+    ) {
+      try {
+        if (
+          !Number.isSafeInteger(command.limit) ||
+          command.limit < 1 ||
+          command.limit > maximumStuckSends ||
+          !isValidDate(command.now)
+        ) {
+          throw createError();
+        }
+        const rows = await execute`
+          select scanned, resolved
+          from private.sweep_stale_ambiguous_triage_reply_sends(
+            ${command.limit}::pg_catalog.int4,
+            ${command.now}::pg_catalog.timestamptz
+          )
+        `;
+        const row = readSingleRow(rows, ["resolved", "scanned"]);
+        const scanned = readInteger(row.scanned, 0, command.limit);
+        return Object.freeze({
+          resolved: readInteger(row.resolved, 0, scanned),
+          scanned,
+        } satisfies SweepStaleAmbiguousTriageReplySendsResult);
       } catch {
         throw createError();
       }

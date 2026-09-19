@@ -26,7 +26,7 @@ describe("schema compatibility", () => {
     // again (match_rank keyset, matchScore/signalScores on each row) and
     // rewrites `persist_sourcing_run_chunk` to validate and write the same
     // three columns, so both floors and the head raise once more.
-    expect(MAX_SCHEMA_REVISION).toBe("20260919120000");
+    expect(MAX_SCHEMA_REVISION).toBe("20260919140000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260919120000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260919120000");
     // F7 raises the stored compatibility floor to the revision it replaces.

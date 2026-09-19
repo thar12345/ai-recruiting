@@ -1948,6 +1948,17 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return triageReplySends.sweepStuckTriageReplySends(...arguments_);
     },
+    sweepStaleAmbiguousTriageReplySends: async (
+      ...arguments_: Parameters<
+        TriageReplySendStorePort["sweepStaleAmbiguousTriageReplySends"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageReplySends.sweepStaleAmbiguousTriageReplySends(
+        ...arguments_,
+      );
+    },
     admitTriageReplyHistoryRead: async (
       ...arguments_: Parameters<
         TriageReplySendStorePort["admitTriageReplyHistoryRead"]

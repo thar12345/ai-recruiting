@@ -430,12 +430,12 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and both runtime minimums are `20260918222914`, the
+The checked maximum is `20260919140000`; both runtime minimums are
+`20260919120000` and the database compatibility floor is `20260918222914`, the
 sourcing run execution revision: the web runtime calls
 `private.request_sourcing_run` and `private.load_sourcing_run_results_page`, and
 the worker calls the run's claim, chunk, complete, fail and dead-letter
-commands. That revision is additive and leaves the database compatibility floor
-at `20260918180000`. The shared history budget revision `20260918160000` added
+commands. The shared history budget revision `20260918160000` added
 protected Triage admission/cooldown commands, and `20260918180000` bounds the
 connection-wide cooldown at a one-hour horizon and replaces the Triage
 admission's worker-supplied deadline with the budget still left, which the
@@ -445,7 +445,12 @@ quota, and the retired admission signature is dropped. The reply-send recovery
 revision `20260918190000` moves no floor further: it removes no door an older
 build calls, because the due listing keeps performing the same per-send expiry
 and operator-task maintenance it did before, and the new gate-free sweep is an
-addition only a newer worker calls. The floor fails old builds' readiness and ordinary release
+addition only a newer worker calls. The ambiguity-dwell revision `20260919140000` moves no floor either. It widens
+one check constraint with a code only its own new sweep writes and adds that
+sweep. An older worker calls neither and behaves exactly as it does today, and
+because the code exists only where a worker built from this revision runs, and
+the release contract promotes both deployables from one commit, no older web
+build can meet it. The floor fails old builds' readiness and ordinary release
 compatibility checks; it does not intercept Inngest requests or stop existing
 work. Before migrating an enabled environment, disable replies, exclude old
 invocation endpoints and drain or stop old workers through a reviewed
