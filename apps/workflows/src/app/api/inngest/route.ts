@@ -39,6 +39,7 @@ import { createInngestClient } from "../../../inngest/client";
 import { createClassifyReply } from "../../../inngest/classify-reply";
 import { createDraftCampaignCopy } from "../../../inngest/draft-campaign-copy";
 import { createRespondSourcingChat } from "../../../inngest/respond-sourcing-chat";
+import { createExecuteSourcingRun } from "../../../inngest/execute-sourcing-run";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
 import { createEnrichPublication } from "../../../inngest/enrich-publication";
@@ -84,6 +85,7 @@ import {
   isTriageReplySendAvailable,
 } from "../../../lib/triage-reply-send";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
+import { createSourcingRunSearch } from "../../../lib/sourcing-run-search";
 import {
   createSendingDayControlRunner,
   createSendingDayProvider,
@@ -137,6 +139,7 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableSourcingChatAgent
       : createOpenAISourcingChatAgent(config.openAiApiKey);
+  const sourcingRunSearch = createSourcingRunSearch(config);
   const replyClassifier = createTriageClassifierAiPort(config);
   const messageDrafter = createTriageMessageDrafterAiPort(config);
   const triageReplySendAvailable = isTriageReplySendAvailable(config);
@@ -303,6 +306,7 @@ function createHandlers(config: WorkflowsConfig) {
           campaignBodySanitizer,
         ),
         createRespondSourcingChat(client, database, sourcingChatAgent),
+        createExecuteSourcingRun(client, database, sourcingRunSearch),
         createAcceptReply(
           client,
           database,

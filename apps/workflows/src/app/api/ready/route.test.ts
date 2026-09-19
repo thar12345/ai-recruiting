@@ -70,6 +70,13 @@ function databaseHandle(
     deadLetterSourcingChatTurn: vi.fn(),
     failSourcingChatTurn: vi.fn(),
     requestSourcingChatTurn: vi.fn(),
+    claimSourcingRun: vi.fn(),
+    completeSourcingRun: vi.fn(),
+    deadLetterSourcingRun: vi.fn(),
+    failSourcingRun: vi.fn(),
+    loadSourcingRunResultsPage: vi.fn(),
+    persistSourcingRunChunk: vi.fn(),
+    requestSourcingRun: vi.fn(),
     claimCompanyBrainGeneration: vi.fn().mockResolvedValue({
       outcome: "not_found",
       versionId: null,
