@@ -1,0 +1,413 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  loadSourcingRunResultsPage,
+  requestSourcingRun,
+  runSourcingRun,
+  type ClaimSourcingRunPortResult,
+  type LoadSourcingRunResultsPagePortResult,
+  type RequestSourcingRunCommand,
+  type RequestSourcingRunPortResult,
+  type SourcingRunPort,
+} from "../src/sourcing-run.ts";
+import type {
+  SourcingRunSearchOutcome,
+  SourcingRunSearchPort,
+} from "../src/sourcing-run-search-port.ts";
+
+const actor = Object.freeze({
+  actorAuthUserId: "11111111-1111-4111-8111-111111111111",
+  actorMemberId: "22222222-2222-4222-8222-222222222222",
+});
+
+function requestCommand(
+  overrides: Partial<RequestSourcingRunCommand> = {},
+): RequestSourcingRunCommand {
+  return {
+    ...actor,
+    batchSize: 300,
+    correlationId: "33333333-3333-4333-8333-333333333333",
+    idempotencyKey: "44444444-4444-4444-8444-444444444444",
+    providerQuery: { filters: {} },
+    roleId: "55555555-5555-4555-8555-555555555555",
+    versionId: "66666666-6666-4666-8666-666666666666",
+    versionLockVersion: 1n,
+    ...overrides,
+  };
+}
+
+function fakePort(overrides: Partial<SourcingRunPort> = {}): SourcingRunPort {
+  return {
+    claimSourcingRun: vi.fn(),
+    completeSourcingRun: vi.fn(),
+    deadLetterSourcingRun: vi.fn(),
+    failSourcingRun: vi.fn(),
+    loadSourcingRunResultsPage: vi.fn(),
+    persistSourcingRunChunk: vi.fn(),
+    requestSourcingRun: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe("requestSourcingRun", () => {
+  it("maps a created result", async () => {
+    const portResult: RequestSourcingRunPortResult = {
+      companyId: "77777777-7777-4777-8777-777777777777",
+      jobId: "88888888-8888-4888-8888-888888888888",
+      outboxEventId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      outcome: "created",
+      roleId: "55555555-5555-4555-8555-555555555555",
+      runId: "99999999-9999-4999-8999-999999999999",
+      runNumber: 1,
+      wasReplayed: false,
+    };
+    const port = fakePort({
+      requestSourcingRun: vi.fn().mockResolvedValue(portResult),
+    });
+    const result = await requestSourcingRun(port, requestCommand());
+    expect(result).toMatchObject({ ok: true, run: { runNumber: 1 } });
+  });
+
+  it("refuses malformed identifiers before calling the port", async () => {
+    const port = fakePort();
+    const result = await requestSourcingRun(
+      port,
+      requestCommand({ roleId: "not-a-uuid" }),
+    );
+    expect(result.ok).toBe(false);
+    expect(port.requestSourcingRun).not.toHaveBeenCalled();
+  });
+
+  it("maps every named refusal outcome to a distinct error", async () => {
+    const outcomes = [
+      "actor_forbidden",
+      "conflict",
+      "invalid_request",
+      "not_approved",
+      "role_brain_not_approved",
+      "role_locked",
+      "role_not_found",
+      "run_active",
+    ] as const;
+    for (const outcome of outcomes) {
+      const port = fakePort({
+        requestSourcingRun: vi.fn().mockResolvedValue({ outcome }),
+      });
+      const result = await requestSourcingRun(port, requestCommand());
+      expect(result.ok).toBe(false);
+    }
+  });
+});
+
+const claimed: ClaimSourcingRunPortResult = {
+  claim: {
+    claimToken: "claim-token",
+    companyId: "company-1",
+    jobId: "job-1",
+    requestedBatchSize: 300,
+    roleId: "role-1",
+    runId: "run-1",
+    specJson: {
+      filters: [
+        {
+          companyIds: null,
+          field: "current_title",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: ["Engineer"],
+        },
+      ],
+      ranking: [],
+      sort: "stable",
+    },
+  },
+  outcome: "claimed",
+};
+
+const clock = { now: () => new Date("2026-09-18T00:00:00.000Z") };
+
+function fakeSearch(outcome: SourcingRunSearchOutcome): SourcingRunSearchPort {
+  return { provider: "crust", search: vi.fn().mockResolvedValue(outcome) };
+}
+
+describe("runSourcingRun", () => {
+  it("returns the claim's own outcome unchanged when it does not claim", async () => {
+    const port = fakePort({
+      claimSourcingRun: vi.fn().mockResolvedValue({ outcome: "busy" }),
+    });
+    const search = fakeSearch({
+      dispatched: false,
+      metadata: { creditsUsedMilli: null },
+      outcome: "failed",
+      errorCode: "provider_not_configured",
+    });
+    const result = await runSourcingRun(port, search, "job-1", clock);
+    expect(result).toEqual({ outcome: "busy" });
+    expect(search.search).not.toHaveBeenCalled();
+  });
+
+  it("fails closed as sourcing_run_spec_invalid when the pinned spec no longer compiles", async () => {
+    const port = fakePort({
+      claimSourcingRun: vi.fn().mockResolvedValue({
+        claim: {
+          ...claimed.claim,
+          specJson: { filters: [], ranking: [], sort: "stable" },
+        },
+        outcome: "claimed",
+      }),
+      failSourcingRun: vi.fn().mockResolvedValue({ outcome: "failed" }),
+    });
+    const search = fakeSearch({
+      dispatched: false,
+      metadata: { creditsUsedMilli: null },
+      outcome: "failed",
+      errorCode: "provider_not_configured",
+    });
+    const result = await runSourcingRun(port, search, "job-1", clock);
+    expect(result).toMatchObject({
+      failureCode: "sourcing_run_spec_invalid",
+      outcome: "failed",
+    });
+    expect(search.search).not.toHaveBeenCalled();
+    expect(port.failSourcingRun).toHaveBeenCalledWith(
+      expect.objectContaining({ errorCode: "sourcing_run_spec_invalid" }),
+    );
+  });
+
+  it("calls search exactly once and completes on an accepted response", async () => {
+    const port = fakePort({
+      claimSourcingRun: vi.fn().mockResolvedValue(claimed),
+      persistSourcingRunChunk: vi.fn().mockResolvedValue({
+        identityConflictCount: 0,
+        outcome: "persisted",
+        persistedCount: 1,
+      }),
+      completeSourcingRun: vi.fn().mockResolvedValue({
+        netNewCount: 1,
+        outcome: "completed",
+        runId: "run-1",
+      }),
+    });
+    const search = fakeSearch({
+      dispatched: true,
+      metadata: { creditsUsedMilli: 500 },
+      outcome: "accepted",
+      profiles: [
+        {
+          basic_profile: { name: "Jane Doe" },
+          crustdata_person_id: "crust-1",
+        },
+      ],
+    });
+    const result = await runSourcingRun(port, search, "job-1", clock);
+    expect(search.search).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      netNewCount: 1,
+      outcome: "completed",
+      runId: "run-1",
+    });
+    expect(port.completeSourcingRun).toHaveBeenCalledWith(
+      expect.objectContaining({ returnedCount: 1, quarantinedCount: 0 }),
+    );
+  });
+
+  it("scores every accepted row against the pinned spec's ranking before chunking, and ranks the whole batch before persisting", async () => {
+    const persistSourcingRunChunk = vi.fn().mockResolvedValue({
+      identityConflictCount: 0,
+      outcome: "persisted",
+      persistedCount: 2,
+    });
+    const port = fakePort({
+      claimSourcingRun: vi.fn().mockResolvedValue({
+        claim: {
+          ...claimed.claim,
+          specJson: {
+            filters: [
+              {
+                companyIds: null,
+                field: "current_title",
+                max: null,
+                min: null,
+                mode: "include",
+                radiusKm: null,
+                values: ["Engineer"],
+              },
+            ],
+            ranking: [
+              {
+                kind: "signal",
+                signal: "company_set",
+                text: null,
+                values: ["Ramp"],
+                weight: "high",
+              },
+            ],
+            sort: "stable",
+          },
+        },
+        outcome: "claimed",
+      }),
+      persistSourcingRunChunk,
+      completeSourcingRun: vi.fn().mockResolvedValue({
+        netNewCount: 2,
+        outcome: "completed",
+        runId: "run-1",
+      }),
+    });
+    const search = fakeSearch({
+      dispatched: true,
+      metadata: { creditsUsedMilli: 500 },
+      outcome: "accepted",
+      profiles: [
+        {
+          basic_profile: { name: "No Match" },
+          crustdata_person_id: "crust-no-match",
+        },
+        {
+          basic_profile: { name: "Ramp Person" },
+          crustdata_person_id: "crust-match",
+          experience: {
+            employment_details: {
+              current: [{ name: "Ramp", title: "AE" }],
+              past: [],
+            },
+          },
+        },
+      ],
+    });
+    const result = await runSourcingRun(port, search, "job-1", clock);
+    expect(result).toEqual({
+      netNewCount: 2,
+      outcome: "completed",
+      runId: "run-1",
+    });
+
+    expect(persistSourcingRunChunk).toHaveBeenCalledTimes(1);
+    const persistedRows = persistSourcingRunChunk.mock.calls[0]![0]
+      .rows as readonly {
+      matchRank: number;
+      matchScore: number | null;
+      providerRank: number;
+    }[];
+    expect(persistedRows).toHaveLength(2);
+    const noMatchRow = persistedRows.find((row) => row.providerRank === 1)!;
+    const matchRow = persistedRows.find((row) => row.providerRank === 2)!;
+    // The Ramp match (provider rank 2) outscores the non-match (provider
+    // rank 1) and is ranked first even though it arrived second.
+    expect(matchRow.matchScore).toBe(100);
+    expect(matchRow.matchRank).toBe(1);
+    expect(noMatchRow.matchScore).toBe(0);
+    expect(noMatchRow.matchRank).toBe(2);
+  });
+
+  it("maps an ambiguous search outcome to sourcing_search_outcome_unknown and never calls it twice", async () => {
+    const port = fakePort({
+      claimSourcingRun: vi.fn().mockResolvedValue(claimed),
+      failSourcingRun: vi.fn().mockResolvedValue({ outcome: "failed" }),
+    });
+    const search = fakeSearch({
+      dispatched: true,
+      metadata: { creditsUsedMilli: null },
+      outcome: "ambiguous",
+    });
+    const result = await runSourcingRun(port, search, "job-1", clock);
+    expect(result).toMatchObject({
+      failureCode: "sourcing_search_outcome_unknown",
+      outcome: "failed",
+    });
+    expect(search.search).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps a thrown search error to sourcing_search_outcome_unknown", async () => {
+    const port = fakePort({
+      claimSourcingRun: vi.fn().mockResolvedValue(claimed),
+      failSourcingRun: vi.fn().mockResolvedValue({ outcome: "failed" }),
+    });
+    const search: SourcingRunSearchPort = {
+      provider: "crust",
+      search: vi.fn().mockRejectedValue(new Error("network exploded")),
+    };
+    const result = await runSourcingRun(port, search, "job-1", clock);
+    expect(result).toMatchObject({
+      failureCode: "sourcing_search_outcome_unknown",
+      outcome: "failed",
+    });
+  });
+
+  it("stops and returns incomplete when a chunk write is stale, without completing", async () => {
+    const port = fakePort({
+      claimSourcingRun: vi.fn().mockResolvedValue(claimed),
+      persistSourcingRunChunk: vi.fn().mockResolvedValue({
+        identityConflictCount: 0,
+        outcome: "stale",
+        persistedCount: 0,
+      }),
+      completeSourcingRun: vi.fn(),
+    });
+    const search = fakeSearch({
+      dispatched: true,
+      metadata: { creditsUsedMilli: 100 },
+      outcome: "accepted",
+      profiles: [
+        { basic_profile: { name: "Jane Doe" }, crustdata_person_id: "crust-1" },
+      ],
+    });
+    const result = await runSourcingRun(port, search, "job-1", clock);
+    expect(result).toEqual({ outcome: "incomplete" });
+    expect(port.completeSourcingRun).not.toHaveBeenCalled();
+  });
+});
+
+describe("loadSourcingRunResultsPage", () => {
+  it("maps a loaded page", async () => {
+    const portResult: LoadSourcingRunResultsPagePortResult = {
+      hasNext: false,
+      hasPrevious: false,
+      outcome: "loaded",
+      rows: [],
+      run: {
+        batchSize: 300,
+        completedAt: new Date(),
+        createdAt: new Date(),
+        failureCode: null,
+        id: "run-1",
+        netNewCount: 0,
+        returnedCount: 0,
+        runNumber: 1,
+        status: "completed",
+      },
+    };
+    const port = fakePort({
+      loadSourcingRunResultsPage: vi.fn().mockResolvedValue(portResult),
+    });
+    const result = await loadSourcingRunResultsPage(port, {
+      ...actor,
+      afterRank: null,
+      beforeRank: null,
+      limit: 50,
+      roleId: "role-1",
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it("maps no_completed_run to a distinct not_found error", async () => {
+    const port = fakePort({
+      loadSourcingRunResultsPage: vi
+        .fn()
+        .mockResolvedValue({ outcome: "no_completed_run" }),
+    });
+    const result = await loadSourcingRunResultsPage(port, {
+      ...actor,
+      afterRank: null,
+      beforeRank: null,
+      limit: 50,
+      roleId: "role-1",
+    });
+    expect(result).toMatchObject({
+      error: { code: "sourcing_run_results_no_completed_run" },
+      ok: false,
+    });
+  });
+});

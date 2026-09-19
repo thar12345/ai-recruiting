@@ -28,10 +28,17 @@ export {
 export {
   crustProfessionalSearchApiVersion,
   crustProfessionalSearchHttpFailure,
+  crustProfessionalSearchProjectionV1,
   crustProfessionalSearchUrl,
   parseCrustProfessionalSearchRequest,
   parseCrustProfessionalSearchResponse,
+  unavailableProfessionalSearch,
+  type CrustAnySearchRequest,
+  type ProfessionalSearchCallContext,
   type ProfessionalSearchContractResult,
+  type ProfessionalSearchMetadata,
+  type ProfessionalSearchOutcome,
+  type ProfessionalSearchPort,
 } from "./professional-search-contract.ts";
 export {
   createCrustPersonEnrich,

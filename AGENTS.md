@@ -1006,9 +1006,11 @@ the globally default-off no-order Instantly verification/simulation route,
 lead Stop/Resume controls, `send-triage-reply-v1`'s single `emails.replyTo`
 call and `reconcile-sending-v1`'s sent-history read for an ambiguous Triage
 reply, both behind `TRIAGE_REPLY_SEND_ENABLED=1`, the execution gate and the
-key, and the member-enrichment Crust
+key, the member-enrichment Crust
 adapter selected by `lib/enrichment-member-provider.ts` only when the existing
-workflows key is configured and `CONTACT_ENRICHMENT_ENABLED=1`. The key alone
+workflows key is configured and `CONTACT_ENRICHMENT_ENABLED=1`, and F6's
+`execute-sourcing-run-v1` search adapter, selected only when that same
+`CRUSTDATA_API_KEY` is configured, with no separate execution flag. The key alone
 still permits bounded account discovery but selects the unavailable paid member
 port. Its registered child still requires M4 admission;
 missing proof waits without a call, and missing configuration selects the
@@ -1205,10 +1207,99 @@ its first immutable `app.strategy_approvals` row rather than writing a second
 one, and every approve or withdraw is audited.
 `private.load_sourcing_workspace` also reports who approved which version and
 whether a search is currently active, so the Sourcing tab's single
-Approve/Undo control and Run's own disabled reason -- approve first, or not
-available yet -- come from one read. Running a search itself remains out of
-scope and renders as an honest, disabled surface (F6) rather than sample data
-or a fake timer.
+Approve/Undo control and Run's own disabled reason -- approve first, or a
+search is already running -- come from one read.
+
+Running the search is live too (F6, PRO-256). An active Member with an
+approved, current strategy presses Run, choosing a batch size of 100 through
+500; the Server Action re-reads the workspace itself rather than trusting a
+posted version or spec, compiles the current version through the F1
+compiler and calls `private.request_sourcing_run`, which takes the same
+`app.strategies` row lock `set_sourcing_strategy_approval` does, so the two
+serialize rather than racing. The command writes one immutable
+`app.sourcing_runs` row, its `app.job_runs` row and one
+`provena/sourcing-run.requested.v1` outbox row atomically and contacts no
+provider; a stale job whose lease silently expired, or one that sat pending
+past its lease horizon, is recovered inside that same request rather than
+permanently blocking the Role to a second search. `execute-sourcing-run-v1`
+is the sole worker, registered with `retries: 0`: `private.claim_sourcing_run`
+never reclaims an expired `processing` job, so the paid Crust
+`POST /person/search` call the search adapter makes is issued at most once per
+run. A thrown `incomplete` outcome -- the search ran but a chunk write or
+completion found a stale or expired lease -- is the only path that reaches
+`onFailure`, which dead-letters the run through
+`private.dead_letter_sourcing_run` rather than retrying a call that may have
+already spent budget. Returned profiles are normalized through an allow-list
+projection before they ever reach `private.persist_sourcing_run_chunk`, so an
+unsolicited contact field the provider returns is dropped rather than stored;
+persistence itself is idempotent per `(sourcing_run_id, provider_rank)` and
+resolves each row's eligibility -- an existing Candidacy first, then an active
+Company suppression, and only then a freshly opened one -- inside the same
+transaction that opens the Candidacy. `createSourcingRunSearch` in
+`apps/workflows/src/lib/sourcing-run-search.ts` adapts the real Crust
+professional-search port; it is selected only when the existing
+`CRUSTDATA_API_KEY` is configured, with no separate execution flag, and
+`unavailableSourcingRunSearch` otherwise. The Sourcing tab's Run card polls
+the route while a search is active and reports the newest run's status by
+name -- queued, running, a completed count, or one of the closed failure
+codes -- with an unrecognised or reconciliation-only code reading as one
+honest "could not finish" rather than inventing a seventh state. The results
+table beneath it is `private.load_sourcing_run_results_page`: the newest
+**completed** run's summary plus a fifty-row keyset page on `match_rank` (F7;
+`provider_rank` through F6), read through its own independent Suspense
+boundary and `?resultsAfter=`/`?resultsBefore=` cursor, so a slow or failed
+results read never blocks the strategy or Run cards above it, and
+`no_completed_run` reads as an honest empty state distinct from a completed
+run that found nothing.
+
+A completed run's table is code-ranked, not AI-judged (F7, PRO-257). A ranking
+criterion gained parameter slots -- `values`/`companyIds` for `company_set`,
+`values` for `title_match` and `school_set`, `min`/`max` years for
+`experience_fit`; `promotion_velocity`, `tenure_stability` and
+`job_change_recency` never carry parameters. Every stored pre-F7 version still
+parses (the four slots default null), duplicating a signal across two ranking
+criteria is refused, and a parameterized signal carrying none of its slots
+stays a valid, storable criterion the scorer reads as `not_scorable` rather
+than a validation error. `packages/application/src/sourcing-signal-scorer.ts`
+is the one pure, deterministic producer of a row's score: no clock, no fetch,
+no database, `asOfDateUtc` injected exactly like the F1 compiler's own option
+of that name. It merges a person's `currentEmployment`/`pastEmployment`
+entries into whole-company tenure by `companyId`, else normalized name --
+never resetting at a promotion the way the provider's own
+`years_at_company_raw` does, and never reading `company_headcount_latest` --
+and always computes a `trajectory` (label, promotions, span) and `tenure`
+(average, current, employer count) fact block independently of which
+criteria are on the spec. Each signal criterion's fulfilment is `0..1`, with
+status `scored`, `unknown` (evidence missing, stays in the weighted
+denominator) or `not_scorable` (no parameters, excluded from it); judgement
+criteria are never scored and are counted in `judgementPending` for F13.
+The blend mirrors `docs/PRD.md` V1-SRC-8's own weight semantics -- high/
+medium/low magnitudes 3/2/1 over one denominator of every scored-or-unknown
+criterion's weight -- clamped `0..100` and rounded once to four decimal
+places; a spec with no scorable signal criterion leaves `matchScore` null.
+`matchRank` is a dense 1..N ordinal over the whole persisted batch by
+`(matchScore desc nulls last, providerRank asc)`, assigned before chunking so
+a spec with no ranking criteria degenerates to exactly F6's provider order.
+`runSourcingRun` calls the scorer once per run, merging `matchScore`,
+`matchRank` and `signalScores` onto each normalized row before
+`private.persist_sourcing_run_chunk` validates and writes the three new
+`app.sourcing_run_results` columns and reads `profile_schema_version` from
+the row's own `profileJson.schemaVersion` (defaulting to 1) rather than a
+hardcoded literal. The normalizer's schema v2 keeps a person's dated job
+history -- `packages/application/src/sourcing-run-normalizer.ts` reads an
+employment entry's company name from `name` (not the F6-era `employer_name`
+guess an owner-authorized, bounded probe corrected), its provider company id
+from `crustdata_company_id`, and `start_date`/`end_date` at month precision;
+a school entry carries only a bare `start_year`/`end_year`, read at year
+precision. `years_at_company_raw` and `company_headcount_latest` are
+deliberately never stored. The Sourcing tab's results table adds Match,
+Growth trajectory and Tenure columns beside Candidate, Current role and
+Status; a ranking criterion the scorer could not evaluate shows "Needs
+details" on the Ranking tab, and a judgement criterion there is labelled
+"Scored in a later pass". Prompt v3 teaches the seven signals, their
+parameters and the code-signal-vs-judgement routing rule; F4's tool-free,
+no-lookup agent still cannot resolve a named company, so a `company_set`
+ranking criterion can only be reweighted, never newly named, until F8.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

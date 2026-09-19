@@ -1,13 +1,36 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 
+import { SourcingResults } from "@/features/roles/components/sourcing/sourcing-results";
 import { SourcingScreen } from "@/features/roles/components/sourcing/sourcing-screen";
-import { SourcingSkeleton } from "@/features/roles/components/sourcing/sourcing-skeleton";
+import {
+  SourcingResultsSkeleton,
+  SourcingSkeleton,
+} from "@/features/roles/components/sourcing/sourcing-skeleton";
 import { loadRoleWorkspaceData } from "@/features/roles/role-workspace-data";
+import { loadSourcingResultsData } from "@/features/roles/sourcing-results-data";
+import { parseSourcingResultsPage } from "@/features/roles/sourcing-results-view-model";
 import { loadSourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import { requireMember } from "@/lib/auth/require-member";
 
-async function SourcingSection({ roleId }: { roleId: string }) {
+async function SourcingResultsSection({
+  page,
+  roleId,
+}: {
+  page: Readonly<{ afterRank: number | null; beforeRank: number | null }>;
+  roleId: string;
+}) {
+  const data = await loadSourcingResultsData(roleId, page);
+  return <SourcingResults data={data} roleId={roleId} />;
+}
+
+async function SourcingSection({
+  resultsSection,
+  roleId,
+}: {
+  resultsSection: React.ReactNode;
+  roleId: string;
+}) {
   const [workspace, sourcing] = await Promise.all([
     loadRoleWorkspaceData(roleId),
     loadSourcingWorkspaceData(roleId),
@@ -24,6 +47,7 @@ async function SourcingSection({ roleId }: { roleId: string }) {
     <SourcingScreen
       archived={workspace.view.status === "archived"}
       data={sourcing}
+      resultsSection={resultsSection}
     />
   );
 }
@@ -32,17 +56,29 @@ async function SourcingSection({ roleId }: { roleId: string }) {
  * The Role Sourcing tab now reads a Role's stored strategy instead of
  * rendering a client-only preview on fixtures. It is wrapped in its own
  * Suspense boundary so the tab shows a skeleton while its read is in flight
- * rather than blocking the route.
+ * rather than blocking the route. The results table below it is a second,
+ * independent read behind its own Suspense boundary, keyed on the
+ * `?resultsAfter=`/`?resultsBefore=` provider-rank cursor: a slow or failed
+ * results page never blocks the strategy or Run cards above it.
  */
 export default async function RoleSourcingPage(
   props: PageProps<"/roles/[roleId]/sourcing">,
 ) {
   await requireMember();
   const { roleId } = await props.params;
+  const searchParams = await props.searchParams;
+  const page = parseSourcingResultsPage(searchParams);
 
   return (
     <Suspense fallback={<SourcingSkeleton />}>
-      <SourcingSection roleId={roleId} />
+      <SourcingSection
+        resultsSection={
+          <Suspense fallback={<SourcingResultsSkeleton />}>
+            <SourcingResultsSection page={page} roleId={roleId} />
+          </Suspense>
+        }
+        roleId={roleId}
+      />
     </Suspense>
   );
 }

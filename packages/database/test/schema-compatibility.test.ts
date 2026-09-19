@@ -13,18 +13,24 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("reaches a stuck Triage reply send with the provider gates off", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260918190000");
-    // The web app calls `private.set_sourcing_strategy_approval` and the
-    // recreated `private.load_sourcing_workspace`, so its floor sits at the
-    // revision that installs them.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260918134549");
-    // The Triage admission now takes the budget left rather than a deadline,
-    // and the retired signature is dropped, so an older worker cannot call it.
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918180000");
-    // Older enabled Triage workers could bypass the shared quota, so this
-    // release intentionally requires a new build of both deployables.
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260918180000");
+  it("requires the revision that executes one bounded sourcing run", () => {
+    // F6 adds `request_sourcing_run`, `claim_sourcing_run`,
+    // `persist_sourcing_run_chunk`, `complete_sourcing_run`,
+    // `fail_sourcing_run`, `dead_letter_sourcing_run` and the recreated
+    // `load_sourcing_workspace`/new `load_sourcing_run_results_page`. Both
+    // the web app (request + results page) and the worker (the five doors)
+    // now depend on this migration, so both floors and the head all raise
+    // to it together.
+    //
+    // F7 (PRO-257) drops and recreates `load_sourcing_run_results_page`
+    // again (match_rank keyset, matchScore/signalScores on each row) and
+    // rewrites `persist_sourcing_run_chunk` to validate and write the same
+    // three columns, so both floors and the head raise once more.
+    expect(MAX_SCHEMA_REVISION).toBe("20260919120000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260919120000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260919120000");
+    // F7 raises the stored compatibility floor to the revision it replaces.
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260918222914");
   });
   it.each([
     {

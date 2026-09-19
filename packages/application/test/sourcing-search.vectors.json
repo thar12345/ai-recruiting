@@ -1580,6 +1580,7 @@
         "ranking": {
           "added": ["signal|company_set"],
           "removed": [],
+          "reparameterized": [],
           "reweighted": []
         },
         "sortChanged": false
@@ -1624,7 +1625,12 @@
           "changed": [],
           "removed": ["current_title|include|A"]
         },
-        "ranking": { "added": [], "removed": [], "reweighted": [] },
+        "ranking": {
+          "added": [],
+          "removed": [],
+          "reparameterized": [],
+          "reweighted": []
+        },
         "sortChanged": false
       }
     },
@@ -1667,7 +1673,12 @@
           "changed": ["years_of_experience|include|"],
           "removed": []
         },
-        "ranking": { "added": [], "removed": [], "reweighted": [] },
+        "ranking": {
+          "added": [],
+          "removed": [],
+          "reparameterized": [],
+          "reweighted": []
+        },
         "sortChanged": false
       }
     },
@@ -1723,6 +1734,7 @@
         "ranking": {
           "added": [],
           "removed": [],
+          "reparameterized": [],
           "reweighted": ["signal|company_set"]
         },
         "sortChanged": false
@@ -1763,7 +1775,12 @@
       "expected": {
         "changedFilterCount": 0,
         "filters": { "added": [], "changed": [], "removed": [] },
-        "ranking": { "added": [], "removed": [], "reweighted": [] },
+        "ranking": {
+          "added": [],
+          "removed": [],
+          "reparameterized": [],
+          "reweighted": []
+        },
         "sortChanged": true
       }
     }

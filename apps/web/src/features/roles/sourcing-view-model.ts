@@ -1,6 +1,7 @@
 import {
   describeSourcingSearchChips,
   type SourcingChatTurnSnapshot,
+  type SourcingRunSummarySnapshot,
   type SourcingSearchChip,
   type SourcingSearchChipFormat,
   type SourcingStrategyVersionSource,
@@ -8,6 +9,7 @@ import {
 } from "@provena/application";
 import {
   sourcingFilterDisplayGroups,
+  sourcingSearchCriterionKey,
   type SourcingFieldKey,
   type SourcingFilterDisplayGroup,
   type SourcingFilterMode,
@@ -40,13 +42,42 @@ export type SourcingFilterGroupView = Readonly<{
   group: SourcingFilterDisplayGroup;
 }>;
 
+/** F7 (PRO-257) added parameter slots (`values`, `companyIds`, `min`,
+ * `max`) to a signal criterion. `needsDetails` is true only for a
+ * parameterized signal (`company_set`, `title_match`, `school_set`,
+ * `experience_fit`) carrying none of them -- valid to store, but the scorer
+ * reads it as not-yet-scorable, and the Ranking tab says so rather than
+ * pretending it already ranks anything. */
 export type SourcingRankingCriterionView = Readonly<{
+  companyIds: readonly number[] | null;
   key: string;
   kind: "judgement" | "signal";
+  max: number | null;
+  min: number | null;
+  needsDetails: boolean;
   signal: SourcingSearchSignal | null;
   text: string | null;
+  values: readonly string[] | null;
   weight: "high" | "low" | "medium";
 }>;
+
+const parameterizedSignals = new Set<SourcingSearchSignal>([
+  "company_set",
+  "title_match",
+  "school_set",
+  "experience_fit",
+]);
+
+function needsRankingDetails(criterion: SourcingSearchCriterion): boolean {
+  if (criterion.kind !== "signal" || criterion.signal === null) return false;
+  if (!parameterizedSignals.has(criterion.signal)) return false;
+  return (
+    (criterion.values === null || criterion.values.length === 0) &&
+    (criterion.companyIds === null || criterion.companyIds.length === 0) &&
+    criterion.min === null &&
+    criterion.max === null
+  );
+}
 
 export type SourcingVersionMetaView = Readonly<{
   createdAt: string;
@@ -73,6 +104,23 @@ export type SourcingApprovalBlockedReason =
 /** Why Undo is disabled: a search is running against this Role's strategy. */
 export type SourcingUndoBlockedReason = "run_active";
 
+/** Why the Run button itself is disabled, apart from `archived` -- which the
+ * component combines in, mirroring `SourcingControlBlockedReason`. */
+export type SourcingRunBlockedReason = "not_approved" | "run_active";
+
+/** F6. The Role's newest `crust_search` run, of any status. */
+export type SourcingRunSummaryView = Readonly<{
+  batchSize: number;
+  completedAt: string | null;
+  createdAt: string;
+  failureCode: string | null;
+  id: string;
+  netNewCount: number;
+  returnedCount: number;
+  runNumber: number;
+  status: SourcingRunSummarySnapshot["status"];
+}>;
+
 /** One message and, once answered, the agent's reply. */
 export type SourcingChatTurnView = Readonly<{
   agentReply: string | null;
@@ -98,18 +146,39 @@ export type SourcingWorkspaceView = Readonly<{
   hasStrategy: boolean;
   /** True while any turn is pending or processing: the composer stays closed. */
   hasActiveTurn: boolean;
+  /** Null until a `crust_search` run has ever been requested for this Role. */
+  latestRun: SourcingRunSummaryView | null;
   /** Decimal string: a bigint cannot cross the server/client boundary. */
   lockVersion: string | null;
   ranking: readonly SourcingRankingCriterionView[];
   roleId: string;
   /** Whether a search is currently running against this Role's strategy. */
   runActive: boolean;
+  /** Null when Run is enabled. */
+  runBlockedReason: SourcingRunBlockedReason | null;
   sort: SourcingSearchSort;
   turns: readonly SourcingChatTurnView[];
   /** Null when there is nothing running to undo an approval against. */
   undoBlockedReason: SourcingUndoBlockedReason | null;
   versionMeta: SourcingVersionMetaView | null;
 }>;
+
+function toRunSummaryView(
+  run: SourcingRunSummarySnapshot | null,
+): SourcingRunSummaryView | null {
+  if (run === null) return null;
+  return Object.freeze({
+    batchSize: run.batchSize,
+    completedAt: run.completedAt?.toISOString() ?? null,
+    createdAt: run.createdAt.toISOString(),
+    failureCode: run.failureCode,
+    id: run.id,
+    netNewCount: run.netNewCount,
+    returnedCount: run.returnedCount,
+    runNumber: run.runNumber,
+    status: run.status,
+  });
+}
 
 function toChipView(chip: SourcingSearchChip): SourcingChipView {
   return Object.freeze({
@@ -140,12 +209,6 @@ function toFilterGroups(
       )
       .filter((entry) => entry.chips.length > 0),
   );
-}
-
-function criterionKey(criterion: SourcingSearchCriterion): string {
-  return criterion.kind === "signal"
-    ? `signal|${criterion.signal ?? ""}`
-    : `judgement|${criterion.text ?? ""}`;
 }
 
 const activeTurnStatuses = Object.freeze(["pending", "processing"] as const);
@@ -203,6 +266,9 @@ export function toSourcingWorkspaceView(
   const chips = spec === null ? [] : describeSourcingSearchChips(spec);
   const turns = Object.freeze(snapshot.turns.map(toTurnView));
   const hasFilters = (spec?.filters.length ?? 0) > 0;
+  const isApproved =
+    snapshot.approval !== null &&
+    snapshot.approval.versionId === snapshot.currentVersionId;
 
   return Object.freeze({
     approval: toApprovalView(snapshot),
@@ -216,20 +282,31 @@ export function toSourcingWorkspaceView(
     filterGroups: toFilterGroups(chips),
     hasActiveTurn: turns.some((turn) => turn.isActive),
     hasStrategy: snapshot.currentVersion !== null,
+    latestRun: toRunSummaryView(snapshot.latestRun),
     lockVersion: snapshot.lockVersion?.toString() ?? null,
     ranking: Object.freeze(
       (spec?.ranking ?? []).map((criterion) =>
         Object.freeze({
-          key: criterionKey(criterion),
+          companyIds: criterion.companyIds,
+          key: sourcingSearchCriterionKey(criterion),
           kind: criterion.kind,
+          max: criterion.max,
+          min: criterion.min,
+          needsDetails: needsRankingDetails(criterion),
           signal: criterion.signal,
           text: criterion.text,
+          values: criterion.values,
           weight: criterion.weight,
         }),
       ),
     ),
     roleId,
     runActive: snapshot.runActive,
+    runBlockedReason: snapshot.runActive
+      ? ("run_active" as const)
+      : !isApproved
+        ? ("not_approved" as const)
+        : null,
     sort: spec?.sort ?? "stable",
     turns,
     undoBlockedReason: snapshot.runActive ? ("run_active" as const) : null,

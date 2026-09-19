@@ -1564,6 +1564,12 @@ export {
   type SourcingSearchSpecDiff,
 } from "./sourcing-search-compiler.ts";
 export {
+  scoreSourcingRunRows,
+  type ScoreSourcingRunRowsOptions,
+  type SourcingSignalScorerInputRow,
+  type SourcingSignalScorerOutputRow,
+} from "./sourcing-signal-scorer.ts";
+export {
   describeRemovedChip,
   loadSourcingWorkspace,
   removeSourcingSearchChip,
@@ -1582,6 +1588,7 @@ export {
   type SetSourcingStrategyApprovalPortCommand,
   type SetSourcingStrategyApprovalPortResult,
   type SetSourcingStrategyApprovalResult,
+  type SourcingRunSummarySnapshot,
   type SourcingStrategyApprovalSnapshot,
   type SourcingStrategyVersionSnapshot,
   type SourcingStrategyVersionSource,
@@ -1592,6 +1599,7 @@ export {
   type SourcingWorkspaceInvalidSpec,
   type SourcingWorkspacePort,
   type SourcingWorkspacePortApproval,
+  type SourcingWorkspacePortLatestRun,
   type SourcingWorkspacePortTurn,
   type SourcingWorkspacePortVersion,
   type SourcingWorkspaceRoleBrainNotApproved,
@@ -1629,6 +1637,50 @@ export {
   type SourcingChatTurnSourceLine,
   type SourcingChatTurnStatus,
 } from "./sourcing-chat-turn.ts";
+export {
+  loadSourcingRunResultsPage,
+  requestSourcingRun,
+  runSourcingRun,
+  sourcingRunFailFunctionCodes,
+  type ClaimSourcingRunPortResult,
+  type CompleteSourcingRunPortResult,
+  type LoadSourcingRunResultsPagePortResult,
+  type PersistSourcingRunChunkPortResult,
+  type RequestedSourcingRun,
+  type RequestSourcingRunCommand,
+  type RequestSourcingRunPortResult,
+  type RequestSourcingRunResult,
+  type RunSourcingRunClock,
+  type RunSourcingRunOutcome,
+  type SourcingRunActor,
+  type SourcingRunBatchSize,
+  type SourcingRunClaim,
+  type SourcingRunFailFunctionCode,
+  type SourcingRunNormalizedRow,
+  type SourcingRunPort,
+  type SourcingRunResultEligibility,
+  type SourcingRunResultRow,
+  type SourcingRunResultsPageCommand,
+  type SourcingRunResultsPageResult,
+  type SourcingRunResultsPageRunSummary,
+  type SourcingRunScoredRow,
+  type SourcingSignalScores,
+} from "./sourcing-run.ts";
+export {
+  normalizeSourcingSearchRow,
+  normalizeSourcingSearchRows,
+  type SourcingRunNormalizeBatchResult,
+  type SourcingRunNormalizeRowResult,
+} from "./sourcing-run-normalizer.ts";
+export {
+  unavailableSourcingRunSearch,
+  type SourcingRunSearchCallContext,
+  type SourcingRunSearchErrorCode,
+  type SourcingRunSearchMetadata,
+  type SourcingRunSearchOutcome,
+  type SourcingRunSearchPort,
+  type SourcingRunSearchRequest,
+} from "./sourcing-run-search-port.ts";
 export {
   dismissUnmatchedReplyOutcomes,
   isUnmatchedLinkEligibleMembershipState,

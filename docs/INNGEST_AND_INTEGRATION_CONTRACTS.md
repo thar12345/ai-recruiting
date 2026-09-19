@@ -302,6 +302,7 @@ Initial registry:
 | `provena/role-brain.diff.requested.v1`           | Role Brain weekly-diff job                | brain diff generator        |
 | `provena/campaign-copy.draft.requested.v1`       | campaign copy draft `app.job_runs.id`     | `draft-campaign-copy-v1`    |
 | `provena/sourcing-chat.turn.requested.v1`        | sourcing chat turn `app.job_runs.id`      | `respond-sourcing-chat-v1`  |
+| `provena/sourcing-run.requested.v1`              | sourcing run `app.job_runs.id`            | `execute-sourcing-run-v1`   |
 | `provena/publication.enrich.requested.v1`        | Campaign Publication Batch                | enrichment workflow         |
 | `provena/provider-command.execute.requested.v1`  | idempotent provider command               | provider command executor   |
 | `provena/role-sending.setup.requested.v1`        | sending domain                            | `provision-role-sending-v1` |
@@ -406,6 +407,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `generate-role-brain-diff-v1`                   | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                  |
 | `draft-campaign-copy-v1` (live)                 | campaign copy draft event                           | bulk        | 5       | 4 total; 1 per Role                  |
 | `respond-sourcing-chat-v1` (live)               | sourcing chat turn event                            | interactive | 0       | 4 total; 1 per Role                  |
+| `execute-sourcing-run-v1` (live)                | sourcing run event                                  | bulk        | 0       | 2 total; 1 per Role                  |
 | `enrich-campaign-member-v1` (registered)        | strict child-delivery event                         | integration | 5       | 2 total; 1 per work item             |
 | `enrich-publication-v1` (registered)            | strict publication event                            | integration | 2       | 2 total; 1 per Role                  |
 | `execute-provider-command-v1`                   | provider command event                              | interactive | 8       | 4 total; 1 per Role                  |
@@ -451,6 +453,36 @@ terminal code `runSourcingChatTurn` also uses when the closed
 or when the spec fails to compile through `compileSourcingSearch`. A `null`
 spec is a valid, non-failing answer: a first-turn clarifying question that
 settles the turn without changing the stored strategy.
+
+`execute-sourcing-run-v1` (F6, PRO-256) is a second `retries: 0` exception,
+for the same reason: `private.claim_sourcing_run` never reclaims an expired
+`processing` job, so the whole claim-search-persist-complete attempt sits in
+one `step.run` and a retried invocation could never re-run without risking a
+second paid Crust `POST /person/search` call for the same run. A job that
+never reaches the function at all -- the outbox publish failed, or the worker
+was down -- is recovered lazily the next time a Member requests a run:
+`request_sourcing_run` finds and terminalizes a stale `queued`/`pending` run
+for the Role before starting a new one, inside the same transaction. A job
+that _does_ reach the function and throws is a narrower case: `runSourcingRun`
+returns `incomplete` only when the search already ran but a chunk write or the
+completion call found a stale or expired lease, and throwing that is the only
+path that invokes `onFailure`, which dead-letters the run through
+`private.dead_letter_sourcing_run` -- retried after the fenced lease exactly
+as `respond-sourcing-chat-v1`'s failure handler is -- rather than attempting a
+second search. Every other outcome, including one the claim itself already
+settled (`abandoned`, `busy`, `already_settled`, `not_found`, `rate_limited`),
+returns normally and writes nothing further.
+
+`createSourcingRunSearch` (`apps/workflows/src/lib/sourcing-run-search.ts`) is
+the search adapter: it joins the F1 compiler's filter/sort tree with the fixed
+V1 Crust field projection and calls the real professional-search port,
+selected only when the existing `CRUSTDATA_API_KEY` is configured -- F6 has no
+separate execution flag -- and `unavailableSourcingRunSearch` otherwise, which
+fails every run closed as `configuration_unavailable`. Returned profiles cross
+an allow-list normalizer (`normalizeSourcingSearchRows` in
+`packages/application/src/sourcing-run-normalizer.ts`) before they ever reach
+`private.persist_sourcing_run_chunk`, so an unsolicited contact field the
+provider returns in its response is dropped rather than persisted.
 
 `process-webhook-inbox-v1` is the exception to the keyed pattern above, and
 deliberately so. Its claim is scan-shaped — `claim(batchSize, leaseSeconds)`

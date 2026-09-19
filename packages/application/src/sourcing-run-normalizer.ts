@@ -1,0 +1,309 @@
+import {
+  normalizeSuppressionLinkedInUrl,
+  partialDateDayBounds,
+} from "@provena/domain";
+import type { PartialCalendarDate } from "@provena/domain";
+import {
+  sourcingRunNormalizedRowSchema,
+  type SourcingRunNormalizedRow,
+  type SourcingRunRowQuarantineReason,
+} from "@provena/contracts";
+
+/**
+ * Turns one opaque Crustdata `/person/search` row into either an accepted,
+ * allow-listed row or a quarantine reason -- and never anything else. This is
+ * the one place unsolicited contact data (an email, a phone number a search
+ * response should not carry) could leak in; `profileJson` is built field by
+ * field from `crustProfessionalSearchProjectionV1`'s own paths, never a
+ * passthrough of the raw envelope.
+ *
+ * F7 (PRO-257) confirmed the employment/education entry shape against the
+ * real account through one bounded, owner-authorized probe (limit 1-3, see
+ * `docs/INTEGRATION_API_READINESS.md` Tenure evidence and the synthetic
+ * fixture `packages/integrations/test/fixtures/crust/sourcing-search-row.ts`,
+ * which mirrors the confirmed key names with invented names): an employment
+ * entry's company name is keyed `name`, never `employer_name` as F6's
+ * original reading guessed (that guess is corrected here, since nothing had
+ * read this field successfully before); its provider company id is
+ * `crustdata_company_id`; `start_date`/`end_date` are ISO datetimes the
+ * provider reports at month granularity (always the first of the month), so
+ * they are read at `"month"` precision, never `"day"` -- the exact day is
+ * never independently known. A school entry carries only `start_year`/
+ * `end_year` integers, so it is read at `"year"` precision. `profileJson`
+ * schema v2 is this reading; schema v1 (the pre-probe guess, `employerName`/
+ * `title` only, no dates) is never read back by this normalizer -- only ever
+ * written, and only by runs persisted before this migration.
+ */
+
+const maxNameLength = 300;
+const maxHeadlineLength = 500;
+const maxTitleLength = 300;
+const maxLocationLength = 300;
+const maxProviderIdLength = 200;
+const maxUrlLength = 2048;
+const maxEmploymentEntries = 10;
+const maxSchoolEntries = 10;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readString(value: unknown, maxLength: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed === "") return null;
+  return trimmed.length > maxLength ? trimmed.slice(0, maxLength) : trimmed;
+}
+
+function readUrl(value: unknown, maxLength: number): string | null {
+  const candidate = readString(value, maxLength);
+  if (candidate === null) return null;
+  try {
+    const parsed = new URL(candidate);
+    return parsed.protocol === "https:" ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
+type EmploymentEntry = Readonly<{
+  companyId: number | null;
+  employerName: string | null;
+  endDate: PartialCalendarDate | null;
+  startDate: PartialCalendarDate | null;
+  title: string | null;
+}>;
+
+type SchoolEntry = Readonly<{
+  endDate: PartialCalendarDate | null;
+  name: string;
+  startDate: PartialCalendarDate | null;
+}>;
+
+/** `raw` is an ISO datetime Crustdata reports at month granularity (always
+ * the first calendar day of the month) -- the `YYYY-MM` prefix is the most
+ * precision this normalizer will claim to know. `partialDateDayBounds`
+ * rejects an out-of-range month rather than trusting the regex alone. */
+function readMonthDate(value: unknown): PartialCalendarDate | null {
+  if (typeof value !== "string") return null;
+  const match = /^([1-9]\d{3})-(\d{2})/u.exec(value);
+  if (match === null) return null;
+  const candidate: PartialCalendarDate = Object.freeze({
+    precision: "month" as const,
+    value: `${match[1]}-${match[2]}`,
+  });
+  return partialDateDayBounds(candidate) === null ? null : candidate;
+}
+
+/** A school entry carries only a bare `start_year`/`end_year` integer. */
+function readYearDate(value: unknown): PartialCalendarDate | null {
+  const year =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && /^\d+$/u.test(value)
+        ? Number(value)
+        : null;
+  if (year === null || !Number.isSafeInteger(year)) return null;
+  const candidate: PartialCalendarDate = Object.freeze({
+    precision: "year" as const,
+    value: String(year),
+  });
+  return partialDateDayBounds(candidate) === null ? null : candidate;
+}
+
+function readCompanyId(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
+    return null;
+  }
+  return value;
+}
+
+function readEmploymentEntries(value: unknown): readonly EmploymentEntry[] {
+  if (!Array.isArray(value)) return [];
+  const entries: EmploymentEntry[] = [];
+  for (const raw of value.slice(0, maxEmploymentEntries)) {
+    if (!isRecord(raw)) continue;
+    entries.push(
+      Object.freeze({
+        companyId: readCompanyId(raw.crustdata_company_id),
+        employerName: readString(raw.name, maxNameLength),
+        endDate: readMonthDate(raw.end_date),
+        startDate: readMonthDate(raw.start_date),
+        title: readString(raw.title, maxTitleLength),
+      }),
+    );
+  }
+  return Object.freeze(entries);
+}
+
+function readSchools(value: unknown): readonly SchoolEntry[] {
+  if (!Array.isArray(value)) return [];
+  const schools: SchoolEntry[] = [];
+  for (const raw of value.slice(0, maxSchoolEntries)) {
+    if (!isRecord(raw)) continue;
+    const name = readString(raw.school, maxNameLength);
+    if (name === null) continue;
+    schools.push(
+      Object.freeze({
+        endDate: readYearDate(raw.end_year),
+        name,
+        startDate: readYearDate(raw.start_year),
+      }),
+    );
+  }
+  return Object.freeze(schools);
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+export type SourcingRunNormalizeRowResult =
+  | Readonly<{ accepted: true; row: SourcingRunNormalizedRow }>
+  | Readonly<{ accepted: false; reason: SourcingRunRowQuarantineReason }>;
+
+export async function normalizeSourcingSearchRow(
+  raw: unknown,
+  providerRank: number,
+): Promise<SourcingRunNormalizeRowResult> {
+  if (!isRecord(raw)) return { accepted: false, reason: "invalid_row_shape" };
+
+  const basicProfile = isRecord(raw.basic_profile) ? raw.basic_profile : {};
+  const fullName = readString(basicProfile.name, maxNameLength);
+  if (fullName === null) {
+    return { accepted: false, reason: "invalid_row_shape" };
+  }
+
+  const providerPersonId = readString(
+    raw.crustdata_person_id,
+    maxProviderIdLength,
+  );
+
+  const socialHandles = isRecord(raw.social_handles) ? raw.social_handles : {};
+  const professionalNetworkIdentifier = isRecord(
+    socialHandles.professional_network_identifier,
+  )
+    ? socialHandles.professional_network_identifier
+    : {};
+  const rawProfileUrl = readString(
+    professionalNetworkIdentifier.profile_url,
+    maxUrlLength,
+  );
+
+  let linkedinUrl: string | null = null;
+  if (rawProfileUrl !== null) {
+    const normalized = normalizeSuppressionLinkedInUrl(rawProfileUrl);
+    if (normalized.ok) {
+      linkedinUrl = `https://www.${normalized.value.normalizedValue}`;
+    }
+  }
+
+  if (providerPersonId === null && linkedinUrl === null) {
+    return {
+      accepted: false,
+      reason: rawProfileUrl === null ? "missing_identity" : "invalid_identity",
+    };
+  }
+
+  const professionalNetwork = isRecord(raw.professional_network)
+    ? raw.professional_network
+    : {};
+  const experience = isRecord(raw.experience) ? raw.experience : {};
+  const employmentDetails = isRecord(experience.employment_details)
+    ? experience.employment_details
+    : {};
+  const education = isRecord(raw.education) ? raw.education : {};
+
+  const currentEmployment = readEmploymentEntries(employmentDetails.current);
+  const pastEmployment = readEmploymentEntries(employmentDetails.past);
+  const schools = readSchools(education.schools);
+
+  const headline = readString(basicProfile.headline, maxHeadlineLength);
+  const currentTitle = readString(basicProfile.current_title, maxTitleLength);
+  const currentCompanyName =
+    currentEmployment.find((entry) => entry.employerName !== null)
+      ?.employerName ?? null;
+  const photoUrl = readUrl(
+    professionalNetwork.profile_picture_permalink,
+    maxUrlLength,
+  );
+
+  const profileJson = Object.freeze({
+    schemaVersion: 2,
+    fullName,
+    headline,
+    currentTitle,
+    currentCompanyName,
+    location: readString(basicProfile.location, maxLocationLength),
+    photoUrl,
+    linkedinUrl,
+    currentEmployment,
+    pastEmployment,
+    schools,
+  });
+
+  const contentChecksum = await sha256Hex(JSON.stringify(profileJson));
+
+  const candidate = {
+    contentChecksum,
+    currentCompanyName,
+    currentTitle,
+    firstName: null,
+    fullName,
+    headline,
+    lastName: null,
+    linkedinUrl,
+    photoUrl,
+    profileJson,
+    providerPersonId,
+    providerRank,
+  };
+
+  const parsed = sourcingRunNormalizedRowSchema.safeParse(candidate);
+  if (!parsed.success) return { accepted: false, reason: "invalid_profile" };
+  return { accepted: true, row: parsed.data };
+}
+
+export type SourcingRunNormalizeBatchResult = Readonly<{
+  accepted: readonly SourcingRunNormalizedRow[];
+  quarantinedCount: number;
+}>;
+
+/**
+ * Normalizes a whole search response in provider order. `providerRank` is
+ * the row's 1-based ordinal in that response -- gaps form wherever a row is
+ * quarantined, since its ordinal is spent but never persisted. Dedupe is
+ * first-wins within one receipt: a later row resolving to an identity
+ * already accepted in this same response is quarantined, never merged.
+ */
+export async function normalizeSourcingSearchRows(
+  rawRows: readonly unknown[],
+): Promise<SourcingRunNormalizeBatchResult> {
+  const accepted: SourcingRunNormalizedRow[] = [];
+  const seenIdentities = new Set<string>();
+  let quarantinedCount = 0;
+
+  for (const [index, raw] of rawRows.entries()) {
+    const result = await normalizeSourcingSearchRow(raw, index + 1);
+    if (!result.accepted) {
+      quarantinedCount += 1;
+      continue;
+    }
+    const identityKey =
+      result.row.providerPersonId !== null
+        ? `provider:${result.row.providerPersonId}`
+        : `linkedin:${result.row.linkedinUrl}`;
+    if (seenIdentities.has(identityKey)) {
+      quarantinedCount += 1;
+      continue;
+    }
+    seenIdentities.add(identityKey);
+    accepted.push(result.row);
+  }
+
+  return Object.freeze({ accepted: Object.freeze(accepted), quarantinedCount });
+}

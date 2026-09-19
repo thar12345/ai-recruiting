@@ -77,6 +77,34 @@ function chipLabel(t: Translate, chip: SourcingChipView): string {
   }
 }
 
+/** F7 (PRO-257). A signal criterion's stored `values`/`companyIds`/`min`/
+ * `max`, rendered beside its name so the Ranking tab names the parameters
+ * the scorer will read rather than just the signal. Null when the
+ * criterion carries none -- `needsDetails` is what the caller shows
+ * instead. */
+function criterionParamsText(
+  t: Translate,
+  criterion: SourcingRankingCriterionView,
+): string | null {
+  if (criterion.values !== null && criterion.values.length > 0) {
+    return t("strategy.rankingParamsValues", {
+      values: criterion.values.join(", "),
+    });
+  }
+  if (criterion.min !== null || criterion.max !== null) {
+    if (criterion.min !== null && criterion.max !== null) {
+      return t("strategy.rankingExperienceBoth", {
+        max: criterion.max,
+        min: criterion.min,
+      });
+    }
+    return criterion.min !== null
+      ? t("strategy.rankingExperienceMinOnly", { min: criterion.min })
+      : t("strategy.rankingExperienceMaxOnly", { max: criterion.max ?? 0 });
+  }
+  return null;
+}
+
 function actionFeedback(
   t: Translate,
   state: SourcingActionState,
@@ -318,27 +346,47 @@ export function SourcingStrategy({
               aria-label={t("strategy.rankingListLabel")}
               className="flex flex-col gap-2"
             >
-              {view.ranking.map((criterion, index) => (
-                <li
-                  key={criterion.key}
-                  className="flex items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted type-caption font-semibold text-muted-foreground"
+              {view.ranking.map((criterion, index) => {
+                const paramsText = criterionParamsText(t, criterion);
+                return (
+                  <li
+                    key={criterion.key}
+                    className="flex items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5"
                   >
-                    {t("strategy.rank", { rank: index + 1 })}
-                  </span>
-                  <span className="min-w-0 flex-1 type-body">
-                    {criterion.kind === "signal" && criterion.signal !== null
-                      ? t(`strategy.signals.${criterion.signal}`)
-                      : criterion.text}
-                  </span>
-                  <Badge variant={WEIGHT_BADGE_VARIANT[criterion.weight]}>
-                    {t(`strategy.weight.${criterion.weight}`)}
-                  </Badge>
-                </li>
-              ))}
+                    <span
+                      aria-hidden="true"
+                      className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted type-caption font-semibold text-muted-foreground"
+                    >
+                      {t("strategy.rank", { rank: index + 1 })}
+                    </span>
+                    <span className="min-w-0 flex-1 type-body">
+                      <span className="block">
+                        {criterion.kind === "signal" &&
+                        criterion.signal !== null
+                          ? t(`strategy.signals.${criterion.signal}`)
+                          : criterion.text}
+                      </span>
+                      {paramsText === null ? null : (
+                        <span className="block type-caption text-muted-foreground">
+                          {paramsText}
+                        </span>
+                      )}
+                    </span>
+                    {criterion.kind === "judgement" ? (
+                      <Badge variant="outline">
+                        {t("strategy.rankingScoredLater")}
+                      </Badge>
+                    ) : criterion.needsDetails ? (
+                      <Badge variant="outline">
+                        {t("strategy.rankingNeedsDetails")}
+                      </Badge>
+                    ) : null}
+                    <Badge variant={WEIGHT_BADGE_VARIANT[criterion.weight]}>
+                      {t(`strategy.weight.${criterion.weight}`)}
+                    </Badge>
+                  </li>
+                );
+              })}
             </ol>
           )}
           {view.hasStrategy ? (

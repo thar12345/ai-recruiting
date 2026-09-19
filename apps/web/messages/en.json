@@ -731,6 +731,12 @@
           "rankingListLabel": "Ranking criteria",
           "rankingEmpty": "No ranking criteria yet.",
           "rank": "{rank, number}",
+          "rankingScoredLater": "Scored in a later pass",
+          "rankingNeedsDetails": "Needs details",
+          "rankingParamsValues": "{values}",
+          "rankingExperienceBoth": "{min, number} – {max, number} yrs",
+          "rankingExperienceMinOnly": "{min, number}+ yrs",
+          "rankingExperienceMaxOnly": "Up to {max, number} yrs",
           "sorts": {
             "stable": "Stable",
             "recently_updated": "Recently updated profiles",
@@ -778,13 +784,87 @@
         "run": {
           "title": "Run the search",
           "run": "Run",
+          "runAgain": "Run again",
           "notApproved": "Approve the strategy before running a search.",
-          "notAvailable": "Running a search isn't available yet."
+          "batchSizeLabel": "Candidates to fetch",
+          "queued": "Queued…",
+          "running": "Running…",
+          "completed": "Found {netNewCount, number} new out of {returnedCount, number} returned.",
+          "cancelled": "This search was cancelled.",
+          "failed": {
+            "configurationUnavailable": "The search isn't configured right now.",
+            "providerAuthenticationFailed": "The search provider refused this connection.",
+            "providerCreditsExhausted": "The search provider is out of credit.",
+            "providerNotEntitled": "The search provider does not allow this request.",
+            "providerRateLimited": "The search provider is rate-limiting requests right now.",
+            "providerInvalidRequest": "The search provider rejected this request.",
+            "providerUnavailable": "The search provider is unavailable right now.",
+            "providerTimeout": "The search provider took too long to answer.",
+            "providerResponseInvalid": "The search provider's answer couldn't be used.",
+            "sourcingSearchOutcomeUnknown": "The search's outcome couldn't be confirmed.",
+            "sourcingRunSpecInvalid": "The strategy couldn't be compiled into a search.",
+            "workflowRetriesExhausted": "The search couldn't be reached.",
+            "unknown": "The search could not finish."
+          },
+          "queuedFeedback": "Search queued.",
+          "error": {
+            "conflict": "Someone else changed this strategy. The card below is up to date.",
+            "invalidRequest": "That request could not be understood.",
+            "notFound": "This Role could no longer be found.",
+            "roleBrainNotApproved": "The Role Brain must be approved before running a search.",
+            "roleLocked": "This Role is archived, so running a search isn't available.",
+            "runActive": "A search is already running for this Role.",
+            "strategyNotApproved": "Approve the strategy before running a search.",
+            "unavailable": "The search could not be requested. Try again."
+          }
         },
         "results": {
           "title": "Candidates",
           "emptyTitle": "No candidates yet",
-          "emptyDescription": "Candidates appear here once a run is available."
+          "emptyDescription": "Run a search to see candidates here.",
+          "emptyAfterRunTitle": "No candidates found",
+          "emptyAfterRunDescription": "This search returned no eligible candidates.",
+          "unavailableTitle": "Results aren't available right now",
+          "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
+          "summary": "Run {runNumber, number} · {returnedCount, number} returned · {netNewCount, number} new",
+          "judgementPendingNote": "{count, plural, =1 { · # criterion scored in a later pass} other { · # criteria scored in a later pass}}",
+          "columns": {
+            "candidate": "Candidate",
+            "currentRole": "Current role",
+            "match": "Match",
+            "trajectory": "Growth trajectory",
+            "tenure": "Tenure",
+            "status": "Status"
+          },
+          "match": {
+            "score": "{score, number}",
+            "notRanked": "Not ranked"
+          },
+          "trajectory": {
+            "fast": "Fast growth",
+            "steady": "Steady growth",
+            "flat": "Flat",
+            "unknown": "Not enough history",
+            "detail": " — {promotions, plural, =0 {No promotions} =1 {1 promotion} other {# promotions}} in {years} yrs"
+          },
+          "tenure": {
+            "average": "avg {years} yrs",
+            "unknown": "Not enough history"
+          },
+          "status": {
+            "eligible": "Ready to publish",
+            "duplicate": "Already a candidacy",
+            "suppressed": "Suppressed",
+            "recentContact": "Recently contacted",
+            "error": "Could not be evaluated"
+          },
+          "linkedinLink": "LinkedIn profile for {name}",
+          "noCurrentRole": "Not available",
+          "pagination": {
+            "previous": "Previous",
+            "next": "Next"
+          },
+          "caption": "Candidates from the newest completed search, {returnedCount, number} returned."
         },
         "unavailableTitle": "The Sourcing tab isn't available right now",
         "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",

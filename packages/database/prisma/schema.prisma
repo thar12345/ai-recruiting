@@ -1347,6 +1347,7 @@ model job_runs {
   message_draft_jobs              message_draft_jobs?
   reply_classification_jobs       reply_classification_jobs?
   sourcing_chat_turns             sourcing_chat_turns?
+  sourcing_runs                   sourcing_runs?
 
   @@unique([job_type, idempotency_key, attempt_number], map: "job_runs_job_idempotency_attempt_key")
   @@index([workload_lane, status, created_at], map: "job_runs_lane_status_created_idx")
@@ -2853,6 +2854,9 @@ model sourcing_run_results {
   contact_safety_check_id                                                                                                                            String?                  @db.Uuid
   created_at                                                                                                                                         DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   reviewed_at                                                                                                                                        DateTime?                @db.Timestamptz(6)
+  match_score                                                                                                                                        Decimal?                 @db.Decimal(8, 4)
+  match_rank                                                                                                                                         Int
+  signal_scores_json                                                                                                                                 Json
   candidate_evaluations_candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results                                              candidate_evaluations[]  @relation("candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results")
   candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results candidate_evaluations[]  @relation("candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results")
   review_actions                                                                                                                                     review_actions[]
@@ -2866,6 +2870,8 @@ model sourcing_run_results {
   @@unique([id, role_id, person_id, profile_snapshot_id, strategy_version_id], map: "sourcing_run_results_id_provenance_key")
   @@unique([id, role_id, person_id], map: "sourcing_run_results_id_role_person_key")
   @@unique([sourcing_run_id, person_id], map: "sourcing_run_results_run_person_key")
+  @@unique([sourcing_run_id, provider_rank], map: "sourcing_run_results_run_provider_rank_key")
+  @@unique([sourcing_run_id, match_rank], map: "sourcing_run_results_run_match_rank_key")
   @@index([sourcing_run_id, eligibility, review_disposition, provider_rank], map: "sourcing_run_results_review_queue_idx")
   @@schema("app")
 }
@@ -2893,10 +2899,14 @@ model sourcing_runs {
   created_at                                                                                     DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   failure_code                                                                                   String?
   failure_detail                                                                                 String?
+  credits_used_milli                                                                             BigInt?
+  job_run_id                                                                                     String                         @unique @db.Uuid
+  correlation_id                                                                                 String                         @db.Uuid
   review_bulk_operations                                                                         review_bulk_operations[]
   sourcing_run_results                                                                           sourcing_run_results[]
   company_brain_versions                                                                         company_brain_versions?        @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   strategy_feedback_reviews_sourcing_runs_strategy_feedback_review_idTostrategy_feedback_reviews strategy_feedback_reviews?     @relation("sourcing_runs_strategy_feedback_review_idTostrategy_feedback_reviews", fields: [strategy_feedback_review_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_runs_feedback_review_id_fkey")
+  job_runs                                                                                       job_runs                       @relation(fields: [job_run_id], references: [id], onUpdate: NoAction)
   members                                                                                        members                        @relation(fields: [requested_by_member_id], references: [id], onUpdate: NoAction)
   role_brain_versions                                                                            role_brain_versions            @relation(fields: [role_brain_version_id], references: [id], onUpdate: NoAction)
   roles                                                                                          roles                          @relation(fields: [role_id], references: [id], onUpdate: NoAction)

@@ -53,6 +53,22 @@ const maximumRankingCriteria = 12;
 const maximumFilterValues = 25;
 const maximumCompanyIds = 50;
 const maximumCriterionTextLength = 500;
+const maximumCriterionValues = 25;
+const maximumCriterionCompanyIds = 50;
+const minimumExperienceFitYears = 0;
+const maximumExperienceFitYears = 60;
+
+/** F7 (PRO-257). The signals a criterion may carry `values` and/or
+ * `companyIds` for -- `company_set` may carry either or both (parallel
+ * arrays, same shape rule as the `company` filter type), `title_match` and
+ * `school_set` carry `values` only. */
+const signalsWithValues = Object.freeze([
+  "company_set",
+  "title_match",
+  "school_set",
+] as const);
+const signalsWithCompanyIds = Object.freeze(["company_set"] as const);
+const signalsWithBounds = Object.freeze(["experience_fit"] as const);
 
 /**
  * Trim-stable NFC, control-free, pipe-free, at most 200 code points. Copied
@@ -300,11 +316,34 @@ const sourcingSearchFilterSchema = z
 
 export type SourcingSearchFilter = z.infer<typeof sourcingSearchFilterSchema>;
 
+/**
+ * F7 (PRO-257) adds four nullable parameter slots to every criterion so the
+ * scorer has something to fulfil a signal against: `values` names (company,
+ * title or school text), `companyIds` a parallel resolved-id array for
+ * `company_set` only, and `min`/`max` a year band for `experience_fit`. Every
+ * stored F4-F6 version omitted these entirely -- `.nullable().default(null)`
+ * is what lets it still parse. A signal with no params is not a validation
+ * error: `sourcing-signal-scorer.ts` reads that as `not_scorable` rather than
+ * this schema refusing it, because refusing an existing stored version here
+ * would break every workspace read written before this criterion had params.
+ */
 const sourcingSearchCriterionSchema = z
   .object({
+    companyIds: z
+      .array(z.number().int().min(1))
+      .max(maximumCriterionCompanyIds)
+      .nullable()
+      .default(null),
     kind: z.enum(["signal", "judgement"]),
+    max: z.number().int().nullable().default(null),
+    min: z.number().int().nullable().default(null),
     signal: z.enum(sourcingSearchSignals).nullable(),
     text: z.string().trim().min(1).max(maximumCriterionTextLength).nullable(),
+    values: z
+      .array(wireLiteralSchema)
+      .max(maximumCriterionValues)
+      .nullable()
+      .default(null),
     weight: z.enum(sourcingSearchCriterionWeights),
   })
   .strict()
@@ -340,11 +379,132 @@ const sourcingSearchCriterionSchema = z
         });
       }
     }
+
+    const signal = criterion.signal;
+    const canCarryValues =
+      signal !== null &&
+      (signalsWithValues as readonly string[]).includes(signal);
+    const canCarryCompanyIds =
+      signal !== null &&
+      (signalsWithCompanyIds as readonly string[]).includes(signal);
+    const canCarryBounds =
+      signal !== null &&
+      (signalsWithBounds as readonly string[]).includes(signal);
+
+    if (!canCarryValues && criterion.values !== null) {
+      context.addIssue({
+        code: "custom",
+        message: `Signal "${signal ?? ""}" does not carry "values".`,
+        path: ["values"],
+      });
+    }
+    if (!canCarryCompanyIds && criterion.companyIds !== null) {
+      context.addIssue({
+        code: "custom",
+        message: `Signal "${signal ?? ""}" does not carry "companyIds".`,
+        path: ["companyIds"],
+      });
+    }
+    if (!canCarryBounds && (criterion.min !== null || criterion.max !== null)) {
+      context.addIssue({
+        code: "custom",
+        message: `Signal "${signal ?? ""}" does not carry "min" or "max".`,
+        path: ["min"],
+      });
+    }
+
+    if (criterion.values !== null) {
+      const normalized = criterion.values.map((value) =>
+        value.normalize("NFC"),
+      );
+      if (new Set(normalized).size !== normalized.length) {
+        context.addIssue({
+          code: "custom",
+          message: "Criterion values must be unique.",
+          path: ["values"],
+        });
+      }
+      if (criterion.values.length === 0) {
+        context.addIssue({
+          code: "custom",
+          message: 'A criterion carrying "values" needs at least one.',
+          path: ["values"],
+        });
+      }
+    }
+
+    if (criterion.companyIds !== null) {
+      if (criterion.companyIds.length === 0) {
+        context.addIssue({
+          code: "custom",
+          message: 'A criterion carrying "companyIds" needs at least one.',
+          path: ["companyIds"],
+        });
+      }
+      if (new Set(criterion.companyIds).size !== criterion.companyIds.length) {
+        context.addIssue({
+          code: "custom",
+          message: "Criterion company ids must be unique.",
+          path: ["companyIds"],
+        });
+      }
+      if (
+        criterion.values !== null &&
+        criterion.companyIds.length !== criterion.values.length
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: '"companyIds" and "values" must be the same length.',
+          path: ["companyIds"],
+        });
+      }
+    }
+
+    if (canCarryBounds) {
+      for (const [key, value] of [
+        ["min", criterion.min],
+        ["max", criterion.max],
+      ] as const) {
+        if (
+          value !== null &&
+          (value < minimumExperienceFitYears ||
+            value > maximumExperienceFitYears)
+        ) {
+          context.addIssue({
+            code: "custom",
+            message: `"${key}" must be between ${minimumExperienceFitYears} and ${maximumExperienceFitYears}.`,
+            path: [key],
+          });
+        }
+      }
+      if (
+        criterion.min !== null &&
+        criterion.max !== null &&
+        criterion.min > criterion.max
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: '"min" must not exceed "max".',
+          path: ["min"],
+        });
+      }
+    }
   });
 
 export type SourcingSearchCriterion = z.infer<
   typeof sourcingSearchCriterionSchema
 >;
+
+/** `signal|<name>` -- the same identity `diffSourcingSearchSpecs` and the web
+ * view model key a criterion by. Exported so the scorer and the diff agree
+ * on one definition rather than each restating the string template. */
+export function sourcingSearchCriterionKey(
+  criterion: Pick<SourcingSearchCriterion, "kind" | "signal" | "text">,
+): string {
+  return criterion.kind === "signal"
+    ? `signal|${criterion.signal}`
+    : `judgement|${criterion.text}`;
+}
 
 function filterValueSet(filter: SourcingSearchFilter): readonly string[] {
   if (filter.values !== null) return filter.values;
@@ -395,6 +555,23 @@ export const sourcingSearchSpecSchema = z
         }
       }
     }
+
+    // Two criteria for the same signal would double-count it in the F7
+    // scorer's blend: `criterionKey` identity (`signal|<name>`) is what the
+    // diff and the scorer both key a criterion by, so refusing the duplicate
+    // here is what keeps that identity meaningful.
+    const seenSignals = new Set<SourcingSearchSignal>();
+    spec.ranking.forEach((criterion, index) => {
+      if (criterion.kind !== "signal" || criterion.signal === null) return;
+      if (seenSignals.has(criterion.signal)) {
+        context.addIssue({
+          code: "custom",
+          message: `Duplicate ranking criterion for signal "${criterion.signal}".`,
+          path: ["ranking", index, "signal"],
+        });
+      }
+      seenSignals.add(criterion.signal);
+    });
   });
 
 export type SourcingSearchSpec = z.infer<typeof sourcingSearchSpecSchema>;
@@ -468,15 +645,36 @@ export const sourcingSearchSpecJsonSchema = Object.freeze({
     rankingCriterion: {
       additionalProperties: false,
       properties: {
+        companyIds: {
+          items: { type: "integer" },
+          maxItems: maximumCriterionCompanyIds,
+          type: ["array", "null"],
+        },
         kind: { enum: ["signal", "judgement"], type: "string" },
+        max: { type: ["integer", "null"] },
+        min: { type: ["integer", "null"] },
         signal: { enum: [...sourcingSearchSignals], type: ["string", "null"] },
         text: {
           maxLength: maximumCriterionTextLength,
           type: ["string", "null"],
         },
+        values: {
+          items: { maxLength: 200, minLength: 1, type: "string" },
+          maxItems: maximumCriterionValues,
+          type: ["array", "null"],
+        },
         weight: { enum: [...sourcingSearchCriterionWeights], type: "string" },
       },
-      required: ["kind", "signal", "text", "weight"],
+      required: [
+        "kind",
+        "signal",
+        "text",
+        "weight",
+        "values",
+        "companyIds",
+        "min",
+        "max",
+      ],
       type: "object",
     },
   },

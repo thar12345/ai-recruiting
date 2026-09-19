@@ -1,0 +1,636 @@
+{
+  "schemaVersion": 1,
+  "asOfDateUtc": "2026-01-01",
+  "cases": [
+    {
+      "name": "no ranking criteria: null score, matchRank equals provider order",
+      "spec": { "filters": [], "ranking": [], "sort": "stable" },
+      "rows": [
+        { "providerRank": 1, "profileJson": {} },
+        { "providerRank": 2, "profileJson": {} },
+        { "providerRank": 3, "profileJson": {} }
+      ],
+      "expected": [
+        {
+          "providerRank": 1,
+          "matchRank": 1,
+          "matchScore": null,
+          "signalScores": {
+            "schemaVersion": 1,
+            "criteria": [],
+            "judgementPending": 0,
+            "facts": {
+              "trajectory": {
+                "label": "unknown",
+                "promotions": 0,
+                "spanMonths": null
+              },
+              "tenure": {
+                "averageMonths": null,
+                "currentMonths": null,
+                "employers": 0
+              }
+            }
+          }
+        },
+        {
+          "providerRank": 2,
+          "matchRank": 2,
+          "matchScore": null,
+          "signalScores": {
+            "schemaVersion": 1,
+            "criteria": [],
+            "judgementPending": 0,
+            "facts": {
+              "trajectory": {
+                "label": "unknown",
+                "promotions": 0,
+                "spanMonths": null
+              },
+              "tenure": {
+                "averageMonths": null,
+                "currentMonths": null,
+                "employers": 0
+              }
+            }
+          }
+        },
+        {
+          "providerRank": 3,
+          "matchRank": 3,
+          "matchScore": null,
+          "signalScores": {
+            "schemaVersion": 1,
+            "criteria": [],
+            "judgementPending": 0,
+            "facts": {
+              "trajectory": {
+                "label": "unknown",
+                "promotions": 0,
+                "spanMonths": null
+              },
+              "tenure": {
+                "averageMonths": null,
+                "currentMonths": null,
+                "employers": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a tied match score falls back to provider order",
+      "spec": {
+        "filters": [],
+        "ranking": [
+          {
+            "kind": "signal",
+            "signal": "school_set",
+            "text": null,
+            "values": ["Ivy U"],
+            "weight": "high"
+          }
+        ],
+        "sort": "stable"
+      },
+      "rows": [
+        {
+          "providerRank": 5,
+          "profileJson": { "schools": [{ "name": "Ivy U" }] }
+        },
+        {
+          "providerRank": 2,
+          "profileJson": { "schools": [{ "name": "Ivy U" }] }
+        }
+      ],
+      "expected": [
+        {
+          "providerRank": 5,
+          "matchRank": 2,
+          "matchScore": 100,
+          "signalScores": {
+            "schemaVersion": 1,
+            "criteria": [
+              {
+                "key": "signal|school_set",
+                "signal": "school_set",
+                "weight": "high",
+                "status": "scored",
+                "fulfilment": 1
+              }
+            ],
+            "judgementPending": 0,
+            "facts": {
+              "trajectory": {
+                "label": "unknown",
+                "promotions": 0,
+                "spanMonths": null
+              },
+              "tenure": {
+                "averageMonths": null,
+                "currentMonths": null,
+                "employers": 0
+              }
+            }
+          }
+        },
+        {
+          "providerRank": 2,
+          "matchRank": 1,
+          "matchScore": 100,
+          "signalScores": {
+            "schemaVersion": 1,
+            "criteria": [
+              {
+                "key": "signal|school_set",
+                "signal": "school_set",
+                "weight": "high",
+                "status": "scored",
+                "fulfilment": 1
+              }
+            ],
+            "judgementPending": 0,
+            "facts": {
+              "trajectory": {
+                "label": "unknown",
+                "promotions": 0,
+                "spanMonths": null
+              },
+              "tenure": {
+                "averageMonths": null,
+                "currentMonths": null,
+                "employers": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a promotion at one employer merges current and past entries into one whole-company tenure that is not reset, ignoring floored years_at_company_raw and company_headcount_latest even when present",
+      "spec": {
+        "filters": [],
+        "ranking": [
+          {
+            "kind": "signal",
+            "signal": "company_set",
+            "text": null,
+            "values": ["Globex"],
+            "weight": "high"
+          },
+          {
+            "kind": "signal",
+            "signal": "promotion_velocity",
+            "text": null,
+            "weight": "medium"
+          }
+        ],
+        "sort": "stable"
+      },
+      "rows": [
+        {
+          "providerRank": 1,
+          "profileJson": {
+            "currentEmployment": [
+              {
+                "companyId": 9,
+                "employerName": "Globex",
+                "title": "Senior Engineer",
+                "startDate": { "precision": "month", "value": "2020-01" },
+                "endDate": null,
+                "yearsAtCompanyRaw": 2,
+                "companyHeadcountLatest": 50000
+              }
+            ],
+            "pastEmployment": [
+              {
+                "companyId": 9,
+                "employerName": "Globex",
+                "title": "Engineer",
+                "startDate": { "precision": "month", "value": "2018-01" },
+                "endDate": { "precision": "month", "value": "2020-01" }
+              }
+            ]
+          }
+        }
+      ],
+      "expected": [
+        {
+          "providerRank": 1,
+          "matchRank": 1,
+          "matchScore": 66,
+          "signalScores": {
+            "schemaVersion": 1,
+            "criteria": [
+              {
+                "key": "signal|company_set",
+                "signal": "company_set",
+                "weight": "high",
+                "status": "scored",
+                "fulfilment": 1
+              },
+              {
+                "key": "signal|promotion_velocity",
+                "signal": "promotion_velocity",
+                "weight": "medium",
+                "status": "scored",
+                "fulfilment": 0.15
+              }
+            ],
+            "judgementPending": 0,
+            "facts": {
+              "trajectory": {
+                "label": "steady",
+                "promotions": 1,
+                "spanMonths": 95
+              },
+              "tenure": {
+                "averageMonths": 95,
+                "currentMonths": 95,
+                "employers": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "missing employment dates read as unknown and stay in the denominator (not excluded, not zero-by-default)",
+      "spec": {
+        "filters": [],
+        "ranking": [
+          {
+            "kind": "signal",
+            "signal": "experience_fit",
+            "text": null,
+            "min": 2,
+            "max": 5,
+            "weight": "low"
+          },
+          {
+            "kind": "signal",
+            "signal": "tenure_stability",
+            "text": null,
+            "weight": "low"
+          },
+          {
+            "kind": "signal",
+            "signal": "job_change_recency",
+            "text": null,
+            "weight": "low"
+          }
+        ],
+        "sort": "stable"
+      },
+      "rows": [
+        {
+          "providerRank": 1,
+          "profileJson": {
+            "currentEmployment": [
+              {
+                "companyId": 77,
+                "employerName": "NoDateCo",
+                "title": "PM",
+                "startDate": null,
+                "endDate": null
+              }
+            ]
+          }
+        }
+      ],
+      "expected": [
+        {
+          "providerRank": 1,
+          "matchRank": 1,
+          "matchScore": 0,
+          "signalScores": {
+            "schemaVersion": 1,
+            "criteria": [
+              {
+                "key": "signal|experience_fit",
+                "signal": "experience_fit",
+                "weight": "low",
+                "status": "unknown",
+                "fulfilment": 0
+              },
+              {
+                "key": "signal|tenure_stability",
+                "signal": "tenure_stability",
+                "weight": "low",
+                "status": "unknown",
+                "fulfilment": 0
+              },
+              {
+                "key": "signal|job_change_recency",
+                "signal": "job_change_recency",
+                "weight": "low",
+                "status": "unknown",
+                "fulfilment": 0
+              }
+            ],
+            "judgementPending": 0,
+            "facts": {
+              "trajectory": {
+                "label": "unknown",
+                "promotions": 0,
+                "spanMonths": null
+              },
+              "tenure": {
+                "averageMonths": null,
+                "currentMonths": null,
+                "employers": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a company_set signal with no values and no companyIds is not_scorable and excluded from the denominator",
+      "spec": {
+        "filters": [],
+        "ranking": [
+          {
+            "kind": "signal",
+            "signal": "company_set",
+            "text": null,
+            "weight": "high"
+          }
+        ],
+        "sort": "stable"
+      },
+      "rows": [
+        {
+          "providerRank": 1,
+          "profileJson": {
+            "currentEmployment": [
+              {
+                "companyId": 1,
+                "employerName": "Anyone",
+                "title": "Eng",
+                "startDate": null,
+                "endDate": null
+              }
+            ]
+          }
+        }
+      ],
+      "expected": [
+        {
+          "providerRank": 1,
+          "matchRank": 1,
+          "matchScore": null,
+          "signalScores": {
+            "schemaVersion": 1,
+            "criteria": [
+              {
+                "key": "signal|company_set",
+                "signal": "company_set",
+                "weight": "high",
+                "status": "not_scorable",
+                "fulfilment": 0
+              }
+            ],
+            "judgementPending": 0,
+            "facts": {
+              "trajectory": {
+                "label": "unknown",
+                "promotions": 0,
+                "spanMonths": null
+              },
+              "tenure": {
+                "averageMonths": null,
+                "currentMonths": null,
+                "employers": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a judgement-only spec scores nothing, counts judgementPending, and preserves provider order",
+      "spec": {
+        "filters": [],
+        "ranking": [
+          {
+            "kind": "judgement",
+            "signal": null,
+            "text": "Founder energy",
+            "weight": "high"
+          },
+          {
+            "kind": "judgement",
+            "signal": null,
+            "text": "Ex-Stripe DNA",
+            "weight": "medium"
+          }
+        ],
+        "sort": "stable"
+      },
+      "rows": [
+        { "providerRank": 1, "profileJson": {} },
+        { "providerRank": 2, "profileJson": {} }
+      ],
+      "expected": [
+        {
+          "providerRank": 1,
+          "matchRank": 1,
+          "matchScore": null,
+          "signalScores": {
+            "schemaVersion": 1,
+            "criteria": [],
+            "judgementPending": 2,
+            "facts": {
+              "trajectory": {
+                "label": "unknown",
+                "promotions": 0,
+                "spanMonths": null
+              },
+              "tenure": {
+                "averageMonths": null,
+                "currentMonths": null,
+                "employers": 0
+              }
+            }
+          }
+        },
+        {
+          "providerRank": 2,
+          "matchRank": 2,
+          "matchScore": null,
+          "signalScores": {
+            "schemaVersion": 1,
+            "criteria": [],
+            "judgementPending": 2,
+            "facts": {
+              "trajectory": {
+                "label": "unknown",
+                "promotions": 0,
+                "spanMonths": null
+              },
+              "tenure": {
+                "averageMonths": null,
+                "currentMonths": null,
+                "employers": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "title_match rewards a current-title substring, school_set scores a known but non-matching list",
+      "spec": {
+        "filters": [],
+        "ranking": [
+          {
+            "kind": "signal",
+            "signal": "title_match",
+            "text": null,
+            "values": ["Head of"],
+            "weight": "high"
+          },
+          {
+            "kind": "signal",
+            "signal": "school_set",
+            "text": null,
+            "values": ["Ivy League U"],
+            "weight": "low"
+          }
+        ],
+        "sort": "stable"
+      },
+      "rows": [
+        {
+          "providerRank": 1,
+          "profileJson": {
+            "currentEmployment": [
+              {
+                "companyId": 5,
+                "employerName": "Foo",
+                "title": "Head of Sales",
+                "startDate": { "precision": "month", "value": "2022-01" },
+                "endDate": null
+              }
+            ],
+            "pastEmployment": [
+              {
+                "companyId": 6,
+                "employerName": "Bar",
+                "title": "Sales Rep",
+                "startDate": { "precision": "month", "value": "2018-01" },
+                "endDate": { "precision": "month", "value": "2022-01" }
+              }
+            ],
+            "schools": [{ "name": "State College" }]
+          }
+        }
+      ],
+      "expected": [
+        {
+          "providerRank": 1,
+          "matchRank": 1,
+          "matchScore": 75,
+          "signalScores": {
+            "schemaVersion": 1,
+            "criteria": [
+              {
+                "key": "signal|title_match",
+                "signal": "title_match",
+                "weight": "high",
+                "status": "scored",
+                "fulfilment": 1
+              },
+              {
+                "key": "signal|school_set",
+                "signal": "school_set",
+                "weight": "low",
+                "status": "scored",
+                "fulfilment": 0
+              }
+            ],
+            "judgementPending": 0,
+            "facts": {
+              "trajectory": {
+                "label": "flat",
+                "promotions": 0,
+                "spanMonths": 95
+              },
+              "tenure": {
+                "averageMonths": 47,
+                "currentMonths": 47,
+                "employers": 2
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a past-only company_set match scores 0.6, below a current match's 1.0",
+      "spec": {
+        "filters": [],
+        "ranking": [
+          {
+            "kind": "signal",
+            "signal": "company_set",
+            "text": null,
+            "values": ["Acme"],
+            "weight": "high"
+          }
+        ],
+        "sort": "stable"
+      },
+      "rows": [
+        {
+          "providerRank": 1,
+          "profileJson": {
+            "pastEmployment": [
+              {
+                "companyId": 2002,
+                "employerName": "Acme",
+                "title": "Eng",
+                "startDate": { "precision": "month", "value": "2019-01" },
+                "endDate": { "precision": "month", "value": "2021-01" }
+              }
+            ]
+          }
+        }
+      ],
+      "expected": [
+        {
+          "providerRank": 1,
+          "matchRank": 1,
+          "matchScore": 60,
+          "signalScores": {
+            "schemaVersion": 1,
+            "criteria": [
+              {
+                "key": "signal|company_set",
+                "signal": "company_set",
+                "weight": "high",
+                "status": "scored",
+                "fulfilment": 0.6
+              }
+            ],
+            "judgementPending": 0,
+            "facts": {
+              "trajectory": {
+                "label": "flat",
+                "promotions": 0,
+                "spanMonths": 83
+              },
+              "tenure": {
+                "averageMonths": 23,
+                "currentMonths": null,
+                "employers": 1
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

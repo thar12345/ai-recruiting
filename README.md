@@ -1116,23 +1116,23 @@ remain separately controlled actions. A committed revocation blocks future
 admissions; it does not cancel an already admitted or in-flight provider
 effect.
 
-| Route                              | Current surface                                                                   |
-| ---------------------------------- | --------------------------------------------------------------------------------- |
-| `/`                                | redirects to the Roles workspace                                                  |
-| `/login`                           | sole public human product entry                                                   |
-| `/not-authorized`                  | generic Auth denial transition with logout                                        |
-| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                            |
-| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                              |
-| `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real, tool-free agent + approval; run inactive |
-| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                          |
-| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                 |
-| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                               |
-| `/triage`                          | grouped reply list and thread workspace                                           |
-| `/companies`                       | live persisted Company listing and detail links                                   |
-| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                              |
-| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence      |
-| `/settings/company-events`         | live attributed company-event CSV import and recent events                        |
-| `/dev/design-system` (development) | colour, typography, and component reference                                       |
+| Route                              | Current surface                                                                     |
+| ---------------------------------- | ----------------------------------------------------------------------------------- |
+| `/`                                | redirects to the Roles workspace                                                    |
+| `/login`                           | sole public human product entry                                                     |
+| `/not-authorized`                  | generic Auth denial transition with logout                                          |
+| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                              |
+| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                |
+| `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real, tool-free agent + approval + run + results |
+| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                            |
+| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                   |
+| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                 |
+| `/triage`                          | grouped reply list and thread workspace                                             |
+| `/companies`                       | live persisted Company listing and detail links                                     |
+| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                |
+| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence        |
+| `/settings/company-events`         | live attributed company-event CSV import and recent events                          |
+| `/dev/design-system` (development) | colour, typography, and component reference                                         |
 
 The chat-driven Sourcing rebuild's search spec, field catalog, compiler and
 diff (`packages/contracts/src/sourcing-search-spec.ts`,
@@ -1161,8 +1161,33 @@ is live too (F5): `private.set_sourcing_strategy_approval` points
 `app.strategies.latest_approved_version_id` at an exact version rather than a
 boolean, so any later edit or completed turn withdraws approval by arithmetic
 with no separate write, approving refuses an empty spec, and withdrawing is
-refused only while a search is active. Running a search itself remains an
-honest, disabled surface until F6 lands.
+refused only while a search is active. Running the search is live too (F6,
+PRO-256): Run compiles the approved version through the same F1 compiler,
+`private.request_sourcing_run` takes the strategy's row lock to serialize
+against approval and writes one durable run, job and outbox row, and
+`execute-sourcing-run-v1` -- `retries: 0`, never reclaiming an expired
+claim -- makes at most one paid Crust `POST /person/search` call per run
+through the adapter in `apps/workflows/src/lib/sourcing-run-search.ts`,
+selected only when the existing `CRUSTDATA_API_KEY` is configured. Returned
+profiles are normalized through an allow-list before
+`private.persist_sourcing_run_chunk` stores them and resolves each row's
+eligibility. The results table reads the newest completed run through its own
+independent, keyset-paginated Suspense boundary, so a slow or failed results
+page never blocks the strategy or Run cards above it.
+A completed run's table is code-ranked (F7, PRO-257), not AI-judged: a
+ranking criterion gained closed parameter slots (`values`/`companyIds` for
+`company_set`, `values` for `title_match`/`school_set`, `min`/`max` years for
+`experience_fit`), and the pure, deterministic
+`packages/application/src/sourcing-signal-scorer.ts` blends every scorable
+signal criterion's `0..1` fulfilment into a `0..100` `matchScore` and a dense
+`matchRank`, so a spec with no ranking criteria still degenerates to F6's
+provider order. It merges a person's dated job history into whole-company
+tenure across a promotion rather than resetting the way the provider's own
+per-position counter does, and always computes a Growth trajectory and Tenure
+fact pair the results table renders in two new columns alongside Match;
+judgement criteria stay unscored until F13 and are named as such. The
+normalizer's schema v2 keeps those employment dates, reading the shape an
+owner-authorized, bounded probe confirmed against the real account.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives
