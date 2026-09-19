@@ -2,7 +2,8 @@
 -- reachable: the dropped tables and functions do not exist, no surviving
 -- `private` function body still names one of them, and the eleven restored
 -- baseline shell tables carry exactly their baseline columns, plus F6's
--- three additive columns on `sourcing_runs` (20260918222914).
+-- three additive columns on `sourcing_runs` (20260918222914) and F7's three on
+-- `sourcing_run_results` (20260919120000).
 begin;
 
 select no_plan();
@@ -241,6 +242,9 @@ values
   ('sourcing_run_results', 13, 'contact_safety_check_id'),
   ('sourcing_run_results', 14, 'created_at'),
   ('sourcing_run_results', 15, 'reviewed_at'),
+  ('sourcing_run_results', 16, 'match_score'),
+  ('sourcing_run_results', 17, 'match_rank'),
+  ('sourcing_run_results', 18, 'signal_scores_json'),
   ('candidate_evaluations', 1, 'id'),
   ('candidate_evaluations', 2, 'sourcing_run_result_id'),
   ('candidate_evaluations', 3, 'role_id'),
