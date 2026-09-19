@@ -1,0 +1,151 @@
+import type {
+  SourcingRunSearchOutcome,
+  SourcingRunSearchPort,
+  SourcingRunSearchRequest,
+} from "@provena/application";
+
+/**
+ * What the fake sourcing run search adapter returns, named by what it
+ * decided rather than by which field carries it, following
+ * `sourcing-chat-fakes.ts`.
+ */
+export type SourcingRunSearchFakeScenario =
+  /** A fixed set of synthetic profile rows, as a real accepted response would carry. */
+  | "accepted"
+  /** An empty accepted response: the search ran and returned nobody. */
+  | "empty"
+  | "ambiguous"
+  | Readonly<{
+      errorCode:
+        | "provider_not_configured"
+        | "provider_invalid_request"
+        | "provider_authentication_failed"
+        | "provider_credits_exhausted"
+        | "provider_not_entitled"
+        | "provider_rate_limited"
+        | "provider_unavailable"
+        | "provider_timeout"
+        | "provider_response_malformed"
+        | "provider_response_oversized"
+        | "provider_response_over_cardinality";
+      kind: "failure";
+    }>;
+
+/** Two synthetic accepted-response profile rows. Names, ids and URLs are
+ * fixed synthetic replacements; this is not a captured provider response. */
+export const sourcingRunFakeAcceptedProfiles: readonly unknown[] =
+  Object.freeze([
+    Object.freeze({
+      basic_profile: Object.freeze({
+        current_title: "Founding Account Executive",
+        headline: "Sales @ Ramp",
+        location: "New York, NY",
+        name: "Jane Doe",
+      }),
+      crustdata_person_id: "crust-fake-1",
+      education: Object.freeze({
+        schools: Object.freeze([Object.freeze({ name: "NYU" })]),
+      }),
+      experience: Object.freeze({
+        employment_details: Object.freeze({
+          current: Object.freeze([
+            Object.freeze({ employer_name: "Ramp", title: "Founding AE" }),
+          ]),
+          past: Object.freeze([
+            Object.freeze({ employer_name: "Stripe", title: "SDR" }),
+          ]),
+        }),
+      }),
+      professional_network: Object.freeze({
+        profile_picture_permalink: "https://cdn.example.com/fixtures/jane.jpg",
+      }),
+      social_handles: Object.freeze({
+        professional_network_identifier: Object.freeze({
+          profile_url: "https://www.linkedin.com/in/jane-doe-fake",
+        }),
+      }),
+    }),
+    Object.freeze({
+      basic_profile: Object.freeze({
+        current_title: "Account Executive",
+        headline: "AE @ Notion",
+        location: "San Francisco, CA",
+        name: "Sam Rivera",
+      }),
+      crustdata_person_id: null,
+      education: Object.freeze({ schools: Object.freeze([]) }),
+      experience: Object.freeze({
+        employment_details: Object.freeze({
+          current: Object.freeze([
+            Object.freeze({ employer_name: "Notion", title: "AE" }),
+          ]),
+          past: Object.freeze([]),
+        }),
+      }),
+      professional_network: Object.freeze({}),
+      social_handles: Object.freeze({
+        professional_network_identifier: Object.freeze({
+          profile_url: "https://www.linkedin.com/in/sam-rivera-fake",
+        }),
+      }),
+    }),
+  ]);
+
+/** Deterministic fake used only through explicit test composition. Never
+ * calls Crustdata or any network. */
+export class FakeSourcingRunSearch implements SourcingRunSearchPort {
+  readonly provider = "crust" as const;
+  readonly requests: SourcingRunSearchRequest[] = [];
+  #scenario: SourcingRunSearchFakeScenario;
+  #creditsUsedMilli: number | null;
+
+  constructor(
+    scenario: SourcingRunSearchFakeScenario = "accepted",
+    creditsUsedMilli: number | null = 1500,
+  ) {
+    this.#scenario = scenario;
+    this.#creditsUsedMilli = creditsUsedMilli;
+  }
+
+  setScenario(scenario: SourcingRunSearchFakeScenario): void {
+    this.#scenario = scenario;
+  }
+
+  search: SourcingRunSearchPort["search"] = async (request) => {
+    this.requests.push(request);
+    const scenario = this.#scenario;
+    const metadata = Object.freeze({
+      creditsUsedMilli: this.#creditsUsedMilli,
+    });
+
+    if (typeof scenario === "object") {
+      return Object.freeze({
+        dispatched: true,
+        errorCode: scenario.errorCode,
+        metadata,
+        outcome: "failed" as const,
+      }) satisfies SourcingRunSearchOutcome;
+    }
+
+    if (scenario === "ambiguous") {
+      return Object.freeze({
+        dispatched: true,
+        metadata,
+        outcome: "ambiguous" as const,
+      }) satisfies SourcingRunSearchOutcome;
+    }
+
+    return Object.freeze({
+      dispatched: true,
+      metadata,
+      outcome: "accepted" as const,
+      profiles:
+        scenario === "empty"
+          ? Object.freeze([])
+          : sourcingRunFakeAcceptedProfiles.slice(
+              0,
+              Math.min(request.limit, sourcingRunFakeAcceptedProfiles.length),
+            ),
+    }) satisfies SourcingRunSearchOutcome;
+  };
+}

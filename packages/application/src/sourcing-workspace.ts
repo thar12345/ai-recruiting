@@ -3,11 +3,10 @@
  * remove one filter chip by hand.
  *
  * F2 proves database round-tripping with no AI: nothing here drafts a
- * strategy or calls a provider. Chat turns and the latest run are the
- * ticket's placeholders -- `turns` is always empty and `latestRun` is always
- * null until F3 and F6 give them a source. A Role with no strategy root reads
- * as an empty strategy rather than an error, because nothing creates one yet:
- * a human edit needs a base version, and F3's agent turn is the first writer.
+ * strategy or calls a provider. `turns` is always empty until F3 gives it a
+ * source. A Role with no strategy root reads as an empty strategy rather than
+ * an error, because nothing creates one yet: a human edit needs a base
+ * version, and F3's agent turn is the first writer.
  *
  * The server computes the new spec; the browser never posts one. Removing a
  * chip re-reads the workspace, removes the value in pure code, re-validates
@@ -17,7 +16,11 @@
  */
 
 import {
+  sourcingRunFailureCodes,
+  sourcingRunStatuses,
   sourcingSearchSpecSchema,
+  type SourcingRunFailureCode,
+  type SourcingRunStatus,
   type SourcingSearchSpec,
 } from "@provena/contracts";
 
@@ -69,6 +72,21 @@ export type SourcingStrategyApprovalSnapshot = Readonly<{
   versionNumber: number;
 }>;
 
+/** F6. The Role's newest `crust_search` run, of any status -- the tab's Run
+ * card reads its own status and counts from this, independently of whether
+ * that run ever completed. */
+export type SourcingRunSummarySnapshot = Readonly<{
+  batchSize: number;
+  completedAt: Date | null;
+  createdAt: Date;
+  failureCode: SourcingRunFailureCode | null;
+  id: string;
+  netNewCount: number;
+  returnedCount: number;
+  runNumber: number;
+  status: SourcingRunStatus;
+}>;
+
 export type SourcingWorkspaceSnapshot = Readonly<{
   /** Null while the approval pointer is unset, or points at an old version. */
   approval: SourcingStrategyApprovalSnapshot | null;
@@ -76,8 +94,8 @@ export type SourcingWorkspaceSnapshot = Readonly<{
   currentVersion: SourcingStrategyVersionSnapshot | null;
   currentVersionId: string | null;
   latestApprovedVersionId: string | null;
-  /** F6's placeholder: no run exists until that feature lands. */
-  latestRun: null;
+  /** Null until a `crust_search` run has ever been requested for this Role. */
+  latestRun: SourcingRunSummarySnapshot | null;
   lockVersion: bigint | null;
   /** The A2 operand this door re-checks rather than trusts from a lock. */
   roleBrainApproved: boolean;
@@ -99,6 +117,20 @@ export type SourcingWorkspacePortVersion = Readonly<{
   source: string;
   spec: unknown;
   versionNumber: number;
+}>;
+
+/** What the database handed back for the latest run, before its status and
+ * failure code have been narrowed. */
+export type SourcingWorkspacePortLatestRun = Readonly<{
+  batchSize: number;
+  completedAt: Date | null;
+  createdAt: Date;
+  failureCode: string | null;
+  id: string;
+  netNewCount: number;
+  returnedCount: number;
+  runNumber: number;
+  status: string;
 }>;
 
 /** What the database handed back for the approval pointer, before parsing. */
@@ -131,6 +163,7 @@ export type LoadSourcingWorkspacePortResult =
       currentVersion: SourcingWorkspacePortVersion | null;
       currentVersionId: string | null;
       latestApprovedVersionId: string | null;
+      latestRun: SourcingWorkspacePortLatestRun | null;
       lockVersion: bigint | null;
       outcome: "loaded";
       roleBrainApproved: boolean;
@@ -315,6 +348,40 @@ function readTurnStatus(value: string): SourcingChatTurnStatus {
   return value as SourcingChatTurnStatus;
 }
 
+function readRunStatus(value: string): SourcingRunStatus {
+  if (!(sourcingRunStatuses as readonly string[]).includes(value)) {
+    throw new Error(`Unknown sourcing run status: ${value}`);
+  }
+  return value as SourcingRunStatus;
+}
+
+function readRunFailureCode(
+  value: string | null,
+): SourcingRunFailureCode | null {
+  if (value === null) return null;
+  if (!(sourcingRunFailureCodes as readonly string[]).includes(value)) {
+    throw new Error(`Unknown sourcing run failure code: ${value}`);
+  }
+  return value as SourcingRunFailureCode;
+}
+
+function toLatestRunSnapshot(
+  latestRun: SourcingWorkspacePortLatestRun | null,
+): SourcingRunSummarySnapshot | null {
+  if (latestRun === null) return null;
+  return Object.freeze({
+    batchSize: latestRun.batchSize,
+    completedAt: latestRun.completedAt,
+    createdAt: latestRun.createdAt,
+    failureCode: readRunFailureCode(latestRun.failureCode),
+    id: latestRun.id,
+    netNewCount: latestRun.netNewCount,
+    returnedCount: latestRun.returnedCount,
+    runNumber: latestRun.runNumber,
+    status: readRunStatus(latestRun.status),
+  });
+}
+
 function toTurnSnapshot(
   turn: SourcingWorkspacePortTurn,
 ): SourcingChatTurnSnapshot {
@@ -373,7 +440,7 @@ function toSnapshot(
           }),
     currentVersionId: result.currentVersionId,
     latestApprovedVersionId: result.latestApprovedVersionId,
-    latestRun: null,
+    latestRun: toLatestRunSnapshot(result.latestRun),
     lockVersion: result.lockVersion,
     roleBrainApproved: result.roleBrainApproved,
     runActive: result.runActive,

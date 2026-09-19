@@ -50,6 +50,7 @@ describe("outbox event registry", () => {
       "provena/role-sending.setup.requested.v1",
       "provena/sending.reconcile.requested.v1",
       "provena/sourcing-chat.turn.requested.v1",
+      "provena/sourcing-run.requested.v1",
       "provena/triage-classification.run.requested.v1",
       "provena/triage-reply.send.requested.v1",
       "provena/webhook.process.requested.v1",
@@ -121,6 +122,35 @@ describe("outbox event registry", () => {
       // The message text is reloaded in the claim; a strict envelope is what
       // keeps it off this event.
       { ...payload, message: "Find founding AEs at Ramp" },
+    ]) {
+      expect(validateOutboxEvent(name, 1, invalid)).toMatchObject({
+        ok: false,
+      });
+    }
+  });
+
+  it("routes a sourcing run request through the generic bulk lane on identifiers alone", () => {
+    const name = "provena/sourcing-run.requested.v1";
+    const payload = envelope({
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(validateOutboxEvent(name, 1, payload)).toMatchObject({
+      ok: true,
+      value: { lane: "bulk" },
+    });
+    expect(genericOutboxEventNames).toContain(name);
+    expect(a2OutboxEventNames).not.toContain(name);
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(name);
+
+    for (const invalid of [
+      { ...payload, companyId: null },
+      { ...payload, roleId: null },
+      { ...payload, outboxEventId: null },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      // The compiled filter tree and batch size are reloaded from the pinned
+      // run row in the claim; a strict envelope is what keeps them off this
+      // event.
+      { ...payload, batchSize: 300 },
     ]) {
       expect(validateOutboxEvent(name, 1, invalid)).toMatchObject({
         ok: false,
@@ -354,6 +384,7 @@ describe("outbox event registry", () => {
       "provena/role-sending.setup.requested.v1",
       "provena/sending.reconcile.requested.v1",
       "provena/sourcing-chat.turn.requested.v1",
+      "provena/sourcing-run.requested.v1",
       "provena/triage-classification.run.requested.v1",
       "provena/triage-reply.send.requested.v1",
       "provena/webhook.process.requested.v1",
@@ -396,6 +427,7 @@ describe("outbox event registry", () => {
       "provena/role-sending.setup.requested.v1": true,
       "provena/sending.reconcile.requested.v1": true,
       "provena/sourcing-chat.turn.requested.v1": true,
+      "provena/sourcing-run.requested.v1": true,
       "provena/triage-classification.run.requested.v1": true,
       "provena/triage-reply.send.requested.v1": true,
       "provena/webhook.process.requested.v1": true,
