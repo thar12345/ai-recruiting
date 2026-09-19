@@ -423,6 +423,20 @@ async function removeFixture(owner: Client, input: RunFixture): Promise<void> {
       `delete from app.people where current_headline is not null
          and (current_company_name = 'Ramp' or current_company_name = 'Notion')`,
     );
+    // The shared global Crust connection persist_sourcing_run_chunk creates
+    // (or reuses) on demand: other integration checks -- provider-reconcile-
+    // preflight and verify-enrichment-integration's own exclusivity proof --
+    // require this row to be absent before they run, exactly as this check
+    // never assumes it already exists.
+    await owner.query(
+      `delete from app.provider_connections
+       where provider = 'crust' and scope_type = 'global' and scope_key = 'global'`,
+    );
+    // claim_sourcing_run's one real admit_crust_token_rate call debits the
+    // same shared singleton those same two checks also require empty at
+    // their own start, exactly as their own account-wide token-pace
+    // exercises leave it when they finish.
+    await owner.query("delete from app.crust_token_rate_gate where singleton");
     await owner.query(
       `delete from app.outbox_events where aggregate_id in (
          select id from app.sourcing_runs where role_id = $1::uuid

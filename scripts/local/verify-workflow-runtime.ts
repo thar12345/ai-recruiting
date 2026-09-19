@@ -1505,11 +1505,18 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyCompanyBrainRetryDispatch();
     await verifyRoleBrainGeneration();
     await verifyRoleBrainDiff();
-    await verifySourcingRun();
     await verifyEnrichment();
     await verifyEnrollmentControl();
     await verifySendingWebhook();
     await verifyOutreachProductionJourney();
+    // Last: it creates, then fully removes, the same shared global Crust
+    // provider_connections row and crust_token_rate_gate singleton
+    // verifyEnrichment's own exclusivity proof and provider-reconcile-
+    // preflight each require to be absent when they start. Running after
+    // both also keeps verifyEnrichment's fixed-clock discovery-timing
+    // assertions first in line, unaffected by the wall-clock time this
+    // check's own worker attempt spends.
+    await verifySourcingRun();
     const reconcileFixture = await runWorkflowRuntimeCheck(
       "provider-reconcile-preflight",
       openProviderReconcileFixture,
