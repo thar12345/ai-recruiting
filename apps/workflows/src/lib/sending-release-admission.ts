@@ -37,12 +37,11 @@ export function bindSendingReleaseEffectAdmission<T extends object>(
   store: T,
   admission: SendingReleaseEffectAdmissionPort,
 ): T & SendingReleaseEffectAdmissionPort {
-  return new Proxy(store as T & SendingReleaseEffectAdmissionPort, {
-    get(target, property) {
-      if (property === "admit") return admission.admit;
-      return Reflect.get(target, property, target);
-    },
-  });
+  const ports = { ...store };
+  Reflect.deleteProperty(ports, "admissionPolicy");
+  const bound = Object.assign(ports, admission);
+  Object.freeze(bound);
+  return bound;
 }
 
 /**
@@ -56,8 +55,18 @@ export function createSendingReleaseEffectAdmission(
     | "instantlyApiKey"
     | "instantlyProviderExecutionEnabled"
     | "sendingReleaseEnabled"
+    | "sendingScopedAcceptance"
   >,
-  store: SendingReleaseEffectAdmissionStore | null,
+  store:
+    | (SendingReleaseEffectAdmissionStore &
+        Partial<{
+          admitScopedSendingControl(
+            request: SendingReleaseEffectAdmissionStoreRequest & {
+              grantId: string;
+            },
+          ): Promise<SendingReleaseEffectAdmissionResult>;
+        }>)
+    | null,
 ): SendingReleaseEffectAdmissionPort {
   if (
     !config.instantlyProviderExecutionEnabled ||
@@ -65,9 +74,33 @@ export function createSendingReleaseEffectAdmission(
     config.instantlyApiKey === undefined ||
     store === null
   )
-    return unavailableSendingReleaseEffectAdmission;
+    return config.sendingScopedAcceptance === undefined
+      ? unavailableSendingReleaseEffectAdmission
+      : Object.freeze({
+          admissionPolicy: "scoped_acceptance_v1" as const,
+          admit: unavailableSendingReleaseEffectAdmission.admit,
+        });
 
   const providerCredentialSha256 = credentialSha256(config.instantlyApiKey);
+  const scoped = config.sendingScopedAcceptance;
+  if (scoped !== undefined)
+    return Object.freeze({
+      admissionPolicy: "scoped_acceptance_v1" as const,
+      admit: (request: SendingReleaseEffectAdmissionRequest) =>
+        request.operation === "lead_resume" ||
+        typeof store.admitScopedSendingControl !== "function"
+          ? Promise.resolve({ outcome: "unavailable" as const })
+          : store.admitScopedSendingControl({
+              grantId: scoped.grantId,
+              controlRequestId: request.controlRequestId,
+              expectedClaimToken: request.ownerToken,
+              expectedClaimGeneration: request.ownerGeneration,
+              expectedEffectClaimToken: request.effectToken,
+              expectedEffectClaimGeneration: request.effectGeneration,
+              providerCredentialSha256,
+              correlationId: request.correlationId,
+            }),
+    });
   return Object.freeze({
     admit: (request: SendingReleaseEffectAdmissionRequest) =>
       store.admitSendingReleaseEffect({

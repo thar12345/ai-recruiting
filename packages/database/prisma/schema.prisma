@@ -159,6 +159,8 @@ model campaign_memberships {
   send_release_batch_members                                                                                                        send_release_batch_members[]
   sequence_enrollments_sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships sequence_enrollments[]           @relation("sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships")
 
+  scoped_sending_grant_members scoped_sending_grant_members?
+
   @@unique([campaign_id, candidacy_id], map: "campaign_memberships_campaign_candidacy_key")
   @@unique([id, campaign_id, candidacy_id], map: "campaign_memberships_id_campaign_candidacy_key")
   @@unique([id, candidacy_id], map: "campaign_memberships_id_candidacy_key")
@@ -286,6 +288,8 @@ model campaign_versions {
   send_release_batches                                                                              send_release_batches[]
   sequence_send_plans                                                                               sequence_send_plans[]
 
+  scoped_sending_grants scoped_sending_grants[]
+
   @@unique([campaign_id, version_number], map: "campaign_versions_campaign_version_key")
   @@unique([id, campaign_id, company_id], map: "campaign_versions_id_campaign_company_key")
   @@unique([id, campaign_id], map: "campaign_versions_id_campaign_key")
@@ -324,6 +328,8 @@ model campaigns {
   provider_campaigns                                                               provider_campaigns[]
   replies                                                                          replies[]
   send_release_batches                                                             send_release_batches[]
+
+  scoped_sending_grants scoped_sending_grants?
 
   @@unique([id, company_id], map: "campaigns_id_company_key")
   @@unique([id, role_id, company_id], map: "campaigns_id_role_company_key")
@@ -686,6 +692,8 @@ model contact_methods {
   send_release_batch_members                                                                     send_release_batch_members[]
   sequence_enrollments                                                                           sequence_enrollments[]
   triggered_suppression_applications                                                             triggered_suppression_applications[]
+
+  scoped_sending_grant_members scoped_sending_grant_members[]
 
   @@unique([id, person_id], map: "contact_methods_id_person_key")
   @@unique([person_id, normalized_value], map: "contact_methods_person_normalized_key")
@@ -1614,6 +1622,9 @@ model members {
   triage_edge_cases                                                       triage_edge_cases[]
   triage_reply_sends                                                      triage_reply_sends[]
 
+  scoped_sending_grant_revocations scoped_sending_grant_revocations[]
+  scoped_sending_grants            scoped_sending_grants[]
+
   @@index([status, email])
   @@schema("app")
 }
@@ -2044,6 +2055,8 @@ model provider_connections {
   triage_reply_sends                                                                        triage_reply_sends[]
   webhook_dedupe_keys                                                                       webhook_dedupe_keys[]
   webhook_inbox                                                                             webhook_inbox[]
+
+  scoped_sending_grants scoped_sending_grants[]
 
   @@unique([id, provider])
   @@unique([provider, scope_type, scope_key], map: "provider_connections_provider_scope_key")
@@ -2605,6 +2618,8 @@ model sending_inboxes {
   sequence_enrollments              sequence_enrollments[]
   triage_reply_sends                triage_reply_sends[]
 
+  scoped_sending_grants scoped_sending_grants[]
+
   @@unique([id, company_id, provider_connection_id], map: "sending_inboxes_id_company_connection_key")
   @@unique([id, company_id], map: "sending_inboxes_id_company_key")
   @@index([sending_domain_id, warmup_status], map: "sending_inboxes_domain_warmup_idx")
@@ -2657,6 +2672,8 @@ model sequence_enrollments {
   sequence_send_plans                                                                                                               sequence_send_plans[]
   sequence_slot_fulfillments                                                                                                        sequence_slot_fulfillments[]
   sequence_step_executions                                                                                                          sequence_step_executions[]
+
+  scoped_sending_enrollment_bindings scoped_sending_enrollment_bindings?
 
   @@unique([provider_connection_id, idempotency_key], map: "sequence_enrollments_connection_idempotency_key")
   @@unique([id, campaign_version_id, provider_connection_id, channel, candidacy_id], map: "sequence_enrollments_id_execution_scope_key")
@@ -3678,6 +3695,8 @@ model provider_campaigns {
   sending_release_effect_admissions                                                                                                   sending_release_effect_admissions[]
   sequence_send_plans                                                                                                                 sequence_send_plans[]
 
+  scoped_sending_grants scoped_sending_grants?
+
   @@unique([authorized_transition_id, id], map: "provider_campaigns_authorized_transition_key")
   @@unique([id, campaign_id], map: "provider_campaigns_id_campaign_key")
   @@unique([id, campaign_id, role_id, company_id], map: "provider_campaigns_id_scope_key")
@@ -3777,6 +3796,10 @@ model provider_campaign_control_requests {
   send_release_not_dispatched_settlements       send_release_not_dispatched_settlements?
   sending_release_effect_admissions             sending_release_effect_admissions?
   sequence_send_plans                           sequence_send_plans[]
+
+  scoped_sending_stop_receipts     scoped_sending_stop_receipts?
+  scoped_sending_effect_admissions scoped_sending_effect_admissions[]
+  scoped_sending_campaign_bindings scoped_sending_campaign_bindings?
 
   @@unique([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_ordinal_key")
   @@index([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_lane_idx")
@@ -4267,6 +4290,162 @@ enum company_fact_source {
   crunchbase
   web_research
   member
+
+  @@schema("app")
+}
+
+model scoped_sending_campaign_bindings {
+  grant_id                           String                             @id @db.Uuid
+  external_campaign_id               String                             @unique
+  create_control_request_id          String                             @unique @db.Uuid
+  bound_at                           DateTime                           @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  scoped_sending_grants              scoped_sending_grants              @relation(fields: [grant_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_campaign_bindings_grant_id_fkey")
+  provider_campaign_control_requests provider_campaign_control_requests @relation(fields: [create_control_request_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_campaign_bindings_create_control_request_id_fkey")
+
+  @@schema("app")
+}
+
+model scoped_sending_effect_admissions {
+  id                                 String                             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  grant_id                           String                             @db.Uuid
+  control_request_id                 String                             @db.Uuid
+  owner_token                        String                             @db.Uuid
+  owner_generation                   BigInt
+  effect_token                       String                             @db.Uuid
+  effect_generation                  BigInt
+  effect_key                         String
+  valid_until                        DateTime                           @db.Timestamptz(6)
+  correlation_id                     String                             @db.Uuid
+  admitted_at                        DateTime                           @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  scoped_sending_grants              scoped_sending_grants              @relation(fields: [grant_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_effect_admissions_grant_id_fkey")
+  provider_campaign_control_requests provider_campaign_control_requests @relation(fields: [control_request_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_effect_admissions_control_request_id_fkey")
+
+  @@unique([control_request_id, owner_token, owner_generation, effect_token, effect_generation], map: "scoped_sending_admission_attempt_key")
+  @@schema("app")
+}
+
+model scoped_sending_enrollment_bindings {
+  grant_id                     String                        @db.Uuid
+  campaign_membership_id       String                        @db.Uuid
+  enrollment_id                String                        @unique @db.Uuid
+  bound_at                     DateTime                      @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  scoped_sending_grant_members scoped_sending_grant_members  @relation(fields: [grant_id, campaign_membership_id], references: [grant_id, campaign_membership_id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_enrollment_member_fkey")
+  sequence_enrollments         sequence_enrollments          @relation(fields: [enrollment_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_enrollment_bindings_enrollment_id_fkey")
+  scoped_sending_lead_bindings scoped_sending_lead_bindings?
+
+  @@id([grant_id, campaign_membership_id])
+  @@schema("app")
+}
+
+model scoped_sending_grant_days {
+  grant_id                String                @db.Uuid
+  policy_day              DateTime              @db.Date
+  opens_at                DateTime              @db.Timestamptz(6)
+  closes_at               DateTime              @db.Timestamptz(6)
+  daily_allowance_ceiling Int                   @db.SmallInt
+  scoped_sending_grants   scoped_sending_grants @relation(fields: [grant_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_grant_days_grant_id_fkey")
+
+  @@id([grant_id, policy_day])
+  @@schema("app")
+}
+
+model scoped_sending_grant_members {
+  grant_id                           String                              @db.Uuid
+  campaign_membership_id             String                              @unique @db.Uuid
+  contact_method_id                  String                              @db.Uuid
+  contact_value                      String
+  reserved_liability                 Int                                 @default(3) @db.SmallInt
+  scoped_sending_grants              scoped_sending_grants               @relation(fields: [grant_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_grant_members_grant_id_fkey")
+  campaign_memberships               campaign_memberships                @relation(fields: [campaign_membership_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_grant_members_campaign_membership_id_fkey")
+  contact_methods                    contact_methods                     @relation(fields: [contact_method_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_grant_members_contact_method_id_fkey")
+  scoped_sending_enrollment_bindings scoped_sending_enrollment_bindings?
+
+  @@id([grant_id, campaign_membership_id])
+  @@schema("app")
+}
+
+model scoped_sending_grant_revocations {
+  grant_id              String                @id @db.Uuid
+  revoked_by_member_id  String                @db.Uuid
+  revoked_at            DateTime              @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  reason                String
+  idempotency_key       String                @unique @db.Uuid
+  correlation_id        String                @db.Uuid
+  scoped_sending_grants scoped_sending_grants @relation(fields: [grant_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_grant_revocations_grant_id_fkey")
+  members               members               @relation(fields: [revoked_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_grant_revocations_revoked_by_member_id_fkey")
+
+  @@schema("app")
+}
+
+model scoped_sending_grants {
+  id                               String                             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  policy_kind                      String                             @default("scoped_acceptance_v1")
+  campaign_id                      String                             @unique @db.Uuid
+  sending_inbox_id                 String                             @db.Uuid
+  provider_campaign_id             String                             @unique @db.Uuid
+  provider_connection_id           String                             @db.Uuid
+  source_version_id                String                             @db.Uuid
+  source_generation                BigInt
+  provider_workspace_key           String
+  provider_credential_sha256       String
+  payload_sha256                   String
+  policy_snapshot                  Json
+  member_count                     Int                                @db.SmallInt
+  lifetime_liability_limit         Int                                @db.SmallInt
+  valid_from                       DateTime                           @db.Timestamptz(6)
+  valid_until                      DateTime                           @db.Timestamptz(6)
+  approved_by_member_id            String                             @db.Uuid
+  approved_at                      DateTime                           @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  idempotency_key                  String                             @unique @db.Uuid
+  request_sha256                   String
+  correlation_id                   String                             @db.Uuid
+  campaigns                        campaigns                          @relation(fields: [campaign_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_grants_campaign_id_fkey")
+  sending_inboxes                  sending_inboxes                    @relation(fields: [sending_inbox_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_grants_sending_inbox_id_fkey")
+  provider_campaigns               provider_campaigns                 @relation(fields: [provider_campaign_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_grants_provider_campaign_id_fkey")
+  provider_connections             provider_connections               @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_grants_provider_connection_id_fkey")
+  campaign_versions                campaign_versions                  @relation(fields: [source_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_grants_source_version_id_fkey")
+  members                          members                            @relation(fields: [approved_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_grants_approved_by_member_id_fkey")
+  scoped_sending_grant_members     scoped_sending_grant_members[]
+  scoped_sending_grant_days        scoped_sending_grant_days[]
+  scoped_sending_grant_revocations scoped_sending_grant_revocations?
+  scoped_sending_campaign_bindings scoped_sending_campaign_bindings?
+  scoped_sending_stop_obligations  scoped_sending_stop_obligations[]
+  scoped_sending_effect_admissions scoped_sending_effect_admissions[]
+
+  @@unique([id, campaign_id, sending_inbox_id, provider_campaign_id, provider_connection_id], map: "scoped_sending_grants_scope_key")
+  @@schema("app")
+}
+
+model scoped_sending_lead_bindings {
+  enrollment_id                      String                             @id @db.Uuid
+  external_lead_id                   String                             @unique
+  bound_at                           DateTime                           @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  scoped_sending_enrollment_bindings scoped_sending_enrollment_bindings @relation(fields: [enrollment_id], references: [enrollment_id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_lead_bindings_enrollment_id_fkey")
+
+  @@schema("app")
+}
+
+model scoped_sending_stop_obligations {
+  id                           String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  grant_id                     String                        @db.Uuid
+  policy_day                   DateTime                      @db.Date
+  reason                       String
+  due_at                       DateTime                      @db.Timestamptz(6)
+  created_at                   DateTime                      @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  scoped_sending_grants        scoped_sending_grants         @relation(fields: [grant_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_stop_obligations_grant_id_fkey")
+  scoped_sending_stop_receipts scoped_sending_stop_receipts?
+
+  @@unique([grant_id, policy_day, reason], map: "scoped_sending_stop_obligations_grant_id_policy_day_reason_key")
+  @@schema("app")
+}
+
+model scoped_sending_stop_receipts {
+  obligation_id                      String                             @id @db.Uuid
+  control_request_id                 String                             @unique @db.Uuid
+  resolution                         String
+  confirmed_at                       DateTime                           @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  scoped_sending_stop_obligations    scoped_sending_stop_obligations    @relation(fields: [obligation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_stop_receipts_obligation_id_fkey")
+  provider_campaign_control_requests provider_campaign_control_requests @relation(fields: [control_request_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "scoped_sending_stop_receipts_control_request_id_fkey")
 
   @@schema("app")
 }

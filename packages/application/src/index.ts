@@ -1725,3 +1725,6 @@ export {
   type UnmatchedReplyReadPort,
   type UnmatchedReplyStorePort,
 } from "./triage/unmatched.ts";
+
+export { runScopedSendingStop } from "./scoped-sending-stop.ts";
+export type { ScopedSendingStopStore } from "./scoped-sending-stop.ts";

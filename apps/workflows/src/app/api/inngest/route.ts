@@ -70,6 +70,7 @@ import { createSendTriageReply } from "../../../inngest/send-triage-reply";
 import {
   createSendingInfrastructure,
   createSendingCampaign,
+  createScopedSendingCampaign,
   createSendingEnrollmentControl,
   createSendingReleaseCampaign,
   instantlyTelemetry,
@@ -105,6 +106,10 @@ import {
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
+import { bindScopedSendingDatabase } from "../../../lib/scoped-sending-database";
+import { createScopedSendingStopRecovery } from "../../../lib/scoped-sending-stop";
+import { createScopedSendingStopSweep } from "../../../inngest/scoped-sending-stop";
+
 type Method = "GET" | "POST" | "PUT";
 
 function unavailableResponse(): Response {
@@ -116,10 +121,11 @@ function unavailableResponse(): Response {
 
 function createHandlers(config: WorkflowsConfig) {
   const client = createInngestClient(config);
-  const database = createDatabase(config.workerDatabaseUrl, {
+  const rawDatabase = createDatabase(config.workerDatabaseUrl, {
     campaignBodySanitizer,
     runtime: "worker",
   });
+  const database = bindScopedSendingDatabase(rawDatabase, config);
   const extractor =
     config.openAiApiKey === undefined
       ? unavailableRoleBrainExtractor
@@ -150,13 +156,34 @@ function createHandlers(config: WorkflowsConfig) {
     fetchApi: fetch,
     telemetry: instantlyTelemetry,
   });
-  const sendingCampaign = createSendingCampaign(config, { fetchApi: fetch });
+  const scopedCampaign = createScopedSendingCampaign(
+    config,
+    { fetchApi: fetch },
+    database,
+  );
+  const sendingCampaign =
+    config.sendingScopedAcceptance === undefined
+      ? createSendingCampaign(config, { fetchApi: fetch })
+      : config.snd06InactiveCampaignEnabled
+        ? scopedCampaign
+        : null;
   const sendingEnrollmentControl = createSendingEnrollmentControl(config, {
     fetchApi: fetch,
   });
-  const sendingReleaseCampaign = createSendingReleaseCampaign(config, {
-    fetchApi: fetch,
-  });
+  const sendingReleaseCampaign =
+    config.sendingScopedAcceptance === undefined
+      ? createSendingReleaseCampaign(config, { fetchApi: fetch })
+      : config.sendingReleaseEnabled
+        ? scopedCampaign
+        : null;
+  const scopedStops =
+    config.sendingScopedAcceptance === undefined
+      ? null
+      : createScopedSendingStopRecovery({
+          grantId: config.sendingScopedAcceptance.grantId,
+          database,
+          provider: createSendingDayProvider(config, fetch),
+        });
   const releaseAdmissionStore = database as typeof database &
     Partial<SendingReleaseEffectAdmissionStore>;
   const sendingReleaseAdmission = createSendingReleaseEffectAdmission(
@@ -187,6 +214,9 @@ function createHandlers(config: WorkflowsConfig) {
     store: sendingDayAuthorizationStoreFor(database),
     releaseAdmission: sendingReleaseAdmission,
     recovery: sendingDayRecovery,
+    ...(config.sendingScopedAcceptance === undefined
+      ? {}
+      : { scopedStore: database, provider: scopedCampaign }),
   });
   const sendingWebhookRecovery = createSendingWebhookRecoveryRuntime(
     config,
@@ -234,6 +264,7 @@ function createHandlers(config: WorkflowsConfig) {
           sendingInfrastructure,
           undefined,
           crustDiscovery,
+          { observeSendingOnly: config.sendingScopedAcceptance !== undefined },
         ),
         createReconcileSending(
           client,
@@ -272,7 +303,13 @@ function createHandlers(config: WorkflowsConfig) {
             store: database,
           },
         ),
-        createProvisionRoleSending(client, database, sendingInfrastructure),
+        createProvisionRoleSending(
+          client,
+          database,
+          config.sendingScopedAcceptance === undefined
+            ? sendingInfrastructure
+            : null,
+        ),
         createLaunchCampaign(
           client,
           database,
@@ -301,6 +338,7 @@ function createHandlers(config: WorkflowsConfig) {
         createRedactWebhookPayloads(client, database),
         createProviderCampaignControl(client, sendingDayControl),
         createRenewSendingDays(client, sendingDayControl),
+        createScopedSendingStopSweep(client, scopedStops),
         createDraftCampaignCopy(
           client,
           database,

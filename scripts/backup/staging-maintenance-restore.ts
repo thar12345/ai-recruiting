@@ -1,0 +1,446 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { lstat, readFile } from "node:fs/promises";
+import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import type { QueryResultRow } from "pg";
+
+import { readCheckedMigrationInventory } from "../database/checked-migration-inventory.js";
+import type { MigrationFile } from "../database/migration-contract.js";
+import {
+  MAX_SCHEMA_REVISION,
+  MINIMUM_RUNTIME_SCHEMA_REVISION,
+} from "../../packages/database/src/schema-compatibility.js";
+import {
+  readStagingDatabaseInventory,
+  stagingFileRecord,
+  type StagingMaintenanceManifest,
+} from "./staging-maintenance-inventory.js";
+
+export const stagingRestoreImage =
+  "public.ecr.aws/supabase/postgres@sha256:86a2e078779e5bdccda1f6f6c5063aa9779a322d1fface5fb408d051909b230f";
+const sourceHead = "20260914020000";
+const sourceFloor = "20260908022000";
+const database = "staging_restore";
+const administrator = "staging_restore_admin";
+const label = "provena.staging-maintenance-restore";
+const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
+
+function transactionControl(statement: string): string | null {
+  let source = statement.trim();
+  for (;;) {
+    if (source.startsWith("--")) {
+      const end = source.indexOf("\n");
+      source = end < 0 ? "" : source.slice(end + 1).trimStart();
+    } else if (source.startsWith("/*")) {
+      let depth = 1;
+      let i = 2;
+      for (; i < source.length && depth > 0; i++) {
+        if (source.slice(i, i + 2) === "/*") {
+          depth++;
+          i++;
+        } else if (source.slice(i, i + 2) === "*/") {
+          depth--;
+          i++;
+        }
+      }
+      assert.equal(depth, 0, "closed leading SQL comment required");
+      source = source.slice(i).trimStart();
+    } else break;
+  }
+  return (
+    /^(begin|commit|rollback)(?:\s+(?:work|transaction))?$/i
+      .exec(source)?.[1]
+      ?.toLowerCase() ?? null
+  );
+}
+
+export function stagingMigrationReplaySql(migration: MigrationFile): string {
+  const statements = [...migration.statements];
+  if (
+    transactionControl(statements[0] ?? "") === "begin" &&
+    transactionControl(statements.at(-1) ?? "") === "commit"
+  ) {
+    statements.shift();
+    statements.pop();
+  }
+  assert.ok(
+    !statements.some((statement) => transactionControl(statement) !== null),
+    "one atomic migration required",
+  );
+  return `begin;\n${statements.join(";\n")};\ninsert into supabase_migrations.schema_migrations(version,name,statements) values (${quote(migration.version)},${quote(migration.name)},ARRAY[${migration.statements.map(quote).join(",")}]);\ncommit;`;
+}
+
+export function safeStagingArchivePath(value: string): boolean {
+  return (
+    /^(?:database|platform|storage)\/[a-zA-Z0-9_./-]+$/.test(value) &&
+    !value
+      .split("/")
+      .some((part) => part === ".." || part === "." || part === "")
+  );
+}
+
+/** Only CREATE ROLE is made repeatable against platform bootstrap roles. All
+ * ALTER ROLE / GRANT statements remain authoritative and failures stay fatal. */
+export function restoreRoleStatements(sql: string): string {
+  assert.ok(
+    !/\bPASSWORD\s+(?!NULL\b)/i.test(sql),
+    "passwordless role inventory required",
+  );
+  assert.ok(!sql.includes(administrator), "reserved restore administrator");
+  let creates = 0;
+  const result = sql.replace(
+    /^CREATE ROLE ("(?:[^"\n]|"")+"|[a-zA-Z_][a-zA-Z0-9_$]*);$/gm,
+    (_line, identifier: string) => {
+      creates++;
+      const name = identifier.startsWith('"')
+        ? identifier.slice(1, -1).replaceAll('""', '"')
+        : identifier;
+      // The delimiter cannot be supplied through an identifier in this role dump.
+      assert.ok(!identifier.includes("$staging_role$"));
+      return `DO $staging_role$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=${quote(name)}) THEN CREATE ROLE ${identifier}; END IF; END $staging_role$;`;
+    },
+  );
+  assert.ok(creates > 0, "role inventory required");
+  return result;
+}
+
+/** Verify every referenced byte before Docker receives a read-only mount. */
+export async function verifyStagingRestoreBundle(
+  root: string,
+  expectedProjectRef: string,
+): Promise<StagingMaintenanceManifest> {
+  assert.ok(path.isAbsolute(root) && /^[a-z]{20}$/.test(expectedProjectRef));
+  const rootStat = await lstat(root);
+  assert.ok(
+    rootStat.isDirectory() &&
+      !rootStat.isSymbolicLink() &&
+      (rootStat.mode & 0o077) === 0,
+  );
+  const manifestStat = await lstat(path.join(root, "manifest.json"));
+  assert.ok(
+    manifestStat.isFile() &&
+      !manifestStat.isSymbolicLink() &&
+      manifestStat.size < 16 * 1024 * 1024,
+  );
+  const manifest = JSON.parse(
+    await readFile(path.join(root, "manifest.json"), "utf8"),
+  ) as StagingMaintenanceManifest;
+  assert.equal(manifest.formatVersion, 1);
+  assert.equal(manifest.environment, "staging");
+  assert.equal(manifest.projectRef, expectedProjectRef);
+  assert.match(manifest.gitSha, /^[0-9a-f]{40}$/);
+  assert.equal(manifest.database.currentRevision, sourceHead);
+  assert.equal(manifest.database.minimumRuntimeRevision, sourceFloor);
+  assert.ok(Array.isArray(manifest.files) && manifest.files.length >= 4);
+  assert.ok(Array.isArray(manifest.storageObjects));
+  const seen = new Set<string>();
+  for (const file of manifest.files) {
+    assert.ok(safeStagingArchivePath(file.path) && !seen.has(file.path));
+    seen.add(file.path);
+    assert.ok(Number.isSafeInteger(file.bytes) && file.bytes >= 0);
+    assert.match(file.sha256, /^[a-f0-9]{64}$/);
+    const pieces = file.path.split("/");
+    for (let i = 1; i <= pieces.length; i++) {
+      const info = await lstat(path.join(root, ...pieces.slice(0, i)));
+      assert.ok(!info.isSymbolicLink());
+      assert.ok(i === pieces.length ? info.isFile() : info.isDirectory());
+    }
+    assert.deepEqual(
+      await stagingFileRecord(path.join(root, file.path), file.path),
+      file,
+    );
+  }
+  for (const required of [
+    "database/full.dump",
+    "database/roles.sql",
+    "database/inventory.json",
+    "platform/auth-config.json",
+    "platform/storage-buckets.json",
+  ])
+    assert.ok(seen.has(required));
+  assert.deepEqual(
+    JSON.parse(
+      await readFile(path.join(root, "database/inventory.json"), "utf8"),
+    ),
+    manifest.database,
+  );
+  const objectPaths = new Set<string>();
+  const objectNames = new Set<string>();
+  for (const object of manifest.storageObjects) {
+    assert.ok(
+      typeof object.bucket === "string" &&
+        object.bucket.length > 0 &&
+        typeof object.name === "string" &&
+        object.name.length > 0,
+    );
+    assert.match(object.path, /^storage\/objects\/[0-9]+\.bin$/);
+    const identity = JSON.stringify([object.bucket, object.name]);
+    assert.ok(!objectPaths.has(object.path) && !objectNames.has(identity));
+    objectPaths.add(object.path);
+    objectNames.add(identity);
+    assert.ok(
+      manifest.files.some(
+        (file) =>
+          file.path === object.path &&
+          file.bytes === object.bytes &&
+          file.sha256 === object.sha256,
+      ),
+    );
+  }
+  return manifest;
+}
+
+export function verifyRestoredStorageObjects(
+  manifest: StagingMaintenanceManifest,
+  rows: readonly Readonly<{
+    bucket: string;
+    name: string;
+    bytes: string | null;
+  }>[],
+): void {
+  const key = (row: { bucket: string; name: string }) =>
+    JSON.stringify([row.bucket, row.name]);
+  const ordered = <T extends { bucket: string; name: string }>(
+    values: readonly T[],
+  ) =>
+    [...values].sort((a, b) =>
+      key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0,
+    );
+  assert.deepEqual(
+    ordered(rows),
+    ordered(
+      manifest.storageObjects.map(({ bucket, name, bytes }) => ({
+        bucket,
+        name,
+        bytes: String(bytes),
+      })),
+    ),
+  );
+}
+
+function docker(args: readonly string[], input?: string): string {
+  const result = spawnSync("docker", [...args], {
+    input,
+    encoding: "utf8",
+    timeout: 120_000,
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ["pipe", "pipe", "pipe"],
+    shell: false,
+  });
+  // PostgreSQL errors can include private row contents. Never expose stderr.
+  if (
+    result.error !== undefined ||
+    result.status !== 0 ||
+    result.signal !== null
+  )
+    throw new Error("staging_restore_command_failed");
+  return result.stdout;
+}
+
+export function stagingRestoreContainerArguments(
+  root: string,
+  name: string,
+  marker: string,
+): readonly string[] {
+  assert.ok(
+    path.isAbsolute(root) &&
+      !root.includes(",") &&
+      /^provena-staging-restore-[0-9a-f]{32}$/.test(name) &&
+      /^[0-9a-f-]{36}$/.test(marker),
+  );
+  return [
+    "run",
+    "--detach",
+    "--network",
+    "none",
+    "--name",
+    name,
+    "--label",
+    `${label}=${marker}`,
+    "--mount",
+    `type=bind,source=${root},target=/recovery,readonly`,
+    "--env",
+    "POSTGRES_PASSWORD=synthetic-network-isolated-restore",
+    stagingRestoreImage,
+    "postgres",
+    "-c",
+    "cron.launch_active_jobs=off",
+  ];
+}
+
+/** Restores only into a newly created, labelled, network-isolated container.
+ * There is no URL/host option and no access to the operator's fixed-port stack. */
+export async function verifyStagingMaintenanceRestore(
+  root: string,
+  expectedProjectRef: string,
+) {
+  const manifest = await verifyStagingRestoreBundle(root, expectedProjectRef);
+  const inventory = await readCheckedMigrationInventory();
+  const sourceVersions = inventory
+    .filter((item) => item.version <= sourceHead)
+    .map((item) => item.version);
+  assert.deepEqual(manifest.database.migrationVersions, sourceVersions);
+  assert.equal(inventory.at(-1)?.version, MAX_SCHEMA_REVISION);
+  const name = `provena-staging-restore-${randomUUID().replaceAll("-", "")}`;
+  const marker = randomUUID();
+  let created = false;
+  let administratorReady = false;
+  let stage = "create";
+  const sql = (statement: string, target = database, user = "supabase_admin") =>
+    docker(
+      [
+        "exec",
+        "-i",
+        name,
+        "psql",
+        "-X",
+        "-q",
+        "-A",
+        "-t",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-U",
+        user,
+        "-d",
+        target,
+      ],
+      administratorReady
+        ? `set role ${administrator};\n${statement}`
+        : statement,
+    );
+  const query = async <T extends QueryResultRow>(
+    statement: string,
+  ): Promise<{ rows: T[] }> => {
+    assert.match(statement.trimStart(), /^select\b/i);
+    return {
+      rows: JSON.parse(
+        sql(
+          `select coalesce(json_agg(restored_rows),'[]'::json) from (${statement}) restored_rows;`,
+        ),
+      ) as T[],
+    };
+  };
+  try {
+    docker(stagingRestoreContainerArguments(root, name, marker));
+    created = true;
+    stage = "ready";
+    const deadline = Date.now() + 60_000;
+    for (;;) {
+      try {
+        // The entrypoint starts a temporary server while installing platform
+        // schemas, then stops it. Wait until it execs the final postgres server.
+        assert.ok(
+          ["postgres", ".postgres-wrapp"].includes(
+            docker(["exec", name, "cat", "/proc/1/comm"]).trim(),
+          ),
+        );
+        sql("select 1;", "postgres", "supabase_admin");
+        break;
+      } catch {
+        if (Date.now() >= deadline)
+          throw new Error("staging_restore_startup_failed");
+      }
+      await delay(500);
+    }
+    stage = "roles";
+    sql(
+      `create role ${administrator} nologin superuser; grant ${administrator} to supabase_admin with set true, inherit false;`,
+      "postgres",
+      "supabase_admin",
+    );
+    administratorReady = true;
+    sql(
+      restoreRoleStatements(
+        await readFile(path.join(root, "database/roles.sql"), "utf8"),
+      ),
+      "postgres",
+    );
+    sql(`create database ${database} template template0;`, "postgres");
+    stage = "restore";
+    docker([
+      "exec",
+      name,
+      "pg_restore",
+      "-U",
+      "supabase_admin",
+      "--role",
+      administrator,
+      "-d",
+      database,
+      "--exit-on-error",
+      "--single-transaction",
+      "/recovery/database/full.dump",
+    ]);
+    stage = "source_inventory";
+    assert.deepEqual(
+      await readStagingDatabaseInventory({ query }),
+      manifest.database,
+    );
+    verifyRestoredStorageObjects(
+      manifest,
+      (
+        await query<{ bucket: string; name: string; bytes: string | null }>(
+          "select bucket_id as bucket,name,metadata->>'size' as bytes from storage.objects",
+        )
+      ).rows,
+    );
+    const buckets = JSON.parse(
+      await readFile(path.join(root, "platform/storage-buckets.json"), "utf8"),
+    ) as { id: string }[];
+    assert.ok(
+      Array.isArray(buckets) &&
+        buckets.every((bucket) => typeof bucket.id === "string"),
+    );
+    assert.deepEqual(
+      buckets.map((bucket) => bucket.id).sort(),
+      (await query<{ id: string }>("select id from storage.buckets")).rows
+        .map((bucket) => bucket.id)
+        .sort(),
+    );
+    stage = "migrations";
+    for (const migration of inventory.filter(
+      (item) => item.version > sourceHead,
+    )) {
+      sql(stagingMigrationReplaySql(migration));
+    }
+    stage = "target_inventory";
+    const after = await readStagingDatabaseInventory({ query });
+    assert.equal(after.currentRevision, MAX_SCHEMA_REVISION);
+    assert.equal(after.minimumRuntimeRevision, MINIMUM_RUNTIME_SCHEMA_REVISION);
+    assert.deepEqual(
+      after.migrationVersions,
+      inventory.map((item) => item.version),
+    );
+    // Auth and object metadata must survive the application migration chain.
+    for (const schema of ["auth", "storage"]) {
+      assert.deepEqual(
+        after.tables.filter((row) => row.schema === schema),
+        manifest.database.tables.filter((row) => row.schema === schema),
+      );
+    }
+    return {
+      projectRef: manifest.projectRef,
+      backupId: manifest.backupId,
+      sourceRevision: sourceHead,
+      targetRevision: after.currentRevision,
+      authPreserved: true,
+      storageObjectsVerified: manifest.storageObjects.length,
+      migrated: inventory.length - sourceVersions.length,
+    };
+  } catch {
+    throw new Error(`staging_restore_failed:${stage}`);
+  } finally {
+    if (created) {
+      const identity = docker([
+        "inspect",
+        "--format",
+        `{{ index .Config.Labels "${label}" }}`,
+        name,
+      ]).trim();
+      assert.equal(identity, marker, "restore container identity changed");
+      docker(["rm", "--force", "--volumes", name]);
+    }
+  }
+}

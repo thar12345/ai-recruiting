@@ -695,3 +695,10 @@ export {
   splitTriageQuotedText,
   type TriageQuotedTextSplit,
 } from "./triage/quoted-text.ts";
+
+export {
+  checkScopedSendingAuthority,
+  parseScopedSendingAuthority,
+  type ScopedSendingAuthority,
+  type ScopedSendingAuthorityContext,
+} from "./sending/scoped-authority.ts";

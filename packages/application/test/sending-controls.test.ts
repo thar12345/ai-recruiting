@@ -996,3 +996,100 @@ describe("ordered control executor preparation", () => {
     },
   );
 });
+
+describe("scoped control admission also fences inactive mutations", () => {
+  it.each([
+    ["create", "launch"],
+    ["update", "resume"],
+    ["configure_day", "authorize_day"],
+  ] as const)("requires scoped authority for %s", async (operation, kind) => {
+    const h = harness(makeIntent(operation, kind));
+    Object.defineProperty(h.store, "admissionPolicy", {
+      value: "scoped_acceptance_v1",
+    });
+    vi.mocked(h.store.admit).mockResolvedValue({
+      outcome: "denied",
+      reason: "authorization_missing",
+    });
+    expect(await h.run()).toEqual({
+      outcome: "blocked",
+      reason: "release_authority_authorization_missing",
+    });
+    expect(h.effect.perform).not.toHaveBeenCalled();
+    expect(h.receipts.at(-1)?.observation.resolution).toBe("not_dispatched");
+  });
+  it("refuses a scoped admission without its bounded dispatch deadline", async () => {
+    const h = harness();
+    Object.defineProperty(h.store, "admissionPolicy", {
+      value: "scoped_acceptance_v1",
+    });
+    expect(await h.run()).toEqual({
+      outcome: "blocked",
+      reason: "release_authority_unavailable",
+    });
+    expect(h.effect.perform).not.toHaveBeenCalled();
+  });
+  it("clips the actual provider deadline to the scoped authorization", async () => {
+    const h = harness();
+    Object.defineProperty(h.store, "admissionPolicy", {
+      value: "scoped_acceptance_v1",
+    });
+    vi.mocked(h.store.admit).mockResolvedValue(
+      Object.assign(
+        { outcome: "admitted" as const },
+        {
+          validUntil: initialTime + 1000,
+        },
+      ),
+    );
+    await h.run();
+    expect(h.effect.perform).toHaveBeenCalledWith(
+      expect.objectContaining({ deadline: new Date(initialTime + 1000) }),
+    );
+  });
+  it("does not send after admission waited past its expiry", async () => {
+    const h = harness();
+    Object.defineProperty(h.store, "admissionPolicy", {
+      value: "scoped_acceptance_v1",
+    });
+    vi.mocked(h.store.admit).mockImplementation(async () => {
+      h.setTime(initialTime + 1001);
+      return Object.assign(
+        { outcome: "admitted" as const },
+        { validUntil: initialTime + 1000 },
+      );
+    });
+    expect(await h.run()).toEqual({
+      outcome: "blocked",
+      reason: "release_authority_authorization_expired",
+    });
+    expect(h.effect.perform).not.toHaveBeenCalled();
+  });
+  it("leaves exact owned pause available without positive admission", async () => {
+    const h = harness(makeIntent("pause", "pause"));
+    Object.defineProperty(h.store, "admissionPolicy", {
+      value: "scoped_acceptance_v1",
+    });
+    await h.run();
+    expect(h.store.admit).not.toHaveBeenCalled();
+    expect(h.effect.perform).toHaveBeenCalledOnce();
+  });
+});
+
+it("terminally records proven transport refusal without readback or an ambiguous effect", async () => {
+  const h = harness();
+  vi.mocked(h.effect.perform).mockResolvedValue({
+    outcome: "not_dispatched",
+    reasonCode: "scope_expired",
+  });
+  await expect(h.run()).resolves.toMatchObject({
+    outcome: "settled",
+    resolution: "not_dispatched",
+  });
+  expect(h.effect.reconcile).not.toHaveBeenCalled();
+  expect(h.receipts[0]?.observation).toEqual({
+    resolution: "not_dispatched",
+    reason: "not_dispatched",
+    externalId: null,
+  });
+});

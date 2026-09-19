@@ -118,6 +118,7 @@ export class SyntheticCampaignTransport {
             "open_tracking",
             "link_tracking",
             "insert_unsubscribe_header",
+            "is_evergreen",
           ].includes(key),
         ),
       );

@@ -779,6 +779,16 @@ Both are inert unless `TRIAGE_REPLY_SEND_ENABLED=1`,
 and the gate stays off on both apps until the reply spike and the TRI-17 drill
 pass. Hosted web deploys forward the Triage gates from repository variables.
 
+The controlled staging TRI-17 drill is the release-gate exception: under an
+archived-and-drained worker window the operator queues one normal UI reply,
+then arms workflows with the paired `TRIAGE_REPLY_DRILL_SEND_ID` and
+`TRIAGE_REPLY_DRILL_EXPIRES_AT`. Only that durable send can POST; the real
+adapter loses its real 2xx response and times out through ordinary effect and
+history settlement. The at-most-thirty-minute window never opens unrelated
+sends when it expires. Production rejects the selector; absent settings retain
+ordinary gate behavior. This checked mechanism is not evidence the live drill
+passed. See [the staging procedure](docs/plans/scoped-sending-staging.md).
+
 The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,
 Memberships awaiting enrichment, Membership-sourced pipeline events and an IDs-only
@@ -1095,8 +1105,8 @@ Campaign activation, leads add/enrollment and individual lead Resume. It binds
 the exact current authority generation and unexpired evidence to the live
 provider account connection, workspace and worker-derived credential digest,
 and fences the exact claimed control owner and exact claimed provider effect.
-Campaign create/update/configure, Pause/Stop, reads and reconciliation remain
-outside this gate. Default composition is unavailable, and the raw provider
+Under general policy, Campaign create/update/configure, Pause/Stop, reads and
+reconciliation remain outside this gate. Default composition is unavailable, and the raw provider
 credential is neither persisted nor placed in an event or job input.
 An exact definite retry of the same immutable provider effect revalidates its
 current control and effect claims and replays the original admission rather
@@ -1395,3 +1405,14 @@ database; ordinary releases continue to require compatible serving applications.
 - [Environments, secrets, and deployment](docs/ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md)
 - [Operations runbooks](docs/OPERATIONS_RUNBOOKS.md)
 - [Architecture decisions](docs/adr/README.md)
+
+### Scoped Sending acceptance under development
+
+A separate default-off `scoped_acceptance_v1` implementation is being verified
+for one campaign/mailbox, up to three frozen recipients and at most nine
+lifetime email obligations. It does not supply general capability evidence.
+Saved-copy approval while paused leaves client review pending; ordinary Resume
+must attest that exact version before positive work. No scoped grant or runtime
+has been activated. See the [implementation plan](docs/plans/scoped-sending-acceptance.md)
+and [proposed ADR 0008](docs/adr/0008-scoped-sending-acceptance.md) for the remaining
+integrated verification and release boundary.

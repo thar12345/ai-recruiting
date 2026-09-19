@@ -13,27 +13,11 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("requires the revision that executes one bounded sourcing run", () => {
-    // F6 adds `request_sourcing_run`, `claim_sourcing_run`,
-    // `persist_sourcing_run_chunk`, `complete_sourcing_run`,
-    // `fail_sourcing_run`, `dead_letter_sourcing_run` and the recreated
-    // `load_sourcing_workspace`/new `load_sourcing_run_results_page`. Both
-    // the web app (request + results page) and the worker (the five doors)
-    // now depend on this migration, so both floors and the head all raise
-    // to it together.
-    //
-    // F7 (PRO-257) drops and recreates `load_sourcing_run_results_page`
-    // again (match_rank keyset, matchScore/signalScores on each row) and
-    // rewrites `persist_sourcing_run_chunk` to validate and write the same
-    // three columns, so both floors and the head raise once more.
-    //
-    // F8 (PRO-258) adds the two worker-only resolve-tool doors and recreates
-    // `load_sourcing_workspace` for the new `progressDetail` projection, so
-    // both floors and the head raise again to the revision it replaces.
-    expect(MAX_SCHEMA_REVISION).toBe("20260919130000");
+  it("requires scoped Sending workers while retaining the current Sourcing web floor", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260920010000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260919130000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260919130000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260919120000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260920010000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260920010000");
   });
   it.each([
     {

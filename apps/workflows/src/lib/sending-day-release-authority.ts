@@ -15,9 +15,57 @@ export function bindSendingDayReleaseAuthority(
     | "instantlyApiKey"
     | "instantlyProviderExecutionEnabled"
     | "sendingReleaseEnabled"
+    | "sendingScopedAcceptance"
   >,
+  scopedStore?: Readonly<{
+    loadNextScopedSendingDayControl(
+      request: SendingDayAuthorizationRequest,
+      grantId: string,
+      providerCredentialSha256: string,
+    ): ReturnType<
+      SendingDayAuthorizationDatabaseStore["loadNextSendingDayControl"]
+    >;
+    listScopedSendingDayRenewals(input: {
+      grantId: string;
+      providerCredentialSha256: string;
+      limit: number;
+    }): ReturnType<
+      SendingDayAuthorizationDatabaseStore["listSendingDayRenewals"]
+    >;
+  }>,
 ): SendingDayAuthorizationDatabaseStore {
   const credential = config.instantlyApiKey;
+  const scoped = config.sendingScopedAcceptance;
+  if (scoped !== undefined) {
+    const enabled =
+      config.instantlyProviderExecutionEnabled &&
+      config.sendingReleaseEnabled &&
+      credential !== undefined &&
+      scopedStore !== undefined;
+    const digest =
+      credential === undefined
+        ? ""
+        : `sha256:${createHash("sha256").update(credential, "utf8").digest("hex")}`;
+    return Object.freeze({
+      ...store,
+      loadNextSendingDayControl: (request: SendingDayAuthorizationRequest) =>
+        enabled
+          ? scopedStore!.loadNextScopedSendingDayControl(
+              request,
+              scoped.grantId,
+              digest,
+            )
+          : Promise.resolve({ outcome: "blocked" as const, request }),
+      listSendingDayRenewals: (limit: number) =>
+        enabled
+          ? scopedStore!.listScopedSendingDayRenewals({
+              grantId: scoped.grantId,
+              providerCredentialSha256: digest,
+              limit,
+            })
+          : Promise.resolve([]),
+    });
+  }
   if (
     !config.instantlyProviderExecutionEnabled ||
     !config.sendingReleaseEnabled ||

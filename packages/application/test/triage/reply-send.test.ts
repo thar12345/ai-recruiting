@@ -130,6 +130,34 @@ describe("composeTriageReplyDeliveredText", () => {
 });
 
 describe("sendTriageReply", () => {
+  it("withholds a restricted send before claiming and before creating an effect", async () => {
+    const { ports, store, idempotency, replyRequests } = harness();
+    const restricted = {
+      ...ports,
+      reply: { ...ports.reply, canDispatch: () => false },
+    };
+    await expect(
+      sendTriageReply(restricted, { sendId: ids.send }),
+    ).resolves.toEqual({ outcome: "not_enabled" });
+    expect(store.claimTriageReplySend).not.toHaveBeenCalled();
+    expect(idempotency.claim).not.toHaveBeenCalled();
+    expect(replyRequests).toHaveLength(0);
+  });
+  it("rechecks admission after an awaited claim before acquiring the effect", async () => {
+    const { ports, idempotency, replyRequests } = harness();
+    const canDispatch = vi
+      .fn()
+      .mockReturnValueOnce(true)
+      .mockReturnValue(false);
+    await expect(
+      sendTriageReply(
+        { ...ports, reply: { ...ports.reply, canDispatch } },
+        { sendId: ids.send },
+      ),
+    ).resolves.toEqual({ outcome: "not_enabled" });
+    expect(idempotency.claim).not.toHaveBeenCalled();
+    expect(replyRequests).toHaveLength(0);
+  });
   it("sends once from the thread's mailbox with the closing appended once, then records it sent", async () => {
     const { idempotency, ports, replyRequests, store } = harness();
 

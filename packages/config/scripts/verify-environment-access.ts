@@ -75,6 +75,7 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
   "packages/config/src/a5-scoring-probe.ts",
   "packages/config/src/crust-probe.ts",
   "packages/config/src/backup.ts",
+  "packages/config/src/staging-backup.ts",
   "packages/config/src/release.ts",
   "packages/config/src/web-public.ts",
   "packages/config/src/web-readiness.ts",
@@ -87,6 +88,22 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 ]);
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
+  [
+    "scripts/backup/staging-maintenance-snapshot.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
+    "scripts/backup/staging-maintenance-custody.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
+    "scripts/backup/staging-maintenance-rehearse.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
+    "scripts/operators/scoped-sending-authority.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
   [
     "scripts/providers/crustdata-probe.ts",
     new Set(["argv", "exitCode", "stdin", "stdout"]),
@@ -486,6 +503,32 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
       "RENDER",
       "VERCEL_ENV",
       "VITEST",
+    ]),
+  ],
+  [
+    "packages/config/src/staging-backup.ts",
+    new Set([
+      "APP_ENV",
+      "APP_VERSION",
+      "GITHUB_REF",
+      "DIRECT_URL",
+      "SUPABASE_PROJECT_REF",
+      "SUPABASE_ORG_ID",
+      "SUPABASE_REGION",
+      "SUPABASE_ACCESS_TOKEN",
+      "INNGEST_API_KEY",
+      "INNGEST_ENVIRONMENT",
+      "VERCEL_TOKEN",
+      "VERCEL_ORG_ID",
+      "VERCEL_WEB_PROJECT_ID",
+      "VERCEL_WORKFLOWS_PROJECT_ID",
+      "VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID",
+      "VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID",
+      "HEALTHCHECK_TOKEN",
+      "SENDING_RELEASE_ENABLED",
+      "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
+      "SND06_INACTIVE_CAMPAIGN_ENABLED",
+      "TRIAGE_REPLY_SEND_ENABLED",
     ]),
   ],
   [

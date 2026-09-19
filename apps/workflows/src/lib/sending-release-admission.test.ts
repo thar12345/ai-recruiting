@@ -142,4 +142,73 @@ describe("sending release admission composition", () => {
     expect(admit).toHaveBeenCalledWith(request);
     expect(target).not.toHaveProperty("admit");
   });
+
+  it("replaces the unavailable admission on a frozen database port", async () => {
+    const unavailable = vi.fn(async () => ({
+      outcome: "unavailable" as const,
+    }));
+    const target = Object.freeze({ admit: unavailable });
+    const admit = vi.fn(async () => ({
+      outcome: "admitted" as const,
+      admissionId: request.effectSubjectId,
+    }));
+    const decorated = bindSendingReleaseEffectAdmission(target, {
+      admissionPolicy: "scoped_acceptance_v1",
+      admit,
+    });
+    await expect(decorated.admit(request)).resolves.toEqual({
+      outcome: "admitted",
+      admissionId: request.effectSubjectId,
+    });
+    expect(decorated.admissionPolicy).toBe("scoped_acceptance_v1");
+    expect(unavailable).not.toHaveBeenCalled();
+    expect(target.admit).toBe(unavailable);
+  });
+});
+
+it("selects scoped admission without capability fallback and refuses lead resume", async () => {
+  const general = vi.fn(async () => ({ outcome: "admitted" as const }));
+  const scoped = vi.fn(async () => ({
+    outcome: "admitted" as const,
+    validUntil: 2000000000000,
+  }));
+  const port = createSendingReleaseEffectAdmission(
+    {
+      instantlyProviderExecutionEnabled: true,
+      sendingReleaseEnabled: true,
+      instantlyApiKey: "private-test-key",
+      sendingScopedAcceptance: { grantId: request.effectSubjectId },
+    },
+    { admitSendingReleaseEffect: general, admitScopedSendingControl: scoped },
+  );
+  await expect(
+    port.admit({ ...request, operation: "create" }),
+  ).resolves.toMatchObject({ outcome: "admitted" });
+  expect(scoped).toHaveBeenCalledWith(
+    expect.objectContaining({ grantId: request.effectSubjectId }),
+  );
+  await expect(
+    port.admit({ ...request, operation: "lead_resume" }),
+  ).resolves.toEqual({ outcome: "unavailable" });
+  expect(scoped).toHaveBeenCalledTimes(1);
+  expect(general).not.toHaveBeenCalled();
+});
+it("keeps scoped inactive operations gated when release permission is off", async () => {
+  const general = vi.fn();
+  const scoped = vi.fn();
+  const port = createSendingReleaseEffectAdmission(
+    {
+      instantlyProviderExecutionEnabled: true,
+      sendingReleaseEnabled: false,
+      instantlyApiKey: "private-test-key",
+      sendingScopedAcceptance: { grantId: request.effectSubjectId },
+    },
+    { admitSendingReleaseEffect: general, admitScopedSendingControl: scoped },
+  );
+  expect(port.admissionPolicy).toBe("scoped_acceptance_v1");
+  await expect(
+    port.admit({ ...request, operation: "create" }),
+  ).resolves.toEqual({ outcome: "unavailable" });
+  expect(general).not.toHaveBeenCalled();
+  expect(scoped).not.toHaveBeenCalled();
 });

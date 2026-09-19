@@ -76,6 +76,8 @@ export interface SendingSyncTelemetryPort {
 }
 
 export type SyncSendingInfrastructurePorts = Readonly<{
+  /** Scoped acceptance observes an already prepared mailbox; it cannot order, configure or change its identity. */
+  observeOnly?: boolean;
   alerts: OperatorAlertPort;
   idempotency: ProviderIdempotencyPort;
   /** Null when no credential is configured; the run then touches nothing. */
@@ -524,6 +526,7 @@ async function observeCandidate(
     sendingSyncObservationTelemetry(write, result),
   );
 
+  if (run.ports.observeOnly) return;
   if (candidate.providerMappingId === null && !observation.setupPending) {
     // The configuration carries the stored identity, so the observation the
     // run holds is stale by the time it could be compared; the next run reads

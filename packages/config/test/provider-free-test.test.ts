@@ -32,6 +32,10 @@ describe("provider-free test environment", () => {
     expect(PROVIDER_FREE_TEST_OVERRIDES).toEqual({
       SND06_INACTIVE_CAMPAIGN_ENABLED: "",
       SENDING_RELEASE_ENABLED: "",
+      SENDING_AUTHORITY_POLICY: "",
+      SENDING_SCOPED_GRANT_ID: "",
+      TRIAGE_REPLY_DRILL_SEND_ID: "",
+      TRIAGE_REPLY_DRILL_EXPIRES_AT: "",
       CONTACT_ENRICHMENT_ENABLED: "",
       TRIAGE_CLASSIFIER_ENABLED: "",
       TRIAGE_REPLY_SEND_ENABLED: "",
@@ -53,7 +57,11 @@ describe("provider-free test environment", () => {
       CRUSTDATA_API_KEY: "synthetic-crust-key",
       OPENAI_API_KEY: "synthetic-openai-key",
     });
-    const isolated = providerFreeTestEnvironment(inherited);
+    const isolated = providerFreeTestEnvironment({
+      ...inherited,
+      TRIAGE_REPLY_DRILL_SEND_ID: "00000000-0000-4000-8000-000000000001",
+      TRIAGE_REPLY_DRILL_EXPIRES_AT: "2026-09-19T12:20:00.000Z",
+    });
     const parsed = parseWorkflowsEnv(isolated);
 
     expect(inherited.OPENAI_API_KEY).toBe("synthetic-openai-key");

@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact 33-function generic/A2/A3/Instantly/Triage registry contract, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. Hosted Auth/provider activation, deployment of the current A3 stack, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
+**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact checked workflow registry contract, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. Hosted Auth/provider activation, deployment of the current A3 stack, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
 **Last updated:** September 17, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -534,15 +534,14 @@ upgrade check.
    dispatcher in the Inngest dashboard if partial availability makes its runs
    fail noisily.
 4. Do not call providers directly from web as a workaround.
-5. When service returns, sync the exact 35-function registry: two mutually
-   exclusive dispatchers; the canary; two Role Brain generators; the Company
-   Brain generator, campaign-copy worker and sourcing-chat worker (this last
-   one carries no retry budget of its own); enrichment parent/child; eight
-   derived failure handlers; the Company Brain refresh
-   scheduler; Instantly reconciler; and sending provisioner. Unpause and invoke
-   the affected dispatcher once, bound concurrency to prevent a provider burst,
-   and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces
-   the registry and provider-free workflow paths locally with injected fakes.
+5. When service returns, sync the exact current registry and trigger counts in
+   [the maintained registry manifest](../scripts/local/verify-workflow-runtime.ts),
+   including `recover-scoped-sending-stops-v1`. Its independent five-minute
+   sweep remains registered when scoped authority is inactive and then performs
+   no work. Unpause and invoke the affected dispatcher once, bound concurrency
+   to prevent a provider burst, and watch oldest outbox age/dead letters.
+   `pnpm test:integration` reproduces the registry and provider-free workflow
+   paths locally with injected fakes.
 
 ## Runbook: provider outage or revoked credential
 
@@ -696,7 +695,7 @@ operator procedure. Provider-mutating Campaign activation, leads add/enrollment
 and individual lead Resume must obtain admission against the exact current
 authority generation and unexpired evidence, live provider account
 connection/workspace/digest, exact claimed control owner and exact claimed
-provider effect immediately before dispatch. Campaign
+provider effect immediately before dispatch. Under general policy, Campaign
 create/update/configure, Pause/Stop, reads and reconciliation deliberately
 remain outside this admission boundary. Default composition is unavailable and
 fails closed before any of the three provider mutations.
@@ -955,6 +954,24 @@ Provider observation may open `sending_webhook:resume_required:<provider-connect
 
 3. Require outcome `completed`. `conflict` means the task, connection, scope, lifecycle, or prior transition no longer matches; stop and re-inspect rather than substituting another identifier.
 4. Run the normal reconciliation workflow. It will use the completed task as the immutable resume-effect subject, verify the provider readback, and consume that exact transition. Confirm the task is no longer offered and webhook lifecycle is active before lifting containment.
+
+## Runbook: Scoped Sending staging maintenance
+
+The current scoped Sending floor requires a coordinated maintenance cutover of
+both apps. Follow [the scoped staging procedure](plans/scoped-sending-staging.md)
+for exact source/target pins, retained backup and restore evidence, retirement
+of old Inngest runs, closed positive gates, and separate Sending/TRI-17 results.
+The staging-only bridge checks archived admission but does not cancel running
+steps; actual drain evidence remains necessary. Production and the historical
+September 14 bridge are unchanged.
+
+The manual `backup-staging-maintenance.yml` captures the quiesced staging
+database, Auth and private Storage into an age-encrypted artifact. Its recovery
+identity stays in the operator's durable local custody directory. The linked
+procedure requires downloading the archive and passing the isolated restore and
+migration verifier before cutover; a completed capture alone is not restore
+proof. This path does not change the production backup or Auth-clearing recovery
+procedures.
 
 ## Runbook: Triage phase 1 enablement
 

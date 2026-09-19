@@ -1,3 +1,8 @@
+import {
+  checkScopedSendingAuthority,
+  type ScopedSendingAuthority,
+  type ScopedSendingAuthorityContext,
+} from "./scoped-authority.ts";
 import { parseSendingDayPolicy, type SendingDayPolicy } from "./day-policy.ts";
 import {
   resolveSendingDayWindow,
@@ -16,6 +21,20 @@ export const sendingDayProofRequirements = Object.freeze([
 ] as const);
 export type SendingDayProofRequirement =
   (typeof sendingDayProofRequirements)[number];
+
+/** Closed alternate permission; general callers retain their original contract.
+ * Scope context comes from the actual prepared operation, never the grant alone. */
+export type SendingDayAuthorityInput =
+  | Readonly<{
+      verifiedCapabilities: readonly SendingDayProofRequirement[];
+      scopedAuthority?: never;
+      scopedContext?: never;
+    }>
+  | Readonly<{
+      scopedAuthority: ScopedSendingAuthority;
+      scopedContext: Omit<ScopedSendingAuthorityContext, "now">;
+      verifiedCapabilities?: never;
+    }>;
 
 export type SendingDayAuthorizationSnapshot = Readonly<{
   mailboxId: string;
@@ -66,7 +85,6 @@ export function checkSendingDayControl(
     totalAllowance: number;
     authorization: SendingDayAuthorizationSnapshot | null;
     operation: "activate" | "release";
-    verifiedCapabilities: readonly SendingDayProofRequirement[];
     countsComplete: boolean;
     priorOutcomesComplete: boolean;
     unresolvedControl: boolean;
@@ -74,7 +92,8 @@ export function checkSendingDayControl(
     reviewCurrent: boolean;
     campaignHeld: boolean;
     mailboxHeld: boolean;
-  }>,
+  }> &
+    SendingDayAuthorityInput,
 ): SendingDayControlCheck {
   const block = (
     reason: Extract<SendingDayControlCheck, { status: "blocked" }>["reason"],
@@ -107,9 +126,22 @@ export function checkSendingDayControl(
   )
     return block("outside_window");
   if (
-    sendingDayProofRequirements.some(
-      (proof) => !input.verifiedCapabilities.includes(proof),
-    )
+    "scopedAuthority" in input
+      ? input.verifiedCapabilities !== undefined ||
+        input.scopedContext === undefined ||
+        !checkScopedSendingAuthority(input.scopedAuthority, {
+          ...input.scopedContext,
+          now: input.now.getTime(),
+          sendingInboxId: input.mailboxId,
+          providerCampaignId: input.providerCampaignId,
+          policyDay: day.value,
+          opensAt: window.opensAt,
+          closesAt: window.closesAt,
+          totalAllowance: input.totalAllowance,
+        })
+      : sendingDayProofRequirements.some(
+          (proof) => !input.verifiedCapabilities.includes(proof),
+        )
   )
     return block("proof_unavailable");
   if (input.countsComplete !== true || input.priorOutcomesComplete !== true)

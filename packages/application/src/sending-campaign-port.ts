@@ -49,6 +49,8 @@ export type SendingCampaignSnapshot = Readonly<{
   mailboxEmails: readonly string[] | null;
   dailyLimit: number | null;
   dailyMaxLeads: number | null;
+  /** Absent/unknown is not proof of finite non-evergreen behavior. */
+  evergreen?: boolean | null;
   day: SendingCampaignDay | null;
   stopOnReply: boolean | null;
   openTracking: boolean | null;
@@ -182,6 +184,19 @@ export interface SendingCampaignPort {
     request: SendingPageRequest & Readonly<{ name: string }>,
     context: ProviderCallContext,
   ): Promise<SendingCampaignResult<SendingPage<SendingCampaignSnapshot>>>;
+  /** Unfiltered owned-campaign inventory; scope owner must exhaust every page. */
+  listCampaignLeads?(
+    request: SendingPageRequest & Readonly<{ campaignId: string }>,
+    context: ProviderCallContext,
+  ): Promise<SendingCampaignResult<SendingPage<SendingLeadSnapshot>>>;
+  listCampaignSubsequences?(
+    request: SendingPageRequest & Readonly<{ campaignId: string }>,
+    context: ProviderCallContext,
+  ): Promise<
+    SendingCampaignResult<
+      SendingPage<Readonly<{ id: string; parentCampaignId: string }>>
+    >
+  >;
   addLeads(
     input: Readonly<{ campaignId: string; leads: readonly SendingLeadInput[] }>,
     context: ProviderCallContext,

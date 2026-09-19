@@ -37,6 +37,10 @@ test("hostile provider values are blank through child and grandchild processes",
   const inherited = {
     SND06_INACTIVE_CAMPAIGN_ENABLED: "1",
     SENDING_RELEASE_ENABLED: "1",
+    SENDING_AUTHORITY_POLICY: "scoped_acceptance_v1",
+    SENDING_SCOPED_GRANT_ID: "00000000-0000-4000-8000-000000000001",
+    TRIAGE_REPLY_DRILL_SEND_ID: "00000000-0000-4000-8000-000000000002",
+    TRIAGE_REPLY_DRILL_EXPIRES_AT: "2026-09-19T12:20:00.000Z",
     INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1",
     CONTACT_ENRICHMENT_ENABLED: "1",
     TRIAGE_CLASSIFIER_ENABLED: "1",
@@ -53,7 +57,7 @@ test("hostile provider values are blank through child and grandchild processes",
     childValues(isolated),
     providerNames.map(() => ""),
   );
-  assert.equal(providerNames.length, 10);
+  assert.equal(providerNames.length, 14);
   assert.equal(isolated.REQUIRED_LOCAL_VALUE, "preserved");
   assert.equal(inherited.OPENAI_API_KEY, "synthetic-openai-secret");
   assert.equal(inherited.CRUSTDATA_API_KEY, "synthetic-crust-secret");
@@ -82,7 +86,7 @@ test("blank child overrides take precedence over Next local environment files", 
   try {
     await writeFile(
       path.join(directory, ".env.local"),
-      "OPENAI_API_KEY=synthetic-file-openai\nINSTANTLY_API_KEY=synthetic-file-instantly\nINSTANTLY_WEBHOOK_SECRET=synthetic-file-instantly-webhook\nCRUSTDATA_API_KEY=synthetic-file-crust\nSND06_INACTIVE_CAMPAIGN_ENABLED=1\nSENDING_RELEASE_ENABLED=1\nINSTANTLY_PROVIDER_EXECUTION_ENABLED=1\nCONTACT_ENRICHMENT_ENABLED=1\n",
+      "OPENAI_API_KEY=synthetic-file-openai\nINSTANTLY_API_KEY=synthetic-file-instantly\nINSTANTLY_WEBHOOK_SECRET=synthetic-file-instantly-webhook\nCRUSTDATA_API_KEY=synthetic-file-crust\nSND06_INACTIVE_CAMPAIGN_ENABLED=1\nSENDING_RELEASE_ENABLED=1\nSENDING_AUTHORITY_POLICY=scoped_acceptance_v1\nSENDING_SCOPED_GRANT_ID=00000000-0000-4000-8000-000000000001\nTRIAGE_REPLY_DRILL_SEND_ID=00000000-0000-4000-8000-000000000002\nTRIAGE_REPLY_DRILL_EXPIRES_AT=2026-09-19T12:20:00.000Z\nINSTANTLY_PROVIDER_EXECUTION_ENABLED=1\nCONTACT_ENRICHMENT_ENABLED=1\n",
     );
     const source = `
       const { loadEnvConfig } = require("@next/env");
@@ -104,6 +108,10 @@ test("blank child overrides take precedence over Next local environment files", 
       "synthetic-file-openai",
       "1",
       "1",
+      "scoped_acceptance_v1",
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-4000-8000-000000000002",
+      "2026-09-19T12:20:00.000Z",
       "1",
       "1",
       null,

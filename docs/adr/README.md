@@ -11,3 +11,7 @@ Accepted architectural decisions are immutable historical records. Supersede an 
 | [0005](./0005-transactional-outbox-dispatch.md)   | Outbox dispatch uses an immediate best-effort wake and one-minute sweep   |
 | [0006](./0006-precreated-v1-schema-baseline.md)   | The dormant V1 relational catalog is precreated before feature activation |
 | [0007](./0007-bounded-web-document-extraction.md) | Web may synchronously execute one bounded, credentialless JD read adapter |
+
+## Decisions under review
+
+- [0008: Scoped Sending acceptance](./0008-scoped-sending-acceptance.md): a separate bounded permission policy; integrated verification and activation remain open.

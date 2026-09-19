@@ -1,3 +1,11 @@
+import {
+  parseTriageReplyDrill,
+  type TriageReplyDrillConfig,
+} from "./triage-reply-drill.ts";
+import {
+  parseScopedSendingRuntime,
+  type ScopedSendingRuntimeConfig,
+} from "./scoped-sending.ts";
 import { z } from "zod";
 
 import {
@@ -66,6 +74,10 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "OPENAI_API_KEY",
   "SND06_INACTIVE_CAMPAIGN_ENABLED",
   "SENDING_RELEASE_ENABLED",
+  "SENDING_AUTHORITY_POLICY",
+  "SENDING_SCOPED_GRANT_ID",
+  "TRIAGE_REPLY_DRILL_SEND_ID",
+  "TRIAGE_REPLY_DRILL_EXPIRES_AT",
   "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
   "CONTACT_ENRICHMENT_ENABLED",
   "TRIAGE_CLASSIFIER_ENABLED",
@@ -182,7 +194,8 @@ export interface WebServerConfig {
   readonly inngestBaseUrl?: string;
 }
 
-export interface WorkflowsConfig {
+export interface WorkflowsConfig
+  extends ScopedSendingRuntimeConfig, TriageReplyDrillConfig {
   readonly appEnv: AppEnv;
   readonly appVersion: string;
   readonly appOrigin: string;
@@ -489,6 +502,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     INNGEST_DEV: environment.INNGEST_DEV,
     INNGEST_BASE_URL: environment.INNGEST_BASE_URL,
   });
+  const scopedSending = parseScopedSendingRuntime(environment);
+  const triageReplyDrill = parseTriageReplyDrill(environment);
   const issues: ConfigIssue[] = [];
 
   validateCommonRuntime(
@@ -628,6 +643,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
   throwForIssues(scope, issues);
 
   return Object.freeze({
+    ...scopedSending,
+    ...triageReplyDrill,
     appEnv: parsed.APP_ENV,
     appVersion: parsed.APP_VERSION,
     appOrigin: parsed.APP_ORIGIN,

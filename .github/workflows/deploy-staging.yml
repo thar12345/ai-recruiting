@@ -18,6 +18,11 @@ on:
         required: true
         default: false
         type: boolean
+      scoped_sending_contract_bridge:
+        description: Apply the exact reviewed Sending staging maintenance transition after backup and old-worker retirement
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   actions: read
@@ -271,6 +276,10 @@ jobs:
           INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          SENDING_AUTHORITY_POLICY: ${{ vars.SENDING_AUTHORITY_POLICY }}
+          SENDING_SCOPED_GRANT_ID: ${{ vars.SENDING_SCOPED_GRANT_ID }}
+          TRIAGE_REPLY_DRILL_SEND_ID: ${{ vars.TRIAGE_REPLY_DRILL_SEND_ID }}
+          TRIAGE_REPLY_DRILL_EXPIRES_AT: ${{ vars.TRIAGE_REPLY_DRILL_EXPIRES_AT }}
           INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
           CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
@@ -425,9 +434,14 @@ jobs:
           echo "url=${deployment_url}" >> "${GITHUB_OUTPUT}"
 
       - name: Prepare reviewed staging contract bridge
-        if: ${{ inputs.staging_contract_bridge }}
+        if: ${{ inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge }}
         id: contract_bridge
         env:
+          SCOPED_SENDING_CONTRACT_BRIDGE: ${{ inputs.scoped_sending_contract_bridge }}
+          HISTORICAL_CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge }}
+          TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
           BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           EMPTY_STAGING_UPGRADE: ${{ inputs.empty_staging_contract_upgrade }}
@@ -442,6 +456,7 @@ jobs:
           SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
           SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
           SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          TARGET_WEB_RUNTIME_MINIMUM: ${{ steps.schema.outputs.web_runtime_minimum }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
           TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.worker_runtime_minimum }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
@@ -460,8 +475,28 @@ jobs:
           test "${GITHUB_REF}" = "refs/heads/main"
           test "${BOOTSTRAP_FOUNDATION}" = "false"
           test "${EMPTY_STAGING_UPGRADE}" = "false"
-          test "${TARGET_SCHEMA_HEAD}" = "20260915070000"
-          test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20260908022000"
+          if [[ "${SCOPED_SENDING_CONTRACT_BRIDGE}" == "true" ]]; then
+            test "${HISTORICAL_CONTRACT_BRIDGE}" = "false"
+            test "${TARGET_SCHEMA_HEAD}" = "20260920010000"
+            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20260920010000"
+            test "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" != "1"
+            test "${EXPECTED_SENDING_RELEASE_ENABLED}" != "1"
+            test "${EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED}" != "1"
+            test "${TRIAGE_REPLY_SEND_ENABLED}" != "1"
+            test "${INNGEST_ENVIRONMENT}" = "staging"
+            retired_app_file="${RUNNER_TEMP}/staging-maintenance-archived-app.json"
+            curl --silent --show-error --fail \
+              --connect-timeout 10 --max-time 30 \
+              --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+              --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+              --output "${retired_app_file}" \
+              "https://api.inngest.com/v2/apps/provena-workflows"
+            jq --exit-status '.data.id == "provena-workflows" and .data.isArchived == true' \
+              "${retired_app_file}" > /dev/null
+          else
+            test "${TARGET_SCHEMA_HEAD}" = "20260915070000"
+            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20260908022000"
+          fi
           test -n "${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}"
           test -n "${VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID}"
 
@@ -481,102 +516,163 @@ jobs:
           ' "${auth_file}" > /dev/null
           rm "${auth_file}"
 
-          pnpm db:hosted:provision -- staging --verify-staging-contract-bridge
-
-          if [[ "${PREVIOUS_WEB_DEPLOYMENT_ID}" != "${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}" ]]; then
-            source_web_file="${RUNNER_TEMP}/staging-contract-bridge-source-web.json"
-            source_web_status="$(curl --silent --show-error \
-              --fail-with-body \
-              --connect-timeout 10 \
-              --max-time 30 \
-              --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
-              --output "${source_web_file}" \
-              --write-out "%{http_code}" \
-              "${VERCEL_WEB_ORIGIN%/}/api/ready")"
-            test "${source_web_status}" = "200"
-            jq --exit-status '
-              .status == "ready" and
-              .schemaRevision == "20260906070000" and
-              .minimumRuntimeSchemaRevision == "20260904200000" and
-              .runtimeMinimumSchemaRevision == "20260906070000" and
-              .runtimeMaximumSchemaRevision == "20260906070000"
-            ' "${source_web_file}" > /dev/null
+          if [[ "${SCOPED_SENDING_CONTRACT_BRIDGE}" == "true" ]]; then
+            pnpm db:hosted:provision -- staging --verify-scoped-sending-contract-bridge
+          else
+            pnpm db:hosted:provision -- staging --verify-staging-contract-bridge
           fi
 
-          if [[ "${PREVIOUS_WORKFLOW_DEPLOYMENT_ID}" != "${VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID}" ]]; then
-            source_workflow_file="${RUNNER_TEMP}/staging-contract-bridge-source-workflow.json"
-            source_workflow_status="$(curl --silent --show-error \
-              --fail-with-body \
-              --connect-timeout 10 \
-              --max-time 30 \
-              --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
-              --output "${source_workflow_file}" \
-              --write-out "%{http_code}" \
-              "${VERCEL_WORKFLOWS_ORIGIN%/}/api/ready")"
-            test "${source_workflow_status}" = "200"
-            if jq --exit-status '
-              .status == "ready" and
-              .schemaRevision == "20260906070000" and
-              .minimumRuntimeSchemaRevision == "20260904200000" and
-              .runtimeMinimumSchemaRevision == "20260904200000" and
-              .runtimeMaximumSchemaRevision == "20260906070000"
-            ' "${source_workflow_file}" > /dev/null; then
-              :
-            else
-              jq --exit-status \
-                --arg expected_contact_enrichment_enabled "${EXPECTED_CONTACT_ENRICHMENT_ENABLED}" \
-                --arg expected_instantly_provider_execution_enabled "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" \
-                --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" \
-                --arg expected_snd06_inactive_campaign_enabled "${EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED}" \
-                --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
-                --arg head "${TARGET_SCHEMA_HEAD}" \
-                --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
-                --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" '
-                (keys | sort) == [
-                  "contactEnrichmentEnabled",
-                  "instantlyProviderExecutionEnabled",
-                  "minimumRuntimeSchemaRevision",
-                  "runtimeMaximumSchemaRevision",
-                  "runtimeMinimumSchemaRevision",
-                  "schemaRevision",
-                  "sendingReleaseEnabled",
-                  "snd06InactiveCampaignEnabled",
-                  "status"
-                ] and
+          if [[ "${SCOPED_SENDING_CONTRACT_BRIDGE}" == "true" ]]; then
+            for runtime in web workflows; do
+              if [[ "${runtime}" == "web" ]]; then
+                source_id="${PREVIOUS_WEB_DEPLOYMENT_ID}"
+                bridge_id="${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}"
+                source_origin="${VERCEL_WEB_ORIGIN%/}"
+                source_minimum="20260913190100"
+                target_minimum="${TARGET_WEB_RUNTIME_MINIMUM}"
+                source_project_id="${VERCEL_WEB_PROJECT_ID}"
+              else
+                source_id="${PREVIOUS_WORKFLOW_DEPLOYMENT_ID}"
+                bridge_id="${VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID}"
+                source_origin="${VERCEL_WORKFLOWS_ORIGIN%/}"
+                source_minimum="20260914020000"
+                target_minimum="${TARGET_RUNTIME_MINIMUM}"
+                source_project_id="${VERCEL_WORKFLOWS_PROJECT_ID}"
+              fi
+              # On forward recovery, only the already-verified bootstrap may
+              # replace this original source. Never restore an old DB runtime.
+              if [[ "${source_id}" == "${bridge_id}" ]]; then continue; fi
+              source_file="${RUNNER_TEMP}/scoped-staging-source-${runtime}.json"
+              curl --silent --show-error --fail \
+                --connect-timeout 10 --max-time 30 \
+                --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+                --output "${source_file}" "${source_origin}/api/ready"
+              if jq --exit-status --arg minimum "${source_minimum}" '
                 .status == "ready" and
-                (.contactEnrichmentEnabled | type == "boolean") and
-                (.instantlyProviderExecutionEnabled | type == "boolean") and
-                (.sendingReleaseEnabled | type == "boolean") and
-                (.snd06InactiveCampaignEnabled | type == "boolean") and
-                .contactEnrichmentEnabled == ($expected_contact_enrichment_enabled == "1") and
-                .instantlyProviderExecutionEnabled == ($expected_instantly_provider_execution_enabled == "1") and
-                .sendingReleaseEnabled == ($expected_sending_release_enabled == "1") and
-                .snd06InactiveCampaignEnabled == ($expected_snd06_inactive_campaign_enabled == "1") and
-                .minimumRuntimeSchemaRevision == $floor and
-                .runtimeMaximumSchemaRevision == $runtime_maximum and
-                .runtimeMinimumSchemaRevision == $runtime_minimum and
-                .schemaRevision == $head
-              ' "${source_workflow_file}" > /dev/null
+                .schemaRevision == "20260914020000" and
+                .minimumRuntimeSchemaRevision == "20260908022000" and
+                .runtimeMinimumSchemaRevision == $minimum and
+                .runtimeMaximumSchemaRevision == "20260914020000" and
+                .sendingReleaseEnabled == false
+              ' "${source_file}" > /dev/null; then
+                :
+              else
+                jq --exit-status --arg minimum "${target_minimum}" '
+                  .status == "ready" and
+                  .schemaRevision == "20260920010000" and
+                  .minimumRuntimeSchemaRevision == "20260920010000" and
+                  .runtimeMinimumSchemaRevision == $minimum and
+                  .runtimeMaximumSchemaRevision == "20260920010000" and
+                  .sendingReleaseEnabled == false
+                ' "${source_file}" > /dev/null
+                source_deployment_file="${RUNNER_TEMP}/scoped-staging-source-${runtime}-deployment.json"
+                pnpm dlx vercel@${VERCEL_CLI_VERSION} api \
+                  "/v13/deployments/${source_id}" --raw --token="${VERCEL_TOKEN}" \
+                  > "${source_deployment_file}"
+                jq --exit-status --arg sha "${GITHUB_SHA}" \
+                  --arg deployment_id "${source_id}" --arg project_id "${source_project_id}" '
+                  .id == $deployment_id and .projectId == $project_id and
+                  .readyState == "READY" and .target == "production" and
+                  .meta.githubCommitRef == "main" and .meta.githubCommitSha == $sha
+                ' "${source_deployment_file}" > /dev/null
+              fi
+            done
+          else
+            if [[ "${PREVIOUS_WEB_DEPLOYMENT_ID}" != "${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}" ]]; then
+              source_web_file="${RUNNER_TEMP}/staging-contract-bridge-source-web.json"
+              source_web_status="$(curl --silent --show-error \
+                --fail-with-body \
+                --connect-timeout 10 \
+                --max-time 30 \
+                --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+                --output "${source_web_file}" \
+                --write-out "%{http_code}" \
+                "${VERCEL_WEB_ORIGIN%/}/api/ready")"
+              test "${source_web_status}" = "200"
+              jq --exit-status '
+                .status == "ready" and
+                .schemaRevision == "20260906070000" and
+                .minimumRuntimeSchemaRevision == "20260904200000" and
+                .runtimeMinimumSchemaRevision == "20260906070000" and
+                .runtimeMaximumSchemaRevision == "20260906070000"
+              ' "${source_web_file}" > /dev/null
+            fi
 
-              source_workflow_deployment_file="${RUNNER_TEMP}/staging-contract-bridge-source-workflow-deployment.json"
-              pnpm dlx vercel@${VERCEL_CLI_VERSION} api \
-                "/v13/deployments/${PREVIOUS_WORKFLOW_DEPLOYMENT_ID}" \
-                --raw \
-                --token="${VERCEL_TOKEN}" > "${source_workflow_deployment_file}"
-              jq --exit-status \
-                --arg current_sha "${GITHUB_SHA}" \
-                --arg deployment_id "${PREVIOUS_WORKFLOW_DEPLOYMENT_ID}" \
-                --arg project_id "${VERCEL_WORKFLOWS_PROJECT_ID}" \
-                --arg recovery_sha "518f431f34a632f41f5bb0c6bcaf91e47f31263f" '
-                .id == $deployment_id and
-                .name == "provena-workflows-staging" and
-                .projectId == $project_id and
-                .readyState == "READY" and
-                .target == "production" and
-                .meta.githubCommitRef == "main" and
-                (.meta.githubCommitSha == $current_sha or
-                  .meta.githubCommitSha == $recovery_sha)
-              ' "${source_workflow_deployment_file}" > /dev/null
+            if [[ "${PREVIOUS_WORKFLOW_DEPLOYMENT_ID}" != "${VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID}" ]]; then
+              source_workflow_file="${RUNNER_TEMP}/staging-contract-bridge-source-workflow.json"
+              source_workflow_status="$(curl --silent --show-error \
+                --fail-with-body \
+                --connect-timeout 10 \
+                --max-time 30 \
+                --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+                --output "${source_workflow_file}" \
+                --write-out "%{http_code}" \
+                "${VERCEL_WORKFLOWS_ORIGIN%/}/api/ready")"
+              test "${source_workflow_status}" = "200"
+              if jq --exit-status '
+                .status == "ready" and
+                .schemaRevision == "20260906070000" and
+                .minimumRuntimeSchemaRevision == "20260904200000" and
+                .runtimeMinimumSchemaRevision == "20260904200000" and
+                .runtimeMaximumSchemaRevision == "20260906070000"
+              ' "${source_workflow_file}" > /dev/null; then
+                :
+              else
+                jq --exit-status \
+                  --arg expected_contact_enrichment_enabled "${EXPECTED_CONTACT_ENRICHMENT_ENABLED}" \
+                  --arg expected_instantly_provider_execution_enabled "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" \
+                  --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" \
+                  --arg expected_snd06_inactive_campaign_enabled "${EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED}" \
+                  --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
+                  --arg head "${TARGET_SCHEMA_HEAD}" \
+                  --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
+                  --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" '
+                  (keys | sort) == [
+                    "contactEnrichmentEnabled",
+                    "instantlyProviderExecutionEnabled",
+                    "minimumRuntimeSchemaRevision",
+                    "runtimeMaximumSchemaRevision",
+                    "runtimeMinimumSchemaRevision",
+                    "schemaRevision",
+                    "sendingReleaseEnabled",
+                    "snd06InactiveCampaignEnabled",
+                    "status"
+                  ] and
+                  .status == "ready" and
+                  (.contactEnrichmentEnabled | type == "boolean") and
+                  (.instantlyProviderExecutionEnabled | type == "boolean") and
+                  (.sendingReleaseEnabled | type == "boolean") and
+                  (.snd06InactiveCampaignEnabled | type == "boolean") and
+                  .contactEnrichmentEnabled == ($expected_contact_enrichment_enabled == "1") and
+                  .instantlyProviderExecutionEnabled == ($expected_instantly_provider_execution_enabled == "1") and
+                  .sendingReleaseEnabled == ($expected_sending_release_enabled == "1") and
+                  .snd06InactiveCampaignEnabled == ($expected_snd06_inactive_campaign_enabled == "1") and
+                  .minimumRuntimeSchemaRevision == $floor and
+                  .runtimeMaximumSchemaRevision == $runtime_maximum and
+                  .runtimeMinimumSchemaRevision == $runtime_minimum and
+                  .schemaRevision == $head
+                ' "${source_workflow_file}" > /dev/null
+
+                source_workflow_deployment_file="${RUNNER_TEMP}/staging-contract-bridge-source-workflow-deployment.json"
+                pnpm dlx vercel@${VERCEL_CLI_VERSION} api \
+                  "/v13/deployments/${PREVIOUS_WORKFLOW_DEPLOYMENT_ID}" \
+                  --raw \
+                  --token="${VERCEL_TOKEN}" > "${source_workflow_deployment_file}"
+                jq --exit-status \
+                  --arg current_sha "${GITHUB_SHA}" \
+                  --arg deployment_id "${PREVIOUS_WORKFLOW_DEPLOYMENT_ID}" \
+                  --arg project_id "${VERCEL_WORKFLOWS_PROJECT_ID}" \
+                  --arg recovery_sha "518f431f34a632f41f5bb0c6bcaf91e47f31263f" '
+                  .id == $deployment_id and
+                  .name == "provena-workflows-staging" and
+                  .projectId == $project_id and
+                  .readyState == "READY" and
+                  .target == "production" and
+                  .meta.githubCommitRef == "main" and
+                  (.meta.githubCommitSha == $current_sha or
+                    .meta.githubCommitSha == $recovery_sha)
+                ' "${source_workflow_deployment_file}" > /dev/null
+              fi
             fi
           fi
 
@@ -697,7 +793,7 @@ jobs:
       - name: Select staging serving deployments
         id: serving
         env:
-          CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge }}
+          CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge }}
           BRIDGE_WEB_ID: ${{ steps.contract_bridge.outputs.web_id }}
           BRIDGE_WEB_URL: ${{ steps.contract_bridge.outputs.web_url }}
           BRIDGE_WORKFLOW_ID: ${{ steps.contract_bridge.outputs.workflow_id }}
@@ -763,7 +859,7 @@ jobs:
         id: previous_readiness
         env:
           BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID }}
-          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation || inputs.staging_contract_bridge }}
+          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           PREVIOUS_DEPLOYMENT_ID: ${{ steps.serving.outputs.web_id }}
           PREVIOUS_DEPLOYMENT_URL: ${{ steps.serving.outputs.web_url }}
@@ -864,7 +960,7 @@ jobs:
         id: previous_workflows_readiness
         env:
           BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID }}
-          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation || inputs.staging_contract_bridge }}
+          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           PREVIOUS_DEPLOYMENT_ID: ${{ steps.serving.outputs.workflow_id }}
           PREVIOUS_DEPLOYMENT_URL: ${{ steps.serving.outputs.workflow_url }}
@@ -890,6 +986,13 @@ jobs:
             serving_window="$(jq --exit-status --compact-output \
               --arg target_head "${TARGET_SCHEMA_HEAD}" \
               --arg target_floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" '
+              select(
+                (has("triageReplyDrill") | not) or
+                (.triageReplyDrill | type == "object" and
+                  (keys | sort) == ["expiresAt", "sendId"] and
+                  (.sendId | type == "string" and test("^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")) and
+                  (.expiresAt | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$")))
+              ) | del(.triageReplyDrill) |
               if (
                 (keys | sort) == [
                   "minimumRuntimeSchemaRevision",
@@ -1012,8 +1115,9 @@ jobs:
           VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
           WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
           WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          SCOPED_SENDING_CONTRACT_BRIDGE: ${{ inputs.scoped_sending_contract_bridge }}
           EMPTY_STAGING_UPGRADE: ${{ inputs.empty_staging_contract_upgrade }}
-          STAGING_CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge }}
+          STAGING_CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge }}
         run: |
           canonical_origin="${VERCEL_WEB_ORIGIN%/}"
           deployment_file="${RUNNER_TEMP}/staging-web-before-database.json"
@@ -1026,6 +1130,8 @@ jobs:
           ' "${deployment_file}" > /dev/null
           if [[ "${EMPTY_STAGING_UPGRADE}" == "true" ]]; then
             pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade
+          elif [[ "${SCOPED_SENDING_CONTRACT_BRIDGE}" == "true" ]]; then
+            pnpm db:hosted:provision -- staging --apply-scoped-sending-contract-bridge
           elif [[ "${STAGING_CONTRACT_BRIDGE}" == "true" ]]; then
             pnpm db:hosted:provision -- staging --apply-staging-contract-bridge
           else
@@ -1170,6 +1276,13 @@ jobs:
             --arg head "${TARGET_SCHEMA_HEAD}" \
             --arg runtime_maximum "${PREVIOUS_RUNTIME_MAXIMUM}" \
             --arg runtime_minimum "${PREVIOUS_RUNTIME_MINIMUM}" '
+            select(
+              (has("triageReplyDrill") | not) or
+              (.triageReplyDrill | type == "object" and
+                (keys | sort) == ["expiresAt", "sendId"] and
+                (.sendId | type == "string" and test("^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")) and
+                (.expiresAt | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$")))
+            ) | del(.triageReplyDrill) |
             (
               (keys | sort) == [
                 "minimumRuntimeSchemaRevision",
@@ -1235,6 +1348,10 @@ jobs:
           INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          SENDING_AUTHORITY_POLICY: ${{ vars.SENDING_AUTHORITY_POLICY }}
+          SENDING_SCOPED_GRANT_ID: ${{ vars.SENDING_SCOPED_GRANT_ID }}
+          TRIAGE_REPLY_DRILL_SEND_ID: ${{ vars.TRIAGE_REPLY_DRILL_SEND_ID }}
+          TRIAGE_REPLY_DRILL_EXPIRES_AT: ${{ vars.TRIAGE_REPLY_DRILL_EXPIRES_AT }}
           INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
           CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
@@ -1272,6 +1389,10 @@ jobs:
             --env="INNGEST_SIGNING_KEY_FALLBACK=${INNGEST_SIGNING_KEY_FALLBACK}" \
             --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
             --env="SENDING_RELEASE_ENABLED=${SENDING_RELEASE_ENABLED}" \
+            --env="SENDING_AUTHORITY_POLICY=${SENDING_AUTHORITY_POLICY}" \
+            --env="SENDING_SCOPED_GRANT_ID=${SENDING_SCOPED_GRANT_ID}" \
+            --env="TRIAGE_REPLY_DRILL_SEND_ID=${TRIAGE_REPLY_DRILL_SEND_ID}" \
+            --env="TRIAGE_REPLY_DRILL_EXPIRES_AT=${TRIAGE_REPLY_DRILL_EXPIRES_AT}" \
             --env="INSTANTLY_PROVIDER_EXECUTION_ENABLED=${INSTANTLY_PROVIDER_EXECUTION_ENABLED}" \
             --env="CONTACT_ENRICHMENT_ENABLED=${CONTACT_ENRICHMENT_ENABLED}" \
             --env="SND06_INACTIVE_CAMPAIGN_ENABLED=${SND06_INACTIVE_CAMPAIGN_ENABLED}" \
@@ -1300,6 +1421,8 @@ jobs:
           EXPECTED_CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
           EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
           EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          EXPECTED_TRIAGE_REPLY_DRILL_SEND_ID: ${{ vars.TRIAGE_REPLY_DRILL_SEND_ID }}
+          EXPECTED_TRIAGE_REPLY_DRILL_EXPIRES_AT: ${{ vars.TRIAGE_REPLY_DRILL_EXPIRES_AT }}
           EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
@@ -1348,12 +1471,15 @@ jobs:
             --arg expected_contact_enrichment_enabled "${EXPECTED_CONTACT_ENRICHMENT_ENABLED}" \
             --arg expected_instantly_provider_execution_enabled "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" \
             --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" \
+            --arg expected_drill_send_id "${EXPECTED_TRIAGE_REPLY_DRILL_SEND_ID}" \
+            --arg expected_drill_expires_at "${EXPECTED_TRIAGE_REPLY_DRILL_EXPIRES_AT}" \
             --arg expected_snd06_inactive_campaign_enabled "${EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED}" \
             --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
             --arg head "${TARGET_SCHEMA_HEAD}" \
             --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
             --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" '
-            (keys | sort) == [
+            (.triageReplyDrill // null) == (if $expected_drill_send_id == "" then null else {sendId: $expected_drill_send_id, expiresAt: $expected_drill_expires_at} end) and
+            (del(.triageReplyDrill) | keys | sort) == [
               "contactEnrichmentEnabled",
               "instantlyProviderExecutionEnabled",
               "minimumRuntimeSchemaRevision",
@@ -1400,7 +1526,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 39 and
+            .function_count == 42 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1459,6 +1585,8 @@ jobs:
           EXPECTED_CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
           EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
           EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          EXPECTED_TRIAGE_REPLY_DRILL_SEND_ID: ${{ vars.TRIAGE_REPLY_DRILL_SEND_ID }}
+          EXPECTED_TRIAGE_REPLY_DRILL_EXPIRES_AT: ${{ vars.TRIAGE_REPLY_DRILL_EXPIRES_AT }}
           EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
@@ -1527,12 +1655,15 @@ jobs:
             --arg expected_contact_enrichment_enabled "${EXPECTED_CONTACT_ENRICHMENT_ENABLED}" \
             --arg expected_instantly_provider_execution_enabled "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" \
             --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" \
+            --arg expected_drill_send_id "${EXPECTED_TRIAGE_REPLY_DRILL_SEND_ID}" \
+            --arg expected_drill_expires_at "${EXPECTED_TRIAGE_REPLY_DRILL_EXPIRES_AT}" \
             --arg expected_snd06_inactive_campaign_enabled "${EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED}" \
             --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
             --arg head "${TARGET_SCHEMA_HEAD}" \
             --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
             --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" '
-            (keys | sort) == [
+            (.triageReplyDrill // null) == (if $expected_drill_send_id == "" then null else {sendId: $expected_drill_send_id, expiresAt: $expected_drill_expires_at} end) and
+            (del(.triageReplyDrill) | keys | sort) == [
               "contactEnrichmentEnabled",
               "instantlyProviderExecutionEnabled",
               "minimumRuntimeSchemaRevision",
@@ -1576,7 +1707,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 39 and
+            .function_count == 42 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1632,7 +1763,7 @@ jobs:
                 --arg app_version "${APP_VERSION}" \
                 --arg url "${canonical_url}" '
                 .data.id == "provena-workflows" and
-                .data.functionCount == 39 and
+                .data.functionCount == 42 and
                 (.data.isArchived // false) == false and
                 .data.latestSync.appVersion == $app_version and
                 .data.latestSync.url == $url and
@@ -1659,9 +1790,9 @@ jobs:
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=39" && \
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=42" && \
               jq --exit-status '
-                (.data | length) == 39 and
+                (.data | length) == 42 and
                 all(.data[]; .app.id == "provena-workflows") and
                 all(.data[]; .slug == .id) and
                 all(.data[]; (.isArchived // false) == false) and
@@ -1682,6 +1813,8 @@ jobs:
               "enrich-publication-v1",
               "execute-provider-command-v1",
               "execute-provider-command-v1-failure",
+              "execute-sourcing-run-v1",
+              "execute-sourcing-run-v1-failure",
               "generate-company-brain-v1",
               "generate-company-brain-v1-failure",
               "generate-message-draft-v1",
@@ -1698,6 +1831,7 @@ jobs:
               "provision-role-sending-v1",
               "reconcile-provider-v1",
               "reconcile-sending-v1",
+              "recover-scoped-sending-stops-v1",
               "redact-webhook-payloads-v1",
               "release-sends-v1",
               "renew-sending-days-v1",
@@ -1723,6 +1857,8 @@ jobs:
               ["enrich-publication-v1", 1],
               ["execute-provider-command-v1", 1],
               ["execute-provider-command-v1-failure", 1],
+              ["execute-sourcing-run-v1", 1],
+              ["execute-sourcing-run-v1-failure", 1],
               ["generate-company-brain-v1", 1],
               ["generate-company-brain-v1-failure", 1],
               ["generate-message-draft-v1", 1],
@@ -1739,6 +1875,7 @@ jobs:
               ["provision-role-sending-v1", 2],
               ["reconcile-provider-v1", 2],
               ["reconcile-sending-v1", 2],
+              ["recover-scoped-sending-stops-v1", 1],
               ["redact-webhook-payloads-v1", 1],
               ["release-sends-v1", 1],
               ["renew-sending-days-v1", 1],
@@ -2113,7 +2250,7 @@ jobs:
       - name: Record deployment evidence
         env:
           EMPTY_STAGING_UPGRADE: ${{ inputs.empty_staging_contract_upgrade }}
-          STAGING_CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge }}
+          STAGING_CONTRACT_BRIDGE: ${{ inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge }}
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
           VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
           VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
@@ -2157,14 +2294,14 @@ jobs:
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Record staging contract bridge recovery
-        if: ${{ failure() && inputs.staging_contract_bridge }}
+        if: ${{ failure() && (inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge) }}
         run: |
           {
             echo "### Staging contract bridge requires forward recovery"
             echo
             echo "The canonical domains may be held by the database-independent bridge and the database may have advanced."
-            echo "Preserve every hosted row and applied migration; do not restore the incompatible September 7 applications after migration starts."
-            echo "Keep Auth providers disabled and rerun this exact main revision with the staging contract bridge input after correcting the failure."
+            echo "Preserve every hosted row and applied migration; do not restore incompatible database-backed applications after migration starts."
+            echo "Keep Auth providers disabled and rerun this exact main revision with the same selected staging contract bridge input after correcting the failure."
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Restore canonical deployments after failure

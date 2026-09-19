@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import { bindScopedSendingDatabase } from "../lib/scoped-sending-database";
 import { inngestCheckpoints } from "../test/inngest-checkpoints";
 import { Inngest } from "inngest";
 import {
@@ -150,6 +151,7 @@ describe("reconcile provider", () => {
     provider: FakeSendingInfrastructureProvider | null,
     target: ReconcileProviderDatabase = database,
     discovery?: CrustCapabilityDiscoveryPort,
+    observeSendingOnly = false,
   ) {
     return createReconcileProvider(
       new Inngest({ id: "reconcile-provider-test", isDev: true }),
@@ -163,6 +165,7 @@ describe("reconcile provider", () => {
         },
       },
       discovery,
+      { observeSendingOnly },
     );
   }
 
@@ -174,6 +177,82 @@ describe("reconcile provider", () => {
       ],
     }).run();
   }
+
+  it("scoped composition refreshes health while bypassing global mailbox selection and all configuration effects", async () => {
+    const selected = await database.store.listMailboxesForSync({ limit: 1 });
+    const globalList = vi.fn(async () => {
+      throw new Error("unrelated selection must not run");
+    });
+    const scopedList = vi.fn(async () => selected);
+    const original = Object.assign(database, {
+      listMailboxesForSync: globalList,
+      listScopedSendingSyncMailboxes: scopedList,
+    });
+    const scoped = bindScopedSendingDatabase(
+      original as unknown as Parameters<typeof bindScopedSendingDatabase>[0] &
+        ReconcileProviderDatabase,
+      {
+        instantlyApiKey: "synthetic",
+        sendingScopedAcceptance: { grantId: testUuid(0x3390) },
+      },
+    );
+    const provider = new FakeSendingInfrastructureProvider();
+    provider.script("readMailboxes", {
+      outcome: "accepted",
+      value: [
+        {
+          email: selected[0]!.email,
+          accountStatus: "active",
+          dailyLimit: 30,
+          firstName: "Different",
+          lastName: "Provider",
+          setupPending: false,
+          slowRampEnabled: true,
+          warmupScore: 100,
+          warmupStartedAt: start,
+          warmupStatus: "active",
+        },
+      ],
+    });
+    provider.script("readWarmupAnalytics", {
+      outcome: "accepted",
+      value: [
+        {
+          email: selected[0]!.email,
+          healthScore: 100,
+          landedInbox: 1,
+          landedSpam: 0,
+          received: 1,
+          sent: 1,
+        },
+      ],
+    });
+    const result = await run(reconciler(provider, scoped, undefined, true));
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      probed: 1,
+      listed: 1,
+      observed: 1,
+      configured: 0,
+      identityPatched: 0,
+    });
+    expect(database.store.connection).toMatchObject({
+      status: "connected",
+      lastErrorCode: null,
+      lastHealthCheckAt: start,
+    });
+    expect(globalList).not.toHaveBeenCalled();
+    expect(
+      database.listMailboxHealthEvaluationCandidates,
+    ).not.toHaveBeenCalled();
+    expect(database.evaluateMailboxHealth).toHaveBeenCalledWith(inboxId, start);
+    expect(provider.calls.map((c) => c.method)).toEqual([
+      "probe",
+      "readMailboxes",
+      "readWarmupAnalytics",
+    ]);
+    expect(database.idempotency.records.size).toBe(0);
+  });
 
   it("records the connection as not configured and touches nothing without a provider", async () => {
     const result = await run(reconciler(null));

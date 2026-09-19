@@ -1,5 +1,8 @@
 import {
   checkSendingDayControl,
+  checkScopedSendingAuthority,
+  parseScopedSendingAuthority,
+  type ScopedSendingAuthority,
   deriveSendingDayAllowance,
   parseSendingControlIntent,
   parseSendingControlFence,
@@ -83,7 +86,6 @@ export type SendingDayControlSource =
 /** Loaded afresh between controls; never hash mutable gates into a request or
  * turn these application operands into a replacement for M9's locked recheck. */
 export type SendingDaySafety = Readonly<{
-  verifiedCapabilities: readonly SendingDayProofRequirement[];
   countsComplete: boolean;
   priorOutcomesComplete: boolean;
   unresolvedControl: boolean;
@@ -95,7 +97,17 @@ export type SendingDaySafety = Readonly<{
   /** Exact prior owned inactive readback or independently proven day expiry. */
   inactivity: "confirmed" | "verified_expiry" | "unavailable";
   authorization: SendingDayAuthorizationSnapshot | null;
-}>;
+}> &
+  (
+    | Readonly<{
+        verifiedCapabilities: readonly SendingDayProofRequirement[];
+        scopedAuthority?: never;
+      }>
+    | Readonly<{
+        scopedAuthority: ScopedSendingAuthority;
+        verifiedCapabilities?: never;
+      }>
+  );
 
 export type SendingDayControlStep = Readonly<{
   outcome: "control";
@@ -467,10 +479,11 @@ function parseAuthorization(
 }
 function parseSafety(value: unknown): SendingDaySafety | null {
   const item = record(value);
+  const scoped = item !== null && Object.hasOwn(item, "scopedAuthority");
   if (
     item === null ||
     !exact(item, [
-      "verifiedCapabilities",
+      scoped ? "scopedAuthority" : "verifiedCapabilities",
       "countsComplete",
       "priorOutcomesComplete",
       "unresolvedControl",
@@ -482,7 +495,7 @@ function parseSafety(value: unknown): SendingDaySafety | null {
       "inactivity",
       "authorization",
     ]) ||
-    !Array.isArray(item.verifiedCapabilities) ||
+    (!scoped && !Array.isArray(item.verifiedCapabilities)) ||
     ![
       item.countsComplete,
       item.priorOutcomesComplete,
@@ -498,19 +511,29 @@ function parseSafety(value: unknown): SendingDaySafety | null {
       item.inactivity !== "unavailable")
   )
     return null;
-  const capabilities = item.verifiedCapabilities.filter(
-    (v): v is SendingDayProofRequirement =>
-      sendingDayProofRequirements.some((known) => known === v),
-  );
+  const scopedAuthority = scoped
+    ? parseScopedSendingAuthority(item.scopedAuthority)
+    : null;
+  const capabilities = scoped
+    ? []
+    : (item.verifiedCapabilities as unknown[]).filter(
+        (v): v is SendingDayProofRequirement =>
+          sendingDayProofRequirements.some((known) => known === v),
+      );
   if (
-    capabilities.length !== item.verifiedCapabilities.length ||
-    new Set(capabilities).size !== capabilities.length
+    scoped
+      ? scopedAuthority === null
+      : capabilities.length !==
+          (item.verifiedCapabilities as unknown[]).length ||
+        new Set(capabilities).size !== capabilities.length
   )
     return null;
   const authorization = parseAuthorization(item.authorization);
   if (item.authorization !== null && authorization === null) return null;
   return Object.freeze({
-    verifiedCapabilities: Object.freeze(capabilities),
+    ...(scopedAuthority === null
+      ? { verifiedCapabilities: Object.freeze(capabilities) }
+      : { scopedAuthority }),
     countsComplete: item.countsComplete === true,
     priorOutcomesComplete: item.priorOutcomesComplete === true,
     unresolvedControl: item.unresolvedControl === true,
@@ -687,13 +710,35 @@ function localReadiness(
   if (!safety.reviewCurrent) return { reason: "review_required" };
   if (safety.campaignHeld || safety.mailboxHeld) return { reason: "held" };
   if (safety.unresolvedControl) return { reason: "predecessor_unresolved" };
+  const scopedContext = {
+    campaignId: intent.campaignId,
+    providerCampaignId: intent.providerCampaignId,
+    sendingInboxId: intent.sendingInboxId,
+    providerConnectionId: intent.providerConnectionId,
+    sourceVersionId: source.copy.versionId,
+    payloadSha256: prepared.serialization?.payloadSha256 ?? "",
+    policyDay: source.policyDay,
+    opensAt: window.opensAt,
+    closesAt: window.closesAt,
+    totalAllowance: source.totalAllowance,
+  };
+  const proof =
+    "scopedAuthority" in safety
+      ? safety.scopedAuthority !== undefined &&
+        source.copy.steps.length === 3 &&
+        safety.inactivity !== "verified_expiry" &&
+        checkScopedSendingAuthority(safety.scopedAuthority, {
+          ...scopedContext,
+          now: now.valueOf(),
+        })
+      : sendingDayProofRequirements.every((proof) =>
+          safety.verifiedCapabilities.includes(proof),
+        );
   if (
     !safety.countsComplete ||
     !safety.priorOutcomesComplete ||
     !safety.remainingObligationsComplete ||
-    sendingDayProofRequirements.some(
-      (proof) => !safety.verifiedCapabilities.includes(proof),
-    )
+    !proof
   )
     return { reason: "day_authorization_required" };
   if (intent.operation === "activate") {
@@ -706,7 +751,17 @@ function localReadiness(
       desiredGeneration: intent.desiredGeneration,
       totalAllowance: source.totalAllowance,
       operation: "activate",
-      ...safety,
+      countsComplete: safety.countsComplete,
+      priorOutcomesComplete: safety.priorOutcomesComplete,
+      unresolvedControl: safety.unresolvedControl,
+      lifecycleReady: safety.lifecycleReady,
+      reviewCurrent: safety.reviewCurrent,
+      campaignHeld: safety.campaignHeld,
+      mailboxHeld: safety.mailboxHeld,
+      authorization: safety.authorization,
+      ...("scopedAuthority" in safety && safety.scopedAuthority !== undefined
+        ? { scopedAuthority: safety.scopedAuthority, scopedContext }
+        : { verifiedCapabilities: safety.verifiedCapabilities ?? [] }),
     });
     return check.status === "eligible"
       ? { window }
@@ -742,6 +797,7 @@ function snapshotMatches(
       "linkTracking",
       "unsubscribeHeader",
       "sequences",
+      ...(Object.hasOwn(value, "evergreen") ? ["evergreen"] : []),
     ]) ||
     value.id !== source.externalId ||
     value.name !== `provena:${intent.campaignId}:${intent.sendingInboxId}` ||
@@ -753,6 +809,8 @@ function snapshotMatches(
     return false;
   if (intent.operation === "pause")
     return value.status === "paused" && value.rawStatus === 2;
+  if (Object.hasOwn(value, "evergreen") && value.evergreen !== false)
+    return false;
   const stateMatches =
     intent.operation === "activate"
       ? value.status === "active" && value.rawStatus === 1
@@ -823,6 +881,13 @@ function bindEffect(
                 : null;
       const raw = record(result),
         value = record(raw?.value);
+      if (
+        raw?.outcome === "not_dispatched" &&
+        exact(raw, ["outcome", "reasonCode"]) &&
+        typeof raw.reasonCode === "string" &&
+        raw.reasonCode.length > 0
+      )
+        return { outcome: "not_dispatched", reasonCode: raw.reasonCode };
       if (
         raw?.outcome === "accepted" &&
         exact(raw, ["outcome", "value"]) &&
@@ -1055,6 +1120,9 @@ export async function ensureProviderCampaignDayAuthorization(
         return { outcome: "unavailable" };
       let readback: SendingDayReadback | null = null;
       const store: SendingControlStore = {
+        ...(ports.controls.admissionPolicy === undefined
+          ? {}
+          : { admissionPolicy: ports.controls.admissionPolicy }),
         admit: (value) => ports.controls.admit(value),
         claim: (value) => ports.controls.claim(value),
         readSettlement: (value) => ports.controls.readSettlement(value),

@@ -227,8 +227,8 @@ test("authenticates cloud Inngest registry probes", () => {
   );
   assertSignedRegistryProbe(candidate);
   assertSignedRegistryProbe(canonical);
-  assert.match(candidate, /[.]function_count == 39/u);
-  assert.match(canonical, /[.]function_count == 39/u);
+  assert.match(candidate, /[.]function_count == 42/u);
+  assert.match(canonical, /[.]function_count == 42/u);
   assert.doesNotMatch(
     step(
       "Preflight serving workflow deployment compatibility",
@@ -439,7 +439,7 @@ test("migrates once before cutting over workflows and then web", () => {
   );
   assert.match(
     provision,
-    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade\n\s+elif \[\[ "\$\{STAGING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-staging-contract-bridge\n\s+else\n\s+pnpm db:hosted:provision -- staging\n\s+fi/u,
+    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade\n\s+elif \[\[ "\$\{SCOPED_SENDING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-scoped-sending-contract-bridge\n\s+elif \[\[ "\$\{STAGING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-staging-contract-bridge\n\s+else\n\s+pnpm db:hosted:provision -- staging\n\s+fi/u,
   );
 });
 
@@ -505,7 +505,10 @@ test("bridges the exact non-empty staging contract with database-independent dep
     "Prepare reviewed staging contract bridge",
     "Select staging serving deployments",
   );
-  assert.match(bridge, /if: \$\{\{ inputs[.]staging_contract_bridge \}\}/u);
+  assert.match(
+    bridge,
+    /if: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \}\}/u,
+  );
   assert.match(bridge, /test "\$\{BOOTSTRAP_FOUNDATION\}" = "false"/u);
   assert.match(bridge, /test "\$\{EMPTY_STAGING_UPGRADE\}" = "false"/u);
   assert.match(bridge, /TARGET_SCHEMA_HEAD.*20260915070000/su);
@@ -535,7 +538,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   );
   assert.match(
     selection,
-    /CONTRACT_BRIDGE: \$\{\{ inputs[.]staging_contract_bridge \}\}/u,
+    /CONTRACT_BRIDGE: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \}\}/u,
   );
   assert.match(selection, /web_id=\$\{BRIDGE_WEB_ID\}/u);
   assert.match(selection, /workflow_id=\$\{BRIDGE_WORKFLOW_ID\}/u);
@@ -552,7 +555,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   ]) {
     assert.match(
       source,
-      /BOOTSTRAP_FOUNDATION: \$\{\{ inputs[.]bootstrap_foundation \|\| inputs[.]staging_contract_bridge \}\}/u,
+      /BOOTSTRAP_FOUNDATION: \$\{\{ inputs[.]bootstrap_foundation \|\| inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \}\}/u,
     );
   }
 
@@ -639,10 +642,14 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
+    "SENDING_AUTHORITY_POLICY",
     "SENDING_RELEASE_ENABLED",
+    "SENDING_SCOPED_GRANT_ID",
     "SENTRY_DSN",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
     "TRIAGE_CLASSIFIER_ENABLED",
+    "TRIAGE_REPLY_DRILL_EXPIRES_AT",
+    "TRIAGE_REPLY_DRILL_SEND_ID",
     "TRIAGE_REPLY_SEND_ENABLED",
     "WORKER_DATABASE_URL",
     "WORKFLOWS_ORIGIN",
@@ -839,10 +846,10 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "staging"/u);
   assert.match(sync, /X-Inngest-Env: \$\{INNGEST_ENVIRONMENT\}/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
-  assert.match(sync, /\.data[.]functionCount == 39/u);
+  assert.match(sync, /\.data[.]functionCount == 42/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /functions\?limit=39/u);
-  assert.match(sync, /\([.]data \| length\) == 39/u);
+  assert.match(sync, /functions\?limit=42/u);
+  assert.match(sync, /\([.]data \| length\) == 42/u);
   assert.match(sync, /app_verified=false/u);
   assert.match(sync, /test "\$\{app_verified\}" = true/u);
   assert.match(sync, /functions_verified=false/u);
@@ -861,10 +868,10 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
     /\(\[[.]data\[\][.]id\] \| sort\) == \[([\s\S]*?)\n\s+\] and/u,
   )?.[1];
   assert.ok(expectedFunctionIds);
-  assert.equal(expectedFunctionIds.match(/^\s+"/gmu)?.length, 39);
+  assert.equal(expectedFunctionIds.match(/^\s+"/gmu)?.length, 42);
   assert.match(
     sync,
-    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"accept-reply-v1",\s*"accept-reply-v1-failure",\s*"classify-reply-v1",\s*"classify-reply-v1-failure",\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-message-draft-v1",\s*"generate-message-draft-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"infrastructure-canary",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"respond-sourcing-chat-v1",\s*"respond-sourcing-chat-v1-failure",\s*"send-triage-reply-v1",\s*"send-triage-reply-v1-failure",\s*"stop-enrollment-v1"\s*\]/u,
+    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"accept-reply-v1",\s*"accept-reply-v1-failure",\s*"classify-reply-v1",\s*"classify-reply-v1-failure",\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-message-draft-v1",\s*"generate-message-draft-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"infrastructure-canary",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-scoped-sending-stops-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"respond-sourcing-chat-v1",\s*"respond-sourcing-chat-v1-failure",\s*"send-triage-reply-v1",\s*"send-triage-reply-v1-failure",\s*"stop-enrollment-v1"\s*\]/u,
   );
   assert.match(sync, /\["dispatch-a2-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-a3-company-brain-outbox-v1", 2\]/u);
@@ -885,6 +892,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /\["reconcile-provider-v1", 2\]/u);
   assert.match(sync, /\["reconcile-sending-v1", 2\]/u);
   assert.doesNotMatch(sync, /recover-enrollment-controls-v1/u);
+  assert.match(sync, /\["recover-scoped-sending-stops-v1", 1\]/u);
   assert.match(sync, /\["redact-webhook-payloads-v1", 1\]/u);
   assert.match(sync, /\["release-sends-v1", 1\]/u);
   assert.doesNotMatch(sync, /dispatch-reply-handoffs-v1/u);
@@ -1019,4 +1027,201 @@ test("allows only the two recorded liveness bootstraps", () => {
     /\. == \{"reason":"initializing","status":"unavailable"\}/u,
   );
   assert.match(workflow, /\. == \{"status":"unavailable"\}/u);
+});
+
+test("forwards scoped Sending policy only to workflow runtime and release preflight", () => {
+  const preflight = step(
+    "Preflight staging release configuration",
+    "Preflight staging Inngest API",
+  );
+  const deployment = step(
+    "Deploy staging workflow candidate",
+    "Check staging workflow candidate",
+  );
+  for (const name of ["SENDING_AUTHORITY_POLICY", "SENDING_SCOPED_GRANT_ID"]) {
+    assert.ok(preflight.includes(name + ": ${{ vars." + name + " }}"));
+    assert.ok(deployment.includes(name + ": ${{ vars." + name + " }}"));
+    assert.ok(deployment.includes(`--env="${name}=\${${name}}"`));
+  }
+  const web = step(
+    "Deploy staging web candidate",
+    "Check staging web candidate",
+  );
+  assert.doesNotMatch(web, /SENDING_AUTHORITY_POLICY|SENDING_SCOPED_GRANT_ID/u);
+});
+
+test("scoped staging maintenance preserves source checks and requires retired Inngest admission", () => {
+  const bridge = step(
+    "Prepare reviewed staging contract bridge",
+    "Select staging serving deployments",
+  );
+  assert.match(
+    bridge,
+    /SCOPED_SENDING_CONTRACT_BRIDGE: \$\{\{ inputs[.]scoped_sending_contract_bridge \}\}/u,
+  );
+  assert.match(bridge, /TARGET_SCHEMA_HEAD.*20260920010000/su);
+  assert.match(bridge, /TARGET_SCHEMA_MINIMUM_RUNTIME.*20260920010000/su);
+  assert.match(bridge, /[.]schemaRevision == "20260914020000"/u);
+  assert.match(bridge, /[.]minimumRuntimeSchemaRevision == "20260908022000"/u);
+  assert.match(bridge, /[.]sendingReleaseEnabled == false/u);
+  assert.match(bridge, /[.]data[.]isArchived == true/u);
+  assert.match(bridge, /test "\$\{HISTORICAL_CONTRACT_BRIDGE\}" = "false"/u);
+  for (const gate of [
+    "EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED",
+    "EXPECTED_SENDING_RELEASE_ENABLED",
+    "EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED",
+    "TRIAGE_REPLY_SEND_ENABLED",
+  ]) {
+    assert.ok(bridge.includes(`test "\${${gate}}" != "1"`));
+  }
+  assert.ok(
+    bridge.indexOf("--verify-scoped-sending-contract-bridge") <
+      bridge.indexOf(" promote "),
+  );
+  assert.doesNotMatch(
+    readFileSync(
+      fileURLToPath(
+        new URL(
+          "../../.github/workflows/deploy-production.yml",
+          import.meta.url,
+        ),
+      ),
+      "utf8",
+    ),
+    /scoped_sending_contract_bridge/u,
+  );
+});
+
+test("forwards the exact-send drill only to staging workflows and verifies its resolved pair", () => {
+  const preflight = step(
+    "Preflight staging release configuration",
+    "Preflight staging Inngest API",
+  );
+  const deployment = step(
+    "Deploy staging workflow candidate",
+    "Check staging workflow candidate",
+  );
+  const web = step(
+    "Deploy staging web candidate",
+    "Check staging web candidate",
+  );
+  for (const name of [
+    "TRIAGE_REPLY_DRILL_SEND_ID",
+    "TRIAGE_REPLY_DRILL_EXPIRES_AT",
+  ]) {
+    assert.ok(preflight.includes(name + ": ${{ vars." + name + " }}"));
+    assert.ok(deployment.includes(`--env="${name}=\${${name}}"`));
+    assert.ok(!web.includes(name));
+  }
+  assert.equal(
+    workflow.match(/\(del\(\.triageReplyDrill\) \| keys \| sort\)/gu)?.length,
+    2,
+  );
+  assert.equal(
+    workflow.match(
+      /sendId: \$expected_drill_send_id, expiresAt: \$expected_drill_expires_at/gu,
+    )?.length,
+    2,
+  );
+  const production = readFileSync(
+    new URL("../../.github/workflows/deploy-production.yml", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(production, /TRIAGE_REPLY_DRILL_/u);
+});
+
+test("permits cleanup or renewal of an existing drill without relaxing serving readiness", () => {
+  const filters = [
+    step(
+      "Preflight serving workflow deployment compatibility",
+      "Provision hosted database",
+    ).match(
+      /--arg target_floor "\$\{TARGET_SCHEMA_MINIMUM_RUNTIME\}" '([\s\S]*?)' "\$\{response_file\}"/u,
+    )?.[1],
+    step(
+      "Recheck serving workflow deployment after migration",
+      "Deploy staging workflow candidate",
+    ).match(
+      /--arg runtime_minimum "\$\{PREVIOUS_RUNTIME_MINIMUM\}" '([\s\S]*?)' "\$\{response_file\}"/u,
+    )?.[1],
+  ];
+  const revision = "20260920010000";
+  const ready = {
+    contactEnrichmentEnabled: false,
+    instantlyProviderExecutionEnabled: true,
+    minimumRuntimeSchemaRevision: revision,
+    runtimeMaximumSchemaRevision: revision,
+    runtimeMinimumSchemaRevision: revision,
+    schemaRevision: revision,
+    sendingReleaseEnabled: false,
+    snd06InactiveCampaignEnabled: false,
+    status: "ready",
+  };
+  const drill = {
+    sendId: "11111111-1111-4111-8111-111111111111",
+    // An expired serving selection must still permit its safe removal.
+    expiresAt: "2026-09-19T00:00:00.000Z",
+  };
+  const cases = [
+    { body: ready, allowed: true },
+    { body: { ...ready, triageReplyDrill: drill }, allowed: true },
+    { body: { ...ready, triageReplyDrill: null }, allowed: false },
+    {
+      body: { ...ready, triageReplyDrill: { ...drill, sendId: "wrong" } },
+      allowed: false,
+    },
+    {
+      body: { ...ready, triageReplyDrill: { ...drill, expiresAt: 123 } },
+      allowed: false,
+    },
+    {
+      body: { ...ready, triageReplyDrill: { ...drill, unexpected: true } },
+      allowed: false,
+    },
+    {
+      body: { ...ready, triageReplyDrill: drill, unexpected: true },
+      allowed: false,
+    },
+    {
+      body: { ...ready, triageReplyDrill: drill, status: "unavailable" },
+      allowed: false,
+    },
+    {
+      body: {
+        ...ready,
+        triageReplyDrill: drill,
+        runtimeMaximumSchemaRevision: "20260914020000",
+      },
+      allowed: false,
+    },
+  ];
+  for (const filter of filters) {
+    assert.ok(filter);
+    // No comparison against the replacement deployment's settings: disabling
+    // the gate or changing the expiry intentionally changes those settings.
+    assert.doesNotMatch(filter, /expected_drill/u);
+    for (const { body, allowed } of cases) {
+      const result: ReturnType<typeof spawnSync> = spawnSync(
+        "jq",
+        [
+          "--exit-status",
+          ...[
+            "target_head",
+            "target_floor",
+            "head",
+            "floor",
+            "runtime_minimum",
+            "runtime_maximum",
+          ].flatMap((name) => ["--arg", name, revision]),
+          filter,
+        ],
+        { input: JSON.stringify(body), encoding: "utf8" },
+      );
+      assert.equal(
+        result.status === 0,
+        allowed,
+        `${JSON.stringify(body)}: ${result.stderr}`,
+      );
+    }
+  }
 });

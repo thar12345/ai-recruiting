@@ -240,6 +240,13 @@ function approvedProductionInvocation(environment: EnvironmentVariables) {
   );
 }
 
+/** Shared literal-key bootstrap for protected operator commands. */
+export function loadSendingReleaseAuthorityRuntimeConfig(
+  environment: SendingReleaseAuthorityEnvironment,
+): SendingReleaseAuthorityConfig {
+  return loadSendingReleaseAuthorityConfig(environment, readEnvironment());
+}
+
 export function loadSendingReleaseAuthorityConfig(
   environmentName: SendingReleaseAuthorityEnvironment,
   environment: EnvironmentVariables,

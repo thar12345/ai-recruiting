@@ -1,3 +1,11 @@
+import {
+  parseTriageReplyDrill,
+  type TriageReplyDrillConfig,
+} from "./triage-reply-drill.ts";
+import {
+  parseScopedSendingRuntime,
+  type ScopedSendingRuntimeConfig,
+} from "./scoped-sending.ts";
 import { z } from "zod";
 
 import {
@@ -26,6 +34,10 @@ export const WORKFLOWS_READINESS_ENVIRONMENT_NAMES = [
   "WORKER_DATABASE_URL",
   "HEALTHCHECK_TOKEN",
   "SENDING_RELEASE_ENABLED",
+  "SENDING_AUTHORITY_POLICY",
+  "SENDING_SCOPED_GRANT_ID",
+  "TRIAGE_REPLY_DRILL_SEND_ID",
+  "TRIAGE_REPLY_DRILL_EXPIRES_AT",
   "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
   "CONTACT_ENRICHMENT_ENABLED",
   "SND06_INACTIVE_CAMPAIGN_ENABLED",
@@ -60,7 +72,8 @@ const workflowsReadinessSchema = z.object({
   SENTRY_DSN: optionalStringSchema,
 });
 
-export interface WorkflowsReadinessConfig {
+export interface WorkflowsReadinessConfig
+  extends ScopedSendingRuntimeConfig, TriageReplyDrillConfig {
   readonly appEnv: AppEnv;
   readonly appVersion: string;
   readonly databaseUrl: string;
@@ -75,6 +88,8 @@ export function parseWorkflowsReadinessEnv(
   environment: Environment,
 ): WorkflowsReadinessConfig {
   const scope = "workflows readiness";
+  const scopedSending = parseScopedSendingRuntime(environment);
+  const triageReplyDrill = parseTriageReplyDrill(environment);
   const result = workflowsReadinessSchema.safeParse({
     APP_ENV: environment.APP_ENV,
     APP_VERSION: environment.APP_VERSION,
@@ -119,6 +134,8 @@ export function parseWorkflowsReadinessEnv(
   throwForIssues(scope, issues);
 
   return Object.freeze({
+    ...scopedSending,
+    ...triageReplyDrill,
     appEnv: parsed.APP_ENV,
     appVersion: parsed.APP_VERSION,
     databaseUrl: parsed.WORKER_DATABASE_URL,

@@ -371,7 +371,7 @@ export const triageReplyEffectLeaseSeconds = 180;
 export type SendTriageReplyPorts = Readonly<{
   idempotency: ProviderIdempotencyPort;
   now: () => Date;
-  reply: Pick<SendingReplyPort, "replyToEmail">;
+  reply: Pick<SendingReplyPort, "replyToEmail" | "canDispatch">;
   store: Pick<
     TriageReplySendStorePort,
     "claimTriageReplySend" | "recordTriageReplySent" | "settleTriageReplySend"
@@ -380,7 +380,7 @@ export type SendTriageReplyPorts = Readonly<{
 
 /** Identifiers and codes only: nothing here reaches run history as text. */
 export type SendTriageReplyResult =
-  | Readonly<{ outcome: "not_found" | "stale" }>
+  | Readonly<{ outcome: "not_found" | "stale" | "not_enabled" }>
   | Readonly<{ outcome: "busy"; retryAt: string }>
   | Readonly<{ code: TriageReplySendClaimRefusal; outcome: "refused" }>
   | Readonly<{ outcome: "sent"; replayed: boolean }>
@@ -425,6 +425,9 @@ export async function sendTriageReply(
   ports: SendTriageReplyPorts,
   command: Readonly<{ sendId: string }>,
 ): Promise<SendTriageReplyResult> {
+  if (ports.reply.canDispatch?.(command.sendId) === false) {
+    return Object.freeze({ outcome: "not_enabled" });
+  }
   const claimed = await ports.store.claimTriageReplySend({
     now: ports.now(),
     sendId: command.sendId,
@@ -441,6 +444,9 @@ export async function sendTriageReply(
       break;
   }
   const { claim } = claimed;
+  if (ports.reply.canDispatch?.(claim.sendId) === false) {
+    return Object.freeze({ outcome: "not_enabled" });
+  }
   const deliveredBodyText = composeTriageReplyDeliveredText(claim);
 
   let answer: SendingReplyOutcome | null = null;
@@ -454,12 +460,15 @@ export async function sendTriageReply(
       }),
       resourceType: "email",
       perform: async () => {
-        answer = await ports.reply.replyToEmail({
-          bodyText: deliveredBodyText,
-          eaccount: claim.mailboxAddress,
-          replyToUuid: claim.replyToExternalEmailId,
-          subject: claim.subject,
-        });
+        answer = await ports.reply.replyToEmail(
+          {
+            bodyText: deliveredBodyText,
+            eaccount: claim.mailboxAddress,
+            replyToUuid: claim.replyToExternalEmailId,
+            subject: claim.subject,
+          },
+          { sendId: claim.sendId },
+        );
         switch (answer.outcome) {
           case "accepted":
             return Object.freeze({
