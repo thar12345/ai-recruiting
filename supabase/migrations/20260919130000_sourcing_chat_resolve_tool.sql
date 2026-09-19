@@ -178,7 +178,7 @@ begin
   update app.sourcing_chat_turns as turn_row
   set progress_label = p_progress_label,
     progress_detail = p_progress_detail,
-    tool_call_count = pg_catalog.greatest(turn_row.tool_call_count, p_tool_call_count),
+    tool_call_count = greatest(turn_row.tool_call_count, p_tool_call_count),
     updated_at = pg_catalog.transaction_timestamp()
   where turn_row.id = turn_record.id;
 
