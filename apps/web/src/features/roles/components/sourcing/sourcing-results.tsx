@@ -1,6 +1,9 @@
+import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { UsersIcon } from "lucide-react";
+import { CircleAlertIcon, UsersIcon } from "lucide-react";
 
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Empty,
@@ -9,12 +12,261 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+
+import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
+import type {
+  SourcingResultsRowView,
+  SourcingResultsView,
+} from "@/features/roles/sourcing-results-view-model";
+
+// `useTranslations` is generic over the namespace it is called with; without
+// pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
+// against the whole message tree, following `sourcing-controls.tsx`.
+type Translate = ReturnType<typeof useTranslations<"Product.Role.sourcing">>;
+
+const eligibilityKeys = {
+  duplicate: "duplicate",
+  eligible: "eligible",
+  error: "error",
+  recent_contact: "recentContact",
+  suppressed: "suppressed",
+} as const;
+
+function eligibilityText(
+  t: Translate,
+  eligibility: SourcingResultsRowView["eligibility"],
+): string {
+  return t(`results.status.${eligibilityKeys[eligibility]}`);
+}
+
+function currentRoleText(row: SourcingResultsRowView): string | null {
+  if (row.currentTitle !== null && row.currentCompanyName !== null) {
+    return `${row.currentTitle} · ${row.currentCompanyName}`;
+  }
+  return row.currentTitle ?? row.currentCompanyName;
+}
+
+function EmptyCard({
+  description,
+  title,
+}: Readonly<{ description: string; title: string }>) {
+  return (
+    <Empty className="min-h-36 border">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <UsersIcon aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyTitle>{title}</EmptyTitle>
+        <EmptyDescription>{description}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
+function pageHref(roleId: string, rank: number, direction: "after" | "before") {
+  const param = direction === "after" ? "resultsAfter" : "resultsBefore";
+  return `/roles/${roleId}/sourcing?${param}=${rank}` as const;
+}
+
+function ResultsPagination({
+  hasNext,
+  hasPrevious,
+  roleId,
+  rows,
+  t,
+}: Readonly<{
+  hasNext: boolean;
+  hasPrevious: boolean;
+  roleId: string;
+  rows: readonly SourcingResultsRowView[];
+  t: Translate;
+}>) {
+  const firstRank = rows[0]?.providerRank;
+  const lastRank = rows.at(-1)?.providerRank;
+
+  return (
+    <nav
+      aria-label={t("results.title")}
+      className="flex flex-wrap justify-end gap-2"
+    >
+      <Button
+        aria-disabled={!hasPrevious || firstRank === undefined}
+        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        nativeButton={false}
+        render={
+          <Link
+            href={
+              firstRank === undefined
+                ? `/roles/${roleId}/sourcing`
+                : pageHref(roleId, firstRank, "before")
+            }
+            onClick={(event) => {
+              if (!hasPrevious || firstRank === undefined) {
+                event.preventDefault();
+              }
+            }}
+            prefetch={false}
+            scroll={false}
+          />
+        }
+        role="link"
+        size="sm"
+        variant="outline"
+      >
+        {t("results.pagination.previous")}
+      </Button>
+      <Button
+        aria-disabled={!hasNext || lastRank === undefined}
+        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        nativeButton={false}
+        render={
+          <Link
+            href={
+              lastRank === undefined
+                ? `/roles/${roleId}/sourcing`
+                : pageHref(roleId, lastRank, "after")
+            }
+            onClick={(event) => {
+              if (!hasNext || lastRank === undefined) {
+                event.preventDefault();
+              }
+            }}
+            prefetch={false}
+            scroll={false}
+          />
+        }
+        role="link"
+        size="sm"
+        variant="outline"
+      >
+        {t("results.pagination.next")}
+      </Button>
+    </nav>
+  );
+}
+
+function ResultsTable({
+  roleId,
+  t,
+  view,
+}: Readonly<{
+  roleId: string;
+  t: Translate;
+  view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
+}>) {
+  if (view.rows.length === 0) {
+    return (
+      <EmptyCard
+        description={t("results.emptyAfterRunDescription")}
+        title={t("results.emptyAfterRunTitle")}
+      />
+    );
+  }
+
+  return (
+    <div className="@container/results min-w-0 space-y-3">
+      <p className="type-caption text-muted-foreground">
+        {t("results.summary", {
+          netNewCount: view.run.netNewCount,
+          returnedCount: view.run.returnedCount,
+          runNumber: view.run.runNumber,
+        })}
+      </p>
+      <Table className="block table-fixed @2xl/results:table" role="table">
+        <TableCaption className="sr-only">
+          {t("results.caption", { returnedCount: view.run.returnedCount })}
+        </TableCaption>
+        <TableHeader
+          className="sr-only @2xl/results:not-sr-only @2xl/results:table-header-group"
+          role="rowgroup"
+        >
+          <TableRow role="row">
+            <TableHead className="w-1/3" role="columnheader" scope="col">
+              {t("results.columns.candidate")}
+            </TableHead>
+            <TableHead role="columnheader" scope="col">
+              {t("results.columns.currentRole")}
+            </TableHead>
+            <TableHead role="columnheader" scope="col">
+              {t("results.columns.status")}
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody
+          className="block @2xl/results:table-row-group"
+          role="rowgroup"
+        >
+          {view.rows.map((row) => (
+            <TableRow
+              className="block py-3 @2xl/results:table-row @2xl/results:py-0"
+              key={row.providerRank}
+              role="row"
+            >
+              <TableCell
+                className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
+                role="cell"
+              >
+                <p className="font-medium">{row.fullName}</p>
+                {row.linkedinUrl === null ? null : (
+                  <a
+                    className="type-caption text-muted-foreground underline underline-offset-2"
+                    href={row.linkedinUrl}
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    {t("results.linkedinLink", { name: row.fullName })}
+                  </a>
+                )}
+              </TableCell>
+              <TableCell
+                className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
+                role="cell"
+              >
+                {currentRoleText(row) ?? t("results.noCurrentRole")}
+              </TableCell>
+              <TableCell
+                className="block whitespace-normal @2xl/results:table-cell"
+                role="cell"
+              >
+                <span className="sr-only @2xl/results:hidden">
+                  {t("results.columns.status")}
+                </span>
+                {eligibilityText(t, row.eligibility)}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      <ResultsPagination
+        hasNext={view.hasNext}
+        hasPrevious={view.hasPrevious}
+        roleId={roleId}
+        rows={view.rows}
+        t={t}
+      />
+    </div>
+  );
+}
 
 /**
- * The candidates table, rendered as its honest empty state: no run exists
- * until F6, so there is nothing to show and nothing sampled to show instead.
+ * F6's candidates table: the newest completed `crust_search` run's summary
+ * and up to fifty rows in provider order, independently of the strategy and
+ * Run controls above it -- a failed read here shows its own unavailable
+ * state rather than taking the whole tab down.
  */
-export function SourcingResults() {
+export function SourcingResults({
+  data,
+  roleId,
+}: Readonly<{ data: SourcingResultsData; roleId: string }>) {
   const t = useTranslations("Product.Role.sourcing");
 
   return (
@@ -24,15 +276,22 @@ export function SourcingResults() {
           <h2>{t("results.title")}</h2>
         </CardTitle>
       </CardHeader>
-      <Empty className="min-h-36 border">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <UsersIcon aria-hidden="true" />
-          </EmptyMedia>
-          <EmptyTitle>{t("results.emptyTitle")}</EmptyTitle>
-          <EmptyDescription>{t("results.emptyDescription")}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      {data.status === "unavailable" ? (
+        <Alert variant="destructive">
+          <CircleAlertIcon aria-hidden="true" />
+          <AlertTitle>{t("results.unavailableTitle")}</AlertTitle>
+          <AlertDescription>
+            {t("results.unavailableDescription")}
+          </AlertDescription>
+        </Alert>
+      ) : data.view.outcome === "no_completed_run" ? (
+        <EmptyCard
+          description={t("results.emptyDescription")}
+          title={t("results.emptyTitle")}
+        />
+      ) : (
+        <ResultsTable roleId={roleId} t={t} view={data.view} />
+      )}
     </Card>
   );
 }

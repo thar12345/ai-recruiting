@@ -1,6 +1,7 @@
 import {
   describeSourcingSearchChips,
   type SourcingChatTurnSnapshot,
+  type SourcingRunSummarySnapshot,
   type SourcingSearchChip,
   type SourcingSearchChipFormat,
   type SourcingStrategyVersionSource,
@@ -73,6 +74,23 @@ export type SourcingApprovalBlockedReason =
 /** Why Undo is disabled: a search is running against this Role's strategy. */
 export type SourcingUndoBlockedReason = "run_active";
 
+/** Why the Run button itself is disabled, apart from `archived` -- which the
+ * component combines in, mirroring `SourcingControlBlockedReason`. */
+export type SourcingRunBlockedReason = "not_approved" | "run_active";
+
+/** F6. The Role's newest `crust_search` run, of any status. */
+export type SourcingRunSummaryView = Readonly<{
+  batchSize: number;
+  completedAt: string | null;
+  createdAt: string;
+  failureCode: string | null;
+  id: string;
+  netNewCount: number;
+  returnedCount: number;
+  runNumber: number;
+  status: SourcingRunSummarySnapshot["status"];
+}>;
+
 /** One message and, once answered, the agent's reply. */
 export type SourcingChatTurnView = Readonly<{
   agentReply: string | null;
@@ -98,18 +116,39 @@ export type SourcingWorkspaceView = Readonly<{
   hasStrategy: boolean;
   /** True while any turn is pending or processing: the composer stays closed. */
   hasActiveTurn: boolean;
+  /** Null until a `crust_search` run has ever been requested for this Role. */
+  latestRun: SourcingRunSummaryView | null;
   /** Decimal string: a bigint cannot cross the server/client boundary. */
   lockVersion: string | null;
   ranking: readonly SourcingRankingCriterionView[];
   roleId: string;
   /** Whether a search is currently running against this Role's strategy. */
   runActive: boolean;
+  /** Null when Run is enabled. */
+  runBlockedReason: SourcingRunBlockedReason | null;
   sort: SourcingSearchSort;
   turns: readonly SourcingChatTurnView[];
   /** Null when there is nothing running to undo an approval against. */
   undoBlockedReason: SourcingUndoBlockedReason | null;
   versionMeta: SourcingVersionMetaView | null;
 }>;
+
+function toRunSummaryView(
+  run: SourcingRunSummarySnapshot | null,
+): SourcingRunSummaryView | null {
+  if (run === null) return null;
+  return Object.freeze({
+    batchSize: run.batchSize,
+    completedAt: run.completedAt?.toISOString() ?? null,
+    createdAt: run.createdAt.toISOString(),
+    failureCode: run.failureCode,
+    id: run.id,
+    netNewCount: run.netNewCount,
+    returnedCount: run.returnedCount,
+    runNumber: run.runNumber,
+    status: run.status,
+  });
+}
 
 function toChipView(chip: SourcingSearchChip): SourcingChipView {
   return Object.freeze({
@@ -203,6 +242,9 @@ export function toSourcingWorkspaceView(
   const chips = spec === null ? [] : describeSourcingSearchChips(spec);
   const turns = Object.freeze(snapshot.turns.map(toTurnView));
   const hasFilters = (spec?.filters.length ?? 0) > 0;
+  const isApproved =
+    snapshot.approval !== null &&
+    snapshot.approval.versionId === snapshot.currentVersionId;
 
   return Object.freeze({
     approval: toApprovalView(snapshot),
@@ -216,6 +258,7 @@ export function toSourcingWorkspaceView(
     filterGroups: toFilterGroups(chips),
     hasActiveTurn: turns.some((turn) => turn.isActive),
     hasStrategy: snapshot.currentVersion !== null,
+    latestRun: toRunSummaryView(snapshot.latestRun),
     lockVersion: snapshot.lockVersion?.toString() ?? null,
     ranking: Object.freeze(
       (spec?.ranking ?? []).map((criterion) =>
@@ -230,6 +273,11 @@ export function toSourcingWorkspaceView(
     ),
     roleId,
     runActive: snapshot.runActive,
+    runBlockedReason: snapshot.runActive
+      ? ("run_active" as const)
+      : !isApproved
+        ? ("not_approved" as const)
+        : null,
     sort: spec?.sort ?? "stable",
     turns,
     undoBlockedReason: snapshot.runActive ? ("run_active" as const) : null,
