@@ -56,7 +56,7 @@ const enrichmentCleanupTimeoutMilliseconds = 75_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 39;
+export const workflowRuntimeFunctionCount = 41;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -66,6 +66,8 @@ const roleBrainGenerationIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-generation-integration.ts";
 const roleBrainDiffIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-diff-integration.ts";
+const sourcingRunIntegrationModule =
+  "./apps/workflows/testkit/verify-sourcing-run-integration.ts";
 const enrichmentIntegrationModule =
   "./apps/workflows/testkit/verify-enrichment-integration.ts";
 const enrollmentControlIntegrationModule =
@@ -95,6 +97,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["enrich-publication-v1", 1],
     ["execute-provider-command-v1", 1],
     ["execute-provider-command-v1-failure", 1],
+    ["execute-sourcing-run-v1", 1],
+    ["execute-sourcing-run-v1-failure", 1],
     ["generate-company-brain-v1", 1],
     ["generate-company-brain-v1-failure", 1],
     ["generate-message-draft-v1", 1],
@@ -1255,6 +1259,18 @@ async function verifyRoleBrainDiff(): Promise<void> {
   );
 }
 
+/** Run F6's persisted request through the real dispatcher and worker with an
+ * injected fake search adapter. */
+async function verifySourcingRun(): Promise<void> {
+  await runWorkflowRuntimeIntegrationChild(
+    "sourcing-run",
+    integrationModuleArguments(
+      sourcingRunIntegrationModule,
+      "verifySourcingRunIntegration",
+    ),
+  );
+}
+
 /** Only the child verifier's fixed diagnostic labels may leave its stderr. */
 export function parseEnrichmentIntegrationFailureStage(
   stderr: string,
@@ -1493,6 +1509,14 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyEnrollmentControl();
     await verifySendingWebhook();
     await verifyOutreachProductionJourney();
+    // Last: it creates, then fully removes, the same shared global Crust
+    // provider_connections row and crust_token_rate_gate singleton
+    // verifyEnrichment's own exclusivity proof and provider-reconcile-
+    // preflight each require to be absent when they start. Running after
+    // both also keeps verifyEnrichment's fixed-clock discovery-timing
+    // assertions first in line, unaffected by the wall-clock time this
+    // check's own worker attempt spends.
+    await verifySourcingRun();
     const reconcileFixture = await runWorkflowRuntimeCheck(
       "provider-reconcile-preflight",
       openProviderReconcileFixture,

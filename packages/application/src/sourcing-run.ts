@@ -1,0 +1,591 @@
+/**
+ * F6 (PRO-256). One Role's bounded sourcing run: request it, run the one
+ * search a claimed job performs, and read the newest completed run's
+ * results page.
+ *
+ * `runSourcingRun` is the whole sensitive operation a worker step wraps:
+ * claim, recompile the pinned spec, one `search.search()` call, normalize,
+ * persist in chunks, then complete or fail. Its result carries identifiers
+ * and counts only -- never a profile, a filter value or a raw provider row,
+ * because Inngest persists step outputs. The search adapter never retries:
+ * `retries: 0` on the worker function plus a claim that never reclaims an
+ * expired processing job together make one paid `POST /person/search` call
+ * per run, or none.
+ */
+
+import {
+  sourcingRunBatchSizeSchema,
+  sourcingRunFailFunctionCodes,
+  sourcingSearchSpecSchema,
+  type SourcingRunBatchSize,
+  type SourcingRunFailFunctionCode,
+  type SourcingRunNormalizedRow,
+  type SourcingRunResultEligibility,
+  type SourcingRunScoredRow,
+  type SourcingSignalScores,
+} from "@provena/contracts";
+
+import { normalizeSourcingSearchRows } from "./sourcing-run-normalizer.ts";
+import type {
+  SourcingRunSearchCallContext,
+  SourcingRunSearchOutcome,
+  SourcingRunSearchPort,
+} from "./sourcing-run-search-port.ts";
+import {
+  compileSourcingSearch,
+  type CompileSourcingSearchOptions,
+} from "./sourcing-search-compiler.ts";
+import { scoreSourcingRunRows } from "./sourcing-signal-scorer.ts";
+
+export type SourcingRunActor = Readonly<{
+  actorAuthUserId: string;
+  actorMemberId: string;
+}>;
+
+// -----------------------------------------------------------------------
+// Requesting a run
+// -----------------------------------------------------------------------
+
+export type RequestSourcingRunCommand = SourcingRunActor &
+  Readonly<{
+    batchSize: SourcingRunBatchSize;
+    correlationId: string;
+    idempotencyKey: string;
+    /** Compiled by this use case from the version the web read; the worker
+     * recompiles from the pinned spec at claim time and is the authority. */
+    providerQuery: unknown;
+    roleId: string;
+    versionId: string;
+    versionLockVersion: bigint | null;
+  }>;
+
+export type RequestedSourcingRun = Readonly<{
+  companyId: string;
+  jobId: string;
+  /** Null on a replayed request: no new outbox row exists to wake. */
+  outboxEventId: string | null;
+  roleId: string;
+  runId: string;
+  runNumber: number;
+  wasReplayed: boolean;
+}>;
+
+export type RequestSourcingRunPortResult =
+  | (RequestedSourcingRun & Readonly<{ outcome: "created" | "replayed" }>)
+  | Readonly<{
+      outcome:
+        | "actor_forbidden"
+        | "conflict"
+        | "invalid_request"
+        | "not_approved"
+        | "role_brain_not_approved"
+        | "role_locked"
+        | "role_not_found"
+        | "run_active";
+    }>;
+
+export type RequestSourcingRunResult =
+  | Readonly<{ ok: true; run: RequestedSourcingRun }>
+  | Readonly<{
+      error: Readonly<{
+        code:
+          | "sourcing_run_conflict"
+          | "sourcing_run_forbidden"
+          | "sourcing_run_not_approved"
+          | "sourcing_run_role_not_found"
+          | "sourcing_run_spec_invalid"
+          | "sourcing_strategy_not_approved"
+          | "role_brain_not_approved"
+          | "role_locked"
+          | "run_active";
+        kind: "conflict" | "forbidden" | "not_found" | "validation";
+      }>;
+      ok: false;
+    }>;
+
+// -----------------------------------------------------------------------
+// Running one search (worker)
+// -----------------------------------------------------------------------
+
+export type SourcingRunClaim = Readonly<{
+  claimToken: string;
+  companyId: string;
+  jobId: string;
+  requestedBatchSize: SourcingRunBatchSize;
+  roleId: string;
+  runId: string;
+  /** The pinned strategy version's spec, re-read at claim time -- never
+   * trusted from the request's own `providerQuery`. */
+  specJson: unknown;
+}>;
+
+export type ClaimSourcingRunPortResult =
+  | Readonly<{
+      outcome:
+        "abandoned" | "already_settled" | "busy" | "not_found" | "rate_limited";
+    }>
+  | Readonly<{ claim: SourcingRunClaim; outcome: "claimed" }>;
+
+export type PersistSourcingRunChunkPortResult = Readonly<{
+  identityConflictCount: number;
+  outcome: "lease_expired" | "persisted" | "stale";
+  persistedCount: number;
+}>;
+
+export type CompleteSourcingRunPortResult = Readonly<{
+  netNewCount: number | null;
+  outcome: "completed" | "replayed" | "stale" | "lease_expired";
+  runId: string | null;
+}>;
+
+export interface SourcingRunPort {
+  readonly claimSourcingRun: (
+    jobId: string,
+  ) => Promise<ClaimSourcingRunPortResult>;
+  readonly completeSourcingRun: (
+    command: Readonly<{
+      claimToken: string;
+      creditsUsedMilli: number | null;
+      jobId: string;
+      quarantinedCount: number;
+      returnedCount: number;
+    }>,
+  ) => Promise<CompleteSourcingRunPortResult>;
+  readonly deadLetterSourcingRun: (
+    jobId: string,
+  ) => Promise<
+    | Readonly<{ outcome: "busy"; retryAt: string }>
+    | Readonly<{ outcome: "dead_lettered" | "not_found" | "replayed" }>
+  >;
+  readonly failSourcingRun: (
+    command: Readonly<{
+      claimToken: string;
+      creditsUsedMilli: number | null;
+      errorCode: SourcingRunFailFunctionCode;
+      jobId: string;
+    }>,
+  ) => Promise<
+    Readonly<{
+      outcome: "failed" | "lease_expired" | "not_found" | "replayed" | "stale";
+    }>
+  >;
+  readonly loadSourcingRunResultsPage: (
+    command: SourcingRunResultsPageCommand,
+  ) => Promise<LoadSourcingRunResultsPagePortResult>;
+  readonly persistSourcingRunChunk: (
+    command: Readonly<{
+      claimToken: string;
+      jobId: string;
+      rows: readonly SourcingRunScoredRow[];
+    }>,
+  ) => Promise<PersistSourcingRunChunkPortResult>;
+  readonly requestSourcingRun: (
+    command: RequestSourcingRunCommand,
+  ) => Promise<RequestSourcingRunPortResult>;
+}
+
+export type RunSourcingRunClock = Readonly<{ now: () => Date }>;
+
+export type RunSourcingRunOutcome =
+  | Readonly<{ netNewCount: number; outcome: "completed"; runId: string }>
+  | Readonly<{ failureCode: SourcingRunFailFunctionCode; outcome: "failed" }>
+  /** The claim itself already settled this run (an expired-lease processing
+   * job, or a token-pace refusal) -- nothing further to do. */
+  | Readonly<{
+      outcome:
+        "abandoned" | "already_settled" | "busy" | "not_found" | "rate_limited";
+    }>
+  /** A chunk write or the completion call found a stale or expired lease
+   * mid-attempt: the paid call already ran, but neither the run nor its job
+   * has been settled by anything yet. The caller must let this propagate to
+   * `onFailure` so `dead_letter_sourcing_run` terminalizes it -- never
+   * retried, since the search already happened. */
+  | Readonly<{ outcome: "incomplete" }>;
+
+function mapSearchErrorCode(errorCode: string): SourcingRunFailFunctionCode {
+  switch (errorCode) {
+    case "provider_not_configured":
+      return "configuration_unavailable";
+    case "provider_invalid_request":
+      return "provider_invalid_request";
+    case "provider_authentication_failed":
+      return "provider_authentication_failed";
+    case "provider_credits_exhausted":
+      return "provider_credits_exhausted";
+    case "provider_not_entitled":
+      return "provider_not_entitled";
+    case "provider_rate_limited":
+      return "provider_rate_limited";
+    case "provider_unavailable":
+      return "provider_unavailable";
+    case "provider_timeout":
+      return "provider_timeout";
+    case "provider_response_malformed":
+    case "provider_response_oversized":
+    case "provider_response_over_cardinality":
+      return "provider_response_invalid";
+    default:
+      return "sourcing_search_outcome_unknown";
+  }
+}
+
+function chunk<T>(
+  items: readonly T[],
+  size: number,
+): readonly (readonly T[])[] {
+  const chunks: T[][] = [];
+  for (let index = 0; index < items.length; index += size) {
+    chunks.push(items.slice(index, index + size));
+  }
+  return chunks;
+}
+
+/**
+ * Claims a run, recompiles its pinned spec, calls the search port exactly
+ * once, normalizes the response and persists it in bounded chunks, then
+ * settles the run completed or (terminally, since this worker has no retry
+ * budget) failed. Any outcome the claim itself already settled (abandoned,
+ * rate-limited, already-settled, busy, not-found) is returned unchanged.
+ */
+export async function runSourcingRun(
+  port: SourcingRunPort,
+  search: SourcingRunSearchPort,
+  jobId: string,
+  clock: RunSourcingRunClock,
+  compileOptions?: CompileSourcingSearchOptions,
+): Promise<RunSourcingRunOutcome> {
+  const claimResult = await port.claimSourcingRun(jobId);
+  if (claimResult.outcome !== "claimed") {
+    return Object.freeze({ outcome: claimResult.outcome });
+  }
+  const { claim } = claimResult;
+
+  const now = clock.now();
+  const compiled = compileSourcingSearch(claim.specJson, {
+    asOfDateUtc: compileOptions?.asOfDateUtc ?? now.toISOString().slice(0, 10),
+  });
+
+  if (!compiled.ok) {
+    await port.failSourcingRun({
+      claimToken: claim.claimToken,
+      creditsUsedMilli: null,
+      errorCode: "sourcing_run_spec_invalid",
+      jobId,
+    });
+    return Object.freeze({
+      failureCode: "sourcing_run_spec_invalid" as const,
+      outcome: "failed" as const,
+    });
+  }
+
+  const callContext: SourcingRunSearchCallContext = Object.freeze({
+    correlationId: jobId,
+    deadline: new Date(now.getTime() + 30_000),
+  });
+
+  let searchOutcome: SourcingRunSearchOutcome;
+  try {
+    searchOutcome = await search.search(
+      { compiled: compiled.value, limit: claim.requestedBatchSize },
+      callContext,
+    );
+  } catch {
+    await port.failSourcingRun({
+      claimToken: claim.claimToken,
+      creditsUsedMilli: null,
+      errorCode: "sourcing_search_outcome_unknown",
+      jobId,
+    });
+    return Object.freeze({
+      failureCode: "sourcing_search_outcome_unknown" as const,
+      outcome: "failed" as const,
+    });
+  }
+
+  if (searchOutcome.outcome !== "accepted") {
+    const failureCode: SourcingRunFailFunctionCode =
+      searchOutcome.outcome === "ambiguous"
+        ? "sourcing_search_outcome_unknown"
+        : mapSearchErrorCode(searchOutcome.errorCode);
+    await port.failSourcingRun({
+      claimToken: claim.claimToken,
+      creditsUsedMilli: searchOutcome.metadata.creditsUsedMilli,
+      errorCode: failureCode,
+      jobId,
+    });
+    return Object.freeze({ failureCode, outcome: "failed" as const });
+  }
+
+  const normalized = await normalizeSourcingSearchRows(searchOutcome.profiles);
+
+  // F7 (PRO-257): score every accepted row against the pinned spec's ranking
+  // criteria before chunking, so `matchRank` is a dense 1..N over the whole
+  // batch rather than per-chunk. `compiled.ok` already proved `claim.specJson`
+  // parses against the same schema, so this second parse is infallible.
+  const parsedSpec = sourcingSearchSpecSchema.parse(claim.specJson);
+  const asOfDateUtc =
+    compileOptions?.asOfDateUtc ?? now.toISOString().slice(0, 10);
+  const scores = scoreSourcingRunRows(
+    parsedSpec,
+    normalized.accepted.map((row) => ({
+      profileJson: row.profileJson,
+      providerRank: row.providerRank,
+    })),
+    { asOfDateUtc },
+  );
+  const scoreByProviderRank = new Map(
+    scores.map((score) => [score.providerRank, score]),
+  );
+  const scoredRows: readonly SourcingRunScoredRow[] = normalized.accepted.map(
+    (row) => {
+      const score = scoreByProviderRank.get(row.providerRank);
+      if (score === undefined) {
+        throw new Error("Sourcing run scorer dropped a row.");
+      }
+      return Object.freeze({
+        ...row,
+        matchRank: score.matchRank,
+        matchScore: score.matchScore,
+        signalScores: score.signalScores satisfies SourcingSignalScores,
+      });
+    },
+  );
+
+  let identityConflictTotal = 0;
+  for (const rowsChunk of chunk(scoredRows, 100)) {
+    const chunkResult = await port.persistSourcingRunChunk({
+      claimToken: claim.claimToken,
+      jobId,
+      rows: rowsChunk,
+    });
+    if (chunkResult.outcome !== "persisted") {
+      // Never retried: the lease guarding this attempt is gone or stale, and
+      // the paid call already ran, so this run's fate is left to
+      // dead_letter_sourcing_run (via the caller's onFailure) or the next
+      // request's lazy recovery rather than resumed here.
+      return Object.freeze({ outcome: "incomplete" as const });
+    }
+    identityConflictTotal += chunkResult.identityConflictCount;
+  }
+
+  const completeResult = await port.completeSourcingRun({
+    claimToken: claim.claimToken,
+    creditsUsedMilli: searchOutcome.metadata.creditsUsedMilli,
+    jobId,
+    quarantinedCount: normalized.quarantinedCount + identityConflictTotal,
+    returnedCount: searchOutcome.profiles.length,
+  });
+
+  if (
+    (completeResult.outcome === "completed" ||
+      completeResult.outcome === "replayed") &&
+    completeResult.runId !== null &&
+    completeResult.netNewCount !== null
+  ) {
+    return Object.freeze({
+      netNewCount: completeResult.netNewCount,
+      outcome: "completed" as const,
+      runId: completeResult.runId,
+    });
+  }
+
+  return Object.freeze({ outcome: "incomplete" as const });
+}
+
+// -----------------------------------------------------------------------
+// The results page
+// -----------------------------------------------------------------------
+
+export type SourcingRunResultsPageCommand = SourcingRunActor &
+  Readonly<{
+    afterRank: number | null;
+    beforeRank: number | null;
+    limit: number;
+    roleId: string;
+  }>;
+
+export type SourcingRunResultRow = Readonly<{
+  candidacyId: string | null;
+  currentCompanyName: string | null;
+  currentTitle: string | null;
+  eligibility: SourcingRunResultEligibility;
+  fullName: string;
+  headline: string | null;
+  linkedinUrl: string | null;
+  matchRank: number;
+  matchScore: number | null;
+  providerRank: number;
+  signalScores: SourcingSignalScores;
+}>;
+
+export type SourcingRunResultsPageRunSummary = Readonly<{
+  batchSize: number;
+  completedAt: Date | null;
+  createdAt: Date;
+  failureCode: string | null;
+  id: string;
+  netNewCount: number;
+  returnedCount: number;
+  runNumber: number;
+  status: string;
+}>;
+
+export type LoadSourcingRunResultsPagePortResult =
+  | Readonly<{
+      hasNext: boolean;
+      hasPrevious: boolean;
+      outcome: "loaded";
+      rows: readonly SourcingRunResultRow[];
+      run: SourcingRunResultsPageRunSummary;
+    }>
+  | Readonly<{
+      outcome: "actor_forbidden" | "no_completed_run" | "role_not_found";
+    }>;
+
+export type SourcingRunResultsPageResult =
+  | Readonly<{
+      hasNext: boolean;
+      hasPrevious: boolean;
+      ok: true;
+      rows: readonly SourcingRunResultRow[];
+      run: SourcingRunResultsPageRunSummary;
+    }>
+  | Readonly<{
+      error: Readonly<{
+        code:
+          | "sourcing_run_results_forbidden"
+          | "sourcing_run_results_no_completed_run"
+          | "sourcing_run_results_role_not_found";
+        kind: "forbidden" | "not_found";
+      }>;
+      ok: false;
+    }>;
+
+export async function loadSourcingRunResultsPage(
+  port: SourcingRunPort,
+  command: SourcingRunResultsPageCommand,
+): Promise<SourcingRunResultsPageResult> {
+  const result = await port.loadSourcingRunResultsPage(command);
+  if (result.outcome === "loaded") {
+    return Object.freeze({
+      hasNext: result.hasNext,
+      hasPrevious: result.hasPrevious,
+      ok: true as const,
+      rows: result.rows,
+      run: result.run,
+    });
+  }
+  const errors = {
+    actor_forbidden: {
+      code: "sourcing_run_results_forbidden" as const,
+      kind: "forbidden" as const,
+    },
+    no_completed_run: {
+      code: "sourcing_run_results_no_completed_run" as const,
+      kind: "not_found" as const,
+    },
+    role_not_found: {
+      code: "sourcing_run_results_role_not_found" as const,
+      kind: "not_found" as const,
+    },
+  } as const;
+  return Object.freeze({
+    error: Object.freeze(errors[result.outcome]),
+    ok: false as const,
+  });
+}
+
+const requestErrors = {
+  actor_forbidden: {
+    code: "sourcing_run_forbidden" as const,
+    kind: "forbidden" as const,
+  },
+  conflict: {
+    code: "sourcing_run_conflict" as const,
+    kind: "conflict" as const,
+  },
+  invalid_request: {
+    code: "sourcing_run_conflict" as const,
+    kind: "conflict" as const,
+  },
+  not_approved: {
+    code: "sourcing_strategy_not_approved" as const,
+    kind: "forbidden" as const,
+  },
+  role_brain_not_approved: {
+    code: "role_brain_not_approved" as const,
+    kind: "forbidden" as const,
+  },
+  role_locked: { code: "role_locked" as const, kind: "conflict" as const },
+  role_not_found: {
+    code: "sourcing_run_role_not_found" as const,
+    kind: "not_found" as const,
+  },
+  run_active: { code: "run_active" as const, kind: "conflict" as const },
+} as const;
+
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+function validRequest(command: RequestSourcingRunCommand): boolean {
+  const identifiers = [
+    command.actorAuthUserId,
+    command.actorMemberId,
+    command.correlationId,
+    command.idempotencyKey,
+    command.roleId,
+    command.versionId,
+  ];
+  return (
+    identifiers.every((value) => uuidPattern.test(value)) &&
+    sourcingRunBatchSizeSchema.safeParse(command.batchSize).success
+  );
+}
+
+/** Requests one bounded provider search. Writes durable intent only; the
+ * worker performs the search, never this use case or its Server Action. */
+export async function requestSourcingRun(
+  port: SourcingRunPort,
+  command: RequestSourcingRunCommand,
+): Promise<RequestSourcingRunResult> {
+  if (!validRequest(command)) {
+    return Object.freeze({
+      error: Object.freeze({
+        code: "sourcing_run_conflict" as const,
+        kind: "conflict" as const,
+      }),
+      ok: false,
+    });
+  }
+
+  const result = await port.requestSourcingRun(command);
+  if (result.outcome === "created" || result.outcome === "replayed") {
+    return Object.freeze({
+      ok: true,
+      run: Object.freeze({
+        companyId: result.companyId,
+        jobId: result.jobId,
+        outboxEventId: result.outboxEventId,
+        roleId: result.roleId,
+        runId: result.runId,
+        runNumber: result.runNumber,
+        wasReplayed: result.wasReplayed,
+      }),
+    });
+  }
+
+  return Object.freeze({
+    error: Object.freeze(requestErrors[result.outcome]),
+    ok: false,
+  });
+}
+
+export {
+  sourcingRunFailFunctionCodes,
+  type SourcingRunBatchSize,
+  type SourcingRunFailFunctionCode,
+  type SourcingRunNormalizedRow,
+  type SourcingRunResultEligibility,
+  type SourcingRunScoredRow,
+  type SourcingSignalScores,
+};

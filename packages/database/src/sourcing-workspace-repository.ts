@@ -7,6 +7,7 @@ import type {
   SourcingWorkspaceActor,
   SourcingWorkspacePort,
   SourcingWorkspacePortApproval,
+  SourcingWorkspacePortLatestRun,
   SourcingWorkspacePortTurn,
   SourcingWorkspacePortVersion,
 } from "@provena/application";
@@ -56,9 +57,26 @@ const loadKeys = Object.freeze([
   "latestApprovedVersionId",
   "currentVersion",
   "turns",
+  "latestRun",
   "approval",
   "runActive",
 ] as const);
+
+const latestRunKeys = Object.freeze([
+  "id",
+  "runNumber",
+  "status",
+  "batchSize",
+  "returnedCount",
+  "netNewCount",
+  "failureCode",
+  "createdAt",
+  "completedAt",
+] as const);
+
+const maximumBatchSize = 500;
+const maximumCount = 2_147_483_647;
+const maximumRunNumber = 2_147_483_647;
 
 const approvalKeys = Object.freeze([
   "versionId",
@@ -71,6 +89,7 @@ const turnKeys = Object.freeze([
   "id",
   "status",
   "progressLabel",
+  "progressDetail",
   "memberMessage",
   "agentReply",
   "assumptions",
@@ -83,6 +102,7 @@ const turnKeys = Object.freeze([
 
 const maximumAssumptionCount = 8;
 const maximumAssumptionLength = 300;
+const maximumProgressDetailLength = 120;
 
 const saveKeys = Object.freeze([
   "outcome",
@@ -226,6 +246,10 @@ function mapTurn(value: unknown): SourcingWorkspacePortTurn {
     errorCode: readNullableText(value.errorCode, maximumSourceLength),
     id: readUuid(value.id),
     memberMessage: readText(value.memberMessage, maximumDisplayTextLength),
+    progressDetail: readNullableText(
+      value.progressDetail,
+      maximumProgressDetailLength,
+    ),
     progressLabel: readText(value.progressLabel, maximumSourceLength),
     resultVersionId: readNullableUuid(value.resultVersionId),
     status: readText(value.status, maximumSourceLength),
@@ -250,6 +274,25 @@ function mapApproval(value: unknown): SourcingWorkspacePortApproval | null {
     ),
     versionId: readUuid(value.versionId),
     versionNumber: readInteger(value.versionNumber, 1, maximumVersionNumber),
+  });
+}
+
+function mapLatestRun(value: unknown): SourcingWorkspacePortLatestRun | null {
+  if (value === null) return null;
+  if (!isRecord(value) || !hasExactKeys(value, latestRunKeys)) fail();
+  return Object.freeze({
+    batchSize: readInteger(value.batchSize, 1, maximumBatchSize),
+    completedAt:
+      value.completedAt === null ? null : readIsoDate(value.completedAt),
+    createdAt: readIsoDate(value.createdAt),
+    // The failure code enum is a business vocabulary the application layer
+    // owns; this adapter only proves it is some non-empty string.
+    failureCode: readNullableText(value.failureCode, maximumSourceLength),
+    id: readUuid(value.id),
+    netNewCount: readInteger(value.netNewCount, 0, maximumCount),
+    returnedCount: readInteger(value.returnedCount, 0, maximumCount),
+    runNumber: readInteger(value.runNumber, 1, maximumRunNumber),
+    status: readText(value.status, maximumSourceLength),
   });
 }
 
@@ -283,6 +326,7 @@ export function createSourcingWorkspaceRepository(
             loaded.latest_approved_version_id as "latestApprovedVersionId",
             loaded.current_version_json as "currentVersion",
             loaded.turns_json as "turns",
+            loaded.latest_run_json as "latestRun",
             loaded.approval_json as "approval",
             loaded.run_active as "runActive"
           from private.load_sourcing_workspace(
@@ -301,6 +345,7 @@ export function createSourcingWorkspaceRepository(
           latestApprovedVersionId: readNullableUuid(
             row.latestApprovedVersionId,
           ),
+          latestRun: mapLatestRun(row.latestRun),
           lockVersion: readNullableBigInt(row.lockVersion),
           outcome,
           roleBrainApproved: readBoolean(row.roleBrainApproved),

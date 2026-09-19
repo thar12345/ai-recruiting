@@ -46,6 +46,7 @@ const request = Object.freeze({
   roleTitle: "Staff Platform Engineer",
   schemaVersion: 2,
   sources,
+  tools: null,
 });
 
 const validSpec = Object.freeze({

@@ -375,9 +375,15 @@ export function SourcingChat({
             {pendingMessage !== null || activeTurn !== null ? (
               <ThinkingBubble
                 label={
-                  activeTurn?.progressLabel === "drafting_filters"
-                    ? t("chat.thinking.draftingFilters")
-                    : t("chat.thinking.queued")
+                  activeTurn?.progressLabel === "looking_up"
+                    ? activeTurn.progressDetail !== null
+                      ? t("chat.thinking.lookingUp", {
+                          names: activeTurn.progressDetail,
+                        })
+                      : t("chat.thinking.lookingUpGeneric")
+                    : activeTurn?.progressLabel === "drafting_filters"
+                      ? t("chat.thinking.draftingFilters")
+                      : t("chat.thinking.queued")
                 }
                 t={t}
               />
