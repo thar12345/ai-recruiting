@@ -1564,6 +1564,12 @@ export {
   type SourcingSearchSpecDiff,
 } from "./sourcing-search-compiler.ts";
 export {
+  scoreSourcingRunRows,
+  type ScoreSourcingRunRowsOptions,
+  type SourcingSignalScorerInputRow,
+  type SourcingSignalScorerOutputRow,
+} from "./sourcing-signal-scorer.ts";
+export {
   describeRemovedChip,
   loadSourcingWorkspace,
   removeSourcingSearchChip,
@@ -1657,6 +1663,8 @@ export {
   type SourcingRunResultsPageCommand,
   type SourcingRunResultsPageResult,
   type SourcingRunResultsPageRunSummary,
+  type SourcingRunScoredRow,
+  type SourcingSignalScores,
 } from "./sourcing-run.ts";
 export {
   normalizeSourcingSearchRow,

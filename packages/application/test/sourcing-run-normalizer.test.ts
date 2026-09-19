@@ -24,11 +24,29 @@ function rawRow(overrides: Record<string, unknown> = {}): unknown {
     },
     experience: {
       employment_details: {
-        current: [{ employer_name: "Ramp", title: "Founding AE" }],
-        past: [{ employer_name: "Stripe", title: "SDR" }],
+        current: [
+          {
+            crustdata_company_id: 1001,
+            end_date: null,
+            name: "Ramp",
+            start_date: "2022-03-01T00:00:00",
+            title: "Founding AE",
+          },
+        ],
+        past: [
+          {
+            crustdata_company_id: 1002,
+            end_date: "2022-02-01T00:00:00",
+            name: "Stripe",
+            start_date: "2020-06-01T00:00:00",
+            title: "SDR",
+          },
+        ],
       },
     },
-    education: { schools: [{ name: "NYU" }] },
+    education: {
+      schools: [{ end_year: 2018, school: "NYU", start_year: 2014 }],
+    },
     contact: { personal_emails: [{ email: "jane@example.com" }] },
     ...overrides,
   };
@@ -48,6 +66,73 @@ describe("normalizeSourcingSearchRow", () => {
       "jane@example.com",
     );
     expect(JSON.stringify(result.row.profileJson)).not.toContain("contact");
+  });
+
+  it("reads job history at month precision and schools at year precision (schema v2)", async () => {
+    const result = await normalizeSourcingSearchRow(rawRow(), 1);
+    expect(result.accepted).toBe(true);
+    if (!result.accepted) return;
+    const profile = result.row.profileJson as Record<string, unknown>;
+    expect(profile.schemaVersion).toBe(2);
+    expect(profile.currentEmployment).toEqual([
+      {
+        companyId: 1001,
+        employerName: "Ramp",
+        endDate: null,
+        startDate: { precision: "month", value: "2022-03" },
+        title: "Founding AE",
+      },
+    ]);
+    expect(profile.pastEmployment).toEqual([
+      {
+        companyId: 1002,
+        employerName: "Stripe",
+        endDate: { precision: "month", value: "2022-02" },
+        startDate: { precision: "month", value: "2020-06" },
+        title: "SDR",
+      },
+    ]);
+    expect(profile.schools).toEqual([
+      {
+        endDate: { precision: "year", value: "2018" },
+        name: "NYU",
+        startDate: { precision: "year", value: "2014" },
+      },
+    ]);
+  });
+
+  it("reads an unparseable employment date as unknown rather than refusing the row", async () => {
+    const result = await normalizeSourcingSearchRow(
+      rawRow({
+        experience: {
+          employment_details: {
+            current: [
+              {
+                crustdata_company_id: 0,
+                end_date: "not-a-date",
+                name: "Ramp",
+                start_date: null,
+                title: "Founding AE",
+              },
+            ],
+            past: [],
+          },
+        },
+      }),
+      1,
+    );
+    expect(result.accepted).toBe(true);
+    if (!result.accepted) return;
+    const profile = result.row.profileJson as Record<string, unknown>;
+    expect(profile.currentEmployment).toEqual([
+      {
+        companyId: null,
+        employerName: "Ramp",
+        endDate: null,
+        startDate: null,
+        title: "Founding AE",
+      },
+    ]);
   });
 
   it("quarantines a row with no identity at all", async () => {

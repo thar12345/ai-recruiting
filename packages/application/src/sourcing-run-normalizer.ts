@@ -1,4 +1,8 @@
-import { normalizeSuppressionLinkedInUrl } from "@provena/domain";
+import {
+  normalizeSuppressionLinkedInUrl,
+  partialDateDayBounds,
+} from "@provena/domain";
+import type { PartialCalendarDate } from "@provena/domain";
 import {
   sourcingRunNormalizedRowSchema,
   type SourcingRunNormalizedRow,
@@ -13,13 +17,22 @@ import {
  * field from `crustProfessionalSearchProjectionV1`'s own paths, never a
  * passthrough of the raw envelope.
  *
- * Crustdata's nested employment/education entry shape is not independently
- * documented in this repository (the A4/A5 lane that once called this
- * endpoint was deleted); `employerName`/`title` and `{name}` below are this
- * normalizer's own reasonable reading of the field names the API commonly
- * returns, and `packages/integrations/test/fixtures/crust/sourcing-search-row.ts`
- * is written to match them. A live canary (F14) is the reviewed way to
- * confirm this reading against the real account; none is run by this change.
+ * F7 (PRO-257) confirmed the employment/education entry shape against the
+ * real account through one bounded, owner-authorized probe (limit 1-3, see
+ * `docs/INTEGRATION_API_READINESS.md` Tenure evidence and the synthetic
+ * fixture `packages/integrations/test/fixtures/crust/sourcing-search-row.ts`,
+ * which mirrors the confirmed key names with invented names): an employment
+ * entry's company name is keyed `name`, never `employer_name` as F6's
+ * original reading guessed (that guess is corrected here, since nothing had
+ * read this field successfully before); its provider company id is
+ * `crustdata_company_id`; `start_date`/`end_date` are ISO datetimes the
+ * provider reports at month granularity (always the first of the month), so
+ * they are read at `"month"` precision, never `"day"` -- the exact day is
+ * never independently known. A school entry carries only `start_year`/
+ * `end_year` integers, so it is read at `"year"` precision. `profileJson`
+ * schema v2 is this reading; schema v1 (the pre-probe guess, `employerName`/
+ * `title` only, no dates) is never read back by this normalizer -- only ever
+ * written, and only by runs persisted before this migration.
  */
 
 const maxNameLength = 300;
@@ -54,30 +67,89 @@ function readUrl(value: unknown, maxLength: number): string | null {
 }
 
 type EmploymentEntry = Readonly<{
+  companyId: number | null;
   employerName: string | null;
+  endDate: PartialCalendarDate | null;
+  startDate: PartialCalendarDate | null;
   title: string | null;
 }>;
+
+type SchoolEntry = Readonly<{
+  endDate: PartialCalendarDate | null;
+  name: string;
+  startDate: PartialCalendarDate | null;
+}>;
+
+/** `raw` is an ISO datetime Crustdata reports at month granularity (always
+ * the first calendar day of the month) -- the `YYYY-MM` prefix is the most
+ * precision this normalizer will claim to know. `partialDateDayBounds`
+ * rejects an out-of-range month rather than trusting the regex alone. */
+function readMonthDate(value: unknown): PartialCalendarDate | null {
+  if (typeof value !== "string") return null;
+  const match = /^([1-9]\d{3})-(\d{2})/u.exec(value);
+  if (match === null) return null;
+  const candidate: PartialCalendarDate = Object.freeze({
+    precision: "month" as const,
+    value: `${match[1]}-${match[2]}`,
+  });
+  return partialDateDayBounds(candidate) === null ? null : candidate;
+}
+
+/** A school entry carries only a bare `start_year`/`end_year` integer. */
+function readYearDate(value: unknown): PartialCalendarDate | null {
+  const year =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && /^\d+$/u.test(value)
+        ? Number(value)
+        : null;
+  if (year === null || !Number.isSafeInteger(year)) return null;
+  const candidate: PartialCalendarDate = Object.freeze({
+    precision: "year" as const,
+    value: String(year),
+  });
+  return partialDateDayBounds(candidate) === null ? null : candidate;
+}
+
+function readCompanyId(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
+    return null;
+  }
+  return value;
+}
 
 function readEmploymentEntries(value: unknown): readonly EmploymentEntry[] {
   if (!Array.isArray(value)) return [];
   const entries: EmploymentEntry[] = [];
   for (const raw of value.slice(0, maxEmploymentEntries)) {
     if (!isRecord(raw)) continue;
-    entries.push({
-      employerName: readString(raw.employer_name, maxNameLength),
-      title: readString(raw.title, maxTitleLength),
-    });
+    entries.push(
+      Object.freeze({
+        companyId: readCompanyId(raw.crustdata_company_id),
+        employerName: readString(raw.name, maxNameLength),
+        endDate: readMonthDate(raw.end_date),
+        startDate: readMonthDate(raw.start_date),
+        title: readString(raw.title, maxTitleLength),
+      }),
+    );
   }
   return Object.freeze(entries);
 }
 
-function readSchools(value: unknown): readonly Readonly<{ name: string }>[] {
+function readSchools(value: unknown): readonly SchoolEntry[] {
   if (!Array.isArray(value)) return [];
-  const schools: Readonly<{ name: string }>[] = [];
+  const schools: SchoolEntry[] = [];
   for (const raw of value.slice(0, maxSchoolEntries)) {
     if (!isRecord(raw)) continue;
-    const name = readString(raw.name, maxNameLength);
-    if (name !== null) schools.push({ name });
+    const name = readString(raw.school, maxNameLength);
+    if (name === null) continue;
+    schools.push(
+      Object.freeze({
+        endDate: readYearDate(raw.end_year),
+        name,
+        startDate: readYearDate(raw.start_year),
+      }),
+    );
   }
   return Object.freeze(schools);
 }
@@ -161,7 +233,7 @@ export async function normalizeSourcingSearchRow(
   );
 
   const profileJson = Object.freeze({
-    schemaVersion: 1,
+    schemaVersion: 2,
     fullName,
     headline,
     currentTitle,

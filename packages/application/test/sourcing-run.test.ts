@@ -213,6 +213,95 @@ describe("runSourcingRun", () => {
     );
   });
 
+  it("scores every accepted row against the pinned spec's ranking before chunking, and ranks the whole batch before persisting", async () => {
+    const persistSourcingRunChunk = vi.fn().mockResolvedValue({
+      identityConflictCount: 0,
+      outcome: "persisted",
+      persistedCount: 2,
+    });
+    const port = fakePort({
+      claimSourcingRun: vi.fn().mockResolvedValue({
+        claim: {
+          ...claimed.claim,
+          specJson: {
+            filters: [
+              {
+                companyIds: null,
+                field: "current_title",
+                max: null,
+                min: null,
+                mode: "include",
+                radiusKm: null,
+                values: ["Engineer"],
+              },
+            ],
+            ranking: [
+              {
+                kind: "signal",
+                signal: "company_set",
+                text: null,
+                values: ["Ramp"],
+                weight: "high",
+              },
+            ],
+            sort: "stable",
+          },
+        },
+        outcome: "claimed",
+      }),
+      persistSourcingRunChunk,
+      completeSourcingRun: vi.fn().mockResolvedValue({
+        netNewCount: 2,
+        outcome: "completed",
+        runId: "run-1",
+      }),
+    });
+    const search = fakeSearch({
+      dispatched: true,
+      metadata: { creditsUsedMilli: 500 },
+      outcome: "accepted",
+      profiles: [
+        {
+          basic_profile: { name: "No Match" },
+          crustdata_person_id: "crust-no-match",
+        },
+        {
+          basic_profile: { name: "Ramp Person" },
+          crustdata_person_id: "crust-match",
+          experience: {
+            employment_details: {
+              current: [{ name: "Ramp", title: "AE" }],
+              past: [],
+            },
+          },
+        },
+      ],
+    });
+    const result = await runSourcingRun(port, search, "job-1", clock);
+    expect(result).toEqual({
+      netNewCount: 2,
+      outcome: "completed",
+      runId: "run-1",
+    });
+
+    expect(persistSourcingRunChunk).toHaveBeenCalledTimes(1);
+    const persistedRows = persistSourcingRunChunk.mock.calls[0]![0]
+      .rows as readonly {
+      matchRank: number;
+      matchScore: number | null;
+      providerRank: number;
+    }[];
+    expect(persistedRows).toHaveLength(2);
+    const noMatchRow = persistedRows.find((row) => row.providerRank === 1)!;
+    const matchRow = persistedRows.find((row) => row.providerRank === 2)!;
+    // The Ramp match (provider rank 2) outscores the non-match (provider
+    // rank 1) and is ranked first even though it arrived second.
+    expect(matchRow.matchScore).toBe(100);
+    expect(matchRow.matchRank).toBe(1);
+    expect(noMatchRow.matchScore).toBe(0);
+    expect(noMatchRow.matchRank).toBe(2);
+  });
+
   it("maps an ambiguous search outcome to sourcing_search_outcome_unknown and never calls it twice", async () => {
     const port = fakePort({
       claimSourcingRun: vi.fn().mockResolvedValue(claimed),

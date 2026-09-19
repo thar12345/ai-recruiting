@@ -16,10 +16,13 @@
 import {
   sourcingRunBatchSizeSchema,
   sourcingRunFailFunctionCodes,
+  sourcingSearchSpecSchema,
   type SourcingRunBatchSize,
   type SourcingRunFailFunctionCode,
   type SourcingRunNormalizedRow,
   type SourcingRunResultEligibility,
+  type SourcingRunScoredRow,
+  type SourcingSignalScores,
 } from "@provena/contracts";
 
 import { normalizeSourcingSearchRows } from "./sourcing-run-normalizer.ts";
@@ -32,6 +35,7 @@ import {
   compileSourcingSearch,
   type CompileSourcingSearchOptions,
 } from "./sourcing-search-compiler.ts";
+import { scoreSourcingRunRows } from "./sourcing-signal-scorer.ts";
 
 export type SourcingRunActor = Readonly<{
   actorAuthUserId: string;
@@ -172,7 +176,7 @@ export interface SourcingRunPort {
     command: Readonly<{
       claimToken: string;
       jobId: string;
-      rows: readonly SourcingRunNormalizedRow[];
+      rows: readonly SourcingRunScoredRow[];
     }>,
   ) => Promise<PersistSourcingRunChunkPortResult>;
   readonly requestSourcingRun: (
@@ -314,8 +318,41 @@ export async function runSourcingRun(
 
   const normalized = await normalizeSourcingSearchRows(searchOutcome.profiles);
 
+  // F7 (PRO-257): score every accepted row against the pinned spec's ranking
+  // criteria before chunking, so `matchRank` is a dense 1..N over the whole
+  // batch rather than per-chunk. `compiled.ok` already proved `claim.specJson`
+  // parses against the same schema, so this second parse is infallible.
+  const parsedSpec = sourcingSearchSpecSchema.parse(claim.specJson);
+  const asOfDateUtc =
+    compileOptions?.asOfDateUtc ?? now.toISOString().slice(0, 10);
+  const scores = scoreSourcingRunRows(
+    parsedSpec,
+    normalized.accepted.map((row) => ({
+      profileJson: row.profileJson,
+      providerRank: row.providerRank,
+    })),
+    { asOfDateUtc },
+  );
+  const scoreByProviderRank = new Map(
+    scores.map((score) => [score.providerRank, score]),
+  );
+  const scoredRows: readonly SourcingRunScoredRow[] = normalized.accepted.map(
+    (row) => {
+      const score = scoreByProviderRank.get(row.providerRank);
+      if (score === undefined) {
+        throw new Error("Sourcing run scorer dropped a row.");
+      }
+      return Object.freeze({
+        ...row,
+        matchRank: score.matchRank,
+        matchScore: score.matchScore,
+        signalScores: score.signalScores satisfies SourcingSignalScores,
+      });
+    },
+  );
+
   let identityConflictTotal = 0;
-  for (const rowsChunk of chunk(normalized.accepted, 100)) {
+  for (const rowsChunk of chunk(scoredRows, 100)) {
     const chunkResult = await port.persistSourcingRunChunk({
       claimToken: claim.claimToken,
       jobId,
@@ -375,7 +412,10 @@ export type SourcingRunResultRow = Readonly<{
   fullName: string;
   headline: string | null;
   linkedinUrl: string | null;
+  matchRank: number;
+  matchScore: number | null;
   providerRank: number;
+  signalScores: SourcingSignalScores;
 }>;
 
 export type SourcingRunResultsPageRunSummary = Readonly<{
@@ -546,4 +586,6 @@ export {
   type SourcingRunFailFunctionCode,
   type SourcingRunNormalizedRow,
   type SourcingRunResultEligibility,
+  type SourcingRunScoredRow,
+  type SourcingSignalScores,
 };

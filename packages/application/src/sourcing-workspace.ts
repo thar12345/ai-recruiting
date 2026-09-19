@@ -594,11 +594,29 @@ export function renderSourcingStrategyText(
     spec.ranking.length === 0
       ? "No ranking criteria yet."
       : spec.ranking
-          .map((criterion) =>
-            criterion.kind === "signal"
-              ? `${fieldLabel(criterion.signal ?? "")} (${criterion.weight})`
-              : `${criterion.text ?? ""} (${criterion.weight})`,
-          )
+          .map((criterion) => {
+            if (criterion.kind !== "signal") {
+              return `${criterion.text ?? ""} (${criterion.weight})`;
+            }
+            const label = fieldLabel(criterion.signal ?? "");
+            const params: string[] = [];
+            if (criterion.values !== null && criterion.values.length > 0) {
+              params.push(criterion.values.join(", "));
+            }
+            if (criterion.min !== null || criterion.max !== null) {
+              if (criterion.min !== null && criterion.max !== null) {
+                params.push(
+                  `${String(criterion.min)}-${String(criterion.max)}y`,
+                );
+              } else if (criterion.min !== null) {
+                params.push(`at least ${String(criterion.min)}y`);
+              } else {
+                params.push(`at most ${String(criterion.max)}y`);
+              }
+            }
+            const paramText = params.length > 0 ? `: ${params.join(", ")}` : "";
+            return `${label}${paramText} (${criterion.weight})`;
+          })
           .join("; ");
 
   return Object.freeze({ criteriaDisplayText, filtersDisplayText });

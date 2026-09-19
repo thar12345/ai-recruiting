@@ -486,15 +486,27 @@ function knownCompanyIds(spec: SourcingSearchSpec | null): ReadonlySet<number> {
  * becomes a judgement criterion and an assumption instead, never a
  * fabricated id. With no tools in this feature, a first turn's base is
  * always empty, so a first turn can never introduce a company id at all.
+ *
+ * F7 (PRO-257) gave a `company_set` ranking criterion its own `companyIds`
+ * slot; the same guard covers it, because a named company this tool-free
+ * agent cannot resolve is exactly as fabricated in a ranking criterion as in
+ * a filter. Until F8 gives the agent a lookup tool, this means a ranking
+ * `company_set` criterion can only ever be reweighted, not newly named.
  */
 function everyCompanyIdKnown(
   spec: SourcingSearchSpec,
   known: ReadonlySet<number>,
 ): boolean {
-  return spec.filters.every(
+  const filtersKnown = spec.filters.every(
     (filter) =>
       filter.companyIds === null ||
       filter.companyIds.every((id) => known.has(id)),
+  );
+  if (!filtersKnown) return false;
+  return spec.ranking.every(
+    (criterion) =>
+      criterion.companyIds === null ||
+      criterion.companyIds.every((id) => known.has(id)),
   );
 }
 
@@ -654,6 +666,7 @@ export async function runSourcingChatTurn(
         filtersChanged: diff.filters.changed.length,
         filtersRemoved: diff.filters.removed.length,
         rankingAdded: diff.ranking.added.length,
+        rankingReparameterized: diff.ranking.reparameterized.length,
         rankingRemoved: diff.ranking.removed.length,
         rankingReweighted: diff.ranking.reweighted.length,
         sortChanged: diff.sortChanged,
