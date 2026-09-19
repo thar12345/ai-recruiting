@@ -323,6 +323,17 @@ real commands with no lock of its own: Not interested against an open and a
 relabel on the Person's sibling thread, two draft requests on sibling threads,
 and a link against a release that creates the candidate's enrollment.
 
+`scripts/local/verify-triage-reply-send-concurrency.ts` does the same for reply
+send, the one Triage command that delivers email. Two requests on sibling
+threads of one candidacy serialise on the candidacy `request_triage_reply_send`
+takes before it asks whether a send is live, and the second is refused
+`send_in_flight`; one request repeated under a single idempotency key replays
+the first send. Neither reaches `triage_reply_sends_one_live_key`, which a
+command that owes an outcome must never answer with. Two claims of one send
+serialise on the send row and only one is handed the text to put on the wire,
+and a claim queued behind the stuck-send sweep reads the send the sweep gave up
+on rather than sending it late.
+
 ---
 
 ## 2. System inventory
