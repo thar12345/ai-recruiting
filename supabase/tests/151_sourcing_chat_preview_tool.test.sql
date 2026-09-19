@@ -413,9 +413,11 @@ select is(
   'the turn stores the kept preview'
 );
 
+-- `turns_json` orders the newest twenty turns oldest first, so index 0 is
+-- the earlier (failed) turn and index 1 is the later, completed one.
 select is(
   (
-    select workspace.turns_json -> 0 -> 'preview' ->> 'matchCount'
+    select workspace.turns_json -> 1 -> 'preview' ->> 'matchCount'
     from private.load_sourcing_workspace(
       '00000000-0000-4000-8000-000000015111',
       '00000000-0000-4000-8000-000000015101',
@@ -428,7 +430,7 @@ select is(
 
 select is(
   (
-    select (workspace.turns_json -> 1 -> 'preview') is null
+    select (workspace.turns_json -> 0 -> 'preview') is null
     from private.load_sourcing_workspace(
       '00000000-0000-4000-8000-000000015111',
       '00000000-0000-4000-8000-000000015101',
