@@ -149,13 +149,15 @@ function printPreview(fixture: Fixture): void {
  * `apps/workflows/src/lib/sourcing-chat-resolve.ts` composes, duplicated
  * here rather than imported: this script lives outside any deployable app
  * and has no existing precedent for reaching into `apps/workflows/src`.
- * Unlike the OpenAI key, `CRUSTDATA_API_KEY` is read directly from the
- * ambient environment -- both endpoints this composes are free, so a
- * recording run's resolve calls carry no billing risk the guarded OpenAI
- * credential path is protecting against.
+ * `CRUSTDATA_API_KEY` is read through `@provena/config/crust-probe`'s
+ * reviewed bootstrap boundary -- the same one `scripts/providers/crustdata-probe.ts`
+ * uses -- rather than the ambient environment directly, even though both
+ * endpoints this composes are free.
  */
-function localSourcingChatResolve(): SourcingResolvePort {
-  const apiKey = process.env.CRUSTDATA_API_KEY;
+async function localSourcingChatResolve(): Promise<SourcingResolvePort> {
+  const { apiKey } = (
+    await import("@provena/config/crust-probe")
+  ).loadCrustProbeConfig();
   if (apiKey === undefined) return unavailableSourcingResolve;
 
   const identify = createCrustCompanyIdentify({ apiKey, fetchApi: fetch });
@@ -214,7 +216,7 @@ async function recordLive(fixture: Fixture, expectedCommit: string) {
   const apiKey = await readLocalAiCanaryCredential();
   const prompt = await activeSourcingChatPrompt();
   const agent: SourcingChatAgentPort = createOpenAISourcingChatAgent(apiKey);
-  const resolve = localSourcingChatResolve();
+  const resolve = await localSourcingChatResolve();
 
   const recordedCases: FixtureCase[] = [];
   const latencies: {
