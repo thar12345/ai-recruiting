@@ -26,11 +26,14 @@ describe("schema compatibility", () => {
     // again (match_rank keyset, matchScore/signalScores on each row) and
     // rewrites `persist_sourcing_run_chunk` to validate and write the same
     // three columns, so both floors and the head raise once more.
-    expect(MAX_SCHEMA_REVISION).toBe("20260919120000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260919120000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260919120000");
-    // F7 raises the stored compatibility floor to the revision it replaces.
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260918222914");
+    //
+    // F8 (PRO-258) adds the two worker-only resolve-tool doors and recreates
+    // `load_sourcing_workspace` for the new `progressDetail` projection, so
+    // both floors and the head raise again to the revision it replaces.
+    expect(MAX_SCHEMA_REVISION).toBe("20260919130000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260919130000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260919130000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260919120000");
   });
   it.each([
     {
