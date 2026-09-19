@@ -15,8 +15,45 @@ const loadedRow = Object.freeze({
   eligibility: "eligible" as const,
   fullName: "Jane Doe",
   headline: "Sales leader",
+  judgementPending: 1,
   linkedinUrl: "https://www.linkedin.com/in/jane-doe",
+  matchRank: 1,
+  matchScore: 83.2,
   providerRank: 1,
+  tenure: Object.freeze({
+    averageMonths: 35,
+    currentMonths: 35,
+    employers: 1,
+  }),
+  trajectory: Object.freeze({
+    label: "steady" as const,
+    promotions: 1,
+    spanMonths: 47,
+  }),
+});
+
+const noHistoryRow = Object.freeze({
+  candidacyId: "44444444-4444-4444-8444-444444444444",
+  currentCompanyName: "Notion",
+  currentTitle: "AE",
+  eligibility: "eligible" as const,
+  fullName: "Sam Rivera",
+  headline: null,
+  judgementPending: 0,
+  linkedinUrl: null,
+  matchRank: 2,
+  matchScore: null,
+  providerRank: 2,
+  tenure: Object.freeze({
+    averageMonths: null,
+    currentMonths: null,
+    employers: 1,
+  }),
+  trajectory: Object.freeze({
+    label: "unknown" as const,
+    promotions: 0,
+    spanMonths: null,
+  }),
 });
 
 const loadedRun = Object.freeze({
@@ -71,7 +108,7 @@ describe("SourcingResults", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders a row, its LinkedIn link and its status text", () => {
+  it("renders a row, its LinkedIn link, its status text and its match/trajectory/tenure columns", () => {
     const data: SourcingResultsData = Object.freeze({
       status: "ready",
       view: Object.freeze({
@@ -89,6 +126,33 @@ describe("SourcingResults", () => {
     expect(
       screen.getByRole("link", { name: "LinkedIn profile for Jane Doe" }),
     ).toHaveAttribute("href", "https://www.linkedin.com/in/jane-doe");
+    expect(
+      screen.getByText(
+        "Run 2 · 30 returned · 5 new · 1 criterion scored in a later pass",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("83")).toBeInTheDocument();
+    expect(
+      screen.getByText("Steady growth — 1 promotion in 3.9 yrs"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("avg 2.9 yrs")).toBeInTheDocument();
+  });
+
+  it("shows Not ranked and Not enough history for a row the scorer could not rank", () => {
+    const data: SourcingResultsData = Object.freeze({
+      status: "ready",
+      view: Object.freeze({
+        hasNext: false,
+        hasPrevious: false,
+        outcome: "loaded" as const,
+        rows: Object.freeze([noHistoryRow]),
+        run: loadedRun,
+      }),
+    });
+    renderWithIntl(<SourcingResults data={data} roleId={roleId} />);
+    expect(screen.getByText("Not ranked")).toBeInTheDocument();
+    expect(screen.getAllByText("Not enough history")).toHaveLength(2);
+    // No judgement criteria pending on this run, so the note is absent.
     expect(screen.getByText("Run 2 · 30 returned · 5 new")).toBeInTheDocument();
   });
 

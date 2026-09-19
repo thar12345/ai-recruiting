@@ -9,6 +9,7 @@ import {
 } from "@provena/application";
 import {
   sourcingFilterDisplayGroups,
+  sourcingSearchCriterionKey,
   type SourcingFieldKey,
   type SourcingFilterDisplayGroup,
   type SourcingFilterMode,
@@ -41,13 +42,42 @@ export type SourcingFilterGroupView = Readonly<{
   group: SourcingFilterDisplayGroup;
 }>;
 
+/** F7 (PRO-257) added parameter slots (`values`, `companyIds`, `min`,
+ * `max`) to a signal criterion. `needsDetails` is true only for a
+ * parameterized signal (`company_set`, `title_match`, `school_set`,
+ * `experience_fit`) carrying none of them -- valid to store, but the scorer
+ * reads it as not-yet-scorable, and the Ranking tab says so rather than
+ * pretending it already ranks anything. */
 export type SourcingRankingCriterionView = Readonly<{
+  companyIds: readonly number[] | null;
   key: string;
   kind: "judgement" | "signal";
+  max: number | null;
+  min: number | null;
+  needsDetails: boolean;
   signal: SourcingSearchSignal | null;
   text: string | null;
+  values: readonly string[] | null;
   weight: "high" | "low" | "medium";
 }>;
+
+const parameterizedSignals = new Set<SourcingSearchSignal>([
+  "company_set",
+  "title_match",
+  "school_set",
+  "experience_fit",
+]);
+
+function needsRankingDetails(criterion: SourcingSearchCriterion): boolean {
+  if (criterion.kind !== "signal" || criterion.signal === null) return false;
+  if (!parameterizedSignals.has(criterion.signal)) return false;
+  return (
+    (criterion.values === null || criterion.values.length === 0) &&
+    (criterion.companyIds === null || criterion.companyIds.length === 0) &&
+    criterion.min === null &&
+    criterion.max === null
+  );
+}
 
 export type SourcingVersionMetaView = Readonly<{
   createdAt: string;
@@ -181,12 +211,6 @@ function toFilterGroups(
   );
 }
 
-function criterionKey(criterion: SourcingSearchCriterion): string {
-  return criterion.kind === "signal"
-    ? `signal|${criterion.signal ?? ""}`
-    : `judgement|${criterion.text ?? ""}`;
-}
-
 const activeTurnStatuses = Object.freeze(["pending", "processing"] as const);
 
 function toTurnView(turn: SourcingChatTurnSnapshot): SourcingChatTurnView {
@@ -263,10 +287,15 @@ export function toSourcingWorkspaceView(
     ranking: Object.freeze(
       (spec?.ranking ?? []).map((criterion) =>
         Object.freeze({
-          key: criterionKey(criterion),
+          companyIds: criterion.companyIds,
+          key: sourcingSearchCriterionKey(criterion),
           kind: criterion.kind,
+          max: criterion.max,
+          min: criterion.min,
+          needsDetails: needsRankingDetails(criterion),
           signal: criterion.signal,
           text: criterion.text,
+          values: criterion.values,
           weight: criterion.weight,
         }),
       ),

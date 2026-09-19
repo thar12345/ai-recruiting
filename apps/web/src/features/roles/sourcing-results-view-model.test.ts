@@ -68,7 +68,18 @@ describe("toSourcingResultsView", () => {
           fullName: "Jane Doe",
           headline: "Sales leader",
           linkedinUrl: "https://www.linkedin.com/in/jane-doe",
+          matchRank: 1,
+          matchScore: 82.5,
           providerRank: 1,
+          signalScores: {
+            criteria: [],
+            facts: {
+              tenure: { averageMonths: 24, currentMonths: 24, employers: 1 },
+              trajectory: { label: "flat", promotions: 0, spanMonths: 24 },
+            },
+            judgementPending: 1,
+            schemaVersion: 1,
+          },
         },
       ],
       run: {
@@ -96,8 +107,13 @@ describe("toSourcingResultsView", () => {
           eligibility: "eligible",
           fullName: "Jane Doe",
           headline: "Sales leader",
+          judgementPending: 1,
           linkedinUrl: "https://www.linkedin.com/in/jane-doe",
+          matchRank: 1,
+          matchScore: 82.5,
           providerRank: 1,
+          tenure: { averageMonths: 24, currentMonths: 24, employers: 1 },
+          trajectory: { label: "flat", promotions: 0, spanMonths: 24 },
         },
       ],
       run: {

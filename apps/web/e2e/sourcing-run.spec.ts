@@ -36,13 +36,15 @@ async function seedApprovedRole(
   page: Page,
   roleId: string,
   memberId: string,
+  spec: unknown = oneFilterSpec,
+  criteriaDisplayText = "No ranking criteria yet.",
 ): Promise<void> {
   await seedSourcingStrategy(
     roleId,
     memberId,
-    oneFilterSpec,
+    spec,
     "Current title includes Founding Account Executive",
-    "No ranking criteria yet.",
+    criteriaDisplayText,
   );
   await page.goto(`/roles/${roleId}/sourcing`);
   await page.getByRole("button", { name: sourcing.approval.approve }).click();
@@ -70,6 +72,46 @@ function fixtureRow(rank: number): SourcingRunResultFixtureRow {
     providerRank: rank,
   };
 }
+
+/** F7 (PRO-257): a company_set signal on "Notion" plus one judgement
+ * criterion -- used to prove stored ordering reorders away from provider
+ * rank and that the Ranking tab's "scored in a later pass" note appears. */
+const rankedSpec = Object.freeze({
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: Object.freeze(["Founding Account Executive"]),
+    }),
+  ]),
+  ranking: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      kind: "signal",
+      max: null,
+      min: null,
+      signal: "company_set",
+      text: null,
+      values: Object.freeze(["Notion"]),
+      weight: "high",
+    }),
+    Object.freeze({
+      companyIds: null,
+      kind: "judgement",
+      max: null,
+      min: null,
+      signal: null,
+      text: "Sold to finance teams",
+      values: null,
+      weight: "medium",
+    }),
+  ]),
+  sort: "stable",
+});
 
 /**
  * PRO-256 (F6). Running the search, driven against the production Playwright
@@ -143,6 +185,90 @@ test.describe("the Sourcing tab's Run", () => {
       page.getByText("Found 1 new out of 1 returned.", { exact: true }),
     ).toBeVisible();
     await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
+  });
+
+  test("F7: a lower-scored provider-rank-1 row renders after a higher-scored provider-rank-2 row, with derived trajectory/tenure and a judgement-pending note", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedRole(
+      page,
+      fixture.roleId,
+      fixture.memberId,
+      rankedSpec,
+      "Company set: Notion (high); Sold to finance teams (medium)",
+    );
+    await requestRun(page);
+
+    await settleQueuedSourcingRun(fixture.roleId, [
+      {
+        currentCompanyName: "Acme",
+        currentTitle: "Founding AE",
+        employment: {
+          current: [
+            {
+              companyId: 7_001,
+              employerName: "Acme",
+              endDate: null,
+              startDate: { precision: "month", value: "2024-01" },
+              title: "Founding AE",
+            },
+          ],
+        },
+        fullName: "No Match Nadia",
+        linkedinUrl: "https://www.linkedin.com/in/no-match-nadia",
+        providerRank: 1,
+      },
+      {
+        currentCompanyName: "Notion",
+        currentTitle: "Founding AE",
+        employment: {
+          current: [
+            {
+              companyId: 7_002,
+              employerName: "Notion",
+              endDate: null,
+              startDate: { precision: "month", value: "2021-01" },
+              title: "Founding AE",
+            },
+          ],
+          past: [
+            {
+              companyId: 7_003,
+              employerName: "Earlier Co",
+              endDate: { precision: "month", value: "2021-01" },
+              startDate: { precision: "month", value: "2018-01" },
+              title: "AE",
+            },
+          ],
+        },
+        fullName: "Notion Match Priya",
+        linkedinUrl: "https://www.linkedin.com/in/notion-match-priya",
+        providerRank: 2,
+      },
+    ]);
+    await page.reload();
+
+    // The Notion match (provider rank 2) outscores the no-match row
+    // (provider rank 1) against the "company_set: Notion" criterion, so it
+    // renders first even though it arrived second.
+    const rows = page
+      .getByRole("row")
+      .filter({ hasText: "LinkedIn profile for" });
+    await expect(rows.first()).toContainText("Notion Match Priya");
+    await expect(rows.last()).toContainText("No Match Nadia");
+
+    const matchedRow = page.getByRole("row", {
+      name: /Notion Match Priya/,
+    });
+    await expect(matchedRow).toContainText("100");
+    await expect(matchedRow).not.toContainText("Not enough history");
+    await expect(matchedRow).toContainText("avg");
+
+    await expect(
+      page.getByText("1 criterion scored in a later pass"),
+    ).toBeVisible();
   });
 
   test("stops polling once the run reaches a terminal state", async ({

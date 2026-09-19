@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
+import { scoreSourcingRunRows } from "@provena/application";
+import { sourcingSearchSpecSchema } from "@provena/contracts";
 import type { RoleBrainCoverage, RoleBrainSection } from "@provena/domain";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
@@ -406,12 +408,19 @@ export async function seedActiveSourcingRun(
 async function newestSourcingRunJob(
   owner: Client,
   roleId: string,
-): Promise<Readonly<{ jobId: string; runId: string }>> {
-  const found = await owner.query<{ jobId: string; runId: string }>(
-    `select job_run_id as "jobId", id as "runId"
-     from app.sourcing_runs
-     where role_id = $1::uuid
-     order by run_number desc
+): Promise<Readonly<{ jobId: string; runId: string; specJson: unknown }>> {
+  const found = await owner.query<{
+    jobId: string;
+    runId: string;
+    specJson: unknown;
+  }>(
+    `select run_row.job_run_id as "jobId", run_row.id as "runId",
+       version_row.filters_json as "specJson"
+     from app.sourcing_runs as run_row
+     join app.strategy_versions as version_row
+       on version_row.id = run_row.strategy_version_id
+     where run_row.role_id = $1::uuid
+     order by run_row.run_number desc
      limit 1`,
     [roleId],
   );
@@ -422,9 +431,33 @@ async function newestSourcingRunJob(
   return row;
 }
 
+/** F7 (PRO-257): one job-history entry in the normalizer's schema v2 shape
+ * (`packages/application/src/sourcing-run-normalizer.ts`) -- dates are
+ * already `PartialCalendarDate`, since this fixture builds `profileJson`
+ * directly rather than running a raw provider row through the normalizer. */
+export type SourcingRunResultFixtureEmploymentEntry = Readonly<{
+  companyId?: number | null;
+  employerName: string;
+  endDate?: Readonly<{
+    precision: "day" | "month" | "year";
+    value: string;
+  }> | null;
+  startDate?: Readonly<{
+    precision: "day" | "month" | "year";
+    value: string;
+  }> | null;
+  title: string;
+}>;
+
 export type SourcingRunResultFixtureRow = Readonly<{
   currentCompanyName?: string | null;
   currentTitle?: string | null;
+  /** F7. Omitted entirely, this row's job history reads as unknown to the
+   * scorer -- exactly F6's original fixture shape. */
+  employment?: Readonly<{
+    current?: readonly SourcingRunResultFixtureEmploymentEntry[];
+    past?: readonly SourcingRunResultFixtureEmploymentEntry[];
+  }>;
   firstName?: string | null;
   fullName: string;
   headline?: string | null;
@@ -437,6 +470,34 @@ function fixtureChecksum(row: SourcingRunResultFixtureRow): string {
   return createHash("sha256")
     .update(`${row.linkedinUrl}:${row.providerRank}`)
     .digest("hex");
+}
+
+function fixtureProfileJson(
+  row: SourcingRunResultFixtureRow,
+): Record<string, unknown> {
+  if (row.employment === undefined) {
+    return { fullName: row.fullName, linkedinUrl: row.linkedinUrl };
+  }
+  return {
+    currentEmployment: (row.employment.current ?? []).map((entry) => ({
+      companyId: entry.companyId ?? null,
+      employerName: entry.employerName,
+      endDate: entry.endDate ?? null,
+      startDate: entry.startDate ?? null,
+      title: entry.title,
+    })),
+    fullName: row.fullName,
+    linkedinUrl: row.linkedinUrl,
+    pastEmployment: (row.employment.past ?? []).map((entry) => ({
+      companyId: entry.companyId ?? null,
+      employerName: entry.employerName,
+      endDate: entry.endDate ?? null,
+      startDate: entry.startDate ?? null,
+      title: entry.title,
+    })),
+    schemaVersion: 2,
+    schools: [],
+  };
 }
 
 function fixtureNormalizedRow(
@@ -452,7 +513,7 @@ function fixtureNormalizedRow(
     lastName: row.lastName ?? null,
     linkedinUrl: row.linkedinUrl,
     photoUrl: null,
-    profileJson: { fullName: row.fullName, linkedinUrl: row.linkedinUrl },
+    profileJson: fixtureProfileJson(row),
     providerPersonId: null,
     providerRank: row.providerRank,
   };
@@ -472,7 +533,7 @@ export async function settleQueuedSourcingRun(
   return withWorkerClient("provena_e2e_sourcing_run_settle", async (worker) => {
     await worker.query("begin");
     try {
-      const { jobId } = await withOwnerClient(
+      const { jobId, specJson } = await withOwnerClient(
         "provena_e2e_sourcing_run_lookup",
         (owner) => newestSourcingRunJob(owner, roleId),
       );
@@ -491,10 +552,37 @@ export async function settleQueuedSourcingRun(
       }
       const claimToken = claim.claimToken;
 
-      for (let index = 0; index < rows.length; index += 100) {
-        const batch = rows
-          .slice(index, index + 100)
-          .map((row) => fixtureNormalizedRow(row));
+      // F7 (PRO-257): the real, pure scorer -- not a fixture approximation --
+      // ranks every row against the run's own pinned spec before persisting,
+      // exactly as `runSourcingRun` does in production.
+      const spec = sourcingSearchSpecSchema.parse(specJson);
+      const normalizedRows = rows.map((row) => fixtureNormalizedRow(row));
+      const scores = scoreSourcingRunRows(
+        spec,
+        normalizedRows.map((row) => ({
+          profileJson: row.profileJson as Record<string, unknown>,
+          providerRank: row.providerRank as number,
+        })),
+        { asOfDateUtc: new Date().toISOString().slice(0, 10) },
+      );
+      const scoreByProviderRank = new Map(
+        scores.map((score) => [score.providerRank, score]),
+      );
+      const scoredRows = normalizedRows.map((row) => {
+        const score = scoreByProviderRank.get(row.providerRank as number);
+        if (score === undefined) {
+          fail(new Error("Sourcing run fixture scorer dropped a row."));
+        }
+        return {
+          ...row,
+          matchRank: score.matchRank,
+          matchScore: score.matchScore,
+          signalScores: score.signalScores,
+        };
+      });
+
+      for (let index = 0; index < scoredRows.length; index += 100) {
+        const batch = scoredRows.slice(index, index + 100);
         const persisted = await worker.query<{ outcome: string }>(
           `select outcome
            from private.persist_sourcing_run_chunk(

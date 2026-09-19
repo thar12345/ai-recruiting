@@ -93,8 +93,14 @@ describe("toSourcingWorkspaceView", () => {
     expect(view.ranking).toHaveLength(2);
     expect(view.ranking[0]).toMatchObject({
       kind: "signal",
+      needsDetails: false,
       signal: "tenure_stability",
       weight: "high",
+    });
+    expect(view.ranking[1]).toMatchObject({
+      kind: "judgement",
+      needsDetails: false,
+      text: "Sold to finance teams",
     });
     expect(view.sort).toBe("recently_updated");
     expect(view.versionMeta).toEqual({
@@ -126,6 +132,53 @@ describe("toSourcingWorkspaceView", () => {
     expect(view.sort).toBe("stable");
     expect(view.versionMeta).toBeNull();
     expect(view.lockVersion).toBeNull();
+  });
+
+  it("F7: flags a parameterized signal with no params as needing details, and carries values/bounds when present", () => {
+    const parameterizedSpec = sourcingSearchSpecSchema.parse({
+      filters: [],
+      ranking: [
+        { kind: "signal", signal: "company_set", text: null, weight: "high" },
+        {
+          kind: "signal",
+          signal: "title_match",
+          text: null,
+          values: ["Staff Engineer"],
+          weight: "medium",
+        },
+        {
+          kind: "signal",
+          signal: "experience_fit",
+          text: null,
+          min: 3,
+          weight: "low",
+        },
+      ],
+      sort: "stable",
+    });
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        currentVersion: Object.freeze({
+          ...snapshot().currentVersion!,
+          spec: parameterizedSpec,
+        }),
+      }),
+      roleId,
+    );
+    expect(view.ranking).toEqual([
+      expect.objectContaining({ needsDetails: true, signal: "company_set" }),
+      expect.objectContaining({
+        needsDetails: false,
+        signal: "title_match",
+        values: ["Staff Engineer"],
+      }),
+      expect.objectContaining({
+        max: null,
+        min: 3,
+        needsDetails: false,
+        signal: "experience_fit",
+      }),
+    ]);
   });
 
   it("says a version has no named author without inventing one", () => {

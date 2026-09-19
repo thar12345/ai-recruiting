@@ -731,6 +731,12 @@
           "rankingListLabel": "Ranking criteria",
           "rankingEmpty": "No ranking criteria yet.",
           "rank": "{rank, number}",
+          "rankingScoredLater": "Scored in a later pass",
+          "rankingNeedsDetails": "Needs details",
+          "rankingParamsValues": "{values}",
+          "rankingExperienceBoth": "{min, number} – {max, number} yrs",
+          "rankingExperienceMinOnly": "{min, number}+ yrs",
+          "rankingExperienceMaxOnly": "Up to {max, number} yrs",
           "sorts": {
             "stable": "Stable",
             "recently_updated": "Recently updated profiles",
@@ -821,10 +827,29 @@
           "unavailableTitle": "Results aren't available right now",
           "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
           "summary": "Run {runNumber, number} · {returnedCount, number} returned · {netNewCount, number} new",
+          "judgementPendingNote": "{count, plural, =1 { · # criterion scored in a later pass} other { · # criteria scored in a later pass}}",
           "columns": {
             "candidate": "Candidate",
             "currentRole": "Current role",
+            "match": "Match",
+            "trajectory": "Growth trajectory",
+            "tenure": "Tenure",
             "status": "Status"
+          },
+          "match": {
+            "score": "{score, number}",
+            "notRanked": "Not ranked"
+          },
+          "trajectory": {
+            "fast": "Fast growth",
+            "steady": "Steady growth",
+            "flat": "Flat",
+            "unknown": "Not enough history",
+            "detail": " — {promotions, plural, =0 {No promotions} =1 {1 promotion} other {# promotions}} in {years} yrs"
+          },
+          "tenure": {
+            "average": "avg {years} yrs",
+            "unknown": "Not enough history"
           },
           "status": {
             "eligible": "Ready to publish",

@@ -1,14 +1,19 @@
 import type {
   SourcingRunResultEligibility,
   SourcingRunResultsPageResult,
+  SourcingSignalScores,
 } from "@provena/application";
 
 /**
  * F6's results table: the newest completed `crust_search` run's summary plus
- * a keyset page of its rows, in provider order.
+ * a keyset page of its rows, now match-ranked (F7, PRO-257).
  */
 
 export const sourcingResultsPageSize = 50;
+
+export type SourcingResultsTrajectoryView =
+  SourcingSignalScores["facts"]["trajectory"];
+export type SourcingResultsTenureView = SourcingSignalScores["facts"]["tenure"];
 
 export type SourcingResultsRowView = Readonly<{
   candidacyId: string | null;
@@ -17,8 +22,14 @@ export type SourcingResultsRowView = Readonly<{
   eligibility: SourcingRunResultEligibility;
   fullName: string;
   headline: string | null;
+  /** Signal criteria awaiting F13; the same count on every row of one run. */
+  judgementPending: number;
   linkedinUrl: string | null;
+  matchRank: number;
+  matchScore: number | null;
   providerRank: number;
+  tenure: SourcingResultsTenureView;
+  trajectory: SourcingResultsTrajectoryView;
 }>;
 
 export type SourcingResultsRunView = Readonly<{
@@ -59,8 +70,13 @@ export function toSourcingResultsView(
           eligibility: row.eligibility,
           fullName: row.fullName,
           headline: row.headline,
+          judgementPending: row.signalScores.judgementPending,
           linkedinUrl: row.linkedinUrl,
+          matchRank: row.matchRank,
+          matchScore: row.matchScore,
           providerRank: row.providerRank,
+          tenure: row.signalScores.facts.tenure,
+          trajectory: row.signalScores.facts.trajectory,
         }),
       ),
     ),
@@ -86,9 +102,10 @@ function parseRank(value: string | string[] | undefined): number | null {
 }
 
 /**
- * `?resultsAfter=` and `?resultsBefore=` are mutually exclusive provider-rank
- * cursors; posting both, or either one malformed, resets to the first page
- * rather than guessing which the Member meant.
+ * `?resultsAfter=` and `?resultsBefore=` are mutually exclusive cursors over
+ * `matchRank` (F7; they paged `providerRank` through F6) -- posting both, or
+ * either one malformed, resets to the first page rather than guessing which
+ * the Member meant.
  */
 export function parseSourcingResultsPage(
   searchParams: Readonly<Record<string, string | string[] | undefined>>,

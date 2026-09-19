@@ -57,6 +57,41 @@ function currentRoleText(row: SourcingResultsRowView): string | null {
   return row.currentTitle ?? row.currentCompanyName;
 }
 
+function matchText(t: Translate, row: SourcingResultsRowView): string {
+  return row.matchScore === null
+    ? t("results.match.notRanked")
+    : t("results.match.score", { score: Math.round(row.matchScore) });
+}
+
+/** One decimal place, e.g. "2.9" -- `results.trajectory.detail` and
+ * `results.tenure.average` interpolate this as plain text, not an ICU
+ * `{years, number}` placeholder, so the rounding happens here. */
+function monthsToYearsText(months: number): string {
+  return (Math.round((months / 12) * 10) / 10).toFixed(1);
+}
+
+function trajectoryText(t: Translate, row: SourcingResultsRowView): string {
+  if (
+    row.trajectory.label === "unknown" ||
+    row.trajectory.spanMonths === null
+  ) {
+    return t("results.trajectory.unknown");
+  }
+  const label = t(`results.trajectory.${row.trajectory.label}`);
+  const detail = t("results.trajectory.detail", {
+    promotions: row.trajectory.promotions,
+    years: monthsToYearsText(row.trajectory.spanMonths),
+  });
+  return `${label}${detail}`;
+}
+
+function tenureText(t: Translate, row: SourcingResultsRowView): string {
+  if (row.tenure.averageMonths === null) return t("results.tenure.unknown");
+  return t("results.tenure.average", {
+    years: monthsToYearsText(row.tenure.averageMonths),
+  });
+}
+
 function EmptyCard({
   description,
   title,
@@ -92,8 +127,8 @@ function ResultsPagination({
   rows: readonly SourcingResultsRowView[];
   t: Translate;
 }>) {
-  const firstRank = rows[0]?.providerRank;
-  const lastRank = rows.at(-1)?.providerRank;
+  const firstRank = rows[0]?.matchRank;
+  const lastRank = rows.at(-1)?.matchRank;
 
   return (
     <nav
@@ -182,6 +217,11 @@ function ResultsTable({
           returnedCount: view.run.returnedCount,
           runNumber: view.run.runNumber,
         })}
+        {(view.rows[0]?.judgementPending ?? 0) > 0
+          ? t("results.judgementPendingNote", {
+              count: view.rows[0]!.judgementPending,
+            })
+          : null}
       </p>
       <Table className="block table-fixed @2xl/results:table" role="table">
         <TableCaption className="sr-only">
@@ -199,6 +239,15 @@ function ResultsTable({
               {t("results.columns.currentRole")}
             </TableHead>
             <TableHead role="columnheader" scope="col">
+              {t("results.columns.match")}
+            </TableHead>
+            <TableHead role="columnheader" scope="col">
+              {t("results.columns.trajectory")}
+            </TableHead>
+            <TableHead role="columnheader" scope="col">
+              {t("results.columns.tenure")}
+            </TableHead>
+            <TableHead role="columnheader" scope="col">
               {t("results.columns.status")}
             </TableHead>
           </TableRow>
@@ -210,7 +259,7 @@ function ResultsTable({
           {view.rows.map((row) => (
             <TableRow
               className="block py-3 @2xl/results:table-row @2xl/results:py-0"
-              key={row.providerRank}
+              key={row.matchRank}
               role="row"
             >
               <TableCell
@@ -234,6 +283,33 @@ function ResultsTable({
                 role="cell"
               >
                 {currentRoleText(row) ?? t("results.noCurrentRole")}
+              </TableCell>
+              <TableCell
+                className="block whitespace-normal @2xl/results:table-cell"
+                role="cell"
+              >
+                <span className="sr-only @2xl/results:hidden">
+                  {t("results.columns.match")}
+                </span>
+                {matchText(t, row)}
+              </TableCell>
+              <TableCell
+                className="block whitespace-normal @2xl/results:table-cell"
+                role="cell"
+              >
+                <span className="sr-only @2xl/results:hidden">
+                  {t("results.columns.trajectory")}
+                </span>
+                {trajectoryText(t, row)}
+              </TableCell>
+              <TableCell
+                className="block whitespace-normal @2xl/results:table-cell"
+                role="cell"
+              >
+                <span className="sr-only @2xl/results:hidden">
+                  {t("results.columns.tenure")}
+                </span>
+                {tenureText(t, row)}
               </TableCell>
               <TableCell
                 className="block whitespace-normal @2xl/results:table-cell"
