@@ -948,3 +948,53 @@ export async function deadLetterSourcingChatTurn(jobId: string): Promise<void> {
     },
   );
 }
+
+/**
+ * F8 (PRO-258). Claim a seeded turn and record it as `looking_up` with a
+ * bounded detail through the real worker-only doors, then leave it
+ * processing (no completion) so the tab's thinking bubble renders the
+ * label a live tool-loop round would show while resolving a name.
+ */
+export async function markSourcingChatTurnLookingUp(
+  jobId: string,
+  progressDetail: string,
+): Promise<void> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_chat_turn_looking_up",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const claimed = await worker.query<{
+          claimToken: string;
+          outcome: string;
+        }>(
+          `select outcome, claim_token as "claimToken"
+         from private.claim_sourcing_chat_turn($1::uuid)
+         limit 1`,
+          [jobId],
+        );
+        const claim = claimed.rows[0];
+        if (claim === undefined || claim.outcome !== "claimed") {
+          fail(new Error(`Could not claim sourcing chat turn job ${jobId}`));
+        }
+        const progress = await worker.query<{ outcome: string }>(
+          `select outcome from private.record_sourcing_chat_turn_progress(
+           $1::uuid, $2::uuid, 'looking_up'::text, $3::text, 1::int4
+         )`,
+          [jobId, claim.claimToken, progressDetail],
+        );
+        if (progress.rows[0]?.outcome !== "recorded") {
+          fail(
+            new Error(
+              `Could not record looking_up progress for job ${jobId}: ${progress.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
