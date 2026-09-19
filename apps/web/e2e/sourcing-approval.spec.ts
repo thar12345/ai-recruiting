@@ -51,10 +51,12 @@ const changedSpec = Object.freeze({
  * approval withdraws again without a separate write: a later hand edit, a
  * completed chat turn, and an explicit Undo -- plus the conflict a
  * concurrent write produces and the refusal a running search puts on Undo.
- * Run stays disabled by owner decision; only its own reason is asserted.
+ * Requesting a search itself is PRO-256 (F6); `sourcing-run.spec.ts` owns
+ * that acceptance, so this file only asserts Run's disabled/enabled state
+ * as approval moves.
  */
 test.describe("approving a Role's sourcing strategy", () => {
-  test("approves the current version and survives reload, and Run's reason changes", async ({
+  test("approves the current version and survives reload, and Run becomes available", async ({
     page,
     syntheticSession,
   }) => {
@@ -74,6 +76,9 @@ test.describe("approving a Role's sourcing strategy", () => {
     await expect(
       page.getByText(sourcing.run.notApproved, { exact: true }),
     ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: sourcing.run.run }),
+    ).toBeDisabled();
 
     await page.getByRole("button", { name: sourcing.approval.approve }).click();
 
@@ -87,8 +92,11 @@ test.describe("approving a Role's sourcing strategy", () => {
     ).toBeVisible();
     await expect(page.getByText(/Approved by /u)).toBeVisible();
     await expect(
-      page.getByText(sourcing.run.notAvailable, { exact: true }),
-    ).toBeVisible();
+      page.getByText(sourcing.run.notApproved, { exact: true }),
+    ).not.toBeVisible();
+    await expect(
+      page.getByRole("button", { name: sourcing.run.run }),
+    ).toBeEnabled();
 
     await page.reload();
     await expect(
@@ -96,8 +104,8 @@ test.describe("approving a Role's sourcing strategy", () => {
     ).toBeVisible();
     await expect(page.getByText(/Approved by /u)).toBeVisible();
     await expect(
-      page.getByText(sourcing.run.notAvailable, { exact: true }),
-    ).toBeVisible();
+      page.getByRole("button", { name: sourcing.run.run }),
+    ).toBeEnabled();
   });
 
   test("removing a filter chip withdraws approval by arithmetic", async ({

@@ -4,6 +4,7 @@ import {
   sourcingChatTurnOutputSchema,
   sourcingFieldKeys,
   sourcingFilterModes,
+  sourcingSearchCriterionKey,
   sourcingSearchCriterionWeights,
   sourcingSearchSignals,
   sourcingSearchSorts,
@@ -283,6 +284,297 @@ describe("sourcing search spec contract", () => {
     ).toBe(true);
   });
 
+  describe("F7 ranking criterion parameters", () => {
+    it("parses a stored pre-F7 criterion with no params key at all", () => {
+      const parsed = sourcingSearchSpecSchema.safeParse(
+        baseSpec({
+          ranking: [
+            {
+              kind: "signal",
+              signal: "company_set",
+              text: null,
+              weight: "high",
+            },
+          ],
+        }),
+      );
+      expect(parsed.success).toBe(true);
+      if (!parsed.success) return;
+      const criterion = parsed.data.ranking[0]!;
+      expect(criterion.values).toBeNull();
+      expect(criterion.companyIds).toBeNull();
+      expect(criterion.min).toBeNull();
+      expect(criterion.max).toBeNull();
+    });
+
+    it("accepts company_set with values, companyIds, or both", () => {
+      expect(
+        sourcingSearchSpecSchema.safeParse(
+          baseSpec({
+            ranking: [
+              {
+                kind: "signal",
+                signal: "company_set",
+                text: null,
+                values: ["Ramp"],
+                weight: "high",
+              },
+            ],
+          }),
+        ).success,
+      ).toBe(true);
+      expect(
+        sourcingSearchSpecSchema.safeParse(
+          baseSpec({
+            ranking: [
+              {
+                kind: "signal",
+                signal: "company_set",
+                text: null,
+                values: ["Ramp"],
+                companyIds: [42],
+                weight: "high",
+              },
+            ],
+          }),
+        ).success,
+      ).toBe(true);
+    });
+
+    it("refuses company_set companyIds and values of mismatched length", () => {
+      expect(
+        sourcingSearchSpecSchema.safeParse(
+          baseSpec({
+            ranking: [
+              {
+                kind: "signal",
+                signal: "company_set",
+                text: null,
+                values: ["Ramp", "Robinhood"],
+                companyIds: [42],
+                weight: "high",
+              },
+            ],
+          }),
+        ).success,
+      ).toBe(false);
+    });
+
+    it("accepts title_match and school_set with values only", () => {
+      expect(
+        sourcingSearchSpecSchema.safeParse(
+          baseSpec({
+            ranking: [
+              {
+                kind: "signal",
+                signal: "title_match",
+                text: null,
+                values: ["Staff Engineer"],
+                weight: "medium",
+              },
+            ],
+          }),
+        ).success,
+      ).toBe(true);
+      expect(
+        sourcingSearchSpecSchema.safeParse(
+          baseSpec({
+            ranking: [
+              {
+                kind: "signal",
+                signal: "school_set",
+                text: null,
+                values: ["Stanford"],
+                weight: "low",
+              },
+            ],
+          }),
+        ).success,
+      ).toBe(true);
+    });
+
+    it("refuses title_match or school_set carrying companyIds", () => {
+      expect(
+        sourcingSearchSpecSchema.safeParse(
+          baseSpec({
+            ranking: [
+              {
+                kind: "signal",
+                signal: "title_match",
+                text: null,
+                values: ["Staff Engineer"],
+                companyIds: [1],
+                weight: "medium",
+              },
+            ],
+          }),
+        ).success,
+      ).toBe(false);
+    });
+
+    it("accepts experience_fit with min, max, or both between 0 and 60", () => {
+      expect(
+        sourcingSearchSpecSchema.safeParse(
+          baseSpec({
+            ranking: [
+              {
+                kind: "signal",
+                signal: "experience_fit",
+                text: null,
+                min: 3,
+                max: 8,
+                weight: "high",
+              },
+            ],
+          }),
+        ).success,
+      ).toBe(true);
+    });
+
+    it("refuses experience_fit with min above max, or a bound outside 0-60", () => {
+      expect(
+        sourcingSearchSpecSchema.safeParse(
+          baseSpec({
+            ranking: [
+              {
+                kind: "signal",
+                signal: "experience_fit",
+                text: null,
+                min: 8,
+                max: 3,
+                weight: "high",
+              },
+            ],
+          }),
+        ).success,
+      ).toBe(false);
+      expect(
+        sourcingSearchSpecSchema.safeParse(
+          baseSpec({
+            ranking: [
+              {
+                kind: "signal",
+                signal: "experience_fit",
+                text: null,
+                min: null,
+                max: 61,
+                weight: "high",
+              },
+            ],
+          }),
+        ).success,
+      ).toBe(false);
+    });
+
+    it("refuses values or bounds on a signal with no params (promotion_velocity, tenure_stability, job_change_recency)", () => {
+      for (const signal of [
+        "promotion_velocity",
+        "tenure_stability",
+        "job_change_recency",
+      ] as const) {
+        expect(
+          sourcingSearchSpecSchema.safeParse(
+            baseSpec({
+              ranking: [
+                {
+                  kind: "signal",
+                  signal,
+                  text: null,
+                  values: ["anything"],
+                  weight: "high",
+                },
+              ],
+            }),
+          ).success,
+        ).toBe(false);
+        expect(
+          sourcingSearchSpecSchema.safeParse(
+            baseSpec({
+              ranking: [{ kind: "signal", signal, text: null, weight: "high" }],
+            }),
+          ).success,
+        ).toBe(true);
+      }
+    });
+
+    it("refuses a judgement criterion carrying values, companyIds, min or max", () => {
+      expect(
+        sourcingSearchSpecSchema.safeParse(
+          baseSpec({
+            ranking: [
+              {
+                kind: "judgement",
+                signal: null,
+                text: "Sold to finance teams",
+                values: ["anything"],
+                weight: "high",
+              },
+            ],
+          }),
+        ).success,
+      ).toBe(false);
+    });
+
+    it("refuses two ranking criteria naming the same signal", () => {
+      expect(
+        sourcingSearchSpecSchema.safeParse(
+          baseSpec({
+            ranking: [
+              {
+                kind: "signal",
+                signal: "company_set",
+                text: null,
+                weight: "high",
+              },
+              {
+                kind: "signal",
+                signal: "company_set",
+                text: null,
+                weight: "low",
+              },
+            ],
+          }),
+        ).success,
+      ).toBe(false);
+    });
+
+    it("keys a signal criterion by signal and a judgement one by text", () => {
+      expect(
+        sourcingSearchCriterionKey({
+          kind: "signal",
+          signal: "company_set",
+          text: null,
+        }),
+      ).toBe("signal|company_set");
+      expect(
+        sourcingSearchCriterionKey({
+          kind: "judgement",
+          signal: null,
+          text: "Sold to finance teams",
+        }),
+      ).toBe("judgement|Sold to finance teams");
+    });
+
+    it("allows two judgement criteria and a signal criterion for every other signal in one spec", () => {
+      expect(
+        sourcingSearchSpecSchema.safeParse(
+          baseSpec({
+            ranking: [
+              { kind: "judgement", signal: null, text: "A", weight: "high" },
+              { kind: "judgement", signal: null, text: "B", weight: "low" },
+              {
+                kind: "signal",
+                signal: "company_set",
+                text: null,
+                weight: "high",
+              },
+            ],
+          }),
+        ).success,
+      ).toBe(true);
+    });
+  });
+
   describe("Zod and JSON Schema agreement", () => {
     it("declares the same top-level keys, all required, with no additional properties", () => {
       expect(sourcingSearchSpecJsonSchema.additionalProperties).toBe(false);
@@ -328,6 +620,13 @@ describe("sourcing search spec contract", () => {
         "null",
       ]);
       expect(criterionSchema.properties.text.type).toEqual(["string", "null"]);
+      expect(criterionSchema.properties.values.type).toEqual(["array", "null"]);
+      expect(criterionSchema.properties.companyIds.type).toEqual([
+        "array",
+        "null",
+      ]);
+      expect(criterionSchema.properties.min.type).toEqual(["integer", "null"]);
+      expect(criterionSchema.properties.max.type).toEqual(["integer", "null"]);
     });
 
     it("never declares uniqueItems, which OpenAI strict mode rejects", () => {

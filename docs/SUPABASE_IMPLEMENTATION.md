@@ -430,9 +430,12 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260918190000`; the worker minimum and database
-compatibility floor are `20260918180000` and the web minimum is
-`20260918134549`. The shared history budget revision `20260918160000` added
+The checked maximum and both runtime minimums are `20260918222914`, the
+sourcing run execution revision: the web runtime calls
+`private.request_sourcing_run` and `private.load_sourcing_run_results_page`, and
+the worker calls the run's claim, chunk, complete, fail and dead-letter
+commands. That revision is additive and leaves the database compatibility floor
+at `20260918180000`. The shared history budget revision `20260918160000` added
 protected Triage admission/cooldown commands, and `20260918180000` bounds the
 connection-wide cooldown at a one-hour horizon and replaces the Triage
 admission's worker-supplied deadline with the budget still left, which the

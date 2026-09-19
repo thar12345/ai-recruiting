@@ -76,3 +76,27 @@ export type SourcingChatActionState =
 export const idleSourcingChatActionState = Object.freeze({
   status: "idle",
 } as const satisfies SourcingChatActionState);
+
+/**
+ * What requesting a search tells the Member who requested it. `queued`
+ * carries nothing but confirmation: the route revalidates and the Run card's
+ * own poller picks up the persisted run, mirroring the chat action's `sent`.
+ */
+export type SourcingRunActionErrorCode =
+  | "conflict"
+  | "invalid-request"
+  | "not-found"
+  | "role-brain-not-approved"
+  | "role-locked"
+  | "run-active"
+  | "strategy-not-approved"
+  | "unavailable";
+
+export type SourcingRunActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ code: SourcingRunActionErrorCode; status: "error" }>
+  | Readonly<{ status: "queued" }>;
+
+export const idleSourcingRunActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingRunActionState);

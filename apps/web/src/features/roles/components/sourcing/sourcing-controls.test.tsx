@@ -1,7 +1,10 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { SourcingApprovalActionState } from "@/features/roles/sourcing-action-state";
+import type {
+  SourcingApprovalActionState,
+  SourcingRunActionState,
+} from "@/features/roles/sourcing-action-state";
 import type { SourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 
@@ -12,11 +15,28 @@ const setSourcingStrategyApprovalAction = vi.fn<
   ) => Promise<SourcingApprovalActionState>
 >(async () => ({ status: "idle" }));
 
+const runSourcingSearchAction = vi.fn<
+  (
+    previous: SourcingRunActionState,
+    formData: FormData,
+  ) => Promise<SourcingRunActionState>
+>(async () => ({ status: "idle" }));
+
+const refresh = vi.fn();
+
 vi.mock("@/features/roles/sourcing-actions", () => ({
+  runSourcingSearchAction: (
+    previous: SourcingRunActionState,
+    formData: FormData,
+  ) => runSourcingSearchAction(previous, formData),
   setSourcingStrategyApprovalAction: (
     previous: SourcingApprovalActionState,
     formData: FormData,
   ) => setSourcingStrategyApprovalAction(previous, formData),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh }),
 }));
 
 import { SourcingControls } from "./sourcing-controls";
@@ -32,10 +52,12 @@ const baseView: SourcingWorkspaceView = Object.freeze({
   filterGroups: Object.freeze([]),
   hasActiveTurn: false,
   hasStrategy: true,
+  latestRun: null,
   lockVersion: "1",
   ranking: Object.freeze([]),
   roleId,
   runActive: false,
+  runBlockedReason: "not_approved" as const,
   sort: "stable" as const,
   turns: Object.freeze([]),
   undoBlockedReason: null,
@@ -111,19 +133,20 @@ describe("SourcingControls", () => {
     ).toBeInTheDocument();
   });
 
-  it("disables Approve on an archived Role", () => {
+  it("disables Approve and Run on an archived Role", () => {
     renderWithIntl(<SourcingControls archived view={baseView} />);
     expect(
       screen.getByRole("button", { name: "Approve strategy" }),
     ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
     expect(
-      screen.getByText(
+      screen.getAllByText(
         "This Role is archived, so its strategy cannot be approved.",
       ),
-    ).toBeInTheDocument();
+    ).toHaveLength(2);
   });
 
-  it("offers Undo approval and shows who approved it, once approved", () => {
+  it("offers Undo approval, shows who approved it and enables Run, once approved", () => {
     renderWithIntl(
       <SourcingControls
         archived={false}
@@ -134,14 +157,13 @@ describe("SourcingControls", () => {
             byName: "Sam Whitfield",
             kind: "approved" as const,
           }),
+          runBlockedReason: null,
         }}
       />,
     );
     expect(screen.getByRole("button", { name: "Undo approval" })).toBeEnabled();
     expect(screen.getByText(/Sam Whitfield/u)).toBeInTheDocument();
-    expect(
-      screen.getByText("Running a search isn't available yet."),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
   });
 
   it("posts approved=false when Undo is clicked", async () => {
@@ -240,6 +262,165 @@ describe("SourcingControls", () => {
     expect(status).toHaveTextContent("Strategy approved.");
     expect(
       screen.getByText("Approve the strategy before running a search."),
+    ).toBeInTheDocument();
+  });
+});
+
+const approvedView: SourcingWorkspaceView = Object.freeze({
+  ...baseView,
+  approval: Object.freeze({
+    at: "2026-09-18T09:00:00.000Z",
+    byName: "Sam Whitfield",
+    kind: "approved" as const,
+  }),
+  runBlockedReason: null,
+});
+
+describe("SourcingControls Run", () => {
+  it("posts the roleId and the selected batch size when Run is clicked", async () => {
+    runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
+    renderWithIntl(<SourcingControls archived={false} view={approvedView} />);
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(runSourcingSearchAction).toHaveBeenCalledOnce());
+    const [, formData] = runSourcingSearchAction.mock.calls[0]!;
+    expect(formData.get("roleId")).toBe(roleId);
+    expect(formData.get("batchSize")).toBe("300");
+    expect(formData.get("idempotencyKey")).toEqual(expect.any(String));
+  });
+
+  it("disables Run and names the not-approved reason", () => {
+    renderWithIntl(<SourcingControls archived={false} view={baseView} />);
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    expect(
+      screen.getByText("Approve the strategy before running a search."),
+    ).toBeInTheDocument();
+  });
+
+  it("disables Run on an archived Role even when approved", () => {
+    renderWithIntl(<SourcingControls archived view={approvedView} />);
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  });
+
+  it("shows a queued confirmation without claiming the run is done", async () => {
+    runSourcingSearchAction.mockResolvedValueOnce({ status: "queued" });
+    renderWithIntl(<SourcingControls archived={false} view={approvedView} />);
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent("Search queued.");
+  });
+
+  it("shows the run-active alert without claiming the strategy changed", async () => {
+    runSourcingSearchAction.mockResolvedValueOnce({
+      code: "run-active",
+      status: "error",
+    });
+    renderWithIntl(<SourcingControls archived={false} view={approvedView} />);
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "A search is already running for this Role.",
+    );
+  });
+
+  it("shows a running status and disables Run while a search is active", () => {
+    renderWithIntl(
+      <SourcingControls
+        archived={false}
+        view={{
+          ...approvedView,
+          latestRun: Object.freeze({
+            batchSize: 300,
+            completedAt: null,
+            createdAt: "2026-09-18T09:05:00.000Z",
+            failureCode: null,
+            id: "44444444-4444-4444-8444-444444444444",
+            netNewCount: 0,
+            returnedCount: 0,
+            runNumber: 1,
+            status: "running" as const,
+          }),
+          runActive: true,
+        }}
+      />,
+    );
+    expect(screen.getByText("Running…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run again" })).toBeDisabled();
+  });
+
+  it("reports a completed run's counts and offers Run again", () => {
+    renderWithIntl(
+      <SourcingControls
+        archived={false}
+        view={{
+          ...approvedView,
+          latestRun: Object.freeze({
+            batchSize: 300,
+            completedAt: "2026-09-18T09:10:00.000Z",
+            createdAt: "2026-09-18T09:05:00.000Z",
+            failureCode: null,
+            id: "44444444-4444-4444-8444-444444444444",
+            netNewCount: 12,
+            returnedCount: 40,
+            runNumber: 1,
+            status: "completed" as const,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Found 12 new out of 40 returned."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run again" })).toBeEnabled();
+  });
+
+  it("names a failed run's provider-timeout reason", () => {
+    renderWithIntl(
+      <SourcingControls
+        archived={false}
+        view={{
+          ...approvedView,
+          latestRun: Object.freeze({
+            batchSize: 300,
+            completedAt: "2026-09-18T09:10:00.000Z",
+            createdAt: "2026-09-18T09:05:00.000Z",
+            failureCode: "provider_timeout",
+            id: "44444444-4444-4444-8444-444444444444",
+            netNewCount: 0,
+            returnedCount: 0,
+            runNumber: 1,
+            status: "failed" as const,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("The search provider took too long to answer."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run again" })).toBeEnabled();
+  });
+
+  it("falls back to the generic failure reason for an unrecognised code", () => {
+    renderWithIntl(
+      <SourcingControls
+        archived={false}
+        view={{
+          ...approvedView,
+          latestRun: Object.freeze({
+            batchSize: 300,
+            completedAt: "2026-09-18T09:10:00.000Z",
+            createdAt: "2026-09-18T09:05:00.000Z",
+            failureCode: "an_unrecognised_code",
+            id: "44444444-4444-4444-8444-444444444444",
+            netNewCount: 0,
+            returnedCount: 0,
+            runNumber: 1,
+            status: "failed" as const,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("The search could not finish."),
     ).toBeInTheDocument();
   });
 });

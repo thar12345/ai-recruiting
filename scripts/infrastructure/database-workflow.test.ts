@@ -59,10 +59,10 @@ test("the Database workflow re-provisions after drift, after the recovery drill 
   );
 });
 
-test("the checked enrollment-control lane executes reply/Resume and Triage decision concurrency too", () => {
+test("the checked enrollment-control lane executes reply/Resume, Triage decision and reply-send concurrency too", () => {
   assert.equal(
     packageJson.scripts["test:enrollment-control-concurrency"],
-    "tsx scripts/local/verify-enrollment-control-concurrency.ts --database-port=54322 && tsx scripts/local/verify-reply-handoff-concurrency.ts --database-port=54322 --confirm-disposable-local && tsx scripts/local/verify-triage-decision-concurrency.ts --database-port=54322 --confirm-disposable-local",
+    "tsx scripts/local/verify-enrollment-control-concurrency.ts --database-port=54322 && tsx scripts/local/verify-reply-handoff-concurrency.ts --database-port=54322 --confirm-disposable-local && tsx scripts/local/verify-triage-decision-concurrency.ts --database-port=54322 --confirm-disposable-local && tsx scripts/local/verify-triage-reply-send-concurrency.ts --database-port=54322 --confirm-disposable-local",
   );
 });
 

@@ -33,6 +33,7 @@ import type {
   CampaignSequencePort,
   SourcingWorkspacePort,
   SourcingChatTurnPort,
+  SourcingRunPort,
   CandidatePipelinePort,
   CompanyBrainEditPort,
   CompanyBrainGenerationPort,
@@ -135,6 +136,7 @@ import { createCampaignSendingStateRepository } from "./campaign-sending-state-r
 import { createCampaignSequenceRepository } from "./campaign-sequence-repository.ts";
 import { createSourcingWorkspaceRepository } from "./sourcing-workspace-repository.ts";
 import { createSourcingChatTurnRepository } from "./sourcing-chat-turn-repository.ts";
+import { createSourcingRunRepository } from "./sourcing-run-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
 import { createCompanyBrainEditRepository } from "./company-brain-edit-repository.ts";
@@ -288,6 +290,7 @@ export interface Database
     CampaignSequencePort,
     SourcingWorkspacePort,
     SourcingChatTurnPort,
+    SourcingRunPort,
     CandidatePipelinePort,
     CompanyBrainEditPort,
     CompanyBrainGenerationPort,
@@ -588,6 +591,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sourcingChatTurn = createSourcingChatTurnRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingRun = createSourcingRunRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2541,6 +2548,80 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingChatTurn.deadLetterSourcingChatTurn(...arguments_);
+    },
+    admitSourcingChatLookup: async (
+      ...arguments_: Parameters<SourcingChatTurnPort["admitSourcingChatLookup"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatTurn.admitSourcingChatLookup(...arguments_);
+    },
+    recordSourcingChatTurnProgress: async (
+      ...arguments_: Parameters<
+        SourcingChatTurnPort["recordSourcingChatTurnProgress"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatTurn.recordSourcingChatTurnProgress(...arguments_);
+    },
+    requestSourcingRun: async (
+      ...arguments_: Parameters<SourcingRunPort["requestSourcingRun"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.requestSourcingRun(...arguments_);
+    },
+    loadSourcingRunResultsPage: async (
+      ...arguments_: Parameters<SourcingRunPort["loadSourcingRunResultsPage"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.loadSourcingRunResultsPage(...arguments_);
+    },
+    claimSourcingRun: async (
+      ...arguments_: Parameters<SourcingRunPort["claimSourcingRun"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.claimSourcingRun(...arguments_);
+    },
+    persistSourcingRunChunk: async (
+      ...arguments_: Parameters<SourcingRunPort["persistSourcingRunChunk"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.persistSourcingRunChunk(...arguments_);
+    },
+    completeSourcingRun: async (
+      ...arguments_: Parameters<SourcingRunPort["completeSourcingRun"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.completeSourcingRun(...arguments_);
+    },
+    failSourcingRun: async (
+      ...arguments_: Parameters<SourcingRunPort["failSourcingRun"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.failSourcingRun(...arguments_);
+    },
+    deadLetterSourcingRun: async (
+      ...arguments_: Parameters<SourcingRunPort["deadLetterSourcingRun"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.deadLetterSourcingRun(...arguments_);
     },
     pauseCampaign: async (
       ...arguments_: Parameters<CampaignReviewPort["pauseCampaign"]>

@@ -1,7 +1,9 @@
 -- Verifies migration 20260917042941 left no dropped Strategy/Sourcing object
 -- reachable: the dropped tables and functions do not exist, no surviving
 -- `private` function body still names one of them, and the eleven restored
--- baseline shell tables carry exactly their baseline columns.
+-- baseline shell tables carry exactly their baseline columns, plus F6's
+-- three additive columns on `sourcing_runs` (20260918222914) and F7's three on
+-- `sourcing_run_results` (20260919120000).
 begin;
 
 select no_plan();
@@ -222,6 +224,9 @@ values
   ('sourcing_runs', 20, 'created_at'),
   ('sourcing_runs', 21, 'failure_code'),
   ('sourcing_runs', 22, 'failure_detail'),
+  ('sourcing_runs', 23, 'credits_used_milli'),
+  ('sourcing_runs', 24, 'job_run_id'),
+  ('sourcing_runs', 25, 'correlation_id'),
   ('sourcing_run_results', 1, 'id'),
   ('sourcing_run_results', 2, 'sourcing_run_id'),
   ('sourcing_run_results', 3, 'role_id'),
@@ -237,6 +242,9 @@ values
   ('sourcing_run_results', 13, 'contact_safety_check_id'),
   ('sourcing_run_results', 14, 'created_at'),
   ('sourcing_run_results', 15, 'reviewed_at'),
+  ('sourcing_run_results', 16, 'match_score'),
+  ('sourcing_run_results', 17, 'match_rank'),
+  ('sourcing_run_results', 18, 'signal_scores_json'),
   ('candidate_evaluations', 1, 'id'),
   ('candidate_evaluations', 2, 'sourcing_run_result_id'),
   ('candidate_evaluations', 3, 'role_id'),

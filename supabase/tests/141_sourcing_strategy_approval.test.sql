@@ -727,9 +727,21 @@ select is(
 -- Undo is refused while a search is active on this Role
 -- ---------------------------------------------------------------------------
 
+insert into app.job_runs (
+  id, job_type, workload_lane, subject_type, subject_id, status,
+  attempt_number, idempotency_key, input_json, correlation_id
+) values (
+  '00000000-0000-4000-8000-000000014182',
+  'execute-sourcing-run-v1', 'bulk', 'sourcing_run',
+  '00000000-0000-4000-8000-000000014181', 'processing'::app.work_status, 1,
+  '00000000-0000-4000-8000-000000014183', '{}'::jsonb,
+  '00000000-0000-4000-8000-0000000141f2'
+);
+
 insert into app.sourcing_runs (
   id, role_id, run_number, source, strategy_version_id, role_brain_version_id,
-  requested_batch_size, status, requested_by_member_id
+  requested_batch_size, status, requested_by_member_id, job_run_id,
+  correlation_id
 )
 values (
   '00000000-0000-4000-8000-000000014181',
@@ -740,7 +752,9 @@ values (
   '00000000-0000-4000-8000-000000014155',
   300,
   'running'::app.run_status,
-  '00000000-0000-4000-8000-000000014111'
+  '00000000-0000-4000-8000-000000014111',
+  '00000000-0000-4000-8000-000000014182',
+  '00000000-0000-4000-8000-0000000141f2'
 );
 
 select is(
