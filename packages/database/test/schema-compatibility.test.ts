@@ -21,12 +21,16 @@ describe("schema compatibility", () => {
     // the web app (request + results page) and the worker (the five doors)
     // now depend on this migration, so both floors and the head all raise
     // to it together.
-    expect(MAX_SCHEMA_REVISION).toBe("20260918222914");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260918222914");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260918222914");
-    // This migration keeps the stored compatibility floor the shared Triage
-    // history budget raised; it does not raise it again.
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260918180000");
+    //
+    // F7 (PRO-257) drops and recreates `load_sourcing_run_results_page`
+    // again (match_rank keyset, matchScore/signalScores on each row) and
+    // rewrites `persist_sourcing_run_chunk` to validate and write the same
+    // three columns, so both floors and the head raise once more.
+    expect(MAX_SCHEMA_REVISION).toBe("20260919120000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260919120000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260919120000");
+    // F7 raises the stored compatibility floor to the revision it replaces.
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260918222914");
   });
   it.each([
     {

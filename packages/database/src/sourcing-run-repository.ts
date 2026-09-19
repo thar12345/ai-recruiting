@@ -7,11 +7,12 @@ import type {
   RequestSourcingRunPortResult,
   SourcingRunClaim,
   SourcingRunFailFunctionCode,
-  SourcingRunNormalizedRow,
   SourcingRunPort,
   SourcingRunResultRow,
   SourcingRunResultsPageCommand,
   SourcingRunResultsPageRunSummary,
+  SourcingRunScoredRow,
+  SourcingSignalScores,
 } from "@provena/application";
 
 /**
@@ -328,11 +329,35 @@ const eligibilities: ReadonlySet<string> = new Set([
   "error",
 ]);
 
+/**
+ * A shallow structural check, not a full re-validation: the database package
+ * may not import `@provena/contracts` (see `docs/TYPESCRIPT_ARCHITECTURE.md`
+ * on package boundaries), and `signal_scores_json` is a `security definer`
+ * function's own JSON output the application layer already produced and
+ * validated once, through `sourcingSignalScoresSchema`, before it was ever
+ * persisted -- this only proves the shape survived the round trip.
+ */
+function readSignalScores(value: unknown): SourcingSignalScores {
+  if (
+    !isRecord(value) ||
+    value.schemaVersion !== 1 ||
+    !Array.isArray(value.criteria) ||
+    typeof value.judgementPending !== "number" ||
+    !isRecord(value.facts) ||
+    !isRecord(value.facts.tenure) ||
+    !isRecord(value.facts.trajectory)
+  ) {
+    throw new Error("Invalid sourcing run signal scores.");
+  }
+  return value as unknown as SourcingSignalScores;
+}
+
 function readResultRow(value: unknown): SourcingRunResultRow {
   if (
     !isRecord(value) ||
     typeof value.fullName !== "string" ||
     typeof value.providerRank !== "number" ||
+    typeof value.matchRank !== "number" ||
     typeof value.eligibility !== "string" ||
     !eligibilities.has(value.eligibility)
   ) {
@@ -342,6 +367,10 @@ function readResultRow(value: unknown): SourcingRunResultRow {
   if (candidacyId === undefined) {
     throw new Error("Invalid sourcing run result row.");
   }
+  if (value.matchScore !== null && typeof value.matchScore !== "number") {
+    throw new Error("Invalid sourcing run result row.");
+  }
+  const signalScores = readSignalScores(value.signalScores);
   return Object.freeze({
     candidacyId,
     currentCompanyName:
@@ -355,7 +384,10 @@ function readResultRow(value: unknown): SourcingRunResultRow {
     headline: typeof value.headline === "string" ? value.headline : null,
     linkedinUrl:
       typeof value.linkedinUrl === "string" ? value.linkedinUrl : null,
+    matchRank: value.matchRank,
+    matchScore: value.matchScore,
     providerRank: value.providerRank,
+    signalScores,
   });
 }
 
@@ -426,7 +458,7 @@ function mapResultsPage(value: unknown): LoadSourcingRunResultsPagePortResult {
   });
 }
 
-function serializeRows(rows: readonly SourcingRunNormalizedRow[]): string {
+function serializeRows(rows: readonly SourcingRunScoredRow[]): string {
   return JSON.stringify(rows);
 }
 
@@ -501,7 +533,7 @@ export function createSourcingRunRepository(
     async persistSourcingRunChunk(command: {
       claimToken: string;
       jobId: string;
-      rows: readonly SourcingRunNormalizedRow[];
+      rows: readonly SourcingRunScoredRow[];
     }) {
       try {
         const jobId = normalizeUuid(command.jobId);

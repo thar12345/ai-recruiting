@@ -175,10 +175,29 @@ describe("persistSourcingRunChunk", () => {
     headline: null,
     lastName: null,
     linkedinUrl: "https://www.linkedin.com/in/jane-doe",
+    matchRank: 1,
+    matchScore: null,
     photoUrl: null,
     profileJson: { fullName: "Jane Doe" },
     providerPersonId: null,
     providerRank: 1,
+    signalScores: Object.freeze({
+      criteria: [],
+      facts: Object.freeze({
+        tenure: Object.freeze({
+          averageMonths: null,
+          currentMonths: null,
+          employers: 0,
+        }),
+        trajectory: Object.freeze({
+          label: "unknown" as const,
+          promotions: 0,
+          spanMonths: null,
+        }),
+      }),
+      judgementPending: 0,
+      schemaVersion: 1 as const,
+    }),
   });
 
   it("serializes rows and maps a persisted result", async () => {
@@ -292,7 +311,22 @@ describe("loadSourcingRunResultsPage", () => {
           fullName: "Jane Doe",
           headline: "Sales",
           linkedinUrl: "https://www.linkedin.com/in/jane-doe",
+          matchRank: 1,
+          matchScore: 82.5,
           providerRank: 1,
+          signalScores: {
+            criteria: [],
+            facts: {
+              tenure: {
+                averageMonths: null,
+                currentMonths: null,
+                employers: 0,
+              },
+              trajectory: { label: "unknown", promotions: 0, spanMonths: null },
+            },
+            judgementPending: 0,
+            schemaVersion: 1,
+          },
         },
         runCompletedAt: new Date("2026-09-18T00:12:00.000Z"),
         runCreatedAt: new Date("2026-09-18T00:11:00.000Z"),
@@ -307,6 +341,8 @@ describe("loadSourcingRunResultsPage", () => {
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]).toMatchObject({
       fullName: "Jane Doe",
+      matchRank: 1,
+      matchScore: 82.5,
       providerRank: 1,
     });
     expect(result.run).toMatchObject({ id: ids.run, status: "completed" });
