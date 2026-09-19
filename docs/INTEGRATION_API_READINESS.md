@@ -440,6 +440,20 @@ For an employer beginning as a name, domain, or URL, first call
 and returns ranked matches with confidence and stable company IDs. A tied name
 match still requires disambiguation. See
 [Company Identify](https://docs.crustdata.com/company-docs/identify/introduction).
+Confirmed 2026-09-19 by one owner-authorized, bounded, free probe
+(`crustdata_company_identify_v2` for three names, credits unchanged): the
+response is a **bare JSON array**, one entry per input name in request order
+(`{matched_on, match_type, matches}`), never an object envelope with a
+top-level key, and the provider never reports an explicit "no match" -- a
+nonsense query still returned twenty-five fuzzy candidates, the best at
+`confidence_score` 0.6, against two well-known names' exact matches at 1.0.
+F8's `packages/integrations/src/crust/company-identify.ts` therefore treats
+"no match" as its own decision, a 0.8 confidence floor below which a
+candidate is not offered as groundable, not a provider signal. The same
+probe (`crustdata_autocomplete_person_v2`/`crustdata_autocomplete_company_v2`)
+found `/person/search/autocomplete` and `/company/search/autocomplete` answer
+a **bare JSON array of strings**, never `{suggestions: [{value}]}`; see
+`packages/integrations/src/crust/search-autocomplete.ts`.
 
 ### Search output versus Profile Enrich
 

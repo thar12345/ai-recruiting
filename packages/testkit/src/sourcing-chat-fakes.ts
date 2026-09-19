@@ -16,6 +16,11 @@ export type SourcingChatFakeScenario =
   | "question"
   /** Well-formed JSON that `sourcingSearchSpecSchema` rejects. */
   | "schema_violation"
+  /** Drives the real `request.tools.executeRound` with one `resolve(company,
+   * ["Ramp"])` call, then returns a spec whose `past_company` filter carries
+   * the id the executor actually grounded -- F8's provider-free proof that
+   * the whole tool loop, not a shortcut, produced the persisted id. */
+  | "resolves"
   | Readonly<{
       errorCode: SourcingChatTurnFailureCode;
       kind: "failure";
@@ -49,7 +54,7 @@ const cannedSpec = Object.freeze({
 });
 
 function output(
-  scenario: Exclude<SourcingChatFakeScenario, { kind: "failure" }>,
+  scenario: Exclude<SourcingChatFakeScenario, { kind: "failure" } | "resolves">,
 ): unknown {
   switch (scenario) {
     case "canned":
@@ -64,6 +69,26 @@ function output(
         sort: "not_a_real_sort",
       });
   }
+}
+
+/** The spec a "resolves" scenario returns, once `companyId` is known: one
+ * `past_company` filter grounded through the real tool loop. */
+function resolvedSpec(companyId: number, companyName: string): unknown {
+  return Object.freeze({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: Object.freeze([companyId]),
+        field: "past_company",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze([companyName]),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable",
+  });
 }
 
 /** Deterministic fake used only through explicit test composition. */
@@ -88,6 +113,54 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
         outcome: "failed" as const,
         retryable: scenario.retryable,
       });
+    }
+
+    if (scenario === "resolves") {
+      if (request.tools === null) {
+        return Object.freeze({
+          errorCode: "configuration_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: false,
+        });
+      }
+      const callId = "fake-resolve-call-1";
+      const outputs = await request.tools.executeRound([
+        Object.freeze({
+          callId,
+          rawArguments: JSON.stringify({ kind: "company", queries: ["Ramp"] }),
+        }),
+      ]);
+      if (outputs.outcome === "stale") {
+        return Object.freeze({
+          errorCode: "provider_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: true,
+        });
+      }
+      const parsed = JSON.parse(
+        outputs.outputs.find((entry) => entry.callId === callId)?.output ??
+          "{}",
+      ) as {
+        untrustedToolResult?: {
+          results?: readonly {
+            matches?: readonly { companyId: number; name: string }[];
+          }[];
+        };
+      };
+      const match =
+        parsed.untrustedToolResult?.results?.[0]?.matches?.[0] ?? null;
+      return Object.freeze({
+        assumptions: Object.freeze([]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply:
+          match === null
+            ? "I could not find that company."
+            : `I set up a search for people who worked at ${match.name}.`,
+        spec: match === null ? null : resolvedSpec(match.companyId, match.name),
+      }) satisfies SourcingChatAgentOutcome;
     }
 
     return Object.freeze({

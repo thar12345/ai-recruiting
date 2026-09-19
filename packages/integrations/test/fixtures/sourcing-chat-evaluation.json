@@ -326,6 +326,90 @@
           "sort": "stable"
         }
       }
+    },
+    {
+      "id": "edit_resolves_only_the_change",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": {
+        "filters": [
+          {
+            "field": "current_seniority",
+            "mode": "include",
+            "values": ["Senior"],
+            "companyIds": null,
+            "min": null,
+            "max": null,
+            "radiusKm": null
+          },
+          {
+            "field": "past_company",
+            "mode": "include",
+            "values": ["Ramp"],
+            "companyIds": [700101],
+            "min": null,
+            "max": null,
+            "radiusKm": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "recentTurns": [
+        {
+          "memberMessage": "senior engineers who worked at Ramp",
+          "agentReply": "I set up a search for senior engineers who previously worked at Ramp."
+        }
+      ],
+      "newMessage": "change Ramp to Robinhood",
+      "recordedToolRounds": [
+        {
+          "calls": [{ "kind": "company", "queries": ["Robinhood"] }],
+          "results": [
+            {
+              "query": "Robinhood",
+              "matches": [
+                {
+                  "companyId": 700202,
+                  "confidence": 1,
+                  "domain": "robinhood.example",
+                  "name": "Robinhood"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [],
+        "reply": "I swapped the past-company filter from Ramp to Robinhood and kept everything else the same.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_seniority",
+              "mode": "include",
+              "values": ["Senior"],
+              "companyIds": null,
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            },
+            {
+              "field": "past_company",
+              "mode": "include",
+              "values": ["Robinhood (placeholder pending resolve)"],
+              "companyIds": [700202],
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
     }
   ]
 }

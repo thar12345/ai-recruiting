@@ -89,6 +89,7 @@ const turnKeys = Object.freeze([
   "id",
   "status",
   "progressLabel",
+  "progressDetail",
   "memberMessage",
   "agentReply",
   "assumptions",
@@ -101,6 +102,7 @@ const turnKeys = Object.freeze([
 
 const maximumAssumptionCount = 8;
 const maximumAssumptionLength = 300;
+const maximumProgressDetailLength = 120;
 
 const saveKeys = Object.freeze([
   "outcome",
@@ -244,6 +246,10 @@ function mapTurn(value: unknown): SourcingWorkspacePortTurn {
     errorCode: readNullableText(value.errorCode, maximumSourceLength),
     id: readUuid(value.id),
     memberMessage: readText(value.memberMessage, maximumDisplayTextLength),
+    progressDetail: readNullableText(
+      value.progressDetail,
+      maximumProgressDetailLength,
+    ),
     progressLabel: readText(value.progressLabel, maximumSourceLength),
     resultVersionId: readNullableUuid(value.resultVersionId),
     status: readText(value.status, maximumSourceLength),

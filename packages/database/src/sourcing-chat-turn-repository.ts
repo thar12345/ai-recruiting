@@ -1,7 +1,11 @@
 import type {
+  AdmitSourcingChatLookupCommand,
+  AdmitSourcingChatLookupPortResult,
   ClaimSourcingChatTurnPortResult,
   CompleteSourcingChatTurnCommand,
   CompleteSourcingChatTurnPortResult,
+  RecordSourcingChatTurnProgressCommand,
+  RecordSourcingChatTurnProgressPortResult,
   RequestSourcingChatTurnCommand,
   RequestSourcingChatTurnPortResult,
   SourcingChatRecentTurn,
@@ -407,12 +411,96 @@ function mapOutcomeOnly(value: unknown, accepted: readonly string[]): string {
   return rows[0]!.outcome as string;
 }
 
+const lookupAdmissionOutcomes: ReadonlySet<string> = new Set([
+  "admitted",
+  "not_found",
+  "stale",
+  "waiting",
+]);
+
+const progressWriteOutcomes: ReadonlySet<string> = new Set([
+  "not_found",
+  "recorded",
+  "stale",
+]);
+
 export function createSourcingChatTurnRepository(
   execute: SourcingChatTurnQueryExecutor,
   createError: ErrorFactory = () =>
     new Error("Sourcing chat turn database unavailable."),
 ): SourcingChatTurnPort {
   return Object.freeze({
+    async admitSourcingChatLookup(
+      command: AdmitSourcingChatLookupCommand,
+    ): Promise<AdmitSourcingChatLookupPortResult> {
+      try {
+        const jobId = normalizeUuid(command.jobId);
+        const claimToken = normalizeUuid(command.claimToken);
+        if (
+          jobId === null ||
+          claimToken === null ||
+          (command.endpoint !== "autocomplete" &&
+            command.endpoint !== "identify")
+        ) {
+          return Object.freeze({ outcome: "not_found" as const });
+        }
+        const rows = await execute`
+          select outcome, next_eligible_at as "nextEligibleAt"
+          from private.admit_sourcing_chat_lookup(
+            ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
+            ${command.endpoint}::pg_catalog.text
+          )
+        `;
+        const parsed = exactRows(rows, ["nextEligibleAt", "outcome"]);
+        if (
+          parsed === null ||
+          parsed.length !== 1 ||
+          typeof parsed[0]!.outcome !== "string" ||
+          !lookupAdmissionOutcomes.has(parsed[0]!.outcome)
+        ) {
+          throw new Error("Invalid sourcing chat lookup admission result.");
+        }
+        return Object.freeze({
+          outcome: parsed[0]!
+            .outcome as AdmitSourcingChatLookupPortResult["outcome"],
+        });
+      } catch {
+        throw createError();
+      }
+    },
+    async recordSourcingChatTurnProgress(
+      command: RecordSourcingChatTurnProgressCommand,
+    ): Promise<RecordSourcingChatTurnProgressPortResult> {
+      try {
+        const jobId = normalizeUuid(command.jobId);
+        const claimToken = normalizeUuid(command.claimToken);
+        if (
+          jobId === null ||
+          claimToken === null ||
+          (command.progressLabel !== "drafting_filters" &&
+            command.progressLabel !== "looking_up") ||
+          !Number.isSafeInteger(command.toolCallCount) ||
+          command.toolCallCount < 0
+        ) {
+          return Object.freeze({ outcome: "not_found" as const });
+        }
+        const rows = await execute`
+          select outcome from private.record_sourcing_chat_turn_progress(
+            ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
+            ${command.progressLabel}::pg_catalog.text,
+            ${command.progressDetail}::pg_catalog.text,
+            ${command.toolCallCount}::pg_catalog.int4
+          )
+        `;
+        return Object.freeze({
+          outcome: mapOutcomeOnly(rows, [
+            ...progressWriteOutcomes,
+          ]) as RecordSourcingChatTurnProgressPortResult["outcome"],
+        });
+      } catch {
+        throw createError();
+      }
+    },
     async requestSourcingChatTurn(command: RequestSourcingChatTurnCommand) {
       try {
         const identifiers = [

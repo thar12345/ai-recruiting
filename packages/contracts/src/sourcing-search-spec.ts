@@ -76,7 +76,7 @@ const signalsWithBounds = Object.freeze(["experience_fit"] as const);
  * (`git show 29ff025d^1:packages/contracts/src/strategy-crustdata.ts`) because
  * every wire literal this spec can produce must still satisfy it.
  */
-function isCanonicalWireLiteral(value: string): boolean {
+export function isCanonicalWireLiteral(value: string): boolean {
   return (
     value.length > 0 &&
     value === value.trim().normalize("NFC") &&

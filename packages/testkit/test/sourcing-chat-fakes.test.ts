@@ -15,6 +15,43 @@ const request = Object.freeze({
   roleTitle: "Staff Platform Engineer",
   schemaVersion: 2,
   sources: Object.freeze([]),
+  tools: null,
+});
+
+/** A minimal `{definitions, executeRound}` pair the "resolves" scenario
+ * actually drives, grounding one company id the way the real tool executor
+ * would after a `resolve(company, ["Ramp"])` call. */
+const groundingTools = Object.freeze({
+  definitions: Object.freeze([]),
+  executeRound: async (
+    calls: readonly Readonly<{ callId: string; rawArguments: string }>[],
+  ) =>
+    Object.freeze({
+      outcome: "completed" as const,
+      outputs: calls.map((call) =>
+        Object.freeze({
+          callId: call.callId,
+          output: JSON.stringify({
+            untrustedToolResult: {
+              results: [
+                {
+                  matches: [
+                    {
+                      companyId: 101,
+                      confidence: 0.98,
+                      domain: "ramp.com",
+                      name: "Ramp",
+                    },
+                  ],
+                  query: "Ramp",
+                },
+              ],
+            },
+          }),
+        }),
+      ),
+      toolCallCount: calls.length,
+    }),
 });
 
 describe("sourcing chat agent fake", () => {
@@ -76,5 +113,38 @@ describe("sourcing chat agent fake", () => {
     });
     const result = await fake.respond(request);
     expect(result.outcome).toBe("failed");
+  });
+
+  it("drives the real tool loop and grounds the returned company id (resolves scenario)", async () => {
+    const fake = new FakeSourcingChatAgent("resolves");
+    const result = await fake.respond({ ...request, tools: groundingTools });
+
+    expect(result.outcome).toBe("drafted");
+    if (result.outcome !== "drafted") return;
+    expect(result.spec).toEqual({
+      filters: [
+        {
+          companyIds: [101],
+          field: "past_company",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: ["Ramp"],
+        },
+      ],
+      ranking: [],
+      sort: "stable",
+    });
+  });
+
+  it("fails closed when the resolves scenario is driven with no tools offered", async () => {
+    const fake = new FakeSourcingChatAgent("resolves");
+    const result = await fake.respond(request);
+    expect(result).toEqual({
+      errorCode: "configuration_unavailable",
+      outcome: "failed",
+      retryable: false,
+    });
   });
 });

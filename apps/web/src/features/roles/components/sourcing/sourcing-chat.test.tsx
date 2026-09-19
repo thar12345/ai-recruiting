@@ -148,6 +148,7 @@ describe("SourcingChat", () => {
               id: "turn-1",
               isActive: true,
               memberMessage: "Find founding AEs",
+              progressDetail: null,
               progressLabel: "drafting_filters",
               status: "processing",
             },
@@ -158,6 +159,58 @@ describe("SourcingChat", () => {
     expect(screen.getByText("Find founding AEs")).toBeInTheDocument();
     expect(screen.getByText("Drafting filters…")).toBeInTheDocument();
     expect(screen.getByLabelText("Message the sourcing agent")).toBeDisabled();
+  });
+
+  it("shows the looking_up label with its detail while the tool loop resolves a name", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          hasActiveTurn: true,
+          turns: [
+            {
+              agentReply: null,
+              assumptions: [],
+              createdAt: "2026-09-18T00:00:00.000Z",
+              errorCode: null,
+              id: "turn-1",
+              isActive: true,
+              memberMessage: "Find founding AEs who worked at Ramp",
+              progressDetail: "Ramp",
+              progressLabel: "looking_up",
+              status: "processing",
+            },
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByText("Looking up Ramp…")).toBeInTheDocument();
+  });
+
+  it("shows the generic looking_up label when no detail is stored", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          hasActiveTurn: true,
+          turns: [
+            {
+              agentReply: null,
+              assumptions: [],
+              createdAt: "2026-09-18T00:00:00.000Z",
+              errorCode: null,
+              id: "turn-1",
+              isActive: true,
+              memberMessage: "Find founding AEs",
+              progressDetail: null,
+              progressLabel: "looking_up",
+              status: "processing",
+            },
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByText("Looking something up…")).toBeInTheDocument();
   });
 
   it("shows the agent's reply for a succeeded turn", () => {
@@ -174,6 +227,7 @@ describe("SourcingChat", () => {
               id: "turn-1",
               isActive: false,
               memberMessage: "Find founding AEs",
+              progressDetail: null,
               progressLabel: "drafting_filters",
               status: "succeeded",
             },
@@ -201,6 +255,7 @@ describe("SourcingChat", () => {
               id: "turn-1",
               isActive: false,
               memberMessage: "Find founding AEs",
+              progressDetail: null,
               progressLabel: "drafting_filters",
               status: "succeeded",
             },
@@ -232,6 +287,7 @@ describe("SourcingChat", () => {
               id: "turn-1",
               isActive: false,
               memberMessage: "Find founding AEs",
+              progressDetail: null,
               progressLabel: "drafting_filters",
               status: "succeeded",
             },
@@ -274,6 +330,7 @@ describe("SourcingChat", () => {
                 id: "turn-1",
                 isActive: false,
                 memberMessage: "Find founding AEs",
+                progressDetail: null,
                 progressLabel: "drafting_filters",
                 status: "failed",
               },
@@ -302,6 +359,7 @@ describe("SourcingChat", () => {
               id: "turn-1",
               isActive: false,
               memberMessage: "Find founding AEs who worked at Ramp",
+              progressDetail: null,
               progressLabel: "drafting_filters",
               status: "failed",
             },
@@ -335,6 +393,7 @@ describe("SourcingChat", () => {
               id: "turn-1",
               isActive: false,
               memberMessage: "Find founding AEs",
+              progressDetail: null,
               progressLabel: "drafting_filters",
               status: "failed",
             },
@@ -346,6 +405,7 @@ describe("SourcingChat", () => {
               id: "turn-2",
               isActive: true,
               memberMessage: "Find founding AEs who worked at Ramp",
+              progressDetail: null,
               progressLabel: "queued",
               status: "pending",
             },

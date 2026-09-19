@@ -146,6 +146,7 @@ export {
   type SourcingTextFieldRow,
 } from "./sourcing-field-catalog.ts";
 export {
+  isCanonicalWireLiteral,
   sourcingChatTurnOutputSchema,
   sourcingSearchCriterionKey,
   sourcingSearchCriterionWeights,
@@ -161,6 +162,16 @@ export {
   type SourcingSearchSort,
   type SourcingSearchSpec,
 } from "./sourcing-search-spec.ts";
+export {
+  resolveToolArgumentsSchema,
+  resolveToolJsonSchema,
+  resolveToolName,
+  sourcingChatToolMaximumCallsPerTurn,
+  sourcingChatToolMaximumQueriesPerTurn,
+  sourcingResolveKinds,
+  type ResolveToolArguments,
+  type SourcingResolveKind,
+} from "./sourcing-chat-tools.ts";
 export {
   sourcingRunBatchSizes,
   sourcingRunBatchSizeSchema,

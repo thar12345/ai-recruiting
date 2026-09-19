@@ -20,9 +20,17 @@ import {
 } from "@provena/contracts";
 
 import {
+  createSourcingChatToolExecutor,
+  type SourcingChatToolSet,
+} from "./sourcing-chat-tools.ts";
+import {
   compileSourcingSearch,
   diffSourcingSearchSpecs,
 } from "./sourcing-search-compiler.ts";
+import {
+  unavailableSourcingResolve,
+  type SourcingResolvePort,
+} from "./sourcing-resolve-port.ts";
 import { renderSourcingStrategyText } from "./sourcing-workspace.ts";
 
 export type SourcingChatTurnActor = Readonly<{
@@ -77,6 +85,7 @@ export type SourcingChatTurnStatus = (typeof sourcingChatTurnStatuses)[number];
 export const sourcingChatTurnProgressLabels = [
   "queued",
   "drafting_filters",
+  "looking_up",
 ] as const;
 
 export type SourcingChatTurnProgressLabel =
@@ -192,7 +201,42 @@ export type CompleteSourcingChatTurnPortResult = Readonly<{
   versionNumber?: number | null;
 }>;
 
+/** F8. Worker-only: fences the exact claim token and a live lease before
+ * admitting one resolve-tool call through the shared account-wide Crust
+ * pacing gate. `not_found` covers both a missing job and a claim token that
+ * no longer matches. */
+export type AdmitSourcingChatLookupCommand = Readonly<{
+  claimToken: string;
+  endpoint: "autocomplete" | "identify";
+  jobId: string;
+}>;
+
+export type AdmitSourcingChatLookupPortResult = Readonly<{
+  outcome: "admitted" | "not_found" | "stale" | "waiting";
+}>;
+
+/** F8. Worker-only: records the tool loop's current progress -- `looking_up`
+ * plus a bounded, sanitized detail string, or `drafting_filters` with none --
+ * and monotonically advances the turn's `tool_call_count`. */
+export type RecordSourcingChatTurnProgressCommand = Readonly<{
+  claimToken: string;
+  jobId: string;
+  progressDetail: string | null;
+  progressLabel: Extract<
+    SourcingChatTurnProgressLabel,
+    "drafting_filters" | "looking_up"
+  >;
+  toolCallCount: number;
+}>;
+
+export type RecordSourcingChatTurnProgressPortResult = Readonly<{
+  outcome: "not_found" | "recorded" | "stale";
+}>;
+
 export interface SourcingChatTurnPort {
+  readonly admitSourcingChatLookup: (
+    command: AdmitSourcingChatLookupCommand,
+  ) => Promise<AdmitSourcingChatLookupPortResult>;
   readonly claimSourcingChatTurn: (
     jobId: string,
   ) => Promise<ClaimSourcingChatTurnPortResult>;
@@ -218,6 +262,9 @@ export interface SourcingChatTurnPort {
       outcome: "failed" | "not_found" | "recoverable" | "replayed" | "stale";
     }>
   >;
+  readonly recordSourcingChatTurnProgress: (
+    command: RecordSourcingChatTurnProgressCommand,
+  ) => Promise<RecordSourcingChatTurnProgressPortResult>;
   readonly requestSourcingChatTurn: (
     command: RequestSourcingChatTurnCommand,
   ) => Promise<RequestSourcingChatTurnPortResult>;
@@ -235,6 +282,9 @@ export type SourcingChatTurnSnapshot = Readonly<{
   id: string;
   memberMessage: string;
   progressLabel: string;
+  /** The looking_up label's bounded, sanitized query-name detail; null except
+   * while `progressLabel` is `looking_up`. */
+  progressDetail: string | null;
   resultVersionId: string | null;
   status: SourcingChatTurnStatus;
 }>;
@@ -374,6 +424,9 @@ export type SourcingChatAgentRequest = Readonly<{
   roleTitle: string;
   schemaVersion: number;
   sources: readonly SourcingChatTurnSourceLine[];
+  /** Null exactly when the resolve port is unavailable -- the tool-free path,
+   * byte-identical to F4's request body. */
+  tools: SourcingChatToolSet | null;
 }>;
 
 export interface SourcingChatAgentPort {
@@ -395,6 +448,8 @@ export type RunSourcingChatTurnResult = Readonly<{
   resultVersionId: string | null;
   retryAt: string | null;
   strategyId: string | null;
+  /** Safe to cross the step: a count, never a query name or a result. */
+  toolCallCount: number;
   turnId: string | null;
   versionNumber: number | null;
 }>;
@@ -406,6 +461,7 @@ function safeRunResult(
     resultVersionId?: string | null;
     retryAt?: string;
     strategyId?: string | null;
+    toolCallCount?: number;
     turnId?: string;
     versionNumber?: number | null;
   }> = {},
@@ -416,6 +472,7 @@ function safeRunResult(
     resultVersionId: details.resultVersionId ?? null,
     retryAt: details.retryAt ?? null,
     strategyId: details.strategyId ?? null,
+    toolCallCount: details.toolCallCount ?? 0,
     turnId: details.turnId ?? null,
     versionNumber: details.versionNumber ?? null,
   });
@@ -425,6 +482,7 @@ function completedRunResult(
   completed: CompleteSourcingChatTurnPortResult,
   jobId: string,
   turnId: string,
+  toolCallCount: number,
 ): RunSourcingChatTurnResult {
   if (
     completed.outcome === "completed" ||
@@ -437,6 +495,7 @@ function completedRunResult(
       {
         resultVersionId: completed.resultVersionId ?? null,
         strategyId: completed.strategyId ?? null,
+        toolCallCount,
         turnId,
         versionNumber: completed.versionNumber ?? null,
       },
@@ -446,6 +505,7 @@ function completedRunResult(
   if (completed.outcome === "stale") {
     return safeRunResult(jobId, "stale", {
       strategyId: completed.strategyId ?? null,
+      toolCallCount,
       turnId,
     });
   }
@@ -455,7 +515,7 @@ function completedRunResult(
     completed.outcome === "recoverable" || completed.outcome === "not_found"
       ? "retryable_failure"
       : completed.outcome,
-    { turnId },
+    { toolCallCount, turnId },
   );
 }
 
@@ -482,16 +542,15 @@ function knownCompanyIds(spec: SourcingSearchSpec | null): ReadonlySet<number> {
 
 /**
  * Every company id the new spec carries must already exist in the base
- * spec's own company ids: a named company the agent has no tool to resolve
- * becomes a judgement criterion and an assumption instead, never a
- * fabricated id. With no tools in this feature, a first turn's base is
- * always empty, so a first turn can never introduce a company id at all.
+ * spec's own company ids, or among the ids this turn's `resolve` tool calls
+ * actually returned (F8, PRO-258): a named company the agent could not
+ * ground either way becomes a judgement criterion and an assumption instead,
+ * never a fabricated id. With no resolve port configured, `known` is exactly
+ * the base spec's own ids, so the tool-free behaviour is unchanged.
  *
  * F7 (PRO-257) gave a `company_set` ranking criterion its own `companyIds`
- * slot; the same guard covers it, because a named company this tool-free
- * agent cannot resolve is exactly as fabricated in a ranking criterion as in
- * a filter. Until F8 gives the agent a lookup tool, this means a ranking
- * `company_set` criterion can only ever be reweighted, not newly named.
+ * slot; the same guard covers it, because a named company the agent could
+ * not ground is exactly as fabricated in a ranking criterion as in a filter.
  */
 function everyCompanyIdKnown(
   spec: SourcingSearchSpec,
@@ -511,6 +570,49 @@ function everyCompanyIdKnown(
 }
 
 /**
+ * A tool-grounded company id's `values[i]` is overwritten with the resolve
+ * tool's canonical name -- the model's own guess at the display string is
+ * discarded -- because a company exclude compiles to `company_name not_in`
+ * on this parallel literal (`sourcing-field-catalog.ts`'s `providerPath`
+ * comment), so the exact literal matters. An id that was already known from
+ * the base spec (not freshly grounded this turn) keeps whatever value the
+ * model carried over unchanged.
+ */
+function withGroundedNames(
+  spec: SourcingSearchSpec,
+  grounded: ReadonlyMap<number, string>,
+): SourcingSearchSpec {
+  if (grounded.size === 0) return spec;
+  const rewrite = (
+    companyIds: readonly number[] | null,
+    values: readonly string[] | null,
+  ): string[] | null => {
+    if (companyIds === null || values === null)
+      return values === null ? null : [...values];
+    return values.map((value, index) => {
+      const id = companyIds[index];
+      return id !== undefined && grounded.has(id) ? grounded.get(id)! : value;
+    });
+  };
+  return {
+    ...spec,
+    filters: spec.filters.map((filter) =>
+      filter.companyIds === null
+        ? filter
+        : { ...filter, values: rewrite(filter.companyIds, filter.values) },
+    ),
+    ranking: spec.ranking.map((criterion) =>
+      criterion.companyIds === null
+        ? criterion
+        : {
+            ...criterion,
+            values: rewrite(criterion.companyIds, criterion.values),
+          },
+    ),
+  };
+}
+
+/**
  * Run one attempt to answer a chat turn.
  *
  * Every exit records its reason on the turn row before returning, so a
@@ -522,6 +624,7 @@ function everyCompanyIdKnown(
 export async function runSourcingChatTurn(
   port: SourcingChatTurnPort,
   agent: SourcingChatAgentPort,
+  resolve: SourcingResolvePort,
   jobId: string,
   clock: Readonly<{ now: () => Date }>,
 ): Promise<RunSourcingChatTurnResult> {
@@ -536,6 +639,19 @@ export async function runSourcingChatTurn(
   }
 
   const { claim } = claimed;
+
+  // Null exactly when the resolve port is unavailable (owner decision 4):
+  // the tool-free path, byte-identical to F4's request body and behaviour.
+  const executor =
+    resolve === unavailableSourcingResolve
+      ? null
+      : createSourcingChatToolExecutor({
+          claim: { claimToken: claim.claimToken, jobId: claim.jobId },
+          clock,
+          port,
+          resolve,
+        });
+  const toolCallCount = (): number => executor?.toolCallCount() ?? 0;
 
   const terminalFailure = async (
     errorCode: SourcingChatTurnFailureCode,
@@ -552,7 +668,7 @@ export async function runSourcingChatTurn(
       settled.outcome === "recoverable" || settled.outcome === "not_found"
         ? "retryable_failure"
         : "failed",
-      { turnId: claim.turnId },
+      { toolCallCount: toolCallCount(), turnId: claim.turnId },
     );
   };
 
@@ -569,6 +685,7 @@ export async function runSourcingChatTurn(
       roleTitle: claim.roleTitle,
       schemaVersion: claim.schemaVersion,
       sources: claim.sources,
+      tools: executor?.toolSet ?? null,
     });
   } catch {
     // The adapter is never trusted not to throw, and a thrown error is the
@@ -577,6 +694,18 @@ export async function runSourcingChatTurn(
       errorCode: "provider_unknown_failure",
       outcome: "failed",
       retryable: true,
+    });
+  }
+
+  // A stale progress write or gate admission mid-loop means another attempt
+  // has already taken over this job: our claim token is no longer authority,
+  // so nothing further is written under it -- exactly the same `stale`
+  // outcome an already-stale claim produces.
+  if (executor?.isStale() === true) {
+    return safeRunResult(jobId, "stale", {
+      strategyId: claim.strategyId,
+      toolCallCount: toolCallCount(),
+      turnId: claim.turnId,
     });
   }
 
@@ -596,7 +725,7 @@ export async function runSourcingChatTurn(
         (settled.outcome === "failed" && answered.retryable)
         ? "retryable_failure"
         : "failed",
-      { turnId: claim.turnId },
+      { toolCallCount: toolCallCount(), turnId: claim.turnId },
     );
   }
 
@@ -621,7 +750,7 @@ export async function runSourcingChatTurn(
       outputTokenCount: answered.outputTokenCount,
       spec: null,
     });
-    return completedRunResult(completed, jobId, claim.turnId);
+    return completedRunResult(completed, jobId, claim.turnId, toolCallCount());
   }
 
   const parsed = sourcingSearchSpecSchema.safeParse(answered.spec);
@@ -630,24 +759,41 @@ export async function runSourcingChatTurn(
   }
 
   const basePreviousSpec = parsedBaseSpec(claim.baseSpec);
+  const grounded = executor?.groundedCompanies() ?? new Map<number, string>();
+  const known = new Set([
+    ...knownCompanyIds(basePreviousSpec),
+    ...grounded.keys(),
+  ]);
 
-  if (!everyCompanyIdKnown(parsed.data, knownCompanyIds(basePreviousSpec))) {
+  if (!everyCompanyIdKnown(parsed.data, known)) {
     return terminalFailure("sourcing_chat_output_invalid");
   }
+
+  // Two distinct ids can share one canonical name (the provider answers
+  // several companies called "Ramp" at full confidence), so the rewritten
+  // spec is re-validated rather than trusted to still hold the uniqueness
+  // rules the model's own text satisfied.
+  const regrounded = sourcingSearchSpecSchema.safeParse(
+    withGroundedNames(parsed.data, grounded),
+  );
+  if (!regrounded.success) {
+    return terminalFailure("sourcing_chat_output_invalid");
+  }
+  const groundedSpec = regrounded.data;
 
   // A version that cannot run is never persisted: any compile error,
   // including an all-excluded or otherwise empty filter set, is the same
   // terminal output-invalid code a schema violation would be.
-  const compiled = compileSourcingSearch(parsed.data, {
+  const compiled = compileSourcingSearch(groundedSpec, {
     asOfDateUtc: clock.now().toISOString().slice(0, 10),
   });
   if (!compiled.ok) {
     return terminalFailure("sourcing_chat_output_invalid");
   }
 
-  const diff = diffSourcingSearchSpecs(basePreviousSpec, parsed.data);
+  const diff = diffSourcingSearchSpecs(basePreviousSpec, groundedSpec);
 
-  const texts = renderSourcingStrategyText(parsed.data);
+  const texts = renderSourcingStrategyText(groundedSpec);
 
   const completed = await port.completeSourcingChatTurn({
     agentReply: answered.reply,
@@ -675,8 +821,8 @@ export async function runSourcingChatTurn(
       spec: answered.spec,
     }),
     outputTokenCount: answered.outputTokenCount,
-    spec: parsed.data,
+    spec: groundedSpec,
   });
 
-  return completedRunResult(completed, jobId, claim.turnId);
+  return completedRunResult(completed, jobId, claim.turnId, toolCallCount());
 }
