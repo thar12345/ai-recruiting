@@ -6,7 +6,7 @@
 -- new `preview` projection, and prompt v5 as the sole active prompt.
 begin;
 
-select plan(24);
+select plan(23);
 
 select ok(
   exists (
