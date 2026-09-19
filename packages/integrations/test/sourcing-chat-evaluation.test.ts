@@ -7,6 +7,8 @@ import {
   type CompleteSourcingChatTurnCommand,
   type SourcingChatTurnClaim,
   type SourcingChatTurnPort,
+  type SourcingPeoplePreviewOutcome,
+  type SourcingPeoplePreviewPort,
   type SourcingResolvePort,
 } from "@provena/application";
 import { describe, expect, it, vi } from "vitest";
@@ -62,30 +64,63 @@ const fixtureSchema = z.strictObject({
       newMessage: z.string().min(1),
       // F8 (PRO-258): the tool rounds a fake sender plays back, in order,
       // before `recordedOutput` -- proving the real adapter loop, the real
-      // executor and a fake resolve port ground an id, never a shortcut.
+      // executor and a fake resolve/preview port ground an id or answer a
+      // preview, never a shortcut. F9 (PRO-259) widens each round to a
+      // discriminated union by `tool`, since a resolve round's calls/results
+      // shape and a `preview_people` round's are unrelated.
       recordedToolRounds: z
         .array(
-          z.strictObject({
-            calls: z.array(
-              z.strictObject({
-                kind: z.string().min(1),
-                queries: z.array(z.string().min(1)),
-              }),
-            ),
-            results: z.array(
-              z.strictObject({
-                matches: z.array(
-                  z.strictObject({
-                    companyId: z.number().int().positive(),
-                    confidence: z.number().min(0).max(1),
-                    domain: z.string().nullable(),
-                    name: z.string().min(1),
-                  }),
-                ),
-                query: z.string().min(1),
-              }),
-            ),
-          }),
+          z.discriminatedUnion("tool", [
+            z.strictObject({
+              tool: z.literal("resolve"),
+              calls: z.array(
+                z.strictObject({
+                  kind: z.string().min(1),
+                  queries: z.array(z.string().min(1)),
+                }),
+              ),
+              results: z.array(
+                z.strictObject({
+                  matches: z.array(
+                    z.strictObject({
+                      companyId: z.number().int().positive(),
+                      confidence: z.number().min(0).max(1),
+                      domain: z.string().nullable(),
+                      name: z.string().min(1),
+                    }),
+                  ),
+                  query: z.string().min(1),
+                }),
+              ),
+            }),
+            z.strictObject({
+              tool: z.literal("preview_people"),
+              calls: z.array(
+                z.strictObject({
+                  sample: z.number().int().min(1).max(10),
+                  spec: z.unknown(),
+                }),
+              ),
+              results: z.array(
+                z.strictObject({
+                  matchCount: z.number().int().min(0).nullable(),
+                  matchCountRelation: z.string().min(1).nullable(),
+                  remarks: z.array(
+                    z.strictObject({
+                      code: z.string().min(1),
+                      hint: z.string().nullable(),
+                      matchesWithout: z.number().int().nullable(),
+                      message: z.string().min(1),
+                      path: z.string().nullable(),
+                    }),
+                  ),
+                  // Raw, opaque provider rows: only
+                  // `normalizeSourcingSearchRows` may open one.
+                  profiles: z.array(z.unknown()),
+                }),
+              ),
+            }),
+          ]),
         )
         .optional(),
       recordedOutput: z.strictObject({
@@ -201,9 +236,20 @@ function fakePort(testCase: EvaluationCase): SourcingChatTurnPort & {
   };
 }
 
+type ResolveRound = Extract<
+  NonNullable<EvaluationCase["recordedToolRounds"]>[number],
+  { tool: "resolve" }
+>;
+type PreviewRound = Extract<
+  NonNullable<EvaluationCase["recordedToolRounds"]>[number],
+  { tool: "preview_people" }
+>;
+
 /** Plays every recorded tool round's calls as `function_call` output items,
  * one round per invocation, before answering with `recordedOutput` on the
- * final call -- exactly the shape the real adapter loop drives. */
+ * final call -- exactly the shape the real adapter loop drives. F9
+ * (PRO-259): each round's own `tool` names the call the real executor routes
+ * on, exactly as the real adapter forwards the model-supplied name. */
 function senderFor(testCase: EvaluationCase) {
   const rounds = testCase.recordedToolRounds ?? [];
   let roundIndex = 0;
@@ -212,18 +258,34 @@ function senderFor(testCase: EvaluationCase) {
       if (roundIndex < rounds.length) {
         const round = rounds[roundIndex]!;
         roundIndex += 1;
+        // Narrow before mapping: `round.calls`' own type is fixed by `round`
+        // at the point `.map` is called, so branching inside the callback
+        // (after the array type is already the union) leaves `call` itself
+        // still the union of both tools' shapes.
+        const output =
+          round.tool === "resolve"
+            ? round.calls.map((call, index) => ({
+                arguments: JSON.stringify({
+                  kind: call.kind,
+                  queries: call.queries,
+                }),
+                call_id: `eval-round-${roundIndex}-call-${index}`,
+                name: round.tool,
+                type: "function_call" as const,
+              }))
+            : round.calls.map((call, index) => ({
+                arguments: JSON.stringify({
+                  sample: call.sample,
+                  spec: call.spec,
+                }),
+                call_id: `eval-round-${roundIndex}-call-${index}`,
+                name: round.tool,
+                type: "function_call" as const,
+              }));
         return Promise.resolve({
           error: null,
           incomplete_details: null,
-          output: round.calls.map((call, index) => ({
-            arguments: JSON.stringify({
-              kind: call.kind,
-              queries: call.queries,
-            }),
-            call_id: `eval-round-${roundIndex}-call-${index}`,
-            name: "resolve",
-            type: "function_call",
-          })),
+          output,
           output_text: "",
           usage: { input_tokens: 30, output_tokens: 10 },
         });
@@ -239,12 +301,14 @@ function senderFor(testCase: EvaluationCase) {
   };
 }
 
-/** A fake resolve port keyed by query name across every recorded round's
- * results, so `runSourcingChatTurn`'s own grounding check -- never a
+/** A fake resolve port keyed by query name across every recorded `resolve`
+ * round's results, so `runSourcingChatTurn`'s own grounding check -- never a
  * shortcut -- is what accepts the id the case expects. Cases with no
- * recorded rounds stay on the tool-free path, byte-identical to F4. */
+ * recorded resolve rounds stay off the resolve tool entirely. */
 function resolvePortFor(testCase: EvaluationCase): SourcingResolvePort {
-  const rounds = testCase.recordedToolRounds ?? [];
+  const rounds = (testCase.recordedToolRounds ?? []).filter(
+    (round): round is ResolveRound => round.tool === "resolve",
+  );
   if (rounds.length === 0) return unavailableSourcingResolve;
   const matchesByQuery = new Map<
     string,
@@ -276,6 +340,39 @@ function resolvePortFor(testCase: EvaluationCase): SourcingResolvePort {
   });
 }
 
+/** F9 (PRO-259): a fake preview port that replays every recorded
+ * `preview_people` round's results in order, one per call, so
+ * `runSourcingChatTurn`'s own grounding, compile-before-call and
+ * kept-preview-equals-final-spec rules -- never a shortcut -- are what
+ * decide whether a case's completion command carries a preview. A case with
+ * no recorded preview rounds gets the literal `unavailableSourcingPeoplePreview`
+ * sentinel, so the tool is simply absent from the offered set exactly as it
+ * is when no preview port is configured. */
+function previewPortFor(testCase: EvaluationCase): SourcingPeoplePreviewPort {
+  const rounds = (testCase.recordedToolRounds ?? []).filter(
+    (round): round is PreviewRound => round.tool === "preview_people",
+  );
+  const queue = rounds.flatMap((round) => round.results);
+  if (queue.length === 0) return unavailableSourcingPeoplePreview;
+  let index = 0;
+  return Object.freeze({
+    provider: "crust" as const,
+    previewPeople: async (): Promise<SourcingPeoplePreviewOutcome> => {
+      const result = queue[index]!;
+      index += 1;
+      return Object.freeze({
+        creditsUsedMilli: null,
+        dispatched: true as const,
+        outcome: "accepted" as const,
+        profiles: Object.freeze(result.profiles),
+        remarks: Object.freeze(result.remarks),
+        totalCount: result.matchCount,
+        totalCountRelation: result.matchCountRelation,
+      });
+    },
+  });
+}
+
 const clock = Object.freeze({
   now: () => new Date("2026-09-18T00:00:00.000Z"),
 });
@@ -287,7 +384,7 @@ async function runCase(testCase: EvaluationCase) {
     port,
     agent,
     {
-      preview: unavailableSourcingPeoplePreview,
+      preview: previewPortFor(testCase),
       resolve: resolvePortFor(testCase),
     },
     ids.job,
@@ -311,7 +408,7 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
     expect(fixture.recording.status).toBe("provisional_hand_authored");
   });
 
-  it("covers exactly the reviewed seven cases", () => {
+  it("covers exactly the reviewed ten cases", () => {
     expect(fixture.cases.map(({ id }) => id)).toEqual([
       "easy",
       "edit",
@@ -320,6 +417,9 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
       "young_restated_as_early_career",
       "ex_ramp_judgement_criterion",
       "edit_resolves_only_the_change",
+      "zero_result_repaired_from_remark",
+      "over_broad_pool_warned",
+      "samples_contradict_intent_tightened",
     ]);
   });
 
@@ -469,7 +569,7 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
       port,
       agent,
       {
-        preview: unavailableSourcingPeoplePreview,
+        preview: previewPortFor(testCase),
         resolve: resolvePortFor(testCase),
       },
       ids.job,
@@ -508,5 +608,78 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
         }
       ).filters.filter((filter) => filter.field !== "past_company"),
     );
+  });
+
+  it("F9 (PRO-259): a zero-result preview's remark names the eliminating filter, and the repaired spec drops it", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "zero_result_repaired_from_remark",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    // Two `preview_people` calls this turn: the zero-result draft, then the
+    // repaired one.
+    expect(result.toolCallCount).toBe(2);
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+
+    const command = completedCommand(port);
+    // The kept preview is the second (successful) call's, never the first.
+    expect(command.preview).not.toBeNull();
+    expect(command.preview?.matchCount).toBe(842);
+    const spec = command.spec as { filters: { field: string }[] };
+    // The eliminating `person_city` filter is gone from the final spec.
+    expect(spec.filters.some((filter) => filter.field === "person_city")).toBe(
+      false,
+    );
+    expect(
+      spec.filters.some((filter) => filter.field === "current_seniority"),
+    ).toBe(true);
+  });
+
+  it("F9 (PRO-259): an over-broad pool is previewed, warned about in the reply, and the preview is kept", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "over_broad_pool_warned",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(result.toolCallCount).toBe(1);
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+
+    const command = completedCommand(port);
+    const warnsOfBreadth =
+      /broad|huge|large|millio/iu.test(command.agentReply) ||
+      command.assumptions.some((assumption) =>
+        /broad|huge|large|millio/iu.test(assumption),
+      );
+    expect(warnsOfBreadth).toBe(true);
+    expect(command.preview).not.toBeNull();
+    expect(command.preview?.matchCount).toBe(4_800_000);
+    expect(command.preview?.matchCountRelation).toBe("at_least");
+  });
+
+  it("F9 (PRO-259): samples that contradict the ask are tightened before the final spec is saved", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "samples_contradict_intent_tightened",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    // Two `preview_people` calls: the off-intent draft, then the tightened one.
+    expect(result.toolCallCount).toBe(2);
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+
+    const command = completedCommand(port);
+    expect(command.preview).not.toBeNull();
+    expect(command.preview?.matchCount).toBe(4_200);
+    const spec = command.spec as { filters: { field: string }[] };
+    // The final spec is the second (tightened) previewed spec: it still
+    // targets Engineering, but now also filters to senior/director/VP.
+    expect(
+      spec.filters.some((filter) => filter.field === "current_function"),
+    ).toBe(true);
+    expect(
+      spec.filters.some((filter) => filter.field === "current_seniority"),
+    ).toBe(true);
   });
 });

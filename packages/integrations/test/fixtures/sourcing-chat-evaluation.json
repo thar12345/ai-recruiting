@@ -366,6 +366,7 @@
       "newMessage": "change Ramp to Robinhood",
       "recordedToolRounds": [
         {
+          "tool": "resolve",
           "calls": [{ "kind": "company", "queries": ["Robinhood"] }],
           "results": [
             {
@@ -401,6 +402,421 @@
               "mode": "include",
               "values": ["Robinhood (placeholder pending resolve)"],
               "companyIds": [700202],
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "zero_result_repaired_from_remark",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [
+        {
+          "ordinal": 0,
+          "section": "must_have",
+          "text": "Founding sales experience closing enterprise deals."
+        }
+      ],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "senior salespeople based in Nowhereville",
+      "recordedToolRounds": [
+        {
+          "tool": "preview_people",
+          "calls": [
+            {
+              "sample": 3,
+              "spec": {
+                "filters": [
+                  {
+                    "field": "current_seniority",
+                    "mode": "include",
+                    "values": ["Senior"],
+                    "companyIds": null,
+                    "min": null,
+                    "max": null,
+                    "radiusKm": null
+                  },
+                  {
+                    "field": "person_city",
+                    "mode": "include",
+                    "values": ["Nowhereville"],
+                    "companyIds": null,
+                    "min": null,
+                    "max": null,
+                    "radiusKm": null
+                  }
+                ],
+                "ranking": [],
+                "sort": "stable"
+              }
+            }
+          ],
+          "results": [
+            {
+              "matchCount": 0,
+              "matchCountRelation": null,
+              "remarks": [
+                {
+                  "code": "condition_eliminates_all",
+                  "hint": "Try a nearby city or remove the location filter.",
+                  "matchesWithout": 842,
+                  "message": "person_city = 'Nowhereville' removes every result (842 match without it).",
+                  "path": "filters.conditions[1]"
+                }
+              ],
+              "profiles": []
+            }
+          ]
+        },
+        {
+          "tool": "preview_people",
+          "calls": [
+            {
+              "sample": 3,
+              "spec": {
+                "filters": [
+                  {
+                    "field": "current_seniority",
+                    "mode": "include",
+                    "values": ["Senior"],
+                    "companyIds": null,
+                    "min": null,
+                    "max": null,
+                    "radiusKm": null
+                  }
+                ],
+                "ranking": [],
+                "sort": "stable"
+              }
+            }
+          ],
+          "results": [
+            {
+              "matchCount": 842,
+              "matchCountRelation": null,
+              "remarks": [],
+              "profiles": [
+                {
+                  "basic_profile": {
+                    "current_title": "Senior Account Executive",
+                    "headline": "Senior AE @ Synthetic Sales Co",
+                    "location": "Chicago, IL",
+                    "name": "Synthetic Repair Sample"
+                  },
+                  "crustdata_person_id": "crust-synthetic-eval-zero-result-1",
+                  "education": { "schools": [] },
+                  "experience": {
+                    "employment_details": {
+                      "current": [
+                        {
+                          "crustdata_company_id": 900201,
+                          "name": "Synthetic Sales Co",
+                          "start_date": "2023-05-01T00:00:00Z",
+                          "title": "Senior Account Executive"
+                        }
+                      ],
+                      "past": []
+                    }
+                  },
+                  "professional_network": { "profile_picture_permalink": null },
+                  "social_handles": {
+                    "professional_network_identifier": {
+                      "profile_url": "https://www.linkedin.com/in/synthetic-repair-sample"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "The Nowhereville filter matched nobody, so removed it and kept only the seniority filter."
+        ],
+        "reply": "Filtering to Nowhereville left zero matches, so I removed that location filter and kept the seniority filter. About 842 people match now.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_seniority",
+              "mode": "include",
+              "values": ["Senior"],
+              "companyIds": null,
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "over_broad_pool_warned",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "sales people",
+      "recordedToolRounds": [
+        {
+          "tool": "preview_people",
+          "calls": [
+            {
+              "sample": 3,
+              "spec": {
+                "filters": [
+                  {
+                    "field": "current_function",
+                    "mode": "include",
+                    "values": ["Sales"],
+                    "companyIds": null,
+                    "min": null,
+                    "max": null,
+                    "radiusKm": null
+                  }
+                ],
+                "ranking": [],
+                "sort": "stable"
+              }
+            }
+          ],
+          "results": [
+            {
+              "matchCount": 4800000,
+              "matchCountRelation": "at_least",
+              "remarks": [],
+              "profiles": [
+                {
+                  "basic_profile": {
+                    "current_title": "Sales Development Representative",
+                    "headline": "SDR @ Synthetic Broad Co",
+                    "location": "Austin, TX",
+                    "name": "Synthetic Broad Sample"
+                  },
+                  "crustdata_person_id": "crust-synthetic-eval-broad-1",
+                  "education": { "schools": [] },
+                  "experience": {
+                    "employment_details": {
+                      "current": [
+                        {
+                          "crustdata_company_id": 900301,
+                          "name": "Synthetic Broad Co",
+                          "start_date": "2022-01-01T00:00:00Z",
+                          "title": "Sales Development Representative"
+                        }
+                      ],
+                      "past": []
+                    }
+                  },
+                  "professional_network": { "profile_picture_permalink": null },
+                  "social_handles": {
+                    "professional_network_identifier": {
+                      "profile_url": "https://www.linkedin.com/in/synthetic-broad-sample"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "\"Sales people\" alone matches an extremely broad pool (about 4.8 million); suggested narrowing by seniority, location or company."
+        ],
+        "reply": "Heads up: \"sales people\" alone matches a huge pool (about 4.8 million people, possibly more). Consider narrowing by seniority, location, or company to get a more useful list.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_function",
+              "mode": "include",
+              "values": ["Sales"],
+              "companyIds": null,
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "samples_contradict_intent_tightened",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "engineering leaders",
+      "recordedToolRounds": [
+        {
+          "tool": "preview_people",
+          "calls": [
+            {
+              "sample": 3,
+              "spec": {
+                "filters": [
+                  {
+                    "field": "current_function",
+                    "mode": "include",
+                    "values": ["Engineering"],
+                    "companyIds": null,
+                    "min": null,
+                    "max": null,
+                    "radiusKm": null
+                  }
+                ],
+                "ranking": [],
+                "sort": "stable"
+              }
+            }
+          ],
+          "results": [
+            {
+              "matchCount": 58000,
+              "matchCountRelation": null,
+              "remarks": [],
+              "profiles": [
+                {
+                  "basic_profile": {
+                    "current_title": "Junior Software Engineer",
+                    "headline": "Junior SWE @ Synthetic Widget Co",
+                    "location": "Denver, CO",
+                    "name": "Synthetic Junior Sample"
+                  },
+                  "crustdata_person_id": "crust-synthetic-eval-junior-1",
+                  "education": { "schools": [] },
+                  "experience": {
+                    "employment_details": {
+                      "current": [
+                        {
+                          "crustdata_company_id": 900401,
+                          "name": "Synthetic Widget Co",
+                          "start_date": "2025-01-01T00:00:00Z",
+                          "title": "Junior Software Engineer"
+                        }
+                      ],
+                      "past": []
+                    }
+                  },
+                  "professional_network": { "profile_picture_permalink": null },
+                  "social_handles": {
+                    "professional_network_identifier": {
+                      "profile_url": "https://www.linkedin.com/in/synthetic-junior-sample"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "tool": "preview_people",
+          "calls": [
+            {
+              "sample": 3,
+              "spec": {
+                "filters": [
+                  {
+                    "field": "current_function",
+                    "mode": "include",
+                    "values": ["Engineering"],
+                    "companyIds": null,
+                    "min": null,
+                    "max": null,
+                    "radiusKm": null
+                  },
+                  {
+                    "field": "current_seniority",
+                    "mode": "include",
+                    "values": ["Senior", "Director", "Vice President"],
+                    "companyIds": null,
+                    "min": null,
+                    "max": null,
+                    "radiusKm": null
+                  }
+                ],
+                "ranking": [],
+                "sort": "stable"
+              }
+            }
+          ],
+          "results": [
+            {
+              "matchCount": 4200,
+              "matchCountRelation": null,
+              "remarks": [],
+              "profiles": [
+                {
+                  "basic_profile": {
+                    "current_title": "VP of Engineering",
+                    "headline": "VP Engineering @ Synthetic Widget Co",
+                    "location": "Denver, CO",
+                    "name": "Synthetic Leader Sample"
+                  },
+                  "crustdata_person_id": "crust-synthetic-eval-leader-1",
+                  "education": { "schools": [] },
+                  "experience": {
+                    "employment_details": {
+                      "current": [
+                        {
+                          "crustdata_company_id": 900401,
+                          "name": "Synthetic Widget Co",
+                          "start_date": "2019-06-01T00:00:00Z",
+                          "title": "VP of Engineering"
+                        }
+                      ],
+                      "past": []
+                    }
+                  },
+                  "professional_network": { "profile_picture_permalink": null },
+                  "social_handles": {
+                    "professional_network_identifier": {
+                      "profile_url": "https://www.linkedin.com/in/synthetic-leader-sample"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "The first preview's samples looked too junior for \"engineering leaders\", so added a seniority filter (Senior, Director, Vice President)."
+        ],
+        "reply": "The first preview's samples looked too junior for \"engineering leaders,\" so I added a seniority filter (Senior, Director, Vice President). About 4,200 people match now.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_function",
+              "mode": "include",
+              "values": ["Engineering"],
+              "companyIds": null,
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            },
+            {
+              "field": "current_seniority",
+              "mode": "include",
+              "values": ["Senior", "Director", "Vice President"],
+              "companyIds": null,
               "min": null,
               "max": null,
               "radiusKm": null
