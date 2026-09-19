@@ -769,7 +769,17 @@ export async function runSourcingChatTurn(
     return terminalFailure("sourcing_chat_output_invalid");
   }
 
-  const groundedSpec = withGroundedNames(parsed.data, grounded);
+  // Two distinct ids can share one canonical name (the provider answers
+  // several companies called "Ramp" at full confidence), so the rewritten
+  // spec is re-validated rather than trusted to still hold the uniqueness
+  // rules the model's own text satisfied.
+  const regrounded = sourcingSearchSpecSchema.safeParse(
+    withGroundedNames(parsed.data, grounded),
+  );
+  if (!regrounded.success) {
+    return terminalFailure("sourcing_chat_output_invalid");
+  }
+  const groundedSpec = regrounded.data;
 
   // A version that cannot run is never persisted: any compile error,
   // including an all-excluded or otherwise empty filter set, is the same

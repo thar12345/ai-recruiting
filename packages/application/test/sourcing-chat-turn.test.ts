@@ -654,6 +654,56 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     );
   });
 
+  it("refuses a spec whose canonical-name rewrite collides two distinct ids onto one name", async () => {
+    const database = port();
+    const twoRamps = Object.freeze({
+      ...specWithToolGroundedId,
+      filters: Object.freeze([
+        Object.freeze({
+          ...specWithToolGroundedId.filters[0],
+          companyIds: Object.freeze([101, 202]),
+          values: Object.freeze(["Ramp (fintech)", "Ramp (agency)"]),
+        }),
+      ]),
+    });
+    const result = await runSourcingChatTurn(
+      database,
+      toolUsingAgent(twoRamps),
+      resolvePort({
+        resolveCompanies: vi.fn().mockResolvedValue({
+          outcome: "answered",
+          results: [
+            {
+              matches: [
+                {
+                  companyId: 101,
+                  confidence: 1,
+                  domain: "ramp.com",
+                  name: "Ramp",
+                },
+                {
+                  companyId: 202,
+                  confidence: 1,
+                  domain: "ramp.agency",
+                  name: "Ramp",
+                },
+              ],
+              query: "Ramp",
+            },
+          ],
+        }),
+      }),
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("failed");
+    expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
+    expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ errorCode: "sourcing_chat_output_invalid" }),
+    );
+  });
+
   it("still refuses an id the resolve tool never returned this turn", async () => {
     const database = port();
     const specWithUngroundedId = Object.freeze({
