@@ -2,7 +2,18 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-import type { SourcingChatAgentPort } from "@provena/application";
+import type {
+  SourcingChatAgentPort,
+  SourcingResolveCallContext,
+  SourcingResolvePort,
+} from "@provena/application";
+import { unavailableSourcingResolve } from "@provena/application";
+import type { SourcingResolveKind } from "@provena/contracts";
+import {
+  createCrustCompanyIdentify,
+  createCrustSearchAutocomplete,
+  type CrustSearchAutocompleteField,
+} from "@provena/integrations/crust";
 import { createOpenAISourcingChatAgent } from "@provena/integrations/sourcing-chat/openai";
 import { Client } from "pg";
 
@@ -133,6 +144,65 @@ function printPreview(fixture: Fixture): void {
   );
 }
 
+/**
+ * F8 (PRO-258). The same small anti-corruption shape
+ * `apps/workflows/src/lib/sourcing-chat-resolve.ts` composes, duplicated
+ * here rather than imported: this script lives outside any deployable app
+ * and has no existing precedent for reaching into `apps/workflows/src`.
+ * Unlike the OpenAI key, `CRUSTDATA_API_KEY` is read directly from the
+ * ambient environment -- both endpoints this composes are free, so a
+ * recording run's resolve calls carry no billing risk the guarded OpenAI
+ * credential path is protecting against.
+ */
+function localSourcingChatResolve(): SourcingResolvePort {
+  const apiKey = process.env.CRUSTDATA_API_KEY;
+  if (apiKey === undefined) return unavailableSourcingResolve;
+
+  const identify = createCrustCompanyIdentify({ apiKey, fetchApi: fetch });
+  const autocomplete = createCrustSearchAutocomplete({
+    apiKey,
+    fetchApi: fetch,
+  });
+
+  return Object.freeze({
+    async resolveCompanies(
+      names: readonly string[],
+      context: SourcingResolveCallContext,
+    ) {
+      const outcome = await identify.identify(names, context);
+      if (outcome.outcome !== "accepted") {
+        return Object.freeze({ outcome: "unavailable" as const });
+      }
+      return Object.freeze({
+        outcome: "answered" as const,
+        results: outcome.value.map((entry) =>
+          Object.freeze({ matches: entry.matches, query: entry.query }),
+        ),
+      });
+    },
+    async suggestValues(
+      kind: Exclude<SourcingResolveKind, "company">,
+      query: string,
+      context: SourcingResolveCallContext,
+    ) {
+      const fields: readonly CrustSearchAutocompleteField[] =
+        kind === "location"
+          ? Object.freeze(["person_city", "person_region", "person_country"])
+          : Object.freeze([kind]);
+      const results = await Promise.all(
+        fields.map(async (field) => {
+          const outcome = await autocomplete.suggest(field, query, context);
+          return Object.freeze({
+            field,
+            suggestions: outcome.outcome === "accepted" ? outcome.value : [],
+          });
+        }),
+      );
+      return Object.freeze({ outcome: "answered" as const, results });
+    },
+  });
+}
+
 async function recordLive(fixture: Fixture, expectedCommit: string) {
   const commit = currentCommit();
   if (commit !== expectedCommit) {
@@ -144,6 +214,7 @@ async function recordLive(fixture: Fixture, expectedCommit: string) {
   const apiKey = await readLocalAiCanaryCredential();
   const prompt = await activeSourcingChatPrompt();
   const agent: SourcingChatAgentPort = createOpenAISourcingChatAgent(apiKey);
+  const resolve = localSourcingChatResolve();
 
   const recordedCases: FixtureCase[] = [];
   const latencies: {
@@ -174,6 +245,18 @@ async function recordLive(fixture: Fixture, expectedCommit: string) {
           ...item,
         })),
       ],
+      tools:
+        resolve === unavailableSourcingResolve
+          ? null
+          : {
+              definitions: [],
+              executeRound: async () =>
+                Object.freeze({
+                  outcome: "completed" as const,
+                  outputs: [],
+                  toolCallCount: 0,
+                }),
+            },
     });
     const durationMs = Date.now() - startedAt;
 
