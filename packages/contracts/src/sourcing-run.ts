@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+import {
+  sourcingSearchSignals,
+  sourcingSearchCriterionWeights,
+} from "./sourcing-search-spec.ts";
+
 /**
  * F6 (PRO-256). The normalized shape `packages/application/src/sourcing-run-normalizer.ts`
  * produces from one opaque Crustdata `/person/search` row, and
@@ -123,3 +128,110 @@ export const sourcingRunResultEligibilities = [
 
 export type SourcingRunResultEligibility =
   (typeof sourcingRunResultEligibilities)[number];
+
+/**
+ * F7 (PRO-257). `packages/application/src/sourcing-signal-scorer.ts` is the
+ * one pure, deterministic producer of this shape; this schema is what the
+ * database's `signal_scores_json` column stores and the read path validates
+ * on the way back out, so the two never drift.
+ */
+export const sourcingSignalScoreStatuses = [
+  "scored",
+  "unknown",
+  "not_scorable",
+] as const;
+
+export type SourcingSignalScoreStatus =
+  (typeof sourcingSignalScoreStatuses)[number];
+
+export const sourcingSignalTrajectoryLabels = [
+  "fast",
+  "steady",
+  "flat",
+  "unknown",
+] as const;
+
+export type SourcingSignalTrajectoryLabel =
+  (typeof sourcingSignalTrajectoryLabels)[number];
+
+export const sourcingSignalCriterionScoreSchema = z
+  .object({
+    fulfilment: z.number().min(0).max(1),
+    key: z.string().min(1),
+    signal: z.enum(sourcingSearchSignals),
+    status: z.enum(sourcingSignalScoreStatuses),
+    weight: z.enum(sourcingSearchCriterionWeights),
+  })
+  .strict();
+
+export type SourcingSignalCriterionScore = z.infer<
+  typeof sourcingSignalCriterionScoreSchema
+>;
+
+export const sourcingSignalScoreFactsSchema = z
+  .object({
+    tenure: z
+      .object({
+        averageMonths: z.number().int().min(0).nullable(),
+        currentMonths: z.number().int().min(0).nullable(),
+        employers: z.number().int().min(0),
+      })
+      .strict(),
+    trajectory: z
+      .object({
+        label: z.enum(sourcingSignalTrajectoryLabels),
+        promotions: z.number().int().min(0),
+        spanMonths: z.number().int().min(0).nullable(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export type SourcingSignalScoreFacts = z.infer<
+  typeof sourcingSignalScoreFactsSchema
+>;
+
+export const sourcingSignalScoresSchema = z
+  .object({
+    criteria: z.array(sourcingSignalCriterionScoreSchema),
+    facts: sourcingSignalScoreFactsSchema,
+    judgementPending: z.number().int().min(0),
+    schemaVersion: z.literal(1),
+  })
+  .strict();
+
+export type SourcingSignalScores = z.infer<typeof sourcingSignalScoresSchema>;
+
+/**
+ * A normalized row after `scoreSourcingRunRows` has run: the same identity
+ * and profile evidence `sourcingRunNormalizedRowSchema` describes, plus the
+ * three columns `persist_sourcing_run_chunk` now writes alongside it.
+ * `matchScore` is null exactly when no ranking criterion was scorable;
+ * `matchRank` is always assigned (a dense rank over the whole batch, falling
+ * back to provider order when nothing was scored, so an unranked run's order
+ * is unchanged).
+ */
+export const sourcingRunScoredRowSchema = z
+  .object({
+    contentChecksum: z.string().regex(sha256HexPattern),
+    currentCompanyName: z.string().trim().min(1).max(300).nullable(),
+    currentTitle: z.string().trim().min(1).max(300).nullable(),
+    firstName: z.string().trim().min(1).max(150).nullable(),
+    fullName: z.string().trim().min(1).max(300),
+    headline: z.string().trim().min(1).max(500).nullable(),
+    lastName: z.string().trim().min(1).max(150).nullable(),
+    linkedinUrl: z.string().regex(sourcingRunLinkedInUrlPattern).nullable(),
+    matchRank: z.number().int().positive(),
+    matchScore: z.number().min(0).max(100).nullable(),
+    photoUrl: z.url().max(2048).nullable(),
+    profileJson: z.record(z.string(), z.unknown()),
+    providerPersonId: z.string().trim().min(1).max(200).nullable(),
+    providerRank: z.number().int().positive(),
+    signalScores: sourcingSignalScoresSchema,
+  })
+  .strict()
+  .refine((row) => row.providerPersonId !== null || row.linkedinUrl !== null, {
+    message: "A normalized sourcing run row needs at least one identity.",
+  });
+
+export type SourcingRunScoredRow = z.infer<typeof sourcingRunScoredRowSchema>;
