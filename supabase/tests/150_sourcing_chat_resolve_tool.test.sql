@@ -108,6 +108,12 @@ select ok(
   'the gate''s last-admission check accepts identify and autocomplete'
 );
 
+-- The gate function is owned by provena_migrator with no public grant;
+-- calling it directly needs the owning role's implicit privilege. Reset
+-- back to the default role before the fixture's own auth.users insert,
+-- which needs the opposite: auth schema access provena_migrator lacks.
+set local role provena_migrator;
+
 select is(
   (private.admit_crust_token_rate(
     pg_catalog.gen_random_uuid(), 'unsupported_endpoint', null, false
@@ -131,6 +137,8 @@ select is(
   'admitted',
   'a fresh autocomplete call is admitted right after, since neither carries an RPM spacing'
 );
+
+reset role;
 
 -- ---------------------------------------------------------------------------
 -- Fixture: one Role with an approved Role Brain, claimed for a chat turn
@@ -243,15 +251,15 @@ select is(
 
 select is(
   (
-    select outcome
+    select progress.outcome
     from resolve_turn_claim as claimed
     cross join lateral private.record_sourcing_chat_turn_progress(
       claimed.job_id, pg_catalog.gen_random_uuid(), 'drafting_filters', null, 0
     ) as progress
     limit 1
   ),
-  'stale',
-  'progress against the right job but the wrong claim token is stale'
+  'not_found',
+  'progress against the right job but the wrong claim token is not_found, same as a missing job'
 );
 
 select throws_ok(
@@ -284,7 +292,7 @@ select throws_ok(
 
 select is(
   (
-    select outcome
+    select progress.outcome
     from resolve_turn_claim as claimed
     cross join lateral private.record_sourcing_chat_turn_progress(
       claimed.job_id, claimed.claim_token, 'looking_up', 'Ramp', 1
@@ -310,7 +318,7 @@ select is(
 -- round happened), it just never regresses the stored value.
 select is(
   (
-    select outcome
+    select progress.outcome
     from resolve_turn_claim as claimed
     cross join lateral private.record_sourcing_chat_turn_progress(
       claimed.job_id, claimed.claim_token, 'looking_up', 'Robinhood', 0
@@ -333,7 +341,7 @@ select is(
 
 select is(
   (
-    select outcome
+    select progress.outcome
     from resolve_turn_claim as claimed
     cross join lateral private.record_sourcing_chat_turn_progress(
       claimed.job_id, claimed.claim_token, 'drafting_filters', null, 2
@@ -371,20 +379,20 @@ select is(
 
 select is(
   (
-    select outcome
+    select admission.outcome
     from resolve_turn_claim as claimed
     cross join lateral private.admit_sourcing_chat_lookup(
       claimed.job_id, pg_catalog.gen_random_uuid(), 'identify'
     ) as admission
     limit 1
   ),
-  'stale',
-  'admission against the right job but the wrong claim token is stale'
+  'not_found',
+  'admission against the right job but the wrong claim token is not_found, same as a missing job'
 );
 
 select is(
   (
-    select outcome
+    select admission.outcome
     from resolve_turn_claim as claimed
     cross join lateral private.admit_sourcing_chat_lookup(
       claimed.job_id, claimed.claim_token, 'autocomplete'
