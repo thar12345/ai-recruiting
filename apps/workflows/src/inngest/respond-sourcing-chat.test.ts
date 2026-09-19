@@ -4,7 +4,10 @@ import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { SourcingChatTurnPort } from "@provena/application";
+import {
+  unavailableSourcingResolve,
+  type SourcingChatTurnPort,
+} from "@provena/application";
 import {
   FakeSourcingChatAgent,
   type SourcingChatFakeScenario,
@@ -31,6 +34,7 @@ const ids = {
 
 function database(): SourcingChatTurnPort {
   return {
+    admitSourcingChatLookup: vi.fn(),
     claimSourcingChatTurn: vi.fn().mockResolvedValue({
       claim: {
         aiRunId: ids.aiRun,
@@ -66,6 +70,7 @@ function database(): SourcingChatTurnPort {
       .fn()
       .mockResolvedValue({ outcome: "dead_lettered" }),
     failSourcingChatTurn: vi.fn().mockResolvedValue({ outcome: "failed" }),
+    recordSourcingChatTurnProgress: vi.fn(),
     requestSourcingChatTurn: vi.fn(),
   };
 }
@@ -95,6 +100,7 @@ function workflow(
     new Inngest({ id: "respond-sourcing-chat-test", isDev: true }),
     db,
     agent,
+    unavailableSourcingResolve,
   );
   return { agent, engine: new InngestTestEngine({ function: fn }) };
 }
