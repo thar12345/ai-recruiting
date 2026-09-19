@@ -1116,23 +1116,23 @@ remain separately controlled actions. A committed revocation blocks future
 admissions; it does not cancel an already admitted or in-flight provider
 effect.
 
-| Route                              | Current surface                                                                              |
-| ---------------------------------- | -------------------------------------------------------------------------------------------- |
-| `/`                                | redirects to the Roles workspace                                                             |
-| `/login`                           | sole public human product entry                                                              |
-| `/not-authorized`                  | generic Auth denial transition with logout                                                   |
-| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                       |
-| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                         |
+| Route                              | Current surface                                                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `/`                                | redirects to the Roles workspace                                                                             |
+| `/login`                           | sole public human product entry                                                                              |
+| `/not-authorized`                  | generic Auth denial transition with logout                                                                   |
+| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                                       |
+| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                                         |
 | `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real agent, `resolve` + `preview_people` tools + approval + run + results |
-| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                                     |
-| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                            |
-| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                          |
-| `/triage`                          | grouped reply list and thread workspace                                                      |
-| `/companies`                       | live persisted Company listing and detail links                                              |
-| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                         |
-| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence                 |
-| `/settings/company-events`         | live attributed company-event CSV import and recent events                                   |
-| `/dev/design-system` (development) | colour, typography, and component reference                                                  |
+| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                                                     |
+| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                                            |
+| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                                          |
+| `/triage`                          | grouped reply list and thread workspace                                                                      |
+| `/companies`                       | live persisted Company listing and detail links                                                              |
+| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                                         |
+| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence                                 |
+| `/settings/company-events`         | live attributed company-event CSV import and recent events                                                   |
+| `/dev/design-system` (development) | colour, typography, and component reference                                                                  |
 
 The chat-driven Sourcing rebuild's search spec, field catalog, compiler and
 diff (`packages/contracts/src/sourcing-search-spec.ts`,

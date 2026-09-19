@@ -502,7 +502,8 @@ describe("SourcingChat", () => {
                     currentCompanyName: "Fake Fintech Co",
                     currentTitle: "Founding Account Executive",
                     fullName: "Fake Preview Person",
-                    linkedinUrl: "https://www.linkedin.com/in/fake-preview-person",
+                    linkedinUrl:
+                      "https://www.linkedin.com/in/fake-preview-person",
                   },
                 ],
               },
@@ -517,10 +518,9 @@ describe("SourcingChat", () => {
     expect(screen.getByText("About 1240 people match.")).toBeInTheDocument();
     expect(screen.getByText("Fake Preview Person")).toBeInTheDocument();
     expect(
-      screen.getByText(
-        "Founding Account Executive · Fake Fintech Co",
-        { exact: false },
-      ),
+      screen.getByText("Founding Account Executive · Fake Fintech Co", {
+        exact: false,
+      }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", {

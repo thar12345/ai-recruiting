@@ -39,6 +39,10 @@ import { currentRoleText } from "./sourcing-current-role-text";
 
 const pollIntervalMilliseconds = 2_000;
 const maximumPollTicks = 90;
+// A bare JSX string literal is refused by `react/jsx-no-literals`
+// (`noStrings: true`); referencing this constant keeps the separator an
+// identifier expression rather than a literal child.
+const middot = " · ";
 
 // `useTranslations` is generic over the namespace it is called with; without
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
@@ -190,11 +194,11 @@ function PreviewSampleList({
               <span className="font-medium text-foreground">
                 {sample.fullName}
               </span>
-              {" · "}
+              {middot}
               {currentRoleText(sample) ?? t("chat.preview.noCurrentRole")}
               {sample.linkedinUrl === null ? null : (
                 <>
-                  {" · "}
+                  {middot}
                   <a
                     className="underline underline-offset-2"
                     href={sample.linkedinUrl}

@@ -272,9 +272,7 @@ test.describe("the Sourcing tab's chat", () => {
         exact: true,
       }),
     ).toBeVisible();
-    await expect(
-      page.getByText(sourcing.chat.preview.label),
-    ).not.toBeVisible();
+    await expect(page.getByText(sourcing.chat.preview.label)).not.toBeVisible();
   });
 
   test("stops polling once the turn reaches a terminal state", async ({

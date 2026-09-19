@@ -1386,7 +1386,7 @@ match count (respecting the provider's own relation), its zero-result
 -- no name, LinkedIn URL, photo or provider id (owner decision) -- built from
 `packages/application/src/sourcing-run-normalizer.ts`'s own `profileJson`
 reading, the same allow-list projection F6/F7 already trust. The executor
-keeps only the most recent *successful* preview's compiled filters and
+keeps only the most recent _successful_ preview's compiled filters and
 Member-facing samples (name and URL included); `runSourcingChatTurn` persists
 that preview beside the final spec only when its compiled filters still
 equal the spec that was actually saved, and never for a null-spec
