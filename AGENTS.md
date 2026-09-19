@@ -995,9 +995,11 @@ the globally default-off no-order Instantly verification/simulation route,
 lead Stop/Resume controls, `send-triage-reply-v1`'s single `emails.replyTo`
 call and `reconcile-sending-v1`'s sent-history read for an ambiguous Triage
 reply, both behind `TRIAGE_REPLY_SEND_ENABLED=1`, the execution gate and the
-key, and the member-enrichment Crust
+key, the member-enrichment Crust
 adapter selected by `lib/enrichment-member-provider.ts` only when the existing
-workflows key is configured and `CONTACT_ENRICHMENT_ENABLED=1`. The key alone
+workflows key is configured and `CONTACT_ENRICHMENT_ENABLED=1`, and F6's
+`execute-sourcing-run-v1` search adapter, selected only when that same
+`CRUSTDATA_API_KEY` is configured, with no separate execution flag. The key alone
 still permits bounded account discovery but selects the unavailable paid member
 port. Its registered child still requires M4 admission;
 missing proof waits without a call, and missing configuration selects the
@@ -1194,10 +1196,49 @@ its first immutable `app.strategy_approvals` row rather than writing a second
 one, and every approve or withdraw is audited.
 `private.load_sourcing_workspace` also reports who approved which version and
 whether a search is currently active, so the Sourcing tab's single
-Approve/Undo control and Run's own disabled reason -- approve first, or not
-available yet -- come from one read. Running a search itself remains out of
-scope and renders as an honest, disabled surface (F6) rather than sample data
-or a fake timer.
+Approve/Undo control and Run's own disabled reason -- approve first, or a
+search is already running -- come from one read.
+
+Running the search is live too (F6, PRO-256). An active Member with an
+approved, current strategy presses Run, choosing a batch size of 100 through
+500; the Server Action re-reads the workspace itself rather than trusting a
+posted version or spec, compiles the current version through the F1
+compiler and calls `private.request_sourcing_run`, which takes the same
+`app.strategies` row lock `set_sourcing_strategy_approval` does, so the two
+serialize rather than racing. The command writes one immutable
+`app.sourcing_runs` row, its `app.job_runs` row and one
+`provena/sourcing-run.requested.v1` outbox row atomically and contacts no
+provider; a stale job whose lease silently expired, or one that sat pending
+past its lease horizon, is recovered inside that same request rather than
+permanently blocking the Role to a second search. `execute-sourcing-run-v1`
+is the sole worker, registered with `retries: 0`: `private.claim_sourcing_run`
+never reclaims an expired `processing` job, so the paid Crust
+`POST /person/search` call the search adapter makes is issued at most once per
+run. A thrown `incomplete` outcome -- the search ran but a chunk write or
+completion found a stale or expired lease -- is the only path that reaches
+`onFailure`, which dead-letters the run through
+`private.dead_letter_sourcing_run` rather than retrying a call that may have
+already spent budget. Returned profiles are normalized through an allow-list
+projection before they ever reach `private.persist_sourcing_run_chunk`, so an
+unsolicited contact field the provider returns is dropped rather than stored;
+persistence itself is idempotent per `(sourcing_run_id, provider_rank)` and
+resolves each row's eligibility -- an existing Candidacy first, then an active
+Company suppression, and only then a freshly opened one -- inside the same
+transaction that opens the Candidacy. `createSourcingRunSearch` in
+`apps/workflows/src/lib/sourcing-run-search.ts` adapts the real Crust
+professional-search port; it is selected only when the existing
+`CRUSTDATA_API_KEY` is configured, with no separate execution flag, and
+`unavailableSourcingRunSearch` otherwise. The Sourcing tab's Run card polls
+the route while a search is active and reports the newest run's status by
+name -- queued, running, a completed count, or one of the closed failure
+codes -- with an unrecognised or reconciliation-only code reading as one
+honest "could not finish" rather than inventing a seventh state. The results
+table beneath it is `private.load_sourcing_run_results_page`: the newest
+**completed** run's summary plus a fifty-row keyset page on `provider_rank`,
+read through its own independent Suspense boundary and `?resultsAfter=`/
+`?resultsBefore=` cursor, so a slow or failed results read never blocks the
+strategy or Run cards above it, and `no_completed_run` reads as an honest
+empty state distinct from a completed run that found nothing.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
