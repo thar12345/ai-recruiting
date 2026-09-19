@@ -5,6 +5,7 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { describeOutreachRscRequest } from "./outreach-request";
 import {
+  completeClaimedSourcingChatTurn,
   createSourcingFixture,
   deadLetterSourcingChatTurn,
   failSourcingChatTurn,
@@ -149,7 +150,7 @@ test.describe("the Sourcing tab's chat", () => {
       fixture.memberId,
       "Find founding account executives who worked at Ramp",
     );
-    await markSourcingChatTurnLookingUp(turn.jobId, "Ramp");
+    const claim = await markSourcingChatTurnLookingUp(turn.jobId, "Ramp");
 
     await page.clock.install();
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
@@ -160,8 +161,9 @@ test.describe("the Sourcing tab's chat", () => {
       ),
     ).toBeVisible();
 
-    await settleSourcingChatTurn(
+    await completeClaimedSourcingChatTurn(
       turn.jobId,
+      claim,
       cannedSpec,
       "Current title includes Founding Account Executive",
       "No ranking criteria yet.",
