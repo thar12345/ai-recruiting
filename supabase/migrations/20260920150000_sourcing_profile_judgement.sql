@@ -800,9 +800,14 @@ begin
     and evaluation_row.strategy_version_id = run_record.strategy_version_id
     and result_row.sourcing_run_id = run_record.id;
 
-  -- Single multi-row rewrite: sourcing_run_results_run_match_rank_key is a
-  -- plain (non-deferrable) unique index, so match_rank must move in one
-  -- statement, never row at a time.
+  -- Two set-based statements, never row at a time:
+  -- sourcing_run_results_run_match_rank_key is a plain (non-deferrable)
+  -- unique index, so PostgreSQL checks it as each row is written within the
+  -- statement -- a single UPDATE that permutes ranks (a swap, a reversal)
+  -- can transiently collide with another row's not-yet-updated old value.
+  -- Shifting every row into a disjoint high range first, then back down to
+  -- its final 1..N rank, guarantees no rank this run could ever hold
+  -- collides with an intermediate value, for any permutation.
   with ranked as (
     select result_row.id,
       pg_catalog.row_number() over (
@@ -813,9 +818,13 @@ begin
     where result_row.sourcing_run_id = run_record.id
   )
   update app.sourcing_run_results as result_row
-  set match_rank = ranked.new_rank
+  set match_rank = ranked.new_rank + 1000000
   from ranked
   where ranked.id = result_row.id;
+
+  update app.sourcing_run_results as result_row
+  set match_rank = result_row.match_rank - 1000000
+  where result_row.sourcing_run_id = run_record.id;
 
   select pg_catalog.count(*) into scored_count_value
   from app.candidate_evaluations as evaluation_row
