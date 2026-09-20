@@ -149,6 +149,7 @@ describe("SourcingChat", () => {
               isActive: true,
               memberMessage: "Find founding AEs",
               preview: null,
+              webSources: [],
               progressDetail: null,
               progressLabel: "drafting_filters",
               status: "processing",
@@ -178,6 +179,7 @@ describe("SourcingChat", () => {
               isActive: true,
               memberMessage: "Find founding AEs who worked at Ramp",
               preview: null,
+              webSources: [],
               progressDetail: "Ramp",
               progressLabel: "looking_up",
               status: "processing",
@@ -205,6 +207,7 @@ describe("SourcingChat", () => {
               isActive: true,
               memberMessage: "Find founding AEs",
               preview: null,
+              webSources: [],
               progressDetail: null,
               progressLabel: "looking_up",
               status: "processing",
@@ -231,6 +234,7 @@ describe("SourcingChat", () => {
               isActive: false,
               memberMessage: "Find founding AEs",
               preview: null,
+              webSources: [],
               progressDetail: null,
               progressLabel: "drafting_filters",
               status: "succeeded",
@@ -260,6 +264,7 @@ describe("SourcingChat", () => {
               isActive: false,
               memberMessage: "Find founding AEs",
               preview: null,
+              webSources: [],
               progressDetail: null,
               progressLabel: "drafting_filters",
               status: "succeeded",
@@ -293,6 +298,7 @@ describe("SourcingChat", () => {
               isActive: false,
               memberMessage: "Find founding AEs",
               preview: null,
+              webSources: [],
               progressDetail: null,
               progressLabel: "drafting_filters",
               status: "succeeded",
@@ -337,6 +343,7 @@ describe("SourcingChat", () => {
                 isActive: false,
                 memberMessage: "Find founding AEs",
                 preview: null,
+                webSources: [],
                 progressDetail: null,
                 progressLabel: "drafting_filters",
                 status: "failed",
@@ -367,6 +374,7 @@ describe("SourcingChat", () => {
               isActive: false,
               memberMessage: "Find founding AEs who worked at Ramp",
               preview: null,
+              webSources: [],
               progressDetail: null,
               progressLabel: "drafting_filters",
               status: "failed",
@@ -402,6 +410,7 @@ describe("SourcingChat", () => {
               isActive: false,
               memberMessage: "Find founding AEs",
               preview: null,
+              webSources: [],
               progressDetail: null,
               progressLabel: "drafting_filters",
               status: "failed",
@@ -415,6 +424,7 @@ describe("SourcingChat", () => {
               isActive: true,
               memberMessage: "Find founding AEs who worked at Ramp",
               preview: null,
+              webSources: [],
               progressDetail: null,
               progressLabel: "queued",
               status: "pending",
@@ -469,6 +479,7 @@ describe("SourcingChat", () => {
               isActive: true,
               memberMessage: "Find founding AEs",
               preview: null,
+              webSources: [],
               progressDetail: null,
               progressLabel: "previewing_people",
               status: "processing",
@@ -496,6 +507,7 @@ describe("SourcingChat", () => {
               isActive: true,
               memberMessage: "Find founding AEs",
               preview: null,
+              webSources: [],
               progressDetail: null,
               progressLabel: "exploring_values",
               status: "processing",
@@ -525,6 +537,7 @@ describe("SourcingChat", () => {
               isActive: true,
               memberMessage: "Find engineers from high-growth startups",
               preview: null,
+              webSources: [],
               progressDetail: null,
               progressLabel: "finding_companies",
               status: "processing",
@@ -566,6 +579,7 @@ describe("SourcingChat", () => {
               progressDetail: null,
               progressLabel: "drafting_filters",
               status: "succeeded",
+              webSources: [],
             },
           ],
         })}
@@ -588,6 +602,83 @@ describe("SourcingChat", () => {
     );
   });
 
+  it("shows the consulted web sources for a turn that searched (F12, PRO-262)", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            {
+              agentReply:
+                "I searched the web for the YC W21 batch and resolved two companies.",
+              assumptions: [],
+              createdAt: "2026-09-18T00:00:00.000Z",
+              errorCode: null,
+              id: "turn-1",
+              isActive: false,
+              memberMessage: "Find engineers at YC W21 companies",
+              preview: null,
+              progressDetail: null,
+              progressLabel: "drafting_filters",
+              status: "succeeded",
+              webSources: [
+                {
+                  title: "YC W21 batch",
+                  url: "https://www.ycombinator.com/companies?batch=W21",
+                },
+                { title: null, url: "https://example.com/w21-list" },
+              ],
+            },
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByText("Sources")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Opens YC W21 batch in a new tab" }),
+    ).toHaveAttribute(
+      "href",
+      "https://www.ycombinator.com/companies?batch=W21",
+    );
+    // No title recorded -- the visible label falls back to the hostname.
+    const hostnameFallback = screen.getByRole("link", {
+      name: "Opens example.com in a new tab",
+    });
+    expect(hostnameFallback).toHaveAttribute(
+      "href",
+      "https://example.com/w21-list",
+    );
+    expect(hostnameFallback).toHaveAttribute("target", "_blank");
+    expect(hostnameFallback).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("shows no sources list when the turn ran no search", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            {
+              agentReply: "I set up a search for founding AEs.",
+              assumptions: [],
+              createdAt: "2026-09-18T00:00:00.000Z",
+              errorCode: null,
+              id: "turn-1",
+              isActive: false,
+              memberMessage: "Find founding AEs",
+              preview: null,
+              progressDetail: null,
+              progressLabel: "drafting_filters",
+              status: "succeeded",
+              webSources: [],
+            },
+          ],
+        })}
+      />,
+    );
+    expect(screen.queryByText("Sources")).not.toBeInTheDocument();
+  });
+
   it("shows no sample list when the turn kept no preview", () => {
     renderWithIntl(
       <SourcingChat
@@ -603,6 +694,7 @@ describe("SourcingChat", () => {
               isActive: false,
               memberMessage: "Find founding AEs",
               preview: null,
+              webSources: [],
               progressDetail: null,
               progressLabel: "drafting_filters",
               status: "succeeded",

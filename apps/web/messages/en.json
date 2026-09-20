@@ -632,6 +632,10 @@
             "noCurrentRole": "Not available",
             "linkedinLink": "LinkedIn profile for {name}"
           },
+          "webSources": {
+            "label": "Sources",
+            "linkLabel": "Opens {title} in a new tab"
+          },
           "resend": "Resend",
           "resending": "Resending…",
           "notEditableArchived": "This Role is archived, so chat is unavailable.",

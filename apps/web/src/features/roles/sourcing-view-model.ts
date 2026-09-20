@@ -138,6 +138,12 @@ export type SourcingChatPreviewView = Readonly<{
   samples: readonly SourcingChatPreviewSampleView[];
 }>;
 
+/** F12 (PRO-262). One page this turn's hosted `web_search` rounds consulted. */
+export type SourcingChatWebSourceView = Readonly<{
+  title: string | null;
+  url: string;
+}>;
+
 /** One message and, once answered, the agent's reply. */
 export type SourcingChatTurnView = Readonly<{
   agentReply: string | null;
@@ -156,6 +162,9 @@ export type SourcingChatTurnView = Readonly<{
   progressDetail: string | null;
   progressLabel: string;
   status: SourcingChatTurnSnapshot["status"];
+  /** F12 (PRO-262). Every page this turn's hosted `web_search` rounds
+   * consulted; empty when no search ran. */
+  webSources: readonly SourcingChatWebSourceView[];
 }>;
 
 export type SourcingWorkspaceView = Readonly<{
@@ -271,6 +280,11 @@ function toTurnView(turn: SourcingChatTurnSnapshot): SourcingChatTurnView {
     progressDetail: turn.progressDetail,
     progressLabel: turn.progressLabel,
     status: turn.status,
+    webSources: Object.freeze(
+      turn.webSources.map((source) =>
+        Object.freeze({ title: source.title, url: source.url }),
+      ),
+    ),
   });
 }
 

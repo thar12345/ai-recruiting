@@ -12,6 +12,7 @@ import { useTranslations } from "next-intl";
 import {
   AlertCircleIcon,
   ArrowUpIcon,
+  ExternalLinkIcon,
   FileTextIcon,
   LoaderCircleIcon,
   SparklesIcon,
@@ -31,6 +32,7 @@ import {
 import type {
   SourcingChatPreviewView,
   SourcingChatTurnView,
+  SourcingChatWebSourceView,
   SourcingWorkspaceView,
 } from "@/features/roles/sourcing-view-model";
 import { cn } from "@/lib/utils";
@@ -158,6 +160,59 @@ function AssumptionsList({
 }
 
 /**
+ * F12 (PRO-262). Every page this turn's hosted `web_search` rounds
+ * consulted, hidden entirely when empty. A source is an external link only
+ * -- its title when the provider named one, its hostname otherwise -- never
+ * rendered as though it were part of the agent's own reply.
+ */
+function WebSourcesList({
+  sources,
+  t,
+}: {
+  sources: readonly SourcingChatWebSourceView[];
+  t: Translate;
+}) {
+  if (sources.length === 0) return null;
+  return (
+    <div className="mt-2 border-t border-border/60 pt-2">
+      <span className="type-caption font-semibold text-muted-foreground">
+        {t("chat.webSources.label")}
+      </span>
+      <ul
+        aria-label={t("chat.webSources.label")}
+        className="mt-1 space-y-0.5 type-caption text-muted-foreground"
+      >
+        {sources.map((source, index) => {
+          const label =
+            source.title ??
+            (() => {
+              try {
+                return new URL(source.url).hostname;
+              } catch {
+                return source.url;
+              }
+            })();
+          return (
+            <li key={index}>
+              <a
+                aria-label={t("chat.webSources.linkLabel", { title: label })}
+                className="inline-flex items-center gap-1 underline underline-offset-2"
+                href={source.url}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                {label}
+                <ExternalLinkIcon aria-hidden="true" className="size-3" />
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/**
  * F9 (PRO-259). "About {count} people match" plus a compact labelled list of
  * real sample profiles for the preview_people call this turn kept -- its
  * compiled filters equal the final saved spec's own, so this is display
@@ -254,6 +309,7 @@ function TurnBubbles({
         <AgentBubble t={t}>
           <p>{turn.agentReply}</p>
           <AssumptionsList assumptions={turn.assumptions} t={t} />
+          <WebSourcesList sources={turn.webSources} t={t} />
           {turn.preview === null ? null : (
             <PreviewSampleList preview={turn.preview} t={t} />
           )}
