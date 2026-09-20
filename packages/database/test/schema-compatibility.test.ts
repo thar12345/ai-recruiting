@@ -13,7 +13,7 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("requires the revision that executes one bounded sourcing run", () => {
+  it("requires scoped Sending workers while retaining the current Sourcing web floor", () => {
     // F6 adds `request_sourcing_run`, `claim_sourcing_run`,
     // `persist_sourcing_run_chunk`, `complete_sourcing_run`,
     // `fail_sourcing_run`, `dead_letter_sourcing_run` and the recreated
@@ -31,6 +31,15 @@ describe("schema compatibility", () => {
     // `load_sourcing_workspace` for the new `progressDetail` projection, so
     // both floors and the head raise again to the revision it replaces.
     //
+    // The ambiguity-dwell revision then raises the head alone: it widens one
+    // check constraint with a code only its own new sweep writes, and that
+    // sweep is a door only a newer worker calls, so neither runtime window
+    // moves with it.
+    //
+    // Scoped Sending acceptance raises the head again and, with it, the
+    // worker floor and the revision's own stored minimum: its doors are
+    // worker-only, so the web floor stays where the Sourcing work left it.
+    //
     // F9 (PRO-259) reshapes `record_sourcing_chat_turn_progress` (credits)
     // and `complete_sourcing_chat_turn` (preview) and recreates
     // `load_sourcing_workspace` again for the new `preview` projection, so
@@ -47,10 +56,10 @@ describe("schema compatibility", () => {
     // F12 (PRO-262) reshapes `complete_sourcing_chat_turn` (web_sources) and
     // recreates `load_sourcing_workspace` again for the new `webSources`
     // projection, so both floors and the head raise once more.
-    expect(MAX_SCHEMA_REVISION).toBe("20260920100000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260920100000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260920100000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260919160000");
+    expect(MAX_SCHEMA_REVISION).toBe("20260920140000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260920140000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260920140000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260920130000");
   });
   it.each([
     {

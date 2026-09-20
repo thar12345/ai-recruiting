@@ -1554,28 +1554,40 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260919130000",
   }),
   Object.freeze({
-    filename: "20260919140000_sourcing_chat_preview_people_tool.sql",
-    name: "sourcing_chat_preview_people_tool",
+    filename: "20260919150000_resolve_stale_ambiguous_triage_reply_send.sql",
+    name: "resolve_stale_ambiguous_triage_reply_send",
     statements: Object.freeze(["select 211"]),
-    version: "20260919140000",
-  }),
-  Object.freeze({
-    filename: "20260919150000_sourcing_chat_explore_values_tool.sql",
-    name: "sourcing_chat_explore_values_tool",
-    statements: Object.freeze(["select 212"]),
     version: "20260919150000",
   }),
   Object.freeze({
-    filename: "20260919160000_sourcing_chat_find_companies_tool.sql",
-    name: "sourcing_chat_find_companies_tool",
-    statements: Object.freeze(["select 213"]),
-    version: "20260919160000",
+    filename: "20260920010000_scoped_sending_acceptance.sql",
+    name: "scoped_sending_acceptance",
+    statements: Object.freeze(["select 212"]),
+    version: "20260920010000",
   }),
   Object.freeze({
-    filename: "20260920100000_sourcing_chat_web_search_tool.sql",
-    name: "sourcing_chat_web_search_tool",
+    filename: "20260920110000_sourcing_chat_preview_people_tool.sql",
+    name: "sourcing_chat_preview_people_tool",
+    statements: Object.freeze(["select 213"]),
+    version: "20260920110000",
+  }),
+  Object.freeze({
+    filename: "20260920120000_sourcing_chat_explore_values_tool.sql",
+    name: "sourcing_chat_explore_values_tool",
     statements: Object.freeze(["select 214"]),
-    version: "20260920100000",
+    version: "20260920120000",
+  }),
+  Object.freeze({
+    filename: "20260920130000_sourcing_chat_find_companies_tool.sql",
+    name: "sourcing_chat_find_companies_tool",
+    statements: Object.freeze(["select 215"]),
+    version: "20260920130000",
+  }),
+  Object.freeze({
+    filename: "20260920140000_sourcing_chat_web_search_tool.sql",
+    name: "sourcing_chat_web_search_tool",
+    statements: Object.freeze(["select 216"]),
+    version: "20260920140000",
   }),
 ]);
 
@@ -2054,6 +2066,106 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
   }
 });
 
+test("scoped staging maintenance accepts only its exact source and reviewed forward floors", async () => {
+  const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
+  let revision = "20260914020000";
+  let floor = "20260908022000";
+  let foundationPresent = true;
+  Object.defineProperties(Client.prototype, {
+    connect: { configurable: true, value: async () => undefined },
+    end: { configurable: true, value: async () => undefined },
+    query: {
+      configurable: true,
+      value: async (sql: string) => {
+        assert.doesNotMatch(sql, /from auth[.]users/u);
+        if (sql.includes("to_regclass"))
+          return {
+            rows: [
+              {
+                has_migration_ledger: foundationPresent,
+                has_revision_table: foundationPresent,
+                has_state_function: foundationPresent,
+              },
+            ],
+          };
+        if (sql.includes("private.current_schema_state"))
+          return {
+            rows: [
+              {
+                current_revision: revision,
+                minimum_runtime_revision: floor,
+              },
+            ],
+          };
+        return { rows: [] };
+      },
+    },
+  });
+  try {
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory),
+    );
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, true),
+    );
+    await assert.doesNotReject(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, false, true),
+    );
+    foundationPresent = false;
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, false, true),
+    );
+    foundationPresent = true;
+    for (const [nextRevision, nextFloor] of [
+      ["20260915090000", "20260908022000"],
+      ["20260916140000", "20260916140000"],
+      ["20260917042941", "20260917042941"],
+      ["20260918160000", "20260918160000"],
+      ["20260918180000", "20260918180000"],
+      ["20260919120000", "20260918222914"],
+      ["20260919130000", "20260919120000"],
+      ["20260920010000", "20260920010000"],
+    ]) {
+      revision = nextRevision!;
+      floor = nextFloor!;
+      await assert.doesNotReject(() =>
+        verifyHostedReleaseCompatibility(config, inventory, false, false, true),
+      );
+    }
+    revision = "20260914020000";
+    floor = "20260908022000";
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(
+        { ...config, environment: "production" },
+        inventory,
+        false,
+        false,
+        true,
+      ),
+    );
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, true, true),
+    );
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, true, false, true),
+    );
+    for (const [invalidRevision, invalidFloor] of [
+      ["20260914010000", "20260908022000"],
+      ["20260919120000", "20260919120000"],
+      ["20260918160000", "20260917042941"],
+      ["20260920020000", "20260920010000"],
+    ]) {
+      revision = invalidRevision!;
+      floor = invalidFloor!;
+      await assert.rejects(() =>
+        verifyHostedReleaseCompatibility(config, inventory, false, false, true),
+      );
+    }
+  } finally {
+    Object.defineProperties(Client.prototype, descriptors);
+  }
+});
+
 test("staging exception previews cannot mutate and production cannot select them", async () => {
   const calls: string[] = [];
   const dependencies = {
@@ -2075,11 +2187,18 @@ test("staging exception previews cannot mutate and production cannot select them
       receivedInventory: readonly MigrationFile[],
       emptyStagingUpgrade?: boolean,
       stagingContractBridge?: boolean,
+      scopedSendingContractBridge?: boolean,
     ) => {
       assert.equal(received, config);
       assert.equal(receivedInventory, inventory);
-      assert.equal(emptyStagingUpgrade || stagingContractBridge, true);
-      assert.notEqual(emptyStagingUpgrade, stagingContractBridge);
+      assert.equal(
+        [
+          emptyStagingUpgrade,
+          stagingContractBridge,
+          scopedSendingContractBridge,
+        ].filter(Boolean).length,
+        1,
+      );
     },
     waitForSsl: async () => {
       assert.fail("preview must not alter SSL");
@@ -2104,11 +2223,20 @@ test("staging exception previews cannot mutate and production cannot select them
     "projects list --output json",
     "projects list --output json",
   ]);
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["staging", "--verify-scoped-sending-contract-bridge"],
+      dependencies,
+    ),
+    0,
+  );
   for (const flag of [
     "--verify-empty-staging-upgrade",
     "--apply-empty-staging-upgrade",
     "--verify-staging-contract-bridge",
     "--apply-staging-contract-bridge",
+    "--verify-scoped-sending-contract-bridge",
+    "--apply-scoped-sending-contract-bridge",
   ]) {
     assert.equal(
       await runHostedDatabaseProvisioningCli(
@@ -2119,6 +2247,7 @@ test("staging exception previews cannot mutate and production cannot select them
     );
   }
   assert.deepEqual(calls, [
+    "projects list --output json",
     "projects list --output json",
     "projects list --output json",
   ]);
@@ -2330,9 +2459,9 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
   assert.equal(calls, 9);
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(2), [
-    "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge]",
-    "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge]",
-    "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge]",
+    "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge]",
+    "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge]",
+    "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge]",
   ]);
 });
 

@@ -232,6 +232,10 @@ import {
   type PendingSendingDayCommandsStore,
 } from "./sending-pending-day-commands-repository.ts";
 import type { CampaignBodySanitizerPort } from "@provena/application";
+import {
+  createScopedSendingRepository,
+  type ScopedSendingDatabaseStore,
+} from "./scoped-sending-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
 import { createHeyReachExportRepository } from "./heyreach-export-repository.ts";
@@ -354,7 +358,8 @@ export interface Database
     SendingSyncDatabaseStore,
     SendingLaunchDatabaseStore,
     Partial<SendingDayAuthorizationDatabaseStore>,
-    Partial<PendingSendingDayCommandsStore> {
+    Partial<PendingSendingDayCommandsStore>,
+    ScopedSendingDatabaseStore {
   readonly checkSchemaCompatibility: () => Promise<SchemaCompatibility>;
   readonly close: () => Promise<void>;
 }
@@ -711,6 +716,12 @@ export function createDatabase(
   );
   const sendingDayControlRecovery = createSendingDayControlRecoveryRepository(
     executeMemberAccessQuery,
+  );
+  const scopedSending = createScopedSendingRepository(
+    executeMemberAccessQuery,
+    options.campaignBodySanitizer ?? {
+      sanitizeBody: () => ({ ok: false, refusals: [] }),
+    },
   );
   const pendingSendingDayCommands = createPendingSendingDayCommandsRepository(
     executeMemberAccessQuery,
@@ -1948,6 +1959,17 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return triageReplySends.sweepStuckTriageReplySends(...arguments_);
     },
+    sweepStaleAmbiguousTriageReplySends: async (
+      ...arguments_: Parameters<
+        TriageReplySendStorePort["sweepStaleAmbiguousTriageReplySends"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return triageReplySends.sweepStaleAmbiguousTriageReplySends(
+        ...arguments_,
+      );
+    },
     admitTriageReplyHistoryRead: async (
       ...arguments_: Parameters<
         TriageReplySendStorePort["admitTriageReplyHistoryRead"]
@@ -2259,6 +2281,86 @@ export function createDatabase(
       return sendingDayControlRecovery.listSendingDayControlRecovery(
         ...arguments_,
       );
+    },
+    recordScopedSendingFailure: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return scopedSending.recordScopedSendingFailure(...arguments_);
+    },
+    listScopedSendingSyncMailboxes: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return scopedSending.listScopedSendingSyncMailboxes(...arguments_);
+    },
+    listScopedSendingDayCommands: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return scopedSending.listScopedSendingDayCommands(...arguments_);
+    },
+    listScopedSendingReleaseCampaigns: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return scopedSending.listScopedSendingReleaseCampaigns(...arguments_);
+    },
+    listScopedSendingOpenBatches: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return scopedSending.listScopedSendingOpenBatches(...arguments_);
+    },
+    listScopedSendingWork: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return scopedSending.listScopedSendingWork(...arguments_);
+    },
+    loadScopedSendingProviderScope: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return scopedSending.loadScopedSendingProviderScope(...arguments_);
+    },
+    loadNextScopedSendingDayControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return scopedSending.loadNextScopedSendingDayControl(...arguments_);
+    },
+    admitScopedSendingControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return scopedSending.admitScopedSendingControl(...arguments_);
+    },
+    listScopedSendingDayRenewals: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return scopedSending.listScopedSendingDayRenewals(...arguments_);
+    },
+    listScopedSendingStops: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return scopedSending.listScopedSendingStops(...arguments_);
+    },
+    loadScopedSendingStopControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return scopedSending.loadScopedSendingStopControl(...arguments_);
+    },
+    claimScopedSendingStopControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return scopedSending.claimScopedSendingStopControl(...arguments_);
+    },
+    recheckScopedSendingStopControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return scopedSending.recheckScopedSendingStopControl(...arguments_);
+    },
+    settleScopedSendingStopControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return scopedSending.settleScopedSendingStopControl(...arguments_);
+    },
+    readScopedSendingStopSettlement: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return scopedSending.readScopedSendingStopSettlement(...arguments_);
     },
     listPendingSendingDayCommands: async (...arguments_) => {
       if (closed || options.runtime !== "worker")

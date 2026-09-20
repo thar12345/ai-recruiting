@@ -160,8 +160,8 @@ test("authenticates cloud Inngest registry probes", () => {
   assertSignedRegistryProbe(candidate);
   assertSignedRegistryProbe(canonical);
   assert.match(previous, /[.]function_count \| type == "number"/u);
-  assert.match(candidate, /[.]function_count == 39/u);
-  assert.match(canonical, /[.]function_count == 39/u);
+  assert.match(candidate, /[.]function_count == 42/u);
+  assert.match(canonical, /[.]function_count == 42/u);
   const recoveryStart = workflow.indexOf(
     "- name: Verify recovered production service",
   );
@@ -477,7 +477,9 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
+    "SENDING_AUTHORITY_POLICY",
     "SENDING_RELEASE_ENABLED",
+    "SENDING_SCOPED_GRANT_ID",
     "SENTRY_DSN",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
     "TRIAGE_CLASSIFIER_ENABLED",
@@ -654,10 +656,10 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "production"/u);
   assert.match(sync, /X-Inngest-Env: \$\{INNGEST_ENVIRONMENT\}/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
-  assert.match(sync, /\.data[.]functionCount == 39/u);
+  assert.match(sync, /\.data[.]functionCount == 42/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /functions\?limit=39/u);
-  assert.match(sync, /\([.]data \| length\) == 39/u);
+  assert.match(sync, /functions\?limit=42/u);
+  assert.match(sync, /\([.]data \| length\) == 42/u);
   assert.match(sync, /"execute-provider-command-v1-failure"/u);
   assert.match(sync, /all\([.]data\[\]; [.]slug == [.]id\)/u);
   assert.match(
@@ -670,7 +672,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   );
   assert.match(
     sync,
-    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"accept-reply-v1",\s*"accept-reply-v1-failure",\s*"classify-reply-v1",\s*"classify-reply-v1-failure",\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-message-draft-v1",\s*"generate-message-draft-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"infrastructure-canary",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"respond-sourcing-chat-v1",\s*"respond-sourcing-chat-v1-failure",\s*"send-triage-reply-v1",\s*"send-triage-reply-v1-failure",\s*"stop-enrollment-v1"\s*\]/u,
+    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"accept-reply-v1",\s*"accept-reply-v1-failure",\s*"classify-reply-v1",\s*"classify-reply-v1-failure",\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-message-draft-v1",\s*"generate-message-draft-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"infrastructure-canary",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-scoped-sending-stops-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"respond-sourcing-chat-v1",\s*"respond-sourcing-chat-v1-failure",\s*"send-triage-reply-v1",\s*"send-triage-reply-v1-failure",\s*"stop-enrollment-v1"\s*\]/u,
   );
   assert.match(sync, /\["dispatch-a2-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-a3-company-brain-outbox-v1", 2\]/u);
@@ -691,6 +693,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /\["reconcile-provider-v1", 2\]/u);
   assert.match(sync, /\["reconcile-sending-v1", 2\]/u);
   assert.doesNotMatch(sync, /recover-enrollment-controls-v1/u);
+  assert.match(sync, /\["recover-scoped-sending-stops-v1", 1\]/u);
   assert.match(sync, /\["redact-webhook-payloads-v1", 1\]/u);
   assert.match(sync, /\["release-sends-v1", 1\]/u);
   assert.doesNotMatch(sync, /dispatch-reply-handoffs-v1/u);
@@ -869,6 +872,7 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   assert.match(verification, /\["process-webhook-inbox-v1",\s*2\]/u);
   assert.match(verification, /\["provision-role-sending-v1",\s*2\]/u);
   assert.match(verification, /\["reconcile-provider-v1",\s*2\]/u);
+  assert.match(verification, /\["recover-scoped-sending-stops-v1",\s*1\]/u);
   assert.match(verification, /\["redact-webhook-payloads-v1",\s*1\]/u);
   assert.match(verification, /\["release-sends-v1",\s*1\]/u);
   assert.match(verification, /\["stop-enrollment-v1",\s*2\]/u);
@@ -921,7 +925,7 @@ test("recovers the exact serving workflow registry instead of forcing the new re
   );
   assert.match(
     verification,
-    /if \[\[ "\$\{RETAINED_WORKFLOW_CANDIDATE\}" == "true" \]\]; then[\s\S]*recovered_workflow_function_count=39[\s\S]*recovered_workflow_registry_manifest='\[\["accept-reply-v1",1\],\["accept-reply-v1-failure",1\],\["classify-reply-v1",1\],\["classify-reply-v1-failure",1\],\["dispatch-a2-outbox-v1",2\]/u,
+    /if \[\[ "\$\{RETAINED_WORKFLOW_CANDIDATE\}" == "true" \]\]; then[\s\S]*recovered_workflow_function_count=42[\s\S]*recovered_workflow_registry_manifest='\[\["accept-reply-v1",1\],\["accept-reply-v1-failure",1\],\["classify-reply-v1",1\],\["classify-reply-v1-failure",1\],\["dispatch-a2-outbox-v1",2\]/u,
   );
   const retainedManifestMatch = verification.match(
     /recovered_workflow_registry_manifest='([^']+)'/u,
@@ -931,7 +935,7 @@ test("recovers the exact serving workflow registry instead of forcing the new re
     string,
     number,
   ][];
-  assert.equal(retainedManifest.length, 39);
+  assert.equal(retainedManifest.length, 42);
   assert.deepEqual(
     retainedManifest.filter(([id]) =>
       [
@@ -984,4 +988,25 @@ test("allows only the two recorded liveness bootstraps", () => {
     /\. == \{"reason":"initializing","status":"unavailable"\}/u,
   );
   assert.match(workflow, /\. == \{"status":"unavailable"\}/u);
+});
+
+test("forwards scoped Sending policy only to workflow runtime and release preflight", () => {
+  const preflight = step(
+    "Preflight production release configuration",
+    "Preflight production Inngest API",
+  );
+  const deployment = step(
+    "Deploy production workflow candidate",
+    "Check production workflow candidate",
+  );
+  for (const name of ["SENDING_AUTHORITY_POLICY", "SENDING_SCOPED_GRANT_ID"]) {
+    assert.ok(preflight.includes(name + ": ${{ vars." + name + " }}"));
+    assert.ok(deployment.includes(name + ": ${{ vars." + name + " }}"));
+    assert.ok(deployment.includes(`--env="${name}=\${${name}}"`));
+  }
+  const web = step(
+    "Deploy production web candidate",
+    "Check production web candidate",
+  );
+  assert.doesNotMatch(web, /SENDING_AUTHORITY_POLICY|SENDING_SCOPED_GRANT_ID/u);
 });

@@ -115,6 +115,9 @@ async function checkReadiness(request: Request): Promise<Response> {
         config.instantlyProviderExecutionEnabled,
       sendingReleaseEnabled: config.sendingReleaseEnabled,
       snd06InactiveCampaignEnabled: config.snd06InactiveCampaignEnabled,
+      ...(config.triageReplyDrill === undefined
+        ? {}
+        : { triageReplyDrill: config.triageReplyDrill }),
       status: "ready",
     },
     { status: 200, headers: responseHeaders },

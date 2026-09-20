@@ -2,6 +2,9 @@ export const sendingReleaseEffectOperations = Object.freeze([
   "activate",
   "leads_add",
   "lead_resume",
+  "create",
+  "update",
+  "configure_day",
 ] as const);
 
 export type SendingReleaseEffectOperation =
@@ -41,7 +44,11 @@ export type SendingReleaseEffectAdmissionRequest = Readonly<{
 }>;
 
 export type SendingReleaseEffectAdmissionResult =
-  | Readonly<{ outcome: "admitted" | "replayed"; admissionId?: string }>
+  | Readonly<{
+      outcome: "admitted" | "replayed";
+      admissionId?: string;
+      validUntil?: number;
+    }>
   | Readonly<{
       outcome: "denied";
       reason: SendingReleaseEffectAdmissionDenial;
@@ -49,6 +56,8 @@ export type SendingReleaseEffectAdmissionResult =
   | Readonly<{ outcome: "unavailable" }>;
 
 export interface SendingReleaseEffectAdmissionPort {
+  /** Workflow-owned mode. Event payloads cannot broaden admission policy. */
+  readonly admissionPolicy?: "scoped_acceptance_v1";
   admit(
     request: SendingReleaseEffectAdmissionRequest,
   ): Promise<SendingReleaseEffectAdmissionResult>;
@@ -60,15 +69,20 @@ export type SendingReleaseEffectAdmissionFailure =
 
 export function requiresSendingReleaseEffectAdmission(
   operation: string,
+  admissionPolicy?: "scoped_acceptance_v1",
 ): operation is SendingReleaseEffectOperation {
-  return sendingReleaseEffectOperations.some((item) => item === operation);
+  return (
+    admissionPolicy === "scoped_acceptance_v1"
+      ? sendingReleaseEffectOperations
+      : ["activate", "leads_add", "lead_resume"]
+  ).some((item) => item === operation);
 }
 
 export async function admitSendingReleaseEffect(
   port: SendingReleaseEffectAdmissionPort,
   request: SendingReleaseEffectAdmissionRequest,
 ): Promise<
-  | Readonly<{ outcome: "admitted" }>
+  | Readonly<{ outcome: "admitted"; validUntil?: number }>
   | Readonly<{
       outcome: "refused";
       reason: SendingReleaseEffectAdmissionFailure;
@@ -80,9 +94,16 @@ export async function admitSendingReleaseEffect(
       (result.outcome === "admitted" || result.outcome === "replayed") &&
       (result.admissionId === undefined ||
         (typeof result.admissionId === "string" &&
-          result.admissionId.length > 0))
+          result.admissionId.length > 0)) &&
+      (result.validUntil === undefined
+        ? port.admissionPolicy !== "scoped_acceptance_v1"
+        : Number.isSafeInteger(result.validUntil) &&
+          result.validUntil > 0 &&
+          Number.isFinite(new Date(result.validUntil).getTime()))
     )
-      return { outcome: "admitted" };
+      return result.validUntil === undefined
+        ? { outcome: "admitted" }
+        : { outcome: "admitted", validUntil: result.validUntil };
     if (
       result.outcome === "denied" &&
       sendingReleaseEffectAdmissionDenials.some(

@@ -13,8 +13,8 @@ select ok(
   exists (
     select 1
     from app.schema_revisions as revision
-    where revision.revision = '20260920100000'
-      and revision.minimum_runtime_revision = '20260919160000'
+    where revision.revision = '20260920140000'
+      and revision.minimum_runtime_revision = '20260920130000'
       and revision.release_sha is null
   ),
   'the web_search tool revision is additive over the find-companies-tool floor'

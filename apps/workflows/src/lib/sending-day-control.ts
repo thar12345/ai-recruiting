@@ -458,18 +458,28 @@ export function createSendingDayControlRunner(
       | "instantlyApiKey"
       | "instantlyProviderExecutionEnabled"
       | "sendingReleaseEnabled"
+      | "sendingScopedAcceptance"
     >;
     fetchApi: InstantlyFetch;
     store: SendingDayAuthorizationDatabaseStore;
     releaseAdmission?: SendingReleaseEffectAdmissionPort;
     recovery?: SendingDayControlRecovery;
+    scopedStore?: Parameters<typeof bindSendingDayReleaseAuthority>[2];
+    provider?: DayProvider | null;
     sanitizer: CampaignBodySanitizerPort;
     now?: () => Date;
   }>,
 ): ProviderCampaignControlRunner {
   return createProviderCampaignControlRunner({
-    store: bindSendingDayReleaseAuthority(input.store, input.config),
-    provider: createSendingDayProvider(input.config, input.fetchApi),
+    store: bindSendingDayReleaseAuthority(
+      input.store,
+      input.config,
+      input.scopedStore,
+    ),
+    provider:
+      input.provider === undefined
+        ? createSendingDayProvider(input.config, input.fetchApi)
+        : input.provider,
     releaseAdmission:
       input.releaseAdmission ?? unavailableSendingReleaseEffectAdmission,
     ...(input.recovery === undefined ? {} : { recovery: input.recovery }),

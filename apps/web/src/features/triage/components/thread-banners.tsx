@@ -40,6 +40,7 @@ function bannerTone(banner: TriageBanner): Tone {
     case "reopened_after_not_interested":
     case "reply_may_have_sent":
     case "reply_not_sent":
+    case "reply_outcome_unknown":
     case "stop_unconfirmed":
       return "warning";
     case "submitted":
@@ -150,6 +151,12 @@ function BannerText({ banner }: { banner: TriageBanner }) {
               : t(`banners.replyNotSentReason.${banner.reason}`),
         },
       );
+    case "reply_outcome_unknown":
+      return t("banners.replyOutcomeUnknown", {
+        first:
+          triageCandidateFirstName(banner.candidateName) ??
+          t("people.theCandidate"),
+      });
     case "tagged":
       if (banner.tag === "alternate_email") {
         return banner.alternateAddress === null

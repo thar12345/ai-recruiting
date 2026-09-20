@@ -201,6 +201,43 @@ describe("syncSendingInfrastructure", () => {
     assertNoPersonalData("sync telemetry", telemetry.events);
   }
 
+  it("refreshes selected scoped health without configuring or changing any mailbox identity", async () => {
+    report({ firstName: "Provider Name" });
+    const untouched = structuredClone(store.inboxes.get(secondId));
+    const scopedStore = {
+      ...store,
+      listMailboxesForSync: async (
+        input: Parameters<typeof store.listMailboxesForSync>[0],
+      ) =>
+        (await store.listMailboxesForSync(input)).filter(
+          (mailbox) => mailbox.sendingInboxId === firstId,
+        ),
+      loadConnectionStatus: store.loadConnectionStatus,
+      recordConnectionProbe: store.recordConnectionProbe,
+      recordObservation: store.recordObservation,
+      recordProvisioned: store.recordProvisioned,
+    };
+    const result = await run({ observeOnly: true, store: scopedStore });
+    expect(result).toMatchObject({
+      probed: 1,
+      listed: 1,
+      observed: 1,
+      configured: 0,
+      identityPatched: 0,
+    });
+    expect(store.connection).toMatchObject({
+      status: "connected",
+      lastErrorCode: null,
+    });
+    expect(providerCalls()).toEqual([
+      "probe",
+      "readMailboxes",
+      "readWarmupAnalytics",
+    ]);
+    expect(store.inboxes.get(firstId)?.lastHealthSyncAt).not.toBeNull();
+    expect(store.inboxes.get(secondId)).toEqual(untouched);
+  });
+
   it("records a not-configured disconnection and touches nothing without a provider", async () => {
     const result = await run({ provider: null });
 

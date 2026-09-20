@@ -480,6 +480,8 @@ async function reconcile(harness: Harness, now: Date) {
           // phase-1 run drives the real function too.
           sweepStuckTriageReplySends:
             ports.replySends.sweepStuckTriageReplySends,
+          sweepStaleAmbiguousTriageReplySends:
+            ports.replySends.sweepStaleAmbiguousTriageReplySends,
         },
       },
     ),

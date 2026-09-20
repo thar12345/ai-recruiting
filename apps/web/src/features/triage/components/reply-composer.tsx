@@ -11,6 +11,8 @@ import {
 
 import {
   sanitizeTriageReplyBody,
+  triageDraftComplaintTextMaxLength,
+  triageReplyBodyMaxLength,
   type TriageReplyBodyRefusalCode,
 } from "@provena/domain";
 import { LoaderCircleIcon, SparklesIcon } from "lucide-react";
@@ -133,7 +135,7 @@ function bodyProblemText(
     case "empty":
       return t("reply.empty");
     case "too_long":
-      return t("reply.tooLong");
+      return t("reply.tooLong", { max: triageReplyBodyMaxLength });
     case "markup":
       return t("reply.markup");
     case "variable":
@@ -150,6 +152,12 @@ function blockedReason(
       return { companyName: model.thread.companyName, kind: reason };
     case "send_in_flight":
       return { kind: "reply_in_flight" };
+    case "reply_send_disabled":
+      return {
+        kind: reason,
+        mailboxAddress:
+          model.thread.actionRow.replyComposer?.sender?.address ?? null,
+      };
     default:
       return { kind: reason };
   }
@@ -173,7 +181,7 @@ function sendRefusalText(
     case "body_markup":
       return t("reply.markup");
     case "body_too_long":
-      return t("reply.tooLong");
+      return t("reply.tooLong", { max: triageReplyBodyMaxLength });
     case "body_variable":
       return t("reply.variable");
     case "idempotency_conflict":
@@ -194,7 +202,9 @@ function regenerateRefusalText(
     case "reason_required":
       return t("decisions.reasonRequired");
     case "text_too_long":
-      return t("decisions.textTooLong");
+      return t("decisions.textTooLong", {
+        max: triageDraftComplaintTextMaxLength,
+      });
     case "invalid":
       return t("errors.invalid");
     case "not_enabled":
@@ -799,11 +809,14 @@ export function ReplyComposer({
         )}
 
         <div className="flex flex-wrap items-center justify-end gap-2">
+          {/* Both sentences describe what pressing Send does, so they sit in
+              Send's own description rather than at the end of the caption
+              about the composed signature. */}
           <p
             className="type-caption text-muted-foreground sm:mr-auto"
             id={footnoteId}
           >
-            {t("reply.suppressionChecked")}
+            {t("reply.doesNotRestartSequence")} {t("reply.suppressionChecked")}
           </p>
           <Button
             disabled={pending}

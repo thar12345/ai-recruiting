@@ -604,6 +604,7 @@ export {
 export {
   mailboxConfigureEffectName,
   mailboxIdentityEffectName,
+  projectSendingConnectionProbe,
   syncSendingInfrastructure,
   type SendingSyncCounts,
   type SendingSyncTelemetryEventName,
@@ -1501,6 +1502,7 @@ export {
   triageReplySendLostCode,
   triageReplySendRequestRefusals,
   triageReplySendStatuses,
+  triageReplySendUnknownOutcomeCode,
   type AmbiguousTriageReplySendDue,
   type ClaimTriageReplySendPortResult,
   type ListAmbiguousTriageReplySendsDueQuery,
@@ -1516,6 +1518,8 @@ export {
   type SettleTriageReplySendPortResult,
   type SettleUnmatchedAmbiguousTriageReplySendCommand,
   type SettleUnmatchedAmbiguousTriageReplySendPortResult,
+  type SweepStaleAmbiguousTriageReplySendsCommand,
+  type SweepStaleAmbiguousTriageReplySendsResult,
   type SweepStuckTriageReplySendsCommand,
   type SweepStuckTriageReplySendsResult,
   type TriageReplySendClaim,
@@ -1768,3 +1772,6 @@ export {
   type UnmatchedReplyReadPort,
   type UnmatchedReplyStorePort,
 } from "./triage/unmatched.ts";
+
+export { runScopedSendingStop } from "./scoped-sending-stop.ts";
+export type { ScopedSendingStopStore } from "./scoped-sending-stop.ts";

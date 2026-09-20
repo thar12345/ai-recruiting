@@ -283,6 +283,16 @@ workflows, and it stays off on both apps until the owner-run reply spike and
 the TRI-17 drill have passed. Hosted web deploys forward the Triage gates from
 repository variables.
 
+The controlled staging TRI-17 drill is the release-gate exception: under an
+archived-and-drained worker window the operator queues one normal UI reply,
+then arms workflows with the paired `TRIAGE_REPLY_DRILL_SEND_ID` and
+`TRIAGE_REPLY_DRILL_EXPIRES_AT`. Only that durable send can POST; the real
+adapter loses its real 2xx response and times out through ordinary effect and
+history settlement. The at-most-thirty-minute window never opens unrelated
+sends when it expires. Production rejects the selector; absent settings retain
+ordinary gate behavior. This checked mechanism is not evidence the live drill
+passed. See [the staging procedure](docs/plans/scoped-sending-staging.md).
+
 An active Member can request an exact Role-and-enrollment-bound Stop or resume an enrollment
 paused only because its mailbox was unusable. Both append scoped, immutable
 lead-control intent and wait for provider readback rather than projecting success
@@ -1107,7 +1117,7 @@ effect admission before provider-mutating Campaign activation, leads
 add/enrollment and individual lead Resume. It binds the exact current authority
 generation and unexpired evidence to the live provider account connection,
 workspace and worker-derived credential digest, and fences the exact claimed
-control owner and exact claimed provider effect. Campaign
+control owner and exact claimed provider effect. Under general policy,
 create/update/configure, Pause/Stop, reads and reconciliation remain ungated.
 Default composition is unavailable, and no raw provider credential persists or
 crosses an event or job input.
@@ -1855,3 +1865,14 @@ are tested at the appropriate layer, architecture and product contracts still
 hold, relevant docs/status are updated, the final diff contains only intended
 work, and all applicable local and remote checks are green. Report anything not
 run, any remaining uncertainty, and any follow-up explicitly.
+
+### Scoped Sending acceptance under development
+
+A separate default-off `scoped_acceptance_v1` implementation is being verified
+for one campaign/mailbox, up to three frozen recipients and at most nine
+lifetime email obligations. It does not supply general capability evidence.
+Saved-copy approval while paused leaves client review pending; ordinary Resume
+must attest that exact version before positive work. No scoped grant or runtime
+has been activated. See the [implementation plan](docs/plans/scoped-sending-acceptance.md)
+and [proposed ADR 0008](docs/adr/0008-scoped-sending-acceptance.md) for the remaining
+integrated verification and release boundary.

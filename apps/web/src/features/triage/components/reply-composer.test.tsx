@@ -295,7 +295,7 @@ describe("drafting a reply (TS43, flows R2–R4)", () => {
     );
     expect(composer).toHaveTextContent("Re: Founding sales at Warp");
     expect(composer).toHaveTextContent(
-      "Signs off as Sarah Chen, Head of Talent @ Warp. This does not restart the sequence.",
+      "Signs off as Sarah Chen, Head of Talent @ Warp.",
     );
     expect(body(composer)).toHaveFocus();
 
@@ -311,7 +311,7 @@ describe("drafting a reply (TS43, flows R2–R4)", () => {
     expect(body(composer)).toHaveAttribute("placeholder", "Drafting a reply…");
     expect(sendButton(composer)).toBeDisabled();
     expect(sendButton(composer)).toHaveAccessibleDescription(
-      "Suppression is checked again before this goes out.",
+      "This does not restart the sequence. Suppression is checked again before this goes out.",
     );
 
     actions.loadReplyDraftStateAction.mockResolvedValue(
@@ -635,7 +635,7 @@ describe("sending (TS34, TS57, TS58, flows R7, R9–R10)", () => {
     });
     expect(sendButton(composer)).toBeDisabled();
     expect(sendButton(composer)).toHaveAccessibleDescription(
-      "Suppression is checked again before this goes out. Reply is off: this person is suppressed at Warp.",
+      "This does not restart the sequence. Suppression is checked again before this goes out. Reply is off: this person is suppressed at Warp.",
     );
   });
 

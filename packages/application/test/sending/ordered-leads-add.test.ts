@@ -324,6 +324,44 @@ describe("runOrderedLeadsAdd", () => {
     },
   );
 
+  it("does not add after scoped admission expires during its final safety read", async () => {
+    const store = createFakeReleaseStore({
+      batches: [batch({ batchId: "batch-one" })],
+    });
+    let now = clock.now().valueOf();
+    Object.defineProperty(store.store, "admissionPolicy", {
+      value: "scoped_acceptance_v1",
+    });
+    store.store.admit = async () => ({
+      outcome: "admitted",
+      admissionId: "one",
+      validUntil: now + 100,
+    });
+    const check = store.store.checkReleaseSafety;
+    let checks = 0;
+    store.store.checkReleaseSafety = async (input) => {
+      const result = await check(input);
+      if (++checks === 2) now += 100;
+      return result;
+    };
+    const provider = createFakeSendingCampaign({
+      addLeads: [{ interrupt: null, result: acceptedAdd(2) }],
+    });
+    const result = await runOrderedLeadsAdd(
+      { store: store.store, provider: provider.port },
+      command,
+      { now: () => new Date(now) },
+    );
+    expect(result).toMatchObject({
+      outcome: "refused_before_dispatch",
+      reason: "release_authority_authorization_expired",
+    });
+    expect(provider.dispatchesTo("addLeads")).toHaveLength(0);
+    expect(store.callsTo("markLeadsAddDispatched")).toHaveLength(0);
+    expect(store.callsTo("settleNotDispatchedLeadsAdd")).toHaveLength(1);
+    expect(store.callsTo("retryLeadsAddControl")).toHaveLength(0);
+  });
+
   it("retains ambiguity if the final pre-dispatch safety read fails", async () => {
     const store = createFakeReleaseStore({
       batches: [batch({ batchId: "batch-one" })],

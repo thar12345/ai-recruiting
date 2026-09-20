@@ -284,7 +284,7 @@ describe("drafting the note (TS39, TS40, flows S1–S2)", () => {
     expect(within(dialog).getByText("reply")).toBeVisible();
     expect(submitButton(dialog)).toBeEnabled();
     expect(submitButton(dialog)).toHaveAccessibleDescription(
-      "Recorded now. Delivered to the client's Slack when that connection is set up.",
+      "This is recorded now, and delivered to the client's Slack once that connection is set up.",
     );
 
     // Nothing is live any more, so the read is not polled again.

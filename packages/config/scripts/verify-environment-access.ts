@@ -75,6 +75,8 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
   "packages/config/src/a5-scoring-probe.ts",
   "packages/config/src/crust-probe.ts",
   "packages/config/src/backup.ts",
+  "packages/config/src/staging-backup.ts",
+  "packages/config/src/scoped-sending-health.ts",
   "packages/config/src/release.ts",
   "packages/config/src/web-public.ts",
   "packages/config/src/web-readiness.ts",
@@ -87,6 +89,27 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 ]);
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
+  ["scripts/operators/scoped-sending-health.test.ts", new Set(["execPath"])],
+  [
+    "scripts/operators/scoped-sending-health.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
+    "scripts/backup/staging-maintenance-snapshot.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
+    "scripts/backup/staging-maintenance-custody.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
+    "scripts/backup/staging-maintenance-rehearse.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
+    "scripts/operators/scoped-sending-authority.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
   [
     "scripts/providers/crustdata-probe.ts",
     new Set(["argv", "exitCode", "stdin", "stdout"]),
@@ -237,6 +260,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "stderr", "stdout"]),
   ],
   [
+    "scripts/local/verify-triage-reply-send-concurrency.ts",
+    new Set(["argv", "exitCode", "stderr", "stdout"]),
+  ],
+  [
     "scripts/local/verify-triage-acceptance.ts",
     new Set(["argv", "cwd", "execPath"]),
   ],
@@ -295,6 +322,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
 ]);
 
 const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
+  ["scripts/operators/scoped-sending-health-cases.ts", new Set(["fetch"])],
   // The Members refresh owner checks visible overlays and owns one browser timer.
   [
     "apps/web/src/features/outreach/components/members-refresher.tsx",
@@ -373,6 +401,24 @@ function expectedNames(
 }
 
 const expectedDirectReads = new Map<string, ReadonlySet<string>>([
+  [
+    "packages/config/src/scoped-sending-health.ts",
+    new Set([
+      "INSTANTLY_API_KEY",
+      "SUPABASE_PROJECT_REF",
+      "SUPABASE_REGION",
+      "DIRECT_URL",
+      "GITHUB_ACTIONS",
+      "GITHUB_EVENT_NAME",
+      "GITHUB_REF",
+      "GITHUB_REPOSITORY",
+      "PROVENA_GITHUB_ENVIRONMENT",
+      "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
+      "SENDING_RELEASE_ENABLED",
+      "SND06_INACTIVE_CAMPAIGN_ENABLED",
+      "TRIAGE_REPLY_SEND_ENABLED",
+    ]),
+  ],
   ["packages/config/src/a5-scoring-probe.ts", new Set(["OPENAI_API_KEY"])],
   ["packages/config/src/crust-probe.ts", new Set(["CRUSTDATA_API_KEY"])],
   ["apps/web/playwright.shared.ts", new Set(["CI"])],
@@ -486,6 +532,32 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
       "RENDER",
       "VERCEL_ENV",
       "VITEST",
+    ]),
+  ],
+  [
+    "packages/config/src/staging-backup.ts",
+    new Set([
+      "APP_ENV",
+      "APP_VERSION",
+      "GITHUB_REF",
+      "DIRECT_URL",
+      "SUPABASE_PROJECT_REF",
+      "SUPABASE_ORG_ID",
+      "SUPABASE_REGION",
+      "SUPABASE_ACCESS_TOKEN",
+      "INNGEST_API_KEY",
+      "INNGEST_ENVIRONMENT",
+      "VERCEL_TOKEN",
+      "VERCEL_ORG_ID",
+      "VERCEL_WEB_PROJECT_ID",
+      "VERCEL_WORKFLOWS_PROJECT_ID",
+      "VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID",
+      "VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID",
+      "HEALTHCHECK_TOKEN",
+      "SENDING_RELEASE_ENABLED",
+      "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
+      "SND06_INACTIVE_CAMPAIGN_ENABLED",
+      "TRIAGE_REPLY_SEND_ENABLED",
     ]),
   ],
   [

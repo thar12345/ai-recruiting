@@ -910,6 +910,27 @@ describe("recoverStuckTriageReplySends", () => {
     };
   }
 
+  it("recovery honors the exact-send restriction before claiming unrelated queued rows", async () => {
+    const { ports, replyToEmail, store } = recovery(["claimed", "claimed"]);
+    const target = stuck(0, "queued").sendId;
+    const guarded = {
+      ...ports,
+      reply: {
+        ...ports.reply,
+        canDispatch: (sendId: string) => sendId === target,
+      },
+    };
+    await expect(recoverStuckTriageReplySends(guarded)).resolves.toMatchObject({
+      outcomes: { sent: 1, not_enabled: 1 },
+      rowFailures: 0,
+    });
+    expect(store.claimTriageReplySend).toHaveBeenCalledTimes(1);
+    expect(store.claimTriageReplySend).toHaveBeenCalledWith({
+      sendId: target,
+      now,
+    });
+    expect(replyToEmail).toHaveBeenCalledTimes(1);
+  });
   it("drives each stuck send through the worker's claim, sending only what it claims", async () => {
     const { ports, replyToEmail, store } = recovery([
       "claimed",

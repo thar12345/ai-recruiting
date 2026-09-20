@@ -53,10 +53,13 @@ const dispatchTimeoutMilliseconds = 60_000;
  */
 const enrichmentIntegrationTimeoutMilliseconds = 240_000;
 const enrichmentCleanupTimeoutMilliseconds = 75_000;
+// Scoped recovery waits out the real 120-second ambiguous provider-effect lease,
+// in addition to restoring and checking its isolated database.
+const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 41;
+export const workflowRuntimeFunctionCount = 42;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -117,6 +120,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["provision-role-sending-v1", 2],
     ["reconcile-provider-v1", 2],
     ["reconcile-sending-v1", 2],
+    ["recover-scoped-sending-stops-v1", 1],
     ["redact-webhook-payloads-v1", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],
@@ -1516,6 +1520,14 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     );
     // Run direct database/function checks before the dev server's minute
     // triggers can claim either synthetic outbox row.
+    await runWorkflowRuntimeIntegrationChild(
+      "scoped-sending",
+      integrationModuleArguments(
+        "./apps/workflows/testkit/verify-scoped-sending-local.ts",
+        "verifyScopedSendingLocally",
+      ),
+      { timeoutMilliseconds: scopedSendingIntegrationTimeoutMilliseconds },
+    );
     await verifyCompanyBrainRetryDispatch();
     await verifyRoleBrainGeneration();
     await verifyRoleBrainDiff();

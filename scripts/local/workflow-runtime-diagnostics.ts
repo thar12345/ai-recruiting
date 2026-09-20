@@ -25,6 +25,7 @@ export const workflowRuntimeChecks = [
   "enrollment-control",
   "sending-webhook",
   "outreach-production-journey",
+  "scoped-sending",
   "provider-reconcile-preflight",
   "workflows-server-ready",
   "inngest-dev-server-ready",

@@ -299,6 +299,24 @@ Supabase callback, enable Google alone, and run the feature-owned synthetic
 journey. Release readiness and the infrastructure canary do not prove Google
 login or AI output quality.
 
+## Scoped Sending staging maintenance
+
+The separate `scoped_sending_contract_bridge` input supports the exact
+`20260914020000` / `20260908022000` to `20260920010000` / `20260920010000`
+transition. It is staging-only, defaults off, and cannot be combined with the
+historical bridge, empty upgrade or bootstrap inputs. Source readiness,
+canonical/bridge identities, closed Auth and positive Sending/provider gates,
+and archived Inngest admission are checked before migration. The provisioner
+accepts only checked revisions and their reviewed intervening floors on retry.
+
+The [scoped staging runbook](../../docs/plans/scoped-sending-staging.md) owns
+backup/restore proof, cancellation and completed-step evidence, compatible
+forward recovery, and the distinct live acceptance journeys. The archived
+app check does not establish that running work stopped; a canonical alias
+change does not retire immutable worker endpoints. Do not dispatch before
+those existing maintenance requirements have actual evidence. No production
+transition is added.
+
 ## Inspect without revealing values
 
 ```sh

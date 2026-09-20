@@ -282,6 +282,7 @@ describe("campaign contracts over the pinned SDK", () => {
     );
     expect(h.requests[0]?.body).toEqual({
       sequences: COPY.sequences,
+      is_evergreen: false,
       stop_on_reply: true,
       open_tracking: false,
       link_tracking: false,
@@ -1414,4 +1415,73 @@ describe("operation-aware deadlines, refusal and telemetry", () => {
     });
     expect(h.requests).toHaveLength(0);
   });
+});
+
+describe("scoped campaign inventory", () => {
+  it("lists full campaign leads without a contacts filter", async () => {
+    const h = harness(() =>
+      jsonResponse({ items: [lead()], next_starting_after: null }),
+    );
+    const result = await h.adapter.listCampaignLeads!(
+      { ...PAGE, campaignId: CAMPAIGN },
+      context(),
+    );
+    expect(result).toMatchObject({
+      outcome: "accepted",
+      value: { items: [{ id: LEAD }], pagination: "exhausted" },
+    });
+    expect(h.requests[0]?.body).toEqual({ campaign: CAMPAIGN, limit: 10 });
+    expect(h.requests).toHaveLength(1);
+  });
+  it("refuses unfiltered lead rows with unknown campaign ownership", async () => {
+    const h = harness(() =>
+      jsonResponse({
+        items: [lead({ campaign: null })],
+        next_starting_after: null,
+      }),
+    );
+    expect(
+      (
+        await h.adapter.listCampaignLeads!(
+          { ...PAGE, campaignId: CAMPAIGN },
+          context(),
+        )
+      ).outcome,
+    ).not.toBe("accepted");
+    expect(h.requests).toHaveLength(1);
+  });
+  it("lists exact parent subsequences and retains endpoint pagination", async () => {
+    const h = harness(() =>
+      jsonResponse({
+        items: [{ id: LEAD, parent_campaign: CAMPAIGN }],
+        next_starting_after: NEXT,
+      }),
+    );
+    const result = await h.adapter.listCampaignSubsequences!(
+      { ...PAGE, campaignId: CAMPAIGN },
+      context(),
+    );
+    expect(result).toMatchObject({
+      outcome: "accepted",
+      value: {
+        items: [{ id: LEAD, parentCampaignId: CAMPAIGN }],
+        nextCursor: NEXT,
+        pagination: "more",
+      },
+    });
+    expect(h.requests[0]?.url.pathname).toBe("/api/v2/subsequences");
+    expect(h.requests[0]?.url.searchParams.get("parent_campaign")).toBe(
+      CAMPAIGN,
+    );
+  });
+  it.each([undefined, null, false, true])(
+    "preserves evergreen %s without default false",
+    async (value) => {
+      const h = harness(() => jsonResponse(campaign({ is_evergreen: value })));
+      expect(await h.adapter.readCampaign(CAMPAIGN, context())).toMatchObject({
+        outcome: "accepted",
+        value: { evergreen: value ?? null },
+      });
+    },
+  );
 });

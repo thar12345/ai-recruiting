@@ -386,6 +386,46 @@
       "disposition": "migration-recreated"
     },
     {
+      "name": "app.scoped_sending_campaign_bindings",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.scoped_sending_effect_admissions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.scoped_sending_enrollment_bindings",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.scoped_sending_grant_days",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.scoped_sending_grant_members",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.scoped_sending_grant_revocations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.scoped_sending_grants",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.scoped_sending_lead_bindings",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.scoped_sending_stop_obligations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.scoped_sending_stop_receipts",
+      "disposition": "exported"
+    },
+    {
       "name": "app.send_execution_reservations",
       "disposition": "exported"
     },

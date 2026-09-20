@@ -944,8 +944,16 @@ describe("§F action row, §C label control and §K footer", () => {
     expect(reply({}, { availability: phaseTwo })).toEqual(
       off({ kind: "not_available_yet" }),
     );
+    // The gate carries the mailbox a send would have left from, so the reason
+    // can name the inbox to answer from by hand rather than dead-ending.
     expect(reply({}, { replySendEnabled: false })).toEqual(
-      off({ kind: "reply_send_disabled" }),
+      off({
+        kind: "reply_send_disabled",
+        mailboxAddress: "sarah@warpcareers.example",
+      }),
+    );
+    expect(reply({ replyComposer: null }, { replySendEnabled: false })).toEqual(
+      off({ kind: "reply_send_disabled", mailboxAddress: null }),
     );
     expect(reply({ mailboxUsable: false })).toEqual(
       off({ kind: "mailbox_unusable" }),
@@ -1096,6 +1104,39 @@ describe("§F action row, §C label control and §K footer", () => {
       "ai_label",
     ]);
     expect(elsewhere.keptReply).toBeNull();
+  });
+
+  it("an unknown outcome draws its own banner and offers no one-press resend", () => {
+    const view = toTriageThreadView(
+      thread(
+        {},
+        {
+          actionRow: {
+            ...replyReady,
+            latestReplySend: send({
+              bodyText: "Tuesday works.",
+              errorCode: "provider_outcome_unknown",
+              status: "failed",
+            }),
+          },
+          availability: phaseThree,
+        },
+      ),
+      generatedAt,
+      { replySendEnabled: true },
+    );
+
+    // Never TS58: "your reply was not sent" is a claim nobody can make here.
+    expect(view.banners[0]).toEqual({
+      candidateName: "Synthetic Candidate",
+      kind: "reply_outcome_unknown",
+    });
+    // The candidate may already hold the first copy, so the kept text and its
+    // Edit and resend are withheld; Reply itself is on again.
+    expect(view.keptReply).toBeNull();
+    expect(
+      view.footer.kind === "action_row" ? view.footer.buttons.reply : null,
+    ).toEqual({ enabled: true });
   });
 
   it("first names come from the full name's first word", () => {

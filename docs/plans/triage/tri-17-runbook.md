@@ -6,6 +6,8 @@ preconditions, the ambiguous-send drill against the live provider (box 1), the
 Sending reads that prove the reply neither restarts a sequence nor clears a hold
 (box 2), the gate record itself (box 3), and how to stop.
 
+For the combined Sending staging release in [PR #542](https://github.com/provena-eng/provena-os/pull/542), use the [scoped staging runbook](../scoped-sending-staging.md) for the current schema pins, readiness fields, maintenance order and bounded response-loss mechanism. Those instructions supersede §§1.1–1.2 and 2.1 below for that release; the recipient, thread, reconciliation and evidence requirements here still apply. The deployed environment has not yet been upgraded to that path.
+
 The drill sends real mail from a real mailbox to a real recipient. Nothing in
 CI stands in for it. Read this file end to end before setting any gate.
 

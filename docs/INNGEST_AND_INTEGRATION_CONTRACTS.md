@@ -178,7 +178,7 @@ SHA-256 digest from its loaded provider credential; the raw credential is not
 persisted or carried through an event or job input. The database transaction
 binds the exact current authority generation and unexpired evidence to the live
 provider account connection, workspace and digest and fences the exact claimed
-control owner and exact claimed provider effect. Campaign
+control owner and exact claimed provider effect. Under general policy,
 create/update/configure, Pause/Stop, reads and reconciliation remain ungated.
 Default composition supplies the unavailable admission port and fails closed
 before any of the three provider mutations.

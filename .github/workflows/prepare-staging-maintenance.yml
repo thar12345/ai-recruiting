@@ -1,0 +1,121 @@
+name: Prepare staging maintenance
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_project_ref:
+        description: Exact staging Supabase project reference
+        required: true
+        type: string
+      expected_web_deployment_id:
+        description: Exact current canonical staging web deployment ID (dpl_...)
+        required: true
+        type: string
+      expected_workflow_deployment_id:
+        description: Exact current canonical staging workflow deployment ID (dpl_...)
+        required: true
+        type: string
+      maintenance_evidence:
+        description: Private evidence reference for archived app, retired handlers and completed drain
+        required: true
+        type: string
+      workers_drained:
+        description: Exact old staging handlers are retired and all running steps have completed or stopped
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: release-staging
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Restore recorded staging maintenance deployments
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: staging
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    steps:
+      - name: Check out reviewed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require exact main checks and maintenance attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKERS_DRAINED: ${{ inputs.workers_drained }}
+        run: |
+          test "${GITHUB_REF}" = "refs/heads/main"
+          test "${WORKERS_DRAINED}" = "true"
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${GITHUB_SHA}&event=push&per_page=100" | jq --exit-status --arg sha "${GITHUB_SHA}" '
+            [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and .event == "push")] as $runs |
+            all(["CI", "Database"][]; . as $name |
+              [$runs[] | select(.name == $name)] | sort_by(.created_at) | last |
+              .status == "completed" and .conclusion == "success")
+          ' > /dev/null
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install checked dependencies
+        run: |
+          corepack enable pnpm
+          corepack install
+          test "$(pnpm --version)" = "11.24.0"
+          pnpm install --frozen-lockfile
+      - name: Prepare the exact staging maintenance aliases
+        id: prepare
+        env:
+          APP_ENV: staging
+          APP_VERSION: ${{ github.sha }}
+          CONFIRM_PROJECT_REF: ${{ inputs.confirm_project_ref }}
+          EXPECTED_WEB_DEPLOYMENT_ID: ${{ inputs.expected_web_deployment_id }}
+          EXPECTED_WORKFLOW_DEPLOYMENT_ID: ${{ inputs.expected_workflow_deployment_id }}
+          MAINTENANCE_EVIDENCE: ${{ inputs.maintenance_evidence }}
+          WORKERS_DRAINED: ${{ inputs.workers_drained }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_WORKFLOWS_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID }}
+          VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
+          SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
+          TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
+        run: |
+          umask 077
+          jq --null-input --arg project "$CONFIRM_PROJECT_REF" --arg web "$EXPECTED_WEB_DEPLOYMENT_ID" --arg workflows "$EXPECTED_WORKFLOW_DEPLOYMENT_ID" --arg evidence "$MAINTENANCE_EVIDENCE" --arg drained "$WORKERS_DRAINED" '{projectRef:$project,expectedWebDeploymentId:$web,expectedWorkflowDeploymentId:$workflows,maintenanceEvidence:$evidence,workersDrained:($drained == "true")}' > maintenance-request.json
+          node --import tsx -e '
+            const {readFileSync} = require("node:fs");
+            const {prepareStagingMaintenance} = require("./scripts/infrastructure/prepare-staging-maintenance.ts");
+            void prepareStagingMaintenance(JSON.parse(readFileSync("maintenance-request.json", "utf8")))
+              .then(result => console.log(JSON.stringify(result)))
+              .catch(() => { throw new Error("Staging maintenance preparation failed. Keep Auth closed and workers archived; inspect canonical identities before retrying."); });
+          ' > maintenance-result.json
+          cat maintenance-result.json >> "${GITHUB_STEP_SUMMARY}"
+      - name: Record maintenance boundary
+        if: always()
+        run: |
+          {
+            echo "This operation changes only routing to the two recorded staging maintenance deployments."
+            echo "It does not migrate, deploy a new runtime, sync or unarchive Inngest, or capture a backup."
+            echo "On partial failure, retain maintenance wherever already applied; rerun only after verifying current canonical identities."
+            echo "Next: encrypted staging snapshot, local Auth-preserving restore and migration rehearsal, then the reviewed staging schema bridge."
+          } >> "${GITHUB_STEP_SUMMARY}"

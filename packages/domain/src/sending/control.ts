@@ -31,7 +31,10 @@ export type SendingControlSubject =
       transitionKind: SendingControlTransitionKind;
     }>
   | Readonly<{
-      kind: "send_release_batch" | "enrollment_control_transition";
+      kind:
+        | "send_release_batch"
+        | "enrollment_control_transition"
+        | "scoped_sending_stop";
       id: string;
     }>;
 
@@ -103,7 +106,8 @@ function parseSubject(value: unknown): SendingControlSubject | null {
     });
   if (
     (item.kind === "send_release_batch" ||
-      item.kind === "enrollment_control_transition") &&
+      item.kind === "enrollment_control_transition" ||
+      item.kind === "scoped_sending_stop") &&
     exact(item, ["kind", "id"])
   )
     return Object.freeze({ kind: item.kind, id: item.id });
@@ -114,6 +118,7 @@ function subjectAllows(
   subject: SendingControlSubject,
   operation: SendingControlOperation,
 ) {
+  if (subject.kind === "scoped_sending_stop") return operation === "pause";
   if (subject.kind === "send_release_batch") return operation === "leads_add";
   if (subject.kind === "enrollment_control_transition")
     return operation === "lead_stop" || operation === "lead_resume";

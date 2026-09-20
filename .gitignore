@@ -43,3 +43,6 @@ yarn-error.log*
 # Operating systems and local certificates
 .DS_Store
 *.pem
+
+# Operator-owned staging backup identities and encrypted recovery archives
+/.provena-staging-backups/

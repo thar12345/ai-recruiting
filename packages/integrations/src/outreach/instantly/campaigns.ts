@@ -54,8 +54,10 @@ const campaign = z.object({
   link_tracking: z.boolean().nullish(),
   insert_unsubscribe_header: z.boolean().nullish(),
   sequences: sequences.nullish(),
+  is_evergreen: z.boolean().nullish(),
 });
 const safeSwitches = {
+  is_evergreen: false,
   stop_on_reply: true,
   open_tracking: false,
   link_tracking: false,
@@ -112,6 +114,7 @@ function mapCampaign(
     mailboxEmails: raw.email_list ?? null,
     dailyLimit: raw.daily_limit ?? null,
     dailyMaxLeads: raw.daily_max_leads ?? null,
+    evergreen: raw.is_evergreen ?? null,
     day: verifiedDay,
     stopOnReply: raw.stop_on_reply ?? null,
     openTracking: raw.open_tracking ?? null,
@@ -177,6 +180,7 @@ export function createCampaignOperations(
   | "pauseCampaign"
   | "readCampaign"
   | "listCampaigns"
+  | "listCampaignSubsequences"
 > {
   return {
     createCampaign: (input, context) =>
@@ -283,6 +287,37 @@ export function createCampaignOperations(
           tally,
         ),
       ),
+    listCampaignSubsequences: (input, context) =>
+      execute("listCampaignSubsequences", false, context, async (signal) => {
+        const request = requestValue(
+          pageRequest.extend({ campaignId: providerId }),
+          input,
+        );
+        const raw = responseValue(
+          pageSchema(z.object({ id: providerId, parent_campaign: providerId })),
+          await client.campaignSubsequences.list(
+            {
+              parent_campaign: request.campaignId,
+              limit: request.limit,
+              ...(request.cursor === null
+                ? {}
+                : { starting_after: request.cursor }),
+            },
+            { signal },
+          ),
+        );
+        if (
+          raw.items.some((item) => item.parent_campaign !== request.campaignId)
+        )
+          refuseResponse();
+        return mapPage(request, {
+          ...raw,
+          items: raw.items.map((item) => ({
+            id: item.id,
+            parentCampaignId: item.parent_campaign,
+          })),
+        });
+      }),
     listCampaigns: (input, context) =>
       execute("listCampaigns", false, context, async (signal, tally) => {
         const request = requestValue(

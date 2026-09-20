@@ -59,7 +59,7 @@ test("loads the checked production classification", () => {
       name: "app.sending_policy",
     },
   ]);
-  assert.equal(exported.length, 134);
+  assert.equal(exported.length, 144);
   for (const name of [
     "app.contact_bounce_applications",
     "app.crust_token_rate_gate",
@@ -67,6 +67,16 @@ test("loads the checked production classification", () => {
     "app.enrichment_call_gate",
     "app.enrichment_work_items",
     "app.provider_campaign_control_settlement_receipts",
+    "app.scoped_sending_campaign_bindings",
+    "app.scoped_sending_effect_admissions",
+    "app.scoped_sending_enrollment_bindings",
+    "app.scoped_sending_grant_days",
+    "app.scoped_sending_grant_members",
+    "app.scoped_sending_grant_revocations",
+    "app.scoped_sending_grants",
+    "app.scoped_sending_lead_bindings",
+    "app.scoped_sending_stop_obligations",
+    "app.scoped_sending_stop_receipts",
     "app.send_execution_reservations",
     "app.send_release_batch_members",
     "app.send_release_batches",

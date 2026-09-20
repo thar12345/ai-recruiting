@@ -34,6 +34,8 @@ function reasonKey(reason: TriageActionDisabledReason): string {
     case "already_suppressed":
     case "person_suppressed":
       return `${reason.kind}:${reason.companyName ?? ""}`;
+    case "reply_send_disabled":
+      return `${reason.kind}:${reason.mailboxAddress ?? ""}`;
     default:
       return reason.kind;
   }
@@ -56,6 +58,12 @@ export function actionReasonText(
       return t("actions.reason.person_suppressed", {
         company: reason.companyName ?? t("people.thisCompany"),
       });
+    case "reply_send_disabled":
+      return reason.mailboxAddress === null
+        ? t("actions.reason.reply_send_disabledNoMailbox")
+        : t("actions.reason.reply_send_disabled", {
+            address: reason.mailboxAddress,
+          });
     default:
       return t(`actions.reason.${reason.kind}`);
   }

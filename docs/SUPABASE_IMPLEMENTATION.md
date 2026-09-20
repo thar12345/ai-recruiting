@@ -430,12 +430,34 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and both runtime minimums are `20260918222914`, the
-sourcing run execution revision: the web runtime calls
+The checked maximum and both runtime minimums are `20260920140000`, F12's
+`web_search` revision; the database compatibility floor is `20260920130000`,
+F11's `find_companies` revision. The four sourcing chat tool revisions
+`20260920110000` (F9 `preview_people`), `20260920120000` (F10
+`explore_values`), `20260920130000` (F11 `find_companies`) and `20260920140000`
+(F12 `web_search`) were authored against a base that lacked the scoped Sending
+acceptance revision and were re-minted above it when that base merged ahead of
+them, so the first of them records the floor `20260920010000` current in the
+merged base rather than the resolve-tool floor it inherited. Each reshapes a
+door both runtimes call -- the progress and completion writers and
+`load_sourcing_workspace`'s projection -- so each carries both windows forward
+to itself and raises the stored floor to the revision it replaces.
+
+The scoped Sending acceptance revision `20260920010000` adds ten immutable,
+default-deny scope, binding, admission and stop-obligation tables, all included
+in the backup classification. It follows the merged Sourcing and Triage
+migrations rather than rewriting their history. Its protected commands require a
+compatible worker and its floor requires a maintenance cutover of both serving
+apps. The
+sourcing run execution revision `20260918222914` is where both runtimes first
+depended on one bounded run: the web runtime calls
 `private.request_sourcing_run` and `private.load_sourcing_run_results_page`, and
 the worker calls the run's claim, chunk, complete, fail and dead-letter
-commands. That revision is additive and leaves the database compatibility floor
-at `20260918180000`. The shared history budget revision `20260918160000` added
+commands. F8's resolve-tool revision `20260919130000` carried both windows
+forward to itself and raised the stored floor to `20260919120000`, the revision
+it replaces: it adds the two worker-only lookup doors and recreates
+`load_sourcing_workspace` for the `progressDetail` projection the web runtime
+reads. The shared history budget revision `20260918160000` added
 protected Triage admission/cooldown commands, and `20260918180000` bounds the
 connection-wide cooldown at a one-hour horizon and replaces the Triage
 admission's worker-supplied deadline with the budget still left, which the
@@ -445,7 +467,14 @@ quota, and the retired admission signature is dropped. The reply-send recovery
 revision `20260918190000` moves no floor further: it removes no door an older
 build calls, because the due listing keeps performing the same per-send expiry
 and operator-task maintenance it did before, and the new gate-free sweep is an
-addition only a newer worker calls. The floor fails old builds' readiness and ordinary release
+addition only a newer worker calls. The ambiguity-dwell revision
+`20260919150000` moves no window and no floor either, and so restates the floor
+`20260919120000` it inherits. It widens
+one check constraint with a code only its own new sweep writes and adds that
+sweep. An older worker calls neither and behaves exactly as it does today, and
+because the code exists only where a worker built from this revision runs, and
+the release contract promotes both deployables from one commit, no older web
+build can meet it. The floor fails old builds' readiness and ordinary release
 compatibility checks; it does not intercept Inngest requests or stop existing
 work. Before migrating an enabled environment, disable replies, exclude old
 invocation endpoints and drain or stop old workers through a reviewed

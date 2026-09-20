@@ -32,7 +32,7 @@
 -- - an elapsed lease and a send queued a day ago (time passing) and the reply prompt's activation (a
 --   later, separate seed, as suites 135 and 141 activate theirs).
 begin;
-select plan(110);
+select plan(118);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -233,6 +233,12 @@ end $fn$;
 create function pg_temp.age_send(p_send uuid) returns void language plpgsql as $fn$
 begin
   perform pg_temp.age_send_by(p_send, interval '25 hours');
+end $fn$;
+-- Time passing: a send has been ambiguous a while. The protected trigger allows
+-- an ambiguous row to stay ambiguous, and `ambiguous_at` is not frozen intent.
+create function pg_temp.age_ambiguity(p_send uuid, p_age interval) returns void language plpgsql as $fn$
+begin
+  update app.triage_reply_sends set ambiguous_at = now() - p_age where id = p_send;
 end $fn$;
 -- Time passing: a send's lease elapses.
 create function pg_temp.expire_send_lease(p_send uuid) returns void language plpgsql as $fn$
@@ -1687,6 +1693,99 @@ select ok(
     like '%send_row.status <> ''ambiguous''%',
   'recovery and the sweep name the status they exclude, so a status added later is still recovered');
 
+-- ---------------------------------------------------------------------------
+-- An ambiguous send stops waiting once the dwell has passed
+--
+-- Reconciliation only ever counts a pass when it read the whole of the
+-- mailbox's sent history and found no email from that mailbox in the thread.
+-- A near-miss body, two matches, a history it could not read to the end and a
+-- thread with no provider identifier each count nothing, so the send would stay
+-- ambiguous for ever and `triage_reply_sends_one_live_key` would refuse that
+-- candidacy's next reply for good. The dwell is the way out, and it settles the
+-- send without claiming anything about the email.
+--
+-- Slot 26's send is the fixture: ambiguous with a held provider effect row, an
+-- open operator task and no email ever found. Slot 5's is the control -- also
+-- ambiguous with an effect row, but only a moment old.
+-- ---------------------------------------------------------------------------
+
+set local role provena_migrator;
+select pg_temp.age_ambiguity(pg_temp.du('rs-26', 'send_id'), interval '7 hours');
+set local role provena_worker;
+insert into tr select 'dwell-early', to_jsonb(w) from private.sweep_stale_ambiguous_triage_reply_sends(100,
+  now() - interval '2 hours') as w;
+insert into tr select 'dwell', to_jsonb(w) from private.sweep_stale_ambiguous_triage_reply_sends(100, now()) as w;
+insert into tr select 'dwell-again', to_jsonb(w) from private.sweep_stale_ambiguous_triage_reply_sends(100, now()) as w;
+set local role provena_migrator;
+select pg_temp.keep_thread('c26', pg_temp.k('c26'));
+set local role provena_web;
+-- The live key is the candidacy's: the resolved send must have freed it.
+insert into tr select 'rs-26-again', to_jsonb(r) from private.request_triage_reply_send(pg_temp.tid(11), pg_temp.tid(1),
+  pg_temp.k('c26'), pg_temp.kn('c26'), pg_temp.tid(9610), pg_temp.tid(900),
+  'A second reply at slot twenty-six.', null, true) as r;
+set local role provena_migrator;
+
+select ok(
+  (select send_row.status = 'failed' and send_row.error_code = 'provider_outcome_unknown'
+     and send_row.completed_at is not null and send_row.active_candidacy_id is null
+     and send_row.body_text = 'A reply at slot twenty-six.'
+   from app.triage_reply_sends as send_row where send_row.id = pg_temp.du('rs-26', 'send_id'))
+  and pg_temp.dv('rs-26-again', 'outcome') = 'queued',
+  'the dwell settles a send nobody could decide and the candidacy takes a reply again');
+-- Nothing here may read as a delivered email.
+select ok(
+  (select send_row.provider_email_id is null and send_row.provider_thread_id is null
+     and send_row.sent_message_id is null and send_row.sent_at is null
+     and send_row.ambiguous_at is not null and send_row.ambiguous_code = 'provider_timeout'
+   from app.triage_reply_sends as send_row where send_row.id = pg_temp.du('rs-26', 'send_id'))
+  and not exists (select 1 from app.messages as message
+    where message.external_message_id like '%' || pg_temp.du('rs-26', 'send_id')::text || '%')
+  and (select pg_catalog.count(*) = 0 from app.messages as message
+       where message.conversation_id = pg_temp.k('c26') and message.direction = 'outbound'
+         and message.sender_actor_kind = 'member'),
+  'the resolved send records no outbound message, no provider identifier and keeps its ambiguity');
+-- The claimed effect stays held: the outcome was never learned, so nothing may
+-- read it as absent and call again.
+select ok(
+  (select status = 'processing' from app.idempotency_records
+   where scope = 'provider_effect:instantly'
+     and idempotency_key = 'v1|instantly_email_reply|' || pg_temp.du('rs-26', 'send_id')::text)
+  and exists(select 1 from app.operator_tasks
+    where dedupe_key = 'triage_reply_send_ambiguous:' || pg_temp.du('rs-26', 'send_id')::text
+      and status = 'open')
+  and exists(select 1 from app.audit_events
+    where resource_type = 'triage_reply_send' and resource_id = pg_temp.du('rs-26', 'send_id')
+      and action = 'triage.reply_send_failed'
+      and after_json ->> 'errorCode' = 'provider_outcome_unknown'
+      and after_json ->> 'decidedAt' = 'ambiguity_dwell'),
+  'the held provider effect and the operator task stay open, and the audit names the dwell');
+select ok(
+  (pg_temp.d('dwell-early') ->> 'scanned')::integer = 0
+  and (pg_temp.d('dwell') ->> 'scanned')::integer = 1
+  and (pg_temp.d('dwell') ->> 'resolved')::integer = 1
+  and (pg_temp.d('dwell-again') ->> 'scanned')::integer = 0
+  and (select status = 'ambiguous' and completed_at is null
+       from app.triage_reply_sends where id = pg_temp.k('send-5')),
+  'the dwell reads nothing before its time, resolves each send once, and leaves a fresh ambiguity alone');
+set local role provena_worker;
+select throws_ok($$select * from private.sweep_stale_ambiguous_triage_reply_sends(101, now())$$, '22023', null,
+  'the dwell reads at most one hundred sends per call');
+select throws_ok(
+  pg_catalog.format($$select * from private.settle_triage_reply_send(%L, %L, 'failed', 'provider_outcome_unknown')$$,
+    pg_temp.k('send-5'), pg_temp.tid(4545)),
+  '22023', null, 'the worker cannot settle a send with the dwell''s own code');
+set local role provena_migrator;
+select throws_ok(
+  pg_catalog.format($$update app.triage_reply_sends set error_code = 'provider_outcome_unknown' where id = %L$$,
+    pg_temp.k('send-5')),
+  '23514', null, 'the dwell''s code cannot be worn by a send that is not failed');
+select ok(
+  has_function_privilege('provena_worker',
+    'private.sweep_stale_ambiguous_triage_reply_sends(integer,timestamptz)', 'execute')
+  and not has_function_privilege('provena_web',
+    'private.sweep_stale_ambiguous_triage_reply_sends(integer,timestamptz)', 'execute'),
+  'only the worker runs the ambiguity dwell');
+
 -- The Member's reply in the history names who it went to.
 set local role provena_web;
 insert into tr select 'rs-27', to_jsonb(r) from private.request_triage_reply_send(pg_temp.tid(11), pg_temp.tid(1),
@@ -1760,8 +1859,8 @@ select is(
   'not_found,not_found,not_found,not_found',
   'every worker command answers not_found for an unknown send');
 select ok(
-  (select pg_catalog.count(*) = 26 from app.triage_reply_sends)
-  and (select pg_catalog.count(*) = 26 from app.outbox_events where event_type = 'provena/triage-reply.send.requested.v1'),
+  (select pg_catalog.count(*) = 27 from app.triage_reply_sends)
+  and (select pg_catalog.count(*) = 27 from app.outbox_events where event_type = 'provena/triage-reply.send.requested.v1'),
   'exactly one event was written per queued send');
 select ok(
   not exists(select 1 from app.triage_reply_sends as send_row

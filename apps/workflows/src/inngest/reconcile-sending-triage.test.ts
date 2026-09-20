@@ -58,6 +58,9 @@ function triageStore(
     sweepStuckTriageReplySends: vi.fn<
       ReconcileSendingTriageRuntime["store"]["sweepStuckTriageReplySends"]
     >(async () => ({ expired: 0, scanned: 0, tasked: 0 })),
+    sweepStaleAmbiguousTriageReplySends: vi.fn<
+      ReconcileSendingTriageRuntime["store"]["sweepStaleAmbiguousTriageReplySends"]
+    >(async () => ({ resolved: 0, scanned: 0 })),
     ...overrides,
   };
 }
@@ -810,6 +813,56 @@ describe("reconcile-sending-v1 Triage hooks", () => {
     });
   });
 
+  it("stops waiting on stale ambiguous sends while reply sending is unavailable", async () => {
+    const replySend = replySendRuntime(false);
+    const sweep = vi.fn<
+      ReconcileSendingTriageRuntime["store"]["sweepStaleAmbiguousTriageReplySends"]
+    >(async () => ({ resolved: 1, scanned: 4 }));
+    const store = triageStore({ sweepStaleAmbiguousTriageReplySends: sweep });
+    logger.info.mockClear();
+    const { function_ } = reconciler({
+      triage: { config: enabledConfig, replySend, store },
+    });
+
+    const result = await run(function_);
+
+    expect(result.error).toBeUndefined();
+    // Reconciliation is the gated lane, so an environment whose key is gone is
+    // exactly the one where an ambiguous send would otherwise wait for ever.
+    expect(sweep).toHaveBeenCalledWith({ limit: 50, now });
+    expect(
+      replySend.store.listAmbiguousTriageReplySendsDue,
+    ).not.toHaveBeenCalled();
+    expect(loggedReplySend()).toMatchObject({
+      triage_reply_ambiguity_sweep_failed: false,
+      triage_reply_ambiguity_sweep_resolved_count: 1,
+      triage_reply_ambiguity_sweep_scanned_count: 4,
+    });
+  });
+
+  it("reports the ambiguity dwell failing without failing the run", async () => {
+    const store = triageStore({
+      sweepStaleAmbiguousTriageReplySends: vi.fn<
+        ReconcileSendingTriageRuntime["store"]["sweepStaleAmbiguousTriageReplySends"]
+      >(async () => {
+        throw new Error("unavailable");
+      }),
+    });
+    logger.info.mockClear();
+    const { function_ } = reconciler({
+      triage: { config: enabledConfig, store },
+    });
+
+    const result = await run(function_);
+
+    expect(result.error).toBeUndefined();
+    expect(loggedReplySend()).toMatchObject({
+      triage_reply_ambiguity_sweep_failed: true,
+      triage_reply_ambiguity_sweep_resolved_count: 0,
+      triage_reply_ambiguity_sweep_scanned_count: 0,
+    });
+  });
+
   it("sweeps stuck sends with no reply-send runtime composed at all", async () => {
     const store = triageStore();
     logger.info.mockClear();
@@ -821,6 +874,10 @@ describe("reconcile-sending-v1 Triage hooks", () => {
 
     expect(result.error).toBeUndefined();
     expect(store.sweepStuckTriageReplySends).toHaveBeenCalledWith({
+      limit: 50,
+      now,
+    });
+    expect(store.sweepStaleAmbiguousTriageReplySends).toHaveBeenCalledWith({
       limit: 50,
       now,
     });

@@ -2796,7 +2796,7 @@
       "unavailable": {
         "title": "Triage is not available yet",
         "description": "Reply review and actions are not connected in this build. No candidate replies are shown here.",
-        "captureBoundary": "Sending can retain reply facts and pending handoffs, but a recorded reply is not presented as triaged until the separate Triage workflow is implemented."
+        "captureBoundary": "Replies are still recorded against the Role and the candidate's sequence stops, so nothing is lost. You will be able to read them and decide here once reply review is connected."
       },
       "tabs": {
         "ariaLabel": "Reply categories",
@@ -2834,7 +2834,9 @@
           "empty": "No Company or Role matches.",
           "unavailable": "Companies and Roles could not be loaded.",
           "chipRole": "{company}, {role}",
-          "chipClear": "Clear {name}"
+          "chipUnnamed": "Filtered (name unavailable)",
+          "chipClear": "Clear {name}",
+          "chipClearUnnamed": "Clear this filter"
         },
         "search": {
           "label": "Search replies",
@@ -2968,7 +2970,7 @@
           "save": "Save note",
           "saving": "Saving…",
           "saved": "Note saved.",
-          "tooLong": "Keep the note to 500 characters or fewer."
+          "tooLong": "Keep the note to {max, number} characters or fewer."
         },
         "overflow": {
           "label": "More thread actions",
@@ -2981,7 +2983,7 @@
           "detail": "Detail (optional)",
           "address": "Address they gave",
           "addressInvalid": "Enter an email address, like name@example.com.",
-          "detailTooLong": "Keep the detail to 500 characters or fewer.",
+          "detailTooLong": "Keep the detail to {max, number} characters or fewer.",
           "cancel": "Cancel",
           "save": "Save tag",
           "saving": "Saving…"
@@ -3004,7 +3006,7 @@
         "bodyUnavailable": "Message content not yet available. It usually arrives within a few minutes.",
         "sequenceStopped": "Sequence stopped on reply · {date}",
         "alsoWaiting": "Also waiting on {roles} (replied here)",
-        "identityConflict": "One message may belong to this conversation but could not be attached. An operator has been notified.",
+        "identityConflict": "One message may belong to this conversation but could not be attached. Provena has been notified; there is nothing for you to do.",
         "showQuoted": "Show quoted text",
         "hideQuoted": "Hide quoted text",
         "replySentBy": "{name} · {address} · {date} · Reply sent by {member}",
@@ -3039,8 +3041,8 @@
         "reopenedNotInterestedSuppressedNoDate": "Closed as Not interested by {name}. {candidate} is suppressed at {company}, so replies are off. Revoke the suppression on the Company page to write again.",
         "submitted": "Submitted by {name} on {date} · Awaiting client delivery.",
         "submittedNoDate": "Submitted by {name} · Awaiting client delivery.",
-        "stopping": "Stopping at Instantly… We will confirm once the provider agrees.",
-        "stopUnconfirmed": "Instantly has not confirmed the stop after two checks. An operator has been notified.",
+        "stopping": "Stopping at Instantly… We will confirm when the stop goes through.",
+        "stopUnconfirmed": "Instantly has not confirmed the stop after two checks. Provena has been notified; there is nothing for you to do.",
         "taggedAlternate": "Tagged: alternate address · Reply to {address} by hand if you want to continue there.",
         "taggedAlternateNoAddress": "Tagged: alternate address.",
         "tagged": "Tagged: {tag}.",
@@ -3050,6 +3052,7 @@
         "noteTitle": "Submit note",
         "replySending": "Sending your reply…",
         "replyMayHaveSent": "Your reply may have been sent. We are checking with Instantly and will not send it twice.",
+        "replyOutcomeUnknown": "We stopped waiting: Instantly never confirmed your reply and we could not tell whether it went out, so {first} may or may not have it. Check the mailbox before you write again.",
         "replyNotSent": "Your reply was not sent: {reason}. Your text is kept below.",
         "replyNotSentOnly": "Your reply was not sent: {reason}.",
         "replyNotSentReason": {
@@ -3079,7 +3082,8 @@
           "unknown_state": "Decisions are off until this thread's state is known.",
           "submission_in_flight": "Submit is off: a submission is already with the client.",
           "already_suppressed": "Not interested is off: already suppressed at {company}.",
-          "reply_send_disabled": "Reply is off: reply sending is not enabled here.",
+          "reply_send_disabled": "Reply is off: Provena cannot send replies yet. Reply from {address} by hand to answer them.",
+          "reply_send_disabledNoMailbox": "Reply is off: Provena cannot send replies yet. Reply from the mailbox this thread came through by hand to answer them.",
           "mailbox_unusable": "Reply is off: this mailbox is not usable.",
           "provider_disconnected": "Reply is off: Instantly is not connected.",
           "person_suppressed": "Reply is off: this person is suppressed at {company}.",
@@ -3147,8 +3151,8 @@
         "conflict": "{name} changed this thread since you opened it. Reload to continue.",
         "conflictUnnamed": "This thread changed since you opened it. Reload to continue.",
         "staleReason": "A reason from the Role Brain changed. Reload to pick again.",
-        "noSuppressionIdentifier": "{candidate} has no email or LinkedIn on file to suppress, so this cannot close as not interested. Decline instead.",
-        "textTooLong": "Keep it to 2,000 characters or fewer.",
+        "noSuppressionIdentifier": "You cannot close this as not interested: {candidate} has no email address or LinkedIn on file, so there is nothing to suppress. Decline instead.",
+        "textTooLong": "Keep it to {max, number} characters or fewer.",
         "decline": {
           "title": "Decline {candidate} for {role}",
           "description": "A good reply, but not for this Role. {first} stays contactable for other Roles at {company}. Say why so the next person sees it.",
@@ -3175,7 +3179,7 @@
         "description": "Two or three sentences the hiring manager will read. The full email thread and {first}'s LinkedIn go with it. {first}'s email address is held back until the client approves the intro.",
         "noteLabel": "Submit note",
         "notePlaceholder": "Drafting from {first}'s profile and reply…",
-        "noteTooLong": "Keep the note to 4,000 characters or fewer.",
+        "noteTooLong": "Keep the note to {max, number} characters or fewer.",
         "writeItMyself": "Write it myself",
         "groundedIn": "Grounded in:",
         "sources": {
@@ -3215,7 +3219,7 @@
         "confirm": "Submit",
         "pending": "Submitting…",
         "waiting": "Submit turns on when the note is ready.",
-        "recordedNow": "Recorded now. Delivered to the client's Slack when that connection is set up.",
+        "recordedNow": "This is recorded now, and delivered to the client's Slack once that connection is set up.",
         "roleBrainUnapproved": "Submit is off until the Role Brain is approved.",
         "draftNotUsable": "That draft can no longer be used. Your note is kept."
       },
@@ -3227,7 +3231,7 @@
         "drafting": "Drafting a reply…",
         "assistantDraft": "Assistant draft",
         "writeItMyself": "Write it myself",
-        "closing": "Signs off as {name}, {title} @ {company}. This does not restart the sequence.",
+        "closing": "Signs off as {name}, {title} @ {company}.",
         "regenerate": "Regenerate",
         "failed": "Could not draft the reply: {reason}. Write it yourself or try again.",
         "failedNoReason": "Could not draft the reply. Write it yourself or try again.",
@@ -3237,9 +3241,10 @@
         "changed": "This thread changed while you were typing. Read it, then send again.",
         "notSent": "Your reply was not sent. Your text is kept; try again.",
         "empty": "The reply is empty. Write something before sending.",
-        "tooLong": "Keep the reply to 4,000 characters or fewer.",
+        "tooLong": "Keep the reply to {max, number} characters or fewer.",
         "markup": "Write the reply as plain text, without HTML.",
         "variable": "Remove the placeholder in curly braces: nothing fills it in a reply.",
+        "doesNotRestartSequence": "This does not restart the sequence.",
         "suppressionChecked": "Suppression is checked again before this goes out.",
         "discard": "Discard",
         "send": "Send reply",
@@ -3267,7 +3272,7 @@
           "searchUnavailable": "The candidates could not be loaded.",
           "roleUnresolved": "This reply's mailbox belongs to no Role, so there is nobody to link it to.",
           "confirmTitle": "Link this reply to {name}?",
-          "confirmDescription": "{first}'s sequence will be marked replied and stopped, the reply will be labelled, and this address is kept as evidence. This cannot be undone here.",
+          "confirmDescription": "{first}'s sequence will be marked replied and stopped, the reply will be labelled, and this address is kept as evidence. This cannot be undone.",
           "pending": "Linking…",
           "notPublished": "{name} is no longer published on {role}.",
           "connectionMismatch": "This reply came through a different Instantly connection from {name}'s sequence, so it cannot be linked here.",

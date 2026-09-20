@@ -317,6 +317,7 @@ export async function runOrderedLeadsAdd(
       };
     }
 
+    const admissionStartedAt = clock.now().valueOf();
     const admission = await admitSendingReleaseEffect(ports.store, {
       operation: "leads_add",
       providerConnectionId: batch.providerConnectionId,
@@ -350,40 +351,62 @@ export async function runOrderedLeadsAdd(
           };
     }
 
+    if (admission.validUntil !== undefined)
+      context.deadline = new Date(
+        Math.min(context.deadline.valueOf(), admission.validUntil),
+      );
+    const admissionStillLive = () => {
+      const now = clock.now().valueOf();
+      return (
+        Number.isFinite(now) &&
+        now >= admissionStartedAt &&
+        now < context.deadline.valueOf()
+      );
+    };
     let added: SendingCampaignResult<SendingLeadAddReceipt>;
     try {
-      added = await provider.addLeads(
-        {
-          campaignId: batch.providerCampaignExternalId,
-          leads: leadInputs(members),
-        },
-        context,
-        async () => {
-          // Admission can wait on authority/connection locks after the earlier
-          // safety read. Recheck at the adapter's transport boundary so a
-          // suppression, Pause or window close during that wait prevents add.
-          // A named refusal proves non-dispatch; an exception remains unknown.
-          const beforeDispatch = await ports.store.checkReleaseSafety({
-            batchId: batch.batchId,
-          });
-          if (beforeDispatch.reason !== "clear")
-            return {
-              outcome: "not_started" as const,
-              reasonCode: beforeDispatch.reason,
-            };
-          const marked = await ports.store.markLeadsAddDispatched({
-            requestId: command.controlRequestId,
-            ownerToken: claim.ownerToken,
-            ownerGeneration: claim.ownerGeneration,
-          });
-          return marked.outcome === "marked"
-            ? { outcome: "marked" as const }
-            : {
-                outcome: "not_started" as const,
-                reasonCode: `dispatch_marker_${marked.outcome}`,
-              };
-        },
-      );
+      added = !admissionStillLive()
+        ? {
+            outcome: "not_dispatched",
+            reasonCode: "release_authority_authorization_expired",
+          }
+        : await provider.addLeads(
+            {
+              campaignId: batch.providerCampaignExternalId,
+              leads: leadInputs(members),
+            },
+            context,
+            async () => {
+              // Admission can wait on authority/connection locks after the earlier
+              // safety read. Recheck at the adapter's transport boundary so a
+              // suppression, Pause or window close during that wait prevents add.
+              // A named refusal proves non-dispatch; an exception remains unknown.
+              const beforeDispatch = await ports.store.checkReleaseSafety({
+                batchId: batch.batchId,
+              });
+              if (beforeDispatch.reason !== "clear")
+                return {
+                  outcome: "not_started" as const,
+                  reasonCode: beforeDispatch.reason,
+                };
+              if (!admissionStillLive())
+                return {
+                  outcome: "not_started" as const,
+                  reasonCode: "release_authority_authorization_expired",
+                };
+              const marked = await ports.store.markLeadsAddDispatched({
+                requestId: command.controlRequestId,
+                ownerToken: claim.ownerToken,
+                ownerGeneration: claim.ownerGeneration,
+              });
+              return marked.outcome === "marked"
+                ? { outcome: "marked" as const }
+                : {
+                    outcome: "not_started" as const,
+                    reasonCode: `dispatch_marker_${marked.outcome}`,
+                  };
+            },
+          );
     } catch {
       // An exception carries no trustworthy evidence of a non-dispatch.
       await settleAmbiguous(ports.store, command, claim, "provider_unknown");

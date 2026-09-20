@@ -12,11 +12,11 @@ select ok(
   exists (
     select 1
     from app.schema_revisions as revision
-    where revision.revision = '20260919140000'
-      and revision.minimum_runtime_revision = '20260919130000'
+    where revision.revision = '20260920110000'
+      and revision.minimum_runtime_revision = '20260920010000'
       and revision.release_sha is null
   ),
-  'the preview_people tool revision is additive over the resolve-tool floor'
+  'the preview_people tool revision is additive over the scoped Sending floor'
 );
 
 -- ---------------------------------------------------------------------------
