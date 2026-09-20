@@ -367,7 +367,12 @@
       "recordedToolRounds": [
         {
           "tool": "resolve",
-          "calls": [{ "kind": "company", "queries": ["Robinhood"] }],
+          "calls": [
+            {
+              "kind": "company",
+              "queries": ["Robinhood"]
+            }
+          ],
           "results": [
             {
               "query": "Robinhood",
@@ -512,7 +517,9 @@
                     "name": "Synthetic Repair Sample"
                   },
                   "crustdata_person_id": "crust-synthetic-eval-zero-result-1",
-                  "education": { "schools": [] },
+                  "education": {
+                    "schools": []
+                  },
                   "experience": {
                     "employment_details": {
                       "current": [
@@ -526,7 +533,9 @@
                       "past": []
                     }
                   },
-                  "professional_network": { "profile_picture_permalink": null },
+                  "professional_network": {
+                    "profile_picture_permalink": null
+                  },
                   "social_handles": {
                     "professional_network_identifier": {
                       "profile_url": "https://www.linkedin.com/in/synthetic-repair-sample"
@@ -606,7 +615,9 @@
                     "name": "Synthetic Broad Sample"
                   },
                   "crustdata_person_id": "crust-synthetic-eval-broad-1",
-                  "education": { "schools": [] },
+                  "education": {
+                    "schools": []
+                  },
                   "experience": {
                     "employment_details": {
                       "current": [
@@ -620,7 +631,9 @@
                       "past": []
                     }
                   },
-                  "professional_network": { "profile_picture_permalink": null },
+                  "professional_network": {
+                    "profile_picture_permalink": null
+                  },
                   "social_handles": {
                     "professional_network_identifier": {
                       "profile_url": "https://www.linkedin.com/in/synthetic-broad-sample"
@@ -700,7 +713,9 @@
                     "name": "Synthetic Junior Sample"
                   },
                   "crustdata_person_id": "crust-synthetic-eval-junior-1",
-                  "education": { "schools": [] },
+                  "education": {
+                    "schools": []
+                  },
                   "experience": {
                     "employment_details": {
                       "current": [
@@ -714,7 +729,9 @@
                       "past": []
                     }
                   },
-                  "professional_network": { "profile_picture_permalink": null },
+                  "professional_network": {
+                    "profile_picture_permalink": null
+                  },
                   "social_handles": {
                     "professional_network_identifier": {
                       "profile_url": "https://www.linkedin.com/in/synthetic-junior-sample"
@@ -770,7 +787,9 @@
                     "name": "Synthetic Leader Sample"
                   },
                   "crustdata_person_id": "crust-synthetic-eval-leader-1",
-                  "education": { "schools": [] },
+                  "education": {
+                    "schools": []
+                  },
                   "experience": {
                     "employment_details": {
                       "current": [
@@ -784,7 +803,9 @@
                       "past": []
                     }
                   },
-                  "professional_network": { "profile_picture_permalink": null },
+                  "professional_network": {
+                    "profile_picture_permalink": null
+                  },
                   "social_handles": {
                     "professional_network_identifier": {
                       "profile_url": "https://www.linkedin.com/in/synthetic-leader-sample"
@@ -818,6 +839,253 @@
               "values": ["Senior", "Director", "Vice President"],
               "companyIds": null,
               "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "niche_title_founding_ae",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [
+        {
+          "ordinal": 0,
+          "section": "must_have",
+          "text": "Founding sales experience closing enterprise deals."
+        }
+      ],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "Find founding AEs",
+      "recordedToolRounds": [
+        {
+          "tool": "explore_values",
+          "calls": [
+            {
+              "field": "current_title",
+              "query": "founding"
+            }
+          ],
+          "results": [
+            {
+              "values": [
+                "Founding Partner",
+                "Founding Member",
+                "Founding Engineer",
+                "Founding Director",
+                "Founding Board Member",
+                "Founding President",
+                "Founding Principal",
+                "Founding Software Engineer",
+                "Founding Executive Director",
+                "Founding Team",
+                "Founding Account Executive",
+                "Founding Product Designer",
+                "Founding Designer",
+                "Founding Editor",
+                "Founding CEO",
+                "Founding GTM",
+                "Founding Investor",
+                "Founding SDR",
+                "Founding Trustee",
+                "Founding Recruiter",
+                "Founding Artistic Director",
+                "Founding Consultant",
+                "Founding Product Engineer",
+                "Founding Business Development Representative",
+                "Founding and Managing Partner"
+              ]
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": ["\"AE\" means Account Executive."],
+        "reply": "I searched for these exact titles: Founding Account Executive, Founding SDR.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_title",
+              "mode": "include",
+              "values": ["Founding Account Executive", "Founding SDR"],
+              "companyIds": null,
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "seniority_wording_mapped",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "junior folks only, not managers",
+      "recordedToolRounds": [
+        {
+          "tool": "explore_values",
+          "calls": [
+            {
+              "field": "current_seniority",
+              "query": null
+            }
+          ],
+          "results": [
+            {
+              "values": [
+                "CXO",
+                "Director",
+                "Entry Level",
+                "Entry Level Manager",
+                "Experienced Manager",
+                "In Training",
+                "Owner / Partner",
+                "Senior",
+                "Strategic",
+                "Vice President"
+              ]
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "Mapped \"junior\" to the dataset's Entry Level seniority value."
+        ],
+        "reply": "I set up a search for Entry Level seniority.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_seniority",
+              "mode": "include",
+              "values": ["Entry Level"],
+              "companyIds": null,
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "function_mapping_explored",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "target growth marketing folks",
+      "recordedToolRounds": [
+        {
+          "tool": "explore_values",
+          "calls": [
+            {
+              "field": "current_function",
+              "query": null
+            }
+          ],
+          "results": [
+            {
+              "values": [
+                "Engineering",
+                "Sales",
+                "Consulting",
+                "Marketing",
+                "Operations",
+                "Finance",
+                "Research",
+                "Customer Success and Support",
+                "Arts and Design",
+                "Human Resources",
+                "Legal",
+                "Product Management"
+              ]
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "Mapped \"growth marketing\" to the dataset's Marketing function."
+        ],
+        "reply": "I set up a search for the Marketing function.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_function",
+              "mode": "include",
+              "values": ["Marketing"],
+              "companyIds": null,
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "unsupported_field_read_as_tool_error",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "at least ten years of experience",
+      "recordedToolRounds": [
+        {
+          "tool": "explore_values",
+          "calls": [
+            {
+              "field": "years_of_experience",
+              "query": null
+            }
+          ],
+          "results": [
+            {
+              "status": "unsupported_field",
+              "supportedFields": [
+                "current_title",
+                "current_seniority",
+                "current_function"
+              ]
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "years_of_experience does not support looking up example values, so it was set directly as a numeric bound."
+        ],
+        "reply": "I set up a search for people with at least ten years of experience.",
+        "spec": {
+          "filters": [
+            {
+              "field": "years_of_experience",
+              "mode": "include",
+              "values": null,
+              "companyIds": null,
+              "min": 10,
               "max": null,
               "radiusKm": null
             }

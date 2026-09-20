@@ -2,11 +2,15 @@ import { readFileSync } from "node:fs";
 
 import {
   runSourcingChatTurn,
+  unavailableSourcingExploreValues,
   unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
   type CompleteSourcingChatTurnCommand,
   type SourcingChatTurnClaim,
   type SourcingChatTurnPort,
+  type SourcingExploreValuesOutcome,
+  type SourcingExploreValuesPort,
+  type SourcingExploreValuesRequest,
   type SourcingPeoplePreviewOutcome,
   type SourcingPeoplePreviewPort,
   type SourcingResolvePort,
@@ -118,6 +122,30 @@ const fixtureSchema = z.strictObject({
                   // `normalizeSourcingSearchRows` may open one.
                   profiles: z.array(z.unknown()),
                 }),
+              ),
+            }),
+            // F10 (PRO-260): a `results` entry is either an `answered` value
+            // list or a named status. A `status` entry is documentary only
+            // when it is `unsupported_field` -- the real executor refuses
+            // that field with no provider call at all, so `explorePortFor`
+            // below never looks such an entry up; `rejected`/`unavailable`
+            // entries are genuine fake-port answers.
+            z.strictObject({
+              tool: z.literal("explore_values"),
+              calls: z.array(
+                z.strictObject({
+                  field: z.string().min(1),
+                  query: z.string().min(1).nullable(),
+                }),
+              ),
+              results: z.array(
+                z.union([
+                  z.strictObject({ values: z.array(z.string().min(1)) }),
+                  z.strictObject({
+                    status: z.string().min(1),
+                    supportedFields: z.array(z.string().min(1)).optional(),
+                  }),
+                ]),
               ),
             }),
           ]),
@@ -244,12 +272,18 @@ type PreviewRound = Extract<
   NonNullable<EvaluationCase["recordedToolRounds"]>[number],
   { tool: "preview_people" }
 >;
+type ExploreRound = Extract<
+  NonNullable<EvaluationCase["recordedToolRounds"]>[number],
+  { tool: "explore_values" }
+>;
 
 /** Plays every recorded tool round's calls as `function_call` output items,
  * one round per invocation, before answering with `recordedOutput` on the
  * final call -- exactly the shape the real adapter loop drives. F9
  * (PRO-259): each round's own `tool` names the call the real executor routes
- * on, exactly as the real adapter forwards the model-supplied name. */
+ * on, exactly as the real adapter forwards the model-supplied name. F10
+ * (PRO-260) adds a third branch, outside the two-tool ternary, for
+ * `explore_values` rounds. */
 function senderFor(testCase: EvaluationCase) {
   const rounds = testCase.recordedToolRounds ?? [];
   let roundIndex = 0;
@@ -261,27 +295,39 @@ function senderFor(testCase: EvaluationCase) {
         // Narrow before mapping: `round.calls`' own type is fixed by `round`
         // at the point `.map` is called, so branching inside the callback
         // (after the array type is already the union) leaves `call` itself
-        // still the union of both tools' shapes.
-        const output =
-          round.tool === "resolve"
-            ? round.calls.map((call, index) => ({
-                arguments: JSON.stringify({
-                  kind: call.kind,
-                  queries: call.queries,
-                }),
-                call_id: `eval-round-${roundIndex}-call-${index}`,
-                name: round.tool,
-                type: "function_call" as const,
-              }))
-            : round.calls.map((call, index) => ({
-                arguments: JSON.stringify({
-                  sample: call.sample,
-                  spec: call.spec,
-                }),
-                call_id: `eval-round-${roundIndex}-call-${index}`,
-                name: round.tool,
-                type: "function_call" as const,
-              }));
+        // still the union of every tool's shape.
+        let output;
+        if (round.tool === "resolve") {
+          output = round.calls.map((call, index) => ({
+            arguments: JSON.stringify({
+              kind: call.kind,
+              queries: call.queries,
+            }),
+            call_id: `eval-round-${roundIndex}-call-${index}`,
+            name: round.tool,
+            type: "function_call" as const,
+          }));
+        } else if (round.tool === "preview_people") {
+          output = round.calls.map((call, index) => ({
+            arguments: JSON.stringify({
+              sample: call.sample,
+              spec: call.spec,
+            }),
+            call_id: `eval-round-${roundIndex}-call-${index}`,
+            name: round.tool,
+            type: "function_call" as const,
+          }));
+        } else {
+          output = round.calls.map((call, index) => ({
+            arguments: JSON.stringify({
+              field: call.field,
+              query: call.query,
+            }),
+            call_id: `eval-round-${roundIndex}-call-${index}`,
+            name: round.tool,
+            type: "function_call" as const,
+          }));
+        }
         return Promise.resolve({
           error: null,
           incomplete_details: null,
@@ -373,6 +419,53 @@ function previewPortFor(testCase: EvaluationCase): SourcingPeoplePreviewPort {
   });
 }
 
+/** F10 (PRO-260): a fake explore port keyed by `(field, query)` rather than a
+ * positional queue -- unlike `resolve`/`preview_people`, one recorded round
+ * can legitimately include a call the real executor never dispatches to the
+ * port at all (an unsupported field, refused before any call), so a flat
+ * queue could misalign. A case with no recorded explore rounds gets the
+ * literal `unavailableSourcingExploreValues` sentinel, so the tool is simply
+ * absent from the offered set exactly as it is when no explore port is
+ * configured. */
+function explorePortFor(testCase: EvaluationCase): SourcingExploreValuesPort {
+  const rounds = (testCase.recordedToolRounds ?? []).filter(
+    (round): round is ExploreRound => round.tool === "explore_values",
+  );
+  if (rounds.length === 0) return unavailableSourcingExploreValues;
+  const outcomeByKey = new Map<string, SourcingExploreValuesOutcome>();
+  for (const round of rounds) {
+    round.calls.forEach((call, index) => {
+      const result = round.results[index];
+      if (result === undefined) return;
+      const key = `${call.field}|${call.query ?? ""}`;
+      if ("values" in result) {
+        outcomeByKey.set(
+          key,
+          Object.freeze({
+            outcome: "answered" as const,
+            values: result.values,
+          }),
+        );
+      } else if (
+        result.status === "rejected" ||
+        result.status === "unavailable"
+      ) {
+        outcomeByKey.set(key, Object.freeze({ outcome: result.status }));
+      }
+      // Any other recorded status (e.g. "unsupported_field") is documentary
+      // only: the real executor refuses that field before ever calling this
+      // port, so no lookup for that key is ever performed.
+    });
+  }
+  return Object.freeze({
+    exploreValues: async (
+      request: SourcingExploreValuesRequest,
+    ): Promise<SourcingExploreValuesOutcome> =>
+      outcomeByKey.get(`${request.field}|${request.query ?? ""}`) ??
+      Object.freeze({ outcome: "unavailable" as const }),
+  });
+}
+
 const clock = Object.freeze({
   now: () => new Date("2026-09-18T00:00:00.000Z"),
 });
@@ -384,6 +477,7 @@ async function runCase(testCase: EvaluationCase) {
     port,
     agent,
     {
+      explore: explorePortFor(testCase),
       preview: previewPortFor(testCase),
       resolve: resolvePortFor(testCase),
     },
@@ -408,7 +502,7 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
     expect(fixture.recording.status).toBe("provisional_hand_authored");
   });
 
-  it("covers exactly the reviewed ten cases", () => {
+  it("covers exactly the reviewed fourteen cases", () => {
     expect(fixture.cases.map(({ id }) => id)).toEqual([
       "easy",
       "edit",
@@ -420,6 +514,10 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
       "zero_result_repaired_from_remark",
       "over_broad_pool_warned",
       "samples_contradict_intent_tightened",
+      "niche_title_founding_ae",
+      "seniority_wording_mapped",
+      "function_mapping_explored",
+      "unsupported_field_read_as_tool_error",
     ]);
   });
 
@@ -569,6 +667,7 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
       port,
       agent,
       {
+        explore: explorePortFor(testCase),
         preview: previewPortFor(testCase),
         resolve: resolvePortFor(testCase),
       },
@@ -681,5 +780,101 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
     expect(
       spec.filters.some((filter) => filter.field === "current_seniority"),
     ).toBe(true);
+  });
+
+  it("F10 (PRO-260): 'founding AEs' explores current_title and uses only titles the tool returned", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "niche_title_founding_ae",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(result.toolCallCount).toBe(1);
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      filters: { field: string; values: readonly string[] }[];
+    };
+    const titleFilter = spec.filters.find(
+      (filter) => filter.field === "current_title",
+    );
+    expect(titleFilter).toBeDefined();
+    expect(titleFilter?.values).toContain("Founding Account Executive");
+    const exploreRound = testCase.recordedToolRounds!.find(
+      (round) => round.tool === "explore_values",
+    )!;
+    const exploredValues =
+      "values" in exploreRound.results[0]!
+        ? exploreRound.results[0].values
+        : [];
+    for (const value of titleFilter?.values ?? []) {
+      expect(exploredValues).toContain(value);
+    }
+    // The reply names the values it chose (the acceptance criterion).
+    expect(command.agentReply).toMatch(/Founding Account Executive/);
+  });
+
+  it("F10 (PRO-260): seniority wording is mapped to the dataset's real vocabulary via explore_values", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "seniority_wording_mapped",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(result.toolCallCount).toBe(1);
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      filters: { field: string; values: readonly string[] }[];
+    };
+    const seniorityFilter = spec.filters.find(
+      (filter) => filter.field === "current_seniority",
+    );
+    expect(seniorityFilter).toBeDefined();
+    expect(seniorityFilter?.values).toEqual(["Entry Level"]);
+  });
+
+  it("F10 (PRO-260): a function phrase is mapped to the dataset's real vocabulary via explore_values", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "function_mapping_explored",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(result.toolCallCount).toBe(1);
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      filters: { field: string; values: readonly string[] }[];
+    };
+    const functionFilter = spec.filters.find(
+      (filter) => filter.field === "current_function",
+    );
+    expect(functionFilter).toBeDefined();
+    expect(functionFilter?.values).toEqual(["Marketing"]);
+  });
+
+  it("F10 (PRO-260): an unsupported field reads as a tool error, and the turn still succeeds", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "unsupported_field_read_as_tool_error",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(result.toolCallCount).toBe(1);
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      filters: { field: string; min: number | null }[];
+    };
+    const experienceFilter = spec.filters.find(
+      (filter) => filter.field === "years_of_experience",
+    );
+    expect(experienceFilter).toBeDefined();
+    expect(experienceFilter?.min).toBeGreaterThanOrEqual(10);
   });
 });

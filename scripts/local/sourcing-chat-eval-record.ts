@@ -4,9 +4,14 @@ import { pathToFileURL } from "node:url";
 
 import {
   createSourcingChatToolExecutor,
+  unavailableSourcingExploreValues,
   unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
   type SourcingChatAgentPort,
+  type SourcingExploreValuesCallContext,
+  type SourcingExploreValuesOutcome,
+  type SourcingExploreValuesPort,
+  type SourcingExploreValuesRequest,
   type SourcingPeoplePreviewCallContext,
   type SourcingPeoplePreviewOutcome,
   type SourcingPeoplePreviewPort,
@@ -15,6 +20,7 @@ import {
   type SourcingResolvePort,
 } from "@provena/application";
 import {
+  sourcingFieldCatalogRow,
   sourcingSearchSpecSchema,
   type SourcingResolveKind,
 } from "@provena/contracts";
@@ -282,6 +288,53 @@ async function localSourcingChatPreview(): Promise<SourcingPeoplePreviewPort> {
 }
 
 /**
+ * F10 (PRO-260). The same small anti-corruption shape
+ * `apps/workflows/src/lib/sourcing-chat-explore.ts` composes, duplicated
+ * here for the same reason `localSourcingChatResolve` is: this script lives
+ * outside any deployable app.
+ */
+async function localSourcingChatExplore(): Promise<SourcingExploreValuesPort> {
+  const { apiKey } = (
+    await import("@provena/config/crust-probe")
+  ).loadCrustProbeConfig();
+  if (apiKey === undefined) return unavailableSourcingExploreValues;
+
+  const autocomplete = createCrustSearchAutocomplete({
+    apiKey,
+    fetchApi: fetch,
+  });
+
+  return Object.freeze({
+    async exploreValues(
+      request: SourcingExploreValuesRequest,
+      context: SourcingExploreValuesCallContext,
+    ): Promise<SourcingExploreValuesOutcome> {
+      const providerPath = sourcingFieldCatalogRow(request.field).providerPath;
+      if (typeof providerPath !== "string") {
+        return Object.freeze({ outcome: "unavailable" as const });
+      }
+      const outcome = await autocomplete.explore(
+        { fieldPath: providerPath, query: request.query ?? "" },
+        context,
+      );
+      if (outcome.outcome === "accepted") {
+        return Object.freeze({
+          outcome: "answered" as const,
+          values: outcome.value,
+        });
+      }
+      if (
+        outcome.outcome === "failed" &&
+        outcome.errorCode === "provider_invalid_request"
+      ) {
+        return Object.freeze({ outcome: "rejected" as const });
+      }
+      return Object.freeze({ outcome: "unavailable" as const });
+    },
+  });
+}
+
+/**
  * F9 (PRO-259). This recording run has no live job or claim to fence
  * against -- it is a one-shot script, not a worker attempt -- so its own
  * executor port always admits and records progress as an inert no-op rather
@@ -307,10 +360,12 @@ async function recordLive(fixture: Fixture, expectedCommit: string) {
   const agent: SourcingChatAgentPort = createOpenAISourcingChatAgent(apiKey);
   const resolve = await localSourcingChatResolve();
   const preview = await localSourcingChatPreview();
+  const explore = await localSourcingChatExplore();
   const clock = { now: () => new Date() };
   const toolsConfigured =
     resolve !== unavailableSourcingResolve ||
-    preview !== unavailableSourcingPeoplePreview;
+    preview !== unavailableSourcingPeoplePreview ||
+    explore !== unavailableSourcingExploreValues;
 
   const recordedCases: FixtureCase[] = [];
   const latencies: {
@@ -332,6 +387,7 @@ async function recordLive(fixture: Fixture, expectedCommit: string) {
             jobId: `local-${testCase.id}`,
           },
           clock,
+          explore,
           port: alwaysAdmittingExecutorPort,
           preview,
           resolve,
