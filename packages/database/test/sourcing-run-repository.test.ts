@@ -299,6 +299,7 @@ describe("loadSourcingRunResultsPage", () => {
         failureCode: null,
         hasNext: false,
         hasPrevious: false,
+        judgementCriteriaCount: 1,
         netNewCount: 1,
         outcome: "loaded",
         requestedBatchSize: 300,
@@ -309,11 +310,13 @@ describe("loadSourcingRunResultsPage", () => {
           currentTitle: "AE",
           eligibility: "eligible",
           fullName: "Jane Doe",
+          fullyScored: true,
           headline: "Sales",
           linkedinUrl: "https://www.linkedin.com/in/jane-doe",
           matchRank: 1,
           matchScore: 82.5,
           providerRank: 1,
+          rankingReason: "Built payments infrastructure.",
           signalScores: {
             criteria: [],
             facts: {
@@ -327,6 +330,7 @@ describe("loadSourcingRunResultsPage", () => {
             judgementPending: 0,
             schemaVersion: 1,
           },
+          tier: 1,
         },
         runCompletedAt: new Date("2026-09-18T00:12:00.000Z"),
         runCreatedAt: new Date("2026-09-18T00:11:00.000Z"),
@@ -341,11 +345,18 @@ describe("loadSourcingRunResultsPage", () => {
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]).toMatchObject({
       fullName: "Jane Doe",
+      fullyScored: true,
       matchRank: 1,
       matchScore: 82.5,
       providerRank: 1,
+      rankingReason: "Built payments infrastructure.",
+      tier: 1,
     });
-    expect(result.run).toMatchObject({ id: ids.run, status: "completed" });
+    expect(result.run).toMatchObject({
+      id: ids.run,
+      judgementCriteriaCount: 1,
+      status: "completed",
+    });
   });
 
   it("maps an empty page (loaded, null rowJson) to zero rows", async () => {
@@ -354,6 +365,7 @@ describe("loadSourcingRunResultsPage", () => {
         failureCode: null,
         hasNext: false,
         hasPrevious: false,
+        judgementCriteriaCount: 0,
         netNewCount: 0,
         outcome: "loaded",
         requestedBatchSize: 300,
@@ -376,6 +388,7 @@ describe("loadSourcingRunResultsPage", () => {
         failureCode: null,
         hasNext: null,
         hasPrevious: null,
+        judgementCriteriaCount: null,
         netNewCount: null,
         outcome: "no_completed_run",
         requestedBatchSize: null,

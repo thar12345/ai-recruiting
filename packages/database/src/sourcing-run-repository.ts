@@ -291,7 +291,11 @@ function mapComplete(value: unknown): CompleteSourcingRunPortResult {
       runId: null,
     });
   }
-  if (row.outcome !== "completed" && row.outcome !== "replayed") {
+  if (
+    row.outcome !== "completed" &&
+    row.outcome !== "evaluating" &&
+    row.outcome !== "replayed"
+  ) {
     throw new Error("Invalid sourcing run completion result.");
   }
   const runId = readUuid(row.runId);
@@ -309,6 +313,7 @@ const resultsPageKeys = [
   "failureCode",
   "hasNext",
   "hasPrevious",
+  "judgementCriteriaCount",
   "netNewCount",
   "outcome",
   "requestedBatchSize",
@@ -370,6 +375,15 @@ function readResultRow(value: unknown): SourcingRunResultRow {
   if (value.matchScore !== null && typeof value.matchScore !== "number") {
     throw new Error("Invalid sourcing run result row.");
   }
+  if (value.tier !== null && typeof value.tier !== "number") {
+    throw new Error("Invalid sourcing run result row.");
+  }
+  if (value.rankingReason !== null && typeof value.rankingReason !== "string") {
+    throw new Error("Invalid sourcing run result row.");
+  }
+  if (typeof value.fullyScored !== "boolean") {
+    throw new Error("Invalid sourcing run result row.");
+  }
   const signalScores = readSignalScores(value.signalScores);
   return Object.freeze({
     candidacyId,
@@ -381,13 +395,17 @@ function readResultRow(value: unknown): SourcingRunResultRow {
       typeof value.currentTitle === "string" ? value.currentTitle : null,
     eligibility: value.eligibility as SourcingRunResultRow["eligibility"],
     fullName: value.fullName,
+    fullyScored: value.fullyScored,
     headline: typeof value.headline === "string" ? value.headline : null,
     linkedinUrl:
       typeof value.linkedinUrl === "string" ? value.linkedinUrl : null,
     matchRank: value.matchRank,
     matchScore: value.matchScore,
     providerRank: value.providerRank,
+    rankingReason:
+      typeof value.rankingReason === "string" ? value.rankingReason : null,
     signalScores,
+    tier: typeof value.tier === "number" ? value.tier : null,
   });
 }
 
@@ -418,6 +436,7 @@ function mapResultsPage(value: unknown): LoadSourcingRunResultsPagePortResult {
     typeof first.requestedBatchSize !== "number" ||
     typeof first.returnedCount !== "number" ||
     typeof first.netNewCount !== "number" ||
+    typeof first.judgementCriteriaCount !== "number" ||
     typeof first.hasPrevious !== "boolean" ||
     typeof first.hasNext !== "boolean" ||
     runCreatedAt === null
@@ -431,6 +450,7 @@ function mapResultsPage(value: unknown): LoadSourcingRunResultsPagePortResult {
     failureCode:
       typeof first.failureCode === "string" ? first.failureCode : null,
     id: runId,
+    judgementCriteriaCount: first.judgementCriteriaCount,
     netNewCount: first.netNewCount,
     returnedCount: first.returnedCount,
     runNumber: first.runNumber,
@@ -693,7 +713,9 @@ export function createSourcingRunRepository(
             returned_count as "returnedCount",
             net_new_count as "netNewCount", failure_code as "failureCode",
             run_created_at as "runCreatedAt",
-            run_completed_at as "runCompletedAt", row_json as "rowJson",
+            run_completed_at as "runCompletedAt",
+            judgement_criteria_count as "judgementCriteriaCount",
+            row_json as "rowJson",
             has_previous as "hasPrevious", has_next as "hasNext"
           from private.load_sourcing_run_results_page(
             ${identifiers[0]}::pg_catalog.uuid,
