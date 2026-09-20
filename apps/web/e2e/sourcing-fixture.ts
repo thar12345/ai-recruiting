@@ -1,8 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { scoreSourcingRunRows } from "@provena/application";
+import {
+  blendSourcingJudgement,
+  scoreSourcingRunRows,
+} from "@provena/application";
 import { sourcingSearchSpecSchema } from "@provena/contracts";
+import type {
+  SourcingProfileJudgementVerdict,
+  SourcingSignalScores,
+} from "@provena/contracts";
 import type { RoleBrainCoverage, RoleBrainSection } from "@provena/domain";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
@@ -613,19 +620,235 @@ export async function settleQueuedSourcingRun(
       const result = completed.rows[0];
       if (
         result === undefined ||
-        result.outcome !== "completed" ||
+        // F13 (PRO-263): a pinned version with a judgement ranking criterion
+        // moves to "evaluating" instead of completing outright -- this
+        // helper stops there; `settleSourcingRunEvaluation` finishes it.
+        (result.outcome !== "completed" && result.outcome !== "evaluating") ||
         result.runId === null ||
         result.netNewCount === null
       ) {
         fail(new Error(`Sourcing run completion refused: ${result?.outcome}`));
       }
       await worker.query("commit");
-      return { netNewCount: result.netNewCount, runId: result.runId };
+      return {
+        netNewCount: result.netNewCount,
+        runId: result.runId,
+        status: result.outcome as "completed" | "evaluating",
+      };
     } catch (error) {
       await worker.query("rollback").catch(() => undefined);
       fail(error);
     }
   });
+}
+
+/**
+ * F13 (PRO-263). What a fixture-supplied judge decides for one profile ref
+ * against the batch's criteria -- the same shape
+ * `packages/testkit/src/sourcing-run-fakes.ts`'s `FakeSourcingProfileJudge`
+ * returns, kept independent so a Playwright spec can compose its own verdicts
+ * without importing a worker-only test double.
+ */
+export type SourcingRunEvaluationFixtureJudge = (
+  ref: string,
+  criteria: readonly Readonly<{
+    strategyCriterionId: string;
+    text: string;
+    weight: "high" | "low" | "medium";
+  }>[],
+) => Readonly<{
+  assessments: readonly Readonly<{
+    criterion: number;
+    explanation: string;
+    verdict: SourcingProfileJudgementVerdict;
+  }>[];
+  reason: string;
+}>;
+
+/** `p1` (a batch's first row) reads "not"; every other ref reads "met" --
+ * the same deterministic split `FakeSourcingProfileJudge`'s own default
+ * scenario uses, so a spec can prove re-ordering without supplying its own
+ * judge. */
+const defaultSourcingRunEvaluationJudge: SourcingRunEvaluationFixtureJudge = (
+  ref,
+  criteria,
+) => ({
+  assessments: criteria.map((_criterion, index) => ({
+    criterion: index,
+    explanation: `Synthetic explanation for ${ref}, criterion ${index}.`,
+    verdict: ref === "p1" ? "not" : "met",
+  })),
+  reason: `Synthetic reason for ${ref}.`,
+});
+
+/**
+ * F13 (PRO-263). Claim and score the run's evaluation job the real
+ * `evaluate-sourcing-run-v1` worker would, through the exact five
+ * worker-only doors -- there is no worker in the Playwright lane, so this
+ * stands in for it the way `settleQueuedSourcingRun` stands in for
+ * `execute-sourcing-run-v1`. The blend itself is the real, pure
+ * `blendSourcingJudgement`, not a fixture approximation.
+ */
+export async function settleSourcingRunEvaluation(
+  roleId: string,
+  judge: SourcingRunEvaluationFixtureJudge = defaultSourcingRunEvaluationJudge,
+): Promise<Readonly<{ runId: string }>> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_run_evaluation_settle",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const { runId } = await withOwnerClient(
+          "provena_e2e_sourcing_run_evaluation_lookup",
+          async (owner) => {
+            const found = await owner.query<{ runId: string }>(
+              `select id as "runId" from app.sourcing_runs
+               where role_id = $1::uuid
+               order by run_number desc limit 1`,
+              [roleId],
+            );
+            const foundRunId = found.rows[0]?.runId;
+            if (foundRunId === undefined) {
+              fail(new Error(`No sourcing run exists yet for Role ${roleId}`));
+            }
+            return { runId: foundRunId };
+          },
+        );
+
+        const evaluationJob = await worker.query<{ jobId: string }>(
+          `select id as "jobId" from app.job_runs
+           where job_type = 'evaluate-sourcing-run-v1'
+             and idempotency_key = $1::text`,
+          [runId],
+        );
+        const jobId = evaluationJob.rows[0]?.jobId;
+        if (jobId === undefined) {
+          fail(new Error(`No evaluation job exists yet for run ${runId}`));
+        }
+
+        const begin = await worker.query<{
+          batchCount: number | null;
+          outcome: string;
+        }>(
+          `select outcome, batch_count as "batchCount"
+           from private.begin_sourcing_run_evaluation($1::uuid)`,
+          [jobId],
+        );
+        const batchCount = begin.rows[0]?.batchCount;
+        if (
+          begin.rows[0]?.outcome !== "claimed" ||
+          batchCount === null ||
+          batchCount === undefined
+        ) {
+          fail(
+            new Error(
+              `Could not begin sourcing run evaluation ${jobId}: ${begin.rows[0]?.outcome}`,
+            ),
+          );
+        }
+
+        for (let batchIndex = 0; batchIndex < batchCount; batchIndex += 1) {
+          const batch = await worker.query<{
+            aiRunId: string | null;
+            criteriaJson: unknown;
+            outcome: string;
+            rowsJson: unknown;
+          }>(
+            `select outcome, ai_run_id as "aiRunId",
+               criteria_json as "criteriaJson", rows_json as "rowsJson"
+             from private.begin_sourcing_judgement_batch($1::uuid, $2::integer)`,
+            [jobId, batchIndex],
+          );
+          const batchRow = batch.rows[0];
+          if (
+            batchRow === undefined ||
+            batchRow.outcome !== "claimed" ||
+            batchRow.aiRunId === null
+          ) {
+            fail(
+              new Error(
+                `Could not begin judgement batch ${batchIndex}: ${batchRow?.outcome}`,
+              ),
+            );
+          }
+          const criteria = batchRow.criteriaJson as readonly Readonly<{
+            strategyCriterionId: string;
+            text: string;
+            weight: "high" | "low" | "medium";
+          }>[];
+          const rows = batchRow.rowsJson as readonly Readonly<{
+            profileJson: unknown;
+            resultId: string;
+            signalScoresJson: SourcingSignalScores;
+          }>[];
+
+          const commandRows = rows.map((row, index) => {
+            const ref = `p${index + 1}`;
+            const judged = judge(ref, criteria);
+            const assessmentInputs = judged.assessments.map((assessment) => {
+              const criterion = criteria[assessment.criterion];
+              if (criterion === undefined) {
+                fail(
+                  new Error(
+                    `Judge referenced unknown criterion ${assessment.criterion}`,
+                  ),
+                );
+              }
+              return {
+                explanation: assessment.explanation,
+                strategyCriterionId: criterion.strategyCriterionId,
+                verdict: assessment.verdict,
+                weight: criterion.weight,
+              };
+            });
+            const blend = blendSourcingJudgement(
+              row.signalScoresJson,
+              assessmentInputs,
+            );
+            return {
+              assessments: blend.criteria,
+              rankingReason: judged.reason,
+              resultId: row.resultId,
+              score: blend.score,
+              thresholdsVersion: blend.thresholdsVersion,
+              tier: blend.tier,
+            };
+          });
+
+          const completedBatch = await worker.query<{ outcome: string }>(
+            `select outcome from private.complete_sourcing_judgement_batch(
+               $1::uuid, $2::uuid, $3::jsonb, $4::integer, $5::integer, $6::bigint
+             )`,
+            [jobId, batchRow.aiRunId, JSON.stringify(commandRows), 10, 10, 0],
+          );
+          if (completedBatch.rows[0]?.outcome !== "completed") {
+            fail(
+              new Error(
+                `Could not complete judgement batch ${batchIndex}: ${completedBatch.rows[0]?.outcome}`,
+              ),
+            );
+          }
+        }
+
+        const finalized = await worker.query<{ outcome: string }>(
+          `select outcome from private.finalize_sourcing_run_evaluation($1::uuid)`,
+          [jobId],
+        );
+        if (finalized.rows[0]?.outcome !== "completed") {
+          fail(
+            new Error(
+              `Could not finalize sourcing run evaluation ${jobId}: ${finalized.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+        return { runId };
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
 }
 
 /**
