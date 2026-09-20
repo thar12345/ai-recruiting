@@ -1,3 +1,4 @@
+import { triageReplySendUnknownOutcomeCode } from "@provena/application";
 import type {
   ReplyClassificationErrorCode,
   TriageBadgeResult,
@@ -579,6 +580,13 @@ export type TriageBanner =
        */
       textKept: boolean;
     }>
+  /**
+   * The send stopped waiting after the database's ambiguity dwell. Not TS58:
+   * "your reply was not sent" is a claim nobody can make here, and the kept
+   * text with its one-press resend is exactly the shortcut that would put a
+   * second copy in front of a candidate who may already have the first.
+   */
+  | Readonly<{ candidateName: string | null; kind: "reply_outcome_unknown" }>
   /** TS30. */
   | Readonly<{
       alternateAddress: string | null;
@@ -601,8 +609,16 @@ export type TriageReplyNotSentReason =
   | "recipient_unverified"
   | "thread_closed";
 
-type ReplySendErrorCode = NonNullable<
-  NonNullable<TriageThreadView["actionRow"]["latestReplySend"]>["errorCode"]
+/**
+ * Every code TS58 can name. The dwell's code is excluded rather than mapped: an
+ * unknown outcome draws its own banner, so this mapping stays exhaustive over
+ * the codes that really do mean the email did not go out.
+ */
+type ReplySendErrorCode = Exclude<
+  NonNullable<
+    NonNullable<TriageThreadView["actionRow"]["latestReplySend"]>["errorCode"]
+  >,
+  typeof triageReplySendUnknownOutcomeCode
 >;
 
 export function toTriageReplyNotSentReason(
@@ -642,6 +658,12 @@ function replySendBanner(thread: TriageThreadView): TriageBanner | null {
   }
   if (send.ambiguous) return Object.freeze({ kind: "reply_may_have_sent" });
   if (send.live) return Object.freeze({ kind: "reply_sending" });
+  if (send.errorCode === triageReplySendUnknownOutcomeCode) {
+    return Object.freeze({
+      candidateName: thread.candidate?.name ?? null,
+      kind: "reply_outcome_unknown",
+    });
+  }
   if (send.status === "refused" || send.status === "failed") {
     return Object.freeze({
       candidateName: thread.candidate?.name ?? null,
@@ -669,6 +691,10 @@ function toKeptReply(thread: TriageThreadView): TriageKeptReply | null {
     !send.onThisThread ||
     send.live ||
     (send.status !== "refused" && send.status !== "failed") ||
+    // Every other code means the email demonstrably did not go out, which is
+    // what makes one press of Edit and resend safe. This one means nobody
+    // knows, so the Member writes again deliberately or not at all.
+    send.errorCode === triageReplySendUnknownOutcomeCode ||
     send.bodyText === null
   ) {
     return null;
@@ -829,8 +855,12 @@ export type TriageActionDisabledReason =
   | Readonly<{ kind: "submission_in_flight" }>
   /** §F Not interested: the Person is already suppressed at the Company. */
   | Readonly<{ companyName: string | null; kind: "already_suppressed" }>
-  /** §F Reply: `TRIAGE_REPLY_SEND_ENABLED` is off in this web runtime. */
-  | Readonly<{ kind: "reply_send_disabled" }>
+  /**
+   * §F Reply: `TRIAGE_REPLY_SEND_ENABLED` is off in this web runtime. The
+   * mailbox a send would have left from is carried so the reason can name the
+   * inbox to answer from by hand; null when the thread resolves none.
+   */
+  | Readonly<{ kind: "reply_send_disabled"; mailboxAddress: string | null }>
   /** §F Reply: the thread's mailbox is retired or otherwise unusable. */
   | Readonly<{ kind: "mailbox_unusable" }>
   /** §F Reply: the Instantly connection is not connected. */
@@ -1035,7 +1065,12 @@ function replyButton(
 ): TriageActionButton {
   const { actionRow } = thread;
   if (!thread.availability.replySend) return notAvailableYet;
-  if (!replySendEnabled) return disabled({ kind: "reply_send_disabled" });
+  if (!replySendEnabled) {
+    return disabled({
+      kind: "reply_send_disabled",
+      mailboxAddress: actionRow.replyComposer?.sender?.address ?? null,
+    });
+  }
   const send = actionRow.latestReplySend;
   if (send !== null && send.onThisThread && (send.live || send.ambiguous)) {
     return disabled({ kind: "reply_in_flight" });

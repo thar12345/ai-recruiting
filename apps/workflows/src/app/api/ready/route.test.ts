@@ -505,6 +505,7 @@ function databaseHandle(
     listAmbiguousTriageReplySendsDue: vi.fn(),
     listTriageReplySendsDue: vi.fn(),
     sweepStuckTriageReplySends: vi.fn(),
+    sweepStaleAmbiguousTriageReplySends: vi.fn(),
     claimMessageDraft: vi.fn(),
     completeMessageDraft: vi.fn(),
     failMessageDraft: vi.fn(),

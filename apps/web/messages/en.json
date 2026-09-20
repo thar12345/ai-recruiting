@@ -3038,6 +3038,7 @@
         "noteTitle": "Submit note",
         "replySending": "Sending your reply…",
         "replyMayHaveSent": "Your reply may have been sent. We are checking with Instantly and will not send it twice.",
+        "replyOutcomeUnknown": "We stopped waiting: Instantly never confirmed your reply and we could not tell whether it went out, so {first} may or may not have it. Check the mailbox before you write again.",
         "replyNotSent": "Your reply was not sent: {reason}. Your text is kept below.",
         "replyNotSentOnly": "Your reply was not sent: {reason}.",
         "replyNotSentReason": {
@@ -3067,7 +3068,8 @@
           "unknown_state": "Decisions are off until this thread's state is known.",
           "submission_in_flight": "Submit is off: a submission is already with the client.",
           "already_suppressed": "Not interested is off: already suppressed at {company}.",
-          "reply_send_disabled": "Reply is off: reply sending is not enabled here.",
+          "reply_send_disabled": "Reply is off: Provena cannot send replies yet. Reply from {address} by hand to answer them.",
+          "reply_send_disabledNoMailbox": "Reply is off: Provena cannot send replies yet. Reply from the mailbox this thread came through by hand to answer them.",
           "mailbox_unusable": "Reply is off: this mailbox is not usable.",
           "provider_disconnected": "Reply is off: Instantly is not connected.",
           "person_suppressed": "Reply is off: this person is suppressed at {company}.",

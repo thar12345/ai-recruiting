@@ -1033,10 +1033,14 @@ dismissing an unmatched reply. It adds no gate of its own: every decision is
 live wherever `TRIAGE_INBOX_ENABLED=1` is, so it reaches an environment with
 the migrations below and a release of both apps, and this procedure does not
 authorize that release. The local and CI evidence is `pnpm test:triage-acceptance`,
-whose second lane is the four cross-project stories in
+whose second lane is the five cross-project stories in
 `apps/workflows/testkit/verify-triage-phase2-acceptance.ts` with a fake drafter
-and classifier and an in-memory Instantly lead port. Staging evidence is still
-to be recorded by an operator.
+and classifier, an in-memory Instantly lead port and the testkit reply port.
+The fifth story drives one reply send -- claim, record and settlement -- through
+the worker's real `@provena/database` reply-send repository against the local
+database, so a renamed or reordered `out` column in those functions fails the
+lane rather than the first hosted reply. Staging evidence is still to be
+recorded by an operator.
 
 ### Before releasing
 

@@ -4,27 +4,39 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { InngestTestEngine } from "@inngest/test";
 import type {
+  ClaimTriageReplySendPortResult,
   SendingCampaignPort,
   SendingLeadSnapshot,
   SendingMemberEnrollment,
   SendingMemberFacetRow,
   SendingMemberFacets,
   TriageActor,
+  TriageReplySendStorePort,
 } from "@provena/application";
+import { composeTriageReplyDeliveredText } from "@provena/application";
 import {
   messageDraftGenerateRequestedEventName,
   triageClassificationRunRequestedEventName,
+  triageReplySendRequestedEventName,
 } from "@provena/contracts";
 import {
   createEnrollmentControlRepository,
+  createProviderEffectRepository,
   createSendingMemberFacetsRepository,
   createTriageDecisionRepository,
   createTriageDraftRepository,
+  createTriageReplySendRepository,
   createTriageUnmatchedRepository,
+  providerIdempotencyFor,
 } from "@provena/database";
-import { FakeMessageDrafter, FakeReplyClassifier } from "@provena/testkit";
+import {
+  FakeMessageDrafter,
+  FakeReplyClassifier,
+  FakeSendingReplyPort,
+} from "@provena/testkit";
 
 import { createGenerateMessageDraft } from "../src/inngest/generate-message-draft.js";
+import { createSendTriageReply } from "../src/inngest/send-triage-reply.js";
 import { createStopEnrollment } from "../src/inngest/stop-enrollment.js";
 import {
   acceptDelivery,
@@ -52,12 +64,13 @@ import {
  * phase 1's lane, whose harness this reuses. Member decisions are the web's
  * decision, drafting and unmatched repositories. Every event leaves through the
  * real generic outbox dispatcher and publisher into a captured sender, and is
- * consumed by the registered `generate-message-draft-v1`, `classify-reply-v1`
- * and `stop-enrollment-v1` functions over the worker's repositories. The
- * drafter and classifier are the testkit fakes and Instantly is an in-memory
- * lead port: nothing contacts OpenAI, Instantly or Slack.
+ * consumed by the registered `generate-message-draft-v1`, `classify-reply-v1`,
+ * `stop-enrollment-v1` and `send-triage-reply-v1` functions over the worker's
+ * repositories. The drafter and classifier are the testkit fakes, Instantly is
+ * an in-memory lead port and the testkit reply port: nothing contacts OpenAI,
+ * Instantly or Slack.
  *
- * Four stories:
+ * Five stories:
  *  1. Decline closes the thread with a Member-actored `triage_decline` event
  *     and suppresses nobody; Not interested records a person-actored
  *     `candidate_not_interested` event, suppresses the Person at the Company
@@ -71,6 +84,12 @@ import {
  *     Outreach Members facet and a labelled thread in its Triage tab.
  *  4. Two Members acting on one thread: the stale write is refused as a
  *     conflict naming the Member who acted first, and changes nothing.
+ *  5. A Member's reply sent: requested through the web's reply-send
+ *     repository, published by the generic dispatcher and delivered by the
+ *     registered `send-triage-reply-v1` over the worker's real repository and
+ *     provider-effect store, against the testkit reply port. Sent, ambiguous
+ *     and refused are all driven to their terminal rows, and the claim the
+ *     repository mapped is asserted field by field.
  *
  * The Members facet's T29 line itself is rendered from that document by
  * `sending-member-view.ts` (`sending-member-view.test.ts`), as phase 1's
@@ -99,7 +118,13 @@ async function acceptedReply(
   harness: Harness,
   story: Story,
   body: string,
-): Promise<Readonly<{ conversationId: string; messageId: string }>> {
+): Promise<
+  Readonly<{
+    conversationId: string;
+    externalEmailId: string;
+    messageId: string;
+  }>
+> {
   const reply = {
     body,
     emailId: "tri12-" + randomUUID(),
@@ -114,7 +139,7 @@ async function acceptedReply(
   );
   assert.ok(handoff);
   assert.equal((await acceptDelivery(harness, handoff)).outcome, "accepted");
-  return found;
+  return Object.freeze({ ...found, externalEmailId: reply.emailId });
 }
 
 async function lockVersion(
@@ -1169,6 +1194,388 @@ async function twoMembersConflict(harness: Harness): Promise<void> {
   assert.equal(closed.closing.handledByDisplayName, "TRI-12 second Member");
 }
 
+/**
+ * The thread as a launched campaign leaves it: a live domain and mailbox, and
+ * the opening outbound message the send command derives the mailbox from. The
+ * shared webhook fixture stops short of all three, because an inbound reply
+ * needs none of them to arrive.
+ */
+async function makeThreadReplyable(
+  harness: Harness,
+  story: Story,
+  conversationId: string,
+): Promise<void> {
+  const f = story.fixture;
+  await harness.owner.query(
+    `update app.sending_domains set status='ready' where id=$1::uuid`,
+    [f.sendingDomainId],
+  );
+  await harness.owner.query(
+    `update app.sending_inboxes
+       set warmup_status='ready', warmup_started_at=now() - interval '21 days'
+     where id=$1::uuid`,
+    [f.inboxId],
+  );
+  await harness.owner.query(
+    `insert into app.messages(
+       id,conversation_id,company_id,role_id,candidacy_id,person_id,channel,
+       direction,sender_actor_kind,sender_sending_inbox_id,
+       sender_provider_connection_id,subject,body_text,provider_connection_id,
+       delivery_status,occurred_at)
+     values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,'email',
+       'outbound','provider',$7::uuid,$8::uuid,'Synthetic role',
+       'The opening message the synthetic campaign sent.',$8::uuid,'delivered',
+       now() - interval '2 days')`,
+    [
+      randomUUID(),
+      conversationId,
+      f.companyId,
+      f.roleId,
+      f.candidacyId,
+      f.personId,
+      f.inboxId,
+      harness.connectionId,
+    ],
+  );
+}
+
+/**
+ * The worker's real reply-send repository, keeping what each claim mapped. The
+ * story asserts those values, so a renamed or reordered `out` column in
+ * `private.claim_triage_reply_send` fails here rather than in production.
+ */
+function watchedReplySends(
+  harness: Harness,
+  claims: ClaimTriageReplySendPortResult[],
+) {
+  const store = createTriageReplySendRepository(executor(harness.worker));
+  return Object.freeze({
+    claimTriageReplySend: async (
+      command: Parameters<TriageReplySendStorePort["claimTriageReplySend"]>[0],
+    ) => {
+      const claimed = await store.claimTriageReplySend(command);
+      claims.push(claimed);
+      return claimed;
+    },
+    recordTriageReplySent: store.recordTriageReplySent,
+    settleTriageReplySend: store.settleTriageReplySend,
+  });
+}
+
+/** One delivery of `send-triage-reply-v1`, as the registered function runs it. */
+async function deliverSend(
+  harness: Harness,
+  event: Captured,
+  reply: FakeSendingReplyPort,
+  claims: ClaimTriageReplySendPortResult[],
+): Promise<unknown> {
+  const result = await new InngestTestEngine({
+    function: createSendTriageReply(inngest(), {
+      available: true,
+      ports: {
+        idempotency: providerIdempotencyFor(
+          createProviderEffectRepository(executor(harness.worker)),
+        ),
+        reply,
+        store: watchedReplySends(harness, claims),
+      },
+    }),
+  }).execute({ events: [{ data: event.data, name: event.name }] });
+  assert.equal(result.error, undefined);
+  return result.result;
+}
+
+/** A Member's reply, requested through the web repository and published. */
+async function queueSend(
+  harness: Harness,
+  story: Story,
+  conversationId: string,
+  bodyText: string,
+): Promise<Readonly<{ event: Captured; sendId: string }>> {
+  const requested = await createTriageReplySendRepository(
+    executor(harness.web),
+  ).requestTriageReplySend({
+    actor: story.actor,
+    bodyText,
+    conversationId,
+    correlationId: randomUUID(),
+    draftId: null,
+    expectedLockVersion: await lockVersion(
+      harness,
+      story.actor,
+      conversationId,
+    ),
+    idempotencyKey: randomUUID(),
+    replySendEnabled: true,
+  });
+  assert.equal(requested.outcome, "queued");
+  if (requested.outcome !== "queued") throw new Error("the send was refused");
+  const [event] = (
+    await dispatch(harness, [triageReplySendRequestedEventName])
+  ).filter(
+    (published) =>
+      (published.data as { recordId?: unknown }).recordId === requested.sendId,
+  );
+  assert.ok(event);
+  return Object.freeze({ event, sendId: requested.sendId });
+}
+
+type ReplySendRow = Readonly<{
+  ambiguous_code: string | null;
+  delivered_body_text: string | null;
+  error_code: string | null;
+  provider_email_id: string | null;
+  provider_thread_id: string | null;
+  status: string;
+}>;
+
+/** The send row and, when it sent, the outbound message it recorded. */
+async function replySendRow(
+  harness: Harness,
+  sendId: string,
+): Promise<ReplySendRow> {
+  return one<ReplySendRow>(
+    harness.owner,
+    `select send.status::text, send.error_code, send.ambiguous_code,
+       send.provider_email_id, send.provider_thread_id,
+       sent.body_text as delivered_body_text
+     from app.triage_reply_sends as send
+     left join app.messages as sent on sent.id=send.sent_message_id
+     where send.id=$1::uuid`,
+    [sendId],
+  );
+}
+
+/**
+ * Story 5: a Member's reply, sent through the real repositories.
+ *
+ * Every reply-send call here crosses `@provena/database` against the real
+ * functions: the web's request, and the worker's claim, record and settlement.
+ * Instantly is the testkit reply port, so nothing leaves the process, but the
+ * mapping between what the SQL returns and what the worker reads is exercised
+ * rather than assumed — the gap a mocked executor and raw-SQL browser fixture
+ * leave between pgTAP and the repository unit tests.
+ */
+async function replySendThroughTheRealRepository(
+  harness: Harness,
+): Promise<void> {
+  await sentReplySend(harness);
+  await ambiguousReplySend(harness);
+  await refusedReplySend(harness);
+}
+
+/** The provider accepted the reply: the send records it and never calls twice. */
+async function sentReplySend(harness: Harness): Promise<void> {
+  const story = await createStory(harness);
+  const reply = await acceptedReply(
+    harness,
+    story,
+    "That sounds interesting. What does the interview process look like?",
+  );
+  await makeThreadReplyable(harness, story, reply.conversationId);
+  const bodyText =
+    "Happy to walk you through it: three conversations, all remote.";
+  const queued = await queueSend(
+    harness,
+    story,
+    reply.conversationId,
+    bodyText,
+  );
+
+  // Read the mailbox person, Company and subject from their own rows, so the
+  // claim is compared against values it did not itself produce.
+  const expected = await one<{
+    company_name: string;
+    first_name: string;
+    last_name: string;
+    mailbox_address: string;
+    subject: string;
+    title: string;
+  }>(
+    harness.owner,
+    `select inbox.first_name, inbox.last_name, inbox.title,
+       pg_catalog.lower(inbox.email::text) as mailbox_address,
+       company.name as company_name, message.subject
+     from app.sending_inboxes as inbox
+     join app.companies as company on company.id=$2::uuid
+     join app.messages as message on message.id=$3::uuid
+     where inbox.id=$1::uuid`,
+    [story.fixture.inboxId, story.fixture.companyId, reply.messageId],
+  );
+
+  const provider = new FakeSendingReplyPort("accepted");
+  const claims: ClaimTriageReplySendPortResult[] = [];
+  assert.deepEqual(await deliverSend(harness, queued.event, provider, claims), {
+    outcome: "sent",
+    replayed: false,
+  });
+
+  const claimed = claims[0];
+  assert.equal(claimed?.outcome, "claimed");
+  if (claimed?.outcome !== "claimed")
+    throw new Error("the send was not claimed");
+  const sender = Object.freeze({
+    firstName: expected.first_name,
+    lastName: expected.last_name,
+    title: expected.title,
+  });
+  assert.deepEqual(
+    { ...claimed.claim, claimToken: "…", leaseExpiresAt: "…" },
+    {
+      bodyText,
+      candidacyId: story.fixture.candidacyId,
+      claimToken: "…",
+      companyId: story.fixture.companyId,
+      companyName: expected.company_name,
+      conversationId: reply.conversationId,
+      leaseExpiresAt: "…",
+      mailboxAddress: expected.mailbox_address,
+      replyToExternalEmailId: reply.externalEmailId,
+      roleId: story.fixture.roleId,
+      sendId: queued.sendId,
+      sender,
+      sendingInboxId: story.fixture.inboxId,
+      subject: expected.subject,
+    },
+  );
+  // The two columns the row cannot be compared against: a token the claim mints
+  // and a lease the database clock grants.
+  assert.match(
+    claimed.claim.claimToken,
+    /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u,
+  );
+  assert.ok(Date.parse(claimed.claim.leaseExpiresAt) > Date.now());
+
+  // What the candidate received: the Member's text and the composed closing.
+  const delivered = composeTriageReplyDeliveredText({
+    bodyText,
+    companyName: expected.company_name,
+    sender,
+  });
+  assert.deepEqual(provider.requests, [
+    {
+      bodyText: delivered,
+      eaccount: expected.mailbox_address,
+      replyToUuid: reply.externalEmailId,
+      subject: expected.subject,
+    },
+  ]);
+  assert.deepEqual(await replySendRow(harness, queued.sendId), {
+    ambiguous_code: null,
+    delivered_body_text: delivered,
+    error_code: null,
+    provider_email_id: `synthetic-email-of-${reply.externalEmailId}`,
+    provider_thread_id: `synthetic-thread-of-${reply.externalEmailId}`,
+    status: "sent",
+  });
+
+  // A duplicated delivery finds the send settled and never calls again.
+  assert.deepEqual(await deliverSend(harness, queued.event, provider, claims), {
+    outcome: "stale",
+  });
+  assert.equal(provider.requests.length, 1);
+  assert.equal(claims[1]?.outcome, "stale");
+}
+
+/** An answer that may or may not have gone, and reconciliation's two passes. */
+async function ambiguousReplySend(harness: Harness): Promise<void> {
+  const story = await createStory(harness);
+  const reply = await acceptedReply(
+    harness,
+    story,
+    "Interested, though I am mid-process elsewhere.",
+  );
+  await makeThreadReplyable(harness, story, reply.conversationId);
+  const queued = await queueSend(
+    harness,
+    story,
+    reply.conversationId,
+    "Understood. Shall we speak next week once you know more?",
+  );
+  const provider = new FakeSendingReplyPort("ambiguous");
+  const claims: ClaimTriageReplySendPortResult[] = [];
+  assert.deepEqual(await deliverSend(harness, queued.event, provider, claims), {
+    code: "provider_timeout",
+    outcome: "ambiguous",
+  });
+  assert.equal(claims[0]?.outcome, "claimed");
+  const settled = await replySendRow(harness, queued.sendId);
+  assert.equal(settled.status, "ambiguous");
+  assert.equal(settled.ambiguous_code, "provider_timeout");
+  assert.equal(settled.delivered_body_text, null);
+
+  // Reconciliation, which the worker drives on its own clock: a pass five
+  // minutes after the send, then a second fifteen minutes after the first.
+  const store = createTriageReplySendRepository(executor(harness.worker));
+  const ambiguousAt = await one<{ at: Date }>(
+    harness.owner,
+    `select ambiguous_at as at from app.triage_reply_sends where id=$1::uuid`,
+    [queued.sendId],
+  );
+  const firstPassAt = new Date(ambiguousAt.at.getTime() + 6 * 60_000);
+  const firstRunId = randomUUID();
+  const firstPass = {
+    now: firstPassAt,
+    reconcileRunId: firstRunId,
+    sendId: queued.sendId,
+  };
+  assert.deepEqual(
+    await store.settleUnmatchedAmbiguousTriageReplySend(firstPass),
+    { outcome: "pending_second_pass" },
+  );
+  // The same run again is the same pass, never a second one.
+  assert.deepEqual(
+    await store.settleUnmatchedAmbiguousTriageReplySend(firstPass),
+    { outcome: "pending_second_pass" },
+  );
+  assert.deepEqual(
+    await store.settleUnmatchedAmbiguousTriageReplySend({
+      now: new Date(firstPassAt.getTime() + 16 * 60_000),
+      reconcileRunId: randomUUID(),
+      sendId: queued.sendId,
+    }),
+    { errorCode: "provider_lost_no_evidence", outcome: "failed" },
+  );
+  const lost = await replySendRow(harness, queued.sendId);
+  assert.equal(lost.status, "failed");
+  assert.equal(lost.error_code, "provider_lost_no_evidence");
+}
+
+/** The claim re-checks the mailbox; a refusal settles the send and calls nobody. */
+async function refusedReplySend(harness: Harness): Promise<void> {
+  const story = await createStory(harness);
+  const reply = await acceptedReply(
+    harness,
+    story,
+    "Keen to hear more about the team.",
+  );
+  await makeThreadReplyable(harness, story, reply.conversationId);
+  const queued = await queueSend(
+    harness,
+    story,
+    reply.conversationId,
+    "It is six engineers, all on the payments platform.",
+  );
+  // The mailbox is retired while the send waits, as retiring a refused domain
+  // leaves it.
+  await harness.owner.query(
+    `update app.sending_inboxes
+       set warmup_status='retired', retired_at=now() where id=$1::uuid`,
+    [story.fixture.inboxId],
+  );
+  const provider = new FakeSendingReplyPort("accepted");
+  const claims: ClaimTriageReplySendPortResult[] = [];
+  assert.deepEqual(await deliverSend(harness, queued.event, provider, claims), {
+    code: "mailbox_unusable",
+    outcome: "refused",
+  });
+  assert.deepEqual(claims, [{ code: "mailbox_unusable", outcome: "refused" }]);
+  assert.deepEqual(provider.requests, []);
+  const refused = await replySendRow(harness, queued.sendId);
+  assert.equal(refused.status, "refused");
+  assert.equal(refused.error_code, "mailbox_unusable");
+}
+
 export async function verifyTriagePhase2Acceptance(
   databaseUrl: string,
 ): Promise<void> {
@@ -1180,5 +1587,9 @@ export async function verifyTriagePhase2Acceptance(
     ["Submit drafts a note and holds the submission", submitAndHold],
     ["an unmatched reply linked by hand", unmatchedLinkedByHand],
     ["two Members acting on one thread", twoMembersConflict],
+    [
+      "a reply sent through the real reply-send repository",
+      replySendThroughTheRealRepository,
+    ],
   ]);
 }

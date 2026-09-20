@@ -52,13 +52,13 @@ function MetaLine({ model }: { model: TriageThreadViewModel }) {
   if (roleId === null || roleTitle === null || companyName === null) {
     return null;
   }
+  // The Role is named, not linked. Every Role route still draws fixture people
+  // and counts beside the Role's real identity — the Candidates tab wholly,
+  // the overview in its metrics, pipeline and Submissions cards — so a link
+  // from a real thread would show invented candidates under this Role's name.
+  // Link again once a Role destination reads only persisted truth.
   const role = (chunks: ReactNode) => (
-    <Link
-      className="text-foreground underline underline-offset-4 hover:text-primary"
-      href={`/roles/${roleId}/candidates`}
-    >
-      {chunks}
-    </Link>
+    <span className="text-foreground">{chunks}</span>
   );
   const title = candidate?.currentTitle ?? null;
   const company = candidate?.currentCompanyName ?? null;
