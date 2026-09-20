@@ -1194,7 +1194,7 @@ through the adapter in `apps/workflows/src/lib/sourcing-run-search.ts`,
 selected only when the existing `CRUSTDATA_API_KEY` is configured. Returned
 profiles are normalized through an allow-list before
 `private.persist_sourcing_run_chunk` stores them and resolves each row's
-eligibility. The results table reads the newest completed run through its own
+eligibility. The results table reads the newest completed-or-evaluating run through its own
 independent, keyset-paginated Suspense boundary, so a slow or failed results
 page never blocks the strategy or Run cards above it.
 A completed run's table is code-ranked (F7, PRO-257), not AI-judged: a
@@ -1321,7 +1321,10 @@ identity-stripped through the same seven-key projection F9's
 `preview_people` tool trusts. `sourcing-judgement-blend.ts` blends each
 verdict with the row's own persisted F7 signal scores into a `0..100`
 score and a `1..3` tier, and `finalize_sourcing_run_evaluation` rewrites
-`match_score`/`match_rank` once and completes the run. A permanently
+`match_score`/`match_rank` once and completes the run. The results table
+adds Tier and Reason columns once a run's pinned version carries a
+judgement criterion, shows a quiet "Scoring candidates…" note while the run
+is `evaluating`, and re-orders once when the pass finishes. A permanently
 failed batch leaves its rows on their F7 code score, readable as "Not
 fully scored" -- the run still completes either way.
 

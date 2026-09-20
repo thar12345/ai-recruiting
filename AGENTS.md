@@ -1271,12 +1271,13 @@ name -- queued, running, a completed count, or one of the closed failure
 codes -- with an unrecognised or reconciliation-only code reading as one
 honest "could not finish" rather than inventing a seventh state. The results
 table beneath it is `private.load_sourcing_run_results_page`: the newest
-**completed** run's summary plus a fifty-row keyset page on `match_rank` (F7;
-`provider_rank` through F6), read through its own independent Suspense
-boundary and `?resultsAfter=`/`?resultsBefore=` cursor, so a slow or failed
-results read never blocks the strategy or Run cards above it, and
-`no_completed_run` reads as an honest empty state distinct from a completed
-run that found nothing.
+**completed-or-evaluating** run's summary plus a fifty-row keyset page on
+`match_rank` (F7; `provider_rank` through F6), read through its own
+independent Suspense boundary and `?resultsAfter=`/`?resultsBefore=` cursor,
+so a slow or failed results read never blocks the strategy or Run cards
+above it, and `no_completed_run` reads as an honest empty state distinct
+from a completed run that found nothing. F13 (below) is what widens this
+read past `completed` alone.
 
 A completed run's table is code-ranked, not AI-judged (F7, PRO-257). A ranking
 criterion gained parameter slots -- `values`/`companyIds` for `company_set`,
@@ -1298,7 +1299,8 @@ and always computes a `trajectory` (label, promotions, span) and `tenure`
 criteria are on the spec. Each signal criterion's fulfilment is `0..1`, with
 status `scored`, `unknown` (evidence missing, stays in the weighted
 denominator) or `not_scorable` (no parameters, excluded from it); judgement
-criteria are never scored and are counted in `judgementPending` for F13.
+criteria are never scored here and are counted in `judgementPending`, which
+F13's evaluation pass (below) scores once a run's rows are persisted.
 The blend mirrors `docs/PRD.md` V1-SRC-8's own weight semantics -- high/
 medium/low magnitudes 3/2/1 over one denominator of every scored-or-unknown
 criterion's weight -- clamped `0..100` and rounded once to four decimal
@@ -1321,8 +1323,10 @@ precision. `years_at_company_raw` and `company_headcount_latest` are
 deliberately never stored. The Sourcing tab's results table adds Match,
 Growth trajectory and Tenure columns beside Candidate, Current role and
 Status; a ranking criterion the scorer could not evaluate shows "Needs
-details" on the Ranking tab, and a judgement criterion there is labelled
-"Scored in a later pass". Prompt v3 taught the seven signals, their
+details" on the Ranking tab. At this point a judgement criterion had no
+scoring pass of its own yet -- F13 (below) is what adds the Tier/Reason
+columns and the "Scoring candidates…" note this paragraph's own results
+table now carries. Prompt v3 taught the seven signals, their
 parameters and the code-signal-vs-judgement routing rule; before F8 the
 tool-free agent could not resolve a named company, so a `company_set`
 ranking criterion could only be reweighted, never newly named.
@@ -1668,6 +1672,22 @@ finishes, since `load_sourcing_run_results_page` now also matches an
 suppressed) is never judged and keeps its code score without that marker,
 and an unscored row's code score sits on a smaller denominator than a
 blended one would -- both by design, not a gap this slice closes.
+
+`pnpm local:sourcing:canary` (F14, PRO-264) exists as a guarded, owner-
+confirmed local script: `preview` mode prints the closed eight-case cohort,
+its pinned per-case token/tool-call/Crust-credit bounds and the two
+independent budget reservations with no network, database or credential
+access, and its `execute` mode -- refused without the exact current commit
+and a two-part operator/project confirmation -- would drive the real OpenAI
+sourcing chat and profile-judgement adapters and the real Crust tool
+adapters end to end against in-memory ports, writing metadata-only evidence
+to `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json`. As of this change `execute`
+has never been run: there is no live-provider evidence for reasoning-item
+replay under `store: false` across a multi-round tool loop, the
+`web_search` item shape, or F4-F13's measured latency, cost and quality,
+and none of that is claimed here. `scripts/local/sourcing-local-tools.ts`
+is the one local (outside `apps/workflows`) composition of the four
+Sourcing chat tool ports the canary and the eval recorder both depend on.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

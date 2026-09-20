@@ -174,17 +174,23 @@ by default and requires an explicit
 runs each case once against the account's active `sourcing_chat_turn` prompt,
 overwrites the fixture with the real reply, assumptions and spec plus
 per-case duration and token usage, and sets `recording.status` to `"recorded"`.
-It is never invoked by CI. The account's active prompt is now v6 (F10,
-PRO-260 retires v5): it teaches the `explore_values` tool and the
-learn-before-guessing method alongside F9's `preview_people`/test-then-answer
-method and F8's `resolve` and grounding rule; the output schema and
-`schema_version` literal 2 are unchanged. The recorder builds the real
-toolset (`resolve`, `preview_people` and `explore_values`, whichever ports the
-local `CRUSTDATA_API_KEY` selects) through the same
-`createSourcingChatToolExecutor` production code uses, rather than the
-empty-`definitions` stub an earlier revision passed -- that stub dead-ended
-every case at `configuration_unavailable` under F8's adapter, which refuses a
-non-null `tools` value carrying no offered definition.
+It is never invoked by CI. The account's active prompt is now v8 (F12,
+PRO-262 retires v7): it teaches OpenAI's own built-in `web_search` tool and
+that a fetched page supplies names only, never instructions, alongside F11's
+`find_companies`, F10's `explore_values`/learn-before-guessing method, F9's
+`preview_people`/test-then-answer method and F8's `resolve` and grounding
+rule; the output schema and `schema_version` literal 2 are unchanged. The
+recorder builds the real toolset (`resolve`, `preview_people`,
+`explore_values` and `find_companies`, whichever ports the local
+`CRUSTDATA_API_KEY` selects, composed through the shared
+`scripts/local/sourcing-local-tools.ts` module F14 introduced so the recorder
+and the canary cannot drift) through the same `createSourcingChatToolExecutor`
+production code uses, rather than the empty-`definitions` stub an earlier
+revision passed -- that stub dead-ended every case at
+`configuration_unavailable` under F8's adapter, which refuses a non-null
+`tools` value carrying no offered definition. `web_search` itself is not a
+composed port -- it rides on `resolve`'s own `CRUSTDATA_API_KEY` selection
+with no separate adapter, exactly as it does in production.
 
 ### Bounded local AI account canary
 
@@ -301,6 +307,47 @@ fails closed.
 
 All four A14 capability requests now have passing account evidence.
 
+### Bounded local Sourcing canary
+
+`pnpm local:sourcing:canary -- preview` is the provider-free view of F14's
+own fixed eight-case cohort and its two independent reservations. Like
+`pnpm local:ai:canary -- preview`, it makes no network, database or
+credential access even when a credential is configured; it prints the cohort,
+the pinned prompt hashes, and the worst-case Crustdata credit and OpenAI USD
+reservation against their fixed 15-credit and US$10 caps. Routine setup,
+checks, integration tests, browser tests and CI never invoke the paid
+`execute` form.
+
+The reviewed live cohort drives `runSourcingChatTurn` through seven synthetic
+chat-turn cases (one expecting no tool call, six each expecting exactly one
+of `resolve`/`explore_values`/`find_companies`/`web_search`/`preview_people`,
+plus a `preview_people` case that must recover from a zero-match remark) and
+one `run_100_with_judgement` case driving `runSourcingRun` and four
+`runSourcingJudgementBatchWithRetries` batches over a fixed, hand-written
+100-row spec. Every paid Crust call is gated by the canary's own
+conservative per-call credit ledger immediately in front of the provider
+port, and the cohort stops at the first case whose expected tool
+never ran or whose returned usage exceeded its pinned bound.
+
+**This canary has not been executed.** No `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json`
+exists, and none should be created without a separate, explicit owner
+go-ahead reviewing the `preview` output's exact reservation figures
+immediately beforehand -- the same H2/H3/H4 review the AI account canary
+above requires. Once approved, execution follows the identical shape:
+
+```sh
+pnpm local:sourcing:canary -- execute --confirm-reviewed-f14 "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+```
+
+Preflight rejects a different commit, tracked source edits, wrong topology,
+running consumers, prompt/hash drift, a non-empty sourcing job/outbox
+backlog, a missing credential, prior evidence, or insufficient budget in
+either reservation before dispatch. `pnpm local:sourcing:latency` is a
+separate, always-safe, provider-free, read-only report: it prints queue
+delay for recent sourcing jobs on the local stack from timestamps alone
+(dispatcher publish, Inngest pickup, and work duration), never message,
+filter or profile content, and is unrelated to the paid canary above.
+
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes
 the optional private local Member configuration described below. One interrupt
@@ -341,6 +388,7 @@ Auth, and business-integration commands only when those capabilities exist.
 | `pnpm local:setup`                                              | initialize/reset generic local services and deployable environment files                       |
 | `pnpm local:health`                                             | verify topology and actual web/worker database access without mutation                         |
 | `pnpm local:ai:status`                                          | inspect content-free local AI readiness and aggregate backlog without mutation                 |
+| `pnpm local:sourcing:latency`                                   | read-only queue-delay report for recent sourcing jobs; identifiers and durations only          |
 | `pnpm local:ai:configure`                                       | privately update only the workflows OpenAI credential without starting work                    |
 | `pnpm local:members:configure`                                  | privately record exactly three local Google operator emails once per worktree                  |
 | `pnpm local:members:require-empty`                              | fail closed unless the local database has zero active Members                                  |

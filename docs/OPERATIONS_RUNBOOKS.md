@@ -873,6 +873,49 @@ loss, and expired-lease recovery. Run it only through `pnpm test:integration`
 or `pnpm check:foundation`, which serialize the shared local database and leave
 no synthetic Company rows behind.
 
+## Runbook: separately authorized Sourcing hardening canary
+
+This canary (F14, PRO-264) is not part of local/CI validation and must not
+run from ordinary implementation authority. The release owner, OpenAI account
+owner, and Crustdata account owner must authorize the exact environment,
+commit, and the two independent worst-case reservations `pnpm
+local:sourcing:canary -- preview` reports (a fixed 15-credit Crustdata cap and
+a US$10 OpenAI cap) before it starts. As of September 20, 2026, this canary
+has never been executed; the checked evidence is local/CI only, against fake
+tool ports and a fake sender.
+
+1. Confirm the workflows environment alone holds both credentials, the
+   OpenAI project permits the pinned `gpt-5.6-luna` model, and the Crustdata
+   account's remaining credit balance comfortably exceeds the reservation's
+   worst case.
+2. Reserve the local database lane and stop workflows and the Inngest Dev
+   Server, exactly as the AI account canary above requires.
+3. Run `pnpm local:sourcing:canary -- preview` and review its printed cohort,
+   pinned prompt hashes, and exact reservation figures against this
+   authorization; a stale or mismatched preview blocks execution.
+4. As the confirmed commit, run the `execute` form once:
+   ```sh
+   pnpm local:sourcing:canary -- execute --confirm-reviewed-f14 "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+   ```
+   Preflight rejects a different commit, tracked source edits, wrong
+   topology, running consumers, prompt/hash drift, a non-empty sourcing
+   job/outbox backlog, a missing credential, prior evidence, or insufficient
+   budget in either reservation before dispatch. The cohort stops at the
+   first case whose expected tool never ran, whose returned usage exceeded
+   its pinned bound, or whose schema/semantic check failed.
+5. On completion (pass or stop), inspect
+   `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json` by hand: it is metadata only
+   (identifiers, timestamps, tool names and counts, token usage, credits,
+   match/row counts, tier histogram, safe error category) and must never
+   carry message text, a spec, a company or person name, a profile, a URL,
+   or a raw provider error.
+6. Abort immediately if either reservation is exceeded, a second execution is
+   attempted against the same evidence file, or sensitive content appears in
+   telemetry or the evidence file. A failed case is recorded, not retried;
+   fix the defect in a separate, reviewed change and record a fresh evidence
+   file for a later authorized attempt, following the AI account canary's own
+   continuation precedent.
+
 ## Runbook: unintended or unsettled domain order
 
 `provision-role-sending-v1` places paid, irreversible Instantly orders: a Google done-for-you domain with its mailboxes on `provena/role-sending.setup.requested.v1`, and one extra mailbox on `provena/role-sending.mailbox.requested.v1`. Each order is one provider effect (`instantly_dfy_order` or `instantly_extra_accounts_order`) keyed on the outbox event, so a redispatch replays the completed effect rather than ordering again; the function itself is the only thing that can place a new one.
