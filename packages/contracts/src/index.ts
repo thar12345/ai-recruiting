@@ -163,6 +163,9 @@ export {
   type SourcingSearchSpec,
 } from "./sourcing-search-spec.ts";
 export {
+  exploreValuesToolArgumentsSchema,
+  exploreValuesToolJsonSchema,
+  exploreValuesToolName,
   previewPeopleToolArgumentsSchema,
   previewPeopleToolJsonSchema,
   previewPeopleToolName,
@@ -174,11 +177,14 @@ export {
   sourcingChatToolMaximumQueriesPerTurn,
   sourcingChatTurnPreviewSampleSchema,
   sourcingChatTurnPreviewSchema,
+  sourcingExplorableFieldKeys,
   sourcingResolveKinds,
+  type ExploreValuesToolArguments,
   type PreviewPeopleToolArguments,
   type ResolveToolArguments,
   type SourcingChatTurnPreview,
   type SourcingChatTurnPreviewSample,
+  type SourcingExplorableFieldKey,
   type SourcingResolveKind,
 } from "./sourcing-chat-tools.ts";
 export {

@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import {
+  sourcingFieldKeys,
+  type SourcingFieldKey,
+} from "./sourcing-field-catalog.ts";
+import {
   isCanonicalWireLiteral,
   sourcingSearchSpecJsonSchema,
   sourcingSearchSpecSchema,
@@ -204,3 +208,102 @@ export const sourcingChatTurnPreviewSchema = z
 export type SourcingChatTurnPreview = z.infer<
   typeof sourcingChatTurnPreviewSchema
 >;
+
+/**
+ * F10 (PRO-260): the agent's third tool, `explore_values(field, query)`. An
+ * owner-authorized, bounded free probe (2026-09-19, via the vendor's MCP
+ * wrapper, 0 credits, balance unchanged) confirmed
+ * `POST /person/search/autocomplete` accepts an empty `query` and returns the
+ * field's most common values by frequency, and that only a bounded subset of
+ * the field catalog's provider paths are actually accepted -- a field outside
+ * that set answers 400. A direct call (bypassing that wrapper) could not be
+ * re-run this session: no `CRUSTDATA_API_KEY` was available in this
+ * environment, so whether a `scope` filter narrows the result stayed
+ * unproven (the wrapper-based evidence showed no effect from one). Per the
+ * owner's standing decision for that outcome, this tool ships as
+ * `explore_values(field, query)` with no `scope` argument -- see
+ * `docs/plans/sourcing-chat.md`'s F10 row for the recorded evidence and gap.
+ */
+export const exploreValuesToolName = "explore_values" as const;
+
+const maximumExploreQueryLength = 200;
+
+/**
+ * The 18 catalog keys the probe confirmed the provider's autocomplete
+ * endpoint accepts, out of the full 31-key catalog. Every row here has a
+ * plain string `providerPath` (never `current_company`/`past_company`'s
+ * `{include, exclude}` shape), which `sourcing-chat-explore.ts` maps
+ * directly to the wire field. `open_to_work` was on the confirmed allowlist
+ * too, but is deliberately excluded: it is a fixed boolean flag
+ * (`vocabulary: "none"`), and exploring "values" for a flag has no meaning a
+ * recruiter's message could use -- an owner decision, recorded here rather
+ * than silently applied.
+ */
+export const sourcingExplorableFieldKeys = Object.freeze([
+  "current_title",
+  "past_title",
+  "any_title",
+  "headline",
+  "skill",
+  "education_field_of_study",
+  "current_company_industry",
+  "past_company_industry",
+  "any_company_industry",
+  "person_city",
+  "person_region",
+  "person_country",
+  "current_seniority",
+  "past_seniority",
+  "any_seniority",
+  "current_function",
+  "past_function",
+  "any_function",
+] as const satisfies readonly SourcingFieldKey[]);
+
+export type SourcingExplorableFieldKey =
+  (typeof sourcingExplorableFieldKeys)[number];
+
+/**
+ * `field` spans the whole catalog, not just `sourcingExplorableFieldKeys`:
+ * the model may legally name any catalog field, and a non-explorable one is
+ * refused by the tool executor as a readable `unsupported_field` status with
+ * no provider call, never a schema-level tool-call failure.
+ */
+export const exploreValuesToolArgumentsSchema = z
+  .object({
+    field: z.enum(sourcingFieldKeys),
+    query: z
+      .string()
+      .trim()
+      .max(maximumExploreQueryLength)
+      .refine(isCanonicalWireLiteral, {
+        message:
+          "A non-null explore query must be trim-stable NFC, control-free, pipe-free, and at most 200 code points.",
+      })
+      .nullable(),
+  })
+  .strict();
+
+export type ExploreValuesToolArguments = z.infer<
+  typeof exploreValuesToolArgumentsSchema
+>;
+
+/**
+ * Hand-written strict JSON Schema for the `explore_values` function tool,
+ * following `resolveToolJsonSchema`'s conventions: `additionalProperties:
+ * false`, every property in `required`, and `query`'s nullability expressed
+ * as an OpenAI-strict-compatible `type` union rather than `anyOf`.
+ */
+export const exploreValuesToolJsonSchema = Object.freeze({
+  additionalProperties: false,
+  properties: {
+    field: { enum: [...sourcingFieldKeys], type: "string" },
+    query: {
+      maxLength: maximumExploreQueryLength,
+      minLength: 1,
+      type: ["string", "null"],
+    },
+  },
+  required: ["field", "query"],
+  type: "object",
+} as const);
