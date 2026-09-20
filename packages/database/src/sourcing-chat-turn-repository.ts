@@ -606,7 +606,8 @@ export function createSourcingChatTurnRepository(
             ${command.inputTokenCount}::pg_catalog.int4,
             ${command.outputTokenCount}::pg_catalog.int4,
             ${command.costMinor}::pg_catalog.int4,
-            ${command.preview === null ? null : JSON.stringify(command.preview)}::pg_catalog.jsonb
+            ${command.preview === null ? null : JSON.stringify(command.preview)}::pg_catalog.jsonb,
+            ${JSON.stringify(command.webSources)}::pg_catalog.jsonb
           )
         `;
         return mapComplete(rows);

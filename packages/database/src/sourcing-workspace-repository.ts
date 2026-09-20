@@ -94,6 +94,7 @@ const turnKeys = Object.freeze([
   "agentReply",
   "assumptions",
   "preview",
+  "webSources",
   "errorCode",
   "baseVersionId",
   "resultVersionId",
@@ -258,6 +259,9 @@ function mapTurn(value: unknown): SourcingWorkspacePortTurn {
     progressLabel: readText(value.progressLabel, maximumSourceLength),
     resultVersionId: readNullableUuid(value.resultVersionId),
     status: readText(value.status, maximumSourceLength),
+    // F12 (PRO-262). Opaque jsonb array the loader handed back, still to be
+    // parsed against `sourcingChatWebSourcesSchema`, exactly like `preview`.
+    webSources: value.webSources,
   });
 }
 

@@ -61,6 +61,7 @@ const storedTurn = Object.freeze({
   progressLabel: "drafting_filters",
   resultVersionId: versionId,
   status: "succeeded",
+  webSources: Object.freeze([]),
 });
 
 const storedApproval = Object.freeze({
@@ -185,6 +186,7 @@ describe("reading a stored strategy", () => {
           progressLabel: "drafting_filters",
           resultVersionId: versionId,
           status: "succeeded",
+          webSources: [],
         },
       ],
     });

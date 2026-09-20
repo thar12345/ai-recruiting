@@ -43,10 +43,14 @@ describe("schema compatibility", () => {
     // F11 (PRO-261) widens `record_sourcing_chat_turn_progress`'s accepted
     // label set again with `finding_companies`, so both floors and the head
     // raise once more.
-    expect(MAX_SCHEMA_REVISION).toBe("20260919160000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260919160000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260919160000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260919150000");
+    //
+    // F12 (PRO-262) reshapes `complete_sourcing_chat_turn` (web_sources) and
+    // recreates `load_sourcing_workspace` again for the new `webSources`
+    // projection, so both floors and the head raise once more.
+    expect(MAX_SCHEMA_REVISION).toBe("20260920100000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260920100000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260920100000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260919160000");
   });
   it.each([
     {
