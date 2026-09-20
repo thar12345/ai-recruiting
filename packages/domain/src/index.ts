@@ -45,6 +45,7 @@ export {
   type GroundedCompanyBrainSource,
   type GroundCompanyBrainResult,
 } from "./company-brain.ts";
+export { normalizePublicSourceUrl } from "./public-source-url.ts";
 export {
   partialDateDayBounds,
   partialDateMonthSpan,
