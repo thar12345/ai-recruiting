@@ -287,9 +287,17 @@ describe("a matched thread (TS12, TS15, TS19, §F)", () => {
     renderPane(ready(thread()));
     const region = screen.getByRole("region", { name: "Dana Fox" });
     expect(within(region).getByText("Email")).toBeVisible();
+    // The Role is named, never linked: no Role route reads only persisted
+    // truth, so a link would show this Role's name over fixture candidates.
+    expect(within(region).getByText("Warp, Sr SDR")).toBeVisible();
     expect(
-      within(region).getByRole("link", { name: "Warp, Sr SDR" }),
-    ).toHaveAttribute("href", `/roles/${roleId}/candidates`);
+      within(region).queryByRole("link", { name: "Warp, Sr SDR" }),
+    ).toBeNull();
+    expect(
+      within(region)
+        .queryAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).not.toContain(`/roles/${roleId}/candidates`);
     expect(region).toHaveTextContent("SDR II at Plaid · Warp, Sr SDR");
     const label = screen.getByRole("combobox", { name: "Label" });
     expect(label).toHaveTextContent("Interested");
@@ -2279,7 +2287,13 @@ describe("Reply (§J, TS29, TS57, TS58, flows R1, R7–R9, R11)", () => {
       "the gate is off",
       replyThread(),
       false,
-      "Reply is off: reply sending is not enabled here.",
+      "Reply is off: Provena cannot send replies yet. Reply from sarah@warpcareers.example by hand to answer them.",
+    ],
+    [
+      "the gate is off and the thread resolves no mailbox",
+      replyThread({ replyComposer: null }),
+      false,
+      "Reply is off: Provena cannot send replies yet. Reply from the mailbox this thread came through by hand to answer them.",
     ],
     [
       "the mailbox is unusable",
