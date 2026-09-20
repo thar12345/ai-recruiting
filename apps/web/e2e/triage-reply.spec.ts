@@ -304,9 +304,16 @@ test.describe("Triage reply", () => {
       await expect(
         composer.getByText(replyCopy.assistantDraft, { exact: true }),
       ).toHaveCount(0);
+      // §J's footnote is both sentences about what pressing Send does, and it
+      // is Send's own description, so the reassurance reaches a Member reading
+      // the button rather than only a Member reading the caption.
+      const sendFootnote = `${replyCopy.doesNotRestartSequence} ${replyCopy.suppressionChecked}`;
       await expect(
-        composer.getByText(replyCopy.suppressionChecked, { exact: true }),
+        composer.getByText(sendFootnote, { exact: true }),
       ).toBeVisible();
+      await expect(sendButton(composer)).toHaveAccessibleDescription(
+        sendFootnote,
+      );
 
       // R7: TS57, the send is queued, the composer collapses and Reply is off.
       await sendButton(composer).click();
