@@ -7,7 +7,13 @@ import { describeOutreachRscRequest } from "./outreach-request";
 import {
   appendConcurrentStrategyVersion,
   createSourcingFixture,
+  seedActiveSourcingRun,
+  seedSourcingChatTurn,
   seedSourcingStrategy,
+  settleQueuedSourcingRun,
+  settleSourcingChatTurn,
+  settleSourcingRunEvaluation,
+  type SourcingRunResultFixtureRow,
 } from "./sourcing-fixture";
 
 const sourcing = englishMessages.Product.Role.sourcing;
@@ -44,6 +50,47 @@ const concurrentSpec = Object.freeze({
     }),
   ]),
   ranking: Object.freeze([]),
+  sort: "stable",
+});
+
+// PRO-264 (F14). A signal criterion plus one judgement criterion, the same
+// shape `sourcing-run.spec.ts`'s F7/F13 `rankedSpec` uses, so a settled run
+// against it reaches "evaluating" and then a judged "completed" rather than
+// completing outright.
+const judgedRankingSpec = Object.freeze({
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: Object.freeze(["Founding Account Executive"]),
+    }),
+  ]),
+  ranking: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      kind: "signal",
+      max: null,
+      min: null,
+      signal: "company_set",
+      text: null,
+      values: Object.freeze(["Notion"]),
+      weight: "high",
+    }),
+    Object.freeze({
+      companyIds: null,
+      kind: "judgement",
+      max: null,
+      min: null,
+      signal: null,
+      text: "Sold to finance teams",
+      values: null,
+      weight: "medium",
+    }),
+  ]),
   sort: "stable",
 });
 
@@ -244,5 +291,176 @@ test.describe("the Sourcing tab's stored strategy", () => {
     });
     await page.clock.runFor(60_000);
     expect(refreshes).toBe(0);
+  });
+
+  test("issues no background requests while idle with settled chat turns, consulted sources, a kept preview and a judged run already on the page", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedSourcingStrategy(
+      fixture.roleId,
+      fixture.memberId,
+      judgedRankingSpec,
+      "Current title includes Founding Account Executive",
+      "Company set: Notion (high); Sold to finance teams (medium)",
+    );
+
+    const plainTurn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives",
+    );
+    await settleSourcingChatTurn(
+      plainTurn.jobId,
+      judgedRankingSpec,
+      "Current title includes Founding Account Executive",
+      "Company set: Notion (high); Sold to finance teams (medium)",
+      "I set up a search for founding account executives who worked at Notion.",
+    );
+
+    // A second, later turn carries what F9 and F12 each proved separately: a
+    // kept preview sample and the sources a web search consulted.
+    const groundedTurn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Show me a sample, and where you confirmed Notion",
+    );
+    await settleSourcingChatTurn(
+      groundedTurn.jobId,
+      judgedRankingSpec,
+      "Current title includes Founding Account Executive",
+      "Company set: Notion (high); Sold to finance teams (medium)",
+      "I checked Notion's own careers page and previewed the pool.",
+      [],
+      Object.freeze({
+        matchCount: 42,
+        matchCountRelation: null,
+        samples: Object.freeze([
+          Object.freeze({
+            currentCompanyName: "Notion",
+            currentTitle: "Founding Account Executive",
+            fullName: "Preview Sample Priya",
+            linkedinUrl: "https://www.linkedin.com/in/preview-sample-priya",
+          }),
+        ]),
+      }),
+      Object.freeze([
+        Object.freeze({
+          title: "Notion careers",
+          url: "https://www.notion.so/careers",
+        }),
+      ]),
+    );
+
+    // F7/F13: a completed, judged run -- the same two rows and default judge
+    // `sourcing-run.spec.ts` uses, settled straight to "completed" before the
+    // page ever loads, rather than through the poll this file's other tests
+    // exercise.
+    await seedActiveSourcingRun(fixture.roleId, fixture.memberId);
+    const judgedRows: readonly SourcingRunResultFixtureRow[] = [
+      {
+        currentCompanyName: "Acme",
+        currentTitle: "Founding AE",
+        employment: {
+          current: [
+            {
+              companyId: 7_001,
+              employerName: "Acme",
+              endDate: null,
+              startDate: { precision: "month", value: "2024-01" },
+              title: "Founding AE",
+            },
+          ],
+        },
+        fullName: "No Match Nadia",
+        linkedinUrl: "https://www.linkedin.com/in/no-match-nadia",
+        providerRank: 1,
+      },
+      {
+        currentCompanyName: "Notion",
+        currentTitle: "Founding AE",
+        employment: {
+          current: [
+            {
+              companyId: 7_002,
+              employerName: "Notion",
+              endDate: null,
+              startDate: { precision: "month", value: "2021-01" },
+              title: "Founding AE",
+            },
+          ],
+        },
+        fullName: "Notion Match Priya",
+        linkedinUrl: "https://www.linkedin.com/in/notion-match-priya",
+        providerRank: 2,
+      },
+    ];
+    await settleQueuedSourcingRun(fixture.roleId, judgedRows);
+    await settleSourcingRunEvaluation(fixture.roleId);
+
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    // Every one of F14's four preconditions is already on the page before
+    // the idle window starts: two settled turns, one carrying a kept preview
+    // and consulted sources, and a completed, judged run.
+    await expect(
+      page.getByText(
+        "I set up a search for founding account executives who worked at Notion.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "I checked Notion's own careers page and previewed the pool.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sourcing.chat.webSources.label, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        sourcing.chat.preview.matchCount.replace("{count}", "42"),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    const matchedRow = page.getByRole("row", { name: /Notion Match Priya/ });
+    await expect(matchedRow).toContainText("Tier 1");
+    await expect(
+      page.getByText(sourcing.run.scoring, { exact: true }),
+    ).toHaveCount(0);
+
+    // A production Link can prefetch this same pathname at any moment, which
+    // is not the poll this test forbids, so the shared oracle classifies each
+    // RSC request instead of counting every one of them; the broader
+    // fetch/XHR count below additionally catches any surviving poller this
+    // oracle would not recognise as a refresh (a Server Action POST, for
+    // instance).
+    let refreshes = 0;
+    let backgroundRequests = 0;
+    page.on("request", (request) => {
+      const described = describeOutreachRscRequest(
+        {
+          headers: request.headers(),
+          method: request.method(),
+          url: request.url(),
+        },
+        `/roles/${fixture.roleId}/sourcing`,
+      );
+      if (described?.kind === "refresh") {
+        refreshes += 1;
+      }
+      const resourceType = request.resourceType();
+      if (resourceType === "fetch" || resourceType === "xhr") {
+        backgroundRequests += 1;
+      }
+    });
+    await page.clock.runFor(60_000);
+    expect(refreshes).toBe(0);
+    expect(backgroundRequests).toBe(0);
   });
 });
