@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { sourcingCompanyFieldKeys } from "./sourcing-company-field-catalog.ts";
 import {
   sourcingFieldKeys,
   type SourcingFieldKey,
@@ -305,5 +306,149 @@ export const exploreValuesToolJsonSchema = Object.freeze({
     },
   },
   required: ["field", "query"],
+  type: "object",
+} as const);
+
+/**
+ * F11 (PRO-261): the agent's fourth tool, `find_companies(filters, limit)`.
+ * One bounded, paid Crust `POST /company/search` call the tool executor may
+ * issue at most once per turn (also counted inside F8's shared eight-call
+ * cap; zero of the twenty-five-query budget, since it carries no `resolve`-
+ * style query list) that turns a *kind* of company ("high-growth startups",
+ * "recently funded", "top fintechs") into an explicit, prunable list of real
+ * companies -- the tool `resolve` cannot answer, because there is no name to
+ * resolve. See `sourcing-company-field-catalog.ts` for the closed field set
+ * and the evidence behind it.
+ *
+ * `limit` is capped at 25, not the adapter's own 50-row ceiling: a returned
+ * company becomes a `past_company`/`current_company` filter value, and that
+ * filter's `values` array is already bounded to 25 entries
+ * (`sourcing-search-spec.ts`'s `maximumFilterValues`) independently of this
+ * tool, so 25 is the largest result the model could ever turn into one
+ * prunable filter without a spec-schema change.
+ */
+export const findCompaniesToolName = "find_companies" as const;
+
+export const sourcingChatToolMaximumCompanySearchesPerTurn = 1 as const;
+export const sourcingChatFindCompaniesMaximumRows = 25 as const;
+
+const minimumFindCompaniesConditions = 1;
+const maximumFindCompaniesConditions = 7;
+const maximumFindCompaniesFilterValues = sourcingChatFindCompaniesMaximumRows;
+const maximumFindCompaniesFilterValueLength = 200;
+/** A numeric or ISO calendar-date bound, both well under this length. */
+const maximumFindCompaniesBoundLength = 32;
+
+const findCompaniesFilterValueSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(maximumFindCompaniesFilterValueLength)
+  .refine(isCanonicalWireLiteral, {
+    message:
+      "A find_companies filter value must be trim-stable NFC, control-free, pipe-free, and at most 200 code points.",
+  });
+
+/**
+ * Every bound field but `last_fundraise` is a number (`headcount`,
+ * `headcount_growth_3m|6m|12m`); `last_fundraise` alone is an ISO calendar
+ * date. Rather than add two single-purpose catalog rows or an OpenAI-strict-
+ * incompatible `anyOf` to keep one row's bound numeric and another's a date,
+ * `min`/`max` carry a bounded wire string for every field, and
+ * `packages/application/src/sourcing-company-search-compiler.ts` alone
+ * parses it as an integer or an ISO date per the referenced field's own
+ * `valueType` -- the same "the model never sees the wire format" boundary
+ * `sourcing-field-catalog.ts`'s `providerPath` already draws.
+ */
+const findCompaniesFilterBoundSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(maximumFindCompaniesBoundLength)
+  .refine(isCanonicalWireLiteral, {
+    message:
+      "A find_companies filter bound must be trim-stable NFC, control-free, pipe-free, and at most 32 code points.",
+  });
+
+export const findCompaniesToolFilterSchema = z
+  .object({
+    field: z.enum(sourcingCompanyFieldKeys),
+    max: findCompaniesFilterBoundSchema.nullable(),
+    min: findCompaniesFilterBoundSchema.nullable(),
+    values: z
+      .array(findCompaniesFilterValueSchema)
+      .min(1)
+      .max(maximumFindCompaniesFilterValues)
+      .nullable(),
+  })
+  .strict();
+
+export type FindCompaniesToolFilter = z.infer<
+  typeof findCompaniesToolFilterSchema
+>;
+
+export const findCompaniesToolArgumentsSchema = z
+  .object({
+    filters: z
+      .array(findCompaniesToolFilterSchema)
+      .min(minimumFindCompaniesConditions)
+      .max(maximumFindCompaniesConditions),
+    limit: z.number().int().min(1).max(sourcingChatFindCompaniesMaximumRows),
+  })
+  .strict();
+
+export type FindCompaniesToolArguments = z.infer<
+  typeof findCompaniesToolArgumentsSchema
+>;
+
+/**
+ * Hand-written strict JSON Schema for the `find_companies` function tool,
+ * following `previewPeopleToolJsonSchema`'s and `exploreValuesToolJsonSchema`'s
+ * conventions: `additionalProperties: false`, every property in `required`,
+ * nullability as a `type` union rather than `anyOf`, no `uniqueItems`.
+ */
+export const findCompaniesToolJsonSchema = Object.freeze({
+  additionalProperties: false,
+  properties: {
+    filters: {
+      items: {
+        additionalProperties: false,
+        properties: {
+          field: { enum: [...sourcingCompanyFieldKeys], type: "string" },
+          max: {
+            maxLength: maximumFindCompaniesBoundLength,
+            minLength: 1,
+            type: ["string", "null"],
+          },
+          min: {
+            maxLength: maximumFindCompaniesBoundLength,
+            minLength: 1,
+            type: ["string", "null"],
+          },
+          values: {
+            items: {
+              maxLength: maximumFindCompaniesFilterValueLength,
+              minLength: 1,
+              type: "string",
+            },
+            maxItems: maximumFindCompaniesFilterValues,
+            minItems: 1,
+            type: ["array", "null"],
+          },
+        },
+        required: ["field", "values", "min", "max"],
+        type: "object",
+      },
+      maxItems: maximumFindCompaniesConditions,
+      minItems: minimumFindCompaniesConditions,
+      type: "array",
+    },
+    limit: {
+      maximum: sourcingChatFindCompaniesMaximumRows,
+      minimum: 1,
+      type: "integer",
+    },
+  },
+  required: ["filters", "limit"],
   type: "object",
 } as const);
