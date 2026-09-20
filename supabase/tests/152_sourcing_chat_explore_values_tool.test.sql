@@ -207,7 +207,8 @@ select is(
 );
 
 -- ---------------------------------------------------------------------------
--- Prompt v6 is the sole active prompt, v5 retired
+-- Prompt v7 is the active prompt (F11 retires v6 over this migration's own
+-- v6); v5 stays retired.
 -- ---------------------------------------------------------------------------
 
 select is(
@@ -219,8 +220,8 @@ select is(
       and prompt_row.activated_at is not null
       and prompt_row.retired_at is null
   ),
-  '6:openai:gpt-5.6-luna',
-  'the active prompt is version 6 on the reviewed provider and model'
+  '7:openai:gpt-5.6-luna',
+  'the active prompt is version 7 on the reviewed provider and model, after F11 retires v6'
 );
 
 select ok(
