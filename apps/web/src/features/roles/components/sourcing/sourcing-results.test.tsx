@@ -255,7 +255,47 @@ describe("SourcingResults", () => {
     });
     renderWithIntl(<SourcingResults data={data} roleId={roleId} />);
     expect(screen.getByText("Not fully scored")).toBeInTheDocument();
-    expect(screen.getByText("Not fully scored yet.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Scoring did not finish for this candidate."),
+    ).toBeInTheDocument();
+  });
+
+  it("reads an unscored row as still scoring while the run is evaluating", () => {
+    const data: SourcingResultsData = Object.freeze({
+      status: "ready",
+      view: Object.freeze({
+        hasNext: false,
+        hasPrevious: false,
+        outcome: "loaded" as const,
+        rows: Object.freeze([notFullyScoredRow]),
+        run: evaluatingRun,
+      }),
+    });
+    renderWithIntl(<SourcingResults data={data} roleId={roleId} />);
+    expect(screen.getByText("Scoring…")).toBeInTheDocument();
+    expect(screen.queryByText("Not fully scored")).not.toBeInTheDocument();
+  });
+
+  it("never marks a row that was not eligible to be judged as not fully scored", () => {
+    const data: SourcingResultsData = Object.freeze({
+      status: "ready",
+      view: Object.freeze({
+        hasNext: false,
+        hasPrevious: false,
+        outcome: "loaded" as const,
+        rows: Object.freeze([
+          Object.freeze({
+            ...notFullyScoredRow,
+            candidacyId: null,
+            eligibility: "duplicate" as const,
+          }),
+        ]),
+        run: judgementRun,
+      }),
+    });
+    renderWithIntl(<SourcingResults data={data} roleId={roleId} />);
+    expect(screen.getByText("Not scored")).toBeInTheDocument();
+    expect(screen.queryByText("Not fully scored")).not.toBeInTheDocument();
   });
 
   it("disables Previous on the first page and enables Next when more rows exist", () => {

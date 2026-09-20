@@ -269,8 +269,11 @@ test.describe("the Sourcing tab's Run", () => {
 
     // The run is still evaluating: the table already shows on its F7 code
     // scores, and the card names the still-running judgement pass.
-    await expect(page.getByText("Scoring candidates…")).toBeVisible();
-    await expect(matchedRow).toContainText("Not fully scored");
+    await expect(
+      page.getByText("Scoring candidates…", { exact: true }),
+    ).toBeVisible();
+    await expect(matchedRow).toContainText("Scoring…");
+    await expect(page.getByText("Not fully scored")).toHaveCount(0);
 
     // F13: settle the judgement pass (the fake judge reads the batch's
     // first ref "not" and every other "met" -- Nadia is p1, Priya is p2,
@@ -281,7 +284,9 @@ test.describe("the Sourcing tab's Run", () => {
 
     await expect(rows.first()).toContainText("Notion Match Priya");
     await expect(rows.last()).toContainText("No Match Nadia");
-    await expect(page.getByText("Scoring candidates…")).toHaveCount(0);
+    await expect(
+      page.getByText("Scoring candidates…", { exact: true }),
+    ).toHaveCount(0);
     await expect(matchedRow).toContainText("Tier 1");
     await expect(matchedRow).toContainText("Synthetic reason for p2.");
     const unmatchedRow = page.getByRole("row", { name: /No Match Nadia/ });

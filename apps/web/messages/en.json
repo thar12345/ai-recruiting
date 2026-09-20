@@ -860,10 +860,14 @@
           },
           "tier": {
             "value": "Tier {tier, number}",
-            "notFullyScored": "Not fully scored"
+            "notFullyScored": "Not fully scored",
+            "notJudged": "Not scored",
+            "pending": "Scoring…"
           },
           "reason": {
-            "notFullyScored": "Not fully scored yet."
+            "notFullyScored": "Scoring did not finish for this candidate.",
+            "notJudged": "Only eligible candidates are scored.",
+            "pending": "Reason pending."
           },
           "trajectory": {
             "fast": "Fast growth",

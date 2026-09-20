@@ -58,17 +58,36 @@ function matchText(t: Translate, row: SourcingResultsRowView): string {
     : t("results.match.score", { score: Math.round(row.matchScore) });
 }
 
-/** F13 (PRO-263). Null exactly until this row is fully scored -- a run with
- * no judgement criteria never shows this column at all (see `hasJudgement`
- * in `ResultsTable`), so a null tier there never renders. */
-function tierText(t: Translate, row: SourcingResultsRowView): string {
+/** F13 (PRO-263). Why a row in a judged run has no tier: the pass is still
+ * running, the row was never eligible to be judged, or its batch permanently
+ * failed. Only the last is "not fully scored". A run with no judgement
+ * criteria never shows these columns at all (see `hasJudgement`). */
+function unscoredKind(
+  row: SourcingResultsRowView,
+  runStatus: string,
+): "notFullyScored" | "notJudged" | "pending" {
+  if (row.eligibility !== "eligible") return "notJudged";
+  return runStatus === "evaluating" ? "pending" : "notFullyScored";
+}
+
+function tierText(
+  t: Translate,
+  row: SourcingResultsRowView,
+  runStatus: string,
+): string {
   return row.tier === null
-    ? t("results.tier.notFullyScored")
+    ? t(`results.tier.${unscoredKind(row, runStatus)}`)
     : t("results.tier.value", { tier: row.tier });
 }
 
-function reasonText(t: Translate, row: SourcingResultsRowView): string {
-  return row.rankingReason ?? t("results.reason.notFullyScored");
+function reasonText(
+  t: Translate,
+  row: SourcingResultsRowView,
+  runStatus: string,
+): string {
+  return (
+    row.rankingReason ?? t(`results.reason.${unscoredKind(row, runStatus)}`)
+  );
 }
 
 /** One decimal place, e.g. "2.9" -- `results.trajectory.detail` and
@@ -321,7 +340,7 @@ function ResultsTable({
                     <span className="sr-only @2xl/results:hidden">
                       {t("results.columns.tier")}
                     </span>
-                    {tierText(t, row)}
+                    {tierText(t, row, view.run.status)}
                   </TableCell>
                 ) : null}
                 {hasJudgement ? (
@@ -332,7 +351,7 @@ function ResultsTable({
                     <span className="sr-only @2xl/results:hidden">
                       {t("results.columns.reason")}
                     </span>
-                    {reasonText(t, row)}
+                    {reasonText(t, row, view.run.status)}
                   </TableCell>
                 ) : null}
                 <TableCell

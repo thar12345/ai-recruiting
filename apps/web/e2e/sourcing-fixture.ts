@@ -698,33 +698,29 @@ export async function settleSourcingRunEvaluation(
     async (worker) => {
       await worker.query("begin");
       try {
-        const { runId } = await withOwnerClient(
+        // The worker role has no table grants, so the job is found as owner.
+        const { jobId, runId } = await withOwnerClient(
           "provena_e2e_sourcing_run_evaluation_lookup",
           async (owner) => {
-            const found = await owner.query<{ runId: string }>(
-              `select id as "runId" from app.sourcing_runs
-               where role_id = $1::uuid
-               order by run_number desc limit 1`,
+            const found = await owner.query<{ jobId: string; runId: string }>(
+              `select job_row.id as "jobId", run_row.id as "runId"
+               from app.sourcing_runs as run_row
+               join app.job_runs as job_row
+                 on job_row.job_type = 'evaluate-sourcing-run-v1'
+                and job_row.idempotency_key = run_row.id::text
+               where run_row.role_id = $1::uuid
+               order by run_row.run_number desc limit 1`,
               [roleId],
             );
-            const foundRunId = found.rows[0]?.runId;
-            if (foundRunId === undefined) {
-              fail(new Error(`No sourcing run exists yet for Role ${roleId}`));
+            const foundRow = found.rows[0];
+            if (foundRow === undefined) {
+              fail(
+                new Error(`No evaluation job exists yet for Role ${roleId}`),
+              );
             }
-            return { runId: foundRunId };
+            return foundRow;
           },
         );
-
-        const evaluationJob = await worker.query<{ jobId: string }>(
-          `select id as "jobId" from app.job_runs
-           where job_type = 'evaluate-sourcing-run-v1'
-             and idempotency_key = $1::text`,
-          [runId],
-        );
-        const jobId = evaluationJob.rows[0]?.jobId;
-        if (jobId === undefined) {
-          fail(new Error(`No evaluation job exists yet for run ${runId}`));
-        }
 
         const begin = await worker.query<{
           batchCount: number | null;
