@@ -43,15 +43,26 @@ const sourceLine = z.strictObject({
 });
 
 const fixtureSchema = z.strictObject({
+  // F14 (PRO-264): widened to the shape `sourcing-chat-eval-record.ts` (and
+  // the F14 canary's own recorded latency table) actually write -- one
+  // top-level `recordedAt` plus a `durationMs`/`usage` pair per case, never
+  // a single fixture-wide figure -- so a successful recording run no longer
+  // fails its own fixture's schema.
   recording: z.strictObject({
     status: z.enum(["provisional_hand_authored", "recorded"]),
-    durationMs: z.number().int().positive().optional(),
     model: z.string().min(1).optional(),
-    usage: z
-      .strictObject({
-        inputTokens: z.number().int().nonnegative(),
-        outputTokens: z.number().int().nonnegative(),
-      })
+    recordedAt: z.iso.datetime({ offset: true }).optional(),
+    cases: z
+      .array(
+        z.strictObject({
+          id: z.string().min(1),
+          durationMs: z.number().int().positive(),
+          usage: z.strictObject({
+            inputTokens: z.number().int().nonnegative(),
+            outputTokens: z.number().int().nonnegative(),
+          }),
+        }),
+      )
       .optional(),
   }),
   cases: z.array(
@@ -661,6 +672,28 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
 
   it("is marked provisional until an approved recording run replaces it", () => {
     expect(fixture.recording.status).toBe("provisional_hand_authored");
+  });
+
+  // F14 (PRO-264): `sourcing-chat-eval-record.ts` writes `recording.cases`
+  // (one `durationMs`/`usage` pair per case id) and `recordedAt`, not this
+  // fixture's own single top-level pair -- a successful recording run must
+  // parse against this same schema rather than fail its own test.
+  it("parses the shape a completed recording run writes", () => {
+    const recorded = fixtureSchema.parse({
+      ...fixture,
+      recording: {
+        status: "recorded",
+        model: "gpt-5.6-luna",
+        recordedAt: "2026-09-20T00:00:00.000Z",
+        cases: fixture.cases.map(({ id }) => ({
+          id,
+          durationMs: 4_200,
+          usage: { inputTokens: 900, outputTokens: 250 },
+        })),
+      },
+    });
+    expect(recorded.recording.status).toBe("recorded");
+    expect(recorded.recording.cases).toHaveLength(fixture.cases.length);
   });
 
   it("covers exactly the reviewed twenty-four cases", () => {
