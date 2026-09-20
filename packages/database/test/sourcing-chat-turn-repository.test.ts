@@ -431,6 +431,20 @@ describe("recording sourcing chat turn progress (F8)", () => {
     },
   );
 
+  it("accepts exploring_values (F10) with no detail", async () => {
+    const { execute, port } = repository([{ outcome: "recorded" }]);
+    const result = await port.recordSourcingChatTurnProgress({
+      claimToken: ids.claim,
+      creditsUsedMilli: 0,
+      jobId: ids.job,
+      progressDetail: null,
+      progressLabel: "exploring_values",
+      toolCallCount: 1,
+    });
+    expect(result).toEqual({ outcome: "recorded" });
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
   it("refuses a malformed job id without a query", async () => {
     const { execute, port } = repository([]);
     const result = await port.recordSourcingChatTurnProgress({

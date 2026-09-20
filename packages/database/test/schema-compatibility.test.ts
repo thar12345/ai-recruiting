@@ -35,10 +35,14 @@ describe("schema compatibility", () => {
     // and `complete_sourcing_chat_turn` (preview) and recreates
     // `load_sourcing_workspace` again for the new `preview` projection, so
     // both floors and the head raise once more.
-    expect(MAX_SCHEMA_REVISION).toBe("20260919140000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260919140000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260919140000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260919130000");
+    //
+    // F10 (PRO-260) widens `record_sourcing_chat_turn_progress`'s accepted
+    // label set with `exploring_values`, so both floors and the head raise
+    // once more.
+    expect(MAX_SCHEMA_REVISION).toBe("20260919150000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260919150000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260919150000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260919140000");
   });
   it.each([
     {
