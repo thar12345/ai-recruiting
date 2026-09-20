@@ -309,6 +309,13 @@ describe("a matched thread (TS12, TS15, TS19, §F)", () => {
     ).toBeVisible();
   });
 
+  it("names a nameless thread exactly as its list row does", () => {
+    renderPane(ready(thread({}, { candidate: null })));
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Unknown sender" }),
+    ).toBeVisible();
+  });
+
   it("draws the stored thread with its divider and collapsed quoted text", () => {
     renderPane(ready(thread()));
     expect(
@@ -1089,7 +1096,7 @@ describe("linking and dismissing an unmatched reply (§K, TS45–TS47, U1–U6)"
     const dialog = await openConfirm("Jay Patel");
     expect(
       within(dialog).getByText(
-        "Jay's sequence will be marked replied and stopped, the reply will be labelled, and this address is kept as evidence. This cannot be undone here.",
+        "Jay's sequence will be marked replied and stopped, the reply will be labelled, and this address is kept as evidence. This cannot be undone.",
       ),
     ).toBeVisible();
     fireEvent.click(within(dialog).getByRole("button", { name: "Link" }));
@@ -1905,7 +1912,7 @@ describe("Decline and Not interested (§G, §H, flows D1–D5, N1–N3)", () => 
     fireEvent.click(confirm);
     expect(
       await within(dialog).findByText(
-        "Dana Fox has no email or LinkedIn on file to suppress, so this cannot close as not interested. Decline instead.",
+        "You cannot close this as not interested: Dana Fox has no email address or LinkedIn on file, so there is nothing to suppress. Decline instead.",
       ),
     ).toBeVisible();
     expect(words).toHaveValue("I'm happy at Plaid.");
@@ -2208,7 +2215,7 @@ describe("Reply (§J, TS29, TS57, TS58, flows R1, R7–R9, R11)", () => {
     });
     expect(sendReply).toBeDisabled();
     expect(sendReply).toHaveAccessibleDescription(
-      "Suppression is checked again before this goes out. Reply is off: this person is suppressed at Warp.",
+      "This does not restart the sequence. Suppression is checked again before this goes out. Reply is off: this person is suppressed at Warp.",
     );
 
     fireEvent.click(within(opened).getByRole("button", { name: "Discard" }));

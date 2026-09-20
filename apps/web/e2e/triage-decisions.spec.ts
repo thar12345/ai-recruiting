@@ -433,7 +433,7 @@ test.describe("Triage decisions", () => {
     await confirm.click();
     await expect(dialog).toBeHidden();
 
-    // N4: closed, TS27 until the provider agrees.
+    // N4: closed, TS27 until Instantly confirms the stop.
     await expect(
       region.getByText(triage.banners.stopping, { exact: true }),
     ).toBeVisible();

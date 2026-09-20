@@ -105,7 +105,10 @@ export function ThreadHeader({
               ref={headingRef}
               tabIndex={-1}
             >
-              {model.thread.candidate?.name ?? t("thread.regionUnnamed")}
+              {/* One state, one name: the list row for this same thread reads
+                  "Unknown sender", so the heading uses that key rather than
+                  the pane's region name. */}
+              {model.thread.candidate?.name ?? t("list.row.unnamed")}
             </h2>
             <Badge variant="outline">{t("thread.channelEmail")}</Badge>
             {model.statePill === null ? null : (
