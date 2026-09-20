@@ -303,6 +303,7 @@ Initial registry:
 | `provena/campaign-copy.draft.requested.v1`       | campaign copy draft `app.job_runs.id`     | `draft-campaign-copy-v1`    |
 | `provena/sourcing-chat.turn.requested.v1`        | sourcing chat turn `app.job_runs.id`      | `respond-sourcing-chat-v1`  |
 | `provena/sourcing-run.requested.v1`              | sourcing run `app.job_runs.id`            | `execute-sourcing-run-v1`   |
+| `provena/sourcing-run.evaluation.requested.v1`   | sourcing run evaluation `app.job_runs.id` | `evaluate-sourcing-run-v1`  |
 | `provena/publication.enrich.requested.v1`        | Campaign Publication Batch                | enrichment workflow         |
 | `provena/provider-command.execute.requested.v1`  | idempotent provider command               | provider command executor   |
 | `provena/role-sending.setup.requested.v1`        | sending domain                            | `provision-role-sending-v1` |
@@ -408,6 +409,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `draft-campaign-copy-v1` (live)                 | campaign copy draft event                           | bulk        | 5       | 4 total; 1 per Role                  |
 | `respond-sourcing-chat-v1` (live)               | sourcing chat turn event                            | interactive | 0       | 4 total; 1 per Role                  |
 | `execute-sourcing-run-v1` (live)                | sourcing run event                                  | bulk        | 0       | 2 total; 1 per Role                  |
+| `evaluate-sourcing-run-v1` (live)               | sourcing run evaluation event                       | bulk        | 3       | 2 total; 1 per Role                  |
 | `enrich-campaign-member-v1` (registered)        | strict child-delivery event                         | integration | 5       | 2 total; 1 per work item             |
 | `enrich-publication-v1` (registered)            | strict publication event                            | integration | 2       | 2 total; 1 per Role                  |
 | `execute-provider-command-v1`                   | provider command event                              | interactive | 8       | 4 total; 1 per Role                  |
@@ -644,6 +646,34 @@ as `respond-sourcing-chat-v1`'s failure handler is -- rather than attempting a
 second search. Every other outcome, including one the claim itself already
 settled (`abandoned`, `busy`, `already_settled`, `not_found`, `rate_limited`),
 returns normally and writes nothing further.
+
+`evaluate-sourcing-run-v1` (F13, PRO-263) is the second function
+`private.complete_sourcing_run` can enqueue: when the pinned version carries a
+judgement ranking criterion and at least one eligible row exists, the run
+moves to `evaluating` instead of completing, and this function scores the
+eligible rows in bounded batches of twenty-five, waves of four concurrently.
+Unlike `execute-sourcing-run-v1`, it runs with `retries: 3`, because every
+provider call and its own bounded local retries happen entirely inside one
+`score-judgement-batch-${i}` step (`runSourcingJudgementBatchWithRetries`) --
+that step never throws for an expected outcome, so the function-level retry
+budget exists only to recover a genuine crash in the `begin-judgement` or
+`finalize-judgement` steps, and Inngest's own step memoization means a batch
+that already scored is never re-billed on such a retry. A batch settling
+unscored for `configuration_unavailable` or `provider_credits_exhausted`
+short-circuits the remaining batches in the same run, since spending more
+provider calls would almost certainly fail identically; every other
+non-retryable failure (a refusal, invalid output) just leaves that one
+batch's rows on their F7 code score, readable as "not fully scored".
+`onFailure` calls `private.finalize_sourcing_run_evaluation` directly --
+whatever batches already scored are already paid for and persisted, so a
+retries-exhausted evaluation completes the run rather than leaving it stuck.
+The same door is what `request_sourcing_run`'s own lazy recovery calls for an
+evaluation job with no heartbeat for one lease horizon.
+`createOpenAISourcingProfileJudge`
+(`packages/integrations/src/sourcing-judgement/openai-sourcing-profile-judge.ts`)
+is the provider adapter, selected only when the shared `OPENAI_API_KEY` is
+configured, with no separate execution flag; `unavailableSourcingProfileJudge`
+otherwise fails every batch closed as `configuration_unavailable`.
 
 `createSourcingRunSearch` (`apps/workflows/src/lib/sourcing-run-search.ts`) is
 the search adapter: it joins the F1 compiler's filter/sort tree with the fixed
