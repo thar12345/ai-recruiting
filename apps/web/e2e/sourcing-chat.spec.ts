@@ -412,7 +412,8 @@ test.describe("the Sourcing tab's chat", () => {
         { exact: true },
       ),
     ).toBeVisible();
-    await expect(page.getByText(sourcing.chat.webSources.label, { exact: true }),
+    await expect(
+      page.getByText(sourcing.chat.webSources.label, { exact: true }),
     ).toBeVisible();
     const titledSourceLink = page.getByRole("link", {
       name: sourcing.chat.webSources.linkLabel.replace(

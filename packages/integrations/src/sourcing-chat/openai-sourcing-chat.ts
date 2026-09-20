@@ -131,8 +131,7 @@ type SourcingChatOpenAIWebSearchToolEntry = Readonly<{
 }>;
 
 type SourcingChatOpenAIToolEntry =
-  | SourcingChatOpenAIFunctionToolEntry
-  | SourcingChatOpenAIWebSearchToolEntry;
+  SourcingChatOpenAIFunctionToolEntry | SourcingChatOpenAIWebSearchToolEntry;
 
 type SourcingChatOpenAIToolRequest = Readonly<{
   include:
@@ -212,7 +211,8 @@ function containsRefusal(response: Response): boolean {
  */
 function completedWebSearchCalls(
   response: Response,
-): readonly (Response["output"][number] & { type: "web_search_call" })[] | null {
+):
+  readonly (Response["output"][number] & { type: "web_search_call" })[] | null {
   const calls = response.output.filter(
     (item): item is Response["output"][number] & { type: "web_search_call" } =>
       item.type === "web_search_call",
@@ -462,7 +462,10 @@ export function createOpenAISourcingChatAgentFromSender(
               ]
             : toolDefinitions;
         const roundInclude = offerHostedWebSearch
-          ? (["reasoning.encrypted_content", "web_search_call.action.sources"] as const)
+          ? ([
+              "reasoning.encrypted_content",
+              "web_search_call.action.sources",
+            ] as const)
           : (["reasoning.encrypted_content"] as const);
         const roundMaxToolCalls = offerHostedWebSearch
           ? hostedWebSearchRemaining

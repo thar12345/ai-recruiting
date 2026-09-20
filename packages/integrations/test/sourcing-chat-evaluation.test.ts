@@ -1281,7 +1281,9 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
     expect(pastCompanyFilter?.companyIds?.length).toBeGreaterThan(0);
     const newsStated =
       /news|layoff/iu.test(command.agentReply) ||
-      command.assumptions.some((assumption) => /news|layoff/iu.test(assumption));
+      command.assumptions.some((assumption) =>
+        /news|layoff/iu.test(assumption),
+      );
     expect(newsStated).toBe(true);
   });
 
@@ -1328,9 +1330,8 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
           sort: string;
         }),
         filters: [
-          ...(
-            testCase.recordedOutput.spec as { filters: readonly unknown[] }
-          ).filters,
+          ...(testCase.recordedOutput.spec as { filters: readonly unknown[] })
+            .filters,
           {
             companyIds: [999_999],
             field: "current_company",

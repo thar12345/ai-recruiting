@@ -85,8 +85,6 @@ describe("sourcingChatWebSourcesSchema (F12, PRO-262)", () => {
       title: null,
       url: `https://example.com/${index}`,
     }));
-    expect(sourcingChatWebSourcesSchema.safeParse(sources).success).toBe(
-      false,
-    );
+    expect(sourcingChatWebSourcesSchema.safeParse(sources).success).toBe(false);
   });
 });

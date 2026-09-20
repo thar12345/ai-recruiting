@@ -740,7 +740,12 @@ describe("the bounded tool loop (F8/F9)", () => {
     await createOpenAISourcingChatAgentFromSender(withoutFindCompanies).respond(
       {
         ...request,
-        tools: { definitions: [resolveDefinition], executeRound, hostedWebSearch: null, recordHostedRound: vi.fn() },
+        tools: {
+          definitions: [resolveDefinition],
+          executeRound,
+          hostedWebSearch: null,
+          recordHostedRound: vi.fn(),
+        },
       },
     );
     const [secondBody] = withoutFindCompanies.create.mock.calls[0]!;
@@ -767,7 +772,12 @@ describe("the bounded tool loop (F8/F9)", () => {
 
     await createOpenAISourcingChatAgentFromSender(sender).respond({
       ...request,
-      tools: { definitions: [resolveDefinition], executeRound, hostedWebSearch: null, recordHostedRound: vi.fn() },
+      tools: {
+        definitions: [resolveDefinition],
+        executeRound,
+        hostedWebSearch: null,
+        recordHostedRound: vi.fn(),
+      },
     });
 
     const [secondBody] = sender.create.mock.calls[1]!;
@@ -806,7 +816,12 @@ describe("the bounded tool loop (F8/F9)", () => {
       sender,
     ).respond({
       ...request,
-      tools: { definitions: [resolveDefinition], executeRound, hostedWebSearch: null, recordHostedRound: vi.fn() },
+      tools: {
+        definitions: [resolveDefinition],
+        executeRound,
+        hostedWebSearch: null,
+        recordHostedRound: vi.fn(),
+      },
     });
 
     // Rounds 1-4 call with tool_choice "auto"; round 5 is forced to "none"
@@ -839,7 +854,12 @@ describe("the bounded tool loop (F8/F9)", () => {
 
     await createOpenAISourcingChatAgentFromSender(sender).respond({
       ...request,
-      tools: { definitions: [resolveDefinition], executeRound, hostedWebSearch: null, recordHostedRound: vi.fn() },
+      tools: {
+        definitions: [resolveDefinition],
+        executeRound,
+        hostedWebSearch: null,
+        recordHostedRound: vi.fn(),
+      },
     });
 
     expect(sender.create).toHaveBeenCalledTimes(2);
@@ -852,7 +872,15 @@ describe("the bounded tool loop (F8/F9)", () => {
 
     const result = await createOpenAISourcingChatAgentFromSender(
       sender,
-    ).respond({ ...request, tools: { definitions: [], executeRound, hostedWebSearch: null, recordHostedRound: vi.fn() } });
+    ).respond({
+      ...request,
+      tools: {
+        definitions: [],
+        executeRound,
+        hostedWebSearch: null,
+        recordHostedRound: vi.fn(),
+      },
+    });
 
     expect(result).toEqual({
       errorCode: "configuration_unavailable",
@@ -876,7 +904,12 @@ describe("the bounded tool loop (F8/F9)", () => {
       sender,
     ).respond({
       ...request,
-      tools: { definitions: [resolveDefinition], executeRound, hostedWebSearch: null, recordHostedRound: vi.fn() },
+      tools: {
+        definitions: [resolveDefinition],
+        executeRound,
+        hostedWebSearch: null,
+        recordHostedRound: vi.fn(),
+      },
     });
 
     expect(result).toEqual({
@@ -1181,15 +1214,13 @@ describe("the built-in web_search tool (F12, PRO-262)", () => {
 
   it("reports sourcing_chat_output_invalid when a web_search_call never completed", async () => {
     const sender = {
-      create: vi.fn().mockResolvedValueOnce(
-        webSearchFinalResponse([
-          webSearchCallItem(
-            "ws_1",
-            { type: "search" },
-            "searching",
-          ),
-        ]),
-      ),
+      create: vi
+        .fn()
+        .mockResolvedValueOnce(
+          webSearchFinalResponse([
+            webSearchCallItem("ws_1", { type: "search" }, "searching"),
+          ]),
+        ),
     };
 
     const result = await createOpenAISourcingChatAgentFromSender(
