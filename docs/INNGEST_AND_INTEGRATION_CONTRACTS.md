@@ -437,8 +437,9 @@ F4/PRO-254) is selected only when the shared `OPENAI_API_KEY` is configured; a
 missing key selects `unavailableSourcingChatAgent` and the turn fails closed as
 `configuration_unavailable` with nothing spent. F4 shipped with no tools on
 purpose; F8 (PRO-258) added the first one, `resolve`, F9 (PRO-259) added the
-second, `preview_people`, F10 (PRO-260) added the third, `explore_values`, and
-the adapter now owns three request shapes.
+second, `preview_people`, F10 (PRO-260) added the third, `explore_values`, F11
+(PRO-261) added the fourth, `find_companies`, and the adapter still owns only
+two request shapes (tool-free and tool-loop).
 **Tool-free** (`request.tools === null`, when no tool port is
 configured): one strict, unstored (`store: false`), unretried
 (`maxRetries: 0`) OpenAI Responses call with a sixty-second deadline --
@@ -450,10 +451,10 @@ so every round can replay the original user item plus every prior round's
 `reasoning` and `function_call` output items verbatim (`include:
 ["reasoning.encrypted_content"]` is what keeps a reasoning item replayable),
 plus one `function_call_output` per `call_id` the executor answered; `tools`
-now carries zero to three entries -- `resolve`, `preview_people`,
-`explore_values`, any subset -- and every function-call item's `name` is
-carried into the call the executor routes by. The adapter owns only the round
-mechanics --
+now carries zero to four entries -- `resolve`, `preview_people`,
+`explore_values`, `find_companies`, any subset -- and every function-call
+item's `name` is carried into the call the executor routes by. The adapter
+owns only the round mechanics --
 `max_tool_calls`, up to four tool rounds before a forced final round with
 `tool_choice: "none"` (also forced early when the executor's own per-turn
 caps are hit or fewer than forty-five seconds remain of the 120-second
@@ -461,18 +462,22 @@ overall deadline), and summing usage across rounds -- and never the rules a
 round must obey, which live in
 `packages/application/src/sourcing-chat-tools.ts`'s `createSourcingChatToolExecutor`
 (strict per-tool argument validation, the per-turn call/query caps -- an
-`explore_values` call spends one of each, same as one `resolve` query --
-plus `preview_people`'s own three-per-turn preview cap, admission through the
-worker-only `private.admit_sourcing_chat_lookup` (widened with a third
-endpoint, `search`, reused as-is by `explore_values` under the existing
-`autocomplete` endpoint), one `looking_up`/`exploring_values`/`previewing_people`
+`explore_values` call spends one of each, same as one `resolve` query, while
+`find_companies` spends one of the eight calls and none of the twenty-five
+queries -- plus `preview_people`'s own three-per-turn preview cap and
+`find_companies`' own one-per-turn cap, admission through the worker-only
+`private.admit_sourcing_chat_lookup` (widened with a third endpoint,
+`search`, reused as-is by `explore_values` under the existing `autocomplete`
+endpoint and by `find_companies` under this same `search` endpoint), one
+`looking_up`/`exploring_values`/`finding_companies`/`previewing_people`
 progress write per round through the worker-only
 `private.record_sourcing_chat_turn_progress` (which now also persists a
 monotonic `credits_used_milli` total every round), the turn's own grounded
 company-id set, and the last successful preview's compiled filters and
 samples). Round progress precedence when a round mixes tools is `looking_up`
 
-> `exploring_values` > `previewing_people`. Both paths carry the field catalog
+> `exploring_values` > `finding_companies` > `previewing_people`. Both paths
+> carry the field catalog
 > and the prompt template
 > from the claim's stored `ai_prompt_versions` row, and the Role title,
 > Company name, both Brains' source lines, the current spec, up to ten prior
@@ -488,7 +493,8 @@ samples). Round progress precedence when a round mixes tools is `looking_up`
 > `sourcing_chat_output_invalid` -- the same terminal code `runSourcingChatTurn`
 > also uses when the closed `sourcingSearchSpecSchema` rejects a non-null spec,
 > when a returned `companyIds` entry is neither already in the base spec nor
-> among the ids this turn's own resolve calls grounded, or when the spec fails
+> among the ids this turn's own resolve or find_companies calls grounded, or
+> when the spec fails
 > to compile through `compileSourcingSearch`. A tool-grounded id's parallel
 > display value is overwritten with the tool's own canonical name before the
 > spec is ever persisted. A `null` spec is a valid, non-failing answer: a
@@ -543,6 +549,33 @@ port at all for a field outside `sourcingExplorableFieldKeys`: that refusal is
 a closed, catalog-tested allowlist check in
 `packages/application/src/sourcing-chat-tools.ts`, before any admission or
 provider call.
+
+`createSourcingChatFindCompanies` (`apps/workflows/src/lib/sourcing-chat-find-companies.ts`,
+F11, PRO-261) is the one implementation of `find_companies`' port: it adapts
+the pre-existing, already-tested `createCrustCompanyCohortSearch` Company
+Search adapter (recovered from the deleted A5 Strategy lane and exported
+through `packages/integrations/src/crust/index.ts` for the first time this
+feature), joining `packages/application/src/sourcing-company-search-compiler.ts`'s
+compiled filter/sort tree with a fixed seven-field projection, selected only
+when the existing `CRUSTDATA_API_KEY` is configured -- no separate execution
+flag -- and `unavailableSourcingFindCompanies` otherwise, which is also what
+selects the tool-free request path alongside the other three sentinels.
+`findCompanies` is issued at most once per call and never retried; every
+call whether accepted, failed or ambiguous reports its own
+`creditsUsedMilli`, added to the turn's running total only when known. The
+adapter maps basis-point growth figures back to percent and drops a
+provider row with no name, since a nameless company cannot ground a spec's
+`companyIds` or be shown to the Member as a removable chip; a non-acquired
+company's `revenue.acquisition_status` observed as an empty string on the
+live account is already mapped to `null` by the shared adapter's existing
+`token()` projection, proven by a regression test rather than newly fixed.
+Because this adapter never sends a tool's `description` on the wire,
+`openai-sourcing-chat.ts`'s `chatInput()` embeds
+`renderSourcingCompanyFieldCatalogPrompt()`'s rendered text once per turn,
+beside (not inside) `untrustedRequest`, only when `find_companies` is
+offered this round -- the one exception to every other value in that object
+being a Brain, turn or user value, since the catalog is this repository's
+own trusted reference text.
 
 `execute-sourcing-run-v1` (F6, PRO-256) is a second `retries: 0` exception,
 for the same reason: `private.claim_sourcing_run` never reclaims an expired

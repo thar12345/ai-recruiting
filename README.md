@@ -1116,23 +1116,23 @@ remain separately controlled actions. A committed revocation blocks future
 admissions; it does not cancel an already admitted or in-flight provider
 effect.
 
-| Route                              | Current surface                                                                                                                 |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `/`                                | redirects to the Roles workspace                                                                                                |
-| `/login`                           | sole public human product entry                                                                                                 |
-| `/not-authorized`                  | generic Auth denial transition with logout                                                                                      |
-| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                                                          |
-| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                                                            |
-| `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real agent, `resolve` + `preview_people` + `explore_values` tools + approval + run + results |
-| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                                                                        |
-| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                                                               |
-| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                                                             |
-| `/triage`                          | grouped reply list and thread workspace                                                                                         |
-| `/companies`                       | live persisted Company listing and detail links                                                                                 |
-| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                                                            |
-| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence                                                    |
-| `/settings/company-events`         | live attributed company-event CSV import and recent events                                                                      |
-| `/dev/design-system` (development) | colour, typography, and component reference                                                                                     |
+| Route                              | Current surface                                                                                                                                    |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                                | redirects to the Roles workspace                                                                                                                   |
+| `/login`                           | sole public human product entry                                                                                                                    |
+| `/not-authorized`                  | generic Auth denial transition with logout                                                                                                         |
+| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                                                                             |
+| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                                                                               |
+| `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real agent, `resolve` + `preview_people` + `explore_values` + `find_companies` tools + approval + run + results |
+| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                                                                                           |
+| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                                                                                  |
+| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                                                                                |
+| `/triage`                          | grouped reply list and thread workspace                                                                                                            |
+| `/companies`                       | live persisted Company listing and detail links                                                                                                    |
+| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                                                                               |
+| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence                                                                       |
+| `/settings/company-events`         | live attributed company-event CSV import and recent events                                                                                         |
+| `/dev/design-system` (development) | colour, typography, and component reference                                                                                                        |
 
 The chat-driven Sourcing rebuild's search spec, field catalog, compiler and
 diff (`packages/contracts/src/sourcing-search-spec.ts`,
@@ -1247,6 +1247,27 @@ unproven (no direct, non-wrapper provider call could be run in the
 implementing session) and was cut rather than shipped silently inert -- see
 `docs/plans/sourcing-chat.md`'s F10 row. Prompt v6 retired v5, teaching the
 learn-before-guessing method.
+The agent's fourth tool is live too (F11, PRO-261): `find_companies(filters,
+limit)` runs one bounded, **paid** Crust Company Search call, at most once
+per turn, so a _kind_ of company ("high-growth startups", "recently
+funded", "top fintechs") -- the one thing `resolve` cannot ground, since
+there is no name -- becomes an explicit, prunable `past_company`/
+`current_company` filter or `company_set` ranking criterion instead of a
+judgement criterion. It is offered only when a find-companies port is
+configured (`apps/workflows/src/lib/sourcing-chat-find-companies.ts`,
+reusing the pre-existing `createCrustCompanyCohortSearch` adapter, selected
+only by the existing `CRUSTDATA_API_KEY`); the executor mirrors
+`preview_people`'s own cap-then-admit-then-spend ladder, and every returned
+company's id and canonical name ground the turn's `groundedCompanies` map
+exactly as a resolved company would.
+`packages/contracts/src/sourcing-company-field-catalog.ts` is the closed
+eleven-field catalog and `packages/application/src/sourcing-company-search-compiler.ts`
+compiles it to the account's proven `and[ or[anchor], …bound]` request
+shape. The row cap is 25, not the adapter's own 50-row ceiling, because a
+returned company becomes a filter value and that filter's own `values`
+array is already bounded to 25 entries. Prompt v7 retired v6, teaching the
+tool and that "our competitors" reads the Company Brain's competitors
+section and resolves those names rather than calling `find_companies`.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives
