@@ -1573,10 +1573,44 @@ export {
 } from "./sourcing-search-compiler.ts";
 export {
   scoreSourcingRunRows,
+  weightMagnitude,
   type ScoreSourcingRunRowsOptions,
   type SourcingSignalScorerInputRow,
   type SourcingSignalScorerOutputRow,
 } from "./sourcing-signal-scorer.ts";
+export {
+  blendSourcingJudgement,
+  type SourcingCriterionEvaluationOutcome,
+  type SourcingJudgementAssessmentInput,
+  type SourcingJudgementBlendResult,
+  type SourcingJudgementCriterionBlend,
+} from "./sourcing-judgement-blend.ts";
+export { toModelPreviewSample } from "./sourcing-profile-projection.ts";
+export {
+  runSourcingJudgementBatch,
+  runSourcingJudgementBatchWithRetries,
+  sourcingJudgementBatchMaxAttempts,
+  sourcingProfileJudgementFailureCodes,
+  unavailableSourcingProfileJudge,
+  type BeginSourcingJudgementBatchPortResult,
+  type BeginSourcingRunEvaluationPortResult,
+  type CompleteSourcingJudgementBatchCommand,
+  type CompleteSourcingJudgementBatchPortResult,
+  type FailSourcingJudgementBatchCommand,
+  type FailSourcingJudgementBatchPortResult,
+  type FinalizeSourcingRunEvaluationPortResult,
+  type RunSourcingJudgementBatchOutcome,
+  type SourcingJudgementBatchCriterion,
+  type SourcingJudgementBatchRow,
+  type SourcingJudgementCandidateRowCommand,
+  type SourcingProfileJudgeCriterionInput,
+  type SourcingProfileJudgeOutcome,
+  type SourcingProfileJudgePort,
+  type SourcingProfileJudgeRequest,
+  type SourcingProfileJudgeRowInput,
+  type SourcingProfileJudgementFailureCode,
+  type SourcingRunEvaluationPort,
+} from "./sourcing-run-evaluation.ts";
 export {
   compileSourcingCompanySearch,
   type CompileSourcingCompanySearchError,

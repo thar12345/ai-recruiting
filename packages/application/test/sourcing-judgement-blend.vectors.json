@@ -1,0 +1,400 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "name": "judgement-only single met criterion scores 100 / tier 1",
+      "signalScores": {
+        "schemaVersion": 1,
+        "judgementPending": 1,
+        "criteria": [],
+        "facts": {
+          "tenure": {
+            "averageMonths": null,
+            "currentMonths": null,
+            "employers": 0
+          },
+          "trajectory": {
+            "label": "unknown",
+            "promotions": 0,
+            "spanMonths": null
+          }
+        }
+      },
+      "assessments": [
+        {
+          "strategyCriterionId": "c1",
+          "weight": "high",
+          "verdict": "met",
+          "explanation": "exp1"
+        }
+      ],
+      "expected": {
+        "score": 100,
+        "tier": 1,
+        "thresholdsVersion": 1,
+        "criteria": [
+          {
+            "strategyCriterionId": "c1",
+            "outcome": "matched",
+            "explanation": "exp1",
+            "scoreContribution": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "mixed signal and judgement blends both denominators",
+      "signalScores": {
+        "schemaVersion": 1,
+        "judgementPending": 1,
+        "criteria": [
+          {
+            "key": "signal|title_match",
+            "signal": "title_match",
+            "weight": "medium",
+            "status": "scored",
+            "fulfilment": 0.5
+          }
+        ],
+        "facts": {
+          "tenure": {
+            "averageMonths": null,
+            "currentMonths": null,
+            "employers": 0
+          },
+          "trajectory": {
+            "label": "unknown",
+            "promotions": 0,
+            "spanMonths": null
+          }
+        }
+      },
+      "assessments": [
+        {
+          "strategyCriterionId": "c2",
+          "weight": "high",
+          "verdict": "partly",
+          "explanation": "exp2"
+        }
+      ],
+      "expected": {
+        "score": 50,
+        "tier": 2,
+        "thresholdsVersion": 1,
+        "criteria": [
+          {
+            "strategyCriterionId": "c2",
+            "outcome": "partial",
+            "explanation": "exp2",
+            "scoreContribution": 30
+          }
+        ]
+      }
+    },
+    {
+      "name": "all-unknown evidence still occupies the denominator at zero",
+      "signalScores": {
+        "schemaVersion": 1,
+        "judgementPending": 1,
+        "criteria": [
+          {
+            "key": "signal|job_change_recency",
+            "signal": "job_change_recency",
+            "weight": "low",
+            "status": "unknown",
+            "fulfilment": 0
+          }
+        ],
+        "facts": {
+          "tenure": {
+            "averageMonths": null,
+            "currentMonths": null,
+            "employers": 0
+          },
+          "trajectory": {
+            "label": "unknown",
+            "promotions": 0,
+            "spanMonths": null
+          }
+        }
+      },
+      "assessments": [
+        {
+          "strategyCriterionId": "c3",
+          "weight": "low",
+          "verdict": "not_enough_evidence",
+          "explanation": "exp3"
+        }
+      ],
+      "expected": {
+        "score": 0,
+        "tier": 3,
+        "thresholdsVersion": 1,
+        "criteria": [
+          {
+            "strategyCriterionId": "c3",
+            "outcome": "unknown",
+            "explanation": "exp3",
+            "scoreContribution": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "not_scorable signal criterion is excluded from the denominator",
+      "signalScores": {
+        "schemaVersion": 1,
+        "judgementPending": 1,
+        "criteria": [
+          {
+            "key": "signal|experience_fit",
+            "signal": "experience_fit",
+            "weight": "high",
+            "status": "not_scorable",
+            "fulfilment": 0
+          }
+        ],
+        "facts": {
+          "tenure": {
+            "averageMonths": null,
+            "currentMonths": null,
+            "employers": 0
+          },
+          "trajectory": {
+            "label": "unknown",
+            "promotions": 0,
+            "spanMonths": null
+          }
+        }
+      },
+      "assessments": [
+        {
+          "strategyCriterionId": "c4",
+          "weight": "medium",
+          "verdict": "met",
+          "explanation": "exp4"
+        }
+      ],
+      "expected": {
+        "score": 100,
+        "tier": 1,
+        "thresholdsVersion": 1,
+        "criteria": [
+          {
+            "strategyCriterionId": "c4",
+            "outcome": "matched",
+            "explanation": "exp4",
+            "scoreContribution": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "rounding to four decimal places on a repeating fraction",
+      "signalScores": {
+        "schemaVersion": 1,
+        "judgementPending": 3,
+        "criteria": [],
+        "facts": {
+          "tenure": {
+            "averageMonths": null,
+            "currentMonths": null,
+            "employers": 0
+          },
+          "trajectory": {
+            "label": "unknown",
+            "promotions": 0,
+            "spanMonths": null
+          }
+        }
+      },
+      "assessments": [
+        {
+          "strategyCriterionId": "c5a",
+          "weight": "high",
+          "verdict": "met",
+          "explanation": "a"
+        },
+        {
+          "strategyCriterionId": "c5b",
+          "weight": "medium",
+          "verdict": "partly",
+          "explanation": "b"
+        },
+        {
+          "strategyCriterionId": "c5c",
+          "weight": "low",
+          "verdict": "not_enough_evidence",
+          "explanation": "c"
+        }
+      ],
+      "expected": {
+        "score": 66.6667,
+        "tier": 2,
+        "thresholdsVersion": 1,
+        "criteria": [
+          {
+            "strategyCriterionId": "c5a",
+            "outcome": "matched",
+            "explanation": "a",
+            "scoreContribution": 50
+          },
+          {
+            "strategyCriterionId": "c5b",
+            "outcome": "partial",
+            "explanation": "b",
+            "scoreContribution": 16.6667
+          },
+          {
+            "strategyCriterionId": "c5c",
+            "outcome": "unknown",
+            "explanation": "c",
+            "scoreContribution": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "tier boundary: score exactly 80 is tier 1",
+      "signalScores": {
+        "schemaVersion": 1,
+        "judgementPending": 5,
+        "criteria": [],
+        "facts": {
+          "tenure": {
+            "averageMonths": null,
+            "currentMonths": null,
+            "employers": 0
+          },
+          "trajectory": {
+            "label": "unknown",
+            "promotions": 0,
+            "spanMonths": null
+          }
+        }
+      },
+      "assessments": [
+        {
+          "strategyCriterionId": "c6a",
+          "weight": "medium",
+          "verdict": "met",
+          "explanation": "a"
+        },
+        {
+          "strategyCriterionId": "c6b",
+          "weight": "medium",
+          "verdict": "met",
+          "explanation": "b"
+        },
+        {
+          "strategyCriterionId": "c6c",
+          "weight": "medium",
+          "verdict": "met",
+          "explanation": "c"
+        },
+        {
+          "strategyCriterionId": "c6d",
+          "weight": "medium",
+          "verdict": "met",
+          "explanation": "d"
+        },
+        {
+          "strategyCriterionId": "c6e",
+          "weight": "medium",
+          "verdict": "not",
+          "explanation": "e"
+        }
+      ],
+      "expected": {
+        "score": 80,
+        "tier": 1,
+        "thresholdsVersion": 1,
+        "criteria": [
+          {
+            "strategyCriterionId": "c6a",
+            "outcome": "matched",
+            "explanation": "a",
+            "scoreContribution": 20
+          },
+          {
+            "strategyCriterionId": "c6b",
+            "outcome": "matched",
+            "explanation": "b",
+            "scoreContribution": 20
+          },
+          {
+            "strategyCriterionId": "c6c",
+            "outcome": "matched",
+            "explanation": "c",
+            "scoreContribution": 20
+          },
+          {
+            "strategyCriterionId": "c6d",
+            "outcome": "matched",
+            "explanation": "d",
+            "scoreContribution": 20
+          },
+          {
+            "strategyCriterionId": "c6e",
+            "outcome": "missed",
+            "explanation": "e",
+            "scoreContribution": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "tier boundary: score exactly 50 is tier 2, not tier 3",
+      "signalScores": {
+        "schemaVersion": 1,
+        "judgementPending": 2,
+        "criteria": [],
+        "facts": {
+          "tenure": {
+            "averageMonths": null,
+            "currentMonths": null,
+            "employers": 0
+          },
+          "trajectory": {
+            "label": "unknown",
+            "promotions": 0,
+            "spanMonths": null
+          }
+        }
+      },
+      "assessments": [
+        {
+          "strategyCriterionId": "c7a",
+          "weight": "high",
+          "verdict": "met",
+          "explanation": "a"
+        },
+        {
+          "strategyCriterionId": "c7b",
+          "weight": "high",
+          "verdict": "not",
+          "explanation": "b"
+        }
+      ],
+      "expected": {
+        "score": 50,
+        "tier": 2,
+        "thresholdsVersion": 1,
+        "criteria": [
+          {
+            "strategyCriterionId": "c7a",
+            "outcome": "matched",
+            "explanation": "a",
+            "scoreContribution": 50
+          },
+          {
+            "strategyCriterionId": "c7b",
+            "outcome": "missed",
+            "explanation": "b",
+            "scoreContribution": 0
+          }
+        ]
+      }
+    }
+  ]
+}

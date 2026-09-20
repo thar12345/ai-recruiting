@@ -373,6 +373,7 @@ describe("loadSourcingRunResultsPage", () => {
         createdAt: new Date(),
         failureCode: null,
         id: "run-1",
+        judgementCriteriaCount: 0,
         netNewCount: 0,
         returnedCount: 0,
         runNumber: 1,
