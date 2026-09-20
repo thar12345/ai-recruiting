@@ -60,6 +60,28 @@ import {
  * reported as `sourcing_chat_output_invalid`. Usage is summed across every
  * round.
  *
+ * **F12's (PRO-262) built-in `web_search`.** Unlike a function tool, OpenAI
+ * executes `web_search` server-side inside one response -- it never reaches
+ * `executeRound`. Whenever `tools.hostedWebSearch?.remainingCalls()` is
+ * positive this round, this adapter appends the exact
+ * `{ external_web_access: true, type: "web_search" }` entry
+ * `openai-company-brain.ts` uses, adds `web_search_call.action.sources` to
+ * `include`, and sets `max_tool_calls` to that remaining count -- OpenAI's
+ * `max_tool_calls` bounds only built-in tool calls, never function calls, so
+ * it is otherwise left at the shared eight-call constant exactly as every
+ * F8-F11 round already sent, and a round offering no web search is
+ * byte-identical to today's F11 body. Every `web_search_call` item the
+ * response carries must be `status: "completed"`, else
+ * `sourcing_chat_output_invalid`; only an `action.type === "search"` call's
+ * `action.sources[].url` entries are consulted sources -- `open_page`/`find`
+ * contribute none, mirroring `openai-company-brain.ts`'s own
+ * `consultedSources` rule -- and the collected sources are handed to
+ * `tools.recordHostedRound`, whose `stale` outcome fails the turn exactly
+ * like a stale `executeRound`. A response that searched but returned no
+ * `function_call` still takes the existing final-answer path below: the
+ * built-in search already ran inside the model's own reasoning, so there is
+ * nothing to feed back for another round.
+ *
  * The model, the prompt and the JSON schema come from the stored
  * `ai_prompt_versions` row the claim loaded, never from a constant here. The
  * agent's raw JSON envelope is validated against `sourcingChatTurnOutputSchema`
@@ -93,12 +115,39 @@ type SourcingChatOpenAIToolFreeRequest = Readonly<{
   }>;
 }>;
 
+type SourcingChatOpenAIFunctionToolEntry = Readonly<{
+  name: string;
+  parameters: Record<string, unknown>;
+  strict: true;
+  type: "function";
+}>;
+
+/** F12 (PRO-262): the exact built-in tool entry `openai-company-brain.ts`
+ * sends -- OpenAI's own hosted `web_search`, never routed through this
+ * codebase's function-call machinery. */
+type SourcingChatOpenAIWebSearchToolEntry = Readonly<{
+  external_web_access: true;
+  type: "web_search";
+}>;
+
+type SourcingChatOpenAIToolEntry =
+  | SourcingChatOpenAIFunctionToolEntry
+  | SourcingChatOpenAIWebSearchToolEntry;
+
 type SourcingChatOpenAIToolRequest = Readonly<{
-  include: readonly ["reasoning.encrypted_content"];
+  include:
+    | readonly ["reasoning.encrypted_content"]
+    | readonly [
+        "reasoning.encrypted_content",
+        "web_search_call.action.sources",
+      ];
   input: readonly ReplayInputItem[];
   instructions: string;
   max_output_tokens: 6_000;
-  max_tool_calls: typeof sourcingChatToolMaximumCallsPerTurn;
+  /** The shared eight-call constant when `web_search` is not offered this
+   * round; the tool's own `remainingCalls()` when it is -- OpenAI's
+   * `max_tool_calls` bounds only built-in tool calls, never function calls. */
+  max_tool_calls: number;
   model: string;
   parallel_tool_calls: true;
   reasoning: Readonly<{ effort: "low" }>;
@@ -113,12 +162,7 @@ type SourcingChatOpenAIToolRequest = Readonly<{
     }>;
   }>;
   tool_choice: "auto" | "none";
-  tools: readonly Readonly<{
-    name: string;
-    parameters: Record<string, unknown>;
-    strict: true;
-    type: "function";
-  }>[];
+  tools: readonly SourcingChatOpenAIToolEntry[];
 }>;
 
 type SourcingChatOpenAIRequest =
@@ -158,6 +202,50 @@ function containsRefusal(response: Response): boolean {
       item.type === "message" &&
       item.content.some((content) => content.type === "refusal"),
   );
+}
+
+/**
+ * F12 (PRO-262). This round's `web_search_call` items, or `null` when any of
+ * them is not `status: "completed"` -- a protocol violation this adapter
+ * reports as `sourcing_chat_output_invalid`, mirroring
+ * `openai-company-brain.ts`'s own strict `consultedSources` check.
+ */
+function completedWebSearchCalls(
+  response: Response,
+): readonly (Response["output"][number] & { type: "web_search_call" })[] | null {
+  const calls = response.output.filter(
+    (item): item is Response["output"][number] & { type: "web_search_call" } =>
+      item.type === "web_search_call",
+  );
+  if (calls.some((call) => call.status !== "completed")) return null;
+  return calls;
+}
+
+/**
+ * Only an `action.type === "search"` call's `action.sources[].url` entries
+ * count as consulted sources; `open_page`/`find` name a page the model
+ * visited, not a source it found something on, and contribute none. A
+ * malformed source entry is skipped rather than failing the whole response
+ * -- `recordHostedRound` already drops an unsafe or duplicate url, so this
+ * extraction stays lenient about shape.
+ */
+function consultedWebSearchSources(
+  calls: readonly (Response["output"][number] & {
+    type: "web_search_call";
+  })[],
+): readonly Readonly<{ title: null; url: string }>[] {
+  const sources: Array<Readonly<{ title: null; url: string }>> = [];
+  for (const call of calls) {
+    const action: unknown = call.action;
+    if (!isRecord(action) || action.type !== "search") continue;
+    if (!Array.isArray(action.sources)) continue;
+    for (const source of action.sources) {
+      if (isRecord(source) && typeof source.url === "string") {
+        sources.push(Object.freeze({ title: null, url: source.url }));
+      }
+    }
+  }
+  return Object.freeze(sources);
 }
 
 function textFormat(name: string, schema: Record<string, unknown>) {
@@ -360,15 +448,35 @@ export function createOpenAISourcingChatAgentFromSender(
           capsReached;
         const perRoundTimeout = Math.min(60_000, remaining);
 
+        // F12 (PRO-262): offered whenever the executor's own two-search cap
+        // and the shared eight-call cap both still have room -- otherwise
+        // this round's body is byte-identical to today's F11 one.
+        const hostedWebSearchRemaining =
+          tools.hostedWebSearch?.remainingCalls() ?? 0;
+        const offerHostedWebSearch = hostedWebSearchRemaining > 0;
+        const roundTools: readonly SourcingChatOpenAIToolEntry[] =
+          offerHostedWebSearch
+            ? [
+                ...toolDefinitions,
+                { external_web_access: true, type: "web_search" as const },
+              ]
+            : toolDefinitions;
+        const roundInclude = offerHostedWebSearch
+          ? (["reasoning.encrypted_content", "web_search_call.action.sources"] as const)
+          : (["reasoning.encrypted_content"] as const);
+        const roundMaxToolCalls = offerHostedWebSearch
+          ? hostedWebSearchRemaining
+          : sourcingChatToolMaximumCallsPerTurn;
+
         let response: Response;
         try {
           response = await sender.create(
             {
-              include: ["reasoning.encrypted_content"],
+              include: roundInclude,
               input: replayItems,
               instructions: request.promptTemplate,
               max_output_tokens: 6_000,
-              max_tool_calls: sourcingChatToolMaximumCallsPerTurn,
+              max_tool_calls: roundMaxToolCalls,
               model: request.model,
               parallel_tool_calls: true,
               reasoning: { effort: "low" },
@@ -376,7 +484,7 @@ export function createOpenAISourcingChatAgentFromSender(
               stream: false,
               text: textFormatValue,
               tool_choice: forceFinal ? "none" : "auto",
-              tools: toolDefinitions,
+              tools: roundTools,
             },
             {
               maxRetries: 0,
@@ -406,6 +514,33 @@ export function createOpenAISourcingChatAgentFromSender(
           return failure("provider_unavailable", true);
         }
 
+        // F12 (PRO-262). A round with no `web_search_call` item at all is
+        // the common case and costs nothing extra; one whose search never
+        // settled is a protocol violation, not a retry -- the same
+        // `sourcing_chat_output_invalid` a malformed function-call round
+        // would report.
+        const webSearchCalls = completedWebSearchCalls(response);
+        if (webSearchCalls === null) {
+          return failure("sourcing_chat_output_invalid", false);
+        }
+        if (webSearchCalls.length > 0) {
+          const hostedResult = await tools.recordHostedRound({
+            sources: consultedWebSearchSources(webSearchCalls),
+            webSearchCalls: webSearchCalls.length,
+          });
+          if (hostedResult.outcome === "stale") {
+            // `runSourcingChatTurn` checks the executor's own staleness flag
+            // immediately after this call returns and overrides whatever is
+            // returned here; this failure is never observed.
+            return failure("provider_unavailable", true);
+          }
+          if (
+            hostedResult.toolCallCount >= sourcingChatToolMaximumCallsPerTurn
+          ) {
+            capsReached = true;
+          }
+        }
+
         const functionCalls = response.output.filter(
           (item): item is ResponseOutputItem & { type: "function_call" } =>
             item.type === "function_call",
@@ -422,8 +557,13 @@ export function createOpenAISourcingChatAgentFromSender(
           return failure("sourcing_chat_output_invalid", false);
         }
 
+        // F12 (PRO-262) adds `web_search_call` so a mixed round's encrypted
+        // reasoning never replays without the tool call it followed.
         const replayableOutputItems = response.output.filter(
-          (item) => item.type === "reasoning" || item.type === "function_call",
+          (item) =>
+            item.type === "reasoning" ||
+            item.type === "function_call" ||
+            item.type === "web_search_call",
         );
         const calls = functionCalls.map((item) => ({
           callId: item.call_id,

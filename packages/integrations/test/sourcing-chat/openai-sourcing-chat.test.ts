@@ -539,6 +539,8 @@ describe("the bounded tool loop (F8/F9)", () => {
       tools: {
         definitions: [resolveDefinition, previewDefinition],
         executeRound,
+        hostedWebSearch: null,
+        recordHostedRound: vi.fn(),
       },
     });
 
@@ -595,6 +597,8 @@ describe("the bounded tool loop (F8/F9)", () => {
       tools: {
         definitions: [resolveDefinition, previewDefinition, exploreDefinition],
         executeRound,
+        hostedWebSearch: null,
+        recordHostedRound: vi.fn(),
       },
     });
 
@@ -664,6 +668,8 @@ describe("the bounded tool loop (F8/F9)", () => {
           findCompaniesDefinition,
         ],
         executeRound,
+        hostedWebSearch: null,
+        recordHostedRound: vi.fn(),
       },
     });
 
@@ -717,6 +723,8 @@ describe("the bounded tool loop (F8/F9)", () => {
       tools: {
         definitions: [resolveDefinition, findCompaniesDefinition],
         executeRound,
+        hostedWebSearch: null,
+        recordHostedRound: vi.fn(),
       },
     });
     const [firstBody] = withFindCompanies.create.mock.calls[0]!;
@@ -732,7 +740,7 @@ describe("the bounded tool loop (F8/F9)", () => {
     await createOpenAISourcingChatAgentFromSender(withoutFindCompanies).respond(
       {
         ...request,
-        tools: { definitions: [resolveDefinition], executeRound },
+        tools: { definitions: [resolveDefinition], executeRound, hostedWebSearch: null, recordHostedRound: vi.fn() },
       },
     );
     const [secondBody] = withoutFindCompanies.create.mock.calls[0]!;
@@ -759,7 +767,7 @@ describe("the bounded tool loop (F8/F9)", () => {
 
     await createOpenAISourcingChatAgentFromSender(sender).respond({
       ...request,
-      tools: { definitions: [resolveDefinition], executeRound },
+      tools: { definitions: [resolveDefinition], executeRound, hostedWebSearch: null, recordHostedRound: vi.fn() },
     });
 
     const [secondBody] = sender.create.mock.calls[1]!;
@@ -798,7 +806,7 @@ describe("the bounded tool loop (F8/F9)", () => {
       sender,
     ).respond({
       ...request,
-      tools: { definitions: [resolveDefinition], executeRound },
+      tools: { definitions: [resolveDefinition], executeRound, hostedWebSearch: null, recordHostedRound: vi.fn() },
     });
 
     // Rounds 1-4 call with tool_choice "auto"; round 5 is forced to "none"
@@ -831,7 +839,7 @@ describe("the bounded tool loop (F8/F9)", () => {
 
     await createOpenAISourcingChatAgentFromSender(sender).respond({
       ...request,
-      tools: { definitions: [resolveDefinition], executeRound },
+      tools: { definitions: [resolveDefinition], executeRound, hostedWebSearch: null, recordHostedRound: vi.fn() },
     });
 
     expect(sender.create).toHaveBeenCalledTimes(2);
@@ -844,7 +852,7 @@ describe("the bounded tool loop (F8/F9)", () => {
 
     const result = await createOpenAISourcingChatAgentFromSender(
       sender,
-    ).respond({ ...request, tools: { definitions: [], executeRound } });
+    ).respond({ ...request, tools: { definitions: [], executeRound, hostedWebSearch: null, recordHostedRound: vi.fn() } });
 
     expect(result).toEqual({
       errorCode: "configuration_unavailable",
@@ -868,7 +876,397 @@ describe("the bounded tool loop (F8/F9)", () => {
       sender,
     ).respond({
       ...request,
-      tools: { definitions: [resolveDefinition], executeRound },
+      tools: { definitions: [resolveDefinition], executeRound, hostedWebSearch: null, recordHostedRound: vi.fn() },
+    });
+
+    expect(result).toEqual({
+      errorCode: "provider_unavailable",
+      outcome: "failed",
+      retryable: true,
+    });
+  });
+});
+
+describe("the built-in web_search tool (F12, PRO-262)", () => {
+  const resolveDefinition = Object.freeze({
+    description: "Resolve a named thing.",
+    name: "resolve",
+    parameters: { type: "object" },
+    strict: true as const,
+  });
+
+  function toolCallOutput(callId: string, name: string) {
+    return {
+      arguments: "{}",
+      call_id: callId,
+      id: `fc_${callId}`,
+      name,
+      status: "completed",
+      type: "function_call",
+    };
+  }
+
+  function webSearchCallItem(
+    id: string,
+    action: Record<string, unknown>,
+    status = "completed",
+  ) {
+    return { action, id, status, type: "web_search_call" };
+  }
+
+  /** A round whose only tool activity is the built-in search: the model has
+   * already produced its final answer, mirroring how a real response with
+   * no `function_call` settles immediately. */
+  function webSearchFinalResponse(
+    calls: readonly unknown[],
+    overrides: Record<string, unknown> = {},
+  ) {
+    return {
+      error: null,
+      id: "resp_web_search_final",
+      incomplete_details: null,
+      output: [
+        {
+          content: [{ text: "reasoning", type: "reasoning_text" }],
+          id: "reasoning_synthetic",
+          type: "reasoning",
+        },
+        ...calls,
+        {
+          content: [{ annotations: [], text: "{}", type: "output_text" }],
+          id: "message_synthetic",
+          role: "assistant",
+          status: "completed",
+          type: "message",
+        },
+      ],
+      output_text: JSON.stringify({
+        assumptions: [],
+        reply: "Found via web search.",
+        spec: validSpec,
+      }),
+      status: "completed",
+      usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+      ...overrides,
+    } as never;
+  }
+
+  /** A round that both searched and called a function tool -- the loop
+   * continues to the next round rather than settling. */
+  function mixedRoundResponse(
+    calls: readonly unknown[],
+    functionCalls: readonly { callId: string; name: string }[],
+  ) {
+    return {
+      error: null,
+      id: "resp_mixed_round",
+      incomplete_details: null,
+      output: [
+        {
+          content: [{ text: "reasoning", type: "reasoning_text" }],
+          id: "reasoning_synthetic",
+          type: "reasoning",
+        },
+        ...calls,
+        ...functionCalls.map((call) => toolCallOutput(call.callId, call.name)),
+      ],
+      output_text: "",
+      status: "completed",
+      usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+    } as never;
+  }
+
+  it("offers the built-in tool with both includes and max_tool_calls at the remaining cap", async () => {
+    const recordHostedRound = vi
+      .fn()
+      .mockResolvedValue({ outcome: "ok", toolCallCount: 1 });
+    const sender = {
+      create: vi.fn().mockResolvedValueOnce(
+        webSearchFinalResponse([
+          webSearchCallItem("ws_1", {
+            sources: [{ type: "url", url: "https://ycombinator.com/w21" }],
+            type: "search",
+          }),
+        ]),
+      ),
+    };
+
+    const result = await createOpenAISourcingChatAgentFromSender(
+      sender,
+    ).respond({
+      ...request,
+      tools: {
+        definitions: [resolveDefinition],
+        executeRound: vi.fn(),
+        hostedWebSearch: { remainingCalls: () => 2 },
+        recordHostedRound,
+      },
+    });
+
+    expect(result.outcome).toBe("drafted");
+    const [body] = sender.create.mock.calls[0]!;
+    expect(body.tools).toEqual([
+      {
+        name: "resolve",
+        parameters: { type: "object" },
+        strict: true,
+        type: "function",
+      },
+      { external_web_access: true, type: "web_search" },
+    ]);
+    expect(body.include).toEqual([
+      "reasoning.encrypted_content",
+      "web_search_call.action.sources",
+    ]);
+    expect(body.max_tool_calls).toBe(2);
+    expect(recordHostedRound).toHaveBeenCalledWith({
+      sources: [{ title: null, url: "https://ycombinator.com/w21" }],
+      webSearchCalls: 1,
+    });
+  });
+
+  it("sends a body byte-identical to F11's when no search remains", async () => {
+    const sender = { create: vi.fn().mockResolvedValueOnce(response()) };
+
+    await createOpenAISourcingChatAgentFromSender(sender).respond({
+      ...request,
+      tools: {
+        definitions: [resolveDefinition],
+        executeRound: vi.fn(),
+        hostedWebSearch: { remainingCalls: () => 0 },
+        recordHostedRound: vi.fn(),
+      },
+    });
+
+    const [body] = sender.create.mock.calls[0]!;
+    expect(body.tools).toEqual([
+      {
+        name: "resolve",
+        parameters: { type: "object" },
+        strict: true,
+        type: "function",
+      },
+    ]);
+    expect(body.include).toEqual(["reasoning.encrypted_content"]);
+    expect(body.max_tool_calls).toBe(8);
+  });
+
+  it("never offers the built-in tool when hostedWebSearch is null", async () => {
+    const sender = { create: vi.fn().mockResolvedValueOnce(response()) };
+
+    await createOpenAISourcingChatAgentFromSender(sender).respond({
+      ...request,
+      tools: {
+        definitions: [resolveDefinition],
+        executeRound: vi.fn(),
+        hostedWebSearch: null,
+        recordHostedRound: vi.fn(),
+      },
+    });
+
+    const [body] = sender.create.mock.calls[0]!;
+    expect(body.tools).toEqual([
+      {
+        name: "resolve",
+        parameters: { type: "object" },
+        strict: true,
+        type: "function",
+      },
+    ]);
+    expect(body.include).toEqual(["reasoning.encrypted_content"]);
+  });
+
+  it("replays a web_search_call item verbatim into the next round", async () => {
+    const executeRound = vi.fn().mockResolvedValue({
+      outcome: "completed",
+      outputs: [{ callId: "call-1", output: "{}" }],
+      toolCallCount: 2,
+    });
+    const recordHostedRound = vi
+      .fn()
+      .mockResolvedValue({ outcome: "ok", toolCallCount: 1 });
+    const sender = {
+      create: vi
+        .fn()
+        .mockResolvedValueOnce(
+          mixedRoundResponse(
+            [
+              webSearchCallItem("ws_1", {
+                sources: [{ type: "url", url: "https://example.com/a" }],
+                type: "search",
+              }),
+            ],
+            [{ callId: "call-1", name: "resolve" }],
+          ),
+        )
+        .mockResolvedValueOnce(response()),
+    };
+
+    await createOpenAISourcingChatAgentFromSender(sender).respond({
+      ...request,
+      tools: {
+        definitions: [resolveDefinition],
+        executeRound,
+        hostedWebSearch: { remainingCalls: () => 2 },
+        recordHostedRound,
+      },
+    });
+
+    const [secondBody] = sender.create.mock.calls[1]!;
+    const replayTypes = secondBody.input
+      .slice(1)
+      .map((item: { type: string }) => item.type);
+    expect(replayTypes).toEqual([
+      "reasoning",
+      "web_search_call",
+      "function_call",
+      "function_call_output",
+    ]);
+  });
+
+  it("shrinks max_tool_calls from two to one, then omits the tool once spent", async () => {
+    let remaining = 2;
+    const recordHostedRound = vi.fn(
+      async (input: { webSearchCalls: number }) => {
+        remaining = Math.max(0, remaining - input.webSearchCalls);
+        return { outcome: "ok" as const, toolCallCount: 1 };
+      },
+    );
+    const executeRound = vi.fn().mockResolvedValue({
+      outcome: "completed",
+      outputs: [{ callId: "call-x", output: "{}" }],
+      toolCallCount: 1,
+    });
+    const searchAndResolve = (callId: string) =>
+      mixedRoundResponse(
+        [
+          webSearchCallItem(`ws_${callId}`, {
+            sources: [{ type: "url", url: `https://example.com/${callId}` }],
+            type: "search",
+          }),
+        ],
+        [{ callId, name: "resolve" }],
+      );
+    const sender = {
+      create: vi
+        .fn()
+        .mockResolvedValueOnce(searchAndResolve("call-1"))
+        .mockResolvedValueOnce(searchAndResolve("call-2"))
+        .mockResolvedValueOnce(response()),
+    };
+
+    await createOpenAISourcingChatAgentFromSender(sender).respond({
+      ...request,
+      tools: {
+        definitions: [resolveDefinition],
+        executeRound,
+        hostedWebSearch: { remainingCalls: () => remaining },
+        recordHostedRound,
+      },
+    });
+
+    expect(sender.create).toHaveBeenCalledTimes(3);
+    expect(sender.create.mock.calls[0]![0].max_tool_calls).toBe(2);
+    expect(sender.create.mock.calls[1]![0].max_tool_calls).toBe(1);
+    expect(sender.create.mock.calls[2]![0].max_tool_calls).toBe(8);
+    expect(sender.create.mock.calls[2]![0].tools).toEqual([
+      {
+        name: "resolve",
+        parameters: { type: "object" },
+        strict: true,
+        type: "function",
+      },
+    ]);
+  });
+
+  it("reports sourcing_chat_output_invalid when a web_search_call never completed", async () => {
+    const sender = {
+      create: vi.fn().mockResolvedValueOnce(
+        webSearchFinalResponse([
+          webSearchCallItem(
+            "ws_1",
+            { type: "search" },
+            "searching",
+          ),
+        ]),
+      ),
+    };
+
+    const result = await createOpenAISourcingChatAgentFromSender(
+      sender,
+    ).respond({
+      ...request,
+      tools: {
+        definitions: [resolveDefinition],
+        executeRound: vi.fn(),
+        hostedWebSearch: { remainingCalls: () => 2 },
+        recordHostedRound: vi.fn(),
+      },
+    });
+
+    expect(result).toEqual({
+      errorCode: "sourcing_chat_output_invalid",
+      outcome: "failed",
+      retryable: false,
+    });
+  });
+
+  it("contributes no source for an open_page action", async () => {
+    const recordHostedRound = vi
+      .fn()
+      .mockResolvedValue({ outcome: "ok", toolCallCount: 1 });
+    const sender = {
+      create: vi.fn().mockResolvedValueOnce(
+        webSearchFinalResponse([
+          webSearchCallItem("ws_1", {
+            type: "open_page",
+            url: "https://example.com/page",
+          }),
+        ]),
+      ),
+    };
+
+    await createOpenAISourcingChatAgentFromSender(sender).respond({
+      ...request,
+      tools: {
+        definitions: [resolveDefinition],
+        executeRound: vi.fn(),
+        hostedWebSearch: { remainingCalls: () => 2 },
+        recordHostedRound,
+      },
+    });
+
+    expect(recordHostedRound).toHaveBeenCalledWith({
+      sources: [],
+      webSearchCalls: 1,
+    });
+  });
+
+  it("fails as a retryable provider_unavailable when recordHostedRound reports stale", async () => {
+    const recordHostedRound = vi
+      .fn()
+      .mockResolvedValue({ outcome: "stale", toolCallCount: 1 });
+    const sender = {
+      create: vi.fn().mockResolvedValueOnce(
+        webSearchFinalResponse([
+          webSearchCallItem("ws_1", {
+            sources: [{ type: "url", url: "https://example.com/a" }],
+            type: "search",
+          }),
+        ]),
+      ),
+    };
+
+    const result = await createOpenAISourcingChatAgentFromSender(
+      sender,
+    ).respond({
+      ...request,
+      tools: {
+        definitions: [resolveDefinition],
+        executeRound: vi.fn(),
+        hostedWebSearch: { remainingCalls: () => 2 },
+        recordHostedRound,
+      },
     });
 
     expect(result).toEqual({
