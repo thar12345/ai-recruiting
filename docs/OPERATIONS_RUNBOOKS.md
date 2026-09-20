@@ -978,7 +978,10 @@ identity stays in the operator's durable local custody directory. The linked
 procedure requires downloading the archive and passing the isolated restore and
 migration verifier before cutover; a completed capture alone is not restore
 proof. This path does not change the production backup or Auth-clearing recovery
-procedures.
+procedures. Local recovery verification replays each checked migration in one
+transaction, including migrations that rely on `SET LOCAL ROLE` without their
+own transaction wrapper. This preserves normal migration ownership and atomicity;
+the production backup format and Auth-clearing policy remain unchanged.
 
 ## Runbook: Triage phase 1 enablement
 
