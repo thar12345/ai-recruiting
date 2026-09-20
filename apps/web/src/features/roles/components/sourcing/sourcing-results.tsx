@@ -58,6 +58,19 @@ function matchText(t: Translate, row: SourcingResultsRowView): string {
     : t("results.match.score", { score: Math.round(row.matchScore) });
 }
 
+/** F13 (PRO-263). Null exactly until this row is fully scored -- a run with
+ * no judgement criteria never shows this column at all (see `hasJudgement`
+ * in `ResultsTable`), so a null tier there never renders. */
+function tierText(t: Translate, row: SourcingResultsRowView): string {
+  return row.tier === null
+    ? t("results.tier.notFullyScored")
+    : t("results.tier.value", { tier: row.tier });
+}
+
+function reasonText(t: Translate, row: SourcingResultsRowView): string {
+  return row.rankingReason ?? t("results.reason.notFullyScored");
+}
+
 /** One decimal place, e.g. "2.9" -- `results.trajectory.detail` and
  * `results.tenure.average` interpolate this as plain text, not an ICU
  * `{years, number}` placeholder, so the rounding happens here. */
@@ -204,6 +217,11 @@ function ResultsTable({
     );
   }
 
+  // F13 (PRO-263): the Tier and Reason columns only make sense for a run
+  // whose pinned version actually carries a judgement criterion -- most
+  // runs never do, and this run-level flag is the same for every row.
+  const hasJudgement = view.run.judgementCriteriaCount > 0;
+
   return (
     <div className="@container/results min-w-0 space-y-3">
       <p className="type-caption text-muted-foreground">
@@ -212,11 +230,7 @@ function ResultsTable({
           returnedCount: view.run.returnedCount,
           runNumber: view.run.runNumber,
         })}
-        {(view.rows[0]?.judgementPending ?? 0) > 0
-          ? t("results.judgementPendingNote", {
-              count: view.rows[0]!.judgementPending,
-            })
-          : null}
+        {view.run.status === "evaluating" ? t("results.scoringNote") : null}
       </p>
       <Table className="block table-fixed @2xl/results:table" role="table">
         <TableCaption className="sr-only">
@@ -236,6 +250,16 @@ function ResultsTable({
             <TableHead role="columnheader" scope="col">
               {t("results.columns.match")}
             </TableHead>
+            {hasJudgement ? (
+              <TableHead role="columnheader" scope="col">
+                {t("results.columns.tier")}
+              </TableHead>
+            ) : null}
+            {hasJudgement ? (
+              <TableHead role="columnheader" scope="col">
+                {t("results.columns.reason")}
+              </TableHead>
+            ) : null}
             <TableHead role="columnheader" scope="col">
               {t("results.columns.trajectory")}
             </TableHead>
@@ -251,72 +275,96 @@ function ResultsTable({
           className="block @2xl/results:table-row-group"
           role="rowgroup"
         >
-          {view.rows.map((row) => (
-            <TableRow
-              className="block py-3 @2xl/results:table-row @2xl/results:py-0"
-              key={row.matchRank}
-              role="row"
-            >
-              <TableCell
-                className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
-                role="cell"
+          {view.rows.map((row) => {
+            return (
+              <TableRow
+                className="block py-3 @2xl/results:table-row @2xl/results:py-0"
+                key={row.matchRank}
+                role="row"
               >
-                <p className="font-medium">{row.fullName}</p>
-                {row.linkedinUrl === null ? null : (
-                  <a
-                    className="type-caption text-muted-foreground underline underline-offset-2"
-                    href={row.linkedinUrl}
-                    rel="noreferrer"
-                    target="_blank"
+                <TableCell
+                  className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
+                  role="cell"
+                >
+                  <p className="font-medium">{row.fullName}</p>
+                  {row.linkedinUrl === null ? null : (
+                    <a
+                      className="type-caption text-muted-foreground underline underline-offset-2"
+                      href={row.linkedinUrl}
+                      rel="noreferrer"
+                      target="_blank"
+                    >
+                      {t("results.linkedinLink", { name: row.fullName })}
+                    </a>
+                  )}
+                </TableCell>
+                <TableCell
+                  className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
+                  role="cell"
+                >
+                  {currentRoleText(row) ?? t("results.noCurrentRole")}
+                </TableCell>
+                <TableCell
+                  className="block whitespace-normal @2xl/results:table-cell"
+                  role="cell"
+                >
+                  <span className="sr-only @2xl/results:hidden">
+                    {t("results.columns.match")}
+                  </span>
+                  {matchText(t, row)}
+                </TableCell>
+                {hasJudgement ? (
+                  <TableCell
+                    className="block whitespace-normal @2xl/results:table-cell"
+                    role="cell"
                   >
-                    {t("results.linkedinLink", { name: row.fullName })}
-                  </a>
-                )}
-              </TableCell>
-              <TableCell
-                className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
-                role="cell"
-              >
-                {currentRoleText(row) ?? t("results.noCurrentRole")}
-              </TableCell>
-              <TableCell
-                className="block whitespace-normal @2xl/results:table-cell"
-                role="cell"
-              >
-                <span className="sr-only @2xl/results:hidden">
-                  {t("results.columns.match")}
-                </span>
-                {matchText(t, row)}
-              </TableCell>
-              <TableCell
-                className="block whitespace-normal @2xl/results:table-cell"
-                role="cell"
-              >
-                <span className="sr-only @2xl/results:hidden">
-                  {t("results.columns.trajectory")}
-                </span>
-                {trajectoryText(t, row)}
-              </TableCell>
-              <TableCell
-                className="block whitespace-normal @2xl/results:table-cell"
-                role="cell"
-              >
-                <span className="sr-only @2xl/results:hidden">
-                  {t("results.columns.tenure")}
-                </span>
-                {tenureText(t, row)}
-              </TableCell>
-              <TableCell
-                className="block whitespace-normal @2xl/results:table-cell"
-                role="cell"
-              >
-                <span className="sr-only @2xl/results:hidden">
-                  {t("results.columns.status")}
-                </span>
-                {eligibilityText(t, row.eligibility)}
-              </TableCell>
-            </TableRow>
-          ))}
+                    <span className="sr-only @2xl/results:hidden">
+                      {t("results.columns.tier")}
+                    </span>
+                    {tierText(t, row)}
+                  </TableCell>
+                ) : null}
+                {hasJudgement ? (
+                  <TableCell
+                    className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
+                    role="cell"
+                  >
+                    <span className="sr-only @2xl/results:hidden">
+                      {t("results.columns.reason")}
+                    </span>
+                    {reasonText(t, row)}
+                  </TableCell>
+                ) : null}
+                <TableCell
+                  className="block whitespace-normal @2xl/results:table-cell"
+                  role="cell"
+                >
+                  <span className="sr-only @2xl/results:hidden">
+                    {t("results.columns.trajectory")}
+                  </span>
+                  {trajectoryText(t, row)}
+                </TableCell>
+                <TableCell
+                  className="block whitespace-normal @2xl/results:table-cell"
+                  role="cell"
+                >
+                  <span className="sr-only @2xl/results:hidden">
+                    {t("results.columns.tenure")}
+                  </span>
+                  {tenureText(t, row)}
+                </TableCell>
+                <TableCell
+                  className="block whitespace-normal @2xl/results:table-cell"
+                  role="cell"
+                >
+                  <span className="sr-only @2xl/results:hidden">
+                    {t("results.columns.status")}
+                  </span>
+                  {eligibilityText(t, row.eligibility)}
+                </TableCell>
+              </TableRow>
+            );
+          })}
         </TableBody>
       </Table>
       <ResultsPagination

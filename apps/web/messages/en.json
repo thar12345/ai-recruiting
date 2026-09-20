@@ -747,7 +747,6 @@
           "rankingListLabel": "Ranking criteria",
           "rankingEmpty": "No ranking criteria yet.",
           "rank": "{rank, number}",
-          "rankingScoredLater": "Scored in a later pass",
           "rankingNeedsDetails": "Needs details",
           "rankingParamsValues": "{values}",
           "rankingExperienceBoth": "{min, number} – {max, number} yrs",
@@ -805,6 +804,7 @@
           "batchSizeLabel": "Candidates to fetch",
           "queued": "Queued…",
           "running": "Running…",
+          "scoring": "Scoring candidates…",
           "completed": "Found {netNewCount, number} new out of {returnedCount, number} returned.",
           "cancelled": "This search was cancelled.",
           "failed": {
@@ -843,11 +843,13 @@
           "unavailableTitle": "Results aren't available right now",
           "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
           "summary": "Run {runNumber, number} · {returnedCount, number} returned · {netNewCount, number} new",
-          "judgementPendingNote": "{count, plural, =1 { · # criterion scored in a later pass} other { · # criteria scored in a later pass}}",
+          "scoringNote": " · Scoring candidates…",
           "columns": {
             "candidate": "Candidate",
             "currentRole": "Current role",
             "match": "Match",
+            "tier": "Tier",
+            "reason": "Reason",
             "trajectory": "Growth trajectory",
             "tenure": "Tenure",
             "status": "Status"
@@ -855,6 +857,13 @@
           "match": {
             "score": "{score, number}",
             "notRanked": "Not ranked"
+          },
+          "tier": {
+            "value": "Tier {tier, number}",
+            "notFullyScored": "Not fully scored"
+          },
+          "reason": {
+            "notFullyScored": "Not fully scored yet."
           },
           "trajectory": {
             "fast": "Fast growth",
