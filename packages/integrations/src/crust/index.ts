@@ -89,11 +89,13 @@ export {
 export {
   createCrustSearchAutocomplete,
   crustCompanySearchAutocompleteUrl,
+  crustExploreValuesRequestSchema,
   crustPersonSearchAutocompleteUrl,
   crustSearchAutocompleteFields,
   crustSearchAutocompleteRequestSchema,
   parseCrustSearchAutocompleteResponse,
   unavailableSearchAutocomplete,
+  type CrustExploreValuesRequest,
   type CrustSearchAutocompleteField,
   type CrustSearchAutocompleteOptions,
   type CrustSearchAutocompleteOutcome,
