@@ -14,6 +14,10 @@ export {
   type SourcingRunSearchFakeScenario,
 } from "./sourcing-run-fakes.ts";
 export {
+  fakeResolvedCompanies,
+  FakeSourcingResolve,
+} from "./sourcing-resolve-fakes.ts";
+export {
   FakeMessageDrafter,
   FakeReplyClassifier,
   FakeSendingReplyPort,

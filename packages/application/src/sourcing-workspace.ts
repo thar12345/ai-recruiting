@@ -152,6 +152,7 @@ export type SourcingWorkspacePortTurn = Readonly<{
   errorCode: string | null;
   id: string;
   memberMessage: string;
+  progressDetail: string | null;
   progressLabel: string;
   resultVersionId: string | null;
   status: string;
@@ -394,6 +395,7 @@ function toTurnSnapshot(
     errorCode: turn.errorCode,
     id: turn.id,
     memberMessage: turn.memberMessage,
+    progressDetail: turn.progressDetail,
     progressLabel: turn.progressLabel,
     resultVersionId: turn.resultVersionId,
     status: readTurnStatus(turn.status),

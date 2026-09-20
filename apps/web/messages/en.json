@@ -618,7 +618,9 @@
           "assumptionsLabel": "Assumptions",
           "thinking": {
             "queued": "Waiting to start…",
-            "draftingFilters": "Drafting filters…"
+            "draftingFilters": "Drafting filters…",
+            "lookingUp": "Looking up {names}…",
+            "lookingUpGeneric": "Looking something up…"
           },
           "resend": "Resend",
           "resending": "Resending…",

@@ -948,3 +948,122 @@ export async function deadLetterSourcingChatTurn(jobId: string): Promise<void> {
     },
   );
 }
+
+export type SourcingChatTurnLookingUpClaim = Readonly<{
+  aiRunId: string;
+  claimToken: string;
+}>;
+
+/**
+ * F8 (PRO-258). Claim a seeded turn and record it as `looking_up` with a
+ * bounded detail through the real worker-only doors, then leave it
+ * processing (no completion) so the tab's thinking bubble renders the
+ * label a live tool-loop round would show while resolving a name. Returns
+ * the live claim so the caller can settle the same turn afterward through
+ * completeClaimedSourcingChatTurn -- a fresh private.claim_sourcing_chat_turn
+ * call on an already-claimed, still-leased job answers `busy`, not
+ * `claimed`, so this claim cannot be reclaimed by a second door.
+ */
+export async function markSourcingChatTurnLookingUp(
+  jobId: string,
+  progressDetail: string,
+): Promise<SourcingChatTurnLookingUpClaim> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_chat_turn_looking_up",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const claimed = await worker.query<{
+          aiRunId: string;
+          claimToken: string;
+          outcome: string;
+        }>(
+          `select outcome, ai_run_id as "aiRunId", claim_token as "claimToken"
+         from private.claim_sourcing_chat_turn($1::uuid)
+         limit 1`,
+          [jobId],
+        );
+        const claim = claimed.rows[0];
+        if (claim === undefined || claim.outcome !== "claimed") {
+          fail(new Error(`Could not claim sourcing chat turn job ${jobId}`));
+        }
+        const progress = await worker.query<{ outcome: string }>(
+          `select outcome from private.record_sourcing_chat_turn_progress(
+           $1::uuid, $2::uuid, 'looking_up'::text, $3::text, 1::int4
+         )`,
+          [jobId, claim.claimToken, progressDetail],
+        );
+        if (progress.rows[0]?.outcome !== "recorded") {
+          fail(
+            new Error(
+              `Could not record looking_up progress for job ${jobId}: ${progress.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+        return Object.freeze({
+          aiRunId: claim.aiRunId,
+          claimToken: claim.claimToken,
+        });
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * F8 (PRO-258). Complete a turn under a claim the caller already holds
+ * (from markSourcingChatTurnLookingUp), rather than re-claiming it --
+ * settleSourcingChatTurn's own claim step would answer `busy` against a
+ * job whose 180-second lease is still live under a different claim token.
+ */
+export async function completeClaimedSourcingChatTurn(
+  jobId: string,
+  claim: SourcingChatTurnLookingUpClaim,
+  spec: unknown,
+  filtersDisplayText: string | null,
+  criteriaDisplayText: string | null,
+  agentReply: string,
+  assumptions: readonly string[] = [],
+): Promise<void> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_chat_turn_complete_claimed",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const completed = await worker.query<{ outcome: string }>(
+          `select outcome from private.complete_sourcing_chat_turn(
+           $1::uuid, $2::uuid, $3::uuid, $4::jsonb, $5::text, $6::text,
+           $7::text, $8::jsonb, '{}'::jsonb, 0, 0, 0
+         )`,
+          [
+            jobId,
+            claim.aiRunId,
+            claim.claimToken,
+            spec === null ? null : JSON.stringify(spec),
+            agentReply,
+            filtersDisplayText,
+            criteriaDisplayText,
+            JSON.stringify(assumptions),
+          ],
+        );
+        if (
+          completed.rows[0] === undefined ||
+          !["completed", "unchanged"].includes(completed.rows[0].outcome)
+        ) {
+          fail(
+            new Error(
+              `Sourcing chat turn completion refused: ${completed.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
