@@ -77,14 +77,17 @@ type FixtureCase = Readonly<{
   id: string;
   newMessage: string;
   recentTurns: readonly RecentTurn[];
-  /** F8-F11 (PRO-258/PRO-259/PRO-260/PRO-261): the fake sender's own
-   * recorded resolve/preview_people/explore_values/find_companies rounds in
-   * `sourcing-chat-evaluation.test.ts`. This script's live recording drives
-   * the real tool ports directly rather than replaying these -- it never
-   * reads this field -- but the `{ ...testCase, … }` spread below must keep
-   * whatever a case already has on write, since a live recording run does
-   * not itself observe or re-derive the queries and results a real tool
-   * round would carry. */
+  /** F8-F12 (PRO-258/PRO-259/PRO-260/PRO-261/PRO-262): the fake sender's own
+   * recorded resolve/preview_people/explore_values/find_companies/web_search
+   * rounds in `sourcing-chat-evaluation.test.ts`. This script's live
+   * recording drives the real tool ports directly rather than replaying
+   * these -- it never reads this field -- but the `{ ...testCase, … }`
+   * spread below must keep whatever a case already has on write, since a
+   * live recording run does not itself observe or re-derive the queries and
+   * results a real tool round would carry. A live run's own hosted
+   * `web_search` rounds (unlike `find_companies`, not disabled here -- it
+   * rides on `resolve` with no separate composition) are likewise never
+   * captured into this field. */
   recordedToolRounds?: readonly unknown[];
   recordedOutput: Readonly<{
     assumptions: readonly string[];

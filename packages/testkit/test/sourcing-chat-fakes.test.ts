@@ -18,9 +18,21 @@ const request = Object.freeze({
   tools: null,
 });
 
-/** A minimal `{definitions, executeRound}` pair the "resolves" scenario
- * actually drives, grounding one company id the way the real tool executor
- * would after a `resolve(company, ["Ramp"])` call. */
+/** A minimal `{definitions, executeRound}` pair the "resolves" and
+ * "searches_web" scenarios actually drive, grounding one company id the way
+ * the real tool executor would after a `resolve(company, ["Ramp"])` or
+ * `resolve(company, ["Mercury"])` call. */
+const groundedMatchesByQuery: Readonly<
+  Record<string, Readonly<{ companyId: number; domain: string; name: string }>>
+> = Object.freeze({
+  Mercury: Object.freeze({
+    companyId: 202,
+    domain: "mercury.com",
+    name: "Mercury",
+  }),
+  Ramp: Object.freeze({ companyId: 101, domain: "ramp.com", name: "Ramp" }),
+});
+
 const groundingTools = Object.freeze({
   definitions: Object.freeze([]),
   executeRound: async (
@@ -28,30 +40,31 @@ const groundingTools = Object.freeze({
   ) =>
     Object.freeze({
       outcome: "completed" as const,
-      outputs: calls.map((call) =>
-        Object.freeze({
+      outputs: calls.map((call) => {
+        const { queries } = JSON.parse(call.rawArguments) as {
+          queries: readonly string[];
+        };
+        return Object.freeze({
           callId: call.callId,
           output: JSON.stringify({
             untrustedToolResult: {
-              results: [
-                {
-                  matches: [
-                    {
-                      companyId: 101,
-                      confidence: 0.98,
-                      domain: "ramp.com",
-                      name: "Ramp",
-                    },
-                  ],
-                  query: "Ramp",
-                },
-              ],
+              results: queries.map((query) => ({
+                matches: groundedMatchesByQuery[query]
+                  ? [{ ...groundedMatchesByQuery[query], confidence: 0.98 }]
+                  : [],
+                query,
+              })),
             },
           }),
-        }),
-      ),
+        });
+      }),
       toolCallCount: calls.length,
     }),
+  // F12 (PRO-262): the "searches_web" scenario's own hosted round; it never
+  // reaches `executeRound`.
+  hostedWebSearch: Object.freeze({ remainingCalls: () => 2 }),
+  recordHostedRound: async () =>
+    Object.freeze({ outcome: "ok" as const, toolCallCount: 1 }),
 });
 
 describe("sourcing chat agent fake", () => {
@@ -140,6 +153,39 @@ describe("sourcing chat agent fake", () => {
 
   it("fails closed when the resolves scenario is driven with no tools offered", async () => {
     const fake = new FakeSourcingChatAgent("resolves");
+    const result = await fake.respond(request);
+    expect(result).toEqual({
+      errorCode: "configuration_unavailable",
+      outcome: "failed",
+      retryable: false,
+    });
+  });
+
+  it("drives a hosted web_search round then the real resolve tool loop (searches_web scenario)", async () => {
+    const fake = new FakeSourcingChatAgent("searches_web");
+    const result = await fake.respond({ ...request, tools: groundingTools });
+
+    expect(result.outcome).toBe("drafted");
+    if (result.outcome !== "drafted") return;
+    expect(result.spec).toEqual({
+      filters: [
+        {
+          companyIds: [202],
+          field: "past_company",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: ["Mercury"],
+        },
+      ],
+      ranking: [],
+      sort: "stable",
+    });
+  });
+
+  it("fails closed when the searches_web scenario is driven with no tools offered", async () => {
+    const fake = new FakeSourcingChatAgent("searches_web");
     const result = await fake.respond(request);
     expect(result).toEqual({
       errorCode: "configuration_unavailable",

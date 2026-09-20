@@ -1227,6 +1227,168 @@ async function exercise(
     fail();
   }
   if (fakeFindCompanies.requests.length !== 1) fail();
+
+  // ---- F12 (PRO-262): a turn whose fake agent drives two hosted web_search
+  // rounds through `recordHostedRound` (spending the whole two-search cap)
+  // followed by a real `resolve` round, proving tool_call_count counts the
+  // hosted searches, web_sources_json persists via the real completion door,
+  // the grounded company id carries the tool's own canonical name, and a
+  // third search is no longer offered once the cap is spent. ----
+  const webSearchRequested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Find engineers at this year's YC batch companies",
+    roleId: input.roleId,
+  });
+  if (!webSearchRequested.ok) fail();
+  const webSearchPublisher = new RecordingEventPublisher();
+  const webSearchDispatched = await scanGenericDispatcher(
+    worker,
+    webSearchPublisher,
+  );
+  if (webSearchDispatched.error !== undefined) fail();
+  const webSearchPublication = webSearchPublisher.published.find(
+    (event) => event.externalEventId === webSearchRequested.turn.outboxEventId,
+  );
+  if (webSearchPublication === undefined) fail();
+
+  const fakeResolveForWebSearch = new FakeSourcingResolve();
+  let remainingCallsAfterCap: number | undefined;
+  const webSearchAgent: SourcingChatAgentPort = Object.freeze({
+    respond: async (request: SourcingChatAgentRequest) => {
+      if (request.tools === null || request.tools.hostedWebSearch === null) {
+        throw new Error("expected hosted web search to be offered");
+      }
+      const firstSearch = await request.tools.recordHostedRound({
+        sources: [
+          {
+            title: "YC W21 batch",
+            url: "https://www.ycombinator.com/companies?batch=W21",
+          },
+        ],
+        webSearchCalls: 1,
+      });
+      if (firstSearch.outcome !== "ok") {
+        throw new Error("expected the first hosted round to record");
+      }
+      const secondSearch = await request.tools.recordHostedRound({
+        sources: [
+          { title: null, url: "https://en.wikipedia.org/wiki/Y_Combinator" },
+        ],
+        webSearchCalls: 1,
+      });
+      if (secondSearch.outcome !== "ok") {
+        throw new Error("expected the second hosted round to record");
+      }
+      remainingCallsAfterCap = request.tools.hostedWebSearch.remainingCalls();
+
+      const callId = "web-search-resolve-call-1";
+      const outcome = await request.tools.executeRound([
+        Object.freeze({
+          callId,
+          name: "resolve",
+          rawArguments: JSON.stringify({
+            kind: "company",
+            queries: ["Ramp"],
+          }),
+        }),
+      ]);
+      if (outcome.outcome !== "completed") {
+        throw new Error("expected completed");
+      }
+      const raw = outcome.outputs.find((o) => o.callId === callId)?.output;
+      const parsed = JSON.parse(raw ?? "{}") as {
+        untrustedToolResult?: {
+          results?: readonly {
+            matches?: readonly { companyId: number; name: string }[];
+          }[];
+        };
+      };
+      const match =
+        parsed.untrustedToolResult?.results?.[0]?.matches?.[0] ?? null;
+      if (match === null) throw new Error("expected a resolved company");
+
+      return Object.freeze({
+        assumptions: Object.freeze([
+          "Searched the web for the YC W21 batch, then resolved the named company.",
+        ]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply: `I searched the web for the YC W21 batch and resolved ${match.name}.`,
+        spec: Object.freeze({
+          filters: Object.freeze([
+            Object.freeze({
+              companyIds: Object.freeze([match.companyId]),
+              field: "past_company",
+              max: null,
+              min: null,
+              mode: "include",
+              radiusKm: null,
+              values: Object.freeze([match.name]),
+            }),
+          ]),
+          ranking: Object.freeze([]),
+          sort: "stable",
+        }),
+      });
+    },
+  });
+
+  const webSearchCompleted = await runWorkerOnce(
+    worker,
+    webSearchAgent,
+    webSearchPublication.envelope,
+    { resolve: fakeResolveForWebSearch },
+  );
+  if (webSearchCompleted.error !== undefined) fail();
+  if (remainingCallsAfterCap !== 0) fail();
+
+  const webSearchSettled = await owner.query<{
+    filters_json: unknown;
+    tool_call_count: number;
+    turn_status: string;
+    web_sources_json: unknown;
+  }>(
+    `select
+       turn_row.status as turn_status,
+       turn_row.tool_call_count,
+       turn_row.web_sources_json,
+       version_row.filters_json
+     from app.sourcing_chat_turns as turn_row
+     left join app.strategy_versions as version_row
+       on version_row.id = turn_row.result_version_id
+     where turn_row.id = $1::uuid`,
+    [webSearchRequested.turn.turnId],
+  );
+  const webSearchRow = webSearchSettled.rows[0];
+  const webSearchFilters = isRecord(webSearchRow?.filters_json)
+    ? webSearchRow.filters_json.filters
+    : undefined;
+  const webSearchCompanyFilter = Array.isArray(webSearchFilters)
+    ? webSearchFilters.find(
+        (filter: unknown) =>
+          isRecord(filter) && filter.field === "past_company",
+      )
+    : undefined;
+  if (
+    webSearchRow?.turn_status !== "succeeded" ||
+    // Two hosted searches plus one resolve call.
+    webSearchRow.tool_call_count !== 3 ||
+    !Array.isArray(webSearchRow.web_sources_json) ||
+    webSearchRow.web_sources_json.length !== 2 ||
+    !isRecord(webSearchCompanyFilter) ||
+    JSON.stringify(webSearchCompanyFilter.companyIds) !==
+      JSON.stringify([fakeResolvedCompanies.Ramp.companyId]) ||
+    JSON.stringify(webSearchCompanyFilter.values) !==
+      JSON.stringify([fakeResolvedCompanies.Ramp.name])
+  ) {
+    fail();
+  }
+  if (fakeResolveForWebSearch.resolveCalls.length !== 1) fail();
 }
 
 async function removeFixture(owner: Client, input: ChatFixture): Promise<void> {

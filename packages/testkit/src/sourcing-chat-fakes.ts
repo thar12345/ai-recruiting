@@ -35,6 +35,13 @@ export type SourcingChatFakeScenario =
    * canonical names the tool returned -- F11's provider-free proof that the
    * whole tool loop, not a shortcut, produced the persisted company ids. */
   | "finds_companies"
+  /** Drives one hosted `web_search` round through `recordHostedRound`, then
+   * one real `resolve(company, ["Mercury"])` call, then answers with a
+   * `past_company` filter carrying the id the resolve call actually
+   * grounded -- F12's provider-free proof that a web-found name only
+   * becomes a company id after this turn's own resolve call, never from the
+   * search alone. */
+  | "searches_web"
   | Readonly<{
       errorCode: SourcingChatTurnFailureCode;
       kind: "failure";
@@ -75,6 +82,7 @@ function output(
     | "previews"
     | "explores"
     | "finds_companies"
+    | "searches_web"
   >,
 ): unknown {
   switch (scenario) {
@@ -389,6 +397,76 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
             ? "I could not find companies matching that."
             : `I found companies with at least 100% headcount growth: ${companies.map((company) => company.name).join(", ")}.`,
         spec: companies.length === 0 ? null : foundCompaniesSpec(companies),
+      }) satisfies SourcingChatAgentOutcome;
+    }
+
+    if (scenario === "searches_web") {
+      if (request.tools === null || request.tools.hostedWebSearch === null) {
+        return Object.freeze({
+          errorCode: "configuration_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: false,
+        });
+      }
+      const hostedResult = await request.tools.recordHostedRound({
+        sources: Object.freeze([
+          Object.freeze({
+            title: "YC W21 batch",
+            url: "https://www.ycombinator.com/companies?batch=W21",
+          }),
+        ]),
+        webSearchCalls: 1,
+      });
+      if (hostedResult.outcome === "stale") {
+        return Object.freeze({
+          errorCode: "provider_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: true,
+        });
+      }
+      const callId = "fake-searches-web-resolve-call-1";
+      const outputs = await request.tools.executeRound([
+        Object.freeze({
+          callId,
+          name: "resolve",
+          rawArguments: JSON.stringify({
+            kind: "company",
+            queries: ["Mercury"],
+          }),
+        }),
+      ]);
+      if (outputs.outcome === "stale") {
+        return Object.freeze({
+          errorCode: "provider_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: true,
+        });
+      }
+      const parsed = JSON.parse(
+        outputs.outputs.find((entry) => entry.callId === callId)?.output ??
+          "{}",
+      ) as {
+        untrustedToolResult?: {
+          results?: readonly {
+            matches?: readonly { companyId: number; name: string }[];
+          }[];
+        };
+      };
+      const match =
+        parsed.untrustedToolResult?.results?.[0]?.matches?.[0] ?? null;
+      return Object.freeze({
+        assumptions: Object.freeze([
+          "Searched the web for the YC W21 batch, then resolved the named company.",
+        ]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply:
+          match === null
+            ? "I could not find that company."
+            : `I searched the web for the YC W21 batch and resolved ${match.name}.`,
+        spec: match === null ? null : resolvedSpec(match.companyId, match.name),
       }) satisfies SourcingChatAgentOutcome;
     }
 
