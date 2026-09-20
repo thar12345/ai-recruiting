@@ -455,11 +455,13 @@ export function SourcingChat({
                       : t("chat.thinking.lookingUpGeneric")
                     : activeTurn?.progressLabel === "exploring_values"
                       ? t("chat.thinking.exploringValues")
-                      : activeTurn?.progressLabel === "previewing_people"
-                        ? t("chat.thinking.previewingPeople")
-                        : activeTurn?.progressLabel === "drafting_filters"
-                          ? t("chat.thinking.draftingFilters")
-                          : t("chat.thinking.queued")
+                      : activeTurn?.progressLabel === "finding_companies"
+                        ? t("chat.thinking.findingCompanies")
+                        : activeTurn?.progressLabel === "previewing_people"
+                          ? t("chat.thinking.previewingPeople")
+                          : activeTurn?.progressLabel === "drafting_filters"
+                            ? t("chat.thinking.draftingFilters")
+                            : t("chat.thinking.queued")
                 }
                 t={t}
               />

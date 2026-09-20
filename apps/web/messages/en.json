@@ -622,6 +622,7 @@
             "lookingUp": "Looking up {names}…",
             "lookingUpGeneric": "Looking something up…",
             "exploringValues": "Checking what the data calls this…",
+            "findingCompanies": "Finding companies that fit…",
             "previewingPeople": "Checking who matches…"
           },
           "preview": {

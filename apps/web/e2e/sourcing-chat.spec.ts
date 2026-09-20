@@ -10,6 +10,7 @@ import {
   deadLetterSourcingChatTurn,
   failSourcingChatTurn,
   markSourcingChatTurnExploring,
+  markSourcingChatTurnFindingCompanies,
   markSourcingChatTurnLookingUp,
   markSourcingChatTurnPreviewing,
   seedSourcingChatTurn,
@@ -287,6 +288,72 @@ test.describe("the Sourcing tab's chat", () => {
         "I searched for these exact titles: Founding Account Executive.",
         { exact: true },
       ),
+    ).toBeVisible();
+  });
+
+  test("F11 (PRO-261): a finding_companies turn shows its label, then settles with several removable company chips", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find engineers from high-growth startups",
+    );
+    const claim = await markSourcingChatTurnFindingCompanies(turn.jobId);
+
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByText(sourcing.chat.thinking.findingCompanies, {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    const foundCompaniesSpec = Object.freeze({
+      filters: Object.freeze([
+        Object.freeze({
+          companyIds: Object.freeze([900_202, 900_203]),
+          field: "past_company",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: Object.freeze(["Fake Fast Co", "Fake Steady Co"]),
+        }),
+      ]),
+      ranking: Object.freeze([]),
+      sort: "stable",
+    });
+    await completeClaimedSourcingChatTurn(
+      turn.jobId,
+      claim,
+      foundCompaniesSpec,
+      "Past company includes Fake Fast Co, Fake Steady Co",
+      "No ranking criteria yet.",
+      "I found companies with at least 100% headcount growth: Fake Fast Co, Fake Steady Co.",
+    );
+    await page.clock.runFor(2_100);
+    await expect(
+      page.getByText(
+        "I found companies with at least 100% headcount growth: Fake Fast Co, Fake Steady Co.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByText("Fake Fast Co", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Fake Steady Co", { exact: true }),
+    ).toBeVisible();
+
+    // One chip removed leaves the rest.
+    await page.getByRole("button", { name: "Remove Fake Fast Co" }).click();
+    await expect(
+      page.getByText("Fake Fast Co", { exact: true }),
+    ).not.toBeVisible();
+    await expect(
+      page.getByText("Fake Steady Co", { exact: true }),
     ).toBeVisible();
   });
 

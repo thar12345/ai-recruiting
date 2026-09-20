@@ -509,6 +509,33 @@ describe("SourcingChat", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows the finding_companies thinking label (F11, PRO-261)", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          hasActiveTurn: true,
+          turns: [
+            {
+              agentReply: null,
+              assumptions: [],
+              createdAt: "2026-09-18T00:00:00.000Z",
+              errorCode: null,
+              id: "turn-1",
+              isActive: true,
+              memberMessage: "Find engineers from high-growth startups",
+              preview: null,
+              progressDetail: null,
+              progressLabel: "finding_companies",
+              status: "processing",
+            },
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByText("Finding companies that fit…")).toBeInTheDocument();
+  });
+
   it("shows the match count and sample list for a kept preview (F9, PRO-259)", () => {
     renderWithIntl(
       <SourcingChat
