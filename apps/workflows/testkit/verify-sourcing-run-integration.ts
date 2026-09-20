@@ -501,7 +501,12 @@ async function insertJudgementRoleFixture(
        ) values (
          $1::uuid, $2::uuid, $3::text, 'active', 'UTC', $4::uuid
        )`,
-      [roleId, input.companyId, `Synthetic Judgement Role (${label})`, input.memberId],
+      [
+        roleId,
+        input.companyId,
+        `Synthetic Judgement Role (${label})`,
+        input.memberId,
+      ],
     );
     await owner.query(
       `insert into app.role_brains (id, role_id) values ($1::uuid, $2::uuid)`,
@@ -674,10 +679,7 @@ async function removeJudgementRoleFixture(
   }
 }
 
-async function evaluationJobId(
-  owner: Client,
-  runId: string,
-): Promise<string> {
+async function evaluationJobId(owner: Client, runId: string): Promise<string> {
   const found = await owner.query<{ id: string }>(
     `select id from app.job_runs
      where job_type = 'evaluate-sourcing-run-v1' and idempotency_key = $1::text`,
@@ -716,7 +718,11 @@ async function exerciseJudgement(
   // `exercise`'s own -- a role already holding a Candidacy for that person
   // marks the row "duplicate" rather than "eligible", and complete_sourcing_run
   // would never see the eligible row a scenario needs to reach "evaluating".
-  const happyPathRole = await insertJudgementRoleFixture(owner, input, "happy-path");
+  const happyPathRole = await insertJudgementRoleFixture(
+    owner,
+    input,
+    "happy-path",
+  );
 
   // ---- Happy path: search completes, the run moves to evaluating, and the
   // judgement pass re-orders match_rank once. ----
