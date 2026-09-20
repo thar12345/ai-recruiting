@@ -1011,9 +1011,12 @@ adapter selected by `lib/enrichment-member-provider.ts` only when the existing
 workflows key is configured and `CONTACT_ENRICHMENT_ENABLED=1`, F6's
 `execute-sourcing-run-v1` search adapter, F8's `resolve` tool
 (`company-identify.ts`, `search-autocomplete.ts`, composed by
-`createSourcingChatResolve`), and F9's `preview_people` tool
+`createSourcingChatResolve`), F9's `preview_people` tool
 (`apps/workflows/src/lib/sourcing-chat-preview.ts`, one small paid
-`/person/search` call per admitted call), each selected only when that same
+`/person/search` call per admitted call), and F10's `explore_values` tool
+(`apps/workflows/src/lib/sourcing-chat-explore.ts`, one free
+`/person/search/autocomplete` call per admitted call, reusing
+`search-autocomplete.ts`'s adapter), each selected only when that same
 `CRUSTDATA_API_KEY` is configured, with no separate execution flag. The key alone
 still permits bounded account discovery but selects the unavailable paid member
 port. Its registered child still requires M4 admission;
@@ -1366,10 +1369,10 @@ The agent's second tool is live too (F9, PRO-259). `preview_people(spec,
 sample)` is one small **paid** Crust `/person/search` call the tool executor
 may issue at most three times per turn (also counted inside F8's shared
 eight-call cap), offered only when a preview port is actually configured;
-with none, that tool is simply absent from `request.tools` -- both tools
+with none, that tool is simply absent from `request.tools` -- every tool
 absent is still the exact byte-identical tool-free body F4 always has.
 `packages/application/src/sourcing-chat-tools.ts`'s executor now routes every
-call by the model-supplied tool name across zero to two offered definitions,
+call by the model-supplied tool name across zero to three offered definitions,
 and owns `preview_people`'s own rules: a grounding guard identical to the
 final-spec check (a draft's `companyIds` must come from the base spec or this
 turn's own resolve results), compiling the draft through the F1 compiler
@@ -1415,6 +1418,56 @@ provider reports a relation) beside a compact, display-only sample list.
 Nothing here opens a Candidacy, creates a Person, or sends the sample data
 anywhere but the Member's own screen and, stripped of identity, the model's
 next round.
+
+The agent's third tool is live too (F10, PRO-260). `explore_values(field,
+query)` is one **free** `POST /person/search/autocomplete` call, reusing the
+same Crust autocomplete adapter `resolve`'s non-company kinds already use:
+`packages/integrations/src/crust/search-autocomplete.ts` gained a second
+`explore` entry point (limit 25, and -- unlike `suggest` -- an empty `query`
+is legal, since that is what asks for the field's most common values by
+frequency) sharing one extracted HTTP dispatch helper with `suggest`;
+`suggest`'s own request shape, limit and behaviour are unchanged. `field` is
+one of the 18 catalog keys (of 31) an owner-authorized, bounded, free probe
+(2026-09-19, via the vendor's MCP wrapper) confirmed the account's
+autocomplete endpoint actually accepts -- `sourcingExplorableFieldKeys` in
+`packages/contracts/src/sourcing-chat-tools.ts`, tested against the catalog;
+`open_to_work` was on that confirmed list too but is deliberately excluded,
+since exploring "values" for a fixed boolean flag has no meaning a
+recruiter's message could use. The tool's own JSON schema still names every
+catalog field so a non-explorable one is refused as a readable
+`unsupported_field` status (naming the supported set) with no provider call
+at all, rather than a schema-level tool-call failure -- the acceptance
+behaviour this ticket names. `explore_values` shares F8's admission gate
+(`autocomplete`, no per-call spacing) and both shared per-turn caps: one call
+spends one of the eight-call budget and one of the twenty-five-query budget,
+same as one `resolve` query. Round progress precedence when several tools
+share a round is `looking_up` > `exploring_values` > `previewing_people`.
+`apps/workflows/src/lib/sourcing-chat-explore.ts` maps a catalog key to its
+`providerPath` from the field catalog itself before calling in -- no separate
+wire-field map, unlike `resolve`'s seven kinds -- and is selected only by the
+existing `CRUSTDATA_API_KEY` with no separate execution flag, following
+`sourcing-chat-resolve.ts`'s and `sourcing-chat-preview.ts`'s own precedent
+exactly. A `scope` argument that would narrow exploration by an existing
+filter was planned but never shipped: the probe's own wrapper-based scope
+attempts (an and-group, a single leaf, a bare list, `in`, an employer-name
+leaf) all returned the byte-identical unscoped list while a bogus scope field
+name was correctly rejected, and no direct (non-wrapper) call could settle
+whether that was the wrapper dropping the parameter or the account ignoring it
+-- no `CRUSTDATA_API_KEY` was available in the implementing session to run
+one. The tool therefore ships as `explore_values(field, query)` with no scope
+parameter at all, rather than an argument that would silently do nothing; see
+`docs/plans/sourcing-chat.md`'s F10 row for the full recorded evidence and
+this gap. Prompt v6 retired v5 through the same reviewed retire-then-activate
+shape, teaching the agent to learn a field's real vocabulary (a null query for
+common values, a query stem such as "founding" for a niche wording) before
+writing a filter and to proceed on its own judgement when a field answers
+`unsupported_field`; the output schema and `schema_version` literal are
+unchanged, because this is a tool-loop and application-layer concern like
+F8/F9's own rules, not a spec-shape one. The Sourcing tab's thinking bubble
+renders a fifth label, `exploring_values`, with no detail (like
+`previewing_people`). Nothing here reads, ranks or scores a person; the tool
+returns only aggregate dataset vocabulary strings, never a profile or an
+identity.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

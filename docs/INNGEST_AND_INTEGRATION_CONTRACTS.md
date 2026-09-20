@@ -437,65 +437,72 @@ F4/PRO-254) is selected only when the shared `OPENAI_API_KEY` is configured; a
 missing key selects `unavailableSourcingChatAgent` and the turn fails closed as
 `configuration_unavailable` with nothing spent. F4 shipped with no tools on
 purpose; F8 (PRO-258) added the first one, `resolve`, F9 (PRO-259) added the
-second, `preview_people`, and the adapter now owns two request shapes.
-**Tool-free** (`request.tools === null`, when neither tool port is
+second, `preview_people`, F10 (PRO-260) added the third, `explore_values`, and
+the adapter now owns three request shapes.
+**Tool-free** (`request.tools === null`, when no tool port is
 configured): one strict, unstored (`store: false`), unretried
 (`maxRetries: 0`) OpenAI Responses call with a sixty-second deadline --
 comfortably under both the 180-second worker lease and the Sourcing tab's
 180-second poll budget -- with `input` a plain string, byte-identical to F4's
 original body (no `tools`, `tool_choice`, `parallel_tool_calls` or `include`).
-**Tool loop** (either tool port is configured): `input` becomes an item array
+**Tool loop** (any tool port is configured): `input` becomes an item array
 so every round can replay the original user item plus every prior round's
 `reasoning` and `function_call` output items verbatim (`include:
 ["reasoning.encrypted_content"]` is what keeps a reasoning item replayable),
 plus one `function_call_output` per `call_id` the executor answered; `tools`
-now carries zero to two entries -- `resolve`, `preview_people`, both or
-neither -- and every function-call item's `name` is carried into the call the
-executor routes by. The adapter owns only the round mechanics --
+now carries zero to three entries -- `resolve`, `preview_people`,
+`explore_values`, any subset -- and every function-call item's `name` is
+carried into the call the executor routes by. The adapter owns only the round
+mechanics --
 `max_tool_calls`, up to four tool rounds before a forced final round with
 `tool_choice: "none"` (also forced early when the executor's own per-turn
 caps are hit or fewer than forty-five seconds remain of the 120-second
 overall deadline), and summing usage across rounds -- and never the rules a
 round must obey, which live in
 `packages/application/src/sourcing-chat-tools.ts`'s `createSourcingChatToolExecutor`
-(strict per-tool argument validation, the per-turn call/query caps plus
-`preview_people`'s own three-per-turn preview cap, admission through the
+(strict per-tool argument validation, the per-turn call/query caps -- an
+`explore_values` call spends one of each, same as one `resolve` query --
+plus `preview_people`'s own three-per-turn preview cap, admission through the
 worker-only `private.admit_sourcing_chat_lookup` (widened with a third
-endpoint, `search`), one `looking_up`/`previewing_people` progress write per
-round through the worker-only `private.record_sourcing_chat_turn_progress`
-(which now also persists a monotonic `credits_used_milli` total every
-round), the turn's own grounded company-id set, and the last successful
-preview's compiled filters and samples). Both paths carry the field catalog
-and the prompt template
-from the claim's stored `ai_prompt_versions` row, and the Role title,
-Company name, both Brains' source lines, the current spec, up to ten prior
-succeeded turns and the newest message as one `untrustedRequest` JSON
-object, in that key order; a tool result the executor returns is
-independently wrapped `{"untrustedToolResult": …}` before the model ever
-sees it, and never crosses into an event, a step result or a log either way.
-The raw JSON envelope is validated against `sourcingChatTurnOutputSchema`
-before the adapter returns it; a refusal content part maps to
-`provider_refused`, a truncated response to a retryable
-`provider_unavailable`, a forced-final round that still returns a
-`function_call` and unparsable or envelope-invalid output all map to
-`sourcing_chat_output_invalid` -- the same terminal code `runSourcingChatTurn`
-also uses when the closed `sourcingSearchSpecSchema` rejects a non-null spec,
-when a returned `companyIds` entry is neither already in the base spec nor
-among the ids this turn's own resolve calls grounded, or when the spec fails
-to compile through `compileSourcingSearch`. A tool-grounded id's parallel
-display value is overwritten with the tool's own canonical name before the
-spec is ever persisted. A `null` spec is a valid, non-failing answer: a
-first-turn clarifying question that settles the turn without changing the
-stored strategy. `createSourcingChatResolve`
-(`apps/workflows/src/lib/sourcing-chat-resolve.ts`) is the one anti-corruption
-composition of the two Crust adapters `resolve` calls --
-`packages/integrations/src/crust/company-identify.ts` (`POST
+endpoint, `search`, reused as-is by `explore_values` under the existing
+`autocomplete` endpoint), one `looking_up`/`exploring_values`/`previewing_people`
+progress write per round through the worker-only
+`private.record_sourcing_chat_turn_progress` (which now also persists a
+monotonic `credits_used_milli` total every round), the turn's own grounded
+company-id set, and the last successful preview's compiled filters and
+samples). Round progress precedence when a round mixes tools is `looking_up`
+
+> `exploring_values` > `previewing_people`. Both paths carry the field catalog
+> and the prompt template
+> from the claim's stored `ai_prompt_versions` row, and the Role title,
+> Company name, both Brains' source lines, the current spec, up to ten prior
+> succeeded turns and the newest message as one `untrustedRequest` JSON
+> object, in that key order; a tool result the executor returns is
+> independently wrapped `{"untrustedToolResult": …}` before the model ever
+> sees it, and never crosses into an event, a step result or a log either way.
+> The raw JSON envelope is validated against `sourcingChatTurnOutputSchema`
+> before the adapter returns it; a refusal content part maps to
+> `provider_refused`, a truncated response to a retryable
+> `provider_unavailable`, a forced-final round that still returns a
+> `function_call` and unparsable or envelope-invalid output all map to
+> `sourcing_chat_output_invalid` -- the same terminal code `runSourcingChatTurn`
+> also uses when the closed `sourcingSearchSpecSchema` rejects a non-null spec,
+> when a returned `companyIds` entry is neither already in the base spec nor
+> among the ids this turn's own resolve calls grounded, or when the spec fails
+> to compile through `compileSourcingSearch`. A tool-grounded id's parallel
+> display value is overwritten with the tool's own canonical name before the
+> spec is ever persisted. A `null` spec is a valid, non-failing answer: a
+> first-turn clarifying question that settles the turn without changing the
+> stored strategy. `createSourcingChatResolve`
+> (`apps/workflows/src/lib/sourcing-chat-resolve.ts`) is the one anti-corruption
+> composition of the two Crust adapters `resolve` calls --
+> `packages/integrations/src/crust/company-identify.ts` (`POST
 /company/identify`, batched, a 0.8 confidence floor) and
-`search-autocomplete.ts` (`POST /person/search/autocomplete` and `POST
+> `search-autocomplete.ts` (`POST /person/search/autocomplete` and `POST
 /company/search/autocomplete`, one query per call, `location` fanning out to
-three labelled calls) -- selected only when the existing `CRUSTDATA_API_KEY`
-is configured, with no separate execution flag, and `unavailableSourcingResolve`
-otherwise, which is also what selects the tool-free request path.
+> three labelled calls) -- selected only when the existing `CRUSTDATA_API_KEY`
+> is configured, with no separate execution flag, and `unavailableSourcingResolve`
+> otherwise, which is also what selects the tool-free request path.
 
 `createSourcingChatPreview` (`apps/workflows/src/lib/sourcing-chat-preview.ts`,
 F9, PRO-259) is the one implementation of `preview_people`'s port: it joins
@@ -516,6 +523,26 @@ this adapter calling `POST /person/search` directly. `previewPeople` is issued
 at most once per call and never retried; every call whether accepted, failed
 or ambiguous reports its own `creditsUsedMilli`, added to the turn's running
 total only when known.
+
+`createSourcingChatExplore` (`apps/workflows/src/lib/sourcing-chat-explore.ts`,
+F10, PRO-260) is the one implementation of `explore_values`'s port: it maps the
+tool's field key to the field catalog's own `providerPath` and calls
+`search-autocomplete.ts`'s new `explore` entry point, selected only when the
+existing `CRUSTDATA_API_KEY` is configured -- no separate execution flag --
+and `unavailableSourcingExploreValues` otherwise, which is also what selects
+the tool-free request path alongside the other two sentinels. `explore` shares
+`suggest`'s HTTP dispatch helper but its own request shape: limit 25 (not 10)
+and an empty `query` is legal, unlike `suggest`'s non-empty requirement,
+because that is exactly what asks the account for a field's most common
+values by frequency rather than a name match. A field outside the account's
+allowlist answers the provider's own 400 as `provider_invalid_request`, mapped
+by the adapter to the port's `rejected` outcome (a readable tool status);
+every other failure -- auth, credits, rate limit, timeout, malformed response,
+not configured -- maps to `unavailable`. The tool executor never reaches this
+port at all for a field outside `sourcingExplorableFieldKeys`: that refusal is
+a closed, catalog-tested allowlist check in
+`packages/application/src/sourcing-chat-tools.ts`, before any admission or
+provider call.
 
 `execute-sourcing-run-v1` (F6, PRO-256) is a second `retries: 0` exception,
 for the same reason: `private.claim_sourcing_run` never reclaims an expired

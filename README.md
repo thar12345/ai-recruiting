@@ -1116,23 +1116,23 @@ remain separately controlled actions. A committed revocation blocks future
 admissions; it does not cancel an already admitted or in-flight provider
 effect.
 
-| Route                              | Current surface                                                                                              |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `/`                                | redirects to the Roles workspace                                                                             |
-| `/login`                           | sole public human product entry                                                                              |
-| `/not-authorized`                  | generic Auth denial transition with logout                                                                   |
-| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                                       |
-| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                                         |
-| `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real agent, `resolve` + `preview_people` tools + approval + run + results |
-| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                                                     |
-| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                                            |
-| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                                          |
-| `/triage`                          | grouped reply list and thread workspace                                                                      |
-| `/companies`                       | live persisted Company listing and detail links                                                              |
-| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                                         |
-| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence                                 |
-| `/settings/company-events`         | live attributed company-event CSV import and recent events                                                   |
-| `/dev/design-system` (development) | colour, typography, and component reference                                                                  |
+| Route                              | Current surface                                                                                                                 |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                                | redirects to the Roles workspace                                                                                                |
+| `/login`                           | sole public human product entry                                                                                                 |
+| `/not-authorized`                  | generic Auth denial transition with logout                                                                                      |
+| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                                                          |
+| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                                                            |
+| `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real agent, `resolve` + `preview_people` + `explore_values` tools + approval + run + results |
+| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                                                                        |
+| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                                                               |
+| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                                                             |
+| `/triage`                          | grouped reply list and thread workspace                                                                                         |
+| `/companies`                       | live persisted Company listing and detail links                                                                                 |
+| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                                                            |
+| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence                                                    |
+| `/settings/company-events`         | live attributed company-event CSV import and recent events                                                                      |
+| `/dev/design-system` (development) | colour, typography, and component reference                                                                                     |
 
 The chat-driven Sourcing rebuild's search spec, field catalog, compiler and
 diff (`packages/contracts/src/sourcing-search-spec.ts`,
@@ -1230,6 +1230,23 @@ provider id; `runSourcingChatTurn` keeps the last successful preview's
 Member-facing samples only when its compiled filters still equal the final
 saved spec's own, and never for a null-spec clarifying question. Prompt v5
 retired v4, teaching the test-then-answer method.
+The agent's third tool is live too (F10, PRO-260): `explore_values(field,
+query)` runs one free `POST /person/search/autocomplete` call so the agent
+learns a field's real dataset vocabulary -- an empty query returns the most
+common values, a query stem such as "founding" narrows to matching ones --
+before writing a text or set filter, instead of guessing a wording that does
+not exist in the dataset. It is offered only when an explore port is
+configured (`apps/workflows/src/lib/sourcing-chat-explore.ts`, selected only
+by the existing `CRUSTDATA_API_KEY`); the executor refuses a field outside the
+18-key explorable allowlist (out of the 31-key catalog) as a readable
+`unsupported_field` status with no provider call, and otherwise shares
+`resolve`'s admission gate and the shared eight-call/twenty-five-query caps --
+one explore call spends one of each. Ship note: only the tool's own field and
+query arguments are exposed; a `scope` filter argument was planned but stayed
+unproven (no direct, non-wrapper provider call could be run in the
+implementing session) and was cut rather than shipped silently inert -- see
+`docs/plans/sourcing-chat.md`'s F10 row. Prompt v6 retired v5, teaching the
+learn-before-guessing method.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives
