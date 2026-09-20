@@ -17,10 +17,12 @@
 
 import {
   sourcingChatTurnPreviewSchema,
+  sourcingChatWebSourcesSchema,
   sourcingRunFailureCodes,
   sourcingRunStatuses,
   sourcingSearchSpecSchema,
   type SourcingChatTurnPreview,
+  type SourcingChatWebSource,
   type SourcingRunFailureCode,
   type SourcingRunStatus,
   type SourcingSearchSpec,
@@ -162,6 +164,10 @@ export type SourcingWorkspacePortTurn = Readonly<{
   progressLabel: string;
   resultVersionId: string | null;
   status: string;
+  /** F12 (PRO-262). Opaque jsonb array the loader handed back, still to be
+   * parsed against `sourcingChatWebSourcesSchema`. Empty for a turn whose
+   * hosted `web_search` rounds, if any, found nothing to keep. */
+  webSources: unknown;
 }>;
 
 export type LoadSourcingWorkspacePortResult =
@@ -401,6 +407,18 @@ function toPreviewSnapshot(value: unknown): SourcingChatTurnPreview | null {
   return sourcingChatTurnPreviewSchema.parse(value);
 }
 
+/**
+ * F12 (PRO-262). The stored web sources are opaque jsonb, parsed against the
+ * same closed schema `recordHostedRound` built the array from. A document
+ * this schema refuses is a read failure -- thrown, following
+ * `toPreviewSnapshot`'s own precedent -- rather than silently dropped.
+ */
+function toWebSourcesSnapshot(
+  value: unknown,
+): readonly SourcingChatWebSource[] {
+  return sourcingChatWebSourcesSchema.parse(value);
+}
+
 function toTurnSnapshot(
   turn: SourcingWorkspacePortTurn,
 ): SourcingChatTurnSnapshot {
@@ -418,6 +436,7 @@ function toTurnSnapshot(
     progressLabel: turn.progressLabel,
     resultVersionId: turn.resultVersionId,
     status: readTurnStatus(turn.status),
+    webSources: toWebSourcesSnapshot(turn.webSources),
   });
 }
 

@@ -1284,3 +1284,127 @@ describe("preview_people's filters-equality rule (F9, PRO-259)", () => {
     );
   });
 });
+
+describe("hosted web_search sources reaching complete (F12, PRO-262)", () => {
+  /** A fake agent that drives one hosted `web_search` round through
+   * `request.tools.recordHostedRound` before answering, the way the real
+   * OpenAI adapter's loop would after a response carrying a
+   * `web_search_call` item. */
+  function webSearchUsingAgent(spec: unknown): SourcingChatAgentPort {
+    return Object.freeze({
+      respond: vi.fn(async (request) => {
+        if (request.tools !== null) {
+          await request.tools.recordHostedRound({
+            sources: [
+              { title: "YC W21 batch", url: "https://ycombinator.com/w21" },
+            ],
+            webSearchCalls: 1,
+          });
+        }
+        return drafted(spec, ["Found the YC W21 batch on the web."]);
+      }),
+    });
+  }
+
+  function resolvePort(
+    overrides: Partial<SourcingResolvePort> = {},
+  ): SourcingResolvePort {
+    return Object.freeze({
+      resolveCompanies: vi
+        .fn()
+        .mockResolvedValue({ outcome: "answered", results: [] }),
+      suggestValues: vi.fn().mockResolvedValue({ outcome: "unavailable" }),
+      ...overrides,
+    });
+  }
+
+  it("persists the consulted sources a hosted web_search round recorded", async () => {
+    const database = port();
+    await runSourcingChatTurn(
+      database,
+      webSearchUsingAgent(validSpec),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        webSources: [
+          { title: "YC W21 batch", url: "https://ycombinator.com/w21" },
+        ],
+      }),
+    );
+  });
+
+  it("persists an empty webSources array when no search ran", async () => {
+    const database = port();
+    await runSourcingChatTurn(
+      database,
+      agent(drafted(validSpec)),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ webSources: [] }),
+    );
+  });
+
+  it("persists consulted sources on a null-spec clarifying question too", async () => {
+    const database = port();
+    await runSourcingChatTurn(
+      database,
+      webSearchUsingAgent(null),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spec: null,
+        webSources: [
+          { title: "YC W21 batch", url: "https://ycombinator.com/w21" },
+        ],
+      }),
+    );
+  });
+
+  it("never offers hostedWebSearch when resolve is unavailable", async () => {
+    const database = port();
+    const respond = vi.fn().mockResolvedValue(drafted());
+    await runSourcingChatTurn(
+      database,
+      Object.freeze({ respond }),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(respond).toHaveBeenCalledWith(
+      expect.objectContaining({ tools: null }),
+    );
+  });
+});

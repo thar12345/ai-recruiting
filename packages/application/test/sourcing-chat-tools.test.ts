@@ -1240,3 +1240,133 @@ describe("explore_values (F10, PRO-260)", () => {
     expect(exploreValues).not.toHaveBeenCalled();
   });
 });
+
+describe("hostedWebSearch and recordHostedRound (F12, PRO-262)", () => {
+  it("offers hostedWebSearch only when resolve is configured", () => {
+    const withResolve = executor();
+    expect(withResolve.toolSet.hostedWebSearch).not.toBeNull();
+
+    const withoutResolve = createSourcingChatToolExecutor({
+      baseSpec: null,
+      claim,
+      clock,
+      explore: unavailableSourcingExploreValues,
+      findCompanies: unavailableSourcingFindCompanies,
+      port: admittingPort(),
+      preview: unavailableSourcingPeoplePreview,
+      resolve: unavailableSourcingResolve,
+    });
+    expect(withoutResolve.toolSet.hostedWebSearch).toBeNull();
+  });
+
+  it("starts remainingCalls at the two-search cap", () => {
+    const tools = executor();
+    expect(tools.toolSet.hostedWebSearch?.remainingCalls()).toBe(2);
+  });
+
+  it("shrinks remainingCalls as recordHostedRound spends searches", async () => {
+    const tools = executor();
+    await tools.toolSet.recordHostedRound({
+      sources: [{ title: null, url: "https://example.com/a" }],
+      webSearchCalls: 1,
+    });
+    expect(tools.toolSet.hostedWebSearch?.remainingCalls()).toBe(1);
+
+    await tools.toolSet.recordHostedRound({ sources: [], webSearchCalls: 1 });
+    expect(tools.toolSet.hostedWebSearch?.remainingCalls()).toBe(0);
+  });
+
+  it("shrinks remainingCalls as the shared eight-call cap is spent by a function tool", async () => {
+    const tools = executor();
+    await tools.toolSet.executeRound([
+      call("title", ["a"]),
+      call("title", ["b"]),
+      call("title", ["c"]),
+      call("title", ["d"]),
+      call("title", ["e"]),
+      call("title", ["f"]),
+      call("title", ["g"]),
+    ]);
+    // Seven of the shared eight tool calls are already spent, so only one
+    // web search call remains even though the web-search-only cap is two.
+    expect(tools.toolCallCount()).toBe(7);
+    expect(tools.toolSet.hostedWebSearch?.remainingCalls()).toBe(1);
+  });
+
+  it("adds to the shared tool_call_count, clamped at eight", async () => {
+    const tools = executor();
+    const result = await tools.toolSet.recordHostedRound({
+      sources: [],
+      webSearchCalls: 8,
+    });
+    expect(result).toEqual({ outcome: "ok", toolCallCount: 8 });
+    expect(tools.toolCallCount()).toBe(8);
+  });
+
+  it("normalizes, dedupes and caps sources at ten", async () => {
+    const tools = executor();
+    await tools.toolSet.recordHostedRound({
+      sources: [
+        { title: "First", url: "https://example.com/a" },
+        { title: "Duplicate", url: "https://example.com/a" },
+        ...Array.from({ length: 12 }, (_, index) => ({
+          title: null,
+          url: `https://example.com/extra-${index}`,
+        })),
+      ],
+      webSearchCalls: 1,
+    });
+    const sources = tools.webSources();
+    expect(sources).toHaveLength(10);
+    expect(sources[0]).toEqual({
+      title: "First",
+      url: "https://example.com/a",
+    });
+  });
+
+  it("drops an unsafe url rather than storing it", async () => {
+    const tools = executor();
+    await tools.toolSet.recordHostedRound({
+      sources: [
+        { title: null, url: "http://example.com/insecure" },
+        { title: null, url: "https://192.168.1.1/internal" },
+        { title: null, url: "https://example.com/safe" },
+      ],
+      webSearchCalls: 1,
+    });
+    expect(tools.webSources()).toEqual([
+      { title: null, url: "https://example.com/safe" },
+    ]);
+  });
+
+  it("returns an empty title as null", async () => {
+    const tools = executor();
+    await tools.toolSet.recordHostedRound({
+      sources: [{ title: "   ", url: "https://example.com/a" }],
+      webSearchCalls: 1,
+    });
+    expect(tools.webSources()).toEqual([
+      { title: null, url: "https://example.com/a" },
+    ]);
+  });
+
+  it("reports stale, matching executeRound's own staleness contract, on a refused progress write", async () => {
+    const recordSourcingChatTurnProgress = vi
+      .fn()
+      .mockResolvedValue({ outcome: "stale" });
+    const tools = executor({
+      port: { recordSourcingChatTurnProgress },
+    });
+    const result = await tools.toolSet.recordHostedRound({
+      sources: [],
+      webSearchCalls: 1,
+    });
+    expect(result.outcome).toBe("stale");
+    expect(tools.isStale()).toBe(true);
+  });
+
+  it("returns an empty webSources() array when no search ran", () => {
+    const tools = executor();
+    expect(tools.webSources()).toEqual([]);
+  });
+});

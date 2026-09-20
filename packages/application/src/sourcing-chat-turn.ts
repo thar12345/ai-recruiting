@@ -17,6 +17,7 @@
 import {
   sourcingSearchSpecSchema,
   type SourcingChatTurnPreview,
+  type SourcingChatWebSource,
   type SourcingSearchSpec,
 } from "@provena/contracts";
 
@@ -219,6 +220,12 @@ export type CompleteSourcingChatTurnCommand = Readonly<{
   preview: SourcingChatTurnPreview | null;
   /** Null for a first-turn clarifying question that changes nothing. */
   spec: SourcingSearchSpec | null;
+  /** F12 (PRO-262). Every page this turn's hosted `web_search` rounds
+   * consulted, normalized and capped at ten -- empty when no search ran.
+   * Unlike `preview`, this is written on a null-spec (clarifying-question)
+   * turn too: a consulted source is independent evidence about what the
+   * agent looked at, not a claim about a saved spec. */
+  webSources: readonly SourcingChatWebSource[];
 }>;
 
 export type CompleteSourcingChatTurnPortResult = Readonly<{
@@ -336,6 +343,9 @@ export type SourcingChatTurnSnapshot = Readonly<{
   preview: SourcingChatTurnPreview | null;
   resultVersionId: string | null;
   status: SourcingChatTurnStatus;
+  /** F12 (PRO-262). Every page this turn's hosted `web_search` rounds
+   * consulted; empty when no search ran. */
+  webSources: readonly SourcingChatWebSource[];
 }>;
 
 export type RequestSourcingChatTurnResult =
@@ -724,6 +734,7 @@ export async function runSourcingChatTurn(
       outputTokenCount: answered.outputTokenCount,
       preview: null,
       spec: null,
+      webSources: executor?.webSources() ?? [],
     });
     return completedRunResult(completed, jobId, claim.turnId, toolCallCount());
   }
@@ -811,6 +822,7 @@ export async function runSourcingChatTurn(
     outputTokenCount: answered.outputTokenCount,
     preview,
     spec: groundedSpec,
+    webSources: executor?.webSources() ?? [],
   });
 
   return completedRunResult(completed, jobId, claim.turnId, toolCallCount());

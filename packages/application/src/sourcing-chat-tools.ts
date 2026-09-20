@@ -22,6 +22,14 @@
  * carries a sample's name, LinkedIn URL, photo or provider id (owner
  * decision): the Sourcing chat card shows those to the Member from
  * `preview_json`, but the model reads only display-neutral profile fields.
+ *
+ * F11 (PRO-261) adds a fourth function tool, `find_companies`. F12 (PRO-262)
+ * adds a fifth and last tool of milestone C, the built-in `web_search`: it
+ * never reaches `executeRound` (OpenAI runs it server-side inside one
+ * response), so this module exposes only `hostedWebSearch.remainingCalls()`
+ * and `recordHostedRound` -- the counting and consulted-source bookkeeping
+ * rule the OpenAI adapter calls after each round, mirroring the same
+ * shared-cap and progress-recording discipline every function tool follows.
  */
 
 import {
@@ -37,17 +45,21 @@ import {
   resolveToolArgumentsSchema,
   resolveToolJsonSchema,
   resolveToolName,
+  sourcingChatMaximumWebSources,
   sourcingChatToolMaximumCallsPerTurn,
   sourcingChatToolMaximumCompanySearchesPerTurn,
   sourcingChatToolMaximumPreviewsPerTurn,
   sourcingChatToolMaximumQueriesPerTurn,
+  sourcingChatToolMaximumWebSearchesPerTurn,
   sourcingExplorableFieldKeys,
   sourcingSearchSpecSchema,
   type SourcingChatTurnPreview,
   type SourcingChatTurnPreviewSample,
+  type SourcingChatWebSource,
   type SourcingResolveKind,
   type SourcingSearchSpec,
 } from "@provena/contracts";
+import { normalizePublicSourceUrl } from "@provena/domain";
 
 import {
   unavailableSourcingExploreValues,
@@ -105,13 +117,43 @@ export type SourcingChatToolExecutorResult =
     }>
   | Readonly<{ outcome: "stale" }>;
 
-/** What the OpenAI adapter is handed as `request.tools`: zero to three tool
- * definitions plus the one entry point it drives once per round. */
+/** F12 (PRO-262): what the OpenAI adapter reads to decide whether the
+ * built-in `web_search` tool may still be offered this round. `remainingCalls`
+ * is a live function, not a snapshot, because the shared eight-call cap it
+ * also respects keeps moving as function-tool rounds run. */
+export type SourcingChatHostedWebSearchTool = Readonly<{
+  remainingCalls: () => number;
+}>;
+
+export type SourcingChatHostedWebSearchRoundInput = Readonly<{
+  /** Consulted pages this round's `web_search_call` items reported --
+   * `openai-sourcing-chat.ts` has already read only `action.type === "search"`
+   * sources, following `openai-company-brain.ts`'s own `consultedSources`
+   * rule. Raw, unnormalized: this door normalizes, dedupes and caps them. */
+  sources: readonly Readonly<{ title: string | null; url: string }>[];
+  webSearchCalls: number;
+}>;
+
+export type SourcingChatHostedWebSearchRoundResult = Readonly<{
+  outcome: "ok" | "stale";
+  toolCallCount: number;
+}>;
+
+/** What the OpenAI adapter is handed as `request.tools`: zero to four
+ * function tool definitions plus the one entry point it drives once per
+ * round, and F12's (PRO-262) built-in `web_search` admission/recording pair. */
 export type SourcingChatToolSet = Readonly<{
   definitions: readonly SourcingChatToolDefinition[];
   executeRound: (
     calls: readonly SourcingChatToolCall[],
   ) => Promise<SourcingChatToolExecutorResult>;
+  /** Null exactly when `resolve` is unavailable -- a web-found name nothing
+   * can confirm is useless (owner decision), and this keeps "no Crust key
+   * -> byte-identical tool-free body" true when neither is configured. */
+  hostedWebSearch: SourcingChatHostedWebSearchTool | null;
+  recordHostedRound: (
+    input: SourcingChatHostedWebSearchRoundInput,
+  ) => Promise<SourcingChatHostedWebSearchRoundResult>;
 }>;
 
 /** The three worker-only doors `private.record_sourcing_chat_turn_progress`
@@ -159,6 +201,10 @@ export interface SourcingChatToolExecutor {
   readonly lastPreview: () => SourcingChatTurnPreviewState | null;
   readonly toolCallCount: () => number;
   readonly toolSet: SourcingChatToolSet;
+  /** F12 (PRO-262). Every consulted web page across this turn's hosted
+   * `web_search` rounds, normalized, deduped and capped at ten -- empty when
+   * no search ran. */
+  readonly webSources: () => readonly SourcingChatWebSource[];
 }
 
 /** The last successful preview's compiled filters, kept only to compare
@@ -336,10 +382,12 @@ export function createSourcingChatToolExecutor(config: {
   readonly resolve: SourcingResolvePort;
 }): SourcingChatToolExecutor {
   const groundedCompanies = new Map<number, string>();
+  const webSources = new Map<string, SourcingChatWebSource>();
   let toolCallCount = 0;
   let queriesUsedThisTurn = 0;
   let previewsUsedThisTurn = 0;
   let companySearchesUsedThisTurn = 0;
+  let webSearchesUsedThisTurn = 0;
   let creditsUsedMilli = 0;
   let lastPreview: SourcingChatTurnPreviewState | null = null;
   let stale = false;
@@ -696,6 +744,53 @@ export function createSourcingChatToolExecutor(config: {
     return result.outcome === "recorded";
   }
 
+  /**
+   * F12 (PRO-262). Records one OpenAI round's built-in `web_search` calls.
+   * Unlike a function-tool call, a hosted call never reaches `executeRound`
+   * -- the adapter drives it entirely -- so this is the one door the round
+   * loop calls after every response that carried a `web_search_call` item.
+   * `toolCallCount` is clamped at the shared cap rather than trusted to stay
+   * under it: OpenAI's own `max_tool_calls` bounds a single round, not the
+   * turn, so a caller that ever passed a stale `remainingCalls()` snapshot
+   * cannot push the persisted count past eight. Progress is recorded under
+   * the existing `drafting_filters` label (owner decision: no new label,
+   * since a search-then-answer turn with no later function round would
+   * otherwise never write its tool_call_count at all).
+   */
+  async function recordHostedRound(
+    input: SourcingChatHostedWebSearchRoundInput,
+  ): Promise<SourcingChatHostedWebSearchRoundResult> {
+    webSearchesUsedThisTurn += input.webSearchCalls;
+    toolCallCount = Math.min(
+      toolCallCount + input.webSearchCalls,
+      sourcingChatToolMaximumCallsPerTurn,
+    );
+    for (const source of input.sources) {
+      if (webSources.size >= sourcingChatMaximumWebSources) break;
+      const url = normalizePublicSourceUrl(source.url);
+      if (url === null || webSources.has(url)) continue;
+      const title =
+        source.title === null ? null : source.title.normalize("NFC").trim();
+      webSources.set(
+        url,
+        Object.freeze({
+          title: title === null || title === "" ? null : title.slice(0, 300),
+          url,
+        }),
+      );
+    }
+
+    const recorded = await recordProgress({
+      progressDetail: null,
+      progressLabel: "drafting_filters",
+    });
+    if (!recorded) {
+      stale = true;
+      return Object.freeze({ outcome: "stale" as const, toolCallCount });
+    }
+    return Object.freeze({ outcome: "ok" as const, toolCallCount });
+  }
+
   async function executeRound(
     calls: readonly SourcingChatToolCall[],
   ): Promise<SourcingChatToolExecutorResult> {
@@ -933,9 +1028,29 @@ export function createSourcingChatToolExecutor(config: {
     );
   }
 
+  // F12 (PRO-262): offered only when `resolve` is configured -- a web-found
+  // name nothing can confirm is useless, and this keeps "no Crust key ->
+  // byte-identical tool-free body" true when neither is configured.
+  const hostedWebSearch: SourcingChatHostedWebSearchTool | null =
+    config.resolve === unavailableSourcingResolve
+      ? null
+      : Object.freeze({
+          remainingCalls: () =>
+            Math.max(
+              0,
+              Math.min(
+                sourcingChatToolMaximumWebSearchesPerTurn -
+                  webSearchesUsedThisTurn,
+                sourcingChatToolMaximumCallsPerTurn - toolCallCount,
+              ),
+            ),
+        });
+
   const toolSet: SourcingChatToolSet = Object.freeze({
     definitions: Object.freeze(definitions),
     executeRound,
+    hostedWebSearch,
+    recordHostedRound,
   });
 
   return Object.freeze({
@@ -945,5 +1060,6 @@ export function createSourcingChatToolExecutor(config: {
     lastPreview: () => lastPreview,
     toolCallCount: () => toolCallCount,
     toolSet,
+    webSources: () => Object.freeze([...webSources.values()]),
   });
 }
