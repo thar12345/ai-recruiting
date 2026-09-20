@@ -30,7 +30,12 @@ describe("schema compatibility", () => {
     // F8 (PRO-258) adds the two worker-only resolve-tool doors and recreates
     // `load_sourcing_workspace` for the new `progressDetail` projection, so
     // both floors and the head raise again to the revision it replaces.
-    expect(MAX_SCHEMA_REVISION).toBe("20260919130000");
+    //
+    // The ambiguity-dwell revision then raises the head alone: it widens one
+    // check constraint with a code only its own new sweep writes, and that
+    // sweep is a door only a newer worker calls, so neither runtime window
+    // moves with it.
+    expect(MAX_SCHEMA_REVISION).toBe("20260919150000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260919130000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260919130000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260919120000");

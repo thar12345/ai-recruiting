@@ -134,16 +134,21 @@ export type ReconcileTriageReplySendRuntime = Readonly<{
  * classifier gate and key, read through the same availability predicate that
  * selects the classifier adapter.
  *
- * `sweepStuckTriageReplySends` sits here rather than on the reply-send runtime
- * because it must not be gated: it expires sends nobody can deliver and raises
- * their operator task without touching a provider, so a worker whose reply
- * sending is off still has to run it.
+ * `sweepStuckTriageReplySends` and `sweepStaleAmbiguousTriageReplySends` sit
+ * here rather than on the reply-send runtime because they must not be gated:
+ * one expires sends nobody can deliver and raises their operator task, the
+ * other stops waiting on a send whose outcome was never learned, and neither
+ * touches a provider, so a worker whose reply sending is off still has to run
+ * them.
  */
 export type ReconcileSendingTriageRuntime = Readonly<{
   config: Pick<WorkflowsConfig, "openAiApiKey" | "triageClassifierEnabled">;
   store: ReplyClassificationDuePort &
     Pick<ReplyClassificationJobStorePort, "requestReplyClassification"> &
-    Pick<TriageReplySendStorePort, "sweepStuckTriageReplySends"> &
+    Pick<
+      TriageReplySendStorePort,
+      "sweepStaleAmbiguousTriageReplySends" | "sweepStuckTriageReplySends"
+    > &
     ReplyHandoffDuePort &
     ReplyIntakeStorePort;
   replySend?: ReconcileTriageReplySendRuntime;
@@ -182,6 +187,14 @@ export type ReconcileTriageStuckSweepSummary = Readonly<{
   failed: boolean;
   scanned: number;
   tasked: number;
+}>;
+
+/** Counts only: no send identifier leaves the step. */
+export type ReconcileTriageAmbiguitySweepSummary = Readonly<{
+  /** The sweep threw; nothing stopped waiting this run. */
+  failed: boolean;
+  resolved: number;
+  scanned: number;
 }>;
 
 /** Counts only: no send identifier leaves the step. */
@@ -665,6 +678,29 @@ export function createReconcileSending(
         },
       );
 
+      // Gate-free for the same reason, and for one more: the ambiguity
+      // settlement below runs only when Instantly is reachable, so a send left
+      // ambiguous before the key was removed would never be looked at again.
+      // The dwell reads no history and calls nothing; it only stops waiting.
+      const triageAmbiguitySweep = await step.run(
+        "sweep-stale-ambiguous-triage-reply-sends",
+        async (): Promise<ReconcileTriageAmbiguitySweepSummary> => {
+          const empty = { failed: false, resolved: 0, scanned: 0 };
+          if (triage === null) return Object.freeze(empty);
+          try {
+            return Object.freeze({
+              ...(await triage.store.sweepStaleAmbiguousTriageReplySends({
+                limit: stuckTriageReplySendBatchLimit,
+                now: dependencies.now(),
+              })),
+              failed: false,
+            });
+          } catch {
+            return Object.freeze({ ...empty, failed: true });
+          }
+        },
+      );
+
       const replySend = triage?.replySend;
       // Sends that never settled go through the worker's own claim, which
       // settles a lapsed attempt from its effect row and calls the provider
@@ -849,6 +885,11 @@ export function createReconcileSending(
             triage_reply_stuck_sweep_expired_count: triageStuckSweep.expired,
             triage_reply_stuck_sweep_tasked_count: triageStuckSweep.tasked,
             triage_reply_stuck_sweep_failed: triageStuckSweep.failed,
+            triage_reply_ambiguity_sweep_scanned_count:
+              triageAmbiguitySweep.scanned,
+            triage_reply_ambiguity_sweep_resolved_count:
+              triageAmbiguitySweep.resolved,
+            triage_reply_ambiguity_sweep_failed: triageAmbiguitySweep.failed,
             triage_reply_stuck_enabled: triageStuckSends.enabled,
             triage_reply_stuck_listed_count: triageStuckSends.listed,
             triage_reply_stuck_sent_count: triageStuckSends.sent,

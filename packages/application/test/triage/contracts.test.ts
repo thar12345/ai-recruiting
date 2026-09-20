@@ -34,6 +34,7 @@ import {
   triageReplySendLostCode,
   triageReplySendRequestRefusals,
   triageReplySendStatuses,
+  triageReplySendUnknownOutcomeCode,
   triageSubmissionReviewModes,
   triageSuppressionOutcomes,
   triageThreadMessageSenderKinds,
@@ -203,12 +204,27 @@ describe("triage closed sets", () => {
     ).toStrictEqual([]);
   });
 
-  it("fails a send with a rejection or the lost-evidence code alone", () => {
+  it("fails a send with a rejection, the lost-evidence code or the dwell's", () => {
     expect(triageReplySendLostCode).toBe("provider_lost_no_evidence");
+    expect(triageReplySendUnknownOutcomeCode).toBe("provider_outcome_unknown");
     expect(triageReplySendFailureCodes).toStrictEqual([
       ...sendingReplyRejectionCodes,
       "provider_lost_no_evidence",
+      "provider_outcome_unknown",
     ]);
+  });
+
+  it("keeps the dwell's code out of every provider and worker vocabulary", () => {
+    const providerAndWorkerCodes: readonly string[] = [
+      ...sendingReplyRejectionCodes,
+      ...sendingReplyAmbiguousCodes,
+      ...triageReplySendClaimRefusals,
+    ];
+
+    expect(providerAndWorkerCodes).not.toContain(
+      triageReplySendUnknownOutcomeCode,
+    );
+    expect(triageReplySendUnknownOutcomeCode).not.toBe(triageReplySendLostCode);
   });
 
   it("pins the thread command outcomes", () => {
