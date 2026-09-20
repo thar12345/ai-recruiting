@@ -481,6 +481,7 @@ export function createSourcingChatTurnRepository(
           (command.progressLabel !== "drafting_filters" &&
             command.progressLabel !== "looking_up" &&
             command.progressLabel !== "exploring_values" &&
+            command.progressLabel !== "finding_companies" &&
             command.progressLabel !== "previewing_people") ||
           !Number.isSafeInteger(command.toolCallCount) ||
           command.toolCallCount < 0 ||
