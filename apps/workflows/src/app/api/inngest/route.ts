@@ -89,6 +89,7 @@ import { createSourcingRunSearch } from "../../../lib/sourcing-run-search";
 import { createSourcingChatResolve } from "../../../lib/sourcing-chat-resolve";
 import { createSourcingChatPreview } from "../../../lib/sourcing-chat-preview";
 import { createSourcingChatExplore } from "../../../lib/sourcing-chat-explore";
+import { createSourcingChatFindCompanies } from "../../../lib/sourcing-chat-find-companies";
 import {
   createSendingDayControlRunner,
   createSendingDayProvider,
@@ -146,6 +147,7 @@ function createHandlers(config: WorkflowsConfig) {
   const sourcingChatResolve = createSourcingChatResolve(config);
   const sourcingChatPreview = createSourcingChatPreview(config);
   const sourcingChatExplore = createSourcingChatExplore(config);
+  const sourcingChatFindCompanies = createSourcingChatFindCompanies(config);
   const replyClassifier = createTriageClassifierAiPort(config);
   const messageDrafter = createTriageMessageDrafterAiPort(config);
   const triageReplySendAvailable = isTriageReplySendAvailable(config);
@@ -313,6 +315,7 @@ function createHandlers(config: WorkflowsConfig) {
         ),
         createRespondSourcingChat(client, database, sourcingChatAgent, {
           explore: sourcingChatExplore,
+          findCompanies: sourcingChatFindCompanies,
           preview: sourcingChatPreview,
           resolve: sourcingChatResolve,
         }),

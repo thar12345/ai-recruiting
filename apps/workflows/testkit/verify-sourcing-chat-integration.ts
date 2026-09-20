@@ -4,6 +4,7 @@ import {
   loadSourcingWorkspace,
   requestSourcingChatTurn,
   unavailableSourcingExploreValues,
+  unavailableSourcingFindCompanies,
   unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
   type SourcingChatAgentOutcome,
@@ -15,10 +16,12 @@ import { createDatabase, type Database } from "@provena/database";
 import {
   fakeResolvedCompanies,
   FakeSourcingExploreValues,
+  FakeSourcingFindCompanies,
   FakeSourcingPeoplePreview,
   FakeSourcingResolve,
   RecordingEventPublisher,
   sourcingExploreValuesFakeFoundingTitles,
+  sourcingFindCompaniesFakeCompanies,
 } from "@provena/testkit";
 import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
@@ -181,6 +184,7 @@ async function runWorkerOnce(
     agent,
     {
       explore: tools.explore ?? unavailableSourcingExploreValues,
+      findCompanies: tools.findCompanies ?? unavailableSourcingFindCompanies,
       preview: tools.preview ?? unavailableSourcingPeoplePreview,
       resolve: tools.resolve ?? unavailableSourcingResolve,
     },
@@ -1058,6 +1062,169 @@ async function exercise(
     fail();
   }
   if (fakeExplore.requests.length !== 1) fail();
+
+  // ---- F11 (PRO-261): a turn whose fake agent drives the real tool loop
+  // against a fake find_companies port, proving the saved past_company
+  // filter's ids and canonical names came from the tool's own returned
+  // companies -- never a guess. A second call in the same turn is refused as
+  // cap_reached, since the tool may be issued at most once per turn. ----
+  const findCompaniesRequested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Find engineers from high-growth startups",
+    roleId: input.roleId,
+  });
+  if (!findCompaniesRequested.ok) fail();
+  const findCompaniesPublisher = new RecordingEventPublisher();
+  const findCompaniesDispatched = await scanGenericDispatcher(
+    worker,
+    findCompaniesPublisher,
+  );
+  if (findCompaniesDispatched.error !== undefined) fail();
+  const findCompaniesPublication = findCompaniesPublisher.published.find(
+    (event) =>
+      event.externalEventId === findCompaniesRequested.turn.outboxEventId,
+  );
+  if (findCompaniesPublication === undefined) fail();
+
+  const fakeFindCompanies = new FakeSourcingFindCompanies();
+  let secondFindCompaniesStatus: unknown;
+  const findCompaniesAgent: SourcingChatAgentPort = Object.freeze({
+    respond: async (request: SourcingChatAgentRequest) => {
+      if (request.tools === null) throw new Error("expected tools");
+      const callId = "find-companies-call-1";
+      const outcome = await request.tools.executeRound([
+        Object.freeze({
+          callId,
+          name: "find_companies",
+          rawArguments: JSON.stringify({
+            filters: [
+              {
+                field: "headcount_growth_12m",
+                max: null,
+                min: "100",
+                values: null,
+              },
+            ],
+            limit: 10,
+          }),
+        }),
+      ]);
+      if (outcome.outcome !== "completed") {
+        throw new Error("expected completed");
+      }
+      const raw = outcome.outputs.find((o) => o.callId === callId)?.output;
+      const parsed = JSON.parse(raw ?? "{}") as {
+        untrustedToolResult?: {
+          companies?: readonly { companyId: number; name: string }[];
+        };
+      };
+      const companies = parsed.untrustedToolResult?.companies ?? [];
+      if (companies.length === 0) throw new Error("expected found companies");
+
+      // A second call in the same turn proves the one-per-turn cap.
+      const second = await request.tools.executeRound([
+        Object.freeze({
+          callId: "find-companies-call-2",
+          name: "find_companies",
+          rawArguments: JSON.stringify({
+            filters: [
+              { field: "acquired", max: null, min: null, values: null },
+            ],
+            limit: 10,
+          }),
+        }),
+      ]);
+      if (second.outcome === "completed") {
+        secondFindCompaniesStatus = JSON.parse(second.outputs[0]!.output)
+          .untrustedToolResult.status;
+      }
+
+      return Object.freeze({
+        assumptions: Object.freeze([
+          "Defined high-growth as at least 100% year-over-year headcount growth.",
+        ]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply: `I found companies with at least 100% headcount growth: ${companies.map((company) => company.name).join(", ")}.`,
+        spec: Object.freeze({
+          filters: Object.freeze([
+            Object.freeze({
+              companyIds: Object.freeze(
+                companies.map((company) => company.companyId),
+              ),
+              field: "past_company",
+              max: null,
+              min: null,
+              mode: "include",
+              radiusKm: null,
+              values: Object.freeze(companies.map((company) => company.name)),
+            }),
+          ]),
+          ranking: Object.freeze([]),
+          sort: "stable",
+        }),
+      });
+    },
+  });
+
+  const findCompaniesCompleted = await runWorkerOnce(
+    worker,
+    findCompaniesAgent,
+    findCompaniesPublication.envelope,
+    { findCompanies: fakeFindCompanies, resolve: new FakeSourcingResolve() },
+  );
+  if (findCompaniesCompleted.error !== undefined) fail();
+  if (secondFindCompaniesStatus !== "cap_reached") fail();
+
+  const findCompaniesSettled = await owner.query<{
+    credits_used_milli: number;
+    filters_json: unknown;
+    tool_call_count: number;
+    turn_status: string;
+  }>(
+    `select
+       turn_row.status as turn_status,
+       turn_row.tool_call_count,
+       turn_row.credits_used_milli,
+       version_row.filters_json
+     from app.sourcing_chat_turns as turn_row
+     left join app.strategy_versions as version_row
+       on version_row.id = turn_row.result_version_id
+     where turn_row.id = $1::uuid`,
+    [findCompaniesRequested.turn.turnId],
+  );
+  const findCompaniesRow = findCompaniesSettled.rows[0];
+  const findCompaniesFilters = isRecord(findCompaniesRow?.filters_json)
+    ? findCompaniesRow.filters_json.filters
+    : undefined;
+  const pastCompanyFilter = Array.isArray(findCompaniesFilters)
+    ? findCompaniesFilters.find(
+        (filter: unknown) =>
+          isRecord(filter) && filter.field === "past_company",
+      )
+    : undefined;
+  if (
+    findCompaniesRow?.turn_status !== "succeeded" ||
+    findCompaniesRow.tool_call_count !== 1 ||
+    findCompaniesRow.credits_used_milli !== 60 ||
+    !isRecord(pastCompanyFilter) ||
+    JSON.stringify(pastCompanyFilter.companyIds) !==
+      JSON.stringify(
+        sourcingFindCompaniesFakeCompanies.map((company) => company.companyId),
+      ) ||
+    JSON.stringify(pastCompanyFilter.values) !==
+      JSON.stringify(
+        sourcingFindCompaniesFakeCompanies.map((company) => company.name),
+      )
+  ) {
+    fail();
+  }
+  if (fakeFindCompanies.requests.length !== 1) fail();
 }
 
 async function removeFixture(owner: Client, input: ChatFixture): Promise<void> {

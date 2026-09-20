@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import {
   createSourcingChatToolExecutor,
   unavailableSourcingExploreValues,
+  unavailableSourcingFindCompanies,
   unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
   type SourcingChatAgentPort,
@@ -76,13 +77,14 @@ type FixtureCase = Readonly<{
   id: string;
   newMessage: string;
   recentTurns: readonly RecentTurn[];
-  /** F8/F9 (PRO-258/PRO-259): the fake sender's own recorded resolve/preview
-   * rounds in `sourcing-chat-evaluation.test.ts`. This script's live
-   * recording drives the real tool ports directly rather than replaying
-   * these -- it never reads this field -- but the `{ ...testCase, … }`
-   * spread below must keep whatever a case already has on write, since a
-   * live recording run does not itself observe or re-derive the queries and
-   * results a real tool round would carry. */
+  /** F8-F11 (PRO-258/PRO-259/PRO-260/PRO-261): the fake sender's own
+   * recorded resolve/preview_people/explore_values/find_companies rounds in
+   * `sourcing-chat-evaluation.test.ts`. This script's live recording drives
+   * the real tool ports directly rather than replaying these -- it never
+   * reads this field -- but the `{ ...testCase, … }` spread below must keep
+   * whatever a case already has on write, since a live recording run does
+   * not itself observe or re-derive the queries and results a real tool
+   * round would carry. */
   recordedToolRounds?: readonly unknown[];
   recordedOutput: Readonly<{
     assumptions: readonly string[];
@@ -388,6 +390,10 @@ async function recordLive(fixture: Fixture, expectedCommit: string) {
           },
           clock,
           explore,
+          // F11 (PRO-261): not yet composed for live recording -- this
+          // script's own local adapter composition is out of this ticket's
+          // scope, so a live run never offers find_companies.
+          findCompanies: unavailableSourcingFindCompanies,
           port: alwaysAdmittingExecutorPort,
           preview,
           resolve,

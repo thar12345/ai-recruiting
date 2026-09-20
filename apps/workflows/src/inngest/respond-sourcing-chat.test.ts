@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   unavailableSourcingExploreValues,
+  unavailableSourcingFindCompanies,
   unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
   type SourcingChatTurnPort,
@@ -104,6 +105,7 @@ function workflow(
     agent,
     {
       explore: unavailableSourcingExploreValues,
+      findCompanies: unavailableSourcingFindCompanies,
       preview: unavailableSourcingPeoplePreview,
       resolve: unavailableSourcingResolve,
     },

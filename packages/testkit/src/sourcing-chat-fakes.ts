@@ -30,6 +30,11 @@ export type SourcingChatFakeScenario =
    * returned -- F10's provider-free proof that the agent's real vocabulary
    * lookup, not a guess, produced the persisted filter. */
   | "explores"
+  /** Drives one `find_companies` call with a headcount-growth filter, then
+   * answers with a `past_company` filter carrying the exact ids and
+   * canonical names the tool returned -- F11's provider-free proof that the
+   * whole tool loop, not a shortcut, produced the persisted company ids. */
+  | "finds_companies"
   | Readonly<{
       errorCode: SourcingChatTurnFailureCode;
       kind: "failure";
@@ -65,7 +70,11 @@ const cannedSpec = Object.freeze({
 function output(
   scenario: Exclude<
     SourcingChatFakeScenario,
-    { kind: "failure" } | "resolves" | "previews" | "explores"
+    | { kind: "failure" }
+    | "resolves"
+    | "previews"
+    | "explores"
+    | "finds_companies"
   >,
 ): unknown {
   switch (scenario) {
@@ -99,6 +108,31 @@ const previewedSpec = Object.freeze({
   ranking: Object.freeze([]),
   sort: "stable",
 });
+
+/** The spec a "finds_companies" scenario builds once the tool's real
+ * companies are known: a `past_company` filter naming exactly the ids and
+ * canonical names the tool returned. */
+function foundCompaniesSpec(
+  companies: readonly Readonly<{ companyId: number; name: string }>[],
+): unknown {
+  return Object.freeze({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: Object.freeze(
+          companies.map((company) => company.companyId),
+        ),
+        field: "past_company",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze(companies.map((company) => company.name)),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable",
+  });
+}
 
 /** The spec an "explores" scenario builds once the tool's real values are
  * known: a title filter naming exactly the values the tool returned. */
@@ -297,6 +331,64 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
             ? "I could not find a real title for that."
             : `I set up a search for these exact titles: ${values.join(", ")}.`,
         spec: values.length === 0 ? null : exploredSpec(values),
+      }) satisfies SourcingChatAgentOutcome;
+    }
+
+    if (scenario === "finds_companies") {
+      if (request.tools === null) {
+        return Object.freeze({
+          errorCode: "configuration_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: false,
+        });
+      }
+      const callId = "fake-find-companies-call-1";
+      const outputs = await request.tools.executeRound([
+        Object.freeze({
+          callId,
+          name: "find_companies",
+          rawArguments: JSON.stringify({
+            filters: [
+              {
+                field: "headcount_growth_12m",
+                max: null,
+                min: "100",
+                values: null,
+              },
+            ],
+            limit: 10,
+          }),
+        }),
+      ]);
+      if (outputs.outcome === "stale") {
+        return Object.freeze({
+          errorCode: "provider_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: true,
+        });
+      }
+      const parsed = JSON.parse(
+        outputs.outputs.find((entry) => entry.callId === callId)?.output ??
+          "{}",
+      ) as {
+        untrustedToolResult?: {
+          companies?: readonly { companyId: number; name: string }[];
+        };
+      };
+      const companies = parsed.untrustedToolResult?.companies ?? [];
+      return Object.freeze({
+        assumptions: Object.freeze([
+          "Defined high-growth as at least 100% year-over-year headcount growth.",
+        ]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply:
+          companies.length === 0
+            ? "I could not find companies matching that."
+            : `I found companies with at least 100% headcount growth: ${companies.map((company) => company.name).join(", ")}.`,
+        spec: companies.length === 0 ? null : foundCompaniesSpec(companies),
       }) satisfies SourcingChatAgentOutcome;
     }
 

@@ -28,6 +28,11 @@ export {
   type SourcingExploreValuesFakeScenario,
 } from "./sourcing-explore-values-fakes.ts";
 export {
+  FakeSourcingFindCompanies,
+  sourcingFindCompaniesFakeCompanies,
+  type SourcingFindCompaniesFakeScenario,
+} from "./sourcing-find-companies-fakes.ts";
+export {
   FakeMessageDrafter,
   FakeReplyClassifier,
   FakeSendingReplyPort,
