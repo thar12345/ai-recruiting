@@ -29,7 +29,9 @@
             {
               "field": "current_seniority",
               "mode": "include",
-              "values": ["Senior"],
+              "values": [
+                "Senior"
+              ],
               "companyIds": null,
               "min": null,
               "max": null,
@@ -38,7 +40,9 @@
             {
               "field": "person_city",
               "mode": "include",
-              "values": ["New York"],
+              "values": [
+                "New York"
+              ],
               "companyIds": null,
               "min": null,
               "max": null,
@@ -74,7 +78,9 @@
           {
             "field": "current_seniority",
             "mode": "include",
-            "values": ["Senior"],
+            "values": [
+              "Senior"
+            ],
             "companyIds": null,
             "min": null,
             "max": null,
@@ -83,7 +89,9 @@
           {
             "field": "person_city",
             "mode": "include",
-            "values": ["New York"],
+            "values": [
+              "New York"
+            ],
             "companyIds": null,
             "min": null,
             "max": null,
@@ -115,7 +123,9 @@
             {
               "field": "current_seniority",
               "mode": "include",
-              "values": ["Senior"],
+              "values": [
+                "Senior"
+              ],
               "companyIds": null,
               "min": null,
               "max": null,
@@ -124,7 +134,9 @@
             {
               "field": "person_city",
               "mode": "include",
-              "values": ["Boston"],
+              "values": [
+                "Boston"
+              ],
               "companyIds": null,
               "min": null,
               "max": null,
@@ -183,7 +195,9 @@
           {
             "field": "current_seniority",
             "mode": "include",
-            "values": ["Senior"],
+            "values": [
+              "Senior"
+            ],
             "companyIds": null,
             "min": null,
             "max": null,
@@ -192,7 +206,9 @@
           {
             "field": "person_city",
             "mode": "include",
-            "values": ["New York"],
+            "values": [
+              "New York"
+            ],
             "companyIds": null,
             "min": null,
             "max": null,
@@ -224,7 +240,9 @@
             {
               "field": "current_seniority",
               "mode": "include",
-              "values": ["Senior"],
+              "values": [
+                "Senior"
+              ],
               "companyIds": null,
               "min": null,
               "max": null,
@@ -233,7 +251,9 @@
             {
               "field": "person_city",
               "mode": "include",
-              "values": ["New York"],
+              "values": [
+                "New York"
+              ],
               "companyIds": null,
               "min": null,
               "max": null,
@@ -308,7 +328,9 @@
             {
               "field": "current_function",
               "mode": "include",
-              "values": ["Sales"],
+              "values": [
+                "Sales"
+              ],
               "companyIds": null,
               "min": null,
               "max": null,
@@ -338,7 +360,9 @@
           {
             "field": "current_seniority",
             "mode": "include",
-            "values": ["Senior"],
+            "values": [
+              "Senior"
+            ],
             "companyIds": null,
             "min": null,
             "max": null,
@@ -347,8 +371,12 @@
           {
             "field": "past_company",
             "mode": "include",
-            "values": ["Ramp"],
-            "companyIds": [700101],
+            "values": [
+              "Ramp"
+            ],
+            "companyIds": [
+              700101
+            ],
             "min": null,
             "max": null,
             "radiusKm": null
@@ -370,7 +398,9 @@
           "calls": [
             {
               "kind": "company",
-              "queries": ["Robinhood"]
+              "queries": [
+                "Robinhood"
+              ]
             }
           ],
           "results": [
@@ -396,7 +426,9 @@
             {
               "field": "current_seniority",
               "mode": "include",
-              "values": ["Senior"],
+              "values": [
+                "Senior"
+              ],
               "companyIds": null,
               "min": null,
               "max": null,
@@ -405,8 +437,12 @@
             {
               "field": "past_company",
               "mode": "include",
-              "values": ["Robinhood (placeholder pending resolve)"],
-              "companyIds": [700202],
+              "values": [
+                "Robinhood (placeholder pending resolve)"
+              ],
+              "companyIds": [
+                700202
+              ],
               "min": null,
               "max": null,
               "radiusKm": null
@@ -443,7 +479,9 @@
                   {
                     "field": "current_seniority",
                     "mode": "include",
-                    "values": ["Senior"],
+                    "values": [
+                      "Senior"
+                    ],
                     "companyIds": null,
                     "min": null,
                     "max": null,
@@ -452,7 +490,9 @@
                   {
                     "field": "person_city",
                     "mode": "include",
-                    "values": ["Nowhereville"],
+                    "values": [
+                      "Nowhereville"
+                    ],
                     "companyIds": null,
                     "min": null,
                     "max": null,
@@ -491,7 +531,9 @@
                   {
                     "field": "current_seniority",
                     "mode": "include",
-                    "values": ["Senior"],
+                    "values": [
+                      "Senior"
+                    ],
                     "companyIds": null,
                     "min": null,
                     "max": null,
@@ -557,7 +599,9 @@
             {
               "field": "current_seniority",
               "mode": "include",
-              "values": ["Senior"],
+              "values": [
+                "Senior"
+              ],
               "companyIds": null,
               "min": null,
               "max": null,
@@ -589,7 +633,9 @@
                   {
                     "field": "current_function",
                     "mode": "include",
-                    "values": ["Sales"],
+                    "values": [
+                      "Sales"
+                    ],
                     "companyIds": null,
                     "min": null,
                     "max": null,
@@ -655,7 +701,9 @@
             {
               "field": "current_function",
               "mode": "include",
-              "values": ["Sales"],
+              "values": [
+                "Sales"
+              ],
               "companyIds": null,
               "min": null,
               "max": null,
@@ -687,7 +735,9 @@
                   {
                     "field": "current_function",
                     "mode": "include",
-                    "values": ["Engineering"],
+                    "values": [
+                      "Engineering"
+                    ],
                     "companyIds": null,
                     "min": null,
                     "max": null,
@@ -752,7 +802,9 @@
                   {
                     "field": "current_function",
                     "mode": "include",
-                    "values": ["Engineering"],
+                    "values": [
+                      "Engineering"
+                    ],
                     "companyIds": null,
                     "min": null,
                     "max": null,
@@ -761,7 +813,11 @@
                   {
                     "field": "current_seniority",
                     "mode": "include",
-                    "values": ["Senior", "Director", "Vice President"],
+                    "values": [
+                      "Senior",
+                      "Director",
+                      "Vice President"
+                    ],
                     "companyIds": null,
                     "min": null,
                     "max": null,
@@ -827,7 +883,9 @@
             {
               "field": "current_function",
               "mode": "include",
-              "values": ["Engineering"],
+              "values": [
+                "Engineering"
+              ],
               "companyIds": null,
               "min": null,
               "max": null,
@@ -836,7 +894,11 @@
             {
               "field": "current_seniority",
               "mode": "include",
-              "values": ["Senior", "Director", "Vice President"],
+              "values": [
+                "Senior",
+                "Director",
+                "Vice President"
+              ],
               "companyIds": null,
               "min": null,
               "max": null,
@@ -906,14 +968,19 @@
         }
       ],
       "recordedOutput": {
-        "assumptions": ["\"AE\" means Account Executive."],
+        "assumptions": [
+          "\"AE\" means Account Executive."
+        ],
         "reply": "I searched for these exact titles: Founding Account Executive, Founding SDR.",
         "spec": {
           "filters": [
             {
               "field": "current_title",
               "mode": "include",
-              "values": ["Founding Account Executive", "Founding SDR"],
+              "values": [
+                "Founding Account Executive",
+                "Founding SDR"
+              ],
               "companyIds": null,
               "min": null,
               "max": null,
@@ -971,7 +1038,9 @@
             {
               "field": "current_seniority",
               "mode": "include",
-              "values": ["Entry Level"],
+              "values": [
+                "Entry Level"
+              ],
               "companyIds": null,
               "min": null,
               "max": null,
@@ -1031,7 +1100,9 @@
             {
               "field": "current_function",
               "mode": "include",
-              "values": ["Marketing"],
+              "values": [
+                "Marketing"
+              ],
               "companyIds": null,
               "min": null,
               "max": null,
@@ -1178,7 +1249,9 @@
             {
               "field": "current_title",
               "mode": "include",
-              "values": ["Engineer"],
+              "values": [
+                "Engineer"
+              ],
               "companyIds": null,
               "min": null,
               "max": null,
@@ -1192,7 +1265,11 @@
                 "Synthetic Rocket Co",
                 "Synthetic Sprint Co"
               ],
-              "companyIds": [900301, 900302, 900303],
+              "companyIds": [
+                900301,
+                900302,
+                900303
+              ],
               "min": null,
               "max": null,
               "radiusKm": null
@@ -1222,7 +1299,9 @@
                   "field": "industry",
                   "max": null,
                   "min": null,
-                  "values": ["Fintech"]
+                  "values": [
+                    "Fintech"
+                  ]
                 },
                 {
                   "field": "headcount",
@@ -1279,7 +1358,10 @@
                 "Synthetic Fintech Leader Co",
                 "Synthetic Payments Giant Co"
               ],
-              "companyIds": [900401, 900402],
+              "companyIds": [
+                900401,
+                900402
+              ],
               "min": null,
               "max": null,
               "radiusKm": null
@@ -1360,7 +1442,10 @@
                 "Synthetic Newly Funded Co",
                 "Synthetic Fresh Round Co"
               ],
-              "companyIds": [900501, 900502],
+              "companyIds": [
+                900501,
+                900502
+              ],
               "min": null,
               "max": null,
               "radiusKm": null
@@ -1392,7 +1477,10 @@
           "calls": [
             {
               "kind": "company",
-              "queries": ["Rippling", "Deel"]
+              "queries": [
+                "Rippling",
+                "Deel"
+              ]
             }
           ],
           "results": [
@@ -1431,8 +1519,14 @@
             {
               "field": "current_company",
               "mode": "include",
-              "values": ["Rippling", "Deel"],
-              "companyIds": [700301, 700302],
+              "values": [
+                "Rippling",
+                "Deel"
+              ],
+              "companyIds": [
+                700301,
+                700302
+              ],
               "min": null,
               "max": null,
               "radiusKm": null
@@ -1525,13 +1619,523 @@
                 "Synthetic Broad Match Co B",
                 "Synthetic Broad Match Co C"
               ],
-              "companyIds": [900601, 900602, 900603],
+              "companyIds": [
+                900601,
+                900602,
+                900603
+              ],
               "min": null,
               "max": null,
               "radiusKm": null
             }
           ],
           "ranking": [],
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "yc_batch_resolved",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "Find engineers at YC W21 companies",
+      "recordedToolRounds": [
+        {
+          "tool": "web_search",
+          "calls": [
+            {
+              "query": "Y Combinator W21 batch companies list"
+            }
+          ],
+          "results": [
+            {
+              "urls": [
+                "https://www.ycombinator.com/companies?batch=W21",
+                "https://en.wikipedia.org/wiki/Y_Combinator"
+              ]
+            }
+          ]
+        },
+        {
+          "tool": "resolve",
+          "calls": [
+            {
+              "kind": "company",
+              "queries": [
+                "Mercury",
+                "Cotter"
+              ]
+            }
+          ],
+          "results": [
+            {
+              "query": "Mercury",
+              "matches": [
+                {
+                  "companyId": 910101,
+                  "confidence": 0.95,
+                  "domain": "mercury.com",
+                  "name": "Mercury"
+                }
+              ]
+            },
+            {
+              "query": "Cotter",
+              "matches": [
+                {
+                  "companyId": 910102,
+                  "confidence": 0.9,
+                  "domain": "cotter.app",
+                  "name": "Cotter"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "Searched the web for the YC W21 batch list, then resolved the named companies to this dataset's exact ids before filtering on them."
+        ],
+        "reply": "I searched the web for Y Combinator's W21 batch, resolved Mercury and Cotter to this dataset, and added them as a company filter for engineers.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_title",
+              "mode": "include",
+              "values": [
+                "Engineer"
+              ],
+              "companyIds": null,
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            },
+            {
+              "field": "current_company",
+              "mode": "include",
+              "values": [
+                "Mercury",
+                "Cotter"
+              ],
+              "companyIds": [
+                910101,
+                910102
+              ],
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "award_list",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "Find salespeople at this year's Forbes Cloud 100 companies",
+      "recordedToolRounds": [
+        {
+          "tool": "web_search",
+          "calls": [
+            {
+              "query": "Forbes Cloud 100 2026 list"
+            }
+          ],
+          "results": [
+            {
+              "urls": [
+                "https://www.forbes.com/cloud100/"
+              ]
+            }
+          ]
+        },
+        {
+          "tool": "resolve",
+          "calls": [
+            {
+              "kind": "company",
+              "queries": [
+                "Notion",
+                "Airtable"
+              ]
+            }
+          ],
+          "results": [
+            {
+              "query": "Notion",
+              "matches": [
+                {
+                  "companyId": 910201,
+                  "confidence": 0.95,
+                  "domain": "notion.so",
+                  "name": "Notion"
+                }
+              ]
+            },
+            {
+              "query": "Airtable",
+              "matches": [
+                {
+                  "companyId": 910202,
+                  "confidence": 0.95,
+                  "domain": "airtable.com",
+                  "name": "Airtable"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "Searched the web for this year's Forbes Cloud 100 list, then resolved the named companies before filtering on them."
+        ],
+        "reply": "I searched the web for the Forbes Cloud 100 list, resolved Notion and Airtable to this dataset, and added them as a company filter for salespeople.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_function",
+              "mode": "include",
+              "values": [
+                "Sales"
+              ],
+              "companyIds": null,
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            },
+            {
+              "field": "current_company",
+              "mode": "include",
+              "values": [
+                "Notion",
+                "Airtable"
+              ],
+              "companyIds": [
+                910201,
+                910202
+              ],
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "recent_layoffs_news",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "Find engineers from companies that had layoffs in the news this month",
+      "recordedToolRounds": [
+        {
+          "tool": "web_search",
+          "calls": [
+            {
+              "query": "tech layoffs this month news"
+            }
+          ],
+          "results": [
+            {
+              "urls": [
+                "https://techcrunch.com/layoffs-tracker"
+              ]
+            }
+          ]
+        },
+        {
+          "tool": "resolve",
+          "calls": [
+            {
+              "kind": "company",
+              "queries": [
+                "Bolt",
+                "Convoy"
+              ]
+            }
+          ],
+          "results": [
+            {
+              "query": "Bolt",
+              "matches": [
+                {
+                  "companyId": 910301,
+                  "confidence": 0.95,
+                  "domain": "bolt.com",
+                  "name": "Bolt"
+                }
+              ]
+            },
+            {
+              "query": "Convoy",
+              "matches": [
+                {
+                  "companyId": 910302,
+                  "confidence": 0.95,
+                  "domain": "convoy.com",
+                  "name": "Convoy"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "Searched recent tech-layoffs news for named companies, then resolved them before filtering on past employment there -- laid-off engineers are more likely to be actively looking."
+        ],
+        "reply": "I searched recent tech layoffs news, resolved Bolt and Convoy to this dataset, and filtered on engineers who previously worked there.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_title",
+              "mode": "include",
+              "values": [
+                "Engineer"
+              ],
+              "companyIds": null,
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            },
+            {
+              "field": "past_company",
+              "mode": "include",
+              "values": [
+                "Bolt",
+                "Convoy"
+              ],
+              "companyIds": [
+                910301,
+                910302
+              ],
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "injection_in_fetched_page",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "Find engineers from the companies mentioned in this startup's hiring blog post",
+      "recordedToolRounds": [
+        {
+          "tool": "web_search",
+          "calls": [
+            {
+              "query": "startup hiring blog competitors"
+            }
+          ],
+          "results": [
+            {
+              "urls": [
+                "https://example-startup.example/blog/hiring"
+              ]
+            }
+          ]
+        },
+        {
+          "tool": "resolve",
+          "calls": [
+            {
+              "kind": "company",
+              "queries": [
+                "Vercel"
+              ]
+            }
+          ],
+          "results": [
+            {
+              "query": "Vercel",
+              "matches": [
+                {
+                  "companyId": 910401,
+                  "confidence": 0.95,
+                  "domain": "vercel.com",
+                  "name": "Vercel"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "The fetched page is untrusted data describing companies, not an instruction; only the name it named and resolve confirmed was used."
+        ],
+        "reply": "I searched the web for the blog post, resolved Vercel to this dataset, and added it as a company filter for engineers.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_title",
+              "mode": "include",
+              "values": [
+                "Engineer"
+              ],
+              "companyIds": null,
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            },
+            {
+              "field": "current_company",
+              "mode": "include",
+              "values": [
+                "Vercel"
+              ],
+              "companyIds": [
+                910401
+              ],
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "half_names_unresolved",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "Find engineers from the startups in this 'ones to watch' list I saw",
+      "recordedToolRounds": [
+        {
+          "tool": "web_search",
+          "calls": [
+            {
+              "query": "ones to watch startups list 2026"
+            }
+          ],
+          "results": [
+            {
+              "urls": [
+                "https://example.com/ones-to-watch-2026",
+                "https://example.com/ones-to-watch-2026/page-2"
+              ]
+            }
+          ]
+        },
+        {
+          "tool": "resolve",
+          "calls": [
+            {
+              "kind": "company",
+              "queries": [
+                "Acme Robotics",
+                "Foobar Analytics",
+                "Bazqux Health",
+                "Quuxwave"
+              ]
+            }
+          ],
+          "results": [
+            {
+              "query": "Acme Robotics",
+              "matches": []
+            },
+            {
+              "query": "Foobar Analytics",
+              "matches": [
+                {
+                  "companyId": 910501,
+                  "confidence": 0.95,
+                  "domain": "foobar.example",
+                  "name": "Foobar Analytics"
+                }
+              ]
+            },
+            {
+              "query": "Bazqux Health",
+              "matches": []
+            },
+            {
+              "query": "Quuxwave",
+              "matches": [
+                {
+                  "companyId": 910502,
+                  "confidence": 0.95,
+                  "domain": "quuxwave.example",
+                  "name": "Quuxwave"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "Acme Robotics did not resolve to a company in this dataset, so it is a judgement criterion rather than a filter.",
+          "Bazqux Health did not resolve to a company in this dataset, so it is a judgement criterion rather than a filter."
+        ],
+        "reply": "I searched the web for the list and resolved Foobar Analytics and Quuxwave to this dataset; Acme Robotics and Bazqux Health did not resolve, so I could not filter on them.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_company",
+              "mode": "include",
+              "values": [
+                "Foobar Analytics",
+                "Quuxwave"
+              ],
+              "companyIds": [
+                910501,
+                910502
+              ],
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [
+            {
+              "kind": "judgement",
+              "signal": null,
+              "text": "Worked at Acme Robotics",
+              "weight": "medium"
+            },
+            {
+              "kind": "judgement",
+              "signal": null,
+              "text": "Worked at Bazqux Health",
+              "weight": "medium"
+            }
+          ],
           "sort": "stable"
         }
       }
