@@ -76,10 +76,10 @@ select ok(
 -- Fixture: one Role with an approved Role Brain, claimed for a chat turn
 -- ---------------------------------------------------------------------------
 
-set local role provena_migrator;
-
 insert into auth.users (id)
 values ('00000000-0000-4000-8000-000000015201');
+
+set local role provena_migrator;
 
 insert into app.members (id, auth_user_id, email, display_name)
 values (
