@@ -453,11 +453,13 @@ export function SourcingChat({
                           names: activeTurn.progressDetail,
                         })
                       : t("chat.thinking.lookingUpGeneric")
-                    : activeTurn?.progressLabel === "previewing_people"
-                      ? t("chat.thinking.previewingPeople")
-                      : activeTurn?.progressLabel === "drafting_filters"
-                        ? t("chat.thinking.draftingFilters")
-                        : t("chat.thinking.queued")
+                    : activeTurn?.progressLabel === "exploring_values"
+                      ? t("chat.thinking.exploringValues")
+                      : activeTurn?.progressLabel === "previewing_people"
+                        ? t("chat.thinking.previewingPeople")
+                        : activeTurn?.progressLabel === "drafting_filters"
+                          ? t("chat.thinking.draftingFilters")
+                          : t("chat.thinking.queued")
                 }
                 t={t}
               />

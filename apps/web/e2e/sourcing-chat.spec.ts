@@ -9,6 +9,7 @@ import {
   createSourcingFixture,
   deadLetterSourcingChatTurn,
   failSourcingChatTurn,
+  markSourcingChatTurnExploring,
   markSourcingChatTurnLookingUp,
   markSourcingChatTurnPreviewing,
   seedSourcingChatTurn,
@@ -248,6 +249,44 @@ test.describe("the Sourcing tab's chat", () => {
     ).toBeVisible();
     await expect(
       page.getByText("Fake Preview Person", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("F10 (PRO-260): an exploring_values turn shows its label, then settles through the poll", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding AEs",
+    );
+    const claim = await markSourcingChatTurnExploring(turn.jobId);
+
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByText(sourcing.chat.thinking.exploringValues, {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    await completeClaimedSourcingChatTurn(
+      turn.jobId,
+      claim,
+      cannedSpec,
+      "Current title includes Founding Account Executive",
+      "No ranking criteria yet.",
+      "I searched for these exact titles: Founding Account Executive.",
+    );
+    await page.clock.runFor(2_100);
+    await expect(
+      page.getByText(
+        "I searched for these exact titles: Founding Account Executive.",
+        { exact: true },
+      ),
     ).toBeVisible();
   });
 

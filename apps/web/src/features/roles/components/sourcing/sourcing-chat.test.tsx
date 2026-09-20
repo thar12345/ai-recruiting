@@ -480,6 +480,35 @@ describe("SourcingChat", () => {
     expect(screen.getByText("Checking who matches…")).toBeInTheDocument();
   });
 
+  it("shows the exploring_values thinking label (F10, PRO-260)", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          hasActiveTurn: true,
+          turns: [
+            {
+              agentReply: null,
+              assumptions: [],
+              createdAt: "2026-09-18T00:00:00.000Z",
+              errorCode: null,
+              id: "turn-1",
+              isActive: true,
+              memberMessage: "Find founding AEs",
+              preview: null,
+              progressDetail: null,
+              progressLabel: "exploring_values",
+              status: "processing",
+            },
+          ],
+        })}
+      />,
+    );
+    expect(
+      screen.getByText("Checking what the data calls this…"),
+    ).toBeInTheDocument();
+  });
+
   it("shows the match count and sample list for a kept preview (F9, PRO-259)", () => {
     renderWithIntl(
       <SourcingChat

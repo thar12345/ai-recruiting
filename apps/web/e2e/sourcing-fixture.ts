@@ -1074,6 +1074,64 @@ export async function markSourcingChatTurnPreviewing(
 }
 
 /**
+ * F10 (PRO-260). Claim a seeded turn and record it as `exploring_values`
+ * through the real worker-only doors, then leave it processing (no
+ * completion) so the tab's thinking bubble renders the label a live
+ * `explore_values` tool round would show. Returns the live claim so the
+ * caller can settle the same turn afterward through
+ * completeClaimedSourcingChatTurn, following markSourcingChatTurnPreviewing's
+ * own shape exactly (no detail, same as previewing_people).
+ */
+export async function markSourcingChatTurnExploring(
+  jobId: string,
+): Promise<SourcingChatTurnLookingUpClaim> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_chat_turn_exploring",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const claimed = await worker.query<{
+          aiRunId: string;
+          claimToken: string;
+          outcome: string;
+        }>(
+          `select outcome, ai_run_id as "aiRunId", claim_token as "claimToken"
+         from private.claim_sourcing_chat_turn($1::uuid)
+         limit 1`,
+          [jobId],
+        );
+        const claim = claimed.rows[0];
+        if (claim === undefined || claim.outcome !== "claimed") {
+          fail(new Error(`Could not claim sourcing chat turn job ${jobId}`));
+        }
+        const progress = await worker.query<{ outcome: string }>(
+          `select outcome from private.record_sourcing_chat_turn_progress(
+           $1::uuid, $2::uuid, 'exploring_values'::text, null::text, 1::int4,
+           0::int4
+         )`,
+          [jobId, claim.claimToken],
+        );
+        if (progress.rows[0]?.outcome !== "recorded") {
+          fail(
+            new Error(
+              `Could not record exploring_values progress for job ${jobId}: ${progress.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+        return Object.freeze({
+          aiRunId: claim.aiRunId,
+          claimToken: claim.claimToken,
+        });
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
  * F8 (PRO-258). Complete a turn under a claim the caller already holds
  * (from markSourcingChatTurnLookingUp), rather than re-claiming it --
  * settleSourcingChatTurn's own claim step would answer `busy` against a

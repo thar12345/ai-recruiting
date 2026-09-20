@@ -621,6 +621,7 @@
             "draftingFilters": "Drafting filters…",
             "lookingUp": "Looking up {names}…",
             "lookingUpGeneric": "Looking something up…",
+            "exploringValues": "Checking what the data calls this…",
             "previewingPeople": "Checking who matches…"
           },
           "preview": {
