@@ -109,7 +109,7 @@ function TagForm({
           : null,
       detail:
         trimmedDetail.length > detailMaxLength
-          ? t("thread.tag.detailTooLong")
+          ? t("thread.tag.detailTooLong", { max: detailMaxLength })
           : null,
       form: null,
     };

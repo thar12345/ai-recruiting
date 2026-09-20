@@ -79,7 +79,7 @@ function RelabelNote({
   function save() {
     if (trimmed.length === 0 || pending) return;
     if (tooLong) {
-      setError(t("thread.note.tooLong"));
+      setError(t("thread.note.tooLong", { max: noteMaxLength }));
       return;
     }
     startSaving(async () => {

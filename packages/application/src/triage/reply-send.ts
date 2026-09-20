@@ -75,10 +75,20 @@ export type TriageReplySendClaimRefusal =
  */
 export const triageReplySendLostCode = "provider_lost_no_evidence";
 
+/**
+ * Provena stopped waiting on a send whose outcome reconciliation could never
+ * decide. Deliberately not `triageReplySendLostCode`: that code means the
+ * mailbox's sent history was read to its end and held no such email, while this
+ * one claims nothing about the email at all. No provider returns it and no
+ * worker settlement writes it; only the dwell sweep does.
+ */
+export const triageReplySendUnknownOutcomeCode = "provider_outcome_unknown";
+
 /** Every code a `failed` send may carry. */
 export const triageReplySendFailureCodes = Object.freeze([
   ...sendingReplyRejectionCodes,
   triageReplySendLostCode,
+  triageReplySendUnknownOutcomeCode,
 ] as const);
 
 export type TriageReplySendFailureCode =
@@ -279,6 +289,23 @@ export type SweepStuckTriageReplySendsResult = Readonly<{
   tasked: number;
 }>;
 
+export type SweepStaleAmbiguousTriageReplySendsCommand = Readonly<{
+  /** At most one hundred. */
+  limit: number;
+  now: Date;
+}>;
+
+/** Counts only: the sweep says what it did without naming a send. */
+export type SweepStaleAmbiguousTriageReplySendsResult = Readonly<{
+  /**
+   * Sends that stopped waiting, each carrying
+   * `triageReplySendUnknownOutcomeCode`. Nothing was sent and nothing was
+   * proven; the candidacy is simply answerable again.
+   */
+  resolved: number;
+  scanned: number;
+}>;
+
 export interface TriageReplySendStorePort {
   /**
    * One connection-wide reservation for each physical sent-history page. The
@@ -325,6 +352,17 @@ export interface TriageReplySendStorePort {
   readonly sweepStuckTriageReplySends: (
     command: SweepStuckTriageReplySendsCommand,
   ) => Promise<SweepStuckTriageReplySendsResult>;
+  /**
+   * Settles sends left ambiguous longer than the database's dwell, so a search
+   * outcome reconciliation cannot decide — a near-miss body, two matches, an
+   * unreadable history, an unbound thread — stops holding the candidacy's one
+   * live key for ever. It reads no history and calls nothing, so like the stuck
+   * sweep it runs whatever the reply-send gates say; an environment whose key
+   * was removed is exactly where reconciliation never runs at all.
+   */
+  readonly sweepStaleAmbiguousTriageReplySends: (
+    command: SweepStaleAmbiguousTriageReplySendsCommand,
+  ) => Promise<SweepStaleAmbiguousTriageReplySendsResult>;
   readonly recordAmbiguousTriageReplySent: (
     command: RecordAmbiguousTriageReplySentCommand,
   ) => Promise<RecordAmbiguousTriageReplySentPortResult>;

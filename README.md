@@ -774,6 +774,18 @@ ambiguous; a send whose thread a Member closed while it waited is refused
 `thread_closed`, and one unsettled for a day is refused `send_expired` rather
 than delivered late; `reconcile-sending-v1` drives unsettled sends through the same claim
 and settles an ambiguous one from the mailbox's sent history, never resending.
+That search decides only when it reads the whole history and finds either the
+one matching email or no email from the mailbox in the thread at all; a body
+the provider rewrapped, two matches, a history it could not finish and a thread
+with no provider identifier each conclude nothing, so the same reconcile runs
+`private.sweep_stale_ambiguous_triage_reply_sends` gate-free and, six hours
+after a send went ambiguous, settles it `failed` with `provider_outcome_unknown`
+and frees the candidacy's one live key. That code is not
+`provider_lost_no_evidence`: it records that Provena stopped waiting, not that
+the email was absent. The claimed provider effect stays held and the operator
+task stays open, nothing is sent and no outbound message is written, and the
+thread says the reply's fate is unknown and to check the mailbox before writing
+again rather than offering Edit and resend.
 Both are inert unless `TRIAGE_REPLY_SEND_ENABLED=1`,
 `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` and the Instantly key are all present,
 and the gate stays off on both apps until the reply spike and the TRI-17 drill

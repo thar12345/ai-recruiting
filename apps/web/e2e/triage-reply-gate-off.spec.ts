@@ -93,7 +93,13 @@ test.describe("Triage with reply sending off", () => {
   }, testInfo) => {
     await page.setViewportSize({ height: 900, width: 1440 });
     const { interested } = fixture.threads;
-    await prepareReplyableThread(interested.conversationId);
+    const sender = await prepareReplyableThread(interested.conversationId);
+    // The reason names the mailbox a send would have left from, so the CPL is
+    // told which inbox to answer from by hand. That is the thread's own
+    // mailbox, which is what this fixture prepared.
+    const gateReason = message(triage.actions.reason.reply_send_disabled, {
+      address: sender.mailboxAddress,
+    });
 
     const region = await openThread(page, interested);
 
@@ -107,14 +113,9 @@ test.describe("Triage with reply sending off", () => {
     const reply = actionButton(region, "reply");
     await expect(reply).toBeVisible();
     await expect(reply).toBeDisabled();
-    await expect(reply).toHaveAccessibleDescription(
-      triage.actions.reason.reply_send_disabled,
-    );
+    await expect(reply).toHaveAccessibleDescription(gateReason);
     await expect(
-      decisionsRegion(region).getByText(
-        triage.actions.reason.reply_send_disabled,
-        { exact: true },
-      ),
+      decisionsRegion(region).getByText(gateReason, { exact: true }),
     ).toBeVisible();
 
     // Only Reply. The rest of the row is a working decision row, which is what
@@ -146,5 +147,29 @@ test.describe("Triage with reply sending off", () => {
       page,
       testInfo,
     });
+  });
+
+  /**
+   * The mailbox a reply would leave from is the sending inbox of the thread's
+   * most recent outbound email (`private.triage_thread_reply_mailbox`), and
+   * only `prepareReplyableThread` writes one. An untouched thread therefore
+   * resolves no sender, and the reason has no address to name: it points at
+   * the mailbox in words instead of dead-ending or printing a raw placeholder.
+   */
+  test("TS32: the reason names the mailbox in words when the thread resolves none", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ height: 900, width: 1440 });
+    const { needsLabel } = fixture.threads;
+
+    const region = await openThread(page, needsLabel);
+    const reason = triage.actions.reason.reply_send_disabledNoMailbox;
+
+    const reply = actionButton(region, "reply");
+    await expect(reply).toBeDisabled();
+    await expect(reply).toHaveAccessibleDescription(reason);
+    await expect(
+      decisionsRegion(region).getByText(reason, { exact: true }),
+    ).toBeVisible();
   });
 });

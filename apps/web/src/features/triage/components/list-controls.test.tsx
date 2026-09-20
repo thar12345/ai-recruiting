@@ -178,7 +178,7 @@ describe("ListControls", () => {
     });
   });
 
-  it("names a Company chip, and a filter the options cannot name by its label", () => {
+  it("names a Company chip, and says so when the options cannot name the filter", () => {
     const view = renderControls({ query: { companyId: warp } });
     expect(view.inline.getByText("Warp")).toBeVisible();
     view.view.unmount();
@@ -187,7 +187,10 @@ describe("ListControls", () => {
       query: { companyId: warp },
     });
     expect(
-      unknown.inline.getByRole("button", { name: "Clear Company or Role" }),
+      unknown.inline.getByText("Filtered (name unavailable)"),
+    ).toBeVisible();
+    expect(
+      unknown.inline.getByRole("button", { name: "Clear this filter" }),
     ).toBeVisible();
   });
 
