@@ -66,6 +66,8 @@ const roleBrainGenerationIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-generation-integration.ts";
 const roleBrainDiffIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-diff-integration.ts";
+const sourcingChatIntegrationModule =
+  "./apps/workflows/testkit/verify-sourcing-chat-integration.ts";
 const sourcingRunIntegrationModule =
   "./apps/workflows/testkit/verify-sourcing-run-integration.ts";
 const enrichmentIntegrationModule =
@@ -1259,6 +1261,18 @@ async function verifyRoleBrainDiff(): Promise<void> {
   );
 }
 
+/** Run persisted chat turns through the real dispatcher and worker with a fake
+ * agent and fake tool ports. */
+async function verifySourcingChat(): Promise<void> {
+  await runWorkflowRuntimeIntegrationChild(
+    "sourcing-chat",
+    integrationModuleArguments(
+      sourcingChatIntegrationModule,
+      "verifySourcingChatIntegration",
+    ),
+  );
+}
+
 /** Run F6's persisted request through the real dispatcher and worker with an
  * injected fake search adapter. */
 async function verifySourcingRun(): Promise<void> {
@@ -1509,6 +1523,10 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyEnrollmentControl();
     await verifySendingWebhook();
     await verifyOutreachProductionJourney();
+    // After verifyEnrichment for the same reason as verifySourcingRun below:
+    // its tool admissions write the crust_token_rate_gate singleton, which it
+    // removes again in its own teardown.
+    await verifySourcingChat();
     // Last: it creates, then fully removes, the same shared global Crust
     // provider_connections row and crust_token_rate_gate singleton
     // verifyEnrichment's own exclusivity proof and provider-reconcile-

@@ -1208,9 +1208,11 @@ async function exercise(
           isRecord(filter) && filter.field === "past_company",
       )
     : undefined;
+  // Two, not one: the refused second call still spends one of the eight
+  // shared tool calls, while the fake port saw, and was billed for, only one.
   if (
     findCompaniesRow?.turn_status !== "succeeded" ||
-    findCompaniesRow.tool_call_count !== 1 ||
+    findCompaniesRow.tool_call_count !== 2 ||
     findCompaniesRow.credits_used_milli !== 60 ||
     !isRecord(pastCompanyFilter) ||
     JSON.stringify(pastCompanyFilter.companyIds) !==
