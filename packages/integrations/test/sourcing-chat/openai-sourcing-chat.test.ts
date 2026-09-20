@@ -470,6 +470,12 @@ describe("the bounded tool loop (F8/F9)", () => {
     parameters: { type: "object" },
     strict: true as const,
   });
+  const findCompaniesDefinition = Object.freeze({
+    description: "Turn a kind of company into an explicit list.",
+    name: "find_companies",
+    parameters: { type: "object" },
+    strict: true as const,
+  });
 
   function toolCallOutput(callId: string, name: string) {
     return {
@@ -619,6 +625,119 @@ describe("the bounded tool loop (F8/F9)", () => {
       { callId: "call-2", name: "preview_people", rawArguments: "{}" },
       { callId: "call-3", name: "explore_values", rawArguments: "{}" },
     ]);
+  });
+
+  it("offers all four tool definitions and routes a fourth call's name when every port is configured (F11, PRO-261)", async () => {
+    const executeRound = vi.fn().mockResolvedValue({
+      outcome: "completed",
+      outputs: [
+        { callId: "call-1", output: '{"untrustedToolResult":{}}' },
+        { callId: "call-2", output: '{"untrustedToolResult":{}}' },
+        { callId: "call-3", output: '{"untrustedToolResult":{}}' },
+        { callId: "call-4", output: '{"untrustedToolResult":{}}' },
+      ],
+      toolCallCount: 4,
+    });
+    const sender = {
+      create: vi
+        .fn()
+        .mockResolvedValueOnce(
+          toolCallResponse([
+            { callId: "call-1", name: "resolve" },
+            { callId: "call-2", name: "preview_people" },
+            { callId: "call-3", name: "explore_values" },
+            { callId: "call-4", name: "find_companies" },
+          ]),
+        )
+        .mockResolvedValueOnce(response()),
+    };
+
+    const result = await createOpenAISourcingChatAgentFromSender(
+      sender,
+    ).respond({
+      ...request,
+      tools: {
+        definitions: [
+          resolveDefinition,
+          previewDefinition,
+          exploreDefinition,
+          findCompaniesDefinition,
+        ],
+        executeRound,
+      },
+    });
+
+    expect(result.outcome).toBe("drafted");
+    const [firstBody] = sender.create.mock.calls[0]!;
+    expect(firstBody.tools).toEqual([
+      {
+        name: "resolve",
+        parameters: { type: "object" },
+        strict: true,
+        type: "function",
+      },
+      {
+        name: "preview_people",
+        parameters: { type: "object" },
+        strict: true,
+        type: "function",
+      },
+      {
+        name: "explore_values",
+        parameters: { type: "object" },
+        strict: true,
+        type: "function",
+      },
+      {
+        name: "find_companies",
+        parameters: { type: "object" },
+        strict: true,
+        type: "function",
+      },
+    ]);
+    expect(executeRound).toHaveBeenCalledWith([
+      { callId: "call-1", name: "resolve", rawArguments: "{}" },
+      { callId: "call-2", name: "preview_people", rawArguments: "{}" },
+      { callId: "call-3", name: "explore_values", rawArguments: "{}" },
+      { callId: "call-4", name: "find_companies", rawArguments: "{}" },
+    ]);
+  });
+
+  it("includes the rendered company field catalog once per turn only when find_companies is offered (F11, PRO-261)", async () => {
+    const executeRound = vi.fn().mockResolvedValue({
+      outcome: "completed",
+      outputs: [],
+      toolCallCount: 0,
+    });
+    const withFindCompanies = {
+      create: vi.fn().mockResolvedValueOnce(response()),
+    };
+    await createOpenAISourcingChatAgentFromSender(withFindCompanies).respond({
+      ...request,
+      tools: {
+        definitions: [resolveDefinition, findCompaniesDefinition],
+        executeRound,
+      },
+    });
+    const [firstBody] = withFindCompanies.create.mock.calls[0]!;
+    const parsedFirstInput = JSON.parse(firstBody.input[0].content);
+    expect(typeof parsedFirstInput.companyFieldCatalog).toBe("string");
+    expect(parsedFirstInput.companyFieldCatalog).toContain(
+      "Company field catalog",
+    );
+
+    const withoutFindCompanies = {
+      create: vi.fn().mockResolvedValueOnce(response()),
+    };
+    await createOpenAISourcingChatAgentFromSender(withoutFindCompanies).respond(
+      {
+        ...request,
+        tools: { definitions: [resolveDefinition], executeRound },
+      },
+    );
+    const [secondBody] = withoutFindCompanies.create.mock.calls[0]!;
+    const parsedSecondInput = JSON.parse(secondBody.input[0].content);
+    expect(parsedSecondInput.companyFieldCatalog).toBeUndefined();
   });
 
   it("replays the reasoning item and each function_call_output verbatim into the next round", async () => {

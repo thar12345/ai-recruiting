@@ -7,6 +7,8 @@ import type {
   SourcingChatTurnFailureCode,
 } from "@provena/application";
 import {
+  findCompaniesToolName,
+  renderSourcingCompanyFieldCatalogPrompt,
   sourcingChatToolMaximumCallsPerTurn,
   sourcingChatTurnOutputSchema,
 } from "@provena/contracts";
@@ -39,9 +41,9 @@ import {
  * replay, `max_tool_calls`, the deadline, forcing a final round -- and never
  * the rules a round must obey (those live in
  * `packages/application/src/sourcing-chat-tools.ts`'s executor). `tools.definitions`
- * carries zero to three entries -- `resolve`, `preview_people`,
- * `explore_values`, any subset, whichever ports are configured -- and every
- * function-call item's
+ * carries zero to four entries -- `resolve`, `preview_people`,
+ * `explore_values`, `find_companies`, any subset, whichever ports are
+ * configured -- and every function-call item's
  * `name` is carried into the call the executor routes by. `store: false`
  * means nothing is persisted between calls, so every round replays the
  * original user item plus every prior round's reasoning and function_call
@@ -176,6 +178,17 @@ function textFormat(name: string, schema: Record<string, unknown>) {
  * carry text that reads like an instruction; the stored prompt says every
  * value here is quoted data, and this shape is what makes that sentence
  * true. Key order follows the reviewed contract exactly.
+ *
+ * F11 (PRO-261): `companyFieldCatalog` is the one exception -- this
+ * repository's own rendered `find_companies` field catalog, not a Brain,
+ * turn or user value, so it sits beside `untrustedRequest` rather than
+ * inside it. It is included once per turn, only when the `find_companies`
+ * tool is offered this round (the same test every other per-tool prompt
+ * paragraph reads), because the tool's own JSON schema names every valid
+ * `field` key but never its role, bounds or vocabulary source -- this
+ * adapter never sends a tool's `description` on the wire (a known
+ * limitation, not fixed here), so the prompt alone cannot teach it and this
+ * per-turn catalog text is what does.
  */
 function chatInput(request: SourcingChatAgentRequest): string {
   const roleBrain = request.sources
@@ -192,8 +205,15 @@ function chatInput(request: SourcingChatAgentRequest): string {
       section: line.section,
       text: line.text,
     }));
+  const findCompaniesOffered =
+    request.tools?.definitions.some(
+      (definition) => definition.name === findCompaniesToolName,
+    ) ?? false;
 
   return JSON.stringify({
+    ...(findCompaniesOffered
+      ? { companyFieldCatalog: renderSourcingCompanyFieldCatalogPrompt() }
+      : {}),
     untrustedRequest: {
       roleTitle: request.roleTitle,
       companyName: request.companyName,

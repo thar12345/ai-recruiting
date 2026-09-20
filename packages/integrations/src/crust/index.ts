@@ -69,9 +69,15 @@ export {
 } from "./company-facts.ts";
 export {
   createCrustCompanyCohortSearch,
+  crustCompanyCohortSearchRequestSchema,
   crustCompanyCohortSearchUrl,
   parseCrustCompanyCohortSearchResponse,
+  unavailableCompanyCohortSearch,
+  type CrustCompanyCohortObservation,
   type CrustCompanyCohortSearchOptions,
+  type CrustCompanyCohortSearchOutcome,
+  type CrustCompanyCohortSearchPort,
+  type CrustCompanyCohortSearchRequest,
 } from "./company-cohort-search.ts";
 export {
   createCrustCompanyIdentify,
