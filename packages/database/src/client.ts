@@ -2560,6 +2560,24 @@ export function createDatabase(
       }
       return sourcingChatTurn.deadLetterSourcingChatTurn(...arguments_);
     },
+    admitSourcingChatLookup: async (
+      ...arguments_: Parameters<SourcingChatTurnPort["admitSourcingChatLookup"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatTurn.admitSourcingChatLookup(...arguments_);
+    },
+    recordSourcingChatTurnProgress: async (
+      ...arguments_: Parameters<
+        SourcingChatTurnPort["recordSourcingChatTurnProgress"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatTurn.recordSourcingChatTurnProgress(...arguments_);
+    },
     requestSourcingRun: async (
       ...arguments_: Parameters<SourcingRunPort["requestSourcingRun"]>
     ) => {

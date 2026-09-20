@@ -43,6 +43,7 @@ describe("OpenAI sourcing chat agent client", () => {
       roleTitle: "Staff Platform Engineer",
       schemaVersion: 2,
       sources: [],
+      tools: null,
     });
 
     expect(openAi.construct).toHaveBeenCalledExactlyOnceWith({

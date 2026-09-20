@@ -51,7 +51,7 @@
     "test:campaign-sequence-concurrency-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-campaign-sequence-concurrency.ts",
     "test:local-outreach-acceptance-concurrency": "pnpm local:members:require-empty && tsx scripts/local/verify-local-outreach-acceptance-concurrency.ts",
     "test:sending-launch-recovery": "tsx scripts/local/verify-sending-launch-recovery.ts",
-    "test:enrollment-control-concurrency": "tsx scripts/local/verify-enrollment-control-concurrency.ts --database-port=54322 && tsx scripts/local/verify-reply-handoff-concurrency.ts --database-port=54322 --confirm-disposable-local && tsx scripts/local/verify-triage-decision-concurrency.ts --database-port=54322 --confirm-disposable-local",
+    "test:enrollment-control-concurrency": "tsx scripts/local/verify-enrollment-control-concurrency.ts --database-port=54322 && tsx scripts/local/verify-reply-handoff-concurrency.ts --database-port=54322 --confirm-disposable-local && tsx scripts/local/verify-triage-decision-concurrency.ts --database-port=54322 --confirm-disposable-local && tsx scripts/local/verify-triage-reply-send-concurrency.ts --database-port=54322 --confirm-disposable-local",
     "test:triage-acceptance": "tsx scripts/local/verify-triage-acceptance.ts --database-port=54322 --confirm-disposable-local",
     "test:sending-release-authority-concurrency": "tsx scripts/local/verify-sending-release-authority-concurrency.ts",
     "test:sending-release-effect-admission-concurrency": "tsx scripts/local/verify-sending-release-effect-admission-concurrency.ts",

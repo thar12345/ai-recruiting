@@ -132,6 +132,8 @@ export type SourcingChatTurnView = Readonly<{
   /** Pending or processing: the composer stays closed until this settles. */
   isActive: boolean;
   memberMessage: string;
+  /** The looking_up label's bounded query-name detail; null otherwise. */
+  progressDetail: string | null;
   progressLabel: string;
   status: SourcingChatTurnSnapshot["status"];
 }>;
@@ -225,6 +227,7 @@ function toTurnView(turn: SourcingChatTurnSnapshot): SourcingChatTurnView {
     id: turn.id,
     isActive,
     memberMessage: turn.memberMessage,
+    progressDetail: turn.progressDetail,
     progressLabel: turn.progressLabel,
     status: turn.status,
   });

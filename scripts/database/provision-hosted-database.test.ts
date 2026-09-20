@@ -1548,10 +1548,16 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260919120000",
   }),
   Object.freeze({
-    filename: "20260919140000_resolve_stale_ambiguous_triage_reply_send.sql",
-    name: "resolve_stale_ambiguous_triage_reply_send",
+    filename: "20260919130000_sourcing_chat_resolve_tool.sql",
+    name: "sourcing_chat_resolve_tool",
     statements: Object.freeze(["select 210"]),
-    version: "20260919140000",
+    version: "20260919130000",
+  }),
+  Object.freeze({
+    filename: "20260919150000_resolve_stale_ambiguous_triage_reply_send.sql",
+    name: "resolve_stale_ambiguous_triage_reply_send",
+    statements: Object.freeze(["select 211"]),
+    version: "20260919150000",
   }),
 ]);
 

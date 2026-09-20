@@ -5,9 +5,11 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { describeOutreachRscRequest } from "./outreach-request";
 import {
+  completeClaimedSourcingChatTurn,
   createSourcingFixture,
   deadLetterSourcingChatTurn,
   failSourcingChatTurn,
+  markSourcingChatTurnLookingUp,
   seedSourcingChatTurn,
   settleSourcingChatTurn,
 } from "./sourcing-fixture";
@@ -134,6 +136,44 @@ test.describe("the Sourcing tab's chat", () => {
     ).toBeVisible();
     await expect(
       page.getByText("Founding Account Executive", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("F8 (PRO-258): a looking_up turn shows its detail, then settles through the poll", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives who worked at Ramp",
+    );
+    const claim = await markSourcingChatTurnLookingUp(turn.jobId, "Ramp");
+
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByText(
+        sourcing.chat.thinking.lookingUp.replace("{names}", "Ramp"),
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    await completeClaimedSourcingChatTurn(
+      turn.jobId,
+      claim,
+      cannedSpec,
+      "Current title includes Founding Account Executive",
+      "No ranking criteria yet.",
+      "I set up a search for people who worked at Ramp.",
+    );
+    await page.clock.runFor(2_100);
+    await expect(
+      page.getByText("I set up a search for people who worked at Ramp.", {
+        exact: true,
+      }),
     ).toBeVisible();
   });
 

@@ -1639,7 +1639,31 @@ export {
   type SourcingChatTurnSnapshot,
   type SourcingChatTurnSourceLine,
   type SourcingChatTurnStatus,
+  type AdmitSourcingChatLookupCommand,
+  type AdmitSourcingChatLookupPortResult,
+  type RecordSourcingChatTurnProgressCommand,
+  type RecordSourcingChatTurnProgressPortResult,
 } from "./sourcing-chat-turn.ts";
+export {
+  createSourcingChatToolExecutor,
+  type SourcingChatToolCall,
+  type SourcingChatToolDefinition,
+  type SourcingChatToolExecutor,
+  type SourcingChatToolExecutorPort,
+  type SourcingChatToolExecutorResult,
+  type SourcingChatToolOutput,
+  type SourcingChatToolSet,
+} from "./sourcing-chat-tools.ts";
+export {
+  unavailableSourcingResolve,
+  type SourcingResolveCallContext,
+  type SourcingResolveCompaniesOutcome,
+  type SourcingResolveCompanyResult,
+  type SourcingResolvedCompany,
+  type SourcingResolvePort,
+  type SourcingSuggestedField,
+  type SourcingSuggestValuesOutcome,
+} from "./sourcing-resolve-port.ts";
 export {
   loadSourcingRunResultsPage,
   requestSourcingRun,

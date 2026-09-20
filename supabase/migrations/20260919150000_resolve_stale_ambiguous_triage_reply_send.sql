@@ -10,7 +10,7 @@ set search_path = '';
 -- calls the sweep and never writes the code, so it behaves exactly as it does
 -- today and needs no cutover.
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20260919140000','20260918222914',null);
+values('20260919150000','20260919120000',null);
 
 -- ---------------------------------------------------------------------------
 -- An ambiguous reply send must stop waiting eventually
