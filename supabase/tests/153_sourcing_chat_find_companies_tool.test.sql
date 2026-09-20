@@ -220,8 +220,8 @@ select is(
       and prompt_row.activated_at is not null
       and prompt_row.retired_at is null
   ),
-  '7:openai:gpt-5.6-luna',
-  'the active prompt is version 7 on the reviewed provider and model'
+  '8:openai:gpt-5.6-luna',
+  'the active prompt is version 8 on the reviewed provider and model'
 );
 
 select ok(

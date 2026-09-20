@@ -874,7 +874,7 @@ cross join lateral private.complete_sourcing_chat_turn(
   null::text, null::text,
   '[]'::jsonb,
   '{"reply":"ok","assumptions":[],"spec":null}'::jsonb,
-  10, 5, 0, null::jsonb
+  10, 5, 0, null::jsonb, '[]'::jsonb
 ) as completed
 limit 1;
 

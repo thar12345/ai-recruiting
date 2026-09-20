@@ -39,7 +39,7 @@ select is(
       ),
       pg_catalog.to_regprocedure(
         'private.complete_sourcing_chat_turn(uuid,uuid,uuid,jsonb,text,text,'
-        || 'text,jsonb,jsonb,integer,integer,integer,jsonb)'
+        || 'text,jsonb,jsonb,integer,integer,integer,jsonb,jsonb)'
       )
     )
   ),
@@ -57,7 +57,7 @@ select is(
       array[
         'private.record_sourcing_chat_turn_progress(uuid,uuid,text,text,integer,integer)',
         'private.complete_sourcing_chat_turn(uuid,uuid,uuid,jsonb,text,text,'
-          || 'text,jsonb,jsonb,integer,integer,integer,jsonb)'
+          || 'text,jsonb,jsonb,integer,integer,integer,jsonb,jsonb)'
       ]
     ) as signatures(signature)
     where pg_catalog.has_function_privilege(
@@ -81,7 +81,7 @@ select ok(
       array[
         'private.record_sourcing_chat_turn_progress(uuid,uuid,text,text,integer,integer)',
         'private.complete_sourcing_chat_turn(uuid,uuid,uuid,jsonb,text,text,'
-          || 'text,jsonb,jsonb,integer,integer,integer,jsonb)'
+          || 'text,jsonb,jsonb,integer,integer,integer,jsonb,jsonb)'
       ]
     ) as signatures(signature)
     where pg_catalog.has_function_privilege(
@@ -360,7 +360,8 @@ select throws_ok(
       '{"filters":[{"field":"current_title","mode":"include","values":["Founding Account Executive"],"companyIds":null,"min":null,"max":null,"radiusKm":null}],"ranking":[],"sort":"stable"}'::jsonb,
       'I set up a search.', 'Current title includes Founding Account Executive',
       'No ranking criteria yet.', '[]'::jsonb, '{}'::jsonb, 10, 5, 0,
-      '{"matchCount":1240,"matchCountRelation":null,"samples":[{},{},{},{},{},{}]}'::jsonb
+      '{"matchCount":1240,"matchCountRelation":null,"samples":[{},{},{},{},{},{}]}'::jsonb,
+      '[]'::jsonb
     )
   $$,
   '22023',
@@ -378,7 +379,8 @@ select throws_ok(
       null::jsonb,
       'Should this include contractors, or full-time only?', null::text,
       null::text, '[]'::jsonb, '{}'::jsonb, 10, 5, 0,
-      '{"matchCount":1240,"matchCountRelation":null,"samples":[]}'::jsonb
+      '{"matchCount":1240,"matchCountRelation":null,"samples":[]}'::jsonb,
+      '[]'::jsonb
     )
   $$,
   '22023',
@@ -395,7 +397,8 @@ select is(
       '{"filters":[{"field":"current_title","mode":"include","values":["Founding Account Executive"],"companyIds":null,"min":null,"max":null,"radiusKm":null}],"ranking":[],"sort":"stable"}'::jsonb,
       'I set up a search.', 'Current title includes Founding Account Executive',
       'No ranking criteria yet.', '[]'::jsonb, '{}'::jsonb, 10, 5, 0,
-      '{"matchCount":1240,"matchCountRelation":null,"samples":[{"fullName":"Fake Preview Person","currentTitle":"Founding Account Executive","currentCompanyName":"Fake Fintech Co","linkedinUrl":"https://www.linkedin.com/in/fake-preview-person"}]}'::jsonb
+      '{"matchCount":1240,"matchCountRelation":null,"samples":[{"fullName":"Fake Preview Person","currentTitle":"Founding Account Executive","currentCompanyName":"Fake Fintech Co","linkedinUrl":"https://www.linkedin.com/in/fake-preview-person"}]}'::jsonb,
+      '[]'::jsonb
     ) as completed
     limit 1
   ),
@@ -477,8 +480,8 @@ select is(
       and prompt_row.activated_at is not null
       and prompt_row.retired_at is null
   ),
-  '7:openai:gpt-5.6-luna',
-  'the active prompt is version 7 on the reviewed provider and model, after F11 retires v6'
+  '8:openai:gpt-5.6-luna',
+  'the active prompt is version 8 on the reviewed provider and model, after F12 retires v7'
 );
 
 select ok(
