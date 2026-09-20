@@ -57,10 +57,24 @@ export interface SourcingCanaryCasePlan {
  * its own admission ledger enforces the reservation regardless of what a
  * dispatched call actually reports back. */
 export const sourcingCanaryPreviewPeopleWorstCaseCredits = 0.3;
-export const sourcingCanaryFindCompaniesWorstCaseCredits = 0.5;
+// Twenty-five rows (the tool's own row cap) at 0.03 credit per result.
+export const sourcingCanaryFindCompaniesWorstCaseCredits = 0.75;
 export const sourcingCanaryRunSearchWorstCaseCredits = 3;
 
 const turnToolCallLimit = 8; // sourcingChatToolMaximumCallsPerTurn
+// Token bounds follow the adapters' own hard maxima rather than an expected
+// figure, because usage is summed across rounds: a turn is at most four tool
+// rounds plus a forced final round, each capped at 6,000 output tokens and
+// replaying every prior round's items as input. A tighter bound would fail a
+// healthy multi-round turn and end the one permitted execution early.
+const turnMaximumRequests = 5;
+const turnInputTokenLimit = turnMaximumRequests * 20_000;
+const turnOutputTokenLimit = turnMaximumRequests * 6_000;
+const turnMaximumWebSearches = 2; // sourcingChatToolMaximumWebSearchesPerTurn
+const webSearchCallUsd = 0.01;
+// Four batches, each retried locally up to three times
+// (`sourcingJudgementBatchMaxAttempts`), at the judge's 16,000-token output cap.
+const judgementMaximumRequests = 4 * 3;
 const turnCreditLimit =
   3 * sourcingCanaryPreviewPeopleWorstCaseCredits +
   sourcingCanaryFindCompaniesWorstCaseCredits;
@@ -71,19 +85,21 @@ export const sourcingCanaryCases = Object.freeze([
     crustCreditLimit: turnCreditLimit,
     expectedTool: null,
     id: "simple_turn",
-    inputTokenLimit: 8_000,
+    inputTokenLimit: turnInputTokenLimit,
     model: "gpt-5.6-luna",
-    outputTokenLimit: 2_000,
-    toolCallLimit: 0,
+    outputTokenLimit: turnOutputTokenLimit,
+    // The tools are offered on every turn, so the budget bound is the same;
+    // `expectedTool: null` is what records whether the model used one.
+    toolCallLimit: turnToolCallLimit,
   }),
   Object.freeze({
     capability: "sourcing_chat_turn",
     crustCreditLimit: turnCreditLimit,
     expectedTool: "resolve",
     id: "vague_resolve",
-    inputTokenLimit: 12_000,
+    inputTokenLimit: turnInputTokenLimit,
     model: "gpt-5.6-luna",
-    outputTokenLimit: 3_000,
+    outputTokenLimit: turnOutputTokenLimit,
     toolCallLimit: turnToolCallLimit,
   }),
   Object.freeze({
@@ -91,9 +107,9 @@ export const sourcingCanaryCases = Object.freeze([
     crustCreditLimit: turnCreditLimit,
     expectedTool: "explore_values",
     id: "vague_explore_values",
-    inputTokenLimit: 12_000,
+    inputTokenLimit: turnInputTokenLimit,
     model: "gpt-5.6-luna",
-    outputTokenLimit: 3_000,
+    outputTokenLimit: turnOutputTokenLimit,
     toolCallLimit: turnToolCallLimit,
   }),
   Object.freeze({
@@ -101,9 +117,9 @@ export const sourcingCanaryCases = Object.freeze([
     crustCreditLimit: turnCreditLimit,
     expectedTool: "find_companies",
     id: "vague_find_companies",
-    inputTokenLimit: 12_000,
+    inputTokenLimit: turnInputTokenLimit,
     model: "gpt-5.6-luna",
-    outputTokenLimit: 3_000,
+    outputTokenLimit: turnOutputTokenLimit,
     toolCallLimit: turnToolCallLimit,
   }),
   Object.freeze({
@@ -111,9 +127,9 @@ export const sourcingCanaryCases = Object.freeze([
     crustCreditLimit: turnCreditLimit,
     expectedTool: "web_search",
     id: "vague_web_search",
-    inputTokenLimit: 16_000,
+    inputTokenLimit: turnInputTokenLimit,
     model: "gpt-5.6-luna",
-    outputTokenLimit: 3_000,
+    outputTokenLimit: turnOutputTokenLimit,
     toolCallLimit: turnToolCallLimit,
   }),
   Object.freeze({
@@ -121,9 +137,9 @@ export const sourcingCanaryCases = Object.freeze([
     crustCreditLimit: turnCreditLimit,
     expectedTool: "preview_people",
     id: "vague_preview_people",
-    inputTokenLimit: 12_000,
+    inputTokenLimit: turnInputTokenLimit,
     model: "gpt-5.6-luna",
-    outputTokenLimit: 3_000,
+    outputTokenLimit: turnOutputTokenLimit,
     toolCallLimit: turnToolCallLimit,
   }),
   Object.freeze({
@@ -131,9 +147,9 @@ export const sourcingCanaryCases = Object.freeze([
     crustCreditLimit: turnCreditLimit,
     expectedTool: "preview_people",
     id: "zero_result_repair",
-    inputTokenLimit: 16_000,
+    inputTokenLimit: turnInputTokenLimit,
     model: "gpt-5.6-luna",
-    outputTokenLimit: 4_000,
+    outputTokenLimit: turnOutputTokenLimit,
     toolCallLimit: turnToolCallLimit,
   }),
   Object.freeze({
@@ -141,12 +157,11 @@ export const sourcingCanaryCases = Object.freeze([
     crustCreditLimit: sourcingCanaryRunSearchWorstCaseCredits,
     expectedTool: null,
     id: "run_100_with_judgement",
-    // Four judgement batches of twenty-five profiles each, one OpenAI call
-    // per batch (`runSourcingJudgementBatchWithRetries`); the search call
+    // Four judgement batches of twenty-five profiles each; the search call
     // itself carries no token cost.
-    inputTokenLimit: 4 * 10_000,
+    inputTokenLimit: judgementMaximumRequests * 40_000,
     model: "gpt-5.6-luna",
-    outputTokenLimit: 4 * 6_000,
+    outputTokenLimit: judgementMaximumRequests * 16_000,
     toolCallLimit: 0,
   }),
 ] as const satisfies readonly SourcingCanaryCasePlan[]);
@@ -163,7 +178,10 @@ function openAiUsdWorstCase(cases: readonly SourcingCanaryCasePlan[]): number {
       sum +
       (item.inputTokenLimit * gpt56LunaPrice.input +
         item.outputTokenLimit * gpt56LunaPrice.output) /
-        1_000_000,
+        1_000_000 +
+      (item.capability === "sourcing_chat_turn"
+        ? turnMaximumWebSearches * webSearchCallUsd
+        : 0),
     0,
   );
 }
@@ -341,12 +359,14 @@ function cost(
   model: SourcingCanaryCasePlan["model"],
   inputTokens: number,
   outputTokens: number,
+  webSearches: number,
 ): number {
   void model; // only "gpt-5.6-luna" exists in this cohort today.
   return (
     (inputTokens * gpt56LunaPrice.input +
       outputTokens * gpt56LunaPrice.output) /
-    1_000_000
+      1_000_000 +
+    webSearches * webSearchCallUsd
   );
 }
 
@@ -456,29 +476,37 @@ export async function runSourcingCanary(
               item.model,
               invocation.usage.inputTokens,
               invocation.usage.outputTokens,
+              invocation.toolCounts["web_search"] ?? 0,
             )
           : null,
       semanticAccepted:
         invocation.semanticAccepted && withinBounds && expectationMet,
     });
-    const passed =
+    // A model that chose a different tool is a finding about quality, not a
+    // budget or safety failure: it is recorded and the cohort continues, so
+    // one tool choice cannot cost the only permitted execution its latency
+    // measurements. Everything else stops the run.
+    const safeToContinue =
       invocation.errorCategory === null &&
       invocation.schemaAccepted &&
-      result.semanticAccepted;
+      invocation.semanticAccepted &&
+      withinBounds;
     current = Object.freeze({
       ...current,
       cases: Object.freeze([...current.cases, result]),
-      completedAt: passed ? null : dependencies.now().toISOString(),
-      status: passed ? "running" : "failed",
+      completedAt: safeToContinue ? null : dependencies.now().toISOString(),
+      status: safeToContinue ? "running" : "failed",
     });
     await dependencies.record(current, false);
-    if (!passed) return current;
+    if (!safeToContinue) return current;
   }
 
   current = Object.freeze({
     ...current,
     completedAt: dependencies.now().toISOString(),
-    status: "passed",
+    status: current.cases.every((item) => item.semanticAccepted)
+      ? "passed"
+      : "failed",
   });
   await dependencies.record(current, false);
   return current;

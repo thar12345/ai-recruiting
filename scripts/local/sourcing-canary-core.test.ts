@@ -246,7 +246,7 @@ describe("sourcing canary core", () => {
     ]);
   });
 
-  it("fails a case whose expected tool never ran", async () => {
+  it("records a case whose expected tool never ran and still runs the rest", async () => {
     const outcomes = sourcingCanaryCases.map((item) =>
       item.id === "vague_resolve"
         ? Object.freeze({
@@ -263,8 +263,13 @@ describe("sourcing canary core", () => {
       deps.value,
     );
     assert.equal(report.status, "failed");
-    assert.equal(report.cases.at(-1)?.caseId, "vague_resolve");
-    assert.equal(report.cases.at(-1)?.semanticAccepted, false);
+    assert.equal(report.cases.length, sourcingCanaryCases.length);
+    assert.equal(deps.calls(), sourcingCanaryCases.length);
+    const missed = report.cases.filter((item) => !item.semanticAccepted);
+    assert.deepEqual(
+      missed.map((item) => item.caseId),
+      ["vague_resolve"],
+    );
   });
 
   it("fails simple_turn if a tool ran when none was expected", async () => {
@@ -285,6 +290,8 @@ describe("sourcing canary core", () => {
     );
     assert.equal(report.status, "failed");
     assert.equal(report.cases[0]?.caseId, "simple_turn");
+    assert.equal(report.cases[0]?.semanticAccepted, false);
+    assert.equal(report.cases.length, sourcingCanaryCases.length);
   });
 
   it("fails a case whose usage exceeds its pinned bounds", async () => {

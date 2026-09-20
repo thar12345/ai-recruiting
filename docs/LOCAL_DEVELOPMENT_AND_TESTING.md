@@ -326,8 +326,11 @@ one `run_100_with_judgement` case driving `runSourcingRun` and four
 `runSourcingJudgementBatchWithRetries` batches over a fixed, hand-written
 100-row spec. Every paid Crust call is gated by the canary's own
 conservative per-call credit ledger immediately in front of the provider
-port, and the cohort stops at the first case whose expected tool
-never ran or whose returned usage exceeded its pinned bound.
+port. The cohort stops at the first case that errors, fails its schema or
+semantic check, or returns usage beyond its pinned bound. A case whose
+expected tool never ran is recorded as not accepted and the cohort continues,
+so one tool choice cannot cost the single permitted execution its latency
+measurements; the report still ends `failed`.
 
 **This canary has not been executed.** No `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json`
 exists, and none should be created without a separate, explicit owner

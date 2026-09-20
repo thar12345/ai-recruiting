@@ -901,8 +901,10 @@ tool ports and a fake sender.
    topology, running consumers, prompt/hash drift, a non-empty sourcing
    job/outbox backlog, a missing credential, prior evidence, or insufficient
    budget in either reservation before dispatch. The cohort stops at the
-   first case whose expected tool never ran, whose returned usage exceeded
-   its pinned bound, or whose schema/semantic check failed.
+   first case that errors, returns usage beyond its pinned bound, or fails
+   its schema/semantic check. A case whose expected tool never ran is
+   recorded as not accepted and the cohort continues; the report still ends
+   `failed`.
 5. On completion (pass or stop), inspect
    `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json` by hand: it is metadata only
    (identifiers, timestamps, tool names and counts, token usage, credits,
