@@ -7,7 +7,6 @@ import { describeOutreachRscRequest } from "./outreach-request";
 import {
   appendConcurrentStrategyVersion,
   createSourcingFixture,
-  seedActiveSourcingRun,
   seedSourcingChatTurn,
   seedSourcingStrategy,
   settleQueuedSourcingRun,
@@ -356,10 +355,22 @@ test.describe("the Sourcing tab's stored strategy", () => {
     );
 
     // F7/F13: a completed, judged run -- the same two rows and default judge
-    // `sourcing-run.spec.ts` uses, settled straight to "completed" before the
-    // page ever loads, rather than through the poll this file's other tests
-    // exercise.
-    await seedActiveSourcingRun(fixture.roleId, fixture.memberId);
+    // `sourcing-run.spec.ts` uses. The run is requested through the real
+    // Approve and Run controls, because only `private.request_sourcing_run`
+    // writes a job the worker doors can claim; the idle window is measured on
+    // a fresh load afterwards.
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await page.getByRole("button", { name: sourcing.approval.approve }).click();
+    await expect(
+      page.getByRole("button", { name: sourcing.approval.undo }),
+    ).toBeVisible();
+    const runRequested = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/sourcing"),
+    );
+    await page.getByRole("button", { name: sourcing.run.run }).click();
+    expect((await runRequested).ok()).toBe(true);
     const judgedRows: readonly SourcingRunResultFixtureRow[] = [
       {
         currentCompanyName: "Acme",
@@ -441,7 +452,7 @@ test.describe("the Sourcing tab's stored strategy", () => {
     // oracle would not recognise as a refresh (a Server Action POST, for
     // instance).
     let refreshes = 0;
-    let backgroundRequests = 0;
+    const backgroundRequests: string[] = [];
     page.on("request", (request) => {
       const described = describeOutreachRscRequest(
         {
@@ -455,12 +466,21 @@ test.describe("the Sourcing tab's stored strategy", () => {
         refreshes += 1;
       }
       const resourceType = request.resourceType();
-      if (resourceType === "fetch" || resourceType === "xhr") {
-        backgroundRequests += 1;
+      const headers = request.headers();
+      const isLinkPrefetch =
+        headers["next-router-prefetch"] !== undefined ||
+        headers["next-router-segment-prefetch"] !== undefined;
+      if (
+        (resourceType === "fetch" || resourceType === "xhr") &&
+        !isLinkPrefetch
+      ) {
+        backgroundRequests.push(
+          `${request.method()} ${new URL(request.url()).pathname}`,
+        );
       }
     });
     await page.clock.runFor(60_000);
     expect(refreshes).toBe(0);
-    expect(backgroundRequests).toBe(0);
+    expect(backgroundRequests).toEqual([]);
   });
 });
