@@ -2066,7 +2066,7 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
   }
 });
 
-test("scoped staging maintenance accepts only its exact source and reviewed forward floors", async () => {
+test("scoped staging maintenance refuses once the checked head passes its release", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20260914020000";
   let floor = "20260908022000";
@@ -2108,15 +2108,12 @@ test("scoped staging maintenance accepts only its exact source and reviewed forw
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
-    await assert.doesNotReject(() =>
-      verifyHostedReleaseCompatibility(config, inventory, false, false, true),
-    );
-    foundationPresent = false;
-    await assert.rejects(() =>
-      verifyHostedReleaseCompatibility(config, inventory, false, false, true),
-    );
-    foundationPresent = true;
+    // The bridge was reviewed for the transition that ends at the scoped
+    // Sending acceptance revision. The sourcing chat tool revisions merged
+    // above it, so every source it once accepted is refused until an operator
+    // reviews the transition that ends at the current checked head.
     for (const [nextRevision, nextFloor] of [
+      ["20260914020000", "20260908022000"],
       ["20260915090000", "20260908022000"],
       ["20260916140000", "20260916140000"],
       ["20260917042941", "20260917042941"],
@@ -2128,10 +2125,15 @@ test("scoped staging maintenance accepts only its exact source and reviewed forw
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;
-      await assert.doesNotReject(() =>
+      await assert.rejects(() =>
         verifyHostedReleaseCompatibility(config, inventory, false, false, true),
       );
     }
+    foundationPresent = false;
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, false, true),
+    );
+    foundationPresent = true;
     revision = "20260914020000";
     floor = "20260908022000";
     await assert.rejects(() =>

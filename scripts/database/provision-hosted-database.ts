@@ -376,10 +376,15 @@ export async function verifyHostedReleaseCompatibility(
     ].filter(Boolean).length > 1
   )
     fail();
+  // The bridge is pinned to the one release it was reviewed for. The checked
+  // head is read through widened locals so this stays a runtime refusal once
+  // the head moves past that release, rather than narrowing to a comparison
+  // TypeScript can prove impossible and quietly drop.
+  const checkedHead: string = MAX_SCHEMA_REVISION;
+  const checkedFloor: string = MINIMUM_RUNTIME_SCHEMA_REVISION;
   if (
     scopedSendingContractBridge &&
-    (MAX_SCHEMA_REVISION !== "20260920010000" ||
-      MINIMUM_RUNTIME_SCHEMA_REVISION !== "20260920010000")
+    (checkedHead !== "20260920010000" || checkedFloor !== "20260920010000")
   )
     fail();
   const versions = inventory.map(({ version }) => version);
