@@ -177,6 +177,36 @@ context for **ranking**; the agent may suggest a filter from them but never appl
   overall tool-loop deadline are unchanged; whether a hosted search materially changes a vague turn's
   observed latency (the 15-30 second target the plan's Success measures name) is unmeasured, since no
   live recording ran for this tool -- left to F14 alongside the rest of the corpus's latency table.
+- F13 (PRO-263): an ineligible run result (duplicate, suppressed) is never judged and keeps its F7
+  code score without a "not fully scored" marker -- the ticket's own acceptance names "eligible
+  results" only, so this is by design, not a gap.
+- F13 (PRO-263): a row a permanently failed batch never reached carries a code-only `match_score`
+  computed over a smaller denominator (signal criteria alone) than a blended row's (signal plus
+  judgement); the two are not on a comparable scale, which is the ticket's own accepted trade-off
+  for letting the run complete rather than blocking on a stuck batch.
+- F13 (PRO-263): no live OpenAI call was made in this implementing session -- `pnpm check`,
+  `pnpm check:foundation` (pgTAP suite 155, drift, the recovery drill, `pnpm test:integration` with
+  `FakeSourcingProfileJudge`) and a provider-free Playwright case all exercise the real doors and the
+  real blend against a fake judge. Latency, cost and real model quality on the seeded
+  `sourcing_profile_judgement` v1 prompt are unmeasured, left to a future live canary (mirroring
+  F14's own role for the chat agent).
+- F13 (PRO-263): the judgement evaluation corpus
+  (`packages/integrations/test/sourcing-profile-judgement-evaluation.test.ts` and its
+  `provisional_hand_authored` fixture) replays four hand-authored cases -- clear met, clear not, a
+  thin profile answered `not_enough_evidence`, and an injection inside a profile headline -- through
+  the real adapter with a fake sender and then the real `runSourcingJudgementBatch` guard and code
+  blend. Adversarial variants made by mutating the recorded output (an invented ref, an extra or
+  duplicated criterion, a model-supplied score, a missing profile) are refused as
+  `sourcing_profile_judgement_output_invalid` with nothing persisted. No recorder script exists for
+  this capability yet; a live recording is left to the same future canary.
+- F13 (PRO-263): a batch's retries run inside its own `score-judgement-batch-${i}` step
+  (`runSourcingJudgementBatchWithRetries`, three attempts) rather than as Inngest step retries, so
+  no expected failure ever throws and no profile or criterion text can reach a persisted step error.
+  The function's `retries: 3` covers only a crash in the begin or finalize step.
+- F13 (PRO-263): the adapter's `max_output_tokens` is 16,000, not the reply classifier's 4,000: a
+  batch of twenty-five profiles with a reason and one explanation per criterion, plus reasoning
+  tokens, would truncate at the smaller budget. The figure is an estimate until a live batch is
+  measured.
 
 ## Scope
 
@@ -341,7 +371,7 @@ D  judgement ranking, hardening                                                 
 | F10 | Tool `explore_values`: the agent learns the dataset's real vocabulary                               | `feat/sourcing-agent-explore-values-tool` | `feat/sourcing-agent-preview-people-tool`           | `284abf1c` | F9         | TBD   | In progress | N/A  | PRO-260  |
 | F11 | Tool `find_companies`: any kind of company becomes an explicit, editable list                       | `feat/sourcing-agent-find-companies-tool` | `feat/sourcing-agent-explore-values-tool`           | `274e682a` | F10        | TBD   | In progress | N/A  | PRO-261  |
 | F12 | Tool `web_search`: facts outside the dataset, always resolved before use                            | `feat/sourcing-agent-web-search-tool`     | `feat/sourcing-agent-find-companies-tool` (PR #545) | `6c2ac24e` | F11        | TBD   | In progress | N/A  | PRO-262  |
-| F13 | Judgement criteria scored in batches and blended into the rank by code                              | TBD                                       | F12                                                 | TBD        | F12        | TBD   | Planned     | N/A  | PRO-263  |
+| F13 | Judgement criteria scored in batches and blended into the rank by code                              | `feat/sourcing-judgement-ranking`         | `main` (post-F12's merge, PR #541)                  | `ab9a358a` | F12        | TBD   | In progress | N/A  | PRO-263  |
 | F14 | Live canary, latency measurement, final documentation pass                                          | TBD                                       | F13                                                 | TBD        | F13        | TBD   | Planned     | N/A  | PRO-264  |
 
 Why this order:
@@ -378,11 +408,11 @@ shared local and provider state.
 | Path or resource                                             | Writers/users               | Conflict or side effect                                         | Coordination rule                                | Owner |
 | ------------------------------------------------------------ | --------------------------- | --------------------------------------------------------------- | ------------------------------------------------ | ----- |
 | `supabase/migrations`, Prisma projection, runtime floor      | F2, F3, F4, F5, F6, F7, F13 | Revision ordering against other lanes landing on `main`         | Rebase and re-stamp the revision before merge.   | TBD   |
-| `packages/contracts/src/outbox-events.ts`                    | F3, F6                      | Registry and union edits by other lanes                         | Rebase.                                          | TBD   |
+| `packages/contracts/src/outbox-events.ts`                    | F3, F6, F13                 | Registry and union edits by other lanes                         | Rebase.                                          | TBD   |
 | `apps/web/src/features/roles/components/sourcing-screen.tsx` | F2 onward                   | One large client component                                      | F2 splits it; later features own separate files. | TBD   |
 | `apps/web/messages/en.json`                                  | Most features               | Shared copy file                                                | Rebase; keep keys under `Product.Role.sourcing`. | TBD   |
 | Local Supabase, fixed ports, Docker state                    | All                         | `pnpm check:foundation` resets local data                       | Serialize destructive runs across worktrees.     | TBD   |
-| Crustdata and OpenAI accounts                                | F9, F11, F14                | Paid calls during fixture capture, filter probes and the canary | Owner-approved, bounded, synthetic inputs only.  | Owner |
+| Crustdata and OpenAI accounts                                | F9, F11, F13, F14           | Paid calls during fixture capture, filter probes and the canary | Owner-approved, bounded, synthetic inputs only.  | Owner |
 
 ## Validation evidence
 
