@@ -178,15 +178,30 @@ export function createOpenAISourcingProfileJudgeFromSender(
   });
 }
 
-export function createOpenAISourcingProfileJudge(
+/**
+ * The real, narrow Responses sender alone, with no port wrapped around it.
+ * F14 (PRO-264)'s sourcing canary needs exactly this -- a thin per-round
+ * timing wrapper around the real sender -- and has no other way to build one
+ * without importing the raw `openai` client type itself from a script
+ * outside this package.
+ */
+export function createOpenAISourcingProfileJudgeSender(
   apiKey: string,
-): SourcingProfileJudgePort {
+): SourcingProfileJudgeOpenAIResponseSender {
   const client = new OpenAI({
     apiKey,
     maxRetries: 0,
     timeout: timeoutMilliseconds,
   });
-  return createOpenAISourcingProfileJudgeFromSender({
+  return Object.freeze({
     create: (body, options) => client.responses.create(body, options),
   });
+}
+
+export function createOpenAISourcingProfileJudge(
+  apiKey: string,
+): SourcingProfileJudgePort {
+  return createOpenAISourcingProfileJudgeFromSender(
+    createOpenAISourcingProfileJudgeSender(apiKey),
+  );
 }
