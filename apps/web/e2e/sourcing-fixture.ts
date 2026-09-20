@@ -820,6 +820,7 @@ export async function settleSourcingChatTurn(
   agentReply: string,
   assumptions: readonly string[] = [],
   preview: unknown = null,
+  webSources: unknown = [],
 ): Promise<void> {
   return withWorkerClient(
     "provena_e2e_sourcing_chat_turn_settle",
@@ -843,7 +844,7 @@ export async function settleSourcingChatTurn(
         const completed = await worker.query<{ outcome: string }>(
           `select outcome from private.complete_sourcing_chat_turn(
            $1::uuid, $2::uuid, $3::uuid, $4::jsonb, $5::text, $6::text,
-           $7::text, $8::jsonb, '{}'::jsonb, 0, 0, 0, $9::jsonb
+           $7::text, $8::jsonb, '{}'::jsonb, 0, 0, 0, $9::jsonb, $10::jsonb
          )`,
           [
             jobId,
@@ -855,6 +856,7 @@ export async function settleSourcingChatTurn(
             criteriaDisplayText,
             JSON.stringify(assumptions),
             preview === null ? null : JSON.stringify(preview),
+            JSON.stringify(webSources),
           ],
         );
         if (
@@ -1205,6 +1207,7 @@ export async function completeClaimedSourcingChatTurn(
   agentReply: string,
   assumptions: readonly string[] = [],
   preview: unknown = null,
+  webSources: unknown = [],
 ): Promise<void> {
   return withWorkerClient(
     "provena_e2e_sourcing_chat_turn_complete_claimed",
@@ -1214,7 +1217,7 @@ export async function completeClaimedSourcingChatTurn(
         const completed = await worker.query<{ outcome: string }>(
           `select outcome from private.complete_sourcing_chat_turn(
            $1::uuid, $2::uuid, $3::uuid, $4::jsonb, $5::text, $6::text,
-           $7::text, $8::jsonb, '{}'::jsonb, 0, 0, 0, $9::jsonb
+           $7::text, $8::jsonb, '{}'::jsonb, 0, 0, 0, $9::jsonb, $10::jsonb
          )`,
           [
             jobId,
@@ -1226,6 +1229,7 @@ export async function completeClaimedSourcingChatTurn(
             criteriaDisplayText,
             JSON.stringify(assumptions),
             preview === null ? null : JSON.stringify(preview),
+            JSON.stringify(webSources),
           ],
         );
         if (

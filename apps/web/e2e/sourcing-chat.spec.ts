@@ -357,6 +357,96 @@ test.describe("the Sourcing tab's chat", () => {
     ).toBeVisible();
   });
 
+  test("F12 (PRO-262): a settled web_search turn shows its consulted sources and a resolved company chip that survives reload", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find engineers at YC W21 companies",
+    );
+
+    const webSearchSpec = Object.freeze({
+      filters: Object.freeze([
+        Object.freeze({
+          companyIds: Object.freeze([900_401]),
+          field: "past_company",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: Object.freeze(["Fake Mercury Co"]),
+        }),
+      ]),
+      ranking: Object.freeze([]),
+      sort: "stable",
+    });
+    const webSources = Object.freeze([
+      Object.freeze({
+        title: "YC W21 batch",
+        url: "https://www.ycombinator.com/companies?batch=W21",
+      }),
+      Object.freeze({ title: null, url: "https://example.com/w21-recap" }),
+    ]);
+
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await settleSourcingChatTurn(
+      turn.jobId,
+      webSearchSpec,
+      "Past company includes Fake Mercury Co",
+      "No ranking criteria yet.",
+      "I searched the web for the YC W21 batch and resolved Fake Mercury Co.",
+      [],
+      null,
+      webSources,
+    );
+    await page.clock.runFor(2_100);
+
+    await expect(
+      page.getByText(
+        "I searched the web for the YC W21 batch and resolved Fake Mercury Co.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByText(sourcing.chat.webSources.label, { exact: true }),
+    ).toBeVisible();
+    const titledSourceLink = page.getByRole("link", {
+      name: sourcing.chat.webSources.linkLabel.replace(
+        "{title}",
+        "YC W21 batch",
+      ),
+    });
+    await expect(titledSourceLink).toBeVisible();
+    await expect(titledSourceLink).toHaveAttribute(
+      "href",
+      "https://www.ycombinator.com/companies?batch=W21",
+    );
+    await expect(
+      page.getByRole("link", {
+        name: sourcing.chat.webSources.linkLabel.replace(
+          "{title}",
+          "example.com",
+        ),
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Fake Mercury Co", { exact: true }),
+    ).toBeVisible();
+
+    await page.reload();
+    await expect(
+      page.getByText(sourcing.chat.webSources.label, { exact: true }),
+    ).toBeVisible();
+    await expect(titledSourceLink).toBeVisible();
+    await expect(
+      page.getByText("Fake Mercury Co", { exact: true }),
+    ).toBeVisible();
+  });
+
   test("F9 (PRO-259): a turn with no kept preview shows no sample list", async ({
     page,
     syntheticSession,

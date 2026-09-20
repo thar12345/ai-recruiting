@@ -424,6 +424,7 @@ function turnSnapshot(
     progressLabel: "drafting_filters",
     resultVersionId: versionId,
     status: "succeeded",
+    webSources: [],
     ...overrides,
   });
 }
