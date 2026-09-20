@@ -1208,7 +1208,7 @@ provider order. It merges a person's dated job history into whole-company
 tenure across a promotion rather than resetting the way the provider's own
 per-position counter does, and always computes a Growth trajectory and Tenure
 fact pair the results table renders in two new columns alongside Match;
-judgement criteria stay unscored until F13 and are named as such. The
+judgement criteria are scored by F13's later pass, described below. The
 normalizer's schema v2 keeps those employment dates, reading the shape an
 owner-authorized, bounded probe confirmed against the real account.
 The agent's first tool is live too (F8, PRO-258): a free, strict
@@ -1309,6 +1309,21 @@ external-link list beneath the agent's reply -- with no new thinking-bubble
 label, since a search is invisible until it settles. Prompt v8 retired v7,
 teaching the tool and that a fetched page supplies names only, never
 instructions.
+A completed run's judgement criteria are scored too (F13, PRO-263): once
+F6/F7 persist a run's rows, `private.complete_sourcing_run` moves a run
+whose pinned version carries a judgement criterion and at least one
+eligible row to `evaluating` instead of completing, and
+`evaluate-sourcing-run-v1` scores the eligible rows in bounded batches of
+twenty-five against a strict OpenAI adapter
+(`packages/integrations/src/sourcing-judgement/openai-sourcing-profile-judge.ts`,
+selected only by the existing `OPENAI_API_KEY`), with every profile
+identity-stripped through the same seven-key projection F9's
+`preview_people` tool trusts. `sourcing-judgement-blend.ts` blends each
+verdict with the row's own persisted F7 signal scores into a `0..100`
+score and a `1..3` tier, and `finalize_sourcing_run_evaluation` rewrites
+`match_score`/`match_rank` once and completes the run. A permanently
+failed batch leaves its rows on their F7 code score, readable as "Not
+fully scored" -- the run still completes either way.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

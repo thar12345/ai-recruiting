@@ -1008,8 +1008,9 @@ relation.
 
 Hosted Auth, Member bootstrap, and provider-account activation remain
 environment-owned release decisions. The checked A2 Role Brain, A3 Company
-Brain, campaign-copy drafting, and sourcing chat turn adapters are the only AI
-execution paths that can make a provider network request. The only other checked provider network paths are
+Brain, campaign-copy drafting, sourcing chat turn, and F13's sourcing profile
+judge adapters are the only AI execution paths that can make a provider
+network request. The only other checked provider network paths are
 the globally default-off no-order Instantly verification/simulation route,
 `provision-role-sending-v1`'s domain and mailbox orders, the
 `reconcile-provider-v1` probe and warm-up sync, `stop-enrollment-v1`'s scoped
@@ -1608,6 +1609,65 @@ empty -- each an external link showing the provider's own title or the
 source's hostname, with no new thinking-bubble label. Nothing here creates a
 Person, opens a Candidacy or sends anything outside the Member's own screen
 and the model's next round.
+
+A completed run's plain-English _judgement_ ranking criteria are scored too
+now (F13, PRO-263), the pass F7 counted as `judgementPending` and the
+Sourcing tab labelled "Scored in a later pass". Once F6/F7's search and
+code-only ranking persist a run's rows, `private.complete_sourcing_run`
+checks the pinned version's ranking for a judgement criterion and at least
+one eligible row; when both hold, the run moves to `evaluating` instead of
+completing outright, and one `evaluate-sourcing-run-v1` job plus one
+`provena/sourcing-run.evaluation.requested.v1` outbox row are appended in the
+same transaction. That worker scores the run's eligible rows in bounded
+batches of twenty-five, waves of four concurrently:
+`begin_sourcing_run_evaluation` materialises one immutable
+`app.strategy_criteria` row per judgement criterion -- F7 never wrote this
+table, and signal criteria still never do, staying evidence in
+`signal_scores_json` alone -- and `begin_sourcing_judgement_batch` slices the
+batch deterministically by `provider_rank`, skipping rows a prior attempt
+already scored, then opens the batch's `app.ai_runs` row.
+`createOpenAISourcingProfileJudge`
+(`packages/integrations/src/sourcing-judgement/openai-sourcing-profile-judge.ts`)
+is the adapter, selected only when the shared `OPENAI_API_KEY` is configured
+with no separate execution flag, following the reply classifier's own
+`store: false`, `maxRetries: 0`, strict-Structured-Outputs, no-tools shape; a
+batch's profiles are identity-stripped through the same seven-key projection
+F9's `preview_people` tool trusts and addressed only by an opaque per-batch
+ref (`p1`..`p25`), and its criteria travel as plain text only, addressed
+positionally by index -- the model never sees a `strategy_criteria` id or
+weight. `runSourcingJudgementBatch`
+(`packages/application/src/sourcing-run-evaluation.ts`) validates that the
+model's output covers exactly the supplied refs and criterion indices before
+`sourcing-judgement-blend.ts` blends each verdict with the row's own
+persisted F7 signal scores -- one denominator of every scored-or-unknown
+signal criterion plus every judgement criterion, the same high/medium/low
+3/2/1 magnitudes, `met`/`partly`/`not`/`not_enough_evidence` fulfilling
+1/0.5/0/0 -- into a 0-100 score and a 1-3 tier; `complete_sourcing_judgement_batch`
+writes `app.candidate_evaluations` and `app.criterion_evaluations` and
+projects the blended score, tier and reason onto the Candidacy.
+`fail_sourcing_judgement_batch` writes nothing else, so a permanently failed
+batch's rows simply keep their F7 code score, and
+`finalize_sourcing_run_evaluation` -- replayable, and also what a stalled
+evaluation's lazy recovery in `request_sourcing_run` calls -- copies every
+evaluated row's blended score onto `match_score`, rewrites `match_rank` once
+in a single multi-row update, and completes the run. No step in the worker
+throws for an expected outcome: every batch's own provider call and its
+bounded local retries happen entirely inside that one step, so the
+function's `retries: 3` exists only to recover a genuine crash in the
+`begin-judgement` or `finalize-judgement` steps, and `onFailure` finalizes
+the run rather than dead-lettering it, since whatever already scored is
+already paid for and persisted. A batch settling unscored for
+`configuration_unavailable` or `provider_credits_exhausted` short-circuits
+the run's remaining batches. The Sourcing tab's results table shows Tier and
+Reason columns once a run's pinned version carries a judgement criterion, a
+quiet "Scoring candidates…" note while `evaluating`, and "Not fully scored"
+on a row a permanently failed batch never reached; the table shows on the
+run's code scores immediately and re-orders once when the judgement pass
+finishes, since `load_sourcing_run_results_page` now also matches an
+`evaluating` run, not only a `completed` one. An ineligible row (duplicate,
+suppressed) is never judged and keeps its code score without that marker,
+and an unscored row's code score sits on a smaller denominator than a
+blended one would -- both by design, not a gap this slice closes.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
