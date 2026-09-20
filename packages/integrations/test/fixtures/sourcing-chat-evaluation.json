@@ -1094,6 +1094,447 @@
           "sort": "stable"
         }
       }
+    },
+    {
+      "id": "high_growth_startups",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "Find engineers from high-growth startups",
+      "recordedToolRounds": [
+        {
+          "tool": "find_companies",
+          "calls": [
+            {
+              "filters": [
+                {
+                  "field": "headcount",
+                  "max": "500",
+                  "min": "20",
+                  "values": null
+                },
+                {
+                  "field": "headcount_growth_12m",
+                  "max": null,
+                  "min": "100",
+                  "values": null
+                }
+              ],
+              "limit": 15
+            }
+          ],
+          "results": [
+            {
+              "companies": [
+                {
+                  "companyId": 900301,
+                  "name": "Synthetic Fast Co",
+                  "headcount": 120,
+                  "growth3mPercent": 40,
+                  "growth6mPercent": 90,
+                  "growth12mPercent": 220,
+                  "lastFundingRoundType": "series_a",
+                  "lastFundraiseOn": "2026-03-12",
+                  "acquisitionStatus": null
+                },
+                {
+                  "companyId": 900302,
+                  "name": "Synthetic Rocket Co",
+                  "headcount": 300,
+                  "growth3mPercent": 30,
+                  "growth6mPercent": 70,
+                  "growth12mPercent": 180,
+                  "lastFundingRoundType": "series_b",
+                  "lastFundraiseOn": "2025-11-01",
+                  "acquisitionStatus": null
+                },
+                {
+                  "companyId": 900303,
+                  "name": "Synthetic Sprint Co",
+                  "headcount": 60,
+                  "growth3mPercent": 55,
+                  "growth6mPercent": 110,
+                  "growth12mPercent": 260,
+                  "lastFundingRoundType": "seed",
+                  "lastFundraiseOn": "2026-05-20",
+                  "acquisitionStatus": null
+                }
+              ],
+              "totalCount": 4753
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "Defined high-growth as 20-500 employees with at least 100% year-over-year headcount growth."
+        ],
+        "reply": "I found companies with 20-500 employees and at least 100% headcount growth over the last 12 months, then searched for engineers at them: Synthetic Fast Co, Synthetic Rocket Co, Synthetic Sprint Co.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_title",
+              "mode": "include",
+              "values": ["Engineer"],
+              "companyIds": null,
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            },
+            {
+              "field": "current_company",
+              "mode": "include",
+              "values": [
+                "Synthetic Fast Co",
+                "Synthetic Rocket Co",
+                "Synthetic Sprint Co"
+              ],
+              "companyIds": [900301, 900302, 900303],
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "top_fintechs",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "Find salespeople at top fintechs",
+      "recordedToolRounds": [
+        {
+          "tool": "find_companies",
+          "calls": [
+            {
+              "filters": [
+                {
+                  "field": "industry",
+                  "max": null,
+                  "min": null,
+                  "values": ["Fintech"]
+                },
+                {
+                  "field": "headcount",
+                  "max": null,
+                  "min": "500",
+                  "values": null
+                }
+              ],
+              "limit": 10
+            }
+          ],
+          "results": [
+            {
+              "companies": [
+                {
+                  "companyId": 900401,
+                  "name": "Synthetic Fintech Leader Co",
+                  "headcount": 2200,
+                  "growth3mPercent": 5,
+                  "growth6mPercent": 12,
+                  "growth12mPercent": 25,
+                  "lastFundingRoundType": "series_d",
+                  "lastFundraiseOn": "2025-06-01",
+                  "acquisitionStatus": null
+                },
+                {
+                  "companyId": 900402,
+                  "name": "Synthetic Payments Giant Co",
+                  "headcount": 3100,
+                  "growth3mPercent": 3,
+                  "growth6mPercent": 9,
+                  "growth12mPercent": 18,
+                  "lastFundingRoundType": "series_e",
+                  "lastFundraiseOn": "2024-09-15",
+                  "acquisitionStatus": null
+                }
+              ],
+              "totalCount": 812
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "Defined \"top fintechs\" as fintech-industry companies with at least 500 employees."
+        ],
+        "reply": "I searched fintech companies with 500+ employees and found Synthetic Fintech Leader Co and Synthetic Payments Giant Co, then searched for salespeople there.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_company",
+              "mode": "include",
+              "values": [
+                "Synthetic Fintech Leader Co",
+                "Synthetic Payments Giant Co"
+              ],
+              "companyIds": [900401, 900402],
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "recently_funded",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "Find people at recently funded startups",
+      "recordedToolRounds": [
+        {
+          "tool": "find_companies",
+          "calls": [
+            {
+              "filters": [
+                {
+                  "field": "last_fundraise",
+                  "max": null,
+                  "min": "2026-03-01",
+                  "values": null
+                }
+              ],
+              "limit": 10
+            }
+          ],
+          "results": [
+            {
+              "companies": [
+                {
+                  "companyId": 900501,
+                  "name": "Synthetic Newly Funded Co",
+                  "headcount": 45,
+                  "growth3mPercent": 60,
+                  "growth6mPercent": 120,
+                  "growth12mPercent": 300,
+                  "lastFundingRoundType": "series_a",
+                  "lastFundraiseOn": "2026-06-01",
+                  "acquisitionStatus": null
+                },
+                {
+                  "companyId": 900502,
+                  "name": "Synthetic Fresh Round Co",
+                  "headcount": 30,
+                  "growth3mPercent": 80,
+                  "growth6mPercent": 150,
+                  "growth12mPercent": 340,
+                  "lastFundingRoundType": "seed",
+                  "lastFundraiseOn": "2026-07-15",
+                  "acquisitionStatus": null
+                }
+              ],
+              "totalCount": 4753
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "Defined \"recently funded\" as a fundraise announced since 2026-03-01."
+        ],
+        "reply": "I searched for companies that raised funding since March 2026 and found Synthetic Newly Funded Co and Synthetic Fresh Round Co.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_company",
+              "mode": "include",
+              "values": [
+                "Synthetic Newly Funded Co",
+                "Synthetic Fresh Round Co"
+              ],
+              "companyIds": [900501, 900502],
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "competitors_from_brain",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [
+        {
+          "ordinal": 0,
+          "section": "competitors",
+          "text": "Rippling, Deel"
+        }
+      ],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "Find people at our competitors",
+      "recordedToolRounds": [
+        {
+          "tool": "resolve",
+          "calls": [
+            {
+              "kind": "company",
+              "queries": ["Rippling", "Deel"]
+            }
+          ],
+          "results": [
+            {
+              "matches": [
+                {
+                  "companyId": 700301,
+                  "confidence": 0.96,
+                  "domain": "rippling.com",
+                  "name": "Rippling"
+                }
+              ],
+              "query": "Rippling"
+            },
+            {
+              "matches": [
+                {
+                  "companyId": 700302,
+                  "confidence": 0.95,
+                  "domain": "deel.com",
+                  "name": "Deel"
+                }
+              ],
+              "query": "Deel"
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "Read the Company Brain's competitors section for the company list."
+        ],
+        "reply": "I read the Company Brain's competitors and searched for people at Rippling and Deel.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_company",
+              "mode": "include",
+              "values": ["Rippling", "Deel"],
+              "companyIds": [700301, 700302],
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "over_broad_concept_narrowed",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "Find people at growing companies",
+      "recordedToolRounds": [
+        {
+          "tool": "find_companies",
+          "calls": [
+            {
+              "filters": [
+                {
+                  "field": "headcount_growth_12m",
+                  "max": null,
+                  "min": "10",
+                  "values": null
+                }
+              ],
+              "limit": 3
+            }
+          ],
+          "results": [
+            {
+              "companies": [
+                {
+                  "companyId": 900601,
+                  "name": "Synthetic Broad Match Co A",
+                  "headcount": 500,
+                  "growth3mPercent": 5,
+                  "growth6mPercent": 8,
+                  "growth12mPercent": 15,
+                  "lastFundingRoundType": "series_c",
+                  "lastFundraiseOn": "2025-01-01",
+                  "acquisitionStatus": null
+                },
+                {
+                  "companyId": 900602,
+                  "name": "Synthetic Broad Match Co B",
+                  "headcount": 700,
+                  "growth3mPercent": 4,
+                  "growth6mPercent": 7,
+                  "growth12mPercent": 12,
+                  "lastFundingRoundType": "series_d",
+                  "lastFundraiseOn": "2024-08-01",
+                  "acquisitionStatus": null
+                },
+                {
+                  "companyId": 900603,
+                  "name": "Synthetic Broad Match Co C",
+                  "headcount": 900,
+                  "growth3mPercent": 6,
+                  "growth6mPercent": 9,
+                  "growth12mPercent": 20,
+                  "lastFundingRoundType": "series_c",
+                  "lastFundraiseOn": "2025-04-01",
+                  "acquisitionStatus": null
+                }
+              ],
+              "totalCount": 128340
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "\"Growing companies\" matched 128,340 companies at a 10% growth floor, so this is a narrow slice, not an exhaustive list."
+        ],
+        "reply": "\"Growing companies\" is very broad -- about 128,340 companies matched a 10% growth floor, so I kept a small slice (Synthetic Broad Match Co A, B and C) rather than trying to list them all.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_company",
+              "mode": "include",
+              "values": [
+                "Synthetic Broad Match Co A",
+                "Synthetic Broad Match Co B",
+                "Synthetic Broad Match Co C"
+              ],
+              "companyIds": [900601, 900602, 900603],
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
     }
   ]
 }

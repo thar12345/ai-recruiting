@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import {
   runSourcingChatTurn,
   unavailableSourcingExploreValues,
+  unavailableSourcingFindCompanies,
   unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
   type CompleteSourcingChatTurnCommand,
@@ -11,6 +12,8 @@ import {
   type SourcingExploreValuesOutcome,
   type SourcingExploreValuesPort,
   type SourcingExploreValuesRequest,
+  type SourcingFindCompaniesOutcome,
+  type SourcingFindCompaniesPort,
   type SourcingPeoplePreviewOutcome,
   type SourcingPeoplePreviewPort,
   type SourcingResolvePort,
@@ -148,6 +151,42 @@ const fixtureSchema = z.strictObject({
                 ]),
               ),
             }),
+            // F11 (PRO-261): one `find_companies` round, its filters and the
+            // provider-shaped companies it grounds.
+            z.strictObject({
+              tool: z.literal("find_companies"),
+              calls: z.array(
+                z.strictObject({
+                  filters: z.array(
+                    z.strictObject({
+                      field: z.string().min(1),
+                      max: z.string().min(1).nullable(),
+                      min: z.string().min(1).nullable(),
+                      values: z.array(z.string().min(1)).nullable(),
+                    }),
+                  ),
+                  limit: z.number().int().min(1).max(25),
+                }),
+              ),
+              results: z.array(
+                z.strictObject({
+                  companies: z.array(
+                    z.strictObject({
+                      acquisitionStatus: z.string().nullable(),
+                      companyId: z.number().int().positive(),
+                      growth12mPercent: z.number().nullable(),
+                      growth3mPercent: z.number().nullable(),
+                      growth6mPercent: z.number().nullable(),
+                      headcount: z.number().int().nullable(),
+                      lastFundingRoundType: z.string().nullable(),
+                      lastFundraiseOn: z.string().nullable(),
+                      name: z.string().min(1),
+                    }),
+                  ),
+                  totalCount: z.number().int().nullable(),
+                }),
+              ),
+            }),
           ]),
         )
         .optional(),
@@ -276,6 +315,10 @@ type ExploreRound = Extract<
   NonNullable<EvaluationCase["recordedToolRounds"]>[number],
   { tool: "explore_values" }
 >;
+type FindCompaniesRound = Extract<
+  NonNullable<EvaluationCase["recordedToolRounds"]>[number],
+  { tool: "find_companies" }
+>;
 
 /** Plays every recorded tool round's calls as `function_call` output items,
  * one round per invocation, before answering with `recordedOutput` on the
@@ -317,11 +360,21 @@ function senderFor(testCase: EvaluationCase) {
             name: round.tool,
             type: "function_call" as const,
           }));
-        } else {
+        } else if (round.tool === "explore_values") {
           output = round.calls.map((call, index) => ({
             arguments: JSON.stringify({
               field: call.field,
               query: call.query,
+            }),
+            call_id: `eval-round-${roundIndex}-call-${index}`,
+            name: round.tool,
+            type: "function_call" as const,
+          }));
+        } else {
+          output = round.calls.map((call, index) => ({
+            arguments: JSON.stringify({
+              filters: call.filters,
+              limit: call.limit,
             }),
             call_id: `eval-round-${roundIndex}-call-${index}`,
             name: round.tool,
@@ -466,6 +519,38 @@ function explorePortFor(testCase: EvaluationCase): SourcingExploreValuesPort {
   });
 }
 
+/** F11 (PRO-261): a fake `find_companies` port that replays every recorded
+ * round's results in order, one per call, following `previewPortFor`'s own
+ * positional-queue shape exactly -- unlike `explore_values`, a
+ * `find_companies` call the real executor accepts always reaches the port
+ * (there is no "refused before any call" case here). A case with no recorded
+ * find_companies rounds gets the literal `unavailableSourcingFindCompanies`
+ * sentinel, so the tool is simply absent from the offered set. */
+function findCompaniesPortFor(
+  testCase: EvaluationCase,
+): SourcingFindCompaniesPort {
+  const rounds = (testCase.recordedToolRounds ?? []).filter(
+    (round): round is FindCompaniesRound => round.tool === "find_companies",
+  );
+  const queue = rounds.flatMap((round) => round.results);
+  if (queue.length === 0) return unavailableSourcingFindCompanies;
+  let index = 0;
+  return Object.freeze({
+    provider: "crust" as const,
+    findCompanies: async (): Promise<SourcingFindCompaniesOutcome> => {
+      const result = queue[index]!;
+      index += 1;
+      return Object.freeze({
+        companies: Object.freeze(result.companies),
+        creditsUsedMilli: null,
+        dispatched: true as const,
+        outcome: "accepted" as const,
+        totalCount: result.totalCount,
+      });
+    },
+  });
+}
+
 const clock = Object.freeze({
   now: () => new Date("2026-09-18T00:00:00.000Z"),
 });
@@ -478,6 +563,7 @@ async function runCase(testCase: EvaluationCase) {
     agent,
     {
       explore: explorePortFor(testCase),
+      findCompanies: findCompaniesPortFor(testCase),
       preview: previewPortFor(testCase),
       resolve: resolvePortFor(testCase),
     },
@@ -502,7 +588,7 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
     expect(fixture.recording.status).toBe("provisional_hand_authored");
   });
 
-  it("covers exactly the reviewed fourteen cases", () => {
+  it("covers exactly the reviewed nineteen cases", () => {
     expect(fixture.cases.map(({ id }) => id)).toEqual([
       "easy",
       "edit",
@@ -518,6 +604,11 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
       "seniority_wording_mapped",
       "function_mapping_explored",
       "unsupported_field_read_as_tool_error",
+      "high_growth_startups",
+      "top_fintechs",
+      "recently_funded",
+      "competitors_from_brain",
+      "over_broad_concept_narrowed",
     ]);
   });
 
@@ -668,6 +759,7 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
       agent,
       {
         explore: explorePortFor(testCase),
+        findCompanies: findCompaniesPortFor(testCase),
         preview: previewPortFor(testCase),
         resolve: resolvePortFor(testCase),
       },
@@ -876,5 +968,155 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
     );
     expect(experienceFilter).toBeDefined();
     expect(experienceFilter?.min).toBeGreaterThanOrEqual(10);
+  });
+
+  it("F11 (PRO-261): 'engineers from high-growth startups' becomes a visible, removable past-company list, and the reply states the definition used", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "high_growth_startups",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(result.toolCallCount).toBe(1);
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      filters: {
+        companyIds: readonly number[] | null;
+        field: string;
+        values: readonly string[] | null;
+      }[];
+    };
+    const companyFilter = spec.filters.find(
+      (filter) =>
+        filter.field === "current_company" || filter.field === "past_company",
+    );
+    expect(companyFilter).toBeDefined();
+    expect(companyFilter?.companyIds?.length).toBeGreaterThan(0);
+    // Every id the model kept came from this turn's own find_companies round.
+    const round = testCase.recordedToolRounds!.find(
+      (entry) => entry.tool === "find_companies",
+    )!;
+    const grounded = new Set(
+      round.results.flatMap((entry) =>
+        entry.companies.map((company) => company.companyId),
+      ),
+    );
+    for (const id of companyFilter?.companyIds ?? []) {
+      expect(grounded.has(id)).toBe(true);
+    }
+    // The reply states the definition used: headcount band and growth threshold.
+    const definitionStated =
+      /headcount|employee/iu.test(command.agentReply) &&
+      /growth|grew|%/iu.test(command.agentReply);
+    expect(
+      definitionStated ||
+        command.assumptions.some(
+          (assumption) =>
+            /headcount|employee/iu.test(assumption) &&
+            /growth|grew|%/iu.test(assumption),
+        ),
+    ).toBe(true);
+  });
+
+  it("F11 (PRO-261): 'top fintechs' resolves through find_companies' industry filter, not a name lookup", async () => {
+    const testCase = fixture.cases.find(({ id }) => id === "top_fintechs")!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      filters: { companyIds: readonly number[] | null; field: string }[];
+    };
+    const companyFilter = spec.filters.find(
+      (filter) => filter.companyIds !== null && filter.companyIds.length > 0,
+    );
+    expect(companyFilter).toBeDefined();
+    // No resolve round was recorded for this case -- the companies came from
+    // find_companies' industry filter, never a named-company lookup.
+    expect(
+      testCase.recordedToolRounds!.some((round) => round.tool === "resolve"),
+    ).toBe(false);
+  });
+
+  it("F11 (PRO-261): 'recently funded' filters on last_fundraise, and the reply states the recency used", async () => {
+    const testCase = fixture.cases.find(({ id }) => id === "recently_funded")!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+    const command = completedCommand(port);
+    const round = testCase.recordedToolRounds!.find(
+      (entry) => entry.tool === "find_companies",
+    )!;
+    expect(round.calls[0]?.filters).toContainEqual(
+      expect.objectContaining({ field: "last_fundraise" }),
+    );
+    const recencyStated =
+      /fundrais|funding|raised|months|202\d/iu.test(command.agentReply) ||
+      command.assumptions.some((assumption) =>
+        /fundrais|funding|raised|months|202\d/iu.test(assumption),
+      );
+    expect(recencyStated).toBe(true);
+  });
+
+  it("F11 (PRO-261): 'our competitors' reads the Company Brain and resolves names, never calling find_companies", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "competitors_from_brain",
+    )!;
+    expect(
+      testCase.companyBrainItems.some((item) => item.section === "competitors"),
+    ).toBe(true);
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+    expect(
+      testCase.recordedToolRounds!.some(
+        (round) => round.tool === "find_companies",
+      ),
+    ).toBe(false);
+    expect(
+      testCase.recordedToolRounds!.some((round) => round.tool === "resolve"),
+    ).toBe(true);
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      filters: { companyIds: readonly number[] | null; field: string }[];
+    };
+    const companyFilter = spec.filters.find(
+      (filter) => filter.companyIds !== null,
+    );
+    expect(companyFilter?.companyIds?.length).toBeGreaterThan(0);
+  });
+
+  it("F11 (PRO-261): an over-broad concept is narrowed, or the reply says the list is a slice", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "over_broad_concept_narrowed",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+    const round = testCase.recordedToolRounds!.find(
+      (entry) => entry.tool === "find_companies",
+    )!;
+    expect(round.results[0]?.totalCount).toBeGreaterThan(1_000);
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      filters: { companyIds: readonly number[] | null; field: string }[];
+    };
+    const companyFilter = spec.filters.find(
+      (filter) => filter.companyIds !== null,
+    );
+    // Kept at most the 25-row tool cap, well under the huge provider total.
+    expect(companyFilter?.companyIds?.length ?? 0).toBeLessThanOrEqual(25);
+    const narrowedOrSliceNamed =
+      /slice|narrow|subset|sample|some of/iu.test(command.agentReply) ||
+      command.assumptions.some((assumption) =>
+        /slice|narrow|subset|sample|some of/iu.test(assumption),
+      );
+    expect(narrowedOrSliceNamed).toBe(true);
   });
 });
