@@ -3036,6 +3036,7 @@
         "noteTitle": "Submit note",
         "replySending": "Sending your reply…",
         "replyMayHaveSent": "Your reply may have been sent. We are checking with Instantly and will not send it twice.",
+        "replyOutcomeUnknown": "We stopped waiting: Instantly never confirmed your reply and we could not tell whether it went out, so {first} may or may not have it. Check the mailbox before you write again.",
         "replyNotSent": "Your reply was not sent: {reason}. Your text is kept below.",
         "replyNotSentOnly": "Your reply was not sent: {reason}.",
         "replyNotSentReason": {

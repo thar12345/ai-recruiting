@@ -1553,6 +1553,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 210"]),
     version: "20260919130000",
   }),
+  Object.freeze({
+    filename: "20260919150000_resolve_stale_ambiguous_triage_reply_send.sql",
+    name: "resolve_stale_ambiguous_triage_reply_send",
+    statements: Object.freeze(["select 211"]),
+    version: "20260919150000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
