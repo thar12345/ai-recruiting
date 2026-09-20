@@ -3,12 +3,18 @@ import { randomUUID } from "node:crypto";
 import {
   loadSourcingWorkspace,
   requestSourcingChatTurn,
+  unavailableSourcingResolve,
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
   type SourcingChatAgentRequest,
+  type SourcingResolvePort,
 } from "@provena/application";
 import { createDatabase, type Database } from "@provena/database";
-import { RecordingEventPublisher } from "@provena/testkit";
+import {
+  fakeResolvedCompanies,
+  FakeSourcingResolve,
+  RecordingEventPublisher,
+} from "@provena/testkit";
 import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
 import { Client } from "pg";
@@ -162,11 +168,13 @@ async function runWorkerOnce(
   worker: Database,
   agent: SourcingChatAgentPort,
   envelope: unknown,
+  resolve: SourcingResolvePort = unavailableSourcingResolve,
 ) {
   const workerFunction = createRespondSourcingChat(
     new Inngest({ id: "local-sourcing-chat-worker", isDev: true }),
     worker,
     agent,
+    resolve,
   );
   return new InngestTestEngine({ function: workerFunction }).execute({
     events: [
@@ -444,6 +452,213 @@ async function exercise(
   );
   // The human edit's version exists (2), but the raced turn appended nothing.
   if (finalVersionCount.rows[0]?.count !== "2") fail();
+
+  // ---- F8 (PRO-258): a turn whose fake agent drives the real tool loop
+  // against a fake resolve port, proving the saved `past_company` id came
+  // from an actual grounded tool result -- never a shortcut. ----
+  const resolveRequested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Find engineers who worked at Ramp",
+    roleId: input.roleId,
+  });
+  if (!resolveRequested.ok) fail();
+  const resolvePublisher = new RecordingEventPublisher();
+  const resolveDispatched = await scanGenericDispatcher(
+    worker,
+    resolvePublisher,
+  );
+  if (resolveDispatched.error !== undefined) fail();
+  const resolvePublication = resolvePublisher.published.find(
+    (event) => event.externalEventId === resolveRequested.turn.outboxEventId,
+  );
+  if (resolvePublication === undefined) fail();
+
+  const fakeResolve = new FakeSourcingResolve();
+  const resolvingAgent: SourcingChatAgentPort = Object.freeze({
+    respond: async (request: SourcingChatAgentRequest) => {
+      if (request.tools === null) throw new Error("expected tools");
+      const callId = "grounded-call-1";
+      const outcome = await request.tools.executeRound([
+        Object.freeze({
+          callId,
+          rawArguments: JSON.stringify({
+            kind: "company",
+            queries: ["Ramp"],
+          }),
+        }),
+      ]);
+      if (outcome.outcome !== "completed")
+        throw new Error("expected completed");
+      const raw = outcome.outputs.find((o) => o.callId === callId)?.output;
+      const parsed = JSON.parse(raw ?? "{}") as {
+        untrustedToolResult?: {
+          results?: readonly {
+            matches?: readonly { companyId: number; name: string }[];
+          }[];
+        };
+      };
+      const match = parsed.untrustedToolResult?.results?.[0]?.matches?.[0];
+      if (match === undefined) throw new Error("expected a grounded match");
+      return Object.freeze({
+        assumptions: Object.freeze([]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply: `I set up a search for people who worked at ${match.name}.`,
+        spec: Object.freeze({
+          filters: Object.freeze([
+            Object.freeze({
+              companyIds: Object.freeze([match.companyId]),
+              field: "past_company",
+              max: null,
+              min: null,
+              mode: "include",
+              radiusKm: null,
+              values: Object.freeze([match.name]),
+            }),
+          ]),
+          ranking: Object.freeze([]),
+          sort: "stable",
+        }),
+      });
+    },
+  });
+
+  const resolveCompleted = await runWorkerOnce(
+    worker,
+    resolvingAgent,
+    resolvePublication.envelope,
+    fakeResolve,
+  );
+  if (resolveCompleted.error !== undefined) fail();
+
+  const resolveSettled = await owner.query<{
+    filters_json: unknown;
+    tool_call_count: number;
+    turn_status: string;
+  }>(
+    `select
+       turn_row.status as turn_status,
+       turn_row.tool_call_count,
+       version_row.filters_json
+     from app.sourcing_chat_turns as turn_row
+     left join app.strategy_versions as version_row
+       on version_row.id = turn_row.result_version_id
+     where turn_row.id = $1::uuid`,
+    [resolveRequested.turn.turnId],
+  );
+  const resolveRow = resolveSettled.rows[0];
+  const filters = isRecord(resolveRow?.filters_json)
+    ? resolveRow.filters_json.filters
+    : undefined;
+  if (
+    resolveRow?.turn_status !== "succeeded" ||
+    resolveRow.tool_call_count !== 1 ||
+    !Array.isArray(filters) ||
+    filters[0]?.field !== "past_company" ||
+    filters[0]?.companyIds?.[0] !== fakeResolvedCompanies.Ramp.companyId ||
+    filters[0]?.values?.[0] !== fakeResolvedCompanies.Ramp.name
+  ) {
+    fail();
+  }
+
+  // ---- An ungrounded id (never returned by this turn's own tool calls,
+  // and absent from the base spec) is refused: no version is appended. ----
+  const ungroundedRequested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Also require Acme Corp",
+    roleId: input.roleId,
+  });
+  if (!ungroundedRequested.ok) fail();
+  const ungroundedPublisher = new RecordingEventPublisher();
+  const ungroundedDispatched = await scanGenericDispatcher(
+    worker,
+    ungroundedPublisher,
+  );
+  if (ungroundedDispatched.error !== undefined) fail();
+  const ungroundedPublication = ungroundedPublisher.published.find(
+    (event) => event.externalEventId === ungroundedRequested.turn.outboxEventId,
+  );
+  if (ungroundedPublication === undefined) fail();
+
+  const versionCountBeforeUngrounded = await owner.query<{ count: string }>(
+    `select pg_catalog.count(*)::text as count
+     from app.strategy_versions as version_row
+     where version_row.strategy_id = (
+       select strategy_id from app.sourcing_chat_turns where id = $1::uuid
+     )`,
+    [resolveRequested.turn.turnId],
+  );
+
+  const hallucinatingAgent: SourcingChatAgentPort = Object.freeze({
+    respond: async () =>
+      Object.freeze({
+        assumptions: Object.freeze([]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply: "I added Acme Corp.",
+        spec: Object.freeze({
+          filters: Object.freeze([
+            Object.freeze({
+              companyIds: Object.freeze([424_242]),
+              field: "past_company",
+              max: null,
+              min: null,
+              mode: "include",
+              radiusKm: null,
+              values: Object.freeze(["Acme Corp"]),
+            }),
+          ]),
+          ranking: Object.freeze([]),
+          sort: "stable",
+        }),
+      }),
+  });
+
+  const ungroundedCompleted = await runWorkerOnce(
+    worker,
+    hallucinatingAgent,
+    ungroundedPublication.envelope,
+    new FakeSourcingResolve(),
+  );
+  if (ungroundedCompleted.error !== undefined) fail();
+
+  const ungroundedSettled = await owner.query<{
+    error_code: string | null;
+    status: string;
+  }>(
+    `select status, error_code from app.sourcing_chat_turns where id = $1::uuid`,
+    [ungroundedRequested.turn.turnId],
+  );
+  if (
+    ungroundedSettled.rows[0]?.status !== "failed" ||
+    ungroundedSettled.rows[0]?.error_code !== "sourcing_chat_output_invalid"
+  ) {
+    fail();
+  }
+  const versionCountAfterUngrounded = await owner.query<{ count: string }>(
+    `select pg_catalog.count(*)::text as count
+     from app.strategy_versions as version_row
+     where version_row.strategy_id = (
+       select strategy_id from app.sourcing_chat_turns where id = $1::uuid
+     )`,
+    [resolveRequested.turn.turnId],
+  );
+  if (
+    versionCountAfterUngrounded.rows[0]?.count !==
+    versionCountBeforeUngrounded.rows[0]?.count
+  ) {
+    fail();
+  }
 }
 
 async function removeFixture(owner: Client, input: ChatFixture): Promise<void> {

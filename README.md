@@ -1116,23 +1116,23 @@ remain separately controlled actions. A committed revocation blocks future
 admissions; it does not cancel an already admitted or in-flight provider
 effect.
 
-| Route                              | Current surface                                                                     |
-| ---------------------------------- | ----------------------------------------------------------------------------------- |
-| `/`                                | redirects to the Roles workspace                                                    |
-| `/login`                           | sole public human product entry                                                     |
-| `/not-authorized`                  | generic Auth denial transition with logout                                          |
-| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                              |
-| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                |
-| `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real, tool-free agent + approval + run + results |
-| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                            |
-| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                   |
-| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                 |
-| `/triage`                          | grouped reply list and thread workspace                                             |
-| `/companies`                       | live persisted Company listing and detail links                                     |
-| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                |
-| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence        |
-| `/settings/company-events`         | live attributed company-event CSV import and recent events                          |
-| `/dev/design-system` (development) | colour, typography, and component reference                                         |
+| Route                              | Current surface                                                                              |
+| ---------------------------------- | -------------------------------------------------------------------------------------------- |
+| `/`                                | redirects to the Roles workspace                                                             |
+| `/login`                           | sole public human product entry                                                              |
+| `/not-authorized`                  | generic Auth denial transition with logout                                                   |
+| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                       |
+| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                         |
+| `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real agent, one `resolve` tool + approval + run + results |
+| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                                     |
+| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                            |
+| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                          |
+| `/triage`                          | grouped reply list and thread workspace                                                      |
+| `/companies`                       | live persisted Company listing and detail links                                              |
+| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                         |
+| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence                 |
+| `/settings/company-events`         | live attributed company-event CSV import and recent events                                   |
+| `/dev/design-system` (development) | colour, typography, and component reference                                                  |
 
 The chat-driven Sourcing rebuild's search spec, field catalog, compiler and
 diff (`packages/contracts/src/sourcing-search-spec.ts`,
@@ -1155,8 +1155,9 @@ Company Brain sources (recorded on the AI run through `app.ai_run_sources`) and
 up to ten prior succeeded turns, oldest first, as the agent's only memory.
 Every reply names its assumptions -- an ambiguous term it resolved, a named
 company it could not resolve to an id and treated as a judgement criterion
-instead, a Brain-suggested filter it did not apply. F4 ships with no tools on
-purpose; later features add one tool at a time. Approving the current version
+instead, a Brain-suggested filter it did not apply. F4 shipped with no tools
+on purpose; F8 (below) added the first one, and later features add one tool
+at a time. Approving the current version
 is live too (F5): `private.set_sourcing_strategy_approval` points
 `app.strategies.latest_approved_version_id` at an exact version rather than a
 boolean, so any later edit or completed turn withdraws approval by arithmetic
@@ -1188,6 +1189,30 @@ fact pair the results table renders in two new columns alongside Match;
 judgement criteria stay unscored until F13 and are named as such. The
 normalizer's schema v2 keeps those employment dates, reading the shape an
 owner-authorized, bounded probe confirmed against the real account.
+The agent's first tool is live too (F8, PRO-258): a free, strict
+`resolve(kind, queries[])` function tool covering company, school, title,
+location, skill, industry and investor, offered only when a Crust resolve
+port is configured (otherwise `request.tools` is `null` and the adapter
+sends the exact tool-free body F4 always has).
+`packages/application/src/sourcing-chat-tools.ts` bounds every round to
+eight tool calls and twenty-five total queries per turn, writes a
+`looking_up` progress label with a bounded, sanitized query-name detail
+through the new `private.record_sourcing_chat_turn_progress`, and admits
+every call through the new `private.admit_sourcing_chat_lookup`, itself a
+thin fence in front of the existing shared Crust pacing gate (widened with
+`identify` and `autocomplete`, no per-call spacing). The OpenAI adapter owns
+the round mechanics -- replaying every prior round's reasoning and
+function-call items verbatim under `store: false`, forcing a final round
+after four tool rounds or when the per-turn caps or the 120-second deadline
+are close -- while the executor owns the rules and the turn's own set of
+grounded company ids; `runSourcingChatTurn` accepts a `companyIds` entry
+only when it is already in the base spec or was grounded this turn, and
+overwrites a tool-grounded id's parallel display value with the tool's own
+canonical name before persisting. `packages/integrations/src/crust/company-identify.ts`
+and `search-autocomplete.ts` are the two Crust adapters
+`createSourcingChatResolve` composes, selected only by the existing
+`CRUSTDATA_API_KEY` with no separate execution flag. Prompt v4 teaches the
+tool and the grounding rule.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

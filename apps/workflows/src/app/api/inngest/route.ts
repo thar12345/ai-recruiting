@@ -86,6 +86,7 @@ import {
 } from "../../../lib/triage-reply-send";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import { createSourcingRunSearch } from "../../../lib/sourcing-run-search";
+import { createSourcingChatResolve } from "../../../lib/sourcing-chat-resolve";
 import {
   createSendingDayControlRunner,
   createSendingDayProvider,
@@ -140,6 +141,7 @@ function createHandlers(config: WorkflowsConfig) {
       ? unavailableSourcingChatAgent
       : createOpenAISourcingChatAgent(config.openAiApiKey);
   const sourcingRunSearch = createSourcingRunSearch(config);
+  const sourcingChatResolve = createSourcingChatResolve(config);
   const replyClassifier = createTriageClassifierAiPort(config);
   const messageDrafter = createTriageMessageDrafterAiPort(config);
   const triageReplySendAvailable = isTriageReplySendAvailable(config);
@@ -305,7 +307,12 @@ function createHandlers(config: WorkflowsConfig) {
           campaignCopyDrafter,
           campaignBodySanitizer,
         ),
-        createRespondSourcingChat(client, database, sourcingChatAgent),
+        createRespondSourcingChat(
+          client,
+          database,
+          sourcingChatAgent,
+          sourcingChatResolve,
+        ),
         createExecuteSourcingRun(client, database, sourcingRunSearch),
         createAcceptReply(
           client,

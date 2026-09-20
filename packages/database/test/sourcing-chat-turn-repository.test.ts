@@ -398,3 +398,114 @@ describe("failing and dead-lettering a sourcing chat turn", () => {
     });
   });
 });
+
+describe("recording sourcing chat turn progress (F8)", () => {
+  it("sends the exact fence and progress fields to the door", async () => {
+    const { execute, port } = repository([{ outcome: "recorded" }]);
+    const result = await port.recordSourcingChatTurnProgress({
+      claimToken: ids.claim,
+      jobId: ids.job,
+      progressDetail: "Ramp",
+      progressLabel: "looking_up",
+      toolCallCount: 1,
+    });
+    expect(result).toEqual({ outcome: "recorded" });
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it.each(["not_found", "stale"] as const)(
+    "maps a %s outcome",
+    async (outcome) => {
+      const { port } = repository([{ outcome }]);
+      const result = await port.recordSourcingChatTurnProgress({
+        claimToken: ids.claim,
+        jobId: ids.job,
+        progressDetail: null,
+        progressLabel: "drafting_filters",
+        toolCallCount: 2,
+      });
+      expect(result).toEqual({ outcome });
+    },
+  );
+
+  it("refuses a malformed job id without a query", async () => {
+    const { execute, port } = repository([]);
+    const result = await port.recordSourcingChatTurnProgress({
+      claimToken: ids.claim,
+      jobId: "not-a-uuid",
+      progressDetail: null,
+      progressLabel: "drafting_filters",
+      toolCallCount: 0,
+    });
+    expect(result).toEqual({ outcome: "not_found" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("throws the safe database error when the query rejects", async () => {
+    const execute = vi.fn().mockRejectedValue(new Error("boom"));
+    const port = createSourcingChatTurnRepository(
+      execute as unknown as SourcingChatTurnQueryExecutor,
+      () => new Error(safeDatabaseError),
+    );
+    await expect(
+      port.recordSourcingChatTurnProgress({
+        claimToken: ids.claim,
+        jobId: ids.job,
+        progressDetail: null,
+        progressLabel: "drafting_filters",
+        toolCallCount: 0,
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+});
+
+describe("admitting a resolve-tool lookup (F8)", () => {
+  it.each(["admitted", "waiting", "not_found", "stale"] as const)(
+    "maps a %s outcome",
+    async (outcome) => {
+      const { port } = repository([{ nextEligibleAt: null, outcome }]);
+      const result = await port.admitSourcingChatLookup({
+        claimToken: ids.claim,
+        endpoint: "identify",
+        jobId: ids.job,
+      });
+      expect(result).toEqual({ outcome });
+    },
+  );
+
+  it("sends the exact fence and endpoint to the door", async () => {
+    const { execute, port } = repository([
+      { nextEligibleAt: null, outcome: "admitted" },
+    ]);
+    await port.admitSourcingChatLookup({
+      claimToken: ids.claim,
+      endpoint: "autocomplete",
+      jobId: ids.job,
+    });
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a malformed claim token without a query", async () => {
+    const { execute, port } = repository([]);
+    const result = await port.admitSourcingChatLookup({
+      claimToken: "not-a-uuid",
+      endpoint: "identify",
+      jobId: ids.job,
+    });
+    expect(result).toEqual({ outcome: "not_found" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unexpected outcome from the database rather than trusting it", async () => {
+    const { port } = repository([
+      { nextEligibleAt: null, outcome: "unexpected" },
+    ]);
+    await expect(
+      port.admitSourcingChatLookup({
+        claimToken: ids.claim,
+        endpoint: "identify",
+        jobId: ids.job,
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+});
