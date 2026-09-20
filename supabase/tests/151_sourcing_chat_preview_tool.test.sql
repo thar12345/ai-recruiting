@@ -6,7 +6,7 @@
 -- new `preview` projection, and prompt v5 as the sole active prompt.
 begin;
 
-select plan(23);
+select plan(24);
 
 select ok(
   exists (
@@ -477,8 +477,8 @@ select is(
       and prompt_row.activated_at is not null
       and prompt_row.retired_at is null
   ),
-  '5:openai:gpt-5.6-luna',
-  'the active prompt is version 5 on the reviewed provider and model'
+  '6:openai:gpt-5.6-luna',
+  'the active prompt is version 6 on the reviewed provider and model, after F10 retires v5'
 );
 
 select ok(
@@ -492,6 +492,19 @@ select ok(
       and prompt_row.retired_at is not null
   ),
   'the v4 prompt is retired rather than deleted'
+);
+
+select ok(
+  exists (
+    select 1
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.id = 'c7000000-0000-4000-8000-000000000005'
+      and prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.version_number = 5
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is not null
+  ),
+  'the v5 prompt is retired rather than deleted, once F10''s migration runs'
 );
 
 select * from finish();
