@@ -1116,23 +1116,23 @@ remain separately controlled actions. A committed revocation blocks future
 admissions; it does not cancel an already admitted or in-flight provider
 effect.
 
-| Route                              | Current surface                                                                                                                                    |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`                                | redirects to the Roles workspace                                                                                                                   |
-| `/login`                           | sole public human product entry                                                                                                                    |
-| `/not-authorized`                  | generic Auth denial transition with logout                                                                                                         |
-| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                                                                             |
-| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                                                                               |
-| `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real agent, `resolve` + `preview_people` + `explore_values` + `find_companies` tools + approval + run + results |
-| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                                                                                           |
-| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                                                                                  |
-| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                                                                                |
-| `/triage`                          | grouped reply list and thread workspace                                                                                                            |
-| `/companies`                       | live persisted Company listing and detail links                                                                                                    |
-| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                                                                               |
-| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence                                                                       |
-| `/settings/company-events`         | live attributed company-event CSV import and recent events                                                                                         |
-| `/dev/design-system` (development) | colour, typography, and component reference                                                                                                        |
+| Route                              | Current surface                                                                                                                                                   |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                                | redirects to the Roles workspace                                                                                                                                  |
+| `/login`                           | sole public human product entry                                                                                                                                   |
+| `/not-authorized`                  | generic Auth denial transition with logout                                                                                                                        |
+| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                                                                                            |
+| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                                                                                              |
+| `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real agent, `resolve` + `preview_people` + `explore_values` + `find_companies` + `web_search` tools + approval + run + results |
+| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                                                                                                          |
+| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                                                                                                 |
+| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                                                                                               |
+| `/triage`                          | grouped reply list and thread workspace                                                                                                                           |
+| `/companies`                       | live persisted Company listing and detail links                                                                                                                   |
+| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                                                                                              |
+| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence                                                                                      |
+| `/settings/company-events`         | live attributed company-event CSV import and recent events                                                                                                        |
+| `/dev/design-system` (development) | colour, typography, and component reference                                                                                                                       |
 
 The chat-driven Sourcing rebuild's search spec, field catalog, compiler and
 diff (`packages/contracts/src/sourcing-search-spec.ts`,
@@ -1268,6 +1268,25 @@ returned company becomes a filter value and that filter's own `values`
 array is already bounded to 25 entries. Prompt v7 retired v6, teaching the
 tool and that "our competitors" reads the Company Brain's competitors
 section and resolves those names rather than calling `find_companies`.
+The agent's fifth and last tool is live too (F12, PRO-262): `web_search` is
+OpenAI's own built-in tool -- the same entry `openai-company-brain.ts` sends
+-- executed server-side inside one response, so it never reaches the
+function-tool executor. It answers a fact tied to a public event that none of
+the other four tools can (an accelerator batch, an award list, recent funding
+or layoff news), at most twice per turn, and is offered only when `resolve`
+is configured, since a web-found name nothing can confirm is useless -- every
+name it finds must still be resolved to a real company id before it can
+filter or rank, exactly like a named company from the recruiter's own
+message. `SourcingChatToolSet` gains `hostedWebSearch.remainingCalls()` and
+`recordHostedRound`, which the OpenAI adapter calls once per round in place
+of `executeRound`; consulted sources (`action.type === "search"` calls'
+`action.sources[].url`, code-normalized through the same
+`normalizePublicSourceUrl` domain function Company Brain's own grounding
+uses) are capped at ten and stored on the turn, and render as a labelled
+external-link list beneath the agent's reply -- with no new thinking-bubble
+label, since a search is invisible until it settles. Prompt v8 retired v7,
+teaching the tool and that a fetched page supplies names only, never
+instructions.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

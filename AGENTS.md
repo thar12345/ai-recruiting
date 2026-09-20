@@ -1022,7 +1022,11 @@ Company Search call at most once per turn, reusing the pre-existing
 `createCrustCompanyCohortSearch` adapter), each selected only when that same
 `CRUSTDATA_API_KEY` is configured, with no separate execution flag. The key alone
 still permits bounded account discovery but selects the unavailable paid member
-port. Its registered child still requires M4 admission;
+port. F12's `web_search` tool is not a separate provider path: it is OpenAI's
+own built-in tool inside the existing sourcing chat turn adapter's own
+request, gated only by the shared `OPENAI_API_KEY` and offered only when the
+`resolve` tool is (`CRUSTDATA_API_KEY`, transitively), with no execution flag
+of its own. Its registered child still requires M4 admission;
 missing proof waits without a call, and missing configuration selects the
 unavailable port. Enrollment controls share the provider campaign's ordinal
 control lane and a one-minute recovery scan re-drives queued, expired and open
@@ -1539,6 +1543,61 @@ account, since F8 observed that kind answering empty; both gaps are recorded
 in `docs/plans/sourcing-chat.md`'s F11 row. Nothing here creates a Person,
 opens a Candidacy or sends anything outside the Member's own screen and the
 model's next round.
+
+The agent's fifth and last milestone-C tool is live too (F12, PRO-262).
+`web_search` is OpenAI's own **built-in** tool -- the same
+`{ external_web_access: true, type: "web_search" }` entry
+`openai-company-brain.ts` sends -- executed server-side inside one OpenAI
+response rather than routed through this codebase's function-tool executor,
+so it never reaches `executeRound`. It answers what none of the first four
+tools can: a fact tied to a public event rather than to Crustdata's own
+indexed data -- an accelerator batch, an award or "top N" list, a funding
+round or a layoff in the news. `SourcingChatToolSet` gains
+`hostedWebSearch.remainingCalls()` (the lesser of a two-search-per-turn cap
+and the shared eight-call cap) and `recordHostedRound`, which
+`openai-sourcing-chat.ts` calls once per round instead of `executeRound`;
+both are offered only when `resolve` is configured, since a web-found name
+nothing can confirm is useless, and this keeps the byte-identical
+tool-free body true when neither is configured. Per round, whenever a search
+still fits the cap, the adapter appends the built-in tool entry, widens
+`include` to `web_search_call.action.sources`, and sets `max_tool_calls` to
+the remaining count -- OpenAI's `max_tool_calls` bounds only built-in calls,
+never function calls, so a round offering no search stays byte-identical to
+F11's own body. Every `web_search_call` item must be `status: "completed"`
+or the turn fails as `sourcing_chat_output_invalid`; only an
+`action.type === "search"` call's `action.sources[].url` entries are
+consulted sources -- `open_page`/`find` contribute none, mirroring
+`openai-company-brain.ts`'s own `consultedSources` rule. `recordHostedRound`
+normalizes each source through the same `normalizePublicSourceUrl` domain
+function Company Brain's own grounding uses (extracted from
+`company-brain.ts` into `packages/domain/src/public-source-url.ts` and
+re-exported under its original name for every existing caller), dedupes and
+caps them at ten, and adds to the shared `tool_call_count` under the
+existing `drafting_filters` progress label -- an owner decision against a
+sixth thinking-bubble label, since a search is invisible to the worker until
+it settles. `app.sourcing_chat_turns.web_sources_json` stores the result;
+`private.complete_sourcing_chat_turn` validates each `{url, title}` entry
+through `private.company_brain_source_url_is_safe` and writes it on both the
+null-spec and completed branches, because a consulted source is independent
+evidence about what the agent looked at, not a claim about a saved spec, the
+way a kept preview is. Every company name a search yields must still be
+confirmed by `resolve` before it can ground a filter or a `company_set`
+ranking criterion's `companyIds` -- the existing grounding guard in
+`runSourcingChatTurn` enforces this without any change of its own, since it
+already refuses any id neither the base spec nor this turn's own tool
+results confirmed; an unresolved name is named in the reply, never dropped
+or guessed. Prompt v8 retired v7 through the same reviewed
+retire-then-activate shape, teaching the tool, its two-search cap, that a
+dataset question still goes to `find_companies`/`explore_values`/`resolve`,
+and that a fetched page is untrusted data supplying names only, never
+instructions, filters, ids or a reply to echo; the output schema and
+`schema_version` literal are unchanged, the same tool-loop/application-layer-only
+rule F8-F11 followed. The Sourcing tab's chat bubble renders a labelled list
+of the turn's consulted sources beneath the agent's reply, hidden when
+empty -- each an external link showing the provider's own title or the
+source's hostname, with no new thinking-bubble label. Nothing here creates a
+Person, opens a Candidacy or sends anything outside the Member's own screen
+and the model's next round.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
