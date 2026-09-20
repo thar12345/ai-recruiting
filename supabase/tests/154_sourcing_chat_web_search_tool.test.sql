@@ -176,14 +176,14 @@ cross join lateral private.claim_sourcing_chat_turn(created.job_id) as claimed;
 
 select throws_ok(
   $$
-    select outcome
+    select refused.outcome
     from web_search_turn_claim as claimed
     cross join lateral private.complete_sourcing_chat_turn(
       claimed.job_id, claimed.ai_run_id, claimed.claim_token, null::jsonb,
       'Which YC batch did you mean?', null::text, null::text, '[]'::jsonb,
       '{}'::jsonb, 10, 5, 0, null::jsonb,
       '[{"url":"http://ycombinator.com/w21","title":null}]'::jsonb
-    )
+    ) as refused
   $$,
   '22023',
   null,
@@ -192,7 +192,7 @@ select throws_ok(
 
 select throws_ok(
   $$
-    select outcome
+    select refused.outcome
     from web_search_turn_claim as claimed
     cross join lateral private.complete_sourcing_chat_turn(
       claimed.job_id, claimed.ai_run_id, claimed.claim_token, null::jsonb,
@@ -204,7 +204,7 @@ select throws_ok(
           'title', pg_catalog.repeat('a', 301)
         ))
       )
-    )
+    ) as refused
   $$,
   '22023',
   null,
@@ -213,7 +213,7 @@ select throws_ok(
 
 select throws_ok(
   $$
-    select outcome
+    select refused.outcome
     from web_search_turn_claim as claimed
     cross join lateral private.complete_sourcing_chat_turn(
       claimed.job_id, claimed.ai_run_id, claimed.claim_token, null::jsonb,
@@ -225,7 +225,7 @@ select throws_ok(
         ))
         from pg_catalog.generate_series(1, 11) as series(value)
       )
-    )
+    ) as refused
   $$,
   '22023',
   null,
