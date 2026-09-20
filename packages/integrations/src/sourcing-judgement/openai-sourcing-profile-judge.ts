@@ -29,7 +29,7 @@ import {
 type SourcingProfileJudgeOpenAIRequest = Readonly<{
   input: string;
   instructions: string;
-  max_output_tokens: 4_000;
+  max_output_tokens: 16_000;
   model: string;
   reasoning: Readonly<{ effort: "low" }>;
   store: false;
@@ -116,7 +116,10 @@ export function createOpenAISourcingProfileJudgeFromSender(
           {
             input: judgementInput(request),
             instructions: request.promptTemplate,
-            max_output_tokens: 4_000,
+            // Twenty-five profiles, each with a reason and one explanation per
+            // criterion, plus the reasoning tokens this budget also pays for:
+            // the classifier's 4,000 would truncate an ordinary batch.
+            max_output_tokens: 16_000,
             model: request.model,
             reasoning: { effort: "low" },
             store: false,
