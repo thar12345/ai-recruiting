@@ -28,7 +28,7 @@ import {
  * true`, the sender's `maxRetries: 0` -- as literal types where a round's
  * timeout allows.
  *
- * **Tool-free path.** `request.tools === null` (both tool ports are
+ * **Tool-free path.** `request.tools === null` (every tool port is
  * unavailable) produces a body byte-identical to F4's: no `tools`,
  * `tool_choice`, `parallel_tool_calls` or `include`, `input` stays a plain
  * string, and the deadline stays a flat sixty seconds. This is the exact
@@ -39,8 +39,9 @@ import {
  * replay, `max_tool_calls`, the deadline, forcing a final round -- and never
  * the rules a round must obey (those live in
  * `packages/application/src/sourcing-chat-tools.ts`'s executor). `tools.definitions`
- * carries zero to two entries -- `resolve`, `preview_people`, both or
- * neither, whichever ports are configured -- and every function-call item's
+ * carries zero to three entries -- `resolve`, `preview_people`,
+ * `explore_values`, any subset, whichever ports are configured -- and every
+ * function-call item's
  * `name` is carried into the call the executor routes by. `store: false`
  * means nothing is persisted between calls, so every round replays the
  * original user item plus every prior round's reasoning and function_call

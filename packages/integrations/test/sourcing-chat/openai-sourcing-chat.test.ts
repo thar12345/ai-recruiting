@@ -464,6 +464,12 @@ describe("the bounded tool loop (F8/F9)", () => {
     parameters: { type: "object" },
     strict: true as const,
   });
+  const exploreDefinition = Object.freeze({
+    description: "Learn this dataset's real vocabulary for a field.",
+    name: "explore_values",
+    parameters: { type: "object" },
+    strict: true as const,
+  });
 
   function toolCallOutput(callId: string, name: string) {
     return {
@@ -550,6 +556,68 @@ describe("the bounded tool loop (F8/F9)", () => {
     expect(executeRound).toHaveBeenCalledWith([
       { callId: "call-1", name: "resolve", rawArguments: "{}" },
       { callId: "call-2", name: "preview_people", rawArguments: "{}" },
+    ]);
+  });
+
+  it("offers all three tool definitions and routes a third call's name when every port is configured", async () => {
+    const executeRound = vi.fn().mockResolvedValue({
+      outcome: "completed",
+      outputs: [
+        { callId: "call-1", output: '{"untrustedToolResult":{}}' },
+        { callId: "call-2", output: '{"untrustedToolResult":{}}' },
+        { callId: "call-3", output: '{"untrustedToolResult":{}}' },
+      ],
+      toolCallCount: 3,
+    });
+    const sender = {
+      create: vi
+        .fn()
+        .mockResolvedValueOnce(
+          toolCallResponse([
+            { callId: "call-1", name: "resolve" },
+            { callId: "call-2", name: "preview_people" },
+            { callId: "call-3", name: "explore_values" },
+          ]),
+        )
+        .mockResolvedValueOnce(response()),
+    };
+
+    const result = await createOpenAISourcingChatAgentFromSender(
+      sender,
+    ).respond({
+      ...request,
+      tools: {
+        definitions: [resolveDefinition, previewDefinition, exploreDefinition],
+        executeRound,
+      },
+    });
+
+    expect(result.outcome).toBe("drafted");
+    const [firstBody] = sender.create.mock.calls[0]!;
+    expect(firstBody.tools).toEqual([
+      {
+        name: "resolve",
+        parameters: { type: "object" },
+        strict: true,
+        type: "function",
+      },
+      {
+        name: "preview_people",
+        parameters: { type: "object" },
+        strict: true,
+        type: "function",
+      },
+      {
+        name: "explore_values",
+        parameters: { type: "object" },
+        strict: true,
+        type: "function",
+      },
+    ]);
+    expect(executeRound).toHaveBeenCalledWith([
+      { callId: "call-1", name: "resolve", rawArguments: "{}" },
+      { callId: "call-2", name: "preview_people", rawArguments: "{}" },
+      { callId: "call-3", name: "explore_values", rawArguments: "{}" },
     ]);
   });
 
