@@ -192,7 +192,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 39,
+      function_count: 41,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -361,6 +361,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-enrich-publication-v1", 1],
         ["provena-workflows-execute-provider-command-v1", 1],
         ["provena-workflows-execute-provider-command-v1-failure", 1],
+        ["provena-workflows-execute-sourcing-run-v1", 1],
+        ["provena-workflows-execute-sourcing-run-v1-failure", 1],
         ["provena-workflows-generate-company-brain-v1", 1],
         ["provena-workflows-generate-company-brain-v1-failure", 1],
         ["provena-workflows-generate-message-draft-v1", 1],

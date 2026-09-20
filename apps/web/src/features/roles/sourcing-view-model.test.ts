@@ -93,8 +93,14 @@ describe("toSourcingWorkspaceView", () => {
     expect(view.ranking).toHaveLength(2);
     expect(view.ranking[0]).toMatchObject({
       kind: "signal",
+      needsDetails: false,
       signal: "tenure_stability",
       weight: "high",
+    });
+    expect(view.ranking[1]).toMatchObject({
+      kind: "judgement",
+      needsDetails: false,
+      text: "Sold to finance teams",
     });
     expect(view.sort).toBe("recently_updated");
     expect(view.versionMeta).toEqual({
@@ -126,6 +132,53 @@ describe("toSourcingWorkspaceView", () => {
     expect(view.sort).toBe("stable");
     expect(view.versionMeta).toBeNull();
     expect(view.lockVersion).toBeNull();
+  });
+
+  it("F7: flags a parameterized signal with no params as needing details, and carries values/bounds when present", () => {
+    const parameterizedSpec = sourcingSearchSpecSchema.parse({
+      filters: [],
+      ranking: [
+        { kind: "signal", signal: "company_set", text: null, weight: "high" },
+        {
+          kind: "signal",
+          signal: "title_match",
+          text: null,
+          values: ["Staff Engineer"],
+          weight: "medium",
+        },
+        {
+          kind: "signal",
+          signal: "experience_fit",
+          text: null,
+          min: 3,
+          weight: "low",
+        },
+      ],
+      sort: "stable",
+    });
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        currentVersion: Object.freeze({
+          ...snapshot().currentVersion!,
+          spec: parameterizedSpec,
+        }),
+      }),
+      roleId,
+    );
+    expect(view.ranking).toEqual([
+      expect.objectContaining({ needsDetails: true, signal: "company_set" }),
+      expect.objectContaining({
+        needsDetails: false,
+        signal: "title_match",
+        values: ["Staff Engineer"],
+      }),
+      expect.objectContaining({
+        max: null,
+        min: 3,
+        needsDetails: false,
+        signal: "experience_fit",
+      }),
+    ]);
   });
 
   it("says a version has no named author without inventing one", () => {
@@ -248,5 +301,105 @@ describe("toSourcingWorkspaceView approval", () => {
   it("allows undo when no search is active", () => {
     const view = toSourcingWorkspaceView(snapshot(), roleId);
     expect(view.undoBlockedReason).toBeNull();
+  });
+});
+
+const approvedSnapshot = () =>
+  snapshot({
+    approval: Object.freeze({
+      approvedAt: new Date("2026-09-18T09:00:00.000Z"),
+      approvedByName: "Sam Whitfield",
+      versionId,
+      versionNumber: 3,
+    }),
+  });
+
+describe("toSourcingWorkspaceView run", () => {
+  it("reads latestRun null when no run has ever been requested", () => {
+    const view = toSourcingWorkspaceView(snapshot(), roleId);
+    expect(view.latestRun).toBeNull();
+  });
+
+  it("maps a run summary's dates to ISO strings", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: Object.freeze({
+          batchSize: 300,
+          completedAt: new Date("2026-09-18T09:12:00.000Z"),
+          createdAt: new Date("2026-09-18T09:10:00.000Z"),
+          failureCode: null,
+          id: "55555555-5555-4555-8555-555555555555",
+          netNewCount: 5,
+          returnedCount: 30,
+          runNumber: 2,
+          status: "completed",
+        }),
+      }),
+      roleId,
+    );
+    expect(view.latestRun).toEqual({
+      batchSize: 300,
+      completedAt: "2026-09-18T09:12:00.000Z",
+      createdAt: "2026-09-18T09:10:00.000Z",
+      failureCode: null,
+      id: "55555555-5555-4555-8555-555555555555",
+      netNewCount: 5,
+      returnedCount: 30,
+      runNumber: 2,
+      status: "completed",
+    });
+  });
+
+  it("carries a null completedAt for a run still in flight", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: Object.freeze({
+          batchSize: 300,
+          completedAt: null,
+          createdAt: new Date("2026-09-18T09:10:00.000Z"),
+          failureCode: null,
+          id: "55555555-5555-4555-8555-555555555555",
+          netNewCount: 0,
+          returnedCount: 0,
+          runNumber: 2,
+          status: "running",
+        }),
+      }),
+      roleId,
+    );
+    expect(view.latestRun?.completedAt).toBeNull();
+  });
+
+  it("blocks Run as not_approved when the current version is not approved", () => {
+    const view = toSourcingWorkspaceView(snapshot({ approval: null }), roleId);
+    expect(view.runBlockedReason).toBe("not_approved");
+  });
+
+  it("blocks Run as not_approved when the approval pointer is stale", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        approval: Object.freeze({
+          approvedAt: new Date("2026-09-18T09:00:00.000Z"),
+          approvedByName: "Sam Whitfield",
+          versionId: "44444444-4444-4444-8444-444444444444",
+          versionNumber: 2,
+        }),
+      }),
+      roleId,
+    );
+    expect(view.runBlockedReason).toBe("not_approved");
+  });
+
+  it("blocks Run as run_active while a search is running, even when approved", () => {
+    const view = toSourcingWorkspaceView(
+      { ...approvedSnapshot(), runActive: true },
+      roleId,
+    );
+    expect(view.runBlockedReason).toBe("run_active");
+  });
+
+  it("allows Run when the current version is approved and nothing is active", () => {
+    const view = toSourcingWorkspaceView(approvedSnapshot(), roleId);
+    expect(view.runBlockedReason).toBeNull();
   });
 });

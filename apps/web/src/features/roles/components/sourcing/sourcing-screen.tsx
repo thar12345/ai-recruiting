@@ -1,29 +1,32 @@
+import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import { SourcingChat } from "@/features/roles/components/sourcing/sourcing-chat";
 import { SourcingControls } from "@/features/roles/components/sourcing/sourcing-controls";
-import { SourcingResults } from "@/features/roles/components/sourcing/sourcing-results";
 import { SourcingStrategy } from "@/features/roles/components/sourcing/sourcing-strategy";
 import { SourcingUnavailableCard } from "@/features/roles/components/sourcing/sourcing-unavailable-card";
 
 /**
  * The Role Sourcing tab: the stored strategy in place of the fixture-backed
- * preview. Chat and approval are live (F3, F5); running a search remains out
- * of scope (F6) and Run renders as an honest, disabled surface rather than
- * sample data.
+ * preview. Chat, approval and running a search are live (F3, F5, F6).
  *
  * This is server composition: the field catalog, the compiler and every
  * chip's data crossed the server/client boundary already in
  * `sourcing-view-model.ts`, so only the interactive cards need to be Client
- * Components at all.
+ * Components at all. `resultsSection` is its own independently-loaded,
+ * Suspense-wrapped server component rather than a prop this screen reads
+ * itself, so a failed results page never blocks the strategy or Run cards
+ * above it from rendering.
  */
 export function SourcingScreen({
   archived,
   data,
+  resultsSection,
 }: {
   archived: boolean;
   data: SourcingWorkspaceData;
+  resultsSection: ReactNode;
 }) {
   const t = useTranslations("Product.Role.sourcing");
 
@@ -44,7 +47,7 @@ export function SourcingScreen({
 
       <SourcingControls archived={archived} view={data.view} />
 
-      <SourcingResults />
+      {resultsSection}
     </section>
   );
 }

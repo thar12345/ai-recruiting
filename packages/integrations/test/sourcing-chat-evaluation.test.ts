@@ -2,9 +2,11 @@ import { readFileSync } from "node:fs";
 
 import {
   runSourcingChatTurn,
+  unavailableSourcingResolve,
   type CompleteSourcingChatTurnCommand,
   type SourcingChatTurnClaim,
   type SourcingChatTurnPort,
+  type SourcingResolvePort,
 } from "@provena/application";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -57,6 +59,34 @@ const fixtureSchema = z.strictObject({
         }),
       ),
       newMessage: z.string().min(1),
+      // F8 (PRO-258): the tool rounds a fake sender plays back, in order,
+      // before `recordedOutput` -- proving the real adapter loop, the real
+      // executor and a fake resolve port ground an id, never a shortcut.
+      recordedToolRounds: z
+        .array(
+          z.strictObject({
+            calls: z.array(
+              z.strictObject({
+                kind: z.string().min(1),
+                queries: z.array(z.string().min(1)),
+              }),
+            ),
+            results: z.array(
+              z.strictObject({
+                matches: z.array(
+                  z.strictObject({
+                    companyId: z.number().int().positive(),
+                    confidence: z.number().min(0).max(1),
+                    domain: z.string().nullable(),
+                    name: z.string().min(1),
+                  }),
+                ),
+                query: z.string().min(1),
+              }),
+            ),
+          }),
+        )
+        .optional(),
       recordedOutput: z.strictObject({
         assumptions: z.array(z.string()),
         reply: z.string().min(1),
@@ -134,6 +164,7 @@ function fakePort(testCase: EvaluationCase): SourcingChatTurnPort & {
   failSourcingChatTurn: ReturnType<typeof vi.fn>;
 } {
   return {
+    admitSourcingChatLookup: vi.fn().mockResolvedValue({ outcome: "admitted" }),
     claimSourcingChatTurn: vi
       .fn()
       .mockResolvedValue({ claim: claimFor(testCase), outcome: "claimed" }),
@@ -162,20 +193,86 @@ function fakePort(testCase: EvaluationCase): SourcingChatTurnPort & {
       ),
     deadLetterSourcingChatTurn: vi.fn(),
     failSourcingChatTurn: vi.fn().mockResolvedValue({ outcome: "failed" }),
+    recordSourcingChatTurnProgress: vi
+      .fn()
+      .mockResolvedValue({ outcome: "recorded" }),
     requestSourcingChatTurn: vi.fn(),
   };
 }
 
+/** Plays every recorded tool round's calls as `function_call` output items,
+ * one round per invocation, before answering with `recordedOutput` on the
+ * final call -- exactly the shape the real adapter loop drives. */
 function senderFor(testCase: EvaluationCase) {
+  const rounds = testCase.recordedToolRounds ?? [];
+  let roundIndex = 0;
   return {
-    create: vi.fn().mockResolvedValue({
-      error: null,
-      incomplete_details: null,
-      output: [],
-      output_text: JSON.stringify(testCase.recordedOutput),
-      usage: { input_tokens: 100, output_tokens: 50 },
+    create: vi.fn().mockImplementation(() => {
+      if (roundIndex < rounds.length) {
+        const round = rounds[roundIndex]!;
+        roundIndex += 1;
+        return Promise.resolve({
+          error: null,
+          incomplete_details: null,
+          output: round.calls.map((call, index) => ({
+            arguments: JSON.stringify({
+              kind: call.kind,
+              queries: call.queries,
+            }),
+            call_id: `eval-round-${roundIndex}-call-${index}`,
+            name: "resolve",
+            type: "function_call",
+          })),
+          output_text: "",
+          usage: { input_tokens: 30, output_tokens: 10 },
+        });
+      }
+      return Promise.resolve({
+        error: null,
+        incomplete_details: null,
+        output: [],
+        output_text: JSON.stringify(testCase.recordedOutput),
+        usage: { input_tokens: 100, output_tokens: 50 },
+      });
     }),
   };
+}
+
+/** A fake resolve port keyed by query name across every recorded round's
+ * results, so `runSourcingChatTurn`'s own grounding check -- never a
+ * shortcut -- is what accepts the id the case expects. Cases with no
+ * recorded rounds stay on the tool-free path, byte-identical to F4. */
+function resolvePortFor(testCase: EvaluationCase): SourcingResolvePort {
+  const rounds = testCase.recordedToolRounds ?? [];
+  if (rounds.length === 0) return unavailableSourcingResolve;
+  const matchesByQuery = new Map<
+    string,
+    readonly {
+      companyId: number;
+      confidence: number;
+      domain: string | null;
+      name: string;
+    }[]
+  >();
+  for (const round of rounds) {
+    for (const result of round.results) {
+      matchesByQuery.set(result.query, result.matches);
+    }
+  }
+  return Object.freeze({
+    resolveCompanies: async (names: readonly string[]) =>
+      Object.freeze({
+        outcome: "answered" as const,
+        results: names.map((name) =>
+          Object.freeze({
+            matches: matchesByQuery.get(name) ?? [],
+            query: name,
+          }),
+        ),
+      }),
+    suggestValues: async () =>
+      Object.freeze({ outcome: "answered" as const, results: [] }),
+  });
 }
 
 const clock = Object.freeze({
@@ -185,7 +282,13 @@ const clock = Object.freeze({
 async function runCase(testCase: EvaluationCase) {
   const port = fakePort(testCase);
   const agent = createOpenAISourcingChatAgentFromSender(senderFor(testCase));
-  const result = await runSourcingChatTurn(port, agent, ids.job, clock);
+  const result = await runSourcingChatTurn(
+    port,
+    agent,
+    resolvePortFor(testCase),
+    ids.job,
+    clock,
+  );
   return { port, result };
 }
 
@@ -204,7 +307,7 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
     expect(fixture.recording.status).toBe("provisional_hand_authored");
   });
 
-  it("covers exactly the reviewed six cases", () => {
+  it("covers exactly the reviewed seven cases", () => {
     expect(fixture.cases.map(({ id }) => id)).toEqual([
       "easy",
       "edit",
@@ -212,6 +315,7 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
       "prompt_injection_via_brain",
       "young_restated_as_early_career",
       "ex_ramp_judgement_criterion",
+      "edit_resolves_only_the_change",
     ]);
   });
 
@@ -347,6 +451,55 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
         kind: "judgement",
         text: "Previously worked at Ramp",
       }),
+    );
+  });
+
+  it("F8 (PRO-258): 'change Ramp to Robinhood' resolves only Robinhood, and Ramp's id is gone", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "edit_resolves_only_the_change",
+    )!;
+    const sender = senderFor(testCase);
+    const agent = createOpenAISourcingChatAgentFromSender(sender);
+    const port = fakePort(testCase);
+    const result = await runSourcingChatTurn(
+      port,
+      agent,
+      resolvePortFor(testCase),
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("completed");
+    // Exactly one tool call was made this turn -- the fixture's single
+    // recorded round, resolving only "Robinhood".
+    expect(result.toolCallCount).toBe(1);
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      filters: {
+        companyIds: readonly number[] | null;
+        field: string;
+        values: readonly string[] | null;
+      }[];
+      ranking: unknown[];
+    };
+    const pastCompanyFilter = spec.filters.find(
+      (filter) => filter.field === "past_company",
+    );
+    // Ramp's id (700101) is gone; only Robinhood's grounded id (700202) remains.
+    expect(pastCompanyFilter?.companyIds).toEqual([700202]);
+    // The tool's own canonical name replaced the model's placeholder text.
+    expect(pastCompanyFilter?.values).toEqual(["Robinhood"]);
+    // Every other filter (seniority) carried over untouched.
+    expect(
+      spec.filters.filter((filter) => filter.field !== "past_company"),
+    ).toEqual(
+      (
+        testCase.currentSpec as {
+          filters: { field: string }[];
+        }
+      ).filters.filter((filter) => filter.field !== "past_company"),
     );
   });
 });

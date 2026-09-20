@@ -5,11 +5,15 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import {
+  compileSourcingSearch,
+  loadSourcingWorkspace,
   removeSourcingStrategyFilter,
   requestSourcingChatTurn,
+  requestSourcingRun,
   setSourcingStrategyApproval,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
+import { sourcingRunBatchSizeSchema } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import { refresh, revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -19,6 +23,7 @@ import type {
   SourcingActionState,
   SourcingApprovalActionState,
   SourcingChatActionState,
+  SourcingRunActionState,
 } from "@/features/roles/sourcing-action-state";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
@@ -341,4 +346,138 @@ export async function sendSourcingMessageAction(
   revalidatePath(`/roles/${input.data.roleId}/sourcing`);
   refresh();
   return chatState({ status: "sent" });
+}
+
+const runInputSchema = z
+  .object({
+    batchSize: z.coerce.number().pipe(sourcingRunBatchSizeSchema),
+    idempotencyKey: z.uuid(),
+    roleId: z.uuid(),
+  })
+  .strict();
+
+function runState(
+  value: Exclude<SourcingRunActionState, { status: "idle" }>,
+): SourcingRunActionState {
+  return Object.freeze(value);
+}
+
+/**
+ * Request one bounded sourcing search.
+ *
+ * The browser posts identifiers and the chosen batch size only, never a
+ * spec: this action re-reads the workspace fresh -- the same door the tab
+ * itself reads through -- and compiles `providerQuery` from that read's
+ * current version, so a stale browser pointer can never smuggle an outdated
+ * or fabricated filter set into `request_sourcing_run`. The worker recompiles
+ * the pinned spec again at claim time and is the actual authority; this
+ * compile exists only so the durable request row carries the query it asked
+ * for.
+ */
+export async function runSourcingSearchAction(
+  _previousState: SourcingRunActionState,
+  formData: FormData,
+): Promise<SourcingRunActionState> {
+  const actor = await requireActiveMember();
+  const input = runInputSchema.safeParse(
+    exactFormData(formData, new Set(["batchSize", "idempotencyKey", "roleId"])),
+  );
+  if (!input.success) {
+    return runState({ code: "invalid-request", status: "error" });
+  }
+
+  const correlationId = randomUUID();
+  const session = {
+    actorAuthUserId: actor.authUserId,
+    actorMemberId: actor.id,
+  };
+
+  const result = await executeSourcingCommand(async (database) => {
+    const workspace = await loadSourcingWorkspace(
+      database,
+      session,
+      input.data.roleId,
+    );
+    if (!workspace.ok) return workspace;
+    if (workspace.snapshot.currentVersion === null) {
+      return Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_strategy_not_approved" as const,
+          kind: "forbidden" as const,
+        }),
+        ok: false as const,
+      });
+    }
+
+    const compiled = compileSourcingSearch(
+      workspace.snapshot.currentVersion.spec,
+      {
+        asOfDateUtc: new Date().toISOString().slice(0, 10),
+      },
+    );
+    if (!compiled.ok) {
+      return Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_run_spec_invalid" as const,
+          kind: "validation" as const,
+        }),
+        ok: false as const,
+      });
+    }
+
+    return requestSourcingRun(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      batchSize: input.data.batchSize,
+      correlationId,
+      idempotencyKey: input.data.idempotencyKey,
+      providerQuery: compiled.value,
+      roleId: input.data.roleId,
+      versionId: workspace.snapshot.currentVersionId!,
+      versionLockVersion: workspace.snapshot.lockVersion,
+    });
+  });
+  if (result === null)
+    return runState({ code: "unavailable", status: "error" });
+
+  if (!result.ok) {
+    if (
+      result.error.code === "sourcing_workspace_forbidden" ||
+      result.error.code === "sourcing_run_forbidden"
+    ) {
+      return redirect("/not-authorized");
+    }
+    switch (result.error.code) {
+      case "sourcing_run_conflict":
+        revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+        refresh();
+        return runState({ code: "conflict", status: "error" });
+      case "sourcing_run_not_approved":
+      case "sourcing_strategy_not_approved":
+        return runState({ code: "strategy-not-approved", status: "error" });
+      case "sourcing_run_role_not_found":
+      case "sourcing_workspace_role_not_found":
+        return runState({ code: "not-found", status: "error" });
+      case "sourcing_run_spec_invalid":
+        return runState({ code: "invalid-request", status: "error" });
+      case "role_brain_not_approved":
+        return runState({ code: "role-brain-not-approved", status: "error" });
+      case "role_locked":
+        return runState({ code: "role-locked", status: "error" });
+      case "run_active":
+        return runState({ code: "run-active", status: "error" });
+    }
+  }
+
+  // A replay's request already had its outbox row dispatched or is already
+  // due its own periodic sweep; there is nothing fresh to wake.
+  if (result.run.outboxEventId !== null) {
+    scheduleCommittedOutboxWake({
+      correlationId,
+      outboxEventId: result.run.outboxEventId,
+    });
+  }
+  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+  refresh();
+  return runState({ status: "queued" });
 }

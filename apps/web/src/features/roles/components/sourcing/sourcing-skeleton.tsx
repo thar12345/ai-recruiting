@@ -29,3 +29,29 @@ export function SourcingSkeleton() {
     </section>
   );
 }
+
+/** F6's results table Suspense fallback -- its own boundary so a slow
+ * results read never blocks the strategy or Run cards above it. */
+export function SourcingResultsSkeleton() {
+  const t = useTranslations("Product.Role.sourcing");
+
+  return (
+    <section aria-busy="true" aria-label={t("results.title")}>
+      <Card className="min-w-0" size="sm">
+        <CardHeader>
+          <CardTitle>{t("results.title")}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <span className="sr-only">{t("results.title")}</span>
+          {[0, 1, 2].map((row) => (
+            <Skeleton
+              aria-hidden="true"
+              className="h-10 w-full motion-reduce:animate-none"
+              key={row}
+            />
+          ))}
+        </CardContent>
+      </Card>
+    </section>
+  );
+}
