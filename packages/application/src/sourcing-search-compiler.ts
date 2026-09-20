@@ -151,11 +151,20 @@ function compareUtf8(left: string, right: string): number {
   return leftBytes.length - rightBytes.length;
 }
 
-function sortedUtf8(values: readonly string[]): readonly string[] {
+/** Exported for `sourcing-company-search-compiler.ts` (F11, PRO-261); see
+ * `leaf`'s own doc comment for why the primitive, not `compileFilterNode`
+ * itself, is what crosses this module's boundary. */
+export function sortedUtf8(values: readonly string[]): readonly string[] {
   return Object.freeze([...values].sort(compareUtf8));
 }
 
-function leaf(
+/** Exported so `sourcing-company-search-compiler.ts` (F11, PRO-261) builds
+ * its own leaves with the exact same wire-leaf shape, rather than
+ * duplicating it: the company catalog's rows carry a different shape than
+ * `SourcingCatalogRow` (no `mode`, `scope` or per-mode operator map), so
+ * `compileFilterNode` below is not itself reusable, but the primitives it is
+ * built from are. */
+export function leaf(
   field: string,
   type: string,
   value: unknown,
@@ -163,7 +172,7 @@ function leaf(
   return Object.freeze({ field, type, value });
 }
 
-function group(
+export function group(
   op: "and" | "or",
   conditions: readonly CompiledSourcingWireNode[],
 ): CompiledSourcingWireNode {

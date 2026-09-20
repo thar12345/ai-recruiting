@@ -32,6 +32,10 @@ import {
   type SourcingExploreValuesPort,
 } from "./sourcing-explore-values-port.ts";
 import {
+  unavailableSourcingFindCompanies,
+  type SourcingFindCompaniesPort,
+} from "./sourcing-find-companies-port.ts";
+import {
   unavailableSourcingPeoplePreview,
   type SourcingPeoplePreviewPort,
 } from "./sourcing-people-preview-port.ts";
@@ -46,11 +50,12 @@ import {
 } from "./sourcing-resolve-port.ts";
 import { renderSourcingStrategyText } from "./sourcing-workspace.ts";
 
-/** The three tool ports a turn may exercise. Any or all may be the
+/** The four tool ports a turn may exercise. Any or all may be the
  * unavailable sentinel; `runSourcingChatTurn` offers the agent no tool loop
  * at all only when every one is. */
 export type SourcingChatTurnTools = Readonly<{
   explore: SourcingExploreValuesPort;
+  findCompanies: SourcingFindCompaniesPort;
   preview: SourcingPeoplePreviewPort;
   resolve: SourcingResolvePort;
 }>;
@@ -109,6 +114,7 @@ export const sourcingChatTurnProgressLabels = [
   "drafting_filters",
   "looking_up",
   "exploring_values",
+  "finding_companies",
   "previewing_people",
 ] as const;
 
@@ -260,7 +266,11 @@ export type RecordSourcingChatTurnProgressCommand = Readonly<{
   progressDetail: string | null;
   progressLabel: Extract<
     SourcingChatTurnProgressLabel,
-    "drafting_filters" | "exploring_values" | "looking_up" | "previewing_people"
+    | "drafting_filters"
+    | "exploring_values"
+    | "finding_companies"
+    | "looking_up"
+    | "previewing_people"
   >;
   toolCallCount: number;
 }>;
@@ -602,13 +612,15 @@ export async function runSourcingChatTurn(
   const executor =
     tools.resolve === unavailableSourcingResolve &&
     tools.preview === unavailableSourcingPeoplePreview &&
-    tools.explore === unavailableSourcingExploreValues
+    tools.explore === unavailableSourcingExploreValues &&
+    tools.findCompanies === unavailableSourcingFindCompanies
       ? null
       : createSourcingChatToolExecutor({
           baseSpec: basePreviousSpec,
           claim: { claimToken: claim.claimToken, jobId: claim.jobId },
           clock,
           explore: tools.explore,
+          findCompanies: tools.findCompanies,
           port,
           preview: tools.preview,
           resolve: tools.resolve,

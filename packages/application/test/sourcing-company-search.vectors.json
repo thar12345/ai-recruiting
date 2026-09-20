@@ -1,0 +1,266 @@
+{
+  "schemaVersion": 1,
+  "asOfDateUtc": "2026-09-19",
+  "cases": [
+    {
+      "name": "a single bound-role range filter needs no anchor group",
+      "filters": [
+        { "field": "headcount", "max": "500", "min": "50", "values": null }
+      ],
+      "expected": {
+        "filters": {
+          "op": "and",
+          "conditions": [
+            { "field": "headcount.total", "type": "=>", "value": 50 },
+            { "field": "headcount.total", "type": "=<", "value": 500 }
+          ]
+        },
+        "sorts": [
+          { "field": "headcount.total", "order": "desc" },
+          { "field": "crustdata_company_id", "order": "asc" }
+        ]
+      }
+    },
+    {
+      "name": "one anchor collapses to a bare leaf, not a one-child or group",
+      "filters": [
+        { "field": "industry", "max": null, "min": null, "values": ["Fintech"] }
+      ],
+      "expected": {
+        "filters": {
+          "field": "taxonomy.professional_network_industry",
+          "type": "in",
+          "value": ["Fintech"]
+        },
+        "sorts": [
+          { "field": "headcount.total", "order": "desc" },
+          { "field": "crustdata_company_id", "order": "asc" }
+        ]
+      }
+    },
+    {
+      "name": "two anchor fields group under one or, bound fields AND beside it",
+      "filters": [
+        { "field": "name", "max": null, "min": null, "values": ["Ramp"] },
+        {
+          "field": "domain",
+          "max": null,
+          "min": null,
+          "values": ["ramp.com"]
+        },
+        {
+          "field": "headcount_growth_12m",
+          "max": null,
+          "min": "100",
+          "values": null
+        }
+      ],
+      "expected": {
+        "filters": {
+          "op": "and",
+          "conditions": [
+            {
+              "op": "or",
+              "conditions": [
+                { "field": "basic_info.name", "type": "in", "value": ["Ramp"] },
+                {
+                  "field": "basic_info.primary_domain",
+                  "type": "in",
+                  "value": ["ramp.com"]
+                }
+              ]
+            },
+            {
+              "field": "headcount.growth_percent.12m",
+              "type": "=>",
+              "value": 100
+            }
+          ]
+        },
+        "sorts": [
+          { "field": "headcount.total", "order": "desc" },
+          { "field": "crustdata_company_id", "order": "asc" }
+        ]
+      }
+    },
+    {
+      "name": "last_fundraise carries both proven date-bound directions",
+      "filters": [
+        {
+          "field": "last_fundraise",
+          "max": "2026-09-12",
+          "min": "2026-01-01",
+          "values": null
+        }
+      ],
+      "expected": {
+        "filters": {
+          "op": "and",
+          "conditions": [
+            {
+              "field": "funding.last_fundraise_date",
+              "type": "=>",
+              "value": "2026-01-01"
+            },
+            {
+              "field": "funding.last_fundraise_date",
+              "type": "=<",
+              "value": "2026-09-12"
+            }
+          ]
+        },
+        "sorts": [
+          { "field": "headcount.total", "order": "desc" },
+          { "field": "crustdata_company_id", "order": "asc" }
+        ]
+      }
+    },
+    {
+      "name": "acquired is a fixed-value flag leaf with no model-supplied value",
+      "filters": [
+        { "field": "acquired", "max": null, "min": null, "values": null }
+      ],
+      "expected": {
+        "filters": {
+          "field": "revenue.acquisition_status",
+          "type": "=",
+          "value": "acquired"
+        },
+        "sorts": [
+          { "field": "headcount.total", "order": "desc" },
+          { "field": "crustdata_company_id", "order": "asc" }
+        ]
+      }
+    },
+    {
+      "name": "last_round_type and investors are proven set filters",
+      "filters": [
+        {
+          "field": "last_round_type",
+          "max": null,
+          "min": null,
+          "values": ["series_a"]
+        },
+        {
+          "field": "investors",
+          "max": null,
+          "min": null,
+          "values": ["Sequoia Capital"]
+        }
+      ],
+      "expected": {
+        "filters": {
+          "op": "and",
+          "conditions": [
+            {
+              "field": "funding.last_round_type",
+              "type": "in",
+              "value": ["series_a"]
+            },
+            {
+              "field": "funding.investors",
+              "type": "in",
+              "value": ["Sequoia Capital"]
+            }
+          ]
+        },
+        "sorts": [
+          { "field": "headcount.total", "order": "desc" },
+          { "field": "crustdata_company_id", "order": "asc" }
+        ]
+      }
+    }
+  ],
+  "rejected": [
+    {
+      "name": "an empty filter list",
+      "filters": [],
+      "expectedCode": "empty_filters"
+    },
+    {
+      "name": "more than seven conditions",
+      "filters": [
+        { "field": "headcount", "max": "1", "min": null, "values": null },
+        {
+          "field": "headcount_growth_3m",
+          "max": "1",
+          "min": null,
+          "values": null
+        },
+        {
+          "field": "headcount_growth_6m",
+          "max": "1",
+          "min": null,
+          "values": null
+        },
+        {
+          "field": "headcount_growth_12m",
+          "max": "1",
+          "min": null,
+          "values": null
+        },
+        { "field": "acquired", "max": null, "min": null, "values": null },
+        {
+          "field": "last_round_type",
+          "max": null,
+          "min": null,
+          "values": ["series_a"]
+        },
+        {
+          "field": "investors",
+          "max": null,
+          "min": null,
+          "values": ["Sequoia Capital"]
+        },
+        { "field": "name", "max": null, "min": null, "values": ["Ramp"] }
+      ],
+      "expectedCode": "too_many_conditions"
+    },
+    {
+      "name": "a duplicate field",
+      "filters": [
+        { "field": "headcount", "max": "500", "min": null, "values": null },
+        { "field": "headcount", "max": null, "min": "50", "values": null }
+      ],
+      "expectedCode": "duplicate_field"
+    },
+    {
+      "name": "a range filter with neither min nor max",
+      "filters": [
+        { "field": "headcount", "max": null, "min": null, "values": null }
+      ],
+      "expectedCode": "invalid_filter"
+    },
+    {
+      "name": "a set filter with no values",
+      "filters": [
+        { "field": "industry", "max": null, "min": null, "values": null }
+      ],
+      "expectedCode": "invalid_filter"
+    },
+    {
+      "name": "a range bound outside the catalog's own min/max",
+      "filters": [
+        {
+          "field": "headcount_growth_12m",
+          "max": null,
+          "min": "100000",
+          "values": null
+        }
+      ],
+      "expectedCode": "invalid_bound"
+    },
+    {
+      "name": "a malformed ISO date bound",
+      "filters": [
+        {
+          "field": "last_fundraise",
+          "max": null,
+          "min": "not-a-date",
+          "values": null
+        }
+      ],
+      "expectedCode": "invalid_bound"
+    }
+  ]
+}

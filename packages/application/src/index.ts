@@ -1550,6 +1550,9 @@ export {
   compileSourcingSearch,
   describeSourcingSearchChips,
   diffSourcingSearchSpecs,
+  group,
+  leaf,
+  sortedUtf8,
   sourcingCompiledFiltersEqual,
   type CompiledSourcingSearch,
   type CompiledSourcingSort,
@@ -1570,6 +1573,21 @@ export {
   type SourcingSignalScorerInputRow,
   type SourcingSignalScorerOutputRow,
 } from "./sourcing-signal-scorer.ts";
+export {
+  compileSourcingCompanySearch,
+  type CompileSourcingCompanySearchError,
+  type CompileSourcingCompanySearchErrorCode,
+  type CompileSourcingCompanySearchResult,
+} from "./sourcing-company-search-compiler.ts";
+export {
+  unavailableSourcingFindCompanies,
+  type SourcingFindCompaniesCallContext,
+  type SourcingFindCompaniesCompany,
+  type SourcingFindCompaniesErrorCode,
+  type SourcingFindCompaniesOutcome,
+  type SourcingFindCompaniesPort,
+  type SourcingFindCompaniesRequest,
+} from "./sourcing-find-companies-port.ts";
 export {
   describeRemovedChip,
   loadSourcingWorkspace,

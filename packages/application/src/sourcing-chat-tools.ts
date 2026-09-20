@@ -28,6 +28,9 @@ import {
   exploreValuesToolArgumentsSchema,
   exploreValuesToolJsonSchema,
   exploreValuesToolName,
+  findCompaniesToolArgumentsSchema,
+  findCompaniesToolJsonSchema,
+  findCompaniesToolName,
   previewPeopleToolArgumentsSchema,
   previewPeopleToolJsonSchema,
   previewPeopleToolName,
@@ -35,6 +38,7 @@ import {
   resolveToolJsonSchema,
   resolveToolName,
   sourcingChatToolMaximumCallsPerTurn,
+  sourcingChatToolMaximumCompanySearchesPerTurn,
   sourcingChatToolMaximumPreviewsPerTurn,
   sourcingChatToolMaximumQueriesPerTurn,
   sourcingExplorableFieldKeys,
@@ -51,6 +55,11 @@ import {
   type SourcingExploreValuesPort,
 } from "./sourcing-explore-values-port.ts";
 import {
+  unavailableSourcingFindCompanies,
+  type SourcingFindCompaniesCallContext,
+  type SourcingFindCompaniesPort,
+} from "./sourcing-find-companies-port.ts";
+import {
   unavailableSourcingPeoplePreview,
   type SourcingPeoplePreviewCallContext,
   type SourcingPeoplePreviewPort,
@@ -61,6 +70,7 @@ import {
   type SourcingResolveCallContext,
   type SourcingResolvePort,
 } from "./sourcing-resolve-port.ts";
+import { compileSourcingCompanySearch } from "./sourcing-company-search-compiler.ts";
 import {
   compileSourcingSearch,
   type CompiledSourcingWireNode,
@@ -127,6 +137,7 @@ export type SourcingChatToolExecutorPort = Readonly<{
       progressLabel:
         | "drafting_filters"
         | "exploring_values"
+        | "finding_companies"
         | "looking_up"
         | "previewing_people";
       toolCallCount: number;
@@ -319,6 +330,7 @@ export function createSourcingChatToolExecutor(config: {
   readonly claim: Readonly<{ claimToken: string; jobId: string }>;
   readonly clock: Readonly<{ now: () => Date }>;
   readonly explore: SourcingExploreValuesPort;
+  readonly findCompanies: SourcingFindCompaniesPort;
   readonly port: SourcingChatToolExecutorPort;
   readonly preview: SourcingPeoplePreviewPort;
   readonly resolve: SourcingResolvePort;
@@ -327,6 +339,7 @@ export function createSourcingChatToolExecutor(config: {
   let toolCallCount = 0;
   let queriesUsedThisTurn = 0;
   let previewsUsedThisTurn = 0;
+  let companySearchesUsedThisTurn = 0;
   let creditsUsedMilli = 0;
   let lastPreview: SourcingChatTurnPreviewState | null = null;
   let stale = false;
@@ -356,6 +369,15 @@ export function createSourcingChatToolExecutor(config: {
     return Object.freeze({
       correlationId: config.claim.jobId,
       deadline: new Date(config.clock.now().getTime() + 10_000),
+    });
+  }
+
+  function findCompaniesCallContext(): SourcingFindCompaniesCallContext {
+    // The adapter caps at thirty seconds regardless, following
+    // `previewCallContext`'s own reasoning exactly.
+    return Object.freeze({
+      correlationId: config.claim.jobId,
+      deadline: new Date(config.clock.now().getTime() + 20_000),
     });
   }
 
@@ -573,12 +595,92 @@ export function createSourcingChatToolExecutor(config: {
     return toolResultText({ field, query, values: outcome.values });
   }
 
+  /** Resolve one `find_companies` call. Returns `null` only on a stale
+   * admission, which aborts the whole round and turn exactly like every
+   * other tool call going stale. Mirrors `previewOneCall`'s ladder: the cap
+   * is checked before parsing, a slot is spent only after admission, and
+   * credits are accumulated before the accept check so a dispatched-but-
+   * failed call still keeps what it spent. */
+  async function findCompaniesOneCall(
+    rawArguments: string,
+  ): Promise<string | null> {
+    if (
+      companySearchesUsedThisTurn >=
+      sourcingChatToolMaximumCompanySearchesPerTurn
+    ) {
+      return toolResultText({ status: "cap_reached" });
+    }
+
+    const parsedArguments = findCompaniesToolArgumentsSchema.safeParse(
+      safeJsonParse(rawArguments),
+    );
+    if (!parsedArguments.success) {
+      return toolResultText({ status: "invalid_arguments" });
+    }
+
+    const asOfDateUtc = config.clock.now().toISOString().slice(0, 10);
+    const compiled = compileSourcingCompanySearch(
+      parsedArguments.data.filters,
+      { asOfDateUtc },
+    );
+    if (!compiled.ok) {
+      return toolResultText({
+        code: compiled.error.code,
+        field: compiled.error.field,
+        status: "filters_invalid",
+      });
+    }
+
+    const admission = await admit("search");
+    if (admission === "stale") return null;
+    if (admission !== "admitted") {
+      return toolResultText({ status: "unavailable" });
+    }
+
+    // The company-search slot is spent the moment the provider call is
+    // actually issued -- a call refused earlier (cap, invalid arguments, an
+    // uncompilable filter set, or the gate) never reaches this line.
+    companySearchesUsedThisTurn += 1;
+    const outcome = await config.findCompanies.findCompanies(
+      { compiled: compiled.value, limit: parsedArguments.data.limit },
+      findCompaniesCallContext(),
+    );
+
+    if (outcome.creditsUsedMilli !== null) {
+      creditsUsedMilli += outcome.creditsUsedMilli;
+    }
+
+    if (outcome.outcome !== "accepted") {
+      return toolResultText({ status: "unavailable" });
+    }
+
+    for (const company of outcome.companies) {
+      groundedCompanies.set(company.companyId, company.name);
+    }
+
+    return toolResultText({
+      companies: outcome.companies.map((company) => ({
+        acquisitionStatus: company.acquisitionStatus,
+        companyId: company.companyId,
+        growth12mPercent: company.growth12mPercent,
+        growth3mPercent: company.growth3mPercent,
+        growth6mPercent: company.growth6mPercent,
+        headcount: company.headcount,
+        lastFundingRoundType: company.lastFundingRoundType,
+        lastFundraiseOn: company.lastFundraiseOn,
+        name: company.name,
+      })),
+      totalCount: outcome.totalCount,
+    });
+  }
+
   async function recordProgress(
     progress: Readonly<{
       progressDetail: string | null;
       progressLabel:
         | "drafting_filters"
         | "exploring_values"
+        | "finding_companies"
         | "looking_up"
         | "previewing_people";
     }>,
@@ -618,10 +720,16 @@ export function createSourcingChatToolExecutor(config: {
     const roundHasExploreCall = calls.some(
       (call) => call.name === exploreValuesToolName,
     );
+    const roundHasFindCompaniesCall = calls.some(
+      (call) => call.name === findCompaniesToolName,
+    );
     const roundHasPreviewCall = calls.some(
       (call) => call.name === previewPeopleToolName,
     );
 
+    // Precedence when several tools share a round: looking_up >
+    // exploring_values > finding_companies > previewing_people (owner
+    // decision, F11).
     if (roundQueryNames.length > 0) {
       const recorded = await recordProgress({
         progressDetail: boundedProgressDetail(roundQueryNames),
@@ -635,6 +743,15 @@ export function createSourcingChatToolExecutor(config: {
       const recorded = await recordProgress({
         progressDetail: null,
         progressLabel: "exploring_values",
+      });
+      if (!recorded) {
+        stale = true;
+        return Object.freeze({ outcome: "stale" as const });
+      }
+    } else if (roundHasFindCompaniesCall) {
+      const recorded = await recordProgress({
+        progressDetail: null,
+        progressLabel: "finding_companies",
       });
       if (!recorded) {
         stale = true;
@@ -664,6 +781,18 @@ export function createSourcingChatToolExecutor(config: {
 
       if (call.name === previewPeopleToolName) {
         const output = await previewOneCall(call.rawArguments);
+        if (output === null) {
+          stale = true;
+          return Object.freeze({ outcome: "stale" as const });
+        }
+        outputs.push({ callId: call.callId, output });
+        continue;
+      }
+
+      if (call.name === findCompaniesToolName) {
+        // Spends one of the shared eight tool calls and zero of the
+        // twenty-five queries -- it carries no `resolve`-style query list.
+        const output = await findCompaniesOneCall(call.rawArguments);
         if (output === null) {
           stale = true;
           return Object.freeze({ outcome: "stale" as const });
@@ -782,6 +911,20 @@ export function createSourcingChatToolExecutor(config: {
           'Learn this dataset\'s real vocabulary for a field before writing a filter on it: an empty query returns the most common values; a query stem (e.g. "founding") narrows to matching values. Use it for any kind-of-person phrase (a title, seniority word, industry or similar) before guessing a value. A field this dataset does not support for exploring answers unsupported_field -- proceed without it.',
         name: exploreValuesToolName,
         parameters: exploreValuesToolJsonSchema as unknown as Record<
+          string,
+          unknown
+        >,
+        strict: true as const,
+      }),
+    );
+  }
+  if (config.findCompanies !== unavailableSourcingFindCompanies) {
+    definitions.push(
+      Object.freeze({
+        description:
+          'Turn a kind of company ("high-growth startups", "recently funded", "top fintechs") into an explicit list of real companies, up to 1-25 rows, using this dataset\'s closed company field catalog. Use it only for a kind of company, never a named one -- resolve a named company instead. Choose concrete thresholds and state the definition you used. Call it at most once per turn.',
+        name: findCompaniesToolName,
+        parameters: findCompaniesToolJsonSchema as unknown as Record<
           string,
           unknown
         >,
