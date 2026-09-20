@@ -4,6 +4,7 @@ import {
   runSourcingChatTurn,
   type SourcingChatAgentPort,
   type SourcingChatTurnPort,
+  type SourcingResolvePort,
 } from "@provena/application";
 import { sourcingChatTurnRequestedEnvelopeSchema } from "@provena/contracts";
 
@@ -74,6 +75,7 @@ export function createRespondSourcingChat(
   inngest: Inngest,
   database: SourcingChatTurnPort,
   agent: SourcingChatAgentPort,
+  resolve: SourcingResolvePort,
 ) {
   return inngest.createFunction(
     {
@@ -107,6 +109,7 @@ export function createRespondSourcingChat(
           const attempt = await runSourcingChatTurn(
             database,
             agent,
+            resolve,
             event.data.recordId,
             { now: () => new Date() },
           );

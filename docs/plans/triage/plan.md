@@ -412,13 +412,14 @@ TRI-17: the gate record must say that I13 stands alone.
 
 **Outcome:** The reply-send intent table and functions, and reply drafts with grounding.
 **Phase:** 3. **Depends on:** TRI-08. **Migration:** 3 (`triage_reply_send`).
-**Owned paths:** the migration (`20260917070000_triage_reply_send`); pgTAP `144_triage_reply_send.test.sql`; `packages/database/src/triage-reply-send-repository.ts`; the draft repository's reply kind; prompt `triage_reply_draft` v1 inactive.
+**Owned paths:** the migration (`20260917070000_triage_reply_send`); pgTAP `144_triage_reply_send.test.sql`; `packages/database/src/triage-reply-send-repository.ts`; `scripts/local/verify-triage-reply-send-concurrency.ts`; the draft repository's reply kind; prompt `triage_reply_draft` v1 inactive.
 
 **Acceptance:**
 
 - [x] `triage_reply_sends` with one-live-send generated column; `request_/claim_/record_…_sent/settle_triage_reply_send` and the three reconciliation functions per §3.7 (revision 5); every refusal outcome; suppression re-checked at claim; an ambiguous send never claimed again.
 - [x] Reply drafts are requested, claimed and completed with their Brain and mailbox sources; a drafted reply must pass the send door's SQL backstop; regeneration records `draft_regenerate` with the reply chips. Grounding against `reply-grounding.ts` runs in the drafting worker (TRI-15/TRI-10's adapter).
 - [x] The thread read carries the reply-send facts and `availability.replySend` is true; `MAX_SCHEMA_REVISION` and `WEB_MIN_SCHEMA_REVISION` move to migration 3, the stored floor and `WORKER_MIN` stay.
+- [x] Send-once is raced from two connections: sibling-thread requests, a repeated idempotency key, two claims of one send, and a claim behind the stuck-send sweep. Each asserts the named refusal rather than `triage_reply_sends_one_live_key`.
 
 **Validation:** pgTAP, `pnpm check:foundation`, workflows vitest.
 

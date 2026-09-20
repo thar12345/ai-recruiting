@@ -41,10 +41,12 @@ const readySourcing = {
     filterGroups: [],
     hasActiveTurn: false,
     hasStrategy: false,
+    latestRun: null,
     lockVersion: null,
     ranking: [],
     roleId,
     runActive: false,
+    runBlockedReason: "not_approved" as const,
     undoBlockedReason: null,
     sort: "stable" as const,
     turns: [],
@@ -54,6 +56,10 @@ const readySourcing = {
 
 const mocks = vi.hoisted(() => ({
   loadRoleWorkspaceData: vi.fn<() => Promise<RoleWorkspaceDataState>>(),
+  loadSourcingResultsData: vi.fn(async () => ({
+    status: "ready" as const,
+    view: { outcome: "no_completed_run" as const },
+  })),
   loadSourcingWorkspaceData: vi.fn<() => Promise<SourcingWorkspaceData>>(),
   notFound: vi.fn(() => {
     throw new Error("NEXT_NOT_FOUND");
@@ -67,6 +73,12 @@ vi.mock("@/features/roles/role-workspace-data", () => ({
 vi.mock("@/features/roles/sourcing-data", () => ({
   loadSourcingWorkspaceData: mocks.loadSourcingWorkspaceData,
 }));
+vi.mock("@/features/roles/sourcing-results-data", () => ({
+  loadSourcingResultsData: mocks.loadSourcingResultsData,
+}));
+vi.mock("@/features/roles/components/sourcing/sourcing-results", () => ({
+  SourcingResults: () => null,
+}));
 vi.mock("@/features/roles/components/sourcing/sourcing-screen", () => ({
   SourcingScreen: (props: unknown) => ({
     $$typeof: Symbol.for("react.transitional.element"),
@@ -75,6 +87,7 @@ vi.mock("@/features/roles/components/sourcing/sourcing-screen", () => ({
   }),
 }));
 vi.mock("@/features/roles/components/sourcing/sourcing-skeleton", () => ({
+  SourcingResultsSkeleton: () => null,
   SourcingSkeleton: () => null,
 }));
 vi.mock("@/lib/auth/require-member", () => ({
@@ -84,13 +97,21 @@ vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
 
 import RoleSourcingPage from "./page";
 
-async function renderSection() {
+async function renderPage(
+  searchParams: Readonly<Record<string, string | string[] | undefined>> = {},
+) {
   const result = await RoleSourcingPage({
     params: Promise.resolve({ roleId }),
-    searchParams: Promise.resolve({}),
+    searchParams: Promise.resolve(searchParams),
   });
   expect(isValidElement(result)).toBe(true);
-  const suspense = result as ReactElement<{ children: ReactElement }>;
+  return result as ReactElement<{ children: ReactElement }>;
+}
+
+async function renderSection(
+  searchParams: Readonly<Record<string, string | string[] | undefined>> = {},
+) {
+  const suspense = await renderPage(searchParams);
   const section = suspense.props.children;
   return (section.type as (props: unknown) => Promise<unknown>)(section.props);
 }
@@ -151,5 +172,51 @@ describe("Role Sourcing route", () => {
     await expect(renderSection()).rejects.toThrow(
       "Role workspace data is unavailable.",
     );
+  });
+
+  it("passes an independent, Suspense-wrapped results section into the screen", async () => {
+    mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+    mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+    const screen = (await renderSection()) as ReactElement<{
+      resultsSection: ReactElement<{ children: ReactElement }>;
+    }>;
+    const resultsSuspense = screen.props.resultsSection;
+    expect(isValidElement(resultsSuspense)).toBe(true);
+    const resultsSection = resultsSuspense.props.children;
+    expect(resultsSection.props).toMatchObject({
+      page: { afterRank: null, beforeRank: null },
+      roleId,
+    });
+  });
+
+  it("parses a valid ?resultsAfter= cursor into the results section", async () => {
+    mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+    mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+    const screen = (await renderSection({
+      resultsAfter: "40",
+    })) as ReactElement<{
+      resultsSection: ReactElement<{ children: ReactElement }>;
+    }>;
+    const resultsSection = screen.props.resultsSection.props.children;
+    expect(resultsSection.props).toMatchObject({
+      page: { afterRank: 40, beforeRank: null },
+      roleId,
+    });
+  });
+
+  it("resets to the first page rather than guessing when both cursors are posted", async () => {
+    mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+    mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+    const screen = (await renderSection({
+      resultsAfter: "40",
+      resultsBefore: "10",
+    })) as ReactElement<{
+      resultsSection: ReactElement<{ children: ReactElement }>;
+    }>;
+    const resultsSection = screen.props.resultsSection.props.children;
+    expect(resultsSection.props).toMatchObject({
+      page: { afterRank: null, beforeRank: null },
+      roleId,
+    });
   });
 });

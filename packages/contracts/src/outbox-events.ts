@@ -101,6 +101,26 @@ export type SourcingChatTurnRequestedEnvelope = z.infer<
   typeof sourcingChatTurnRequestedEnvelopeSchema
 >;
 
+/**
+ * `private.request_sourcing_run` is the producer for this event. `recordId`
+ * is the pending `execute-sourcing-run-v1` job run id; the compiled filter
+ * tree, the batch size and every pinned Brain/strategy version stay off this
+ * envelope and are reloaded from the pinned run row in the claim.
+ */
+export const sourcingRunRequestedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.uuid(),
+    outboxEventId: z.uuid(),
+    roleId: z.uuid(),
+  })
+  .strict();
+
+export type SourcingRunRequestedEnvelope = z.infer<
+  typeof sourcingRunRequestedEnvelopeSchema
+>;
+
 /** Role Brain extraction carries only the durable generation and aggregate IDs. */
 export const roleBrainGenerationRequestedEnvelopeSchema =
   outboxEventEnvelopeSchema
@@ -444,6 +464,11 @@ const outboxEventRegistrySource = {
   "provena/sourcing-chat.turn.requested.v1": Object.freeze({
     lane: "interactive",
     schema: sourcingChatTurnRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/sourcing-run.requested.v1": Object.freeze({
+    lane: "bulk",
+    schema: sourcingRunRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [triageClassificationRunRequestedEventName]: Object.freeze({

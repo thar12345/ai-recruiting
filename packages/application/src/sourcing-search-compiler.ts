@@ -1,5 +1,6 @@
 import {
   sourcingFieldCatalog,
+  sourcingSearchCriterionKey,
   sourcingSearchSpecSchema,
   type SourcingFieldKey,
   type SourcingFilterDisplayGroup,
@@ -474,16 +475,45 @@ export type SourcingSearchSpecDiff = Readonly<{
   }>;
   ranking: Readonly<{
     added: readonly string[];
+    /** F7 (PRO-257): a kept criterion whose `values`/`companyIds`/`min`/`max`
+     * changed without its weight moving -- reported separately from
+     * `reweighted` because a Member re-scoping a signal's parameters is a
+     * different edit than re-weighting it. */
+    reparameterized: readonly string[];
     removed: readonly string[];
     reweighted: readonly string[];
   }>;
   sortChanged: boolean;
 }>;
 
-function criterionKey(criterion: SourcingSearchCriterion): string {
-  return criterion.kind === "signal"
-    ? `signal|${criterion.signal}`
-    : `judgement|${criterion.text}`;
+function sameValues(
+  left: readonly string[] | null,
+  right: readonly string[] | null,
+): boolean {
+  if (left === null || right === null) return left === right;
+  if (left.length !== right.length) return false;
+  return left.every((value, index) => value === right[index]);
+}
+
+function sameCompanyIds(
+  left: readonly number[] | null,
+  right: readonly number[] | null,
+): boolean {
+  if (left === null || right === null) return left === right;
+  if (left.length !== right.length) return false;
+  return left.every((value, index) => value === right[index]);
+}
+
+function sameCriterionParams(
+  before: SourcingSearchCriterion,
+  current: SourcingSearchCriterion,
+): boolean {
+  return (
+    sameValues(before.values, current.values) &&
+    sameCompanyIds(before.companyIds, current.companyIds) &&
+    before.min === current.min &&
+    before.max === current.max
+  );
 }
 
 /**
@@ -528,14 +558,21 @@ export function diffSourcingSearchSpecs(
 
   const previousCriteria = previous === null ? [] : previous.ranking;
   const previousCriteriaByKey = new Map(
-    previousCriteria.map((criterion) => [criterionKey(criterion), criterion]),
+    previousCriteria.map((criterion) => [
+      sourcingSearchCriterionKey(criterion),
+      criterion,
+    ]),
   );
   const nextCriteriaByKey = new Map(
-    next.ranking.map((criterion) => [criterionKey(criterion), criterion]),
+    next.ranking.map((criterion) => [
+      sourcingSearchCriterionKey(criterion),
+      criterion,
+    ]),
   );
 
   const rankingAdded: string[] = [];
   const reweighted: string[] = [];
+  const reparameterized: string[] = [];
   for (const [key, current] of nextCriteriaByKey) {
     const before = previousCriteriaByKey.get(key);
     if (before === undefined) {
@@ -543,6 +580,7 @@ export function diffSourcingSearchSpecs(
       continue;
     }
     if (before.weight !== current.weight) reweighted.push(key);
+    if (!sameCriterionParams(before, current)) reparameterized.push(key);
   }
   const rankingRemoved = [...previousCriteriaByKey.keys()].filter(
     (key) => !nextCriteriaByKey.has(key),
@@ -557,6 +595,7 @@ export function diffSourcingSearchSpecs(
     }),
     ranking: Object.freeze({
       added: Object.freeze(rankingAdded),
+      reparameterized: Object.freeze(reparameterized),
       removed: Object.freeze(rankingRemoved),
       reweighted: Object.freeze(reweighted),
     }),

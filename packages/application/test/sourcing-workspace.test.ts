@@ -110,6 +110,7 @@ function loadedResult(
           }),
     currentVersionId: spec === null ? null : versionId,
     latestApprovedVersionId: null,
+    latestRun: null,
     lockVersion: spec === null ? null : BigInt(1),
     outcome: "loaded",
     roleBrainApproved: true,
