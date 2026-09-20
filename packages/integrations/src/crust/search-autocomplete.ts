@@ -35,6 +35,18 @@ import { crustEnforcedCooldownMs, readCrustMetadata } from "./metadata.ts";
  * a real query and an empty one on the company endpoint; this account may not
  * index it for autocomplete, so `investor` is wired correctly but is expected
  * to degrade to an honest empty result rather than ever being assumed to work.
+ *
+ * F10 (PRO-260) adds `explore`, the `explore_values` tool's one call: the same
+ * endpoint accepts an empty `query` and returns the field's most common
+ * values by frequency, confirmed by a second owner-authorised, bounded, free
+ * probe (2026-09-19, via the vendor's MCP wrapper, 0 credits). Unlike
+ * `suggest`, `explore` takes the wire field path directly rather than the
+ * closed `resolve`-kind vocabulary -- the caller
+ * (`apps/workflows/src/lib/sourcing-chat-explore.ts`) maps the field catalog's
+ * own `providerPath` before calling in, because the explorable field set (18
+ * catalog keys) is wider than and differently shaped from the seven
+ * `resolve` kinds. `suggest`'s own behaviour, request shape and tests are
+ * unchanged; both functions now share one private dispatch helper.
  */
 
 export const crustPersonSearchAutocompleteUrl =
@@ -88,6 +100,25 @@ export const crustSearchAutocompleteRequestSchema = z
   .strict();
 export type CrustSearchAutocompleteRequest = z.output<
   typeof crustSearchAutocompleteRequestSchema
+>;
+
+/** F10 (PRO-260). `explore_values`'s own request shape: a higher limit (the
+ * tool reads a field's most common values, not a short suggestion list) and,
+ * unlike `suggest`, an empty `query` is legal -- it is what asks for the
+ * unscoped most-common-values answer. */
+const crustExploreValuesLimit = 25;
+
+export const crustExploreValuesRequestSchema = z
+  .object({
+    field: z.string().min(1),
+    limit: z.literal(crustExploreValuesLimit),
+    query: z
+      .string()
+      .refine((value) => value === "" || isCanonicalWireLiteral(value)),
+  })
+  .strict();
+export type CrustExploreValuesRequest = z.output<
+  typeof crustExploreValuesRequestSchema
 >;
 
 /** A bare JSON array of strings -- see the module comment. */
@@ -144,6 +175,15 @@ export interface CrustSearchAutocompletePort {
     query: string,
     context: ProfessionalSearchCallContext,
   ) => Promise<CrustSearchAutocompleteOutcome>;
+  /** F10 (PRO-260). One fixed-origin request against the person endpoint for
+   * an already-resolved wire field path and an empty-or-real query; the
+   * caller (`sourcing-chat-explore.ts`) maps the field catalog's own
+   * `providerPath` before calling in, so no closed field vocabulary lives
+   * here the way `suggest`'s `wirePathByField` does for `resolve`. */
+  readonly explore: (
+    request: Readonly<{ fieldPath: string; query: string }>,
+    context: ProfessionalSearchCallContext,
+  ) => Promise<CrustSearchAutocompleteOutcome>;
 }
 
 const unknownMetadata: ProfessionalSearchMetadata = Object.freeze({
@@ -153,16 +193,194 @@ const unknownMetadata: ProfessionalSearchMetadata = Object.freeze({
   retryAfterMs: null,
 });
 
+const notConfigured: CrustSearchAutocompleteOutcome = Object.freeze({
+  outcome: "failed",
+  errorCode: "provider_not_configured",
+  dispatched: false,
+  metadata: unknownMetadata,
+});
+
 export const unavailableSearchAutocomplete: CrustSearchAutocompletePort =
   Object.freeze({
     provider: "crust",
-    suggest: async (): Promise<CrustSearchAutocompleteOutcome> => ({
+    suggest: async (): Promise<CrustSearchAutocompleteOutcome> => notConfigured,
+    explore: async (): Promise<CrustSearchAutocompleteOutcome> => notConfigured,
+  });
+
+/**
+ * The HTTP mechanics shared by `suggest` and `explore`: fixed-origin,
+ * fixed-deadline, never retries, pages or widens the request. A 400 the
+ * account returns for an unproven field or query is reported through the
+ * ordinary `provider_invalid_request` failure path rather than thrown, so a
+ * caller sees one more failed outcome instead of a turn crash.
+ */
+async function dispatchAutocompleteRequest(
+  options: CrustSearchAutocompleteOptions,
+  apiKey: string,
+  url: string,
+  requestBody: Readonly<{ field: string; limit: number; query: string }>,
+  context: ProfessionalSearchCallContext,
+  responseByteLimit: number,
+): Promise<CrustSearchAutocompleteOutcome> {
+  const now = options.now ?? Date.now;
+  const startedAt = now();
+  const suppliedDeadline =
+    context.deadline instanceof Date ? context.deadline.valueOf() : Number.NaN;
+  const duration =
+    Math.min(
+      startedAt + crustSearchAutocompleteTimeoutMaximumMs,
+      suppliedDeadline,
+    ) - startedAt;
+  if (
+    !Number.isFinite(startedAt) ||
+    !Number.isFinite(duration) ||
+    duration <= 0
+  ) {
+    return {
       outcome: "failed",
-      errorCode: "provider_not_configured",
+      errorCode: "provider_timeout",
       dispatched: false,
       metadata: unknownMetadata,
-    }),
+    };
+  }
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new DeadlineError());
+    }, duration);
   });
+  let receiptMetadata: ProfessionalSearchMetadata = unknownMetadata;
+  try {
+    const response = await Promise.race([
+      options.fetchApi(url, {
+        method: "POST",
+        redirect: "error",
+        cache: "no-store",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "x-api-version": crustCompanyApiVersion,
+        },
+        body: JSON.stringify(requestBody),
+        signal: controller.signal,
+      }),
+      timeout,
+    ]);
+    const observed = readCrustMetadata(response.headers, 0);
+    const creditsUsedMilli =
+      observed.creditsUsed === null
+        ? null
+        : Math.ceil(observed.creditsUsed * 1_000);
+    receiptMetadata = {
+      creditsUsedMilli:
+        creditsUsedMilli !== null && Number.isSafeInteger(creditsUsedMilli)
+          ? creditsUsedMilli
+          : null,
+      privateRequestId: null,
+      rateRemaining: observed.rateRemaining,
+      retryAfterMs: crustEnforcedCooldownMs(observed, response.status),
+    };
+    let body: unknown = undefined;
+    const contentType = response.headers.get("content-type");
+    if (response.ok || response.status === 403) {
+      if (
+        response.ok &&
+        (contentType === null ||
+          !/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/iu.test(
+            contentType,
+          ))
+      ) {
+        void response.body?.cancel().catch(() => undefined);
+        return {
+          outcome: "failed",
+          errorCode: "provider_response_malformed",
+          dispatched: true,
+          metadata: receiptMetadata,
+        };
+      }
+      try {
+        body = await Promise.race([
+          readJson(response, controller.signal, responseByteLimit),
+          timeout,
+        ]);
+      } catch (error) {
+        if (!response.ok) body = undefined;
+        else throw error;
+      }
+    } else {
+      void response.body?.cancel().catch(() => undefined);
+    }
+    const httpFailure = crustProfessionalSearchHttpFailure(
+      response.status,
+      body,
+    );
+    if (httpFailure) {
+      return {
+        outcome: "failed",
+        errorCode: httpFailure,
+        dispatched: true,
+        metadata: receiptMetadata,
+      };
+    }
+    // A free endpoint that reports nonzero credits invalidates the answer
+    // rather than being trusted as a successful free call.
+    if ((receiptMetadata.creditsUsedMilli ?? 0) > 0) {
+      return {
+        outcome: "failed",
+        errorCode: "provider_response_malformed",
+        dispatched: true,
+        metadata: receiptMetadata,
+      };
+    }
+    const projected = parseCrustSearchAutocompleteResponse(body);
+    if (!projected.ok) {
+      return {
+        outcome: "failed",
+        errorCode: projected.errorCode,
+        dispatched: true,
+        metadata: receiptMetadata,
+      };
+    }
+    return {
+      outcome: "accepted",
+      dispatched: true,
+      metadata: receiptMetadata,
+      value: projected.value,
+    };
+  } catch (error) {
+    if (error instanceof BodySizeLimitError) {
+      return {
+        outcome: "failed",
+        errorCode: "provider_response_oversized",
+        dispatched: true,
+        metadata: receiptMetadata,
+      };
+    }
+    if (error instanceof MalformedBodyError) {
+      return {
+        outcome: "failed",
+        errorCode: "provider_response_malformed",
+        dispatched: true,
+        metadata: receiptMetadata,
+      };
+    }
+    return {
+      outcome: "ambiguous",
+      errorCode:
+        controller.signal.aborted || error instanceof DeadlineError
+          ? "provider_timeout"
+          : "provider_unavailable",
+      dispatched: true,
+      metadata: receiptMetadata,
+    };
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
 
 /**
  * Fixed-origin autocomplete for one field and one query. Never retries,
@@ -197,173 +415,43 @@ export function createCrustSearchAutocomplete(
           metadata: unknownMetadata,
         };
       }
-      const now = options.now ?? Date.now;
-      const startedAt = now();
-      const suppliedDeadline =
-        context.deadline instanceof Date
-          ? context.deadline.valueOf()
-          : Number.NaN;
-      const duration =
-        Math.min(
-          startedAt + crustSearchAutocompleteTimeoutMaximumMs,
-          suppliedDeadline,
-        ) - startedAt;
-      if (
-        !Number.isFinite(startedAt) ||
-        !Number.isFinite(duration) ||
-        duration <= 0
-      ) {
+      const url = companyScopedFields.has(field)
+        ? crustCompanySearchAutocompleteUrl
+        : crustPersonSearchAutocompleteUrl;
+      return dispatchAutocompleteRequest(
+        options,
+        apiKey,
+        url,
+        parsedRequest.data,
+        context,
+        crustSearchAutocompleteResponseByteLimit,
+      );
+    },
+    async explore(request, context): Promise<CrustSearchAutocompleteOutcome> {
+      const parsedRequest = crustExploreValuesRequestSchema.safeParse({
+        field: request.fieldPath,
+        limit: crustExploreValuesLimit,
+        query: request.query,
+      });
+      if (!parsedRequest.success) {
         return {
           outcome: "failed",
-          errorCode: "provider_timeout",
+          errorCode: "provider_invalid_request",
           dispatched: false,
           metadata: unknownMetadata,
         };
       }
-      const controller = new AbortController();
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const timeout = new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => {
-          controller.abort();
-          reject(new DeadlineError());
-        }, duration);
-      });
-      let receiptMetadata: ProfessionalSearchMetadata = unknownMetadata;
-      try {
-        const url = companyScopedFields.has(field)
-          ? crustCompanySearchAutocompleteUrl
-          : crustPersonSearchAutocompleteUrl;
-        const response = await Promise.race([
-          options.fetchApi(url, {
-            method: "POST",
-            redirect: "error",
-            cache: "no-store",
-            headers: {
-              Authorization: `Bearer ${apiKey}`,
-              "Content-Type": "application/json",
-              Accept: "application/json",
-              "x-api-version": crustCompanyApiVersion,
-            },
-            body: JSON.stringify(parsedRequest.data),
-            signal: controller.signal,
-          }),
-          timeout,
-        ]);
-        const observed = readCrustMetadata(response.headers, 0);
-        const creditsUsedMilli =
-          observed.creditsUsed === null
-            ? null
-            : Math.ceil(observed.creditsUsed * 1_000);
-        receiptMetadata = {
-          creditsUsedMilli:
-            creditsUsedMilli !== null && Number.isSafeInteger(creditsUsedMilli)
-              ? creditsUsedMilli
-              : null,
-          privateRequestId: null,
-          rateRemaining: observed.rateRemaining,
-          retryAfterMs: crustEnforcedCooldownMs(observed, response.status),
-        };
-        let body: unknown = undefined;
-        const contentType = response.headers.get("content-type");
-        if (response.ok || response.status === 403) {
-          if (
-            response.ok &&
-            (contentType === null ||
-              !/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/iu.test(
-                contentType,
-              ))
-          ) {
-            void response.body?.cancel().catch(() => undefined);
-            return {
-              outcome: "failed",
-              errorCode: "provider_response_malformed",
-              dispatched: true,
-              metadata: receiptMetadata,
-            };
-          }
-          try {
-            body = await Promise.race([
-              readJson(
-                response,
-                controller.signal,
-                crustSearchAutocompleteResponseByteLimit,
-              ),
-              timeout,
-            ]);
-          } catch (error) {
-            if (!response.ok) body = undefined;
-            else throw error;
-          }
-        } else {
-          void response.body?.cancel().catch(() => undefined);
-        }
-        const httpFailure = crustProfessionalSearchHttpFailure(
-          response.status,
-          body,
-        );
-        if (httpFailure) {
-          return {
-            outcome: "failed",
-            errorCode: httpFailure,
-            dispatched: true,
-            metadata: receiptMetadata,
-          };
-        }
-        // A free endpoint that reports nonzero credits invalidates the
-        // answer rather than being trusted as a successful free call.
-        if ((receiptMetadata.creditsUsedMilli ?? 0) > 0) {
-          return {
-            outcome: "failed",
-            errorCode: "provider_response_malformed",
-            dispatched: true,
-            metadata: receiptMetadata,
-          };
-        }
-        const projected = parseCrustSearchAutocompleteResponse(body);
-        if (!projected.ok) {
-          return {
-            outcome: "failed",
-            errorCode: projected.errorCode,
-            dispatched: true,
-            metadata: receiptMetadata,
-          };
-        }
-        return {
-          outcome: "accepted",
-          dispatched: true,
-          metadata: receiptMetadata,
-          value: projected.value,
-        };
-      } catch (error) {
-        if (error instanceof BodySizeLimitError) {
-          return {
-            outcome: "failed",
-            errorCode: "provider_response_oversized",
-            dispatched: true,
-            metadata: receiptMetadata,
-          };
-        }
-        if (error instanceof MalformedBodyError) {
-          return {
-            outcome: "failed",
-            errorCode: "provider_response_malformed",
-            dispatched: true,
-            metadata: receiptMetadata,
-          };
-        }
-        return {
-          outcome: "ambiguous",
-          errorCode:
-            controller.signal.aborted || error instanceof DeadlineError
-              ? "provider_timeout"
-              : "provider_unavailable",
-          dispatched: true,
-          metadata: receiptMetadata,
-        };
-      } finally {
-        clearTimeout(timer);
-        controller.abort();
-      }
+      // Every explorable field is a person-scoped catalog row -- see
+      // `sourcingExplorableFieldKeys`'s own doc comment -- so `explore` never
+      // needs `suggest`'s company-scoped routing.
+      return dispatchAutocompleteRequest(
+        options,
+        apiKey,
+        crustPersonSearchAutocompleteUrl,
+        parsedRequest.data,
+        context,
+        crustSearchAutocompleteResponseByteLimit,
+      );
     },
   };
   return Object.freeze(port);

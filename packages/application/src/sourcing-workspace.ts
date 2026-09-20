@@ -16,9 +16,13 @@
  */
 
 import {
+  sourcingChatTurnPreviewSchema,
+  sourcingChatWebSourcesSchema,
   sourcingRunFailureCodes,
   sourcingRunStatuses,
   sourcingSearchSpecSchema,
+  type SourcingChatTurnPreview,
+  type SourcingChatWebSource,
   type SourcingRunFailureCode,
   type SourcingRunStatus,
   type SourcingSearchSpec,
@@ -152,10 +156,18 @@ export type SourcingWorkspacePortTurn = Readonly<{
   errorCode: string | null;
   id: string;
   memberMessage: string;
+  /** F9 (PRO-259). Opaque jsonb the loader handed back, still to be parsed
+   * against `sourcingChatTurnPreviewSchema`. Null for a turn nothing kept a
+   * matching preview for. */
+  preview: unknown;
   progressDetail: string | null;
   progressLabel: string;
   resultVersionId: string | null;
   status: string;
+  /** F12 (PRO-262). Opaque jsonb array the loader handed back, still to be
+   * parsed against `sourcingChatWebSourcesSchema`. Empty for a turn whose
+   * hosted `web_search` rounds, if any, found nothing to keep. */
+  webSources: unknown;
 }>;
 
 export type LoadSourcingWorkspacePortResult =
@@ -383,6 +395,30 @@ function toLatestRunSnapshot(
   });
 }
 
+/**
+ * The stored preview is opaque jsonb, parsed against the same closed schema
+ * a tool result is built from. A document this schema refuses is a read
+ * failure -- thrown, following `toSnapshot`'s own spec-parsing precedent --
+ * rather than silently dropped, because that would hide a shape neither this
+ * deployable nor the schema can any longer describe.
+ */
+function toPreviewSnapshot(value: unknown): SourcingChatTurnPreview | null {
+  if (value === null) return null;
+  return sourcingChatTurnPreviewSchema.parse(value);
+}
+
+/**
+ * F12 (PRO-262). The stored web sources are opaque jsonb, parsed against the
+ * same closed schema `recordHostedRound` built the array from. A document
+ * this schema refuses is a read failure -- thrown, following
+ * `toPreviewSnapshot`'s own precedent -- rather than silently dropped.
+ */
+function toWebSourcesSnapshot(
+  value: unknown,
+): readonly SourcingChatWebSource[] {
+  return sourcingChatWebSourcesSchema.parse(value);
+}
+
 function toTurnSnapshot(
   turn: SourcingWorkspacePortTurn,
 ): SourcingChatTurnSnapshot {
@@ -395,10 +431,12 @@ function toTurnSnapshot(
     errorCode: turn.errorCode,
     id: turn.id,
     memberMessage: turn.memberMessage,
+    preview: toPreviewSnapshot(turn.preview),
     progressDetail: turn.progressDetail,
     progressLabel: turn.progressLabel,
     resultVersionId: turn.resultVersionId,
     status: readTurnStatus(turn.status),
+    webSources: toWebSourcesSnapshot(turn.webSources),
   });
 }
 

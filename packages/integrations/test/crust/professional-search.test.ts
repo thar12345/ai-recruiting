@@ -8,6 +8,10 @@ import {
   crustProfessionalSearchUrl,
   parseCrustProfessionalSearchResponse,
 } from "../../src/crust/professional-search-contract.ts";
+import {
+  syntheticPreviewPeopleMatchedResponse,
+  syntheticPreviewPeopleZeroResultResponse,
+} from "../fixtures/crust/preview-people.ts";
 
 vi.mock("server-only", () => ({}));
 
@@ -377,5 +381,86 @@ describe("Crust Professional Search", () => {
         privateRequestId: "private-provider-id",
       },
     });
+  });
+
+  it("surfaces a zero-result response's remarks (F9, PRO-259)", () => {
+    const result = parseCrustProfessionalSearchResponse(
+      syntheticPreviewPeopleZeroResultResponse,
+      1,
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        remarks: [
+          {
+            code: "condition_eliminates_all",
+            matchesWithout: 479_428,
+            path: "filters.conditions[2]",
+          },
+        ],
+        totalCount: 0,
+        totalCountRelation: null,
+      },
+    });
+  });
+
+  it("carries an empty remarks array and null relation on a matched response (F9, PRO-259)", () => {
+    const result = parseCrustProfessionalSearchResponse(
+      syntheticPreviewPeopleMatchedResponse,
+      1,
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      value: { remarks: [], totalCount: 1_240, totalCountRelation: null },
+    });
+  });
+
+  it("drops an oversized or ill-typed remark rather than failing the response (F9, PRO-259)", () => {
+    const result = parseCrustProfessionalSearchResponse(
+      {
+        profiles: [],
+        remarks: [
+          { code: "x".repeat(101), message: "too long a code" },
+          { message: "missing a code entirely" },
+          "not-an-object",
+          {
+            code: "condition_eliminates_all",
+            hint: "y".repeat(501),
+            message: "kept minus its oversized hint",
+          },
+        ],
+        total_count_relation: 12_345,
+      },
+      100,
+    );
+    expect(result).toEqual({
+      ok: true,
+      value: expect.objectContaining({
+        remarks: [
+          {
+            code: "condition_eliminates_all",
+            hint: null,
+            matchesWithout: null,
+            message: "kept minus its oversized hint",
+            path: null,
+          },
+        ],
+        totalCountRelation: null,
+      }),
+    });
+  });
+
+  it("bounds remarks at five entries", () => {
+    const result = parseCrustProfessionalSearchResponse(
+      {
+        profiles: [],
+        remarks: Array.from({ length: 8 }, (_unused, index) => ({
+          code: `code_${String(index)}`,
+          message: `message ${String(index)}`,
+        })),
+      },
+      100,
+    );
+    expect(result.ok && result.value.remarks).toHaveLength(5);
   });
 });

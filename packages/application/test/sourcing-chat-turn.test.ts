@@ -4,12 +4,18 @@ import {
   requestSourcingChatTurn,
   runSourcingChatTurn,
   sourcingChatTurnErrorCodes,
+  unavailableSourcingExploreValues,
+  unavailableSourcingFindCompanies,
+  unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
   type RequestSourcingChatTurnCommand,
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
   type SourcingChatTurnClaim,
   type SourcingChatTurnPort,
+  type SourcingExploreValuesPort,
+  type SourcingFindCompaniesPort,
+  type SourcingPeoplePreviewPort,
   type SourcingResolvePort,
 } from "../src/index.ts";
 
@@ -227,7 +233,12 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted(validSpec, ["Assumed Ramp means the company Ramp."])),
-      unavailableSourcingResolve,
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -279,7 +290,12 @@ describe("running a sourcing chat turn", () => {
           spec: null,
         }),
       ),
-      unavailableSourcingResolve,
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -315,7 +331,12 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted(specWithUnknownCompanyId)),
-      unavailableSourcingResolve,
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -355,7 +376,12 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted(specWithKnownCompanyId)),
-      unavailableSourcingResolve,
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -377,7 +403,12 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted(emptySpec)),
-      unavailableSourcingResolve,
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -405,7 +436,12 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted()),
-      unavailableSourcingResolve,
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -418,7 +454,12 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted({ not: "a valid spec" })),
-      unavailableSourcingResolve,
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -442,7 +483,12 @@ describe("running a sourcing chat turn", () => {
         outcome: "failed",
         retryable: true,
       }),
-      unavailableSourcingResolve,
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -465,7 +511,12 @@ describe("running a sourcing chat turn", () => {
         outcome: "failed",
         retryable: false,
       }),
-      unavailableSourcingResolve,
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -480,7 +531,12 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       throwing,
-      unavailableSourcingResolve,
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -501,7 +557,12 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       Object.freeze({ respond }),
-      unavailableSourcingResolve,
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -529,7 +590,12 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted()),
-      unavailableSourcingResolve,
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -542,7 +608,12 @@ describe("running a sourcing chat turn", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted()),
-      unavailableSourcingResolve,
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       "not-a-uuid",
       clock,
     );
@@ -595,6 +666,18 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     });
   }
 
+  function explorePort(
+    overrides: Partial<SourcingExploreValuesPort> = {},
+  ): SourcingExploreValuesPort {
+    return Object.freeze({
+      exploreValues: vi.fn().mockResolvedValue({
+        outcome: "answered",
+        values: ["Founding Account Executive"],
+      }),
+      ...overrides,
+    });
+  }
+
   /** A fake agent that drives one tool round through `request.tools` before
    * answering with a spec, the way the real OpenAI adapter's loop would. */
   function toolUsingAgent(spec: unknown): SourcingChatAgentPort {
@@ -604,6 +687,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
           await request.tools.executeRound([
             {
               callId: "call-1",
+              name: "resolve",
               rawArguments: JSON.stringify({
                 kind: "company",
                 queries: ["Ramp"],
@@ -623,7 +707,12 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     const result = await runSourcingChatTurn(
       database,
       toolUsingAgent(specWithToolGroundedId),
-      resolvePort(),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
       ids.job,
       clock,
     );
@@ -638,7 +727,12 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     await runSourcingChatTurn(
       database,
       toolUsingAgent(specWithToolGroundedId),
-      resolvePort(),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
       ids.job,
       clock,
     );
@@ -669,30 +763,35 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     const result = await runSourcingChatTurn(
       database,
       toolUsingAgent(twoRamps),
-      resolvePort({
-        resolveCompanies: vi.fn().mockResolvedValue({
-          outcome: "answered",
-          results: [
-            {
-              matches: [
-                {
-                  companyId: 101,
-                  confidence: 1,
-                  domain: "ramp.com",
-                  name: "Ramp",
-                },
-                {
-                  companyId: 202,
-                  confidence: 1,
-                  domain: "ramp.agency",
-                  name: "Ramp",
-                },
-              ],
-              query: "Ramp",
-            },
-          ],
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort({
+          resolveCompanies: vi.fn().mockResolvedValue({
+            outcome: "answered",
+            results: [
+              {
+                matches: [
+                  {
+                    companyId: 101,
+                    confidence: 1,
+                    domain: "ramp.com",
+                    name: "Ramp",
+                  },
+                  {
+                    companyId: 202,
+                    confidence: 1,
+                    domain: "ramp.agency",
+                    name: "Ramp",
+                  },
+                ],
+                query: "Ramp",
+              },
+            ],
+          }),
         }),
-      }),
+      },
       ids.job,
       clock,
     );
@@ -725,7 +824,12 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted(specWithUngroundedId)),
-      resolvePort(),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
       ids.job,
       clock,
     );
@@ -736,13 +840,18 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     );
   });
 
-  it("offers no tools to the agent when the resolve port is unavailable (tool-free fallback)", async () => {
+  it("offers no tools to the agent when every tool port is unavailable (tool-free fallback)", async () => {
     const database = port();
     const respond = vi.fn().mockResolvedValue(drafted());
     await runSourcingChatTurn(
       database,
       Object.freeze({ respond }),
-      unavailableSourcingResolve,
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -758,7 +867,12 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     await runSourcingChatTurn(
       database,
       Object.freeze({ respond }),
-      resolvePort(),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
       ids.job,
       clock,
     );
@@ -768,6 +882,33 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
         tools: expect.objectContaining({
           definitions: expect.arrayContaining([
             expect.objectContaining({ name: "resolve" }),
+          ]),
+        }),
+      }),
+    );
+  });
+
+  it("offers the tool to the agent when a real explore port is configured", async () => {
+    const database = port();
+    const respond = vi.fn().mockResolvedValue(drafted());
+    await runSourcingChatTurn(
+      database,
+      Object.freeze({ respond }),
+      {
+        explore: explorePort(),
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(respond).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tools: expect.objectContaining({
+          definitions: expect.arrayContaining([
+            expect.objectContaining({ name: "explore_values" }),
           ]),
         }),
       }),
@@ -784,6 +925,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
           await request.tools.executeRound([
             {
               callId: "call-1",
+              name: "resolve",
               rawArguments: JSON.stringify({
                 kind: "company",
                 queries: ["Ramp"],
@@ -800,7 +942,12 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     const result = await runSourcingChatTurn(
       staleDatabase,
       staleAgent,
-      resolvePort(),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
       ids.job,
       clock,
     );
@@ -808,5 +955,456 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     expect(result.outcome).toBe("stale");
     expect(staleDatabase.completeSourcingChatTurn).not.toHaveBeenCalled();
     expect(staleDatabase.failSourcingChatTurn).not.toHaveBeenCalled();
+  });
+});
+
+describe("the find_companies tool's grounding check (F11, PRO-261)", () => {
+  const specWithFoundCompanyId = Object.freeze({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: Object.freeze([202]),
+        field: "past_company",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        // The model's own placeholder text -- code must overwrite this with
+        // the tool's canonical name before it is ever persisted.
+        values: Object.freeze(["fast co (placeholder)"]),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable",
+  });
+
+  function findCompaniesPort(
+    overrides: Partial<SourcingFindCompaniesPort> = {},
+  ): SourcingFindCompaniesPort {
+    return Object.freeze({
+      provider: "crust" as const,
+      findCompanies: vi.fn().mockResolvedValue({
+        companies: [
+          {
+            acquisitionStatus: null,
+            companyId: 202,
+            growth12mPercent: 220,
+            growth3mPercent: 40,
+            growth6mPercent: 90,
+            headcount: 120,
+            lastFundingRoundType: "series_a",
+            lastFundraiseOn: "2026-03-12",
+            name: "Synthetic Fast Co",
+          },
+        ],
+        creditsUsedMilli: 60,
+        dispatched: true,
+        outcome: "accepted",
+        totalCount: 4_753,
+      }),
+      ...overrides,
+    });
+  }
+
+  function findCompaniesUsingAgent(spec: unknown): SourcingChatAgentPort {
+    return Object.freeze({
+      respond: vi.fn(async (request) => {
+        if (request.tools !== null) {
+          await request.tools.executeRound([
+            {
+              callId: "call-1",
+              name: "find_companies",
+              rawArguments: JSON.stringify({
+                filters: [
+                  {
+                    field: "headcount_growth_12m",
+                    max: null,
+                    min: "100",
+                    values: null,
+                  },
+                ],
+                limit: 10,
+              }),
+            },
+          ]);
+        }
+        return drafted(spec, [
+          "Defined high-growth as 100%+ 12-month headcount growth.",
+        ]);
+      }),
+    });
+  }
+
+  it("accepts a company id this turn's find_companies tool grounded and overwrites its canonical name", async () => {
+    const database = port();
+    const result = await runSourcingChatTurn(
+      database,
+      findCompaniesUsingAgent(specWithFoundCompanyId),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: findCompaniesPort(),
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("completed");
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spec: expect.objectContaining({
+          filters: [
+            expect.objectContaining({
+              companyIds: [202],
+              values: ["Synthetic Fast Co"],
+            }),
+          ],
+        }),
+      }),
+    );
+  });
+
+  it("refuses a company id find_companies never returned and the base spec never carried", async () => {
+    const database = port();
+    const specWithUngroundedId = Object.freeze({
+      ...specWithFoundCompanyId,
+      filters: Object.freeze([
+        Object.freeze({
+          ...specWithFoundCompanyId.filters[0],
+          companyIds: Object.freeze([999_999]),
+        }),
+      ]),
+    });
+    const result = await runSourcingChatTurn(
+      database,
+      findCompaniesUsingAgent(specWithUngroundedId),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: findCompaniesPort(),
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("failed");
+    expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ errorCode: "sourcing_chat_output_invalid" }),
+    );
+  });
+});
+
+describe("preview_people's filters-equality rule (F9, PRO-259)", () => {
+  const syntheticPreviewRow = Object.freeze({
+    basic_profile: Object.freeze({
+      current_title: "Founding Account Executive",
+      headline: "Founding AE",
+      location: "New York, NY",
+      name: "Synthetic Sample Person",
+    }),
+    crustdata_person_id: "crust-synthetic-preview-1",
+    education: Object.freeze({ schools: Object.freeze([]) }),
+    experience: Object.freeze({
+      employment_details: Object.freeze({ current: [], past: [] }),
+    }),
+    professional_network: Object.freeze({}),
+    social_handles: Object.freeze({
+      professional_network_identifier: Object.freeze({
+        profile_url: "https://www.linkedin.com/in/synthetic-sample-person",
+      }),
+    }),
+  });
+
+  function previewPort(overrides: Partial<SourcingPeoplePreviewPort> = {}) {
+    return Object.freeze({
+      provider: "crust" as const,
+      previewPeople: vi.fn().mockResolvedValue({
+        creditsUsedMilli: 30,
+        dispatched: true,
+        outcome: "accepted" as const,
+        profiles: [syntheticPreviewRow],
+        remarks: [],
+        totalCount: 42,
+        totalCountRelation: null,
+      }),
+      ...overrides,
+    }) satisfies SourcingPeoplePreviewPort;
+  }
+
+  /** Drives one `preview_people` round with the given spec before answering
+   * with `finalSpec` (defaults to the same spec, so the compiled filters
+   * match unless the caller changes it). */
+  function previewingAgent(
+    previewSpec: unknown,
+    finalSpec: unknown = previewSpec,
+  ): SourcingChatAgentPort {
+    return Object.freeze({
+      respond: vi.fn(async (request) => {
+        if (request.tools !== null) {
+          await request.tools.executeRound([
+            {
+              callId: "preview-1",
+              name: "preview_people",
+              rawArguments: JSON.stringify({ sample: 5, spec: previewSpec }),
+            },
+          ]);
+        }
+        return drafted(finalSpec);
+      }),
+    });
+  }
+
+  it("keeps the preview's samples when its compiled filters equal the final saved spec", async () => {
+    const database = port();
+    await runSourcingChatTurn(
+      database,
+      previewingAgent(validSpec),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: previewPort(),
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        preview: expect.objectContaining({
+          matchCount: 42,
+          samples: expect.arrayContaining([
+            expect.objectContaining({ fullName: "Synthetic Sample Person" }),
+          ]),
+        }),
+      }),
+    );
+  });
+
+  it("discards the preview's samples when the final saved spec differs from what was previewed", async () => {
+    const differentSpec = Object.freeze({
+      filters: Object.freeze([
+        Object.freeze({
+          companyIds: null,
+          field: "current_title",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: Object.freeze(["Head of Sales"]),
+        }),
+      ]),
+      ranking: Object.freeze([]),
+      sort: "stable",
+    });
+    const database = port();
+    await runSourcingChatTurn(
+      database,
+      previewingAgent(validSpec, differentSpec),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: previewPort(),
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ preview: null }),
+    );
+  });
+
+  it("passes a null preview for a question-only turn even after a preview call", async () => {
+    const database = port();
+    const respond = vi.fn(async (request) => {
+      if (request.tools !== null) {
+        await request.tools.executeRound([
+          {
+            callId: "preview-1",
+            name: "preview_people",
+            rawArguments: JSON.stringify({ sample: 5, spec: validSpec }),
+          },
+        ]);
+      }
+      return Object.freeze({
+        assumptions: [],
+        costMinor: 0,
+        inputTokenCount: 5,
+        outcome: "drafted" as const,
+        outputTokenCount: 5,
+        reply: "Should this include contractors, or full-time only?",
+        spec: null,
+      });
+    });
+    await runSourcingChatTurn(
+      database,
+      Object.freeze({ respond }),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: previewPort(),
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ preview: null, spec: null }),
+    );
+  });
+
+  it("offers preview_people to the agent when a real preview port is configured", async () => {
+    const database = port();
+    const respond = vi.fn().mockResolvedValue(drafted());
+    await runSourcingChatTurn(
+      database,
+      Object.freeze({ respond }),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: previewPort(),
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(respond).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tools: expect.objectContaining({
+          definitions: expect.arrayContaining([
+            expect.objectContaining({ name: "preview_people" }),
+          ]),
+        }),
+      }),
+    );
+  });
+});
+
+describe("hosted web_search sources reaching complete (F12, PRO-262)", () => {
+  /** A fake agent that drives one hosted `web_search` round through
+   * `request.tools.recordHostedRound` before answering, the way the real
+   * OpenAI adapter's loop would after a response carrying a
+   * `web_search_call` item. */
+  function webSearchUsingAgent(spec: unknown): SourcingChatAgentPort {
+    return Object.freeze({
+      respond: vi.fn(async (request) => {
+        if (request.tools !== null) {
+          await request.tools.recordHostedRound({
+            sources: [
+              { title: "YC W21 batch", url: "https://ycombinator.com/w21" },
+            ],
+            webSearchCalls: 1,
+          });
+        }
+        return drafted(spec, ["Found the YC W21 batch on the web."]);
+      }),
+    });
+  }
+
+  function resolvePort(
+    overrides: Partial<SourcingResolvePort> = {},
+  ): SourcingResolvePort {
+    return Object.freeze({
+      resolveCompanies: vi
+        .fn()
+        .mockResolvedValue({ outcome: "answered", results: [] }),
+      suggestValues: vi.fn().mockResolvedValue({ outcome: "unavailable" }),
+      ...overrides,
+    });
+  }
+
+  it("persists the consulted sources a hosted web_search round recorded", async () => {
+    const database = port();
+    await runSourcingChatTurn(
+      database,
+      webSearchUsingAgent(validSpec),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        webSources: [
+          { title: "YC W21 batch", url: "https://ycombinator.com/w21" },
+        ],
+      }),
+    );
+  });
+
+  it("persists an empty webSources array when no search ran", async () => {
+    const database = port();
+    await runSourcingChatTurn(
+      database,
+      agent(drafted(validSpec)),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ webSources: [] }),
+    );
+  });
+
+  it("persists consulted sources on a null-spec clarifying question too", async () => {
+    const database = port();
+    await runSourcingChatTurn(
+      database,
+      webSearchUsingAgent(null),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spec: null,
+        webSources: [
+          { title: "YC W21 batch", url: "https://ycombinator.com/w21" },
+        ],
+      }),
+    );
+  });
+
+  it("never offers hostedWebSearch when resolve is unavailable", async () => {
+    const database = port();
+    const respond = vi.fn().mockResolvedValue(drafted());
+    await runSourcingChatTurn(
+      database,
+      Object.freeze({ respond }),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(respond).toHaveBeenCalledWith(
+      expect.objectContaining({ tools: null }),
+    );
   });
 });

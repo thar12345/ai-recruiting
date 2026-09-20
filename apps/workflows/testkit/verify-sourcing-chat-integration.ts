@@ -3,17 +3,25 @@ import { randomUUID } from "node:crypto";
 import {
   loadSourcingWorkspace,
   requestSourcingChatTurn,
+  unavailableSourcingExploreValues,
+  unavailableSourcingFindCompanies,
+  unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
   type SourcingChatAgentRequest,
-  type SourcingResolvePort,
+  type SourcingChatTurnTools,
 } from "@provena/application";
 import { createDatabase, type Database } from "@provena/database";
 import {
   fakeResolvedCompanies,
+  FakeSourcingExploreValues,
+  FakeSourcingFindCompanies,
+  FakeSourcingPeoplePreview,
   FakeSourcingResolve,
   RecordingEventPublisher,
+  sourcingExploreValuesFakeFoundingTitles,
+  sourcingFindCompaniesFakeCompanies,
 } from "@provena/testkit";
 import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
@@ -168,13 +176,18 @@ async function runWorkerOnce(
   worker: Database,
   agent: SourcingChatAgentPort,
   envelope: unknown,
-  resolve: SourcingResolvePort = unavailableSourcingResolve,
+  tools: Partial<SourcingChatTurnTools> = {},
 ) {
   const workerFunction = createRespondSourcingChat(
     new Inngest({ id: "local-sourcing-chat-worker", isDev: true }),
     worker,
     agent,
-    resolve,
+    {
+      explore: tools.explore ?? unavailableSourcingExploreValues,
+      findCompanies: tools.findCompanies ?? unavailableSourcingFindCompanies,
+      preview: tools.preview ?? unavailableSourcingPeoplePreview,
+      resolve: tools.resolve ?? unavailableSourcingResolve,
+    },
   );
   return new InngestTestEngine({ function: workerFunction }).execute({
     events: [
@@ -484,6 +497,7 @@ async function exercise(
       const outcome = await request.tools.executeRound([
         Object.freeze({
           callId,
+          name: "resolve",
           rawArguments: JSON.stringify({
             kind: "company",
             queries: ["Ramp"],
@@ -532,7 +546,7 @@ async function exercise(
     worker,
     resolvingAgent,
     resolvePublication.envelope,
-    fakeResolve,
+    { resolve: fakeResolve },
   );
   if (resolveCompleted.error !== undefined) fail();
 
@@ -628,7 +642,7 @@ async function exercise(
     worker,
     hallucinatingAgent,
     ungroundedPublication.envelope,
-    new FakeSourcingResolve(),
+    { resolve: new FakeSourcingResolve() },
   );
   if (ungroundedCompleted.error !== undefined) fail();
 
@@ -659,6 +673,722 @@ async function exercise(
   ) {
     fail();
   }
+
+  // ---- F9 (PRO-259): preview_people tests a draft against a fake preview
+  // port, reads a zero-result remark, repairs the spec, and the kept
+  // preview survives only because its compiled filters equal the final
+  // saved spec. ----
+  const zeroResultSpec = Object.freeze({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: null,
+        field: "person_city",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze(["Nowhereville"]),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable",
+  });
+  const repairedSpec = Object.freeze({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze(["Engineer"]),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable",
+  });
+
+  const previewRequested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Find engineers in a city that does not exist",
+    roleId: input.roleId,
+  });
+  if (!previewRequested.ok) fail();
+  const previewPublisher = new RecordingEventPublisher();
+  const previewDispatched = await scanGenericDispatcher(
+    worker,
+    previewPublisher,
+  );
+  if (previewDispatched.error !== undefined) fail();
+  const previewPublication = previewPublisher.published.find(
+    (event) => event.externalEventId === previewRequested.turn.outboxEventId,
+  );
+  if (previewPublication === undefined) fail();
+
+  const fakePreview = new FakeSourcingPeoplePreview("empty_with_remarks");
+  const previewingAgent: SourcingChatAgentPort = Object.freeze({
+    respond: async (request: SourcingChatAgentRequest) => {
+      if (request.tools === null) throw new Error("expected tools");
+      const zeroResult = await request.tools.executeRound([
+        Object.freeze({
+          callId: "preview-zero",
+          name: "preview_people",
+          rawArguments: JSON.stringify({ sample: 5, spec: zeroResultSpec }),
+        }),
+      ]);
+      if (zeroResult.outcome !== "completed") {
+        throw new Error("expected completed");
+      }
+      fakePreview.setScenario("accepted");
+      const repaired = await request.tools.executeRound([
+        Object.freeze({
+          callId: "preview-repaired",
+          name: "preview_people",
+          rawArguments: JSON.stringify({ sample: 5, spec: repairedSpec }),
+        }),
+      ]);
+      if (repaired.outcome !== "completed") {
+        throw new Error("expected completed");
+      }
+      return Object.freeze({
+        assumptions: Object.freeze([
+          "Relaxed the city filter after it matched nobody.",
+        ]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply: "I widened the search after the city filter matched nobody.",
+        spec: repairedSpec,
+      });
+    },
+  });
+
+  const previewCompleted = await runWorkerOnce(
+    worker,
+    previewingAgent,
+    previewPublication.envelope,
+    { preview: fakePreview, resolve: new FakeSourcingResolve() },
+  );
+  if (previewCompleted.error !== undefined) fail();
+
+  const previewSettled = await owner.query<{
+    credits_used_milli: number;
+    preview_json: Readonly<{
+      matchCount: number | null;
+      samples: readonly unknown[];
+    }> | null;
+    tool_call_count: number;
+    turn_status: string;
+  }>(
+    `select status as turn_status, tool_call_count, credits_used_milli,
+       preview_json
+     from app.sourcing_chat_turns where id = $1::uuid`,
+    [previewRequested.turn.turnId],
+  );
+  const previewRow = previewSettled.rows[0];
+  if (
+    previewRow?.turn_status !== "succeeded" ||
+    previewRow.tool_call_count !== 2 ||
+    previewRow.credits_used_milli !== 60 ||
+    previewRow.preview_json === null ||
+    previewRow.preview_json.matchCount !== 1_240 ||
+    previewRow.preview_json.samples.length !== 1
+  ) {
+    fail();
+  }
+
+  // ---- A preview whose compiled filters differ from the final saved spec
+  // is discarded: preview_json is null even though a preview_people call
+  // succeeded this turn. ----
+  const discardRequested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Actually, only sales titles",
+    roleId: input.roleId,
+  });
+  if (!discardRequested.ok) fail();
+  const discardPublisher = new RecordingEventPublisher();
+  const discardDispatched = await scanGenericDispatcher(
+    worker,
+    discardPublisher,
+  );
+  if (discardDispatched.error !== undefined) fail();
+  const discardPublication = discardPublisher.published.find(
+    (event) => event.externalEventId === discardRequested.turn.outboxEventId,
+  );
+  if (discardPublication === undefined) fail();
+
+  const finalSpec = Object.freeze({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze(["Account Executive"]),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable",
+  });
+  const changedMindAgent: SourcingChatAgentPort = Object.freeze({
+    respond: async (request: SourcingChatAgentRequest) => {
+      if (request.tools === null) throw new Error("expected tools");
+      const previewed = await request.tools.executeRound([
+        Object.freeze({
+          callId: "preview-1",
+          name: "preview_people",
+          rawArguments: JSON.stringify({ sample: 5, spec: repairedSpec }),
+        }),
+      ]);
+      if (previewed.outcome !== "completed") {
+        throw new Error("expected completed");
+      }
+      return Object.freeze({
+        assumptions: Object.freeze([]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply: "I changed it to sales titles instead.",
+        spec: finalSpec,
+      });
+    },
+  });
+
+  const discardCompleted = await runWorkerOnce(
+    worker,
+    changedMindAgent,
+    discardPublication.envelope,
+    {
+      preview: new FakeSourcingPeoplePreview("accepted"),
+      resolve: new FakeSourcingResolve(),
+    },
+  );
+  if (discardCompleted.error !== undefined) fail();
+
+  const discardSettled = await owner.query<{
+    preview_json: unknown;
+    turn_status: string;
+  }>(
+    `select status as turn_status, preview_json
+     from app.sourcing_chat_turns where id = $1::uuid`,
+    [discardRequested.turn.turnId],
+  );
+  if (
+    discardSettled.rows[0]?.turn_status !== "succeeded" ||
+    discardSettled.rows[0]?.preview_json !== null
+  ) {
+    fail();
+  }
+
+  // ---- A fourth preview_people call in one turn answers cap_reached
+  // without a fourth provider call. ----
+  const cappedRequested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Try a few different searches",
+    roleId: input.roleId,
+  });
+  if (!cappedRequested.ok) fail();
+  const cappedPublisher = new RecordingEventPublisher();
+  const cappedDispatched = await scanGenericDispatcher(worker, cappedPublisher);
+  if (cappedDispatched.error !== undefined) fail();
+  const cappedPublication = cappedPublisher.published.find(
+    (event) => event.externalEventId === cappedRequested.turn.outboxEventId,
+  );
+  if (cappedPublication === undefined) fail();
+
+  const fakeCapPreview = new FakeSourcingPeoplePreview("accepted");
+  let fourthPreviewStatus: unknown;
+  const previewHungryAgent: SourcingChatAgentPort = Object.freeze({
+    respond: async (request: SourcingChatAgentRequest) => {
+      if (request.tools === null) throw new Error("expected tools");
+      const outcome = await request.tools.executeRound(
+        Array.from({ length: 4 }, (_unused, index) =>
+          Object.freeze({
+            callId: `preview-cap-${String(index)}`,
+            name: "preview_people",
+            rawArguments: JSON.stringify({ sample: 5, spec: repairedSpec }),
+          }),
+        ),
+      );
+      if (outcome.outcome !== "completed") {
+        throw new Error("expected completed");
+      }
+      fourthPreviewStatus = JSON.parse(outcome.outputs[3]!.output)
+        .untrustedToolResult.status;
+      return Object.freeze({
+        assumptions: Object.freeze([]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply: "I tested a few variations and settled on this one.",
+        spec: repairedSpec,
+      });
+    },
+  });
+
+  const cappedCompleted = await runWorkerOnce(
+    worker,
+    previewHungryAgent,
+    cappedPublication.envelope,
+    { preview: fakeCapPreview, resolve: new FakeSourcingResolve() },
+  );
+  if (cappedCompleted.error !== undefined) fail();
+  if (fourthPreviewStatus !== "cap_reached") fail();
+  if (fakeCapPreview.requests.length !== 3) fail();
+
+  // ---- F10 (PRO-260): a turn whose fake agent drives the real tool loop
+  // against a fake explore_values port, proving the saved title filter's
+  // values came from the tool's own returned vocabulary -- never a guess. ----
+  const exploreRequested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Find founding AEs",
+    roleId: input.roleId,
+  });
+  if (!exploreRequested.ok) fail();
+  const explorePublisher = new RecordingEventPublisher();
+  const exploreDispatched = await scanGenericDispatcher(
+    worker,
+    explorePublisher,
+  );
+  if (exploreDispatched.error !== undefined) fail();
+  const explorePublication = explorePublisher.published.find(
+    (event) => event.externalEventId === exploreRequested.turn.outboxEventId,
+  );
+  if (explorePublication === undefined) fail();
+
+  const fakeExplore = new FakeSourcingExploreValues();
+  const exploringAgent: SourcingChatAgentPort = Object.freeze({
+    respond: async (request: SourcingChatAgentRequest) => {
+      if (request.tools === null) throw new Error("expected tools");
+      const callId = "explore-call-1";
+      const outcome = await request.tools.executeRound([
+        Object.freeze({
+          callId,
+          name: "explore_values",
+          rawArguments: JSON.stringify({
+            field: "current_title",
+            query: "founding",
+          }),
+        }),
+      ]);
+      if (outcome.outcome !== "completed") {
+        throw new Error("expected completed");
+      }
+      const raw = outcome.outputs.find((o) => o.callId === callId)?.output;
+      const parsed = JSON.parse(raw ?? "{}") as {
+        untrustedToolResult?: { values?: readonly string[] };
+      };
+      const values = parsed.untrustedToolResult?.values ?? [];
+      if (values.length === 0) throw new Error("expected explored values");
+      return Object.freeze({
+        assumptions: Object.freeze([]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply: `I searched for these exact titles: ${values.join(", ")}.`,
+        spec: Object.freeze({
+          filters: Object.freeze([
+            Object.freeze({
+              companyIds: null,
+              field: "current_title",
+              max: null,
+              min: null,
+              mode: "include",
+              radiusKm: null,
+              values: Object.freeze([...values]),
+            }),
+          ]),
+          ranking: Object.freeze([]),
+          sort: "stable",
+        }),
+      });
+    },
+  });
+
+  const exploreCompleted = await runWorkerOnce(
+    worker,
+    exploringAgent,
+    explorePublication.envelope,
+    { explore: fakeExplore, resolve: new FakeSourcingResolve() },
+  );
+  if (exploreCompleted.error !== undefined) fail();
+
+  const exploreSettled = await owner.query<{
+    filters_json: unknown;
+    tool_call_count: number;
+    turn_status: string;
+  }>(
+    `select
+       turn_row.status as turn_status,
+       turn_row.tool_call_count,
+       version_row.filters_json
+     from app.sourcing_chat_turns as turn_row
+     left join app.strategy_versions as version_row
+       on version_row.id = turn_row.result_version_id
+     where turn_row.id = $1::uuid`,
+    [exploreRequested.turn.turnId],
+  );
+  const exploreRow = exploreSettled.rows[0];
+  const exploreFilters = isRecord(exploreRow?.filters_json)
+    ? exploreRow.filters_json.filters
+    : undefined;
+  if (
+    exploreRow?.turn_status !== "succeeded" ||
+    exploreRow.tool_call_count !== 1 ||
+    !Array.isArray(exploreFilters) ||
+    exploreFilters[0]?.field !== "current_title" ||
+    JSON.stringify(exploreFilters[0]?.values) !==
+      JSON.stringify(sourcingExploreValuesFakeFoundingTitles)
+  ) {
+    fail();
+  }
+  if (fakeExplore.requests.length !== 1) fail();
+
+  // ---- F11 (PRO-261): a turn whose fake agent drives the real tool loop
+  // against a fake find_companies port, proving the saved past_company
+  // filter's ids and canonical names came from the tool's own returned
+  // companies -- never a guess. A second call in the same turn is refused as
+  // cap_reached, since the tool may be issued at most once per turn. ----
+  const findCompaniesRequested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Find engineers from high-growth startups",
+    roleId: input.roleId,
+  });
+  if (!findCompaniesRequested.ok) fail();
+  const findCompaniesPublisher = new RecordingEventPublisher();
+  const findCompaniesDispatched = await scanGenericDispatcher(
+    worker,
+    findCompaniesPublisher,
+  );
+  if (findCompaniesDispatched.error !== undefined) fail();
+  const findCompaniesPublication = findCompaniesPublisher.published.find(
+    (event) =>
+      event.externalEventId === findCompaniesRequested.turn.outboxEventId,
+  );
+  if (findCompaniesPublication === undefined) fail();
+
+  const fakeFindCompanies = new FakeSourcingFindCompanies();
+  let secondFindCompaniesStatus: unknown;
+  const findCompaniesAgent: SourcingChatAgentPort = Object.freeze({
+    respond: async (request: SourcingChatAgentRequest) => {
+      if (request.tools === null) throw new Error("expected tools");
+      const callId = "find-companies-call-1";
+      const outcome = await request.tools.executeRound([
+        Object.freeze({
+          callId,
+          name: "find_companies",
+          rawArguments: JSON.stringify({
+            filters: [
+              {
+                field: "headcount_growth_12m",
+                max: null,
+                min: "100",
+                values: null,
+              },
+            ],
+            limit: 10,
+          }),
+        }),
+      ]);
+      if (outcome.outcome !== "completed") {
+        throw new Error("expected completed");
+      }
+      const raw = outcome.outputs.find((o) => o.callId === callId)?.output;
+      const parsed = JSON.parse(raw ?? "{}") as {
+        untrustedToolResult?: {
+          companies?: readonly { companyId: number; name: string }[];
+        };
+      };
+      const companies = parsed.untrustedToolResult?.companies ?? [];
+      if (companies.length === 0) throw new Error("expected found companies");
+
+      // A second call in the same turn proves the one-per-turn cap.
+      const second = await request.tools.executeRound([
+        Object.freeze({
+          callId: "find-companies-call-2",
+          name: "find_companies",
+          rawArguments: JSON.stringify({
+            filters: [
+              { field: "acquired", max: null, min: null, values: null },
+            ],
+            limit: 10,
+          }),
+        }),
+      ]);
+      if (second.outcome === "completed") {
+        secondFindCompaniesStatus = JSON.parse(second.outputs[0]!.output)
+          .untrustedToolResult.status;
+      }
+
+      return Object.freeze({
+        assumptions: Object.freeze([
+          "Defined high-growth as at least 100% year-over-year headcount growth.",
+        ]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply: `I found companies with at least 100% headcount growth: ${companies.map((company) => company.name).join(", ")}.`,
+        spec: Object.freeze({
+          filters: Object.freeze([
+            Object.freeze({
+              companyIds: Object.freeze(
+                companies.map((company) => company.companyId),
+              ),
+              field: "past_company",
+              max: null,
+              min: null,
+              mode: "include",
+              radiusKm: null,
+              values: Object.freeze(companies.map((company) => company.name)),
+            }),
+          ]),
+          ranking: Object.freeze([]),
+          sort: "stable",
+        }),
+      });
+    },
+  });
+
+  const findCompaniesCompleted = await runWorkerOnce(
+    worker,
+    findCompaniesAgent,
+    findCompaniesPublication.envelope,
+    { findCompanies: fakeFindCompanies, resolve: new FakeSourcingResolve() },
+  );
+  if (findCompaniesCompleted.error !== undefined) fail();
+  if (secondFindCompaniesStatus !== "cap_reached") fail();
+
+  const findCompaniesSettled = await owner.query<{
+    credits_used_milli: number;
+    filters_json: unknown;
+    tool_call_count: number;
+    turn_status: string;
+  }>(
+    `select
+       turn_row.status as turn_status,
+       turn_row.tool_call_count,
+       turn_row.credits_used_milli,
+       version_row.filters_json
+     from app.sourcing_chat_turns as turn_row
+     left join app.strategy_versions as version_row
+       on version_row.id = turn_row.result_version_id
+     where turn_row.id = $1::uuid`,
+    [findCompaniesRequested.turn.turnId],
+  );
+  const findCompaniesRow = findCompaniesSettled.rows[0];
+  const findCompaniesFilters = isRecord(findCompaniesRow?.filters_json)
+    ? findCompaniesRow.filters_json.filters
+    : undefined;
+  const pastCompanyFilter = Array.isArray(findCompaniesFilters)
+    ? findCompaniesFilters.find(
+        (filter: unknown) =>
+          isRecord(filter) && filter.field === "past_company",
+      )
+    : undefined;
+  // Two, not one: the refused second call still spends one of the eight
+  // shared tool calls, while the fake port saw, and was billed for, only one.
+  if (
+    findCompaniesRow?.turn_status !== "succeeded" ||
+    findCompaniesRow.tool_call_count !== 2 ||
+    findCompaniesRow.credits_used_milli !== 60 ||
+    !isRecord(pastCompanyFilter) ||
+    JSON.stringify(pastCompanyFilter.companyIds) !==
+      JSON.stringify(
+        sourcingFindCompaniesFakeCompanies.map((company) => company.companyId),
+      ) ||
+    JSON.stringify(pastCompanyFilter.values) !==
+      JSON.stringify(
+        sourcingFindCompaniesFakeCompanies.map((company) => company.name),
+      )
+  ) {
+    fail();
+  }
+  if (fakeFindCompanies.requests.length !== 1) fail();
+
+  // ---- F12 (PRO-262): a turn whose fake agent drives two hosted web_search
+  // rounds through `recordHostedRound` (spending the whole two-search cap)
+  // followed by a real `resolve` round, proving tool_call_count counts the
+  // hosted searches, web_sources_json persists via the real completion door,
+  // the grounded company id carries the tool's own canonical name, and a
+  // third search is no longer offered once the cap is spent. ----
+  const webSearchRequested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Find engineers at this year's YC batch companies",
+    roleId: input.roleId,
+  });
+  if (!webSearchRequested.ok) fail();
+  const webSearchPublisher = new RecordingEventPublisher();
+  const webSearchDispatched = await scanGenericDispatcher(
+    worker,
+    webSearchPublisher,
+  );
+  if (webSearchDispatched.error !== undefined) fail();
+  const webSearchPublication = webSearchPublisher.published.find(
+    (event) => event.externalEventId === webSearchRequested.turn.outboxEventId,
+  );
+  if (webSearchPublication === undefined) fail();
+
+  const fakeResolveForWebSearch = new FakeSourcingResolve();
+  let remainingCallsAfterCap: number | undefined;
+  const webSearchAgent: SourcingChatAgentPort = Object.freeze({
+    respond: async (request: SourcingChatAgentRequest) => {
+      if (request.tools === null || request.tools.hostedWebSearch === null) {
+        throw new Error("expected hosted web search to be offered");
+      }
+      const firstSearch = await request.tools.recordHostedRound({
+        sources: [
+          {
+            title: "YC W21 batch",
+            url: "https://www.ycombinator.com/companies?batch=W21",
+          },
+        ],
+        webSearchCalls: 1,
+      });
+      if (firstSearch.outcome !== "ok") {
+        throw new Error("expected the first hosted round to record");
+      }
+      const secondSearch = await request.tools.recordHostedRound({
+        sources: [
+          { title: null, url: "https://en.wikipedia.org/wiki/Y_Combinator" },
+        ],
+        webSearchCalls: 1,
+      });
+      if (secondSearch.outcome !== "ok") {
+        throw new Error("expected the second hosted round to record");
+      }
+      remainingCallsAfterCap = request.tools.hostedWebSearch.remainingCalls();
+
+      const callId = "web-search-resolve-call-1";
+      const outcome = await request.tools.executeRound([
+        Object.freeze({
+          callId,
+          name: "resolve",
+          rawArguments: JSON.stringify({
+            kind: "company",
+            queries: ["Ramp"],
+          }),
+        }),
+      ]);
+      if (outcome.outcome !== "completed") {
+        throw new Error("expected completed");
+      }
+      const raw = outcome.outputs.find((o) => o.callId === callId)?.output;
+      const parsed = JSON.parse(raw ?? "{}") as {
+        untrustedToolResult?: {
+          results?: readonly {
+            matches?: readonly { companyId: number; name: string }[];
+          }[];
+        };
+      };
+      const match =
+        parsed.untrustedToolResult?.results?.[0]?.matches?.[0] ?? null;
+      if (match === null) throw new Error("expected a resolved company");
+
+      return Object.freeze({
+        assumptions: Object.freeze([
+          "Searched the web for the YC W21 batch, then resolved the named company.",
+        ]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply: `I searched the web for the YC W21 batch and resolved ${match.name}.`,
+        spec: Object.freeze({
+          filters: Object.freeze([
+            Object.freeze({
+              companyIds: Object.freeze([match.companyId]),
+              field: "past_company",
+              max: null,
+              min: null,
+              mode: "include",
+              radiusKm: null,
+              values: Object.freeze([match.name]),
+            }),
+          ]),
+          ranking: Object.freeze([]),
+          sort: "stable",
+        }),
+      });
+    },
+  });
+
+  const webSearchCompleted = await runWorkerOnce(
+    worker,
+    webSearchAgent,
+    webSearchPublication.envelope,
+    { resolve: fakeResolveForWebSearch },
+  );
+  if (webSearchCompleted.error !== undefined) fail();
+  if (remainingCallsAfterCap !== 0) fail();
+
+  const webSearchSettled = await owner.query<{
+    filters_json: unknown;
+    tool_call_count: number;
+    turn_status: string;
+    web_sources_json: unknown;
+  }>(
+    `select
+       turn_row.status as turn_status,
+       turn_row.tool_call_count,
+       turn_row.web_sources_json,
+       version_row.filters_json
+     from app.sourcing_chat_turns as turn_row
+     left join app.strategy_versions as version_row
+       on version_row.id = turn_row.result_version_id
+     where turn_row.id = $1::uuid`,
+    [webSearchRequested.turn.turnId],
+  );
+  const webSearchRow = webSearchSettled.rows[0];
+  const webSearchFilters = isRecord(webSearchRow?.filters_json)
+    ? webSearchRow.filters_json.filters
+    : undefined;
+  const webSearchCompanyFilter = Array.isArray(webSearchFilters)
+    ? webSearchFilters.find(
+        (filter: unknown) =>
+          isRecord(filter) && filter.field === "past_company",
+      )
+    : undefined;
+  if (
+    webSearchRow?.turn_status !== "succeeded" ||
+    // Two hosted searches plus one resolve call.
+    webSearchRow.tool_call_count !== 3 ||
+    !Array.isArray(webSearchRow.web_sources_json) ||
+    webSearchRow.web_sources_json.length !== 2 ||
+    !isRecord(webSearchCompanyFilter) ||
+    JSON.stringify(webSearchCompanyFilter.companyIds) !==
+      JSON.stringify([fakeResolvedCompanies.Ramp.companyId]) ||
+    JSON.stringify(webSearchCompanyFilter.values) !==
+      JSON.stringify([fakeResolvedCompanies.Ramp.name])
+  ) {
+    fail();
+  }
+  if (fakeResolveForWebSearch.resolveCalls.length !== 1) fail();
 }
 
 async function removeFixture(owner: Client, input: ChatFixture): Promise<void> {
@@ -666,6 +1396,11 @@ async function removeFixture(owner: Client, input: ChatFixture): Promise<void> {
   try {
     await owner.query("set local session_replication_role = replica");
     await owner.query("set local role provena_migrator");
+    // The resolve and preview_people exercises admit through the shared
+    // account-wide Crust pacing gate; reset it so a later run of this or
+    // another verifier never inherits its state, following
+    // `verify-sourcing-run-integration.ts`'s own teardown.
+    await owner.query("delete from app.crust_token_rate_gate where singleton");
     await owner.query(
       `delete from app.outbox_events where aggregate_id in (
          select id from app.sourcing_chat_turns where role_id = $1::uuid

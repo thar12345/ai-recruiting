@@ -16,22 +16,50 @@
 
 import {
   sourcingSearchSpecSchema,
+  type SourcingChatTurnPreview,
+  type SourcingChatWebSource,
   type SourcingSearchSpec,
 } from "@provena/contracts";
 
 import {
   createSourcingChatToolExecutor,
+  everySourcingSpecCompanyIdKnown,
+  knownSourcingSpecCompanyIds,
+  withGroundedSourcingSpecNames,
   type SourcingChatToolSet,
 } from "./sourcing-chat-tools.ts";
 import {
+  unavailableSourcingExploreValues,
+  type SourcingExploreValuesPort,
+} from "./sourcing-explore-values-port.ts";
+import {
+  unavailableSourcingFindCompanies,
+  type SourcingFindCompaniesPort,
+} from "./sourcing-find-companies-port.ts";
+import {
+  unavailableSourcingPeoplePreview,
+  type SourcingPeoplePreviewPort,
+} from "./sourcing-people-preview-port.ts";
+import {
   compileSourcingSearch,
   diffSourcingSearchSpecs,
+  sourcingCompiledFiltersEqual,
 } from "./sourcing-search-compiler.ts";
 import {
   unavailableSourcingResolve,
   type SourcingResolvePort,
 } from "./sourcing-resolve-port.ts";
 import { renderSourcingStrategyText } from "./sourcing-workspace.ts";
+
+/** The four tool ports a turn may exercise. Any or all may be the
+ * unavailable sentinel; `runSourcingChatTurn` offers the agent no tool loop
+ * at all only when every one is. */
+export type SourcingChatTurnTools = Readonly<{
+  explore: SourcingExploreValuesPort;
+  findCompanies: SourcingFindCompaniesPort;
+  preview: SourcingPeoplePreviewPort;
+  resolve: SourcingResolvePort;
+}>;
 
 export type SourcingChatTurnActor = Readonly<{
   actorAuthUserId: string;
@@ -86,6 +114,9 @@ export const sourcingChatTurnProgressLabels = [
   "queued",
   "drafting_filters",
   "looking_up",
+  "exploring_values",
+  "finding_companies",
+  "previewing_people",
 ] as const;
 
 export type SourcingChatTurnProgressLabel =
@@ -183,8 +214,18 @@ export type CompleteSourcingChatTurnCommand = Readonly<{
   jobId: string;
   output: unknown;
   outputTokenCount: number;
+  /** F9 (PRO-259). Non-null only when the last successful `preview_people`
+   * call's compiled filters still equal the final saved spec's own -- see
+   * `sourcingCompiledFiltersEqual` -- and never together with a null `spec`. */
+  preview: SourcingChatTurnPreview | null;
   /** Null for a first-turn clarifying question that changes nothing. */
   spec: SourcingSearchSpec | null;
+  /** F12 (PRO-262). Every page this turn's hosted `web_search` rounds
+   * consulted, normalized and capped at ten -- empty when no search ran.
+   * Unlike `preview`, this is written on a null-spec (clarifying-question)
+   * turn too: a consulted source is independent evidence about what the
+   * agent looked at, not a claim about a saved spec. */
+  webSources: readonly SourcingChatWebSource[];
 }>;
 
 export type CompleteSourcingChatTurnPortResult = Readonly<{
@@ -207,7 +248,9 @@ export type CompleteSourcingChatTurnPortResult = Readonly<{
  * no longer matches. */
 export type AdmitSourcingChatLookupCommand = Readonly<{
   claimToken: string;
-  endpoint: "autocomplete" | "identify";
+  /** F9 (PRO-259) adds `search`, admitted for the `preview_people` tool
+   * through the same shared account-wide Crust pacing gate. */
+  endpoint: "autocomplete" | "identify" | "search";
   jobId: string;
 }>;
 
@@ -216,15 +259,25 @@ export type AdmitSourcingChatLookupPortResult = Readonly<{
 }>;
 
 /** F8. Worker-only: records the tool loop's current progress -- `looking_up`
- * plus a bounded, sanitized detail string, or `drafting_filters` with none --
- * and monotonically advances the turn's `tool_call_count`. */
+ * plus a bounded, sanitized detail string, `previewing_people` (F9),
+ * `exploring_values` (F10, no detail) or `drafting_filters` with none -- and
+ * monotonically advances the turn's `tool_call_count` and
+ * `credits_used_milli`. */
 export type RecordSourcingChatTurnProgressCommand = Readonly<{
   claimToken: string;
+  /** F9 (PRO-259). The running total this attempt has spent so far;
+   * written monotonically (`greatest`) so a failed turn still keeps its
+   * spent credits recorded. */
+  creditsUsedMilli: number;
   jobId: string;
   progressDetail: string | null;
   progressLabel: Extract<
     SourcingChatTurnProgressLabel,
-    "drafting_filters" | "looking_up"
+    | "drafting_filters"
+    | "exploring_values"
+    | "finding_companies"
+    | "looking_up"
+    | "previewing_people"
   >;
   toolCallCount: number;
 }>;
@@ -285,8 +338,14 @@ export type SourcingChatTurnSnapshot = Readonly<{
   /** The looking_up label's bounded, sanitized query-name detail; null except
    * while `progressLabel` is `looking_up`. */
   progressDetail: string | null;
+  /** F9 (PRO-259). Non-null only when the last successful `preview_people`
+   * call's compiled filters still equalled the final saved spec's own. */
+  preview: SourcingChatTurnPreview | null;
   resultVersionId: string | null;
   status: SourcingChatTurnStatus;
+  /** F12 (PRO-262). Every page this turn's hosted `web_search` rounds
+   * consulted; empty when no search ran. */
+  webSources: readonly SourcingChatWebSource[];
 }>;
 
 export type RequestSourcingChatTurnResult =
@@ -529,89 +588,6 @@ function parsedBaseSpec(baseSpec: unknown): SourcingSearchSpec | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** Every non-null `companyIds` entry across a spec's filters. */
-function knownCompanyIds(spec: SourcingSearchSpec | null): ReadonlySet<number> {
-  const ids = new Set<number>();
-  if (spec === null) return ids;
-  for (const filter of spec.filters) {
-    if (filter.companyIds === null) continue;
-    for (const id of filter.companyIds) ids.add(id);
-  }
-  return ids;
-}
-
-/**
- * Every company id the new spec carries must already exist in the base
- * spec's own company ids, or among the ids this turn's `resolve` tool calls
- * actually returned (F8, PRO-258): a named company the agent could not
- * ground either way becomes a judgement criterion and an assumption instead,
- * never a fabricated id. With no resolve port configured, `known` is exactly
- * the base spec's own ids, so the tool-free behaviour is unchanged.
- *
- * F7 (PRO-257) gave a `company_set` ranking criterion its own `companyIds`
- * slot; the same guard covers it, because a named company the agent could
- * not ground is exactly as fabricated in a ranking criterion as in a filter.
- */
-function everyCompanyIdKnown(
-  spec: SourcingSearchSpec,
-  known: ReadonlySet<number>,
-): boolean {
-  const filtersKnown = spec.filters.every(
-    (filter) =>
-      filter.companyIds === null ||
-      filter.companyIds.every((id) => known.has(id)),
-  );
-  if (!filtersKnown) return false;
-  return spec.ranking.every(
-    (criterion) =>
-      criterion.companyIds === null ||
-      criterion.companyIds.every((id) => known.has(id)),
-  );
-}
-
-/**
- * A tool-grounded company id's `values[i]` is overwritten with the resolve
- * tool's canonical name -- the model's own guess at the display string is
- * discarded -- because a company exclude compiles to `company_name not_in`
- * on this parallel literal (`sourcing-field-catalog.ts`'s `providerPath`
- * comment), so the exact literal matters. An id that was already known from
- * the base spec (not freshly grounded this turn) keeps whatever value the
- * model carried over unchanged.
- */
-function withGroundedNames(
-  spec: SourcingSearchSpec,
-  grounded: ReadonlyMap<number, string>,
-): SourcingSearchSpec {
-  if (grounded.size === 0) return spec;
-  const rewrite = (
-    companyIds: readonly number[] | null,
-    values: readonly string[] | null,
-  ): string[] | null => {
-    if (companyIds === null || values === null)
-      return values === null ? null : [...values];
-    return values.map((value, index) => {
-      const id = companyIds[index];
-      return id !== undefined && grounded.has(id) ? grounded.get(id)! : value;
-    });
-  };
-  return {
-    ...spec,
-    filters: spec.filters.map((filter) =>
-      filter.companyIds === null
-        ? filter
-        : { ...filter, values: rewrite(filter.companyIds, filter.values) },
-    ),
-    ranking: spec.ranking.map((criterion) =>
-      criterion.companyIds === null
-        ? criterion
-        : {
-            ...criterion,
-            values: rewrite(criterion.companyIds, criterion.values),
-          },
-    ),
-  };
-}
-
 /**
  * Run one attempt to answer a chat turn.
  *
@@ -624,7 +600,7 @@ function withGroundedNames(
 export async function runSourcingChatTurn(
   port: SourcingChatTurnPort,
   agent: SourcingChatAgentPort,
-  resolve: SourcingResolvePort,
+  tools: SourcingChatTurnTools,
   jobId: string,
   clock: Readonly<{ now: () => Date }>,
 ): Promise<RunSourcingChatTurnResult> {
@@ -639,17 +615,25 @@ export async function runSourcingChatTurn(
   }
 
   const { claim } = claimed;
+  const basePreviousSpec = parsedBaseSpec(claim.baseSpec);
 
-  // Null exactly when the resolve port is unavailable (owner decision 4):
-  // the tool-free path, byte-identical to F4's request body and behaviour.
+  // Null exactly when every tool port is unavailable (owner decision 4): the
+  // tool-free path, byte-identical to F4's request body and behaviour.
   const executor =
-    resolve === unavailableSourcingResolve
+    tools.resolve === unavailableSourcingResolve &&
+    tools.preview === unavailableSourcingPeoplePreview &&
+    tools.explore === unavailableSourcingExploreValues &&
+    tools.findCompanies === unavailableSourcingFindCompanies
       ? null
       : createSourcingChatToolExecutor({
+          baseSpec: basePreviousSpec,
           claim: { claimToken: claim.claimToken, jobId: claim.jobId },
           clock,
+          explore: tools.explore,
+          findCompanies: tools.findCompanies,
           port,
-          resolve,
+          preview: tools.preview,
+          resolve: tools.resolve,
         });
   const toolCallCount = (): number => executor?.toolCallCount() ?? 0;
 
@@ -748,7 +732,9 @@ export async function runSourcingChatTurn(
         spec: null,
       }),
       outputTokenCount: answered.outputTokenCount,
+      preview: null,
       spec: null,
+      webSources: executor?.webSources() ?? [],
     });
     return completedRunResult(completed, jobId, claim.turnId, toolCallCount());
   }
@@ -758,14 +744,13 @@ export async function runSourcingChatTurn(
     return terminalFailure("sourcing_chat_output_invalid");
   }
 
-  const basePreviousSpec = parsedBaseSpec(claim.baseSpec);
   const grounded = executor?.groundedCompanies() ?? new Map<number, string>();
   const known = new Set([
-    ...knownCompanyIds(basePreviousSpec),
+    ...knownSourcingSpecCompanyIds(basePreviousSpec),
     ...grounded.keys(),
   ]);
 
-  if (!everyCompanyIdKnown(parsed.data, known)) {
+  if (!everySourcingSpecCompanyIdKnown(parsed.data, known)) {
     return terminalFailure("sourcing_chat_output_invalid");
   }
 
@@ -774,7 +759,7 @@ export async function runSourcingChatTurn(
   // spec is re-validated rather than trusted to still hold the uniqueness
   // rules the model's own text satisfied.
   const regrounded = sourcingSearchSpecSchema.safeParse(
-    withGroundedNames(parsed.data, grounded),
+    withGroundedSourcingSpecNames(parsed.data, grounded),
   );
   if (!regrounded.success) {
     return terminalFailure("sourcing_chat_output_invalid");
@@ -790,6 +775,20 @@ export async function runSourcingChatTurn(
   if (!compiled.ok) {
     return terminalFailure("sourcing_chat_output_invalid");
   }
+
+  // F9 (PRO-259): the last successful preview's samples are kept only when
+  // that preview's own compiled filters still equal the final saved spec's
+  // (owner decision) -- a sample shown for a spec the Member then changed
+  // again is stale evidence, not a claim about the saved spec.
+  const lastPreview = executor?.lastPreview() ?? null;
+  const preview =
+    lastPreview !== null &&
+    sourcingCompiledFiltersEqual(
+      lastPreview.compiledFilters,
+      compiled.value.filters,
+    )
+      ? lastPreview.preview
+      : null;
 
   const diff = diffSourcingSearchSpecs(basePreviousSpec, groundedSpec);
 
@@ -821,7 +820,9 @@ export async function runSourcingChatTurn(
       spec: answered.spec,
     }),
     outputTokenCount: answered.outputTokenCount,
+    preview,
     spec: groundedSpec,
+    webSources: executor?.webSources() ?? [],
   });
 
   return completedRunResult(completed, jobId, claim.turnId, toolCallCount());

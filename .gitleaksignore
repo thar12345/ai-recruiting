@@ -8,3 +8,8 @@ bbc64f68eadf1ecfc2d77b864cafdf54cccc516b:scripts/local/health.test.ts:generic-ap
 392e296424292289458c1e85513349aec157da3f:docs/plans/a3-company-brain.md:generic-api-key:2105
 # Reviewed schema-field prose in the enrichment architecture, not a credential.
 b98890a918d10d0fe581b987b3420a24a4e9fc61:docs/plans/contact-enrichment/architecture.md:generic-api-key:164
+# Reviewed company-search catalog field keys (`headcount_growth_3m`, `_6m`,
+# `_12m`), not credentials.
+8cfc6fdf37aea96287e1729be8052f771d125a14:packages/contracts/src/sourcing-company-field-catalog.ts:generic-api-key:167
+8cfc6fdf37aea96287e1729be8052f771d125a14:packages/contracts/src/sourcing-company-field-catalog.ts:generic-api-key:176
+8cfc6fdf37aea96287e1729be8052f771d125a14:packages/contracts/src/sourcing-company-field-catalog.ts:generic-api-key:185

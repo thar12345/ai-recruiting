@@ -270,11 +270,13 @@ describe("completing a sourcing chat turn", () => {
     jobId: ids.job,
     output: { spec: {}, reply: "ok" },
     outputTokenCount: 20,
+    preview: null,
     spec: Object.freeze({
       filters: Object.freeze([]),
       ranking: Object.freeze([]),
       sort: "stable",
     }) as never,
+    webSources: Object.freeze([]),
   });
 
   it("sends a null spec and null display text for a clarifying question", async () => {
@@ -302,6 +304,35 @@ describe("completing a sourcing chat turn", () => {
     expect(callArguments[4]).toBeNull(); // spec
     expect(callArguments[6]).toBeNull(); // filtersDisplayText
     expect(callArguments[7]).toBeNull(); // criteriaDisplayText
+  });
+
+  it("sends the consulted web sources as the fourteenth positional argument (F12, PRO-262)", async () => {
+    const { execute, port } = repository([
+      {
+        outcome: "completed",
+        resultVersionId: ids.version,
+        strategyId: ids.strategy,
+        turnId: ids.turn,
+        versionNumber: 1,
+      },
+    ]);
+    await port.completeSourcingChatTurn(
+      Object.freeze({
+        ...completeCommand,
+        webSources: Object.freeze([
+          { title: "YC W21 batch", url: "https://ycombinator.com/w21" },
+        ]),
+      }),
+    );
+    const callArguments = execute.mock.calls[0]!;
+    // Positional tagged-template arguments continue past criteriaDisplayText
+    // (index 7): assumptions (8), output (9), inputTokenCount (10),
+    // outputTokenCount (11), costMinor (12), preview (13), webSources (14).
+    expect(callArguments[14]).toBe(
+      JSON.stringify([
+        { title: "YC W21 batch", url: "https://ycombinator.com/w21" },
+      ]),
+    );
   });
 
   it("maps a completed result", async () => {
@@ -404,6 +435,7 @@ describe("recording sourcing chat turn progress (F8)", () => {
     const { execute, port } = repository([{ outcome: "recorded" }]);
     const result = await port.recordSourcingChatTurnProgress({
       claimToken: ids.claim,
+      creditsUsedMilli: 0,
       jobId: ids.job,
       progressDetail: "Ramp",
       progressLabel: "looking_up",
@@ -419,6 +451,7 @@ describe("recording sourcing chat turn progress (F8)", () => {
       const { port } = repository([{ outcome }]);
       const result = await port.recordSourcingChatTurnProgress({
         claimToken: ids.claim,
+        creditsUsedMilli: 0,
         jobId: ids.job,
         progressDetail: null,
         progressLabel: "drafting_filters",
@@ -428,10 +461,39 @@ describe("recording sourcing chat turn progress (F8)", () => {
     },
   );
 
+  it("accepts exploring_values (F10) with no detail", async () => {
+    const { execute, port } = repository([{ outcome: "recorded" }]);
+    const result = await port.recordSourcingChatTurnProgress({
+      claimToken: ids.claim,
+      creditsUsedMilli: 0,
+      jobId: ids.job,
+      progressDetail: null,
+      progressLabel: "exploring_values",
+      toolCallCount: 1,
+    });
+    expect(result).toEqual({ outcome: "recorded" });
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it("accepts finding_companies (F11) with no detail", async () => {
+    const { execute, port } = repository([{ outcome: "recorded" }]);
+    const result = await port.recordSourcingChatTurnProgress({
+      claimToken: ids.claim,
+      creditsUsedMilli: 60,
+      jobId: ids.job,
+      progressDetail: null,
+      progressLabel: "finding_companies",
+      toolCallCount: 1,
+    });
+    expect(result).toEqual({ outcome: "recorded" });
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
   it("refuses a malformed job id without a query", async () => {
     const { execute, port } = repository([]);
     const result = await port.recordSourcingChatTurnProgress({
       claimToken: ids.claim,
+      creditsUsedMilli: 0,
       jobId: "not-a-uuid",
       progressDetail: null,
       progressLabel: "drafting_filters",
@@ -450,6 +512,7 @@ describe("recording sourcing chat turn progress (F8)", () => {
     await expect(
       port.recordSourcingChatTurnProgress({
         claimToken: ids.claim,
+        creditsUsedMilli: 0,
         jobId: ids.job,
         progressDetail: null,
         progressLabel: "drafting_filters",

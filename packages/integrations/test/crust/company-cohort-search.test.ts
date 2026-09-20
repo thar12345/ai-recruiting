@@ -9,6 +9,7 @@ import {
   parseCrustCompanyCohortSearchResponse,
   unavailableCompanyCohortSearch,
 } from "../../src/crust/company-cohort-search.ts";
+import { syntheticFindCompaniesResponse } from "../fixtures/crust/find-companies.ts";
 
 const context = () =>
   Object.freeze({
@@ -119,6 +120,21 @@ describe("Crust company cohort Search", () => {
       },
     });
     expect(JSON.stringify(outcome)).not.toContain("must never be read");
+  });
+
+  it("maps a non-acquired company's empty-string acquisition_status to null rather than failing the whole response (F11, PRO-261)", () => {
+    const projected = parseCrustCompanyCohortSearchResponse(
+      syntheticFindCompaniesResponse,
+      2,
+    );
+    expect(projected).toMatchObject({
+      ok: true,
+      totalCount: 4_753,
+      value: [
+        { acquisitionStatus: null, providerCompanyId: 900_202 },
+        { acquisitionStatus: "acquired", providerCompanyId: 900_203 },
+      ],
+    });
   });
 
   it("refuses a request outside the reviewed shape before any network call", async () => {

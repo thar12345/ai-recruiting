@@ -12,6 +12,7 @@ import { useTranslations } from "next-intl";
 import {
   AlertCircleIcon,
   ArrowUpIcon,
+  ExternalLinkIcon,
   FileTextIcon,
   LoaderCircleIcon,
   SparklesIcon,
@@ -29,13 +30,21 @@ import {
   type SourcingChatActionState,
 } from "@/features/roles/sourcing-action-state";
 import type {
+  SourcingChatPreviewView,
   SourcingChatTurnView,
+  SourcingChatWebSourceView,
   SourcingWorkspaceView,
 } from "@/features/roles/sourcing-view-model";
 import { cn } from "@/lib/utils";
 
+import { currentRoleText } from "./sourcing-current-role-text";
+
 const pollIntervalMilliseconds = 2_000;
 const maximumPollTicks = 90;
+// A bare JSX string literal is refused by `react/jsx-no-literals`
+// (`noStrings: true`); referencing this constant keeps the separator an
+// identifier expression rather than a literal child.
+const middot = " · ";
 
 // `useTranslations` is generic over the namespace it is called with; without
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
@@ -150,6 +159,121 @@ function AssumptionsList({
   );
 }
 
+/**
+ * F12 (PRO-262). Every page this turn's hosted `web_search` rounds
+ * consulted, hidden entirely when empty. A source is an external link only
+ * -- its title when the provider named one, its hostname otherwise -- never
+ * rendered as though it were part of the agent's own reply.
+ */
+function WebSourcesList({
+  sources,
+  t,
+}: {
+  sources: readonly SourcingChatWebSourceView[];
+  t: Translate;
+}) {
+  if (sources.length === 0) return null;
+  return (
+    <div className="mt-2 border-t border-border/60 pt-2">
+      <span className="type-caption font-semibold text-muted-foreground">
+        {t("chat.webSources.label")}
+      </span>
+      <ul
+        aria-label={t("chat.webSources.label")}
+        className="mt-1 space-y-0.5 type-caption text-muted-foreground"
+      >
+        {sources.map((source, index) => {
+          const label =
+            source.title ??
+            (() => {
+              try {
+                return new URL(source.url).hostname;
+              } catch {
+                return source.url;
+              }
+            })();
+          return (
+            <li key={index}>
+              <a
+                aria-label={t("chat.webSources.linkLabel", { title: label })}
+                className="inline-flex items-center gap-1 underline underline-offset-2"
+                href={source.url}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                {label}
+                <ExternalLinkIcon aria-hidden="true" className="size-3" />
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * F9 (PRO-259). "About {count} people match" plus a compact labelled list of
+ * real sample profiles for the preview_people call this turn kept -- its
+ * compiled filters equal the final saved spec's own, so this is display
+ * evidence about the spec that was actually saved, not a stale draft.
+ */
+function PreviewSampleList({
+  preview,
+  t,
+}: {
+  preview: SourcingChatPreviewView;
+  t: Translate;
+}) {
+  if (preview.matchCount === null && preview.samples.length === 0) return null;
+  return (
+    <div className="mt-2 border-t border-border/60 pt-2">
+      {preview.matchCount === null ? null : (
+        <p className="type-caption font-semibold text-muted-foreground">
+          {preview.matchCountRelation === null
+            ? t("chat.preview.matchCount", {
+                count: String(preview.matchCount),
+              })
+            : t("chat.preview.matchCountAtLeast", {
+                count: String(preview.matchCount),
+              })}
+        </p>
+      )}
+      {preview.samples.length === 0 ? null : (
+        <ul
+          aria-label={t("chat.preview.label")}
+          className="mt-1 space-y-1 type-caption text-muted-foreground"
+        >
+          {preview.samples.map((sample, index) => (
+            <li key={index}>
+              <span className="font-medium text-foreground">
+                {sample.fullName}
+              </span>
+              {middot}
+              {currentRoleText(sample) ?? t("chat.preview.noCurrentRole")}
+              {sample.linkedinUrl === null ? null : (
+                <>
+                  {middot}
+                  <a
+                    className="underline underline-offset-2"
+                    href={sample.linkedinUrl}
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    {t("chat.preview.linkedinLink", {
+                      name: sample.fullName,
+                    })}
+                  </a>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function ThinkingBubble({ label, t }: { label: string; t: Translate }) {
   return (
     <li className="flex flex-col items-start gap-1">
@@ -185,6 +309,10 @@ function TurnBubbles({
         <AgentBubble t={t}>
           <p>{turn.agentReply}</p>
           <AssumptionsList assumptions={turn.assumptions} t={t} />
+          <WebSourcesList sources={turn.webSources} t={t} />
+          {turn.preview === null ? null : (
+            <PreviewSampleList preview={turn.preview} t={t} />
+          )}
         </AgentBubble>
       ) : null}
       {turn.status === "failed" || turn.status === "dead_lettered" ? (
@@ -381,9 +509,15 @@ export function SourcingChat({
                           names: activeTurn.progressDetail,
                         })
                       : t("chat.thinking.lookingUpGeneric")
-                    : activeTurn?.progressLabel === "drafting_filters"
-                      ? t("chat.thinking.draftingFilters")
-                      : t("chat.thinking.queued")
+                    : activeTurn?.progressLabel === "exploring_values"
+                      ? t("chat.thinking.exploringValues")
+                      : activeTurn?.progressLabel === "finding_companies"
+                        ? t("chat.thinking.findingCompanies")
+                        : activeTurn?.progressLabel === "previewing_people"
+                          ? t("chat.thinking.previewingPeople")
+                          : activeTurn?.progressLabel === "drafting_filters"
+                            ? t("chat.thinking.draftingFilters")
+                            : t("chat.thinking.queued")
                 }
                 t={t}
               />

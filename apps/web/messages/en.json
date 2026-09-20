@@ -620,7 +620,21 @@
             "queued": "Waiting to start…",
             "draftingFilters": "Drafting filters…",
             "lookingUp": "Looking up {names}…",
-            "lookingUpGeneric": "Looking something up…"
+            "lookingUpGeneric": "Looking something up…",
+            "exploringValues": "Checking what the data calls this…",
+            "findingCompanies": "Finding companies that fit…",
+            "previewingPeople": "Checking who matches…"
+          },
+          "preview": {
+            "label": "Sample matches",
+            "matchCount": "About {count} people match.",
+            "matchCountAtLeast": "At least {count} people match.",
+            "noCurrentRole": "Not available",
+            "linkedinLink": "LinkedIn profile for {name}"
+          },
+          "webSources": {
+            "label": "Sources",
+            "linkLabel": "Opens {title} in a new tab"
           },
           "resend": "Resend",
           "resending": "Resending…",

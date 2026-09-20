@@ -121,6 +121,29 @@ export type SourcingRunSummaryView = Readonly<{
   status: SourcingRunSummarySnapshot["status"];
 }>;
 
+/** F9 (PRO-259). One sample profile in a kept preview -- display-only,
+ * never crossed to the model. */
+export type SourcingChatPreviewSampleView = Readonly<{
+  currentCompanyName: string | null;
+  currentTitle: string | null;
+  fullName: string;
+  linkedinUrl: string | null;
+}>;
+
+/** F9 (PRO-259). The last successful preview whose compiled filters still
+ * matched this turn's final saved spec; null otherwise. */
+export type SourcingChatPreviewView = Readonly<{
+  matchCount: number | null;
+  matchCountRelation: string | null;
+  samples: readonly SourcingChatPreviewSampleView[];
+}>;
+
+/** F12 (PRO-262). One page this turn's hosted `web_search` rounds consulted. */
+export type SourcingChatWebSourceView = Readonly<{
+  title: string | null;
+  url: string;
+}>;
+
 /** One message and, once answered, the agent's reply. */
 export type SourcingChatTurnView = Readonly<{
   agentReply: string | null;
@@ -132,10 +155,16 @@ export type SourcingChatTurnView = Readonly<{
   /** Pending or processing: the composer stays closed until this settles. */
   isActive: boolean;
   memberMessage: string;
+  /** F9 (PRO-259). Non-null only when a preview_people call this turn was
+   * kept -- its compiled filters matched the final saved spec's own. */
+  preview: SourcingChatPreviewView | null;
   /** The looking_up label's bounded query-name detail; null otherwise. */
   progressDetail: string | null;
   progressLabel: string;
   status: SourcingChatTurnSnapshot["status"];
+  /** F12 (PRO-262). Every page this turn's hosted `web_search` rounds
+   * consulted; empty when no search ran. */
+  webSources: readonly SourcingChatWebSourceView[];
 }>;
 
 export type SourcingWorkspaceView = Readonly<{
@@ -215,6 +244,26 @@ function toFilterGroups(
 
 const activeTurnStatuses = Object.freeze(["pending", "processing"] as const);
 
+function toPreviewView(
+  preview: SourcingChatTurnSnapshot["preview"],
+): SourcingChatPreviewView | null {
+  if (preview === null) return null;
+  return Object.freeze({
+    matchCount: preview.matchCount,
+    matchCountRelation: preview.matchCountRelation,
+    samples: Object.freeze(
+      preview.samples.map((sample) =>
+        Object.freeze({
+          currentCompanyName: sample.currentCompanyName,
+          currentTitle: sample.currentTitle,
+          fullName: sample.fullName,
+          linkedinUrl: sample.linkedinUrl,
+        }),
+      ),
+    ),
+  });
+}
+
 function toTurnView(turn: SourcingChatTurnSnapshot): SourcingChatTurnView {
   const isActive = (activeTurnStatuses as readonly string[]).includes(
     turn.status,
@@ -227,9 +276,15 @@ function toTurnView(turn: SourcingChatTurnSnapshot): SourcingChatTurnView {
     id: turn.id,
     isActive,
     memberMessage: turn.memberMessage,
+    preview: toPreviewView(turn.preview),
     progressDetail: turn.progressDetail,
     progressLabel: turn.progressLabel,
     status: turn.status,
+    webSources: Object.freeze(
+      turn.webSources.map((source) =>
+        Object.freeze({ title: source.title, url: source.url }),
+      ),
+    ),
   });
 }
 

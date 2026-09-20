@@ -1019,12 +1019,24 @@ reply, both behind `TRIAGE_REPLY_SEND_ENABLED=1`, the execution gate and the
 key, the member-enrichment Crust
 adapter selected by `lib/enrichment-member-provider.ts` only when the existing
 workflows key is configured and `CONTACT_ENRICHMENT_ENABLED=1`, F6's
-`execute-sourcing-run-v1` search adapter, and F8's `resolve` tool
+`execute-sourcing-run-v1` search adapter, F8's `resolve` tool
 (`company-identify.ts`, `search-autocomplete.ts`, composed by
-`createSourcingChatResolve`), each selected only when that same
+`createSourcingChatResolve`), F9's `preview_people` tool
+(`apps/workflows/src/lib/sourcing-chat-preview.ts`, one small paid
+`/person/search` call per admitted call), F10's `explore_values` tool
+(`apps/workflows/src/lib/sourcing-chat-explore.ts`, one free
+`/person/search/autocomplete` call per admitted call, reusing
+`search-autocomplete.ts`'s adapter), and F11's `find_companies` tool
+(`apps/workflows/src/lib/sourcing-chat-find-companies.ts`, one bounded paid
+Company Search call at most once per turn, reusing the pre-existing
+`createCrustCompanyCohortSearch` adapter), each selected only when that same
 `CRUSTDATA_API_KEY` is configured, with no separate execution flag. The key alone
 still permits bounded account discovery but selects the unavailable paid member
-port. Its registered child still requires M4 admission;
+port. F12's `web_search` tool is not a separate provider path: it is OpenAI's
+own built-in tool inside the existing sourcing chat turn adapter's own
+request, gated only by the shared `OPENAI_API_KEY` and offered only when the
+`resolve` tool is (`CRUSTDATA_API_KEY`, transitively), with no execution flag
+of its own. Its registered child still requires M4 admission;
 missing proof waits without a call, and missing configuration selects the
 unavailable port. Enrollment controls share the provider campaign's ordinal
 control lane and a one-minute recovery scan re-drives queued, expired and open
@@ -1369,6 +1381,233 @@ migration shape the prompt versions before it used; the output schema and
 application-layer concern, not a spec-shape one. The Sourcing tab's thinking
 bubble renders a third label, `looking_up`, with the stored detail when one
 is present or a generic fallback otherwise.
+
+The agent's second tool is live too (F9, PRO-259). `preview_people(spec,
+sample)` is one small **paid** Crust `/person/search` call the tool executor
+may issue at most three times per turn (also counted inside F8's shared
+eight-call cap), offered only when a preview port is actually configured;
+with none, that tool is simply absent from `request.tools` -- every tool
+absent is still the exact byte-identical tool-free body F4 always has.
+`packages/application/src/sourcing-chat-tools.ts`'s executor now routes every
+call by the model-supplied tool name across zero to three offered definitions,
+and owns `preview_people`'s own rules: a grounding guard identical to the
+final-spec check (a draft's `companyIds` must come from the base spec or this
+turn's own resolve results), compiling the draft through the F1 compiler
+before ever calling the provider, admission through the same shared
+account-wide Crust gate widened with a third endpoint, `search`, and a
+running `credits_used_milli` total that a progress write persists every round
+-- so a turn that spends and then fails still keeps its spent credits
+recorded. A call refused before it reaches the provider (the cap, invalid
+arguments, an ungrounded company, an uncompilable spec, or the gate) spends
+neither a preview nor a credit; one admitted and dispatched always spends its
+preview slot, win or lose, and is never retried. The model reads back the
+match count (respecting the provider's own relation), its zero-result
+`remarks`, and up to five sample profiles with every identity field stripped
+-- no name, LinkedIn URL, photo or provider id (owner decision) -- built from
+`packages/application/src/sourcing-run-normalizer.ts`'s own `profileJson`
+reading, the same allow-list projection F6/F7 already trust. The executor
+keeps only the most recent _successful_ preview's compiled filters and
+Member-facing samples (name and URL included); `runSourcingChatTurn` persists
+that preview beside the final spec only when its compiled filters still
+equal the spec that was actually saved, and never for a null-spec
+clarifying-question turn -- a sample shown for a spec the Member's own answer
+then changed again would be stale evidence about a search nobody saved. The
+Crust professional-search contract now also parses the provider's `remarks`
+and `total_count_relation`, corrected against one owner-authorized, bounded
+probe (`packages/integrations/test/fixtures/crust/preview-people.ts`) that
+found `remarks` shaped as bounded diagnostic objects, not the array of plain
+strings an earlier plan assumed; an oversized or ill-typed remark is dropped
+rather than failing an otherwise-valid response, since the shape was observed
+through the vendor's own MCP wrapper rather than this repository's adapter
+calling the endpoint directly. `apps/workflows/src/lib/sourcing-chat-preview.ts`
+is the one implementation, selected only by the existing `CRUSTDATA_API_KEY`
+with no separate execution flag, following `sourcing-chat-resolve.ts`'s own
+precedent exactly. Prompt v5 retired v4 through the same reviewed
+retire-then-activate shape, teaching the agent to test a draft before
+answering, read a zero-result remark and repair the eliminating condition
+rather than guess, and warn on an over-broad pool or a sample that
+contradicts the request; the output schema and `schema_version` literal are
+unchanged, because this is a tool-loop and application-layer concern like
+F8's grounding rule, not a spec-shape one. The Sourcing tab's thinking bubble
+renders a fourth label, `previewing_people`, and a succeeded turn whose kept
+preview survived shows "About N people match" (or "At least N" when the
+provider reports a relation) beside a compact, display-only sample list.
+Nothing here opens a Candidacy, creates a Person, or sends the sample data
+anywhere but the Member's own screen and, stripped of identity, the model's
+next round.
+
+The agent's third tool is live too (F10, PRO-260). `explore_values(field,
+query)` is one **free** `POST /person/search/autocomplete` call, reusing the
+same Crust autocomplete adapter `resolve`'s non-company kinds already use:
+`packages/integrations/src/crust/search-autocomplete.ts` gained a second
+`explore` entry point (limit 25, and -- unlike `suggest` -- an empty `query`
+is legal, since that is what asks for the field's most common values by
+frequency) sharing one extracted HTTP dispatch helper with `suggest`;
+`suggest`'s own request shape, limit and behaviour are unchanged. `field` is
+one of the 18 catalog keys (of 31) an owner-authorized, bounded, free probe
+(2026-09-19, via the vendor's MCP wrapper) confirmed the account's
+autocomplete endpoint actually accepts -- `sourcingExplorableFieldKeys` in
+`packages/contracts/src/sourcing-chat-tools.ts`, tested against the catalog;
+`open_to_work` was on that confirmed list too but is deliberately excluded,
+since exploring "values" for a fixed boolean flag has no meaning a
+recruiter's message could use. The tool's own JSON schema still names every
+catalog field so a non-explorable one is refused as a readable
+`unsupported_field` status (naming the supported set) with no provider call
+at all, rather than a schema-level tool-call failure -- the acceptance
+behaviour this ticket names. `explore_values` shares F8's admission gate
+(`autocomplete`, no per-call spacing) and both shared per-turn caps: one call
+spends one of the eight-call budget and one of the twenty-five-query budget,
+same as one `resolve` query. Round progress precedence when several tools
+share a round is `looking_up` > `exploring_values` > `previewing_people`.
+`apps/workflows/src/lib/sourcing-chat-explore.ts` maps a catalog key to its
+`providerPath` from the field catalog itself before calling in -- no separate
+wire-field map, unlike `resolve`'s seven kinds -- and is selected only by the
+existing `CRUSTDATA_API_KEY` with no separate execution flag, following
+`sourcing-chat-resolve.ts`'s and `sourcing-chat-preview.ts`'s own precedent
+exactly. A `scope` argument that would narrow exploration by an existing
+filter was planned but never shipped: the probe's own wrapper-based scope
+attempts (an and-group, a single leaf, a bare list, `in`, an employer-name
+leaf) all returned the byte-identical unscoped list while a bogus scope field
+name was correctly rejected, and no direct (non-wrapper) call could settle
+whether that was the wrapper dropping the parameter or the account ignoring it
+-- no `CRUSTDATA_API_KEY` was available in the implementing session to run
+one. The tool therefore ships as `explore_values(field, query)` with no scope
+parameter at all, rather than an argument that would silently do nothing; see
+`docs/plans/sourcing-chat.md`'s F10 row for the full recorded evidence and
+this gap. Prompt v6 retired v5 through the same reviewed retire-then-activate
+shape, teaching the agent to learn a field's real vocabulary (a null query for
+common values, a query stem such as "founding" for a niche wording) before
+writing a filter and to proceed on its own judgement when a field answers
+`unsupported_field`; the output schema and `schema_version` literal are
+unchanged, because this is a tool-loop and application-layer concern like
+F8/F9's own rules, not a spec-shape one. The Sourcing tab's thinking bubble
+renders a fifth label, `exploring_values`, with no detail (like
+`previewing_people`). Nothing here reads, ranks or scores a person; the tool
+returns only aggregate dataset vocabulary strings, never a profile or an
+identity.
+
+The agent's fourth tool is live too (F11, PRO-261). `find_companies(filters,
+limit)` is one bounded, **paid** Crust Company Search call the tool executor
+may issue at most once per turn (also counted inside F8's shared eight-call
+cap; zero of the twenty-five-query budget, since it carries no query list),
+offered only when a Crust find-companies port is configured. It turns a
+_kind_ of company ("high-growth startups", "recently funded", "top
+fintechs") into an explicit, prunable list of real companies -- the one case
+`resolve` cannot ground, because there is no name to resolve.
+`packages/contracts/src/sourcing-company-field-catalog.ts` is the closed
+eleven-row catalog -- `name`, `domain` and `industry` anchor-role, everything
+else (headcount, its 3/6/12-month growth, `acquired`, `last_fundraise`,
+`last_round_type`, `investors`) bound-role -- seeded from the 2026-09-12
+A5-24 canary plus this ticket's own owner-authorized, bounded Step 0 probe
+(2026-09-19, via the vendor's MCP wrapper, 0.09 credits total): both
+`funding.last_fundraise_date` directions, `funding.last_round_type` and
+`funding.investors` as `in` filters, and a `headcount.growth_percent.12m
+desc` sort were all proven, though that sort is not exposed as a
+tool-selectable option in this slice -- the tool ships one fixed default
+sort (`headcount.total desc`, `crustdata_company_id asc`, the account's
+earlier-proven shape) instead. `packages/application/src/sourcing-company-search-compiler.ts`
+compiles the tool's filter list to the account's proven `and[ or[anchor
+leaves], …bound leaves ]` request shape, reusing
+`sourcing-search-compiler.ts`'s exported `leaf`/`group`/`sortedUtf8`
+primitives rather than its person-scoped `compileFilterNode`, whose
+signature does not fit the company catalog's row shape.
+`packages/application/src/sourcing-chat-tools.ts`'s executor mirrors
+`preview_people`'s own ladder: the one-call-per-turn cap is checked before
+parsing, a slot is spent only after admission through the shared `search`
+endpoint gate `admit_sourcing_chat_lookup` already fences, credits accumulate
+before the accept check, and every returned company's id and canonical name
+ground `groundedCompanies` exactly as a resolved company would.
+`apps/workflows/src/lib/sourcing-chat-find-companies.ts` adapts the
+pre-existing, already-tested `createCrustCompanyCohortSearch` adapter
+(recovered from the deleted A5 Strategy lane and exported through
+`packages/integrations/src/crust/index.ts` for the first time this feature),
+mapping basis points to percent and dropping a row with no name; a
+non-acquired company's `revenue.acquisition_status` came back as an **empty
+string** on the live account, which the adapter's existing `token()`
+projection already maps to `null` without failing the whole response --
+proven by a regression test against a synthetic fixture shaped like the
+probe's own response, not newly fixed. Because this adapter never sends a
+tool's `description` on the wire, `openai-sourcing-chat.ts`'s `chatInput()`
+embeds the catalog's own rendered text (`renderSourcingCompanyFieldCatalogPrompt()`)
+once per turn, beside (not inside) `untrustedRequest`, only when the tool is
+offered this round. Prompt v7 retired v6 through the same reviewed
+retire-then-activate shape, teaching the tool, the kind-of-company routing
+line, and that "our competitors" reads the Company Brain's own competitors
+section and resolves those names rather than calling `find_companies` --
+there is no kind-of-company definition to invent for a relationship the
+Brain already lists; the output schema and `schema_version` literal are
+unchanged, the same tool-loop/application-layer-only rule F8-F10 followed.
+The Sourcing tab's thinking bubble renders a sixth label,
+`finding_companies`, with no detail, at precedence `looking_up` >
+`exploring_values` > `finding_companies` > `previewing_people`. The tool's
+own row cap is 25, not the adapter's own 50-row Company Search ceiling: a
+returned company becomes a `past_company`/`current_company` filter value,
+and that filter's `values` array is already bounded to 25 entries
+independently of this tool, so 25 is the largest result the model could ever
+turn into one prunable filter without a spec-schema change. The tool ships
+with no `description`/semantic-search argument (an owner decision, following
+F10's `scope` precedent of omitting an argument this codebase cannot prove
+does something) and `funding.investors`' vocabulary is free text a model
+must already know rather than one `resolve(investor)` can confirm on this
+account, since F8 observed that kind answering empty; both gaps are recorded
+in `docs/plans/sourcing-chat.md`'s F11 row. Nothing here creates a Person,
+opens a Candidacy or sends anything outside the Member's own screen and the
+model's next round.
+
+The agent's fifth and last milestone-C tool is live too (F12, PRO-262).
+`web_search` is OpenAI's own **built-in** tool -- the same
+`{ external_web_access: true, type: "web_search" }` entry
+`openai-company-brain.ts` sends -- executed server-side inside one OpenAI
+response rather than routed through this codebase's function-tool executor,
+so it never reaches `executeRound`. It answers what none of the first four
+tools can: a fact tied to a public event rather than to Crustdata's own
+indexed data -- an accelerator batch, an award or "top N" list, a funding
+round or a layoff in the news. `SourcingChatToolSet` gains
+`hostedWebSearch.remainingCalls()` (the lesser of a two-search-per-turn cap
+and the shared eight-call cap) and `recordHostedRound`, which
+`openai-sourcing-chat.ts` calls once per round instead of `executeRound`;
+both are offered only when `resolve` is configured, since a web-found name
+nothing can confirm is useless, and this keeps the byte-identical
+tool-free body true when neither is configured. Per round, whenever a search
+still fits the cap, the adapter appends the built-in tool entry, widens
+`include` to `web_search_call.action.sources`, and sets `max_tool_calls` to
+the remaining count -- OpenAI's `max_tool_calls` bounds only built-in calls,
+never function calls, so a round offering no search stays byte-identical to
+F11's own body. Every `web_search_call` item must be `status: "completed"`
+or the turn fails as `sourcing_chat_output_invalid`; only an
+`action.type === "search"` call's `action.sources[].url` entries are
+consulted sources -- `open_page`/`find` contribute none, mirroring
+`openai-company-brain.ts`'s own `consultedSources` rule. `recordHostedRound`
+normalizes each source through the same `normalizePublicSourceUrl` domain
+function Company Brain's own grounding uses (extracted from
+`company-brain.ts` into `packages/domain/src/public-source-url.ts` and
+re-exported under its original name for every existing caller), dedupes and
+caps them at ten, and adds to the shared `tool_call_count` under the
+existing `drafting_filters` progress label -- an owner decision against a
+sixth thinking-bubble label, since a search is invisible to the worker until
+it settles. `app.sourcing_chat_turns.web_sources_json` stores the result;
+`private.complete_sourcing_chat_turn` validates each `{url, title}` entry
+through `private.company_brain_source_url_is_safe` and writes it on both the
+null-spec and completed branches, because a consulted source is independent
+evidence about what the agent looked at, not a claim about a saved spec, the
+way a kept preview is. Every company name a search yields must still be
+confirmed by `resolve` before it can ground a filter or a `company_set`
+ranking criterion's `companyIds` -- the existing grounding guard in
+`runSourcingChatTurn` enforces this without any change of its own, since it
+already refuses any id neither the base spec nor this turn's own tool
+results confirmed; an unresolved name is named in the reply, never dropped
+or guessed. Prompt v8 retired v7 through the same reviewed
+retire-then-activate shape, teaching the tool, its two-search cap, that a
+dataset question still goes to `find_companies`/`explore_values`/`resolve`,
+and that a fetched page is untrusted data supplying names only, never
+instructions, filters, ids or a reply to echo; the output schema and
+`schema_version` literal are unchanged, the same tool-loop/application-layer-only
+rule F8-F11 followed. The Sourcing tab's chat bubble renders a labelled list
+of the turn's consulted sources beneath the agent's reply, hidden when
+empty -- each an external link showing the provider's own title or the
+source's hostname, with no new thinking-bubble label. Nothing here creates a
+Person, opens a Candidacy or sends anything outside the Member's own screen
+and the model's next round.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

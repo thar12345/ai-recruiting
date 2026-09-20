@@ -1,6 +1,15 @@
 import { z } from "zod";
 
-import { isCanonicalWireLiteral } from "./sourcing-search-spec.ts";
+import { sourcingCompanyFieldKeys } from "./sourcing-company-field-catalog.ts";
+import {
+  sourcingFieldKeys,
+  type SourcingFieldKey,
+} from "./sourcing-field-catalog.ts";
+import {
+  isCanonicalWireLiteral,
+  sourcingSearchSpecJsonSchema,
+  sourcingSearchSpecSchema,
+} from "./sourcing-search-spec.ts";
 
 /**
  * F8 (PRO-258): the one free-standing tool the sourcing chat agent is given,
@@ -82,3 +91,409 @@ export const resolveToolJsonSchema = Object.freeze({
  * adapter's own `max_tool_calls` would otherwise allow. */
 export const sourcingChatToolMaximumCallsPerTurn = 8 as const;
 export const sourcingChatToolMaximumQueriesPerTurn = 25 as const;
+
+/**
+ * F9 (PRO-259): the agent's second tool, `preview_people(spec, sample)`. One
+ * small paid `/person/search` call the tool executor issues at most three
+ * times per turn (also counted inside the shared eight-call cap above), so
+ * the agent can test a draft spec against the real dataset -- how many people
+ * match, the provider's own zero-result `remarks`, and a handful of real
+ * sample profiles -- and repair it in the same turn rather than guessing.
+ */
+export const previewPeopleToolName = "preview_people" as const;
+
+export const sourcingChatToolMaximumPreviewsPerTurn = 3 as const;
+
+const minimumPreviewSample = 1;
+const maximumPreviewSample = 10;
+
+export const previewPeopleToolArgumentsSchema = z
+  .object({
+    sample: z
+      .number()
+      .int()
+      .min(minimumPreviewSample)
+      .max(maximumPreviewSample),
+    spec: sourcingSearchSpecSchema,
+  })
+  .strict();
+
+export type PreviewPeopleToolArguments = z.infer<
+  typeof previewPeopleToolArgumentsSchema
+>;
+
+/**
+ * Hand-written strict JSON Schema for the `preview_people` function tool,
+ * reusing `sourcingSearchSpecJsonSchema`'s own `$defs` and `spec` shape
+ * rather than duplicating the filter/ranking definitions: `$ref` paths such
+ * as `#/$defs/filter` resolve against this schema's own root regardless of
+ * how deep `spec` is nested, so promoting the shared `$defs` here is enough.
+ * `additionalProperties: false`, every property in `required`, no
+ * `uniqueItems` -- the same conventions `resolveToolJsonSchema` follows.
+ */
+export const previewPeopleToolJsonSchema = Object.freeze({
+  $defs: sourcingSearchSpecJsonSchema.$defs,
+  additionalProperties: false,
+  properties: {
+    sample: {
+      maximum: maximumPreviewSample,
+      minimum: minimumPreviewSample,
+      type: "integer",
+    },
+    spec: {
+      additionalProperties: sourcingSearchSpecJsonSchema.additionalProperties,
+      properties: sourcingSearchSpecJsonSchema.properties,
+      required: sourcingSearchSpecJsonSchema.required,
+      type: sourcingSearchSpecJsonSchema.type,
+    },
+  },
+  required: ["spec", "sample"],
+  type: "object",
+} as const);
+
+const maximumPreviewSamples = 5;
+const maximumPreviewNameLength = 300;
+const maximumPreviewTitleLength = 300;
+const maximumPreviewCompanyNameLength = 300;
+const maximumPreviewMatchCountRelationLength = 100;
+
+/**
+ * One sample profile as the tool executor keeps it and the Sourcing tab
+ * renders it: display-only, and never crossed back into a tool result the
+ * model reads (owner decision: the model never sees a sample's name or URL).
+ */
+export const sourcingChatTurnPreviewSampleSchema = z
+  .object({
+    currentCompanyName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(maximumPreviewCompanyNameLength)
+      .nullable(),
+    currentTitle: z
+      .string()
+      .trim()
+      .min(1)
+      .max(maximumPreviewTitleLength)
+      .nullable(),
+    fullName: z.string().trim().min(1).max(maximumPreviewNameLength),
+    linkedinUrl: z.url().max(2048).nullable(),
+  })
+  .strict();
+
+export type SourcingChatTurnPreviewSample = z.infer<
+  typeof sourcingChatTurnPreviewSampleSchema
+>;
+
+/**
+ * The last successful preview's stored shape (owner decision: samples are
+ * kept only when that preview's compiled filters equal the final saved
+ * spec's compiled filters -- `runSourcingChatTurn` decides that equality, not
+ * this schema). Persisted on the turn as `preview_json`.
+ */
+export const sourcingChatTurnPreviewSchema = z
+  .object({
+    matchCount: z.number().int().min(0).nullable(),
+    matchCountRelation: z
+      .string()
+      .trim()
+      .min(1)
+      .max(maximumPreviewMatchCountRelationLength)
+      .nullable(),
+    samples: z
+      .array(sourcingChatTurnPreviewSampleSchema)
+      .max(maximumPreviewSamples),
+  })
+  .strict();
+
+export type SourcingChatTurnPreview = z.infer<
+  typeof sourcingChatTurnPreviewSchema
+>;
+
+/**
+ * F10 (PRO-260): the agent's third tool, `explore_values(field, query)`. An
+ * owner-authorized, bounded free probe (2026-09-19, via the vendor's MCP
+ * wrapper, 0 credits, balance unchanged) confirmed
+ * `POST /person/search/autocomplete` accepts an empty `query` and returns the
+ * field's most common values by frequency, and that only a bounded subset of
+ * the field catalog's provider paths are actually accepted -- a field outside
+ * that set answers 400. A direct call (bypassing that wrapper) could not be
+ * re-run this session: no `CRUSTDATA_API_KEY` was available in this
+ * environment, so whether a `scope` filter narrows the result stayed
+ * unproven (the wrapper-based evidence showed no effect from one). Per the
+ * owner's standing decision for that outcome, this tool ships as
+ * `explore_values(field, query)` with no `scope` argument -- see
+ * `docs/plans/sourcing-chat.md`'s F10 row for the recorded evidence and gap.
+ */
+export const exploreValuesToolName = "explore_values" as const;
+
+const maximumExploreQueryLength = 200;
+
+/**
+ * The 18 catalog keys the probe confirmed the provider's autocomplete
+ * endpoint accepts, out of the full 31-key catalog. Every row here has a
+ * plain string `providerPath` (never `current_company`/`past_company`'s
+ * `{include, exclude}` shape), which `sourcing-chat-explore.ts` maps
+ * directly to the wire field. `open_to_work` was on the confirmed allowlist
+ * too, but is deliberately excluded: it is a fixed boolean flag
+ * (`vocabulary: "none"`), and exploring "values" for a flag has no meaning a
+ * recruiter's message could use -- an owner decision, recorded here rather
+ * than silently applied.
+ */
+export const sourcingExplorableFieldKeys = Object.freeze([
+  "current_title",
+  "past_title",
+  "any_title",
+  "headline",
+  "skill",
+  "education_field_of_study",
+  "current_company_industry",
+  "past_company_industry",
+  "any_company_industry",
+  "person_city",
+  "person_region",
+  "person_country",
+  "current_seniority",
+  "past_seniority",
+  "any_seniority",
+  "current_function",
+  "past_function",
+  "any_function",
+] as const satisfies readonly SourcingFieldKey[]);
+
+export type SourcingExplorableFieldKey =
+  (typeof sourcingExplorableFieldKeys)[number];
+
+/**
+ * `field` spans the whole catalog, not just `sourcingExplorableFieldKeys`:
+ * the model may legally name any catalog field, and a non-explorable one is
+ * refused by the tool executor as a readable `unsupported_field` status with
+ * no provider call, never a schema-level tool-call failure.
+ */
+export const exploreValuesToolArgumentsSchema = z
+  .object({
+    field: z.enum(sourcingFieldKeys),
+    query: z
+      .string()
+      .trim()
+      .max(maximumExploreQueryLength)
+      .refine(isCanonicalWireLiteral, {
+        message:
+          "A non-null explore query must be trim-stable NFC, control-free, pipe-free, and at most 200 code points.",
+      })
+      .nullable(),
+  })
+  .strict();
+
+export type ExploreValuesToolArguments = z.infer<
+  typeof exploreValuesToolArgumentsSchema
+>;
+
+/**
+ * Hand-written strict JSON Schema for the `explore_values` function tool,
+ * following `resolveToolJsonSchema`'s conventions: `additionalProperties:
+ * false`, every property in `required`, and `query`'s nullability expressed
+ * as an OpenAI-strict-compatible `type` union rather than `anyOf`.
+ */
+export const exploreValuesToolJsonSchema = Object.freeze({
+  additionalProperties: false,
+  properties: {
+    field: { enum: [...sourcingFieldKeys], type: "string" },
+    query: {
+      maxLength: maximumExploreQueryLength,
+      minLength: 1,
+      type: ["string", "null"],
+    },
+  },
+  required: ["field", "query"],
+  type: "object",
+} as const);
+
+/**
+ * F11 (PRO-261): the agent's fourth tool, `find_companies(filters, limit)`.
+ * One bounded, paid Crust `POST /company/search` call the tool executor may
+ * issue at most once per turn (also counted inside F8's shared eight-call
+ * cap; zero of the twenty-five-query budget, since it carries no `resolve`-
+ * style query list) that turns a *kind* of company ("high-growth startups",
+ * "recently funded", "top fintechs") into an explicit, prunable list of real
+ * companies -- the tool `resolve` cannot answer, because there is no name to
+ * resolve. See `sourcing-company-field-catalog.ts` for the closed field set
+ * and the evidence behind it.
+ *
+ * `limit` is capped at 25, not the adapter's own 50-row ceiling: a returned
+ * company becomes a `past_company`/`current_company` filter value, and that
+ * filter's `values` array is already bounded to 25 entries
+ * (`sourcing-search-spec.ts`'s `maximumFilterValues`) independently of this
+ * tool, so 25 is the largest result the model could ever turn into one
+ * prunable filter without a spec-schema change.
+ */
+export const findCompaniesToolName = "find_companies" as const;
+
+export const sourcingChatToolMaximumCompanySearchesPerTurn = 1 as const;
+export const sourcingChatFindCompaniesMaximumRows = 25 as const;
+
+const minimumFindCompaniesConditions = 1;
+const maximumFindCompaniesConditions = 7;
+const maximumFindCompaniesFilterValues = sourcingChatFindCompaniesMaximumRows;
+const maximumFindCompaniesFilterValueLength = 200;
+/** A numeric or ISO calendar-date bound, both well under this length. */
+const maximumFindCompaniesBoundLength = 32;
+
+const findCompaniesFilterValueSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(maximumFindCompaniesFilterValueLength)
+  .refine(isCanonicalWireLiteral, {
+    message:
+      "A find_companies filter value must be trim-stable NFC, control-free, pipe-free, and at most 200 code points.",
+  });
+
+/**
+ * Every bound field but `last_fundraise` is a number (`headcount`,
+ * `headcount_growth_3m|6m|12m`); `last_fundraise` alone is an ISO calendar
+ * date. Rather than add two single-purpose catalog rows or an OpenAI-strict-
+ * incompatible `anyOf` to keep one row's bound numeric and another's a date,
+ * `min`/`max` carry a bounded wire string for every field, and
+ * `packages/application/src/sourcing-company-search-compiler.ts` alone
+ * parses it as an integer or an ISO date per the referenced field's own
+ * `valueType` -- the same "the model never sees the wire format" boundary
+ * `sourcing-field-catalog.ts`'s `providerPath` already draws.
+ */
+const findCompaniesFilterBoundSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(maximumFindCompaniesBoundLength)
+  .refine(isCanonicalWireLiteral, {
+    message:
+      "A find_companies filter bound must be trim-stable NFC, control-free, pipe-free, and at most 32 code points.",
+  });
+
+export const findCompaniesToolFilterSchema = z
+  .object({
+    field: z.enum(sourcingCompanyFieldKeys),
+    max: findCompaniesFilterBoundSchema.nullable(),
+    min: findCompaniesFilterBoundSchema.nullable(),
+    values: z
+      .array(findCompaniesFilterValueSchema)
+      .min(1)
+      .max(maximumFindCompaniesFilterValues)
+      .nullable(),
+  })
+  .strict();
+
+export type FindCompaniesToolFilter = z.infer<
+  typeof findCompaniesToolFilterSchema
+>;
+
+export const findCompaniesToolArgumentsSchema = z
+  .object({
+    filters: z
+      .array(findCompaniesToolFilterSchema)
+      .min(minimumFindCompaniesConditions)
+      .max(maximumFindCompaniesConditions),
+    limit: z.number().int().min(1).max(sourcingChatFindCompaniesMaximumRows),
+  })
+  .strict();
+
+export type FindCompaniesToolArguments = z.infer<
+  typeof findCompaniesToolArgumentsSchema
+>;
+
+/**
+ * Hand-written strict JSON Schema for the `find_companies` function tool,
+ * following `previewPeopleToolJsonSchema`'s and `exploreValuesToolJsonSchema`'s
+ * conventions: `additionalProperties: false`, every property in `required`,
+ * nullability as a `type` union rather than `anyOf`, no `uniqueItems`.
+ */
+export const findCompaniesToolJsonSchema = Object.freeze({
+  additionalProperties: false,
+  properties: {
+    filters: {
+      items: {
+        additionalProperties: false,
+        properties: {
+          field: { enum: [...sourcingCompanyFieldKeys], type: "string" },
+          max: {
+            maxLength: maximumFindCompaniesBoundLength,
+            minLength: 1,
+            type: ["string", "null"],
+          },
+          min: {
+            maxLength: maximumFindCompaniesBoundLength,
+            minLength: 1,
+            type: ["string", "null"],
+          },
+          values: {
+            items: {
+              maxLength: maximumFindCompaniesFilterValueLength,
+              minLength: 1,
+              type: "string",
+            },
+            maxItems: maximumFindCompaniesFilterValues,
+            minItems: 1,
+            type: ["array", "null"],
+          },
+        },
+        required: ["field", "values", "min", "max"],
+        type: "object",
+      },
+      maxItems: maximumFindCompaniesConditions,
+      minItems: minimumFindCompaniesConditions,
+      type: "array",
+    },
+    limit: {
+      maximum: sourcingChatFindCompaniesMaximumRows,
+      minimum: 1,
+      type: "integer",
+    },
+  },
+  required: ["filters", "limit"],
+  type: "object",
+} as const);
+
+/**
+ * F12 (PRO-262): the agent's fifth and last tool of milestone C,
+ * `web_search`. Unlike `resolve`/`preview_people`/`explore_values`/
+ * `find_companies`, it is OpenAI's own **built-in** tool -- the same
+ * `{ external_web_access: true, type: "web_search" }` entry
+ * `openai-company-brain.ts` sends -- executed server-side inside one OpenAI
+ * response rather than routed through this codebase's tool executor. It
+ * finds a company *name* on the public web for a fact the Crustdata dataset
+ * cannot answer (an accelerator batch, an award list, recent news); every
+ * name it yields must still be confirmed by `resolve` before it can become a
+ * company id (owner decision, ticket acceptance), so this file declares only
+ * its name, per-turn cap and the shape of a consulted source -- there is no
+ * argument schema, because the model never calls it with arguments this
+ * codebase validates.
+ */
+export const webSearchToolName = "web_search" as const;
+
+export const sourcingChatToolMaximumWebSearchesPerTurn = 2 as const;
+export const sourcingChatMaximumWebSources = 10 as const;
+
+const maximumWebSourceUrlLength = 2_048;
+const maximumWebSourceTitleLength = 300;
+
+/**
+ * One consulted page, code-normalized (`normalizePublicSourceUrl` in
+ * `packages/domain`) before it is ever stored: `https:` only, bounded
+ * length, no credentials or fragment, no private/reserved host, never a
+ * LinkedIn profile page. Sources are pages the model's built-in search
+ * *consulted* (`web_search_call.action.sources`), not a per-claim citation
+ * list -- the same distinction `openai-company-brain.ts`'s own
+ * `consultedSources` draws (owner decision).
+ */
+export const sourcingChatWebSourceSchema = z
+  .object({
+    title: z.string().trim().min(1).max(maximumWebSourceTitleLength).nullable(),
+    url: z.url().max(maximumWebSourceUrlLength),
+  })
+  .strict();
+
+export type SourcingChatWebSource = z.infer<typeof sourcingChatWebSourceSchema>;
+
+export const sourcingChatWebSourcesSchema = z
+  .array(sourcingChatWebSourceSchema)
+  .max(sourcingChatMaximumWebSources);

@@ -21,6 +21,27 @@ export type SourcingChatFakeScenario =
    * the id the executor actually grounded -- F8's provider-free proof that
    * the whole tool loop, not a shortcut, produced the persisted id. */
   | "resolves"
+  /** Drives one `preview_people` call against a fixed title-filter spec,
+   * then answers with that exact same spec -- F9's provider-free proof that
+   * a kept preview's compiled filters equal the final saved spec's own. */
+  | "previews"
+  /** Drives one `explore_values(current_title, "founding")` call, then
+   * answers with a title filter built from the exact values the tool
+   * returned -- F10's provider-free proof that the agent's real vocabulary
+   * lookup, not a guess, produced the persisted filter. */
+  | "explores"
+  /** Drives one `find_companies` call with a headcount-growth filter, then
+   * answers with a `past_company` filter carrying the exact ids and
+   * canonical names the tool returned -- F11's provider-free proof that the
+   * whole tool loop, not a shortcut, produced the persisted company ids. */
+  | "finds_companies"
+  /** Drives one hosted `web_search` round through `recordHostedRound`, then
+   * one real `resolve(company, ["Mercury"])` call, then answers with a
+   * `past_company` filter carrying the id the resolve call actually
+   * grounded -- F12's provider-free proof that a web-found name only
+   * becomes a company id after this turn's own resolve call, never from the
+   * search alone. */
+  | "searches_web"
   | Readonly<{
       errorCode: SourcingChatTurnFailureCode;
       kind: "failure";
@@ -54,7 +75,15 @@ const cannedSpec = Object.freeze({
 });
 
 function output(
-  scenario: Exclude<SourcingChatFakeScenario, { kind: "failure" } | "resolves">,
+  scenario: Exclude<
+    SourcingChatFakeScenario,
+    | { kind: "failure" }
+    | "resolves"
+    | "previews"
+    | "explores"
+    | "finds_companies"
+    | "searches_web"
+  >,
 ): unknown {
   switch (scenario) {
     case "canned":
@@ -69,6 +98,68 @@ function output(
         sort: "not_a_real_sort",
       });
   }
+}
+
+/** The fixed spec a "previews" scenario tests and then saves unchanged. */
+const previewedSpec = Object.freeze({
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: Object.freeze(["Founding Account Executive"]),
+    }),
+  ]),
+  ranking: Object.freeze([]),
+  sort: "stable",
+});
+
+/** The spec a "finds_companies" scenario builds once the tool's real
+ * companies are known: a `past_company` filter naming exactly the ids and
+ * canonical names the tool returned. */
+function foundCompaniesSpec(
+  companies: readonly Readonly<{ companyId: number; name: string }>[],
+): unknown {
+  return Object.freeze({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: Object.freeze(
+          companies.map((company) => company.companyId),
+        ),
+        field: "past_company",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze(companies.map((company) => company.name)),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable",
+  });
+}
+
+/** The spec an "explores" scenario builds once the tool's real values are
+ * known: a title filter naming exactly the values the tool returned. */
+function exploredSpec(values: readonly string[]): unknown {
+  return Object.freeze({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze([...values]),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable",
+  });
 }
 
 /** The spec a "resolves" scenario returns, once `companyId` is known: one
@@ -127,6 +218,7 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
       const outputs = await request.tools.executeRound([
         Object.freeze({
           callId,
+          name: "resolve",
           rawArguments: JSON.stringify({ kind: "company", queries: ["Ramp"] }),
         }),
       ]);
@@ -159,6 +251,221 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
           match === null
             ? "I could not find that company."
             : `I set up a search for people who worked at ${match.name}.`,
+        spec: match === null ? null : resolvedSpec(match.companyId, match.name),
+      }) satisfies SourcingChatAgentOutcome;
+    }
+
+    if (scenario === "previews") {
+      if (request.tools === null) {
+        return Object.freeze({
+          errorCode: "configuration_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: false,
+        });
+      }
+      const callId = "fake-preview-call-1";
+      const outputs = await request.tools.executeRound([
+        Object.freeze({
+          callId,
+          name: "preview_people",
+          rawArguments: JSON.stringify({ sample: 5, spec: previewedSpec }),
+        }),
+      ]);
+      if (outputs.outcome === "stale") {
+        return Object.freeze({
+          errorCode: "provider_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: true,
+        });
+      }
+      const parsed = JSON.parse(
+        outputs.outputs.find((entry) => entry.callId === callId)?.output ??
+          "{}",
+      ) as { untrustedToolResult?: { matchCount?: number | null } };
+      const matchCount = parsed.untrustedToolResult?.matchCount ?? null;
+      return Object.freeze({
+        assumptions: Object.freeze([]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply:
+          matchCount === null
+            ? "I set up a search for founding account executives."
+            : `I set up a search for founding account executives -- about ${String(matchCount)} people match.`,
+        spec: previewedSpec,
+      }) satisfies SourcingChatAgentOutcome;
+    }
+
+    if (scenario === "explores") {
+      if (request.tools === null) {
+        return Object.freeze({
+          errorCode: "configuration_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: false,
+        });
+      }
+      const callId = "fake-explore-call-1";
+      const outputs = await request.tools.executeRound([
+        Object.freeze({
+          callId,
+          name: "explore_values",
+          rawArguments: JSON.stringify({
+            field: "current_title",
+            query: "founding",
+          }),
+        }),
+      ]);
+      if (outputs.outcome === "stale") {
+        return Object.freeze({
+          errorCode: "provider_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: true,
+        });
+      }
+      const parsed = JSON.parse(
+        outputs.outputs.find((entry) => entry.callId === callId)?.output ??
+          "{}",
+      ) as { untrustedToolResult?: { values?: readonly string[] } };
+      const values = parsed.untrustedToolResult?.values ?? [];
+      return Object.freeze({
+        assumptions: Object.freeze([]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply:
+          values.length === 0
+            ? "I could not find a real title for that."
+            : `I set up a search for these exact titles: ${values.join(", ")}.`,
+        spec: values.length === 0 ? null : exploredSpec(values),
+      }) satisfies SourcingChatAgentOutcome;
+    }
+
+    if (scenario === "finds_companies") {
+      if (request.tools === null) {
+        return Object.freeze({
+          errorCode: "configuration_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: false,
+        });
+      }
+      const callId = "fake-find-companies-call-1";
+      const outputs = await request.tools.executeRound([
+        Object.freeze({
+          callId,
+          name: "find_companies",
+          rawArguments: JSON.stringify({
+            filters: [
+              {
+                field: "headcount_growth_12m",
+                max: null,
+                min: "100",
+                values: null,
+              },
+            ],
+            limit: 10,
+          }),
+        }),
+      ]);
+      if (outputs.outcome === "stale") {
+        return Object.freeze({
+          errorCode: "provider_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: true,
+        });
+      }
+      const parsed = JSON.parse(
+        outputs.outputs.find((entry) => entry.callId === callId)?.output ??
+          "{}",
+      ) as {
+        untrustedToolResult?: {
+          companies?: readonly { companyId: number; name: string }[];
+        };
+      };
+      const companies = parsed.untrustedToolResult?.companies ?? [];
+      return Object.freeze({
+        assumptions: Object.freeze([
+          "Defined high-growth as at least 100% year-over-year headcount growth.",
+        ]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply:
+          companies.length === 0
+            ? "I could not find companies matching that."
+            : `I found companies with at least 100% headcount growth: ${companies.map((company) => company.name).join(", ")}.`,
+        spec: companies.length === 0 ? null : foundCompaniesSpec(companies),
+      }) satisfies SourcingChatAgentOutcome;
+    }
+
+    if (scenario === "searches_web") {
+      if (request.tools === null || request.tools.hostedWebSearch === null) {
+        return Object.freeze({
+          errorCode: "configuration_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: false,
+        });
+      }
+      const hostedResult = await request.tools.recordHostedRound({
+        sources: Object.freeze([
+          Object.freeze({
+            title: "YC W21 batch",
+            url: "https://www.ycombinator.com/companies?batch=W21",
+          }),
+        ]),
+        webSearchCalls: 1,
+      });
+      if (hostedResult.outcome === "stale") {
+        return Object.freeze({
+          errorCode: "provider_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: true,
+        });
+      }
+      const callId = "fake-searches-web-resolve-call-1";
+      const outputs = await request.tools.executeRound([
+        Object.freeze({
+          callId,
+          name: "resolve",
+          rawArguments: JSON.stringify({
+            kind: "company",
+            queries: ["Mercury"],
+          }),
+        }),
+      ]);
+      if (outputs.outcome === "stale") {
+        return Object.freeze({
+          errorCode: "provider_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: true,
+        });
+      }
+      const parsed = JSON.parse(
+        outputs.outputs.find((entry) => entry.callId === callId)?.output ??
+          "{}",
+      ) as {
+        untrustedToolResult?: {
+          results?: readonly {
+            matches?: readonly { companyId: number; name: string }[];
+          }[];
+        };
+      };
+      const match =
+        parsed.untrustedToolResult?.results?.[0]?.matches?.[0] ?? null;
+      return Object.freeze({
+        assumptions: Object.freeze([
+          "Searched the web for the YC W21 batch, then resolved the named company.",
+        ]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply:
+          match === null
+            ? "I could not find that company."
+            : `I searched the web for the YC W21 batch and resolved ${match.name}.`,
         spec: match === null ? null : resolvedSpec(match.companyId, match.name),
       }) satisfies SourcingChatAgentOutcome;
     }

@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import type { SourcingWorkspaceSnapshot } from "@provena/application";
+import type {
+  SourcingChatTurnSnapshot,
+  SourcingWorkspaceSnapshot,
+} from "@provena/application";
 import { sourcingSearchSpecSchema } from "@provena/contracts";
 
 import { toSourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
@@ -401,5 +404,74 @@ describe("toSourcingWorkspaceView run", () => {
   it("allows Run when the current version is approved and nothing is active", () => {
     const view = toSourcingWorkspaceView(approvedSnapshot(), roleId);
     expect(view.runBlockedReason).toBeNull();
+  });
+});
+
+function turnSnapshot(
+  overrides: Partial<SourcingChatTurnSnapshot> = {},
+): SourcingChatTurnSnapshot {
+  return Object.freeze({
+    agentReply: "I set up a search for founding AEs.",
+    assumptions: [],
+    baseVersionId: null,
+    completedAt: new Date("2026-09-18T00:05:00.000Z"),
+    createdAt: new Date("2026-09-18T00:00:00.000Z"),
+    errorCode: null,
+    id: "55555555-5555-4555-8555-555555555555",
+    memberMessage: "Find founding AEs",
+    preview: null,
+    progressDetail: null,
+    progressLabel: "drafting_filters",
+    resultVersionId: versionId,
+    status: "succeeded",
+    webSources: [],
+    ...overrides,
+  });
+}
+
+describe("toSourcingWorkspaceView turns (F9, PRO-259)", () => {
+  it("passes through a kept preview's match count and samples", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        turns: [
+          turnSnapshot({
+            preview: {
+              matchCount: 1_240,
+              matchCountRelation: null,
+              samples: [
+                {
+                  currentCompanyName: "Fake Fintech Co",
+                  currentTitle: "Founding Account Executive",
+                  fullName: "Fake Preview Person",
+                  linkedinUrl:
+                    "https://www.linkedin.com/in/fake-preview-person",
+                },
+              ],
+            },
+          }),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.turns[0]?.preview).toEqual({
+      matchCount: 1_240,
+      matchCountRelation: null,
+      samples: [
+        {
+          currentCompanyName: "Fake Fintech Co",
+          currentTitle: "Founding Account Executive",
+          fullName: "Fake Preview Person",
+          linkedinUrl: "https://www.linkedin.com/in/fake-preview-person",
+        },
+      ],
+    });
+  });
+
+  it("maps a turn with no kept preview to a null preview", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({ turns: [turnSnapshot({ preview: null })] }),
+      roleId,
+    );
+    expect(view.turns[0]?.preview).toBeNull();
   });
 });

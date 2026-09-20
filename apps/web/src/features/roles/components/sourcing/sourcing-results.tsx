@@ -30,6 +30,8 @@ import type {
   SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
 
+import { currentRoleText } from "./sourcing-current-role-text";
+
 // `useTranslations` is generic over the namespace it is called with; without
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
 // against the whole message tree, following `sourcing-controls.tsx`.
@@ -48,13 +50,6 @@ function eligibilityText(
   eligibility: SourcingResultsRowView["eligibility"],
 ): string {
   return t(`results.status.${eligibilityKeys[eligibility]}`);
-}
-
-function currentRoleText(row: SourcingResultsRowView): string | null {
-  if (row.currentTitle !== null && row.currentCompanyName !== null) {
-    return `${row.currentTitle} · ${row.currentCompanyName}`;
-  }
-  return row.currentTitle ?? row.currentCompanyName;
 }
 
 function matchText(t: Translate, row: SourcingResultsRowView): string {

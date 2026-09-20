@@ -819,6 +819,8 @@ export async function settleSourcingChatTurn(
   criteriaDisplayText: string | null,
   agentReply: string,
   assumptions: readonly string[] = [],
+  preview: unknown = null,
+  webSources: unknown = [],
 ): Promise<void> {
   return withWorkerClient(
     "provena_e2e_sourcing_chat_turn_settle",
@@ -842,7 +844,7 @@ export async function settleSourcingChatTurn(
         const completed = await worker.query<{ outcome: string }>(
           `select outcome from private.complete_sourcing_chat_turn(
            $1::uuid, $2::uuid, $3::uuid, $4::jsonb, $5::text, $6::text,
-           $7::text, $8::jsonb, '{}'::jsonb, 0, 0, 0
+           $7::text, $8::jsonb, '{}'::jsonb, 0, 0, 0, $9::jsonb, $10::jsonb
          )`,
           [
             jobId,
@@ -853,6 +855,8 @@ export async function settleSourcingChatTurn(
             filtersDisplayText,
             criteriaDisplayText,
             JSON.stringify(assumptions),
+            preview === null ? null : JSON.stringify(preview),
+            JSON.stringify(webSources),
           ],
         );
         if (
@@ -989,7 +993,7 @@ export async function markSourcingChatTurnLookingUp(
         }
         const progress = await worker.query<{ outcome: string }>(
           `select outcome from private.record_sourcing_chat_turn_progress(
-           $1::uuid, $2::uuid, 'looking_up'::text, $3::text, 1::int4
+           $1::uuid, $2::uuid, 'looking_up'::text, $3::text, 1::int4, 0::int4
          )`,
           [jobId, claim.claimToken, progressDetail],
         );
@@ -997,6 +1001,181 @@ export async function markSourcingChatTurnLookingUp(
           fail(
             new Error(
               `Could not record looking_up progress for job ${jobId}: ${progress.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+        return Object.freeze({
+          aiRunId: claim.aiRunId,
+          claimToken: claim.claimToken,
+        });
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * F9 (PRO-259). Claim a seeded turn and record it as `previewing_people`
+ * through the real worker-only doors, then leave it processing (no
+ * completion) so the tab's thinking bubble renders the label a live
+ * `preview_people` tool round would show. Returns the live claim so the
+ * caller can settle the same turn afterward through
+ * completeClaimedSourcingChatTurn, following markSourcingChatTurnLookingUp's
+ * own shape exactly.
+ */
+export async function markSourcingChatTurnPreviewing(
+  jobId: string,
+): Promise<SourcingChatTurnLookingUpClaim> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_chat_turn_previewing",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const claimed = await worker.query<{
+          aiRunId: string;
+          claimToken: string;
+          outcome: string;
+        }>(
+          `select outcome, ai_run_id as "aiRunId", claim_token as "claimToken"
+         from private.claim_sourcing_chat_turn($1::uuid)
+         limit 1`,
+          [jobId],
+        );
+        const claim = claimed.rows[0];
+        if (claim === undefined || claim.outcome !== "claimed") {
+          fail(new Error(`Could not claim sourcing chat turn job ${jobId}`));
+        }
+        const progress = await worker.query<{ outcome: string }>(
+          `select outcome from private.record_sourcing_chat_turn_progress(
+           $1::uuid, $2::uuid, 'previewing_people'::text, null::text, 1::int4,
+           30::int4
+         )`,
+          [jobId, claim.claimToken],
+        );
+        if (progress.rows[0]?.outcome !== "recorded") {
+          fail(
+            new Error(
+              `Could not record previewing_people progress for job ${jobId}: ${progress.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+        return Object.freeze({
+          aiRunId: claim.aiRunId,
+          claimToken: claim.claimToken,
+        });
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * F10 (PRO-260). Claim a seeded turn and record it as `exploring_values`
+ * through the real worker-only doors, then leave it processing (no
+ * completion) so the tab's thinking bubble renders the label a live
+ * `explore_values` tool round would show. Returns the live claim so the
+ * caller can settle the same turn afterward through
+ * completeClaimedSourcingChatTurn, following markSourcingChatTurnPreviewing's
+ * own shape exactly (no detail, same as previewing_people).
+ */
+export async function markSourcingChatTurnExploring(
+  jobId: string,
+): Promise<SourcingChatTurnLookingUpClaim> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_chat_turn_exploring",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const claimed = await worker.query<{
+          aiRunId: string;
+          claimToken: string;
+          outcome: string;
+        }>(
+          `select outcome, ai_run_id as "aiRunId", claim_token as "claimToken"
+         from private.claim_sourcing_chat_turn($1::uuid)
+         limit 1`,
+          [jobId],
+        );
+        const claim = claimed.rows[0];
+        if (claim === undefined || claim.outcome !== "claimed") {
+          fail(new Error(`Could not claim sourcing chat turn job ${jobId}`));
+        }
+        const progress = await worker.query<{ outcome: string }>(
+          `select outcome from private.record_sourcing_chat_turn_progress(
+           $1::uuid, $2::uuid, 'exploring_values'::text, null::text, 1::int4,
+           0::int4
+         )`,
+          [jobId, claim.claimToken],
+        );
+        if (progress.rows[0]?.outcome !== "recorded") {
+          fail(
+            new Error(
+              `Could not record exploring_values progress for job ${jobId}: ${progress.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+        return Object.freeze({
+          aiRunId: claim.aiRunId,
+          claimToken: claim.claimToken,
+        });
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * F11 (PRO-261). Claim a seeded turn and record it as `finding_companies`
+ * through the real worker-only doors, then leave it processing (no
+ * completion) so the tab's thinking bubble renders the label a live
+ * `find_companies` tool round would show. Returns the live claim so the
+ * caller can settle the same turn afterward through
+ * completeClaimedSourcingChatTurn, following markSourcingChatTurnExploring's
+ * own shape exactly (no detail, 750 milli-credits -- the tool's own ceiling
+ * of a 25-row Company Search at 30 milli-credits per returned company).
+ */
+export async function markSourcingChatTurnFindingCompanies(
+  jobId: string,
+): Promise<SourcingChatTurnLookingUpClaim> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_chat_turn_finding_companies",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const claimed = await worker.query<{
+          aiRunId: string;
+          claimToken: string;
+          outcome: string;
+        }>(
+          `select outcome, ai_run_id as "aiRunId", claim_token as "claimToken"
+         from private.claim_sourcing_chat_turn($1::uuid)
+         limit 1`,
+          [jobId],
+        );
+        const claim = claimed.rows[0];
+        if (claim === undefined || claim.outcome !== "claimed") {
+          fail(new Error(`Could not claim sourcing chat turn job ${jobId}`));
+        }
+        const progress = await worker.query<{ outcome: string }>(
+          `select outcome from private.record_sourcing_chat_turn_progress(
+           $1::uuid, $2::uuid, 'finding_companies'::text, null::text, 1::int4,
+           750::int4
+         )`,
+          [jobId, claim.claimToken],
+        );
+        if (progress.rows[0]?.outcome !== "recorded") {
+          fail(
+            new Error(
+              `Could not record finding_companies progress for job ${jobId}: ${progress.rows[0]?.outcome}`,
             ),
           );
         }
@@ -1027,6 +1206,8 @@ export async function completeClaimedSourcingChatTurn(
   criteriaDisplayText: string | null,
   agentReply: string,
   assumptions: readonly string[] = [],
+  preview: unknown = null,
+  webSources: unknown = [],
 ): Promise<void> {
   return withWorkerClient(
     "provena_e2e_sourcing_chat_turn_complete_claimed",
@@ -1036,7 +1217,7 @@ export async function completeClaimedSourcingChatTurn(
         const completed = await worker.query<{ outcome: string }>(
           `select outcome from private.complete_sourcing_chat_turn(
            $1::uuid, $2::uuid, $3::uuid, $4::jsonb, $5::text, $6::text,
-           $7::text, $8::jsonb, '{}'::jsonb, 0, 0, 0
+           $7::text, $8::jsonb, '{}'::jsonb, 0, 0, 0, $9::jsonb, $10::jsonb
          )`,
           [
             jobId,
@@ -1047,6 +1228,8 @@ export async function completeClaimedSourcingChatTurn(
             filtersDisplayText,
             criteriaDisplayText,
             JSON.stringify(assumptions),
+            preview === null ? null : JSON.stringify(preview),
+            JSON.stringify(webSources),
           ],
         );
         if (

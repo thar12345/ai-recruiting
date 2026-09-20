@@ -5,6 +5,9 @@ import { Inngest } from "inngest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  unavailableSourcingExploreValues,
+  unavailableSourcingFindCompanies,
+  unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
   type SourcingChatTurnPort,
 } from "@provena/application";
@@ -100,7 +103,12 @@ function workflow(
     new Inngest({ id: "respond-sourcing-chat-test", isDev: true }),
     db,
     agent,
-    unavailableSourcingResolve,
+    {
+      explore: unavailableSourcingExploreValues,
+      findCompanies: unavailableSourcingFindCompanies,
+      preview: unavailableSourcingPeoplePreview,
+      resolve: unavailableSourcingResolve,
+    },
   );
   return { agent, engine: new InngestTestEngine({ function: fn }) };
 }

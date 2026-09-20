@@ -9,7 +9,10 @@ import {
   createSourcingFixture,
   deadLetterSourcingChatTurn,
   failSourcingChatTurn,
+  markSourcingChatTurnExploring,
+  markSourcingChatTurnFindingCompanies,
   markSourcingChatTurnLookingUp,
+  markSourcingChatTurnPreviewing,
   seedSourcingChatTurn,
   settleSourcingChatTurn,
 } from "./sourcing-fixture";
@@ -175,6 +178,302 @@ test.describe("the Sourcing tab's chat", () => {
         exact: true,
       }),
     ).toBeVisible();
+  });
+
+  test("F9 (PRO-259): a previewing_people turn shows its label, then settles with a sample list that survives reload", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives",
+    );
+    const claim = await markSourcingChatTurnPreviewing(turn.jobId);
+
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByText(sourcing.chat.thinking.previewingPeople, {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    const preview = Object.freeze({
+      matchCount: 1_240,
+      matchCountRelation: null,
+      samples: Object.freeze([
+        Object.freeze({
+          currentCompanyName: "Fake Fintech Co",
+          currentTitle: "Founding Account Executive",
+          fullName: "Fake Preview Person",
+          linkedinUrl: "https://www.linkedin.com/in/fake-preview-person",
+        }),
+      ]),
+    });
+    await completeClaimedSourcingChatTurn(
+      turn.jobId,
+      claim,
+      cannedSpec,
+      "Current title includes Founding Account Executive",
+      "No ranking criteria yet.",
+      "I set up a search for founding account executives.",
+      [],
+      preview,
+    );
+    await page.clock.runFor(2_100);
+    await expect(
+      page.getByText(
+        sourcing.chat.preview.matchCount.replace("{count}", "1240"),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Fake Preview Person", { exact: true }),
+    ).toBeVisible();
+    const linkedinLink = page.getByRole("link", {
+      name: sourcing.chat.preview.linkedinLink.replace(
+        "{name}",
+        "Fake Preview Person",
+      ),
+    });
+    await expect(linkedinLink).toBeVisible();
+
+    await page.reload();
+    await expect(
+      page.getByText(
+        sourcing.chat.preview.matchCount.replace("{count}", "1240"),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Fake Preview Person", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("F10 (PRO-260): an exploring_values turn shows its label, then settles through the poll", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding AEs",
+    );
+    const claim = await markSourcingChatTurnExploring(turn.jobId);
+
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByText(sourcing.chat.thinking.exploringValues, {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    await completeClaimedSourcingChatTurn(
+      turn.jobId,
+      claim,
+      cannedSpec,
+      "Current title includes Founding Account Executive",
+      "No ranking criteria yet.",
+      "I searched for these exact titles: Founding Account Executive.",
+    );
+    await page.clock.runFor(2_100);
+    await expect(
+      page.getByText(
+        "I searched for these exact titles: Founding Account Executive.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+  });
+
+  test("F11 (PRO-261): a finding_companies turn shows its label, then settles with several removable company chips", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find engineers from high-growth startups",
+    );
+    const claim = await markSourcingChatTurnFindingCompanies(turn.jobId);
+
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByText(sourcing.chat.thinking.findingCompanies, {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    const foundCompaniesSpec = Object.freeze({
+      filters: Object.freeze([
+        Object.freeze({
+          companyIds: Object.freeze([900_202, 900_203]),
+          field: "past_company",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: Object.freeze(["Fake Fast Co", "Fake Steady Co"]),
+        }),
+      ]),
+      ranking: Object.freeze([]),
+      sort: "stable",
+    });
+    await completeClaimedSourcingChatTurn(
+      turn.jobId,
+      claim,
+      foundCompaniesSpec,
+      "Past company includes Fake Fast Co, Fake Steady Co",
+      "No ranking criteria yet.",
+      "I found companies with at least 100% headcount growth: Fake Fast Co, Fake Steady Co.",
+    );
+    await page.clock.runFor(2_100);
+    await expect(
+      page.getByText(
+        "I found companies with at least 100% headcount growth: Fake Fast Co, Fake Steady Co.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByText("Fake Fast Co", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Fake Steady Co", { exact: true }),
+    ).toBeVisible();
+
+    // One chip removed leaves the rest.
+    await page.getByRole("button", { name: "Remove Fake Fast Co" }).click();
+    await expect(
+      page.getByText("Fake Fast Co", { exact: true }),
+    ).not.toBeVisible();
+    await expect(
+      page.getByText("Fake Steady Co", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("F12 (PRO-262): a settled web_search turn shows its consulted sources and a resolved company chip that survives reload", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find engineers at YC W21 companies",
+    );
+
+    const webSearchSpec = Object.freeze({
+      filters: Object.freeze([
+        Object.freeze({
+          companyIds: Object.freeze([900_401]),
+          field: "past_company",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: Object.freeze(["Fake Mercury Co"]),
+        }),
+      ]),
+      ranking: Object.freeze([]),
+      sort: "stable",
+    });
+    const webSources = Object.freeze([
+      Object.freeze({
+        title: "YC W21 batch",
+        url: "https://www.ycombinator.com/companies?batch=W21",
+      }),
+      Object.freeze({ title: null, url: "https://example.com/w21-recap" }),
+    ]);
+
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await settleSourcingChatTurn(
+      turn.jobId,
+      webSearchSpec,
+      "Past company includes Fake Mercury Co",
+      "No ranking criteria yet.",
+      "I searched the web for the YC W21 batch and resolved Fake Mercury Co.",
+      [],
+      null,
+      webSources,
+    );
+    await page.clock.runFor(2_100);
+
+    await expect(
+      page.getByText(
+        "I searched the web for the YC W21 batch and resolved Fake Mercury Co.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sourcing.chat.webSources.label, { exact: true }),
+    ).toBeVisible();
+    const titledSourceLink = page.getByRole("link", {
+      name: sourcing.chat.webSources.linkLabel.replace(
+        "{title}",
+        "YC W21 batch",
+      ),
+    });
+    await expect(titledSourceLink).toBeVisible();
+    await expect(titledSourceLink).toHaveAttribute(
+      "href",
+      "https://www.ycombinator.com/companies?batch=W21",
+    );
+    await expect(
+      page.getByRole("link", {
+        name: sourcing.chat.webSources.linkLabel.replace(
+          "{title}",
+          "example.com",
+        ),
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Fake Mercury Co", { exact: true }),
+    ).toBeVisible();
+
+    await page.reload();
+    await expect(
+      page.getByText(sourcing.chat.webSources.label, { exact: true }),
+    ).toBeVisible();
+    await expect(titledSourceLink).toBeVisible();
+    await expect(
+      page.getByText("Fake Mercury Co", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("F9 (PRO-259): a turn with no kept preview shows no sample list", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives",
+    );
+    await settleSourcingChatTurn(
+      turn.jobId,
+      cannedSpec,
+      "Current title includes Founding Account Executive",
+      "No ranking criteria yet.",
+      "I set up a search for founding account executives.",
+    );
+
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByText("I set up a search for founding account executives.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText(sourcing.chat.preview.label)).not.toBeVisible();
   });
 
   test("stops polling once the turn reaches a terminal state", async ({
@@ -433,12 +732,27 @@ test.describe("the Sourcing tab's chat at desktop width", () => {
       fixture.memberId,
       "Find founding account executives",
     );
+    // F9 (PRO-259): settle with a kept preview so the sample list's own
+    // headings, list and link semantics are part of this accessibility scan.
     await settleSourcingChatTurn(
       turn.jobId,
       cannedSpec,
       "Current title includes Founding Account Executive",
       "No ranking criteria yet.",
       "I added a title filter for founding account executives.",
+      [],
+      {
+        matchCount: 1_240,
+        matchCountRelation: null,
+        samples: [
+          {
+            currentCompanyName: "Fake Fintech Co",
+            currentTitle: "Founding Account Executive",
+            fullName: "Fake Preview Person",
+            linkedinUrl: "https://www.linkedin.com/in/fake-preview-person",
+          },
+        ],
+      },
     );
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
@@ -447,6 +761,9 @@ test.describe("the Sourcing tab's chat at desktop width", () => {
         "I added a title filter for founding account executives.",
         { exact: true },
       ),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Fake Preview Person", { exact: true }),
     ).toBeVisible();
 
     await expectNoAccessibilityViolations({

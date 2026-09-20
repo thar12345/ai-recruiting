@@ -2833,6 +2833,8 @@ model sourcing_chat_turns {
   active_role_id                                                                         String?                 @unique(map: "sourcing_chat_turns_one_active_key") @default(dbgenerated("\nCASE\n    WHEN (status = ANY (ARRAY['pending'::text, 'processing'::text])) THEN role_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
   assumptions_json                                                                       Json                    @default("[]")
   progress_detail                                                                        String?
+  preview_json                                                                           Json?
+  web_sources_json                                                                       Json                    @default("[]")
   ai_runs                                                                                ai_runs                 @relation(fields: [ai_run_id], references: [id], onUpdate: NoAction, map: "sourcing_chat_turns_ai_run_fkey")
   strategy_versions_sourcing_chat_turns_base_version_id_strategy_idTostrategy_versions   strategy_versions?      @relation("sourcing_chat_turns_base_version_id_strategy_idTostrategy_versions", fields: [base_version_id, strategy_id], references: [id, strategy_id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_chat_turns_base_version_fkey")
   company_brain_versions                                                                 company_brain_versions? @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_chat_turns_company_brain_version_fkey")

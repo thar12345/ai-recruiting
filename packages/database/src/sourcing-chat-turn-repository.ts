@@ -440,7 +440,8 @@ export function createSourcingChatTurnRepository(
           jobId === null ||
           claimToken === null ||
           (command.endpoint !== "autocomplete" &&
-            command.endpoint !== "identify")
+            command.endpoint !== "identify" &&
+            command.endpoint !== "search")
         ) {
           return Object.freeze({ outcome: "not_found" as const });
         }
@@ -478,9 +479,14 @@ export function createSourcingChatTurnRepository(
           jobId === null ||
           claimToken === null ||
           (command.progressLabel !== "drafting_filters" &&
-            command.progressLabel !== "looking_up") ||
+            command.progressLabel !== "looking_up" &&
+            command.progressLabel !== "exploring_values" &&
+            command.progressLabel !== "finding_companies" &&
+            command.progressLabel !== "previewing_people") ||
           !Number.isSafeInteger(command.toolCallCount) ||
-          command.toolCallCount < 0
+          command.toolCallCount < 0 ||
+          !Number.isSafeInteger(command.creditsUsedMilli) ||
+          command.creditsUsedMilli < 0
         ) {
           return Object.freeze({ outcome: "not_found" as const });
         }
@@ -489,7 +495,8 @@ export function createSourcingChatTurnRepository(
             ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
             ${command.progressLabel}::pg_catalog.text,
             ${command.progressDetail}::pg_catalog.text,
-            ${command.toolCallCount}::pg_catalog.int4
+            ${command.toolCallCount}::pg_catalog.int4,
+            ${command.creditsUsedMilli}::pg_catalog.int4
           )
         `;
         return Object.freeze({
@@ -598,7 +605,9 @@ export function createSourcingChatTurnRepository(
             ${JSON.stringify(command.output)}::pg_catalog.jsonb,
             ${command.inputTokenCount}::pg_catalog.int4,
             ${command.outputTokenCount}::pg_catalog.int4,
-            ${command.costMinor}::pg_catalog.int4
+            ${command.costMinor}::pg_catalog.int4,
+            ${command.preview === null ? null : JSON.stringify(command.preview)}::pg_catalog.jsonb,
+            ${JSON.stringify(command.webSources)}::pg_catalog.jsonb
           )
         `;
         return mapComplete(rows);

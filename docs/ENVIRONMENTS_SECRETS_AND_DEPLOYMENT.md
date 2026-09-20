@@ -191,6 +191,22 @@ uses strict output, requires web search, caps tool calls at four and output at
 retry. Absence of `OPENAI_API_KEY` is supported: the worker makes no network
 call and persists the controlled `configuration_unavailable` state.
 
+F12 (PRO-262) extends the same web-search entitlement to the sourcing chat
+agent: `respond-sourcing-chat-v1` may now offer OpenAI's built-in `web_search`
+tool on the same `OPENAI_API_KEY`, gated only by whether the `resolve` tool is
+configured (transitively, `CRUSTDATA_API_KEY`), with no execution flag of its
+own and no rate/spend cap beyond the existing two-search-per-turn,
+eight-call-per-turn bounds already enforced in code. What leaves this
+deployable through it is narrower than Company Brain's own use: the model
+writes its own search queries (a public company cohort, an event or a list --
+the prompt instructs it never to write a person's name, the Member's message
+verbatim, or client-confidential Brain text into a query), and only a
+consulted page's own URL and title return, never fetched page content. The
+same Security/Privacy approval Company Brain's paragraph names applies before
+enabling hosted web search for this account; hosted web deploys forward the
+existing `OPENAI_API_KEY`/`CRUSTDATA_API_KEY` pair with no additional
+variable.
+
 `CRUSTDATA_API_KEY` is optional and appears only in the workflows runtime
 projection as `crustDataApiKey`; it is excluded from web and browser projections.
 The Contact Enrichment composition selects unavailable discovery and enrichment

@@ -39,10 +39,27 @@ describe("schema compatibility", () => {
     // Scoped Sending acceptance raises the head again and, with it, the
     // worker floor and the revision's own stored minimum: its doors are
     // worker-only, so the web floor stays where the Sourcing work left it.
-    expect(MAX_SCHEMA_REVISION).toBe("20260920010000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260919130000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260920010000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260920010000");
+    //
+    // F9 (PRO-259) reshapes `record_sourcing_chat_turn_progress` (credits)
+    // and `complete_sourcing_chat_turn` (preview) and recreates
+    // `load_sourcing_workspace` again for the new `preview` projection, so
+    // both floors and the head raise once more.
+    //
+    // F10 (PRO-260) widens `record_sourcing_chat_turn_progress`'s accepted
+    // label set with `exploring_values`, so both floors and the head raise
+    // once more.
+    //
+    // F11 (PRO-261) widens `record_sourcing_chat_turn_progress`'s accepted
+    // label set again with `finding_companies`, so both floors and the head
+    // raise once more.
+    //
+    // F12 (PRO-262) reshapes `complete_sourcing_chat_turn` (web_sources) and
+    // recreates `load_sourcing_workspace` again for the new `webSources`
+    // projection, so both floors and the head raise once more.
+    expect(MAX_SCHEMA_REVISION).toBe("20260920140000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260920140000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260920140000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260920130000");
   });
   it.each([
     {

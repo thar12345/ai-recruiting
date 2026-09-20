@@ -118,79 +118,14 @@ function normalizedText(value: string): string {
   return value.normalize("NFKC").replace(/\s+/gu, " ").trim();
 }
 
-function isPrivateIpv4(hostname: string): boolean {
-  const octets = hostname.split(".").map((part) => Number(part));
-  if (
-    octets.length !== 4 ||
-    octets.some((part) => !Number.isInteger(part) || part < 0 || part > 255)
-  ) {
-    return false;
-  }
-  const [first, second, third] = octets as [number, number, number, number];
-  return (
-    first === 0 ||
-    first === 10 ||
-    (first === 100 && second >= 64 && second <= 127) ||
-    first === 127 ||
-    (first === 169 && second === 254) ||
-    (first === 172 && second >= 16 && second <= 31) ||
-    (first === 192 && second === 0 && (third === 0 || third === 2)) ||
-    (first === 192 && second === 88 && third === 99) ||
-    (first === 192 && second === 168) ||
-    (first === 198 && (second === 18 || second === 19)) ||
-    (first === 198 && second === 51 && third === 100) ||
-    (first === 203 && second === 0 && third === 113) ||
-    first >= 224
-  );
-}
-
-function unsafeHostLiteral(hostname: string): boolean {
-  const normalized = hostname.toLowerCase();
-  return (
-    normalized === "localhost" ||
-    normalized.endsWith(".localhost") ||
-    isPrivateIpv4(normalized) ||
-    normalized === "[::1]" ||
-    normalized === "[::]" ||
-    normalized.startsWith("[fc") ||
-    normalized.startsWith("[fd") ||
-    normalized.startsWith("[fe8") ||
-    normalized.startsWith("[fe9") ||
-    normalized.startsWith("[fea") ||
-    normalized.startsWith("[feb") ||
-    normalized.startsWith("[ff") ||
-    normalized.startsWith("[2001:db8:")
-  );
-}
-
-export function normalizeCompanyBrainSourceUrl(value: string): string | null {
-  if (
-    value.length > 2_048 ||
-    /[\u0000-\u0020\u007f]/u.test(value) ||
-    value.includes("#")
-  ) {
-    return null;
-  }
-  try {
-    const parsed = new URL(value);
-    if (
-      parsed.protocol !== "https:" ||
-      parsed.username !== "" ||
-      parsed.password !== "" ||
-      unsafeHostLiteral(parsed.hostname) ||
-      (/(^|\.)linkedin\.com$/iu.test(parsed.hostname) &&
-        parsed.pathname.toLowerCase().startsWith("/in/"))
-    ) {
-      return null;
-    }
-    parsed.hash = "";
-    if (parsed.port === "443") parsed.port = "";
-    const normalized = parsed.toString();
-    return normalized.length <= 2_048 ? normalized : null;
-  } catch {
-    return null;
-  }
-}
+/**
+ * F12 (PRO-262) extracted this URL-normalization rule into a neutrally
+ * named domain module shared with the sourcing chat `web_search` tool;
+ * this export keeps its original name and exact behaviour for every
+ * existing caller and test.
+ */
+export { normalizePublicSourceUrl as normalizeCompanyBrainSourceUrl } from "./public-source-url.ts";
+import { normalizePublicSourceUrl as normalizeCompanyBrainSourceUrl } from "./public-source-url.ts";
 
 function containsObviousPersonalData(text: string): boolean {
   return (

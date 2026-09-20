@@ -2,16 +2,35 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-import type {
-  SourcingChatAgentPort,
-  SourcingResolveCallContext,
-  SourcingResolvePort,
+import {
+  createSourcingChatToolExecutor,
+  unavailableSourcingExploreValues,
+  unavailableSourcingFindCompanies,
+  unavailableSourcingPeoplePreview,
+  unavailableSourcingResolve,
+  type SourcingChatAgentPort,
+  type SourcingExploreValuesCallContext,
+  type SourcingExploreValuesOutcome,
+  type SourcingExploreValuesPort,
+  type SourcingExploreValuesRequest,
+  type SourcingPeoplePreviewCallContext,
+  type SourcingPeoplePreviewOutcome,
+  type SourcingPeoplePreviewPort,
+  type SourcingPeoplePreviewRequest,
+  type SourcingResolveCallContext,
+  type SourcingResolvePort,
 } from "@provena/application";
-import { unavailableSourcingResolve } from "@provena/application";
-import type { SourcingResolveKind } from "@provena/contracts";
+import {
+  sourcingFieldCatalogRow,
+  sourcingSearchSpecSchema,
+  type SourcingResolveKind,
+} from "@provena/contracts";
 import {
   createCrustCompanyIdentify,
+  createCrustProfessionalSearch,
   createCrustSearchAutocomplete,
+  crustProfessionalSearchProjectionV1,
+  type CrustAnySearchRequest,
   type CrustSearchAutocompleteField,
 } from "@provena/integrations/crust";
 import { createOpenAISourcingChatAgent } from "@provena/integrations/sourcing-chat/openai";
@@ -58,6 +77,18 @@ type FixtureCase = Readonly<{
   id: string;
   newMessage: string;
   recentTurns: readonly RecentTurn[];
+  /** F8-F12 (PRO-258/PRO-259/PRO-260/PRO-261/PRO-262): the fake sender's own
+   * recorded resolve/preview_people/explore_values/find_companies/web_search
+   * rounds in `sourcing-chat-evaluation.test.ts`. This script's live
+   * recording drives the real tool ports directly rather than replaying
+   * these -- it never reads this field -- but the `{ ...testCase, … }`
+   * spread below must keep whatever a case already has on write, since a
+   * live recording run does not itself observe or re-derive the queries and
+   * results a real tool round would carry. A live run's own hosted
+   * `web_search` rounds (unlike `find_companies`, not disabled here -- it
+   * rides on `resolve` with no separate composition) are likewise never
+   * captured into this field. */
+  recordedToolRounds?: readonly unknown[];
   recordedOutput: Readonly<{
     assumptions: readonly string[];
     reply: string;
@@ -205,6 +236,122 @@ async function localSourcingChatResolve(): Promise<SourcingResolvePort> {
   });
 }
 
+/**
+ * F9 (PRO-259). The same small anti-corruption shape
+ * `apps/workflows/src/lib/sourcing-chat-preview.ts` composes, duplicated
+ * here for the same reason `localSourcingChatResolve` is: this script lives
+ * outside any deployable app.
+ */
+async function localSourcingChatPreview(): Promise<SourcingPeoplePreviewPort> {
+  const { apiKey } = (
+    await import("@provena/config/crust-probe")
+  ).loadCrustProbeConfig();
+  if (apiKey === undefined) return unavailableSourcingPeoplePreview;
+
+  const port = createCrustProfessionalSearch({ apiKey, fetchApi: fetch });
+
+  return Object.freeze({
+    provider: "crust" as const,
+    previewPeople: async (
+      request: SourcingPeoplePreviewRequest,
+      context: SourcingPeoplePreviewCallContext,
+    ): Promise<SourcingPeoplePreviewOutcome> => {
+      const wireRequest = {
+        fields: [...crustProfessionalSearchProjectionV1],
+        filters: request.compiled.filters,
+        limit: request.limit,
+        sorts: request.compiled.sorts,
+      } as unknown as CrustAnySearchRequest;
+      const outcome = await port.search(wireRequest, context);
+      const creditsUsedMilli = outcome.metadata.creditsUsedMilli;
+      if (outcome.outcome === "accepted") {
+        return Object.freeze({
+          creditsUsedMilli,
+          dispatched: true as const,
+          outcome: "accepted" as const,
+          profiles: outcome.value.profiles,
+          remarks: outcome.value.remarks,
+          totalCount: outcome.value.totalCount,
+          totalCountRelation: outcome.value.totalCountRelation,
+        });
+      }
+      if (outcome.outcome === "ambiguous") {
+        return Object.freeze({
+          creditsUsedMilli,
+          dispatched: true as const,
+          outcome: "ambiguous" as const,
+        });
+      }
+      return Object.freeze({
+        creditsUsedMilli,
+        dispatched: outcome.dispatched,
+        errorCode: outcome.errorCode,
+        outcome: "failed" as const,
+      });
+    },
+  });
+}
+
+/**
+ * F10 (PRO-260). The same small anti-corruption shape
+ * `apps/workflows/src/lib/sourcing-chat-explore.ts` composes, duplicated
+ * here for the same reason `localSourcingChatResolve` is: this script lives
+ * outside any deployable app.
+ */
+async function localSourcingChatExplore(): Promise<SourcingExploreValuesPort> {
+  const { apiKey } = (
+    await import("@provena/config/crust-probe")
+  ).loadCrustProbeConfig();
+  if (apiKey === undefined) return unavailableSourcingExploreValues;
+
+  const autocomplete = createCrustSearchAutocomplete({
+    apiKey,
+    fetchApi: fetch,
+  });
+
+  return Object.freeze({
+    async exploreValues(
+      request: SourcingExploreValuesRequest,
+      context: SourcingExploreValuesCallContext,
+    ): Promise<SourcingExploreValuesOutcome> {
+      const providerPath = sourcingFieldCatalogRow(request.field).providerPath;
+      if (typeof providerPath !== "string") {
+        return Object.freeze({ outcome: "unavailable" as const });
+      }
+      const outcome = await autocomplete.explore(
+        { fieldPath: providerPath, query: request.query ?? "" },
+        context,
+      );
+      if (outcome.outcome === "accepted") {
+        return Object.freeze({
+          outcome: "answered" as const,
+          values: outcome.value,
+        });
+      }
+      if (
+        outcome.outcome === "failed" &&
+        outcome.errorCode === "provider_invalid_request"
+      ) {
+        return Object.freeze({ outcome: "rejected" as const });
+      }
+      return Object.freeze({ outcome: "unavailable" as const });
+    },
+  });
+}
+
+/**
+ * F9 (PRO-259). This recording run has no live job or claim to fence
+ * against -- it is a one-shot script, not a worker attempt -- so its own
+ * executor port always admits and records progress as an inert no-op rather
+ * than reaching a database.
+ */
+const alwaysAdmittingExecutorPort = Object.freeze({
+  admitSourcingChatLookup: async () =>
+    Object.freeze({ outcome: "admitted" as const }),
+  recordSourcingChatTurnProgress: async () =>
+    Object.freeze({ outcome: "recorded" as const }),
+});
+
 async function recordLive(fixture: Fixture, expectedCommit: string) {
   const commit = currentCommit();
   if (commit !== expectedCommit) {
@@ -217,6 +364,13 @@ async function recordLive(fixture: Fixture, expectedCommit: string) {
   const prompt = await activeSourcingChatPrompt();
   const agent: SourcingChatAgentPort = createOpenAISourcingChatAgent(apiKey);
   const resolve = await localSourcingChatResolve();
+  const preview = await localSourcingChatPreview();
+  const explore = await localSourcingChatExplore();
+  const clock = { now: () => new Date() };
+  const toolsConfigured =
+    resolve !== unavailableSourcingResolve ||
+    preview !== unavailableSourcingPeoplePreview ||
+    explore !== unavailableSourcingExploreValues;
 
   const recordedCases: FixtureCase[] = [];
   const latencies: {
@@ -227,6 +381,27 @@ async function recordLive(fixture: Fixture, expectedCommit: string) {
 
   for (const testCase of fixture.cases) {
     const startedAt = Date.now();
+    const baseSpec = sourcingSearchSpecSchema.safeParse(testCase.currentSpec);
+    // Each case gets its own executor: per-turn state (grounded companies,
+    // preview caps, credits) must never leak between recorded cases.
+    const executor = toolsConfigured
+      ? createSourcingChatToolExecutor({
+          baseSpec: baseSpec.success ? baseSpec.data : null,
+          claim: {
+            claimToken: "local-recording",
+            jobId: `local-${testCase.id}`,
+          },
+          clock,
+          explore,
+          // F11 (PRO-261): not yet composed for live recording -- this
+          // script's own local adapter composition is out of this ticket's
+          // scope, so a live run never offers find_companies.
+          findCompanies: unavailableSourcingFindCompanies,
+          port: alwaysAdmittingExecutorPort,
+          preview,
+          resolve,
+        })
+      : null;
     const outcome = await agent.respond({
       baseSpec: testCase.currentSpec,
       companyName: testCase.companyName,
@@ -247,18 +422,7 @@ async function recordLive(fixture: Fixture, expectedCommit: string) {
           ...item,
         })),
       ],
-      tools:
-        resolve === unavailableSourcingResolve
-          ? null
-          : {
-              definitions: [],
-              executeRound: async () =>
-                Object.freeze({
-                  outcome: "completed" as const,
-                  outputs: [],
-                  toolCallCount: 0,
-                }),
-            },
+      tools: executor?.toolSet ?? null,
     });
     const durationMs = Date.now() - startedAt;
 

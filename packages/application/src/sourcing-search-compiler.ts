@@ -69,6 +69,37 @@ export type CompileSourcingSearchResult =
   | Readonly<{ error: CompileSourcingSearchError; ok: false }>
   | Readonly<{ ok: true; value: CompiledSourcingSearch }>;
 
+/**
+ * Structural equality over a compiled wire filter tree. F9 (PRO-259) uses
+ * this to decide whether a preview's compiled filters still match the final
+ * saved spec's own compiled filters -- the one condition under which the
+ * preview's samples are kept rather than discarded -- so it deliberately does
+ * not depend on object key insertion order.
+ */
+export function sourcingCompiledFiltersEqual(
+  left: CompiledSourcingWireNode,
+  right: CompiledSourcingWireNode,
+): boolean {
+  if (left === right) return true;
+  if (typeof left !== "object" || typeof right !== "object") return false;
+  if (left === null || right === null) return false;
+  if ("conditions" in left !== "conditions" in right) return false;
+  if ("conditions" in left && "conditions" in right) {
+    if (left.op !== right.op) return false;
+    if (left.conditions.length !== right.conditions.length) return false;
+    return left.conditions.every((child, index) =>
+      sourcingCompiledFiltersEqual(child, right.conditions[index]!),
+    );
+  }
+  const leftLeaf = left as CompiledSourcingWireLeaf;
+  const rightLeaf = right as CompiledSourcingWireLeaf;
+  return (
+    leftLeaf.field === rightLeaf.field &&
+    leftLeaf.type === rightLeaf.type &&
+    JSON.stringify(leftLeaf.value) === JSON.stringify(rightLeaf.value)
+  );
+}
+
 function isUtcCalendarDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00.000Z`);
@@ -120,11 +151,20 @@ function compareUtf8(left: string, right: string): number {
   return leftBytes.length - rightBytes.length;
 }
 
-function sortedUtf8(values: readonly string[]): readonly string[] {
+/** Exported for `sourcing-company-search-compiler.ts` (F11, PRO-261); see
+ * `leaf`'s own doc comment for why the primitive, not `compileFilterNode`
+ * itself, is what crosses this module's boundary. */
+export function sortedUtf8(values: readonly string[]): readonly string[] {
   return Object.freeze([...values].sort(compareUtf8));
 }
 
-function leaf(
+/** Exported so `sourcing-company-search-compiler.ts` (F11, PRO-261) builds
+ * its own leaves with the exact same wire-leaf shape, rather than
+ * duplicating it: the company catalog's rows carry a different shape than
+ * `SourcingCatalogRow` (no `mode`, `scope` or per-mode operator map), so
+ * `compileFilterNode` below is not itself reusable, but the primitives it is
+ * built from are. */
+export function leaf(
   field: string,
   type: string,
   value: unknown,
@@ -132,7 +172,7 @@ function leaf(
   return Object.freeze({ field, type, value });
 }
 
-function group(
+export function group(
   op: "and" | "or",
   conditions: readonly CompiledSourcingWireNode[],
 ): CompiledSourcingWireNode {

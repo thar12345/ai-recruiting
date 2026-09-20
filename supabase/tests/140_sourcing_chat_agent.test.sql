@@ -3,7 +3,7 @@
 -- and a null-spec clarifying question that appends nothing.
 begin;
 
-select plan(23);
+select plan(24);
 
 select ok(
   exists (
@@ -34,7 +34,7 @@ select is(
       pg_catalog.to_regprocedure('private.claim_sourcing_chat_turn(uuid)'),
       pg_catalog.to_regprocedure(
         'private.complete_sourcing_chat_turn(uuid,uuid,uuid,jsonb,text,text,'
-        || 'text,jsonb,jsonb,integer,integer,integer)'
+        || 'text,jsonb,jsonb,integer,integer,integer,jsonb,jsonb)'
       )
     )
   ),
@@ -52,7 +52,7 @@ select is(
       array[
         'private.claim_sourcing_chat_turn(uuid)',
         'private.complete_sourcing_chat_turn(uuid,uuid,uuid,jsonb,text,text,'
-          || 'text,jsonb,jsonb,integer,integer,integer)'
+          || 'text,jsonb,jsonb,integer,integer,integer,jsonb,jsonb)'
       ]
     ) as signatures(signature)
     where pg_catalog.has_function_privilege(
@@ -76,7 +76,7 @@ select ok(
       array[
         'private.claim_sourcing_chat_turn(uuid)',
         'private.complete_sourcing_chat_turn(uuid,uuid,uuid,jsonb,text,text,'
-          || 'text,jsonb,jsonb,integer,integer,integer)'
+          || 'text,jsonb,jsonb,integer,integer,integer,jsonb,jsonb)'
       ]
     ) as signatures(signature)
     where pg_catalog.has_function_privilege(
@@ -125,8 +125,20 @@ select is(
       and prompt_row.activated_at is not null
       and prompt_row.retired_at is null
   ),
-  '4:openai:gpt-5.6-luna',
-  'the active prompt is version 4 on the reviewed provider and model'
+  '8:openai:gpt-5.6-luna',
+  'the active prompt is version 8 on the reviewed provider and model, after F12 retires v7'
+);
+
+select ok(
+  exists (
+    select 1
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.version_number = 5
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is not null
+  ),
+  'the v5 prompt is retired rather than deleted'
 );
 
 select ok(
@@ -342,7 +354,7 @@ cross join lateral private.complete_sourcing_chat_turn(
   null::text, null::text,
   '["The request did not say whether contractors count."]'::jsonb,
   '{"reply":"ok","assumptions":[],"spec":null}'::jsonb,
-  10, 5, 0
+  10, 5, 0, null::jsonb, '[]'::jsonb
 ) as completed
 limit 1;
 
@@ -429,7 +441,7 @@ cross join lateral private.complete_sourcing_chat_turn(
   'No ranking criteria yet.',
   '["Assumed full-time excludes contractors."]'::jsonb,
   '{"reply":"ok"}'::jsonb,
-  40, 20, 0
+  40, 20, 0, null::jsonb, '[]'::jsonb
 ) as completed
 limit 1;
 

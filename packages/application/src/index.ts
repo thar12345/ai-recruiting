@@ -1554,6 +1554,10 @@ export {
   compileSourcingSearch,
   describeSourcingSearchChips,
   diffSourcingSearchSpecs,
+  group,
+  leaf,
+  sortedUtf8,
+  sourcingCompiledFiltersEqual,
   type CompiledSourcingSearch,
   type CompiledSourcingSort,
   type CompiledSourcingSortEntry,
@@ -1573,6 +1577,21 @@ export {
   type SourcingSignalScorerInputRow,
   type SourcingSignalScorerOutputRow,
 } from "./sourcing-signal-scorer.ts";
+export {
+  compileSourcingCompanySearch,
+  type CompileSourcingCompanySearchError,
+  type CompileSourcingCompanySearchErrorCode,
+  type CompileSourcingCompanySearchResult,
+} from "./sourcing-company-search-compiler.ts";
+export {
+  unavailableSourcingFindCompanies,
+  type SourcingFindCompaniesCallContext,
+  type SourcingFindCompaniesCompany,
+  type SourcingFindCompaniesErrorCode,
+  type SourcingFindCompaniesOutcome,
+  type SourcingFindCompaniesPort,
+  type SourcingFindCompaniesRequest,
+} from "./sourcing-find-companies-port.ts";
 export {
   describeRemovedChip,
   loadSourcingWorkspace,
@@ -1644,9 +1663,16 @@ export {
   type AdmitSourcingChatLookupPortResult,
   type RecordSourcingChatTurnProgressCommand,
   type RecordSourcingChatTurnProgressPortResult,
+  type SourcingChatTurnTools,
 } from "./sourcing-chat-turn.ts";
 export {
   createSourcingChatToolExecutor,
+  everySourcingSpecCompanyIdKnown,
+  knownSourcingSpecCompanyIds,
+  withGroundedSourcingSpecNames,
+  type SourcingChatHostedWebSearchRoundInput,
+  type SourcingChatHostedWebSearchRoundResult,
+  type SourcingChatHostedWebSearchTool,
   type SourcingChatToolCall,
   type SourcingChatToolDefinition,
   type SourcingChatToolExecutor,
@@ -1654,6 +1680,7 @@ export {
   type SourcingChatToolExecutorResult,
   type SourcingChatToolOutput,
   type SourcingChatToolSet,
+  type SourcingChatTurnPreviewState,
 } from "./sourcing-chat-tools.ts";
 export {
   unavailableSourcingResolve,
@@ -1665,6 +1692,22 @@ export {
   type SourcingSuggestedField,
   type SourcingSuggestValuesOutcome,
 } from "./sourcing-resolve-port.ts";
+export {
+  unavailableSourcingPeoplePreview,
+  type SourcingPeoplePreviewCallContext,
+  type SourcingPeoplePreviewErrorCode,
+  type SourcingPeoplePreviewOutcome,
+  type SourcingPeoplePreviewPort,
+  type SourcingPeoplePreviewRemark,
+  type SourcingPeoplePreviewRequest,
+} from "./sourcing-people-preview-port.ts";
+export {
+  unavailableSourcingExploreValues,
+  type SourcingExploreValuesCallContext,
+  type SourcingExploreValuesOutcome,
+  type SourcingExploreValuesPort,
+  type SourcingExploreValuesRequest,
+} from "./sourcing-explore-values-port.ts";
 export {
   loadSourcingRunResultsPage,
   requestSourcingRun,

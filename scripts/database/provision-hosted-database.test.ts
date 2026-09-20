@@ -1565,6 +1565,30 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 212"]),
     version: "20260920010000",
   }),
+  Object.freeze({
+    filename: "20260920110000_sourcing_chat_preview_people_tool.sql",
+    name: "sourcing_chat_preview_people_tool",
+    statements: Object.freeze(["select 213"]),
+    version: "20260920110000",
+  }),
+  Object.freeze({
+    filename: "20260920120000_sourcing_chat_explore_values_tool.sql",
+    name: "sourcing_chat_explore_values_tool",
+    statements: Object.freeze(["select 214"]),
+    version: "20260920120000",
+  }),
+  Object.freeze({
+    filename: "20260920130000_sourcing_chat_find_companies_tool.sql",
+    name: "sourcing_chat_find_companies_tool",
+    statements: Object.freeze(["select 215"]),
+    version: "20260920130000",
+  }),
+  Object.freeze({
+    filename: "20260920140000_sourcing_chat_web_search_tool.sql",
+    name: "sourcing_chat_web_search_tool",
+    statements: Object.freeze(["select 216"]),
+    version: "20260920140000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2042,7 +2066,7 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
   }
 });
 
-test("scoped staging maintenance accepts only its exact source and reviewed forward floors", async () => {
+test("scoped staging maintenance refuses once the checked head passes its release", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20260914020000";
   let floor = "20260908022000";
@@ -2084,15 +2108,12 @@ test("scoped staging maintenance accepts only its exact source and reviewed forw
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
-    await assert.doesNotReject(() =>
-      verifyHostedReleaseCompatibility(config, inventory, false, false, true),
-    );
-    foundationPresent = false;
-    await assert.rejects(() =>
-      verifyHostedReleaseCompatibility(config, inventory, false, false, true),
-    );
-    foundationPresent = true;
+    // The bridge was reviewed for the transition that ends at the scoped
+    // Sending acceptance revision. The sourcing chat tool revisions merged
+    // above it, so every source it once accepted is refused until an operator
+    // reviews the transition that ends at the current checked head.
     for (const [nextRevision, nextFloor] of [
+      ["20260914020000", "20260908022000"],
       ["20260915090000", "20260908022000"],
       ["20260916140000", "20260916140000"],
       ["20260917042941", "20260917042941"],
@@ -2104,10 +2125,15 @@ test("scoped staging maintenance accepts only its exact source and reviewed forw
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;
-      await assert.doesNotReject(() =>
+      await assert.rejects(() =>
         verifyHostedReleaseCompatibility(config, inventory, false, false, true),
       );
     }
+    foundationPresent = false;
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, false, false, true),
+    );
+    foundationPresent = true;
     revision = "20260914020000";
     floor = "20260908022000";
     await assert.rejects(() =>

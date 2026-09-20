@@ -39,6 +39,7 @@ export {
   type ProfessionalSearchMetadata,
   type ProfessionalSearchOutcome,
   type ProfessionalSearchPort,
+  type ProfessionalSearchRemark,
 } from "./professional-search-contract.ts";
 export {
   createCrustPersonEnrich,
@@ -68,9 +69,15 @@ export {
 } from "./company-facts.ts";
 export {
   createCrustCompanyCohortSearch,
+  crustCompanyCohortSearchRequestSchema,
   crustCompanyCohortSearchUrl,
   parseCrustCompanyCohortSearchResponse,
+  unavailableCompanyCohortSearch,
+  type CrustCompanyCohortObservation,
   type CrustCompanyCohortSearchOptions,
+  type CrustCompanyCohortSearchOutcome,
+  type CrustCompanyCohortSearchPort,
+  type CrustCompanyCohortSearchRequest,
 } from "./company-cohort-search.ts";
 export {
   createCrustCompanyIdentify,
@@ -88,11 +95,13 @@ export {
 export {
   createCrustSearchAutocomplete,
   crustCompanySearchAutocompleteUrl,
+  crustExploreValuesRequestSchema,
   crustPersonSearchAutocompleteUrl,
   crustSearchAutocompleteFields,
   crustSearchAutocompleteRequestSchema,
   parseCrustSearchAutocompleteResponse,
   unavailableSearchAutocomplete,
+  type CrustExploreValuesRequest,
   type CrustSearchAutocompleteField,
   type CrustSearchAutocompleteOptions,
   type CrustSearchAutocompleteOutcome,

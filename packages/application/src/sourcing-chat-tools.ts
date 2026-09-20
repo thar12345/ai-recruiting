@@ -1,39 +1,98 @@
 /**
- * F8 (PRO-258): the bounded executor behind the agent's one `resolve` tool.
+ * F8 (PRO-258): the bounded executor behind the agent's `resolve` tool.
+ * F9 (PRO-259) generalises it to a second tool, `preview_people`, F10
+ * (PRO-260) to a third, `explore_values`, and to whatever subset of the
+ * three is actually configured.
  *
  * Design split (`docs/plans/i-m-working-on-this-magical-adleman.md`): the
  * OpenAI adapter owns the round loop -- replay, `max_tool_calls`, the
  * deadline, forcing a final round. This module owns the rules a round must
  * obey no matter what the model or the adapter would otherwise allow: strict
- * argument validation, the per-turn call and query caps, admission through
- * the shared Crust pacing gate, writing progress once per round, the running
- * tool-call count, and the set of company ids this turn's tool results
- * actually grounded. `runSourcingChatTurn` reads that grounded set, the
- * count and whether the loop went stale after the agent returns; nothing
- * here decides what a saved spec may contain.
+ * argument validation per tool, the shared per-turn call and query caps, the
+ * `preview_people`-only per-turn preview cap, admission through the shared
+ * Crust pacing gate, writing progress once per round, the running tool-call
+ * count and credits spent, and the set of company ids this turn's tool
+ * results actually grounded. `runSourcingChatTurn` reads that grounded set,
+ * the counts and whether the loop went stale after the agent returns;
+ * nothing here decides what a saved spec may contain.
  *
  * A tool result is untrusted text that reaches only the model on its next
  * round -- it is JSON-stringified here and never crosses into an event, a
- * step result, or a log.
+ * step result, or a log. `preview_people`'s own result additionally never
+ * carries a sample's name, LinkedIn URL, photo or provider id (owner
+ * decision): the Sourcing chat card shows those to the Member from
+ * `preview_json`, but the model reads only display-neutral profile fields.
+ *
+ * F11 (PRO-261) adds a fourth function tool, `find_companies`. F12 (PRO-262)
+ * adds a fifth and last tool of milestone C, the built-in `web_search`: it
+ * never reaches `executeRound` (OpenAI runs it server-side inside one
+ * response), so this module exposes only `hostedWebSearch.remainingCalls()`
+ * and `recordHostedRound` -- the counting and consulted-source bookkeeping
+ * rule the OpenAI adapter calls after each round, mirroring the same
+ * shared-cap and progress-recording discipline every function tool follows.
  */
 
 import {
+  exploreValuesToolArgumentsSchema,
+  exploreValuesToolJsonSchema,
+  exploreValuesToolName,
+  findCompaniesToolArgumentsSchema,
+  findCompaniesToolJsonSchema,
+  findCompaniesToolName,
+  previewPeopleToolArgumentsSchema,
+  previewPeopleToolJsonSchema,
+  previewPeopleToolName,
   resolveToolArgumentsSchema,
   resolveToolJsonSchema,
   resolveToolName,
+  sourcingChatMaximumWebSources,
   sourcingChatToolMaximumCallsPerTurn,
+  sourcingChatToolMaximumCompanySearchesPerTurn,
+  sourcingChatToolMaximumPreviewsPerTurn,
   sourcingChatToolMaximumQueriesPerTurn,
+  sourcingChatToolMaximumWebSearchesPerTurn,
+  sourcingExplorableFieldKeys,
+  sourcingSearchSpecSchema,
+  type SourcingChatTurnPreview,
+  type SourcingChatTurnPreviewSample,
+  type SourcingChatWebSource,
   type SourcingResolveKind,
+  type SourcingSearchSpec,
 } from "@provena/contracts";
+import { normalizePublicSourceUrl } from "@provena/domain";
 
-import type {
-  SourcingResolveCallContext,
-  SourcingResolvePort,
+import {
+  unavailableSourcingExploreValues,
+  type SourcingExploreValuesCallContext,
+  type SourcingExploreValuesPort,
+} from "./sourcing-explore-values-port.ts";
+import {
+  unavailableSourcingFindCompanies,
+  type SourcingFindCompaniesCallContext,
+  type SourcingFindCompaniesPort,
+} from "./sourcing-find-companies-port.ts";
+import {
+  unavailableSourcingPeoplePreview,
+  type SourcingPeoplePreviewCallContext,
+  type SourcingPeoplePreviewPort,
+} from "./sourcing-people-preview-port.ts";
+import { normalizeSourcingSearchRows } from "./sourcing-run-normalizer.ts";
+import {
+  unavailableSourcingResolve,
+  type SourcingResolveCallContext,
+  type SourcingResolvePort,
 } from "./sourcing-resolve-port.ts";
+import { compileSourcingCompanySearch } from "./sourcing-company-search-compiler.ts";
+import {
+  compileSourcingSearch,
+  type CompiledSourcingWireNode,
+} from "./sourcing-search-compiler.ts";
 
 export type SourcingChatToolCall = Readonly<{
   /** The opaque id the adapter pairs this call's output to. */
   callId: string;
+  /** The tool the model invoked; an unrecognised name still burns a call. */
+  name: string;
   /** Raw, model-authored JSON text -- never trusted to match the schema. */
   rawArguments: string;
 }>;
@@ -58,16 +117,46 @@ export type SourcingChatToolExecutorResult =
     }>
   | Readonly<{ outcome: "stale" }>;
 
-/** What the OpenAI adapter is handed as `request.tools`: the tool
- * definitions plus the one entry point it drives once per round. */
+/** F12 (PRO-262): what the OpenAI adapter reads to decide whether the
+ * built-in `web_search` tool may still be offered this round. `remainingCalls`
+ * is a live function, not a snapshot, because the shared eight-call cap it
+ * also respects keeps moving as function-tool rounds run. */
+export type SourcingChatHostedWebSearchTool = Readonly<{
+  remainingCalls: () => number;
+}>;
+
+export type SourcingChatHostedWebSearchRoundInput = Readonly<{
+  /** Consulted pages this round's `web_search_call` items reported --
+   * `openai-sourcing-chat.ts` has already read only `action.type === "search"`
+   * sources, following `openai-company-brain.ts`'s own `consultedSources`
+   * rule. Raw, unnormalized: this door normalizes, dedupes and caps them. */
+  sources: readonly Readonly<{ title: string | null; url: string }>[];
+  webSearchCalls: number;
+}>;
+
+export type SourcingChatHostedWebSearchRoundResult = Readonly<{
+  outcome: "ok" | "stale";
+  toolCallCount: number;
+}>;
+
+/** What the OpenAI adapter is handed as `request.tools`: zero to four
+ * function tool definitions plus the one entry point it drives once per
+ * round, and F12's (PRO-262) built-in `web_search` admission/recording pair. */
 export type SourcingChatToolSet = Readonly<{
   definitions: readonly SourcingChatToolDefinition[];
   executeRound: (
     calls: readonly SourcingChatToolCall[],
   ) => Promise<SourcingChatToolExecutorResult>;
+  /** Null exactly when `resolve` is unavailable -- a web-found name nothing
+   * can confirm is useless (owner decision), and this keeps "no Crust key
+   * -> byte-identical tool-free body" true when neither is configured. */
+  hostedWebSearch: SourcingChatHostedWebSearchTool | null;
+  recordHostedRound: (
+    input: SourcingChatHostedWebSearchRoundInput,
+  ) => Promise<SourcingChatHostedWebSearchRoundResult>;
 }>;
 
-/** The two worker-only doors `private.record_sourcing_chat_turn_progress`
+/** The three worker-only doors `private.record_sourcing_chat_turn_progress`
  * and `private.admit_sourcing_chat_lookup` adapt to. Both take the exact
  * job/claim fence explicitly, since the executor is constructed once per
  * attempt and this keeps it a thin adapter over the real `SourcingChatTurnPort`. */
@@ -75,7 +164,7 @@ export type SourcingChatToolExecutorPort = Readonly<{
   readonly admitSourcingChatLookup: (
     command: Readonly<{
       claimToken: string;
-      endpoint: "autocomplete" | "identify";
+      endpoint: "autocomplete" | "identify" | "search";
       jobId: string;
     }>,
   ) => Promise<
@@ -84,25 +173,49 @@ export type SourcingChatToolExecutorPort = Readonly<{
   readonly recordSourcingChatTurnProgress: (
     command: Readonly<{
       claimToken: string;
+      creditsUsedMilli: number;
       jobId: string;
       progressDetail: string | null;
-      progressLabel: "drafting_filters" | "looking_up";
+      progressLabel:
+        | "drafting_filters"
+        | "exploring_values"
+        | "finding_companies"
+        | "looking_up"
+        | "previewing_people";
       toolCallCount: number;
     }>,
   ) => Promise<Readonly<{ outcome: "not_found" | "recorded" | "stale" }>>;
 }>;
 
 export interface SourcingChatToolExecutor {
+  readonly creditsUsedMilli: () => number;
   /** Snapshot at call time: id -> the tool's own canonical name for it. */
   readonly groundedCompanies: () => ReadonlyMap<number, string>;
   /** True once a progress write or gate admission reported the claim is no
    * longer authoritative -- another attempt has taken over this job. */
   readonly isStale: () => boolean;
+  /** The most recent `preview_people` call whose provider search was
+   * `accepted`, or null if none this turn. `runSourcingChatTurn` keeps its
+   * samples only when its compiled filters still equal the final saved
+   * spec's own. */
+  readonly lastPreview: () => SourcingChatTurnPreviewState | null;
   readonly toolCallCount: () => number;
   readonly toolSet: SourcingChatToolSet;
+  /** F12 (PRO-262). Every consulted web page across this turn's hosted
+   * `web_search` rounds, normalized, deduped and capped at ten -- empty when
+   * no search ran. */
+  readonly webSources: () => readonly SourcingChatWebSource[];
 }
 
+/** The last successful preview's compiled filters, kept only to compare
+ * against the final saved spec -- never persisted or serialized itself. */
+export type SourcingChatTurnPreviewState = Readonly<{
+  compiledFilters: CompiledSourcingWireNode;
+  preview: SourcingChatTurnPreview;
+}>;
+
 const maximumProgressDetailLength = 120;
+const maximumPreviewSamplesKept = 5;
 
 function safeJsonParse(text: string): unknown {
   try {
@@ -136,18 +249,150 @@ function toolResultText(body: unknown): string {
   return JSON.stringify({ untrustedToolResult: body });
 }
 
+/** Every non-null `companyIds` entry across a spec's filters and ranking
+ * criteria. Shared by the final-spec grounding check in
+ * `runSourcingChatTurn` and the `preview_people` grounding guard below, since
+ * a name neither source confirms is exactly as fabricated in a preview draft
+ * as it would be in the saved spec. */
+export function knownSourcingSpecCompanyIds(
+  spec: SourcingSearchSpec | null,
+): ReadonlySet<number> {
+  const ids = new Set<number>();
+  if (spec === null) return ids;
+  for (const filter of spec.filters) {
+    if (filter.companyIds === null) continue;
+    for (const id of filter.companyIds) ids.add(id);
+  }
+  for (const criterion of spec.ranking) {
+    if (criterion.companyIds === null) continue;
+    for (const id of criterion.companyIds) ids.add(id);
+  }
+  return ids;
+}
+
+/**
+ * Every company id a spec carries must already exist in `known` -- the base
+ * spec's own ids, or the ids this turn's `resolve` tool calls actually
+ * returned (F8, PRO-258): a named company neither source confirms becomes a
+ * judgement criterion and a stated assumption instead of a fabricated id.
+ */
+export function everySourcingSpecCompanyIdKnown(
+  spec: SourcingSearchSpec,
+  known: ReadonlySet<number>,
+): boolean {
+  const filtersKnown = spec.filters.every(
+    (filter) =>
+      filter.companyIds === null ||
+      filter.companyIds.every((id) => known.has(id)),
+  );
+  if (!filtersKnown) return false;
+  return spec.ranking.every(
+    (criterion) =>
+      criterion.companyIds === null ||
+      criterion.companyIds.every((id) => known.has(id)),
+  );
+}
+
+/**
+ * A tool-grounded company id's `values[i]` is overwritten with the resolve
+ * tool's canonical name -- the model's own guess at the display string is
+ * discarded -- because a company exclude compiles to `company_name not_in`
+ * on this parallel literal (`sourcing-field-catalog.ts`'s `providerPath`
+ * comment), so the exact literal matters. An id that was already known from
+ * the base spec (not freshly grounded this turn) keeps whatever value the
+ * model carried over unchanged.
+ */
+export function withGroundedSourcingSpecNames(
+  spec: SourcingSearchSpec,
+  grounded: ReadonlyMap<number, string>,
+): SourcingSearchSpec {
+  if (grounded.size === 0) return spec;
+  const rewrite = (
+    companyIds: readonly number[] | null,
+    values: readonly string[] | null,
+  ): string[] | null => {
+    if (companyIds === null || values === null)
+      return values === null ? null : [...values];
+    return values.map((value, index) => {
+      const id = companyIds[index];
+      return id !== undefined && grounded.has(id) ? grounded.get(id)! : value;
+    });
+  };
+  return {
+    ...spec,
+    filters: spec.filters.map((filter) =>
+      filter.companyIds === null
+        ? filter
+        : { ...filter, values: rewrite(filter.companyIds, filter.values) },
+    ),
+    ranking: spec.ranking.map((criterion) =>
+      criterion.companyIds === null
+        ? criterion
+        : {
+            ...criterion,
+            values: rewrite(criterion.companyIds, criterion.values),
+          },
+    ),
+  };
+}
+
+function toStoredPreviewSample(
+  row: Readonly<{
+    currentCompanyName: string | null;
+    currentTitle: string | null;
+    fullName: string;
+    linkedinUrl: string | null;
+  }>,
+): SourcingChatTurnPreviewSample {
+  return Object.freeze({
+    currentCompanyName: row.currentCompanyName,
+    currentTitle: row.currentTitle,
+    fullName: row.fullName,
+    linkedinUrl: row.linkedinUrl,
+  });
+}
+
+/** The model-facing profile fields: display-neutral, never a sample's name,
+ * URL, photo or provider id (owner decision). `profileJson` schema v2 is
+ * exactly `packages/application/src/sourcing-run-normalizer.ts`'s own
+ * reading, so these keys already exclude every identity field. */
+function toModelPreviewSample(profileJson: Record<string, unknown>): unknown {
+  return {
+    currentCompanyName: profileJson.currentCompanyName ?? null,
+    currentEmployment: profileJson.currentEmployment ?? [],
+    currentTitle: profileJson.currentTitle ?? null,
+    headline: profileJson.headline ?? null,
+    location: profileJson.location ?? null,
+    pastEmployment: profileJson.pastEmployment ?? [],
+    schools: profileJson.schools ?? [],
+  };
+}
+
 export function createSourcingChatToolExecutor(config: {
+  /** The turn's own base spec, parsed once by the caller -- null for a
+   * Role's first turn. Used only to widen the `preview_people` grounding
+   * guard's known-company-id set the same way the final-spec check does. */
+  readonly baseSpec: SourcingSearchSpec | null;
   readonly claim: Readonly<{ claimToken: string; jobId: string }>;
   readonly clock: Readonly<{ now: () => Date }>;
+  readonly explore: SourcingExploreValuesPort;
+  readonly findCompanies: SourcingFindCompaniesPort;
   readonly port: SourcingChatToolExecutorPort;
+  readonly preview: SourcingPeoplePreviewPort;
   readonly resolve: SourcingResolvePort;
 }): SourcingChatToolExecutor {
   const groundedCompanies = new Map<number, string>();
+  const webSources = new Map<string, SourcingChatWebSource>();
   let toolCallCount = 0;
   let queriesUsedThisTurn = 0;
+  let previewsUsedThisTurn = 0;
+  let companySearchesUsedThisTurn = 0;
+  let webSearchesUsedThisTurn = 0;
+  let creditsUsedMilli = 0;
+  let lastPreview: SourcingChatTurnPreviewState | null = null;
   let stale = false;
 
-  function callContext(): SourcingResolveCallContext {
+  function resolveCallContext(): SourcingResolveCallContext {
     // The Crust adapters themselves cap at ten seconds regardless; this just
     // gives every call in a round the same fixed, short budget rather than
     // threading the OpenAI adapter's own remaining-time budget through here.
@@ -157,8 +402,35 @@ export function createSourcingChatToolExecutor(config: {
     });
   }
 
+  function previewCallContext(): SourcingPeoplePreviewCallContext {
+    // The adapter caps at thirty seconds regardless; twenty leaves headroom
+    // inside a tool round's own share of the overall deadline.
+    return Object.freeze({
+      correlationId: config.claim.jobId,
+      deadline: new Date(config.clock.now().getTime() + 20_000),
+    });
+  }
+
+  function exploreCallContext(): SourcingExploreValuesCallContext {
+    // Same fixed, short per-call budget as `resolveCallContext` -- the Crust
+    // adapter itself caps at ten seconds regardless.
+    return Object.freeze({
+      correlationId: config.claim.jobId,
+      deadline: new Date(config.clock.now().getTime() + 10_000),
+    });
+  }
+
+  function findCompaniesCallContext(): SourcingFindCompaniesCallContext {
+    // The adapter caps at thirty seconds regardless, following
+    // `previewCallContext`'s own reasoning exactly.
+    return Object.freeze({
+      correlationId: config.claim.jobId,
+      deadline: new Date(config.clock.now().getTime() + 20_000),
+    });
+  }
+
   async function admit(
-    endpoint: "autocomplete" | "identify",
+    endpoint: "autocomplete" | "identify" | "search",
   ): Promise<"admitted" | "stale" | "unavailable"> {
     const admission = await config.port.admitSourcingChatLookup({
       claimToken: config.claim.claimToken,
@@ -185,7 +457,7 @@ export function createSourcingChatToolExecutor(config: {
       }
       const outcome = await config.resolve.resolveCompanies(
         queries,
-        callContext(),
+        resolveCallContext(),
       );
       if (outcome.outcome !== "answered") {
         return toolResultText({ status: "unavailable" });
@@ -227,7 +499,7 @@ export function createSourcingChatToolExecutor(config: {
       const outcome = await config.resolve.suggestValues(
         kind,
         query,
-        callContext(),
+        resolveCallContext(),
       );
       results.push(
         Object.freeze({
@@ -239,20 +511,284 @@ export function createSourcingChatToolExecutor(config: {
     return toolResultText({ results });
   }
 
+  /** Resolve one `preview_people` call. Returns `null` only on a stale
+   * admission, which aborts the whole round and turn exactly like a resolve
+   * call going stale. Every other refusal is a named status the model reads
+   * and repairs from, never a thrown error. */
+  async function previewOneCall(rawArguments: string): Promise<string | null> {
+    if (previewsUsedThisTurn >= sourcingChatToolMaximumPreviewsPerTurn) {
+      return toolResultText({ status: "cap_reached" });
+    }
+
+    const parsedArguments = previewPeopleToolArgumentsSchema.safeParse(
+      safeJsonParse(rawArguments),
+    );
+    if (!parsedArguments.success) {
+      return toolResultText({ status: "invalid_arguments" });
+    }
+
+    const known = new Set([
+      ...knownSourcingSpecCompanyIds(config.baseSpec),
+      ...groundedCompanies.keys(),
+    ]);
+    if (!everySourcingSpecCompanyIdKnown(parsedArguments.data.spec, known)) {
+      return toolResultText({ status: "ungrounded_company" });
+    }
+
+    const regrounded = sourcingSearchSpecSchema.safeParse(
+      withGroundedSourcingSpecNames(
+        parsedArguments.data.spec,
+        groundedCompanies,
+      ),
+    );
+    if (!regrounded.success) {
+      return toolResultText({ status: "spec_invalid", code: "invalid_spec" });
+    }
+
+    const asOfDateUtc = config.clock.now().toISOString().slice(0, 10);
+    const compiled = compileSourcingSearch(regrounded.data, { asOfDateUtc });
+    if (!compiled.ok) {
+      return toolResultText({
+        code: compiled.error.code,
+        status: "spec_invalid",
+      });
+    }
+
+    const admission = await admit("search");
+    if (admission === "stale") return null;
+    if (admission !== "admitted") {
+      return toolResultText({ status: "unavailable" });
+    }
+
+    // The preview slot is spent the moment the provider call is actually
+    // issued -- a call refused earlier (cap, invalid arguments, ungrounded
+    // company, an uncompilable spec, or pacing) never reaches this line.
+    previewsUsedThisTurn += 1;
+    const outcome = await config.preview.previewPeople(
+      { compiled: compiled.value, limit: parsedArguments.data.sample },
+      previewCallContext(),
+    );
+
+    if (outcome.creditsUsedMilli !== null) {
+      creditsUsedMilli += outcome.creditsUsedMilli;
+    }
+
+    if (outcome.outcome !== "accepted") {
+      return toolResultText({ status: "unavailable" });
+    }
+
+    const normalized = await normalizeSourcingSearchRows(outcome.profiles);
+    const kept = normalized.accepted.slice(0, maximumPreviewSamplesKept);
+
+    const preview: SourcingChatTurnPreview = Object.freeze({
+      matchCount: outcome.totalCount,
+      matchCountRelation: outcome.totalCountRelation,
+      samples: kept.map(toStoredPreviewSample),
+    });
+    lastPreview = Object.freeze({
+      compiledFilters: compiled.value.filters,
+      preview,
+    });
+
+    return toolResultText({
+      matchCount: outcome.totalCount,
+      matchCountRelation: outcome.totalCountRelation,
+      remarks: outcome.remarks,
+      samples: kept.map((row) => toModelPreviewSample(row.profileJson)),
+    });
+  }
+
+  /** Resolve one `explore_values` call. Returns `null` only on a stale
+   * admission, which aborts the whole round and turn exactly like a resolve
+   * or preview call going stale. A field outside the provider's autocomplete
+   * allowlist is refused with no provider call at all -- a readable tool
+   * error the model reads and works around, never a turn failure. */
+  async function exploreOneCall(rawArguments: string): Promise<string | null> {
+    const parsedArguments = exploreValuesToolArgumentsSchema.safeParse(
+      safeJsonParse(rawArguments),
+    );
+    if (!parsedArguments.success) {
+      return toolResultText({ status: "invalid_arguments" });
+    }
+
+    const { field, query } = parsedArguments.data;
+    if (!(sourcingExplorableFieldKeys as readonly string[]).includes(field)) {
+      return toolResultText({
+        status: "unsupported_field",
+        supportedFields: sourcingExplorableFieldKeys,
+      });
+    }
+
+    const admission = await admit("autocomplete");
+    if (admission === "stale") return null;
+    if (admission !== "admitted") {
+      return toolResultText({ status: "unavailable" });
+    }
+
+    const outcome = await config.explore.exploreValues(
+      {
+        field: field as (typeof sourcingExplorableFieldKeys)[number],
+        query,
+      },
+      exploreCallContext(),
+    );
+
+    if (outcome.outcome === "rejected") {
+      return toolResultText({ status: "provider_rejected" });
+    }
+    if (outcome.outcome !== "answered") {
+      return toolResultText({ status: "unavailable" });
+    }
+
+    return toolResultText({ field, query, values: outcome.values });
+  }
+
+  /** Resolve one `find_companies` call. Returns `null` only on a stale
+   * admission, which aborts the whole round and turn exactly like every
+   * other tool call going stale. Mirrors `previewOneCall`'s ladder: the cap
+   * is checked before parsing, a slot is spent only after admission, and
+   * credits are accumulated before the accept check so a dispatched-but-
+   * failed call still keeps what it spent. */
+  async function findCompaniesOneCall(
+    rawArguments: string,
+  ): Promise<string | null> {
+    if (
+      companySearchesUsedThisTurn >=
+      sourcingChatToolMaximumCompanySearchesPerTurn
+    ) {
+      return toolResultText({ status: "cap_reached" });
+    }
+
+    const parsedArguments = findCompaniesToolArgumentsSchema.safeParse(
+      safeJsonParse(rawArguments),
+    );
+    if (!parsedArguments.success) {
+      return toolResultText({ status: "invalid_arguments" });
+    }
+
+    const asOfDateUtc = config.clock.now().toISOString().slice(0, 10);
+    const compiled = compileSourcingCompanySearch(
+      parsedArguments.data.filters,
+      { asOfDateUtc },
+    );
+    if (!compiled.ok) {
+      return toolResultText({
+        code: compiled.error.code,
+        field: compiled.error.field,
+        status: "filters_invalid",
+      });
+    }
+
+    const admission = await admit("search");
+    if (admission === "stale") return null;
+    if (admission !== "admitted") {
+      return toolResultText({ status: "unavailable" });
+    }
+
+    // The company-search slot is spent the moment the provider call is
+    // actually issued -- a call refused earlier (cap, invalid arguments, an
+    // uncompilable filter set, or the gate) never reaches this line.
+    companySearchesUsedThisTurn += 1;
+    const outcome = await config.findCompanies.findCompanies(
+      { compiled: compiled.value, limit: parsedArguments.data.limit },
+      findCompaniesCallContext(),
+    );
+
+    if (outcome.creditsUsedMilli !== null) {
+      creditsUsedMilli += outcome.creditsUsedMilli;
+    }
+
+    if (outcome.outcome !== "accepted") {
+      return toolResultText({ status: "unavailable" });
+    }
+
+    for (const company of outcome.companies) {
+      groundedCompanies.set(company.companyId, company.name);
+    }
+
+    return toolResultText({
+      companies: outcome.companies.map((company) => ({
+        acquisitionStatus: company.acquisitionStatus,
+        companyId: company.companyId,
+        growth12mPercent: company.growth12mPercent,
+        growth3mPercent: company.growth3mPercent,
+        growth6mPercent: company.growth6mPercent,
+        headcount: company.headcount,
+        lastFundingRoundType: company.lastFundingRoundType,
+        lastFundraiseOn: company.lastFundraiseOn,
+        name: company.name,
+      })),
+      totalCount: outcome.totalCount,
+    });
+  }
+
   async function recordProgress(
     progress: Readonly<{
       progressDetail: string | null;
-      progressLabel: "drafting_filters" | "looking_up";
+      progressLabel:
+        | "drafting_filters"
+        | "exploring_values"
+        | "finding_companies"
+        | "looking_up"
+        | "previewing_people";
     }>,
   ): Promise<boolean> {
     const result = await config.port.recordSourcingChatTurnProgress({
       claimToken: config.claim.claimToken,
+      creditsUsedMilli,
       jobId: config.claim.jobId,
       progressDetail: progress.progressDetail,
       progressLabel: progress.progressLabel,
       toolCallCount,
     });
     return result.outcome === "recorded";
+  }
+
+  /**
+   * F12 (PRO-262). Records one OpenAI round's built-in `web_search` calls.
+   * Unlike a function-tool call, a hosted call never reaches `executeRound`
+   * -- the adapter drives it entirely -- so this is the one door the round
+   * loop calls after every response that carried a `web_search_call` item.
+   * `toolCallCount` is clamped at the shared cap rather than trusted to stay
+   * under it: OpenAI's own `max_tool_calls` bounds a single round, not the
+   * turn, so a caller that ever passed a stale `remainingCalls()` snapshot
+   * cannot push the persisted count past eight. Progress is recorded under
+   * the existing `drafting_filters` label (owner decision: no new label,
+   * since a search-then-answer turn with no later function round would
+   * otherwise never write its tool_call_count at all).
+   */
+  async function recordHostedRound(
+    input: SourcingChatHostedWebSearchRoundInput,
+  ): Promise<SourcingChatHostedWebSearchRoundResult> {
+    webSearchesUsedThisTurn += input.webSearchCalls;
+    toolCallCount = Math.min(
+      toolCallCount + input.webSearchCalls,
+      sourcingChatToolMaximumCallsPerTurn,
+    );
+    for (const source of input.sources) {
+      if (webSources.size >= sourcingChatMaximumWebSources) break;
+      const url = normalizePublicSourceUrl(source.url);
+      if (url === null || webSources.has(url)) continue;
+      const title =
+        source.title === null ? null : source.title.normalize("NFC").trim();
+      webSources.set(
+        url,
+        Object.freeze({
+          title: title === null || title === "" ? null : title.slice(0, 300),
+          url,
+        }),
+      );
+    }
+
+    const recorded = await recordProgress({
+      progressDetail: null,
+      progressLabel: "drafting_filters",
+    });
+    if (!recorded) {
+      stale = true;
+      return Object.freeze({ outcome: "stale" as const, toolCallCount });
+    }
+    return Object.freeze({ outcome: "ok" as const, toolCallCount });
   }
 
   async function executeRound(
@@ -269,16 +805,57 @@ export function createSourcingChatToolExecutor(config: {
 
     const roundQueryNames = dedupedQueries(
       calls.flatMap((call) => {
+        if (call.name !== resolveToolName) return [];
         const parsed = resolveToolArgumentsSchema.safeParse(
           safeJsonParse(call.rawArguments),
         );
         return parsed.success ? parsed.data.queries : [];
       }),
     );
+    const roundHasExploreCall = calls.some(
+      (call) => call.name === exploreValuesToolName,
+    );
+    const roundHasFindCompaniesCall = calls.some(
+      (call) => call.name === findCompaniesToolName,
+    );
+    const roundHasPreviewCall = calls.some(
+      (call) => call.name === previewPeopleToolName,
+    );
+
+    // Precedence when several tools share a round: looking_up >
+    // exploring_values > finding_companies > previewing_people (owner
+    // decision, F11).
     if (roundQueryNames.length > 0) {
       const recorded = await recordProgress({
         progressDetail: boundedProgressDetail(roundQueryNames),
         progressLabel: "looking_up",
+      });
+      if (!recorded) {
+        stale = true;
+        return Object.freeze({ outcome: "stale" as const });
+      }
+    } else if (roundHasExploreCall) {
+      const recorded = await recordProgress({
+        progressDetail: null,
+        progressLabel: "exploring_values",
+      });
+      if (!recorded) {
+        stale = true;
+        return Object.freeze({ outcome: "stale" as const });
+      }
+    } else if (roundHasFindCompaniesCall) {
+      const recorded = await recordProgress({
+        progressDetail: null,
+        progressLabel: "finding_companies",
+      });
+      if (!recorded) {
+        stale = true;
+        return Object.freeze({ outcome: "stale" as const });
+      }
+    } else if (roundHasPreviewCall) {
+      const recorded = await recordProgress({
+        progressDetail: null,
+        progressLabel: "previewing_people",
       });
       if (!recorded) {
         stale = true;
@@ -296,6 +873,57 @@ export function createSourcingChatToolExecutor(config: {
         continue;
       }
       toolCallCount += 1;
+
+      if (call.name === previewPeopleToolName) {
+        const output = await previewOneCall(call.rawArguments);
+        if (output === null) {
+          stale = true;
+          return Object.freeze({ outcome: "stale" as const });
+        }
+        outputs.push({ callId: call.callId, output });
+        continue;
+      }
+
+      if (call.name === findCompaniesToolName) {
+        // Spends one of the shared eight tool calls and zero of the
+        // twenty-five queries -- it carries no `resolve`-style query list.
+        const output = await findCompaniesOneCall(call.rawArguments);
+        if (output === null) {
+          stale = true;
+          return Object.freeze({ outcome: "stale" as const });
+        }
+        outputs.push({ callId: call.callId, output });
+        continue;
+      }
+
+      if (call.name === exploreValuesToolName) {
+        // One explore call is one query for cap purposes (owner decision):
+        // it names exactly one field and one query, unlike `resolve`'s
+        // batched `queries` array.
+        if (queriesUsedThisTurn + 1 > sourcingChatToolMaximumQueriesPerTurn) {
+          outputs.push({
+            callId: call.callId,
+            output: toolResultText({ status: "cap_reached" }),
+          });
+          continue;
+        }
+        queriesUsedThisTurn += 1;
+        const output = await exploreOneCall(call.rawArguments);
+        if (output === null) {
+          stale = true;
+          return Object.freeze({ outcome: "stale" as const });
+        }
+        outputs.push({ callId: call.callId, output });
+        continue;
+      }
+
+      if (call.name !== resolveToolName) {
+        outputs.push({
+          callId: call.callId,
+          output: toolResultText({ status: "invalid_arguments" }),
+        });
+        continue;
+      }
 
       const parsedArguments = resolveToolArgumentsSchema.safeParse(
         safeJsonParse(call.rawArguments),
@@ -345,8 +973,9 @@ export function createSourcingChatToolExecutor(config: {
     });
   }
 
-  const toolSet: SourcingChatToolSet = Object.freeze({
-    definitions: Object.freeze([
+  const definitions: SourcingChatToolDefinition[] = [];
+  if (config.resolve !== unavailableSourcingResolve) {
+    definitions.push(
       Object.freeze({
         description:
           "Resolve a named company, school, title, location, skill, industry or investor to this dataset's exact value(s) before using it in a filter or ranking criterion. Never invent an id or exact value.",
@@ -354,14 +983,83 @@ export function createSourcingChatToolExecutor(config: {
         parameters: resolveToolJsonSchema as unknown as Record<string, unknown>,
         strict: true as const,
       }),
-    ]),
+    );
+  }
+  if (config.preview !== unavailableSourcingPeoplePreview) {
+    definitions.push(
+      Object.freeze({
+        description:
+          "Test a draft filter spec against the real dataset before answering: how many people match, why a spec matches nobody (remarks), and a few real sample profiles. Sample is 1-10 rows. Use it to repair a spec that matches nobody or an over-broad pool, up to three times per turn.",
+        name: previewPeopleToolName,
+        parameters: previewPeopleToolJsonSchema as unknown as Record<
+          string,
+          unknown
+        >,
+        strict: true as const,
+      }),
+    );
+  }
+  if (config.explore !== unavailableSourcingExploreValues) {
+    definitions.push(
+      Object.freeze({
+        description:
+          'Learn this dataset\'s real vocabulary for a field before writing a filter on it: an empty query returns the most common values; a query stem (e.g. "founding") narrows to matching values. Use it for any kind-of-person phrase (a title, seniority word, industry or similar) before guessing a value. A field this dataset does not support for exploring answers unsupported_field -- proceed without it.',
+        name: exploreValuesToolName,
+        parameters: exploreValuesToolJsonSchema as unknown as Record<
+          string,
+          unknown
+        >,
+        strict: true as const,
+      }),
+    );
+  }
+  if (config.findCompanies !== unavailableSourcingFindCompanies) {
+    definitions.push(
+      Object.freeze({
+        description:
+          'Turn a kind of company ("high-growth startups", "recently funded", "top fintechs") into an explicit list of real companies, up to 1-25 rows, using this dataset\'s closed company field catalog. Use it only for a kind of company, never a named one -- resolve a named company instead. Choose concrete thresholds and state the definition you used. Call it at most once per turn.',
+        name: findCompaniesToolName,
+        parameters: findCompaniesToolJsonSchema as unknown as Record<
+          string,
+          unknown
+        >,
+        strict: true as const,
+      }),
+    );
+  }
+
+  // F12 (PRO-262): offered only when `resolve` is configured -- a web-found
+  // name nothing can confirm is useless, and this keeps "no Crust key ->
+  // byte-identical tool-free body" true when neither is configured.
+  const hostedWebSearch: SourcingChatHostedWebSearchTool | null =
+    config.resolve === unavailableSourcingResolve
+      ? null
+      : Object.freeze({
+          remainingCalls: () =>
+            Math.max(
+              0,
+              Math.min(
+                sourcingChatToolMaximumWebSearchesPerTurn -
+                  webSearchesUsedThisTurn,
+                sourcingChatToolMaximumCallsPerTurn - toolCallCount,
+              ),
+            ),
+        });
+
+  const toolSet: SourcingChatToolSet = Object.freeze({
+    definitions: Object.freeze(definitions),
     executeRound,
+    hostedWebSearch,
+    recordHostedRound,
   });
 
   return Object.freeze({
+    creditsUsedMilli: () => creditsUsedMilli,
     groundedCompanies: () => new Map(groundedCompanies),
     isStale: () => stale,
+    lastPreview: () => lastPreview,
     toolCallCount: () => toolCallCount,
     toolSet,
+    webSources: () => Object.freeze([...webSources.values()]),
   });
 }

@@ -13,6 +13,11 @@ import {
   syntheticInvestorAutocompleteResponse,
   syntheticTitleAutocompleteResponse,
 } from "../fixtures/crust/resolve-tool.ts";
+import {
+  syntheticExploreCurrentTitleEmptyQueryResponse,
+  syntheticExploreCurrentTitleFoundingQueryResponse,
+  syntheticExploreUnsupportedFieldResponse,
+} from "../fixtures/crust/explore-values.ts";
 
 const context = () =>
   Object.freeze({
@@ -184,5 +189,144 @@ describe("Crust search autocomplete", () => {
     expect(
       createCrustSearchAutocomplete({ apiKey: " ", fetchApi: fetch }),
     ).toBe(unavailableSearchAutocomplete);
+  });
+});
+
+describe("Crust explore values (F10, PRO-260)", () => {
+  it("sends an empty query with the higher limit and returns the most common values", async () => {
+    const fetchApi = vi.fn(async () =>
+      json([...syntheticExploreCurrentTitleEmptyQueryResponse]),
+    );
+    const port = createCrustSearchAutocomplete({
+      apiKey: "synthetic-key",
+      fetchApi: fetchApi as unknown as typeof fetch,
+    });
+    const outcome = await port.explore(
+      {
+        fieldPath: "experience.employment_details.current.title",
+        query: "",
+      },
+      context(),
+    );
+
+    expect(fetchApi).toHaveBeenCalledOnce();
+    const [url, init] = fetchApi.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe(crustPersonSearchAutocompleteUrl);
+    expect(JSON.parse(String(init.body))).toEqual({
+      field: "experience.employment_details.current.title",
+      limit: 25,
+      query: "",
+    });
+    expect(outcome).toMatchObject({
+      dispatched: true,
+      outcome: "accepted",
+      value: [...syntheticExploreCurrentTitleEmptyQueryResponse],
+    });
+  });
+
+  it("sends a non-empty query stem and returns its matching values", async () => {
+    const fetchApi = vi.fn(async () =>
+      json([...syntheticExploreCurrentTitleFoundingQueryResponse]),
+    );
+    const port = createCrustSearchAutocomplete({
+      apiKey: "synthetic-key",
+      fetchApi: fetchApi as unknown as typeof fetch,
+    });
+    const outcome = await port.explore(
+      {
+        fieldPath: "experience.employment_details.current.title",
+        query: "founding",
+      },
+      context(),
+    );
+
+    const [, init] = fetchApi.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      field: "experience.employment_details.current.title",
+      limit: 25,
+      query: "founding",
+    });
+    expect(outcome).toMatchObject({
+      dispatched: true,
+      outcome: "accepted",
+      value: [...syntheticExploreCurrentTitleFoundingQueryResponse],
+    });
+  });
+
+  it("reports a field outside the account's allowlist as an ordinary failed outcome, not a throw", async () => {
+    const fetchApi = vi.fn(async () =>
+      json(syntheticExploreUnsupportedFieldResponse, { status: 400 }),
+    );
+    const port = createCrustSearchAutocomplete({
+      apiKey: "synthetic-key",
+      fetchApi: fetchApi as unknown as typeof fetch,
+    });
+    await expect(
+      port.explore(
+        { fieldPath: "years_of_experience_raw", query: "" },
+        context(),
+      ),
+    ).resolves.toMatchObject({
+      dispatched: true,
+      errorCode: "provider_invalid_request",
+      outcome: "failed",
+    });
+  });
+
+  it("refuses a non-empty query failing the canonical wire-literal rule before any network call", async () => {
+    const fetchApi = vi.fn();
+    const port = createCrustSearchAutocomplete({
+      apiKey: "synthetic-key",
+      fetchApi: fetchApi as unknown as typeof fetch,
+    });
+    const outcome = await port.explore(
+      {
+        fieldPath: "experience.employment_details.current.title",
+        query: "bad|pipe",
+      },
+      context(),
+    );
+    expect(outcome).toMatchObject({
+      dispatched: false,
+      errorCode: "provider_invalid_request",
+      outcome: "failed",
+    });
+    expect(fetchApi).not.toHaveBeenCalled();
+  });
+
+  it("invalidates a nonzero-credit answer from this free endpoint", async () => {
+    const fetchApi = vi.fn(async () =>
+      json(["A"], { headers: { "x-credits-used": "0.03" } }),
+    );
+    const port = createCrustSearchAutocomplete({
+      apiKey: "synthetic-key",
+      fetchApi: fetchApi as unknown as typeof fetch,
+    });
+    await expect(
+      port.explore(
+        { fieldPath: "experience.employment_details.current.title", query: "" },
+        context(),
+      ),
+    ).resolves.toMatchObject({
+      dispatched: true,
+      errorCode: "provider_response_malformed",
+      outcome: "failed",
+    });
+  });
+
+  it("the unavailable port answers provider_not_configured", async () => {
+    await expect(
+      unavailableSearchAutocomplete.explore(
+        { fieldPath: "experience.employment_details.current.title", query: "" },
+        context(),
+      ),
+    ).resolves.toMatchObject({
+      dispatched: false,
+      errorCode: "provider_not_configured",
+      outcome: "failed",
+    });
   });
 });

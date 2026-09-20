@@ -56,10 +56,12 @@ const storedTurn = Object.freeze({
   errorCode: null,
   id: "33333333-3333-4333-8333-333333333333",
   memberMessage: "Find founding AEs",
+  preview: null,
   progressDetail: null,
   progressLabel: "drafting_filters",
   resultVersionId: versionId,
   status: "succeeded",
+  webSources: Object.freeze([]),
 });
 
 const storedApproval = Object.freeze({
@@ -179,10 +181,12 @@ describe("reading a stored strategy", () => {
           errorCode: null,
           id: "33333333-3333-4333-8333-333333333333",
           memberMessage: "Find founding AEs",
+          preview: null,
           progressDetail: null,
           progressLabel: "drafting_filters",
           resultVersionId: versionId,
           status: "succeeded",
+          webSources: [],
         },
       ],
     });
