@@ -452,3 +452,48 @@ export const findCompaniesToolJsonSchema = Object.freeze({
   required: ["filters", "limit"],
   type: "object",
 } as const);
+
+/**
+ * F12 (PRO-262): the agent's fifth and last tool of milestone C,
+ * `web_search`. Unlike `resolve`/`preview_people`/`explore_values`/
+ * `find_companies`, it is OpenAI's own **built-in** tool -- the same
+ * `{ external_web_access: true, type: "web_search" }` entry
+ * `openai-company-brain.ts` sends -- executed server-side inside one OpenAI
+ * response rather than routed through this codebase's tool executor. It
+ * finds a company *name* on the public web for a fact the Crustdata dataset
+ * cannot answer (an accelerator batch, an award list, recent news); every
+ * name it yields must still be confirmed by `resolve` before it can become a
+ * company id (owner decision, ticket acceptance), so this file declares only
+ * its name, per-turn cap and the shape of a consulted source -- there is no
+ * argument schema, because the model never calls it with arguments this
+ * codebase validates.
+ */
+export const webSearchToolName = "web_search" as const;
+
+export const sourcingChatToolMaximumWebSearchesPerTurn = 2 as const;
+export const sourcingChatMaximumWebSources = 10 as const;
+
+const maximumWebSourceUrlLength = 2_048;
+const maximumWebSourceTitleLength = 300;
+
+/**
+ * One consulted page, code-normalized (`normalizePublicSourceUrl` in
+ * `packages/domain`) before it is ever stored: `https:` only, bounded
+ * length, no credentials or fragment, no private/reserved host, never a
+ * LinkedIn profile page. Sources are pages the model's built-in search
+ * *consulted* (`web_search_call.action.sources`), not a per-claim citation
+ * list -- the same distinction `openai-company-brain.ts`'s own
+ * `consultedSources` draws (owner decision).
+ */
+export const sourcingChatWebSourceSchema = z
+  .object({
+    title: z.string().trim().min(1).max(maximumWebSourceTitleLength).nullable(),
+    url: z.url().max(maximumWebSourceUrlLength),
+  })
+  .strict();
+
+export type SourcingChatWebSource = z.infer<typeof sourcingChatWebSourceSchema>;
+
+export const sourcingChatWebSourcesSchema = z
+  .array(sourcingChatWebSourceSchema)
+  .max(sourcingChatMaximumWebSources);
