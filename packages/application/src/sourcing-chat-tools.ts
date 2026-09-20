@@ -1,7 +1,8 @@
 /**
  * F8 (PRO-258): the bounded executor behind the agent's `resolve` tool.
- * F9 (PRO-259) generalises it to a second tool, `preview_people`, and to
- * whatever subset of the two is actually configured.
+ * F9 (PRO-259) generalises it to a second tool, `preview_people`, F10
+ * (PRO-260) to a third, `explore_values`, and to whatever subset of the
+ * three is actually configured.
  *
  * Design split (`docs/plans/i-m-working-on-this-magical-adleman.md`): the
  * OpenAI adapter owns the round loop -- replay, `max_tool_calls`, the
@@ -24,6 +25,9 @@
  */
 
 import {
+  exploreValuesToolArgumentsSchema,
+  exploreValuesToolJsonSchema,
+  exploreValuesToolName,
   previewPeopleToolArgumentsSchema,
   previewPeopleToolJsonSchema,
   previewPeopleToolName,
@@ -33,6 +37,7 @@ import {
   sourcingChatToolMaximumCallsPerTurn,
   sourcingChatToolMaximumPreviewsPerTurn,
   sourcingChatToolMaximumQueriesPerTurn,
+  sourcingExplorableFieldKeys,
   sourcingSearchSpecSchema,
   type SourcingChatTurnPreview,
   type SourcingChatTurnPreviewSample,
@@ -40,6 +45,11 @@ import {
   type SourcingSearchSpec,
 } from "@provena/contracts";
 
+import {
+  unavailableSourcingExploreValues,
+  type SourcingExploreValuesCallContext,
+  type SourcingExploreValuesPort,
+} from "./sourcing-explore-values-port.ts";
 import {
   unavailableSourcingPeoplePreview,
   type SourcingPeoplePreviewCallContext,
@@ -85,7 +95,7 @@ export type SourcingChatToolExecutorResult =
     }>
   | Readonly<{ outcome: "stale" }>;
 
-/** What the OpenAI adapter is handed as `request.tools`: zero to two tool
+/** What the OpenAI adapter is handed as `request.tools`: zero to three tool
  * definitions plus the one entry point it drives once per round. */
 export type SourcingChatToolSet = Readonly<{
   definitions: readonly SourcingChatToolDefinition[];
@@ -114,7 +124,11 @@ export type SourcingChatToolExecutorPort = Readonly<{
       creditsUsedMilli: number;
       jobId: string;
       progressDetail: string | null;
-      progressLabel: "drafting_filters" | "looking_up" | "previewing_people";
+      progressLabel:
+        | "drafting_filters"
+        | "exploring_values"
+        | "looking_up"
+        | "previewing_people";
       toolCallCount: number;
     }>,
   ) => Promise<Readonly<{ outcome: "not_found" | "recorded" | "stale" }>>;
@@ -304,6 +318,7 @@ export function createSourcingChatToolExecutor(config: {
   readonly baseSpec: SourcingSearchSpec | null;
   readonly claim: Readonly<{ claimToken: string; jobId: string }>;
   readonly clock: Readonly<{ now: () => Date }>;
+  readonly explore: SourcingExploreValuesPort;
   readonly port: SourcingChatToolExecutorPort;
   readonly preview: SourcingPeoplePreviewPort;
   readonly resolve: SourcingResolvePort;
@@ -332,6 +347,15 @@ export function createSourcingChatToolExecutor(config: {
     return Object.freeze({
       correlationId: config.claim.jobId,
       deadline: new Date(config.clock.now().getTime() + 20_000),
+    });
+  }
+
+  function exploreCallContext(): SourcingExploreValuesCallContext {
+    // Same fixed, short per-call budget as `resolveCallContext` -- the Crust
+    // adapter itself caps at ten seconds regardless.
+    return Object.freeze({
+      correlationId: config.claim.jobId,
+      deadline: new Date(config.clock.now().getTime() + 10_000),
     });
   }
 
@@ -504,10 +528,59 @@ export function createSourcingChatToolExecutor(config: {
     });
   }
 
+  /** Resolve one `explore_values` call. Returns `null` only on a stale
+   * admission, which aborts the whole round and turn exactly like a resolve
+   * or preview call going stale. A field outside the provider's autocomplete
+   * allowlist is refused with no provider call at all -- a readable tool
+   * error the model reads and works around, never a turn failure. */
+  async function exploreOneCall(rawArguments: string): Promise<string | null> {
+    const parsedArguments = exploreValuesToolArgumentsSchema.safeParse(
+      safeJsonParse(rawArguments),
+    );
+    if (!parsedArguments.success) {
+      return toolResultText({ status: "invalid_arguments" });
+    }
+
+    const { field, query } = parsedArguments.data;
+    if (!(sourcingExplorableFieldKeys as readonly string[]).includes(field)) {
+      return toolResultText({
+        status: "unsupported_field",
+        supportedFields: sourcingExplorableFieldKeys,
+      });
+    }
+
+    const admission = await admit("autocomplete");
+    if (admission === "stale") return null;
+    if (admission !== "admitted") {
+      return toolResultText({ status: "unavailable" });
+    }
+
+    const outcome = await config.explore.exploreValues(
+      {
+        field: field as (typeof sourcingExplorableFieldKeys)[number],
+        query,
+      },
+      exploreCallContext(),
+    );
+
+    if (outcome.outcome === "rejected") {
+      return toolResultText({ status: "provider_rejected" });
+    }
+    if (outcome.outcome !== "answered") {
+      return toolResultText({ status: "unavailable" });
+    }
+
+    return toolResultText({ field, query, values: outcome.values });
+  }
+
   async function recordProgress(
     progress: Readonly<{
       progressDetail: string | null;
-      progressLabel: "drafting_filters" | "looking_up" | "previewing_people";
+      progressLabel:
+        | "drafting_filters"
+        | "exploring_values"
+        | "looking_up"
+        | "previewing_people";
     }>,
   ): Promise<boolean> {
     const result = await config.port.recordSourcingChatTurnProgress({
@@ -542,6 +615,9 @@ export function createSourcingChatToolExecutor(config: {
         return parsed.success ? parsed.data.queries : [];
       }),
     );
+    const roundHasExploreCall = calls.some(
+      (call) => call.name === exploreValuesToolName,
+    );
     const roundHasPreviewCall = calls.some(
       (call) => call.name === previewPeopleToolName,
     );
@@ -550,6 +626,15 @@ export function createSourcingChatToolExecutor(config: {
       const recorded = await recordProgress({
         progressDetail: boundedProgressDetail(roundQueryNames),
         progressLabel: "looking_up",
+      });
+      if (!recorded) {
+        stale = true;
+        return Object.freeze({ outcome: "stale" as const });
+      }
+    } else if (roundHasExploreCall) {
+      const recorded = await recordProgress({
+        progressDetail: null,
+        progressLabel: "exploring_values",
       });
       if (!recorded) {
         stale = true;
@@ -579,6 +664,27 @@ export function createSourcingChatToolExecutor(config: {
 
       if (call.name === previewPeopleToolName) {
         const output = await previewOneCall(call.rawArguments);
+        if (output === null) {
+          stale = true;
+          return Object.freeze({ outcome: "stale" as const });
+        }
+        outputs.push({ callId: call.callId, output });
+        continue;
+      }
+
+      if (call.name === exploreValuesToolName) {
+        // One explore call is one query for cap purposes (owner decision):
+        // it names exactly one field and one query, unlike `resolve`'s
+        // batched `queries` array.
+        if (queriesUsedThisTurn + 1 > sourcingChatToolMaximumQueriesPerTurn) {
+          outputs.push({
+            callId: call.callId,
+            output: toolResultText({ status: "cap_reached" }),
+          });
+          continue;
+        }
+        queriesUsedThisTurn += 1;
+        const output = await exploreOneCall(call.rawArguments);
         if (output === null) {
           stale = true;
           return Object.freeze({ outcome: "stale" as const });
@@ -662,6 +768,20 @@ export function createSourcingChatToolExecutor(config: {
           "Test a draft filter spec against the real dataset before answering: how many people match, why a spec matches nobody (remarks), and a few real sample profiles. Sample is 1-10 rows. Use it to repair a spec that matches nobody or an over-broad pool, up to three times per turn.",
         name: previewPeopleToolName,
         parameters: previewPeopleToolJsonSchema as unknown as Record<
+          string,
+          unknown
+        >,
+        strict: true as const,
+      }),
+    );
+  }
+  if (config.explore !== unavailableSourcingExploreValues) {
+    definitions.push(
+      Object.freeze({
+        description:
+          'Learn this dataset\'s real vocabulary for a field before writing a filter on it: an empty query returns the most common values; a query stem (e.g. "founding") narrows to matching values. Use it for any kind-of-person phrase (a title, seniority word, industry or similar) before guessing a value. A field this dataset does not support for exploring answers unsupported_field -- proceed without it.',
+        name: exploreValuesToolName,
+        parameters: exploreValuesToolJsonSchema as unknown as Record<
           string,
           unknown
         >,

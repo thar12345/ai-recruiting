@@ -6,6 +6,10 @@ import {
   type SourcingChatToolExecutorPort,
 } from "../src/sourcing-chat-tools.ts";
 import {
+  unavailableSourcingExploreValues,
+  type SourcingExploreValuesPort,
+} from "../src/sourcing-explore-values-port.ts";
+import {
   unavailableSourcingPeoplePreview,
   type SourcingPeoplePreviewPort,
 } from "../src/sourcing-people-preview-port.ts";
@@ -143,8 +147,32 @@ function previewingPort(
   });
 }
 
+function exploringPort(
+  overrides: Partial<SourcingExploreValuesPort> = {},
+): SourcingExploreValuesPort {
+  return Object.freeze({
+    exploreValues: vi.fn().mockResolvedValue({
+      outcome: "answered",
+      values: ["Founding Account Executive", "Account Executive"],
+    }),
+    ...overrides,
+  });
+}
+
+function exploreCall(
+  field: string = "current_title",
+  query: string | null = "founding",
+): SourcingChatToolCall {
+  return Object.freeze({
+    callId: `explore-${field}-${String(query)}-${Math.random().toString(36).slice(2)}`,
+    name: "explore_values",
+    rawArguments: JSON.stringify({ field, query }),
+  });
+}
+
 function executor(options?: {
   baseSpec?: SourcingSearchSpec | null;
+  explore?: Partial<SourcingExploreValuesPort>;
   port?: Partial<SourcingChatToolExecutorPort>;
   preview?: Partial<SourcingPeoplePreviewPort>;
   resolve?: Partial<SourcingResolvePort>;
@@ -153,6 +181,7 @@ function executor(options?: {
     baseSpec: options?.baseSpec ?? null,
     claim,
     clock,
+    explore: exploringPort(options?.explore),
     port: admittingPort(options?.port),
     preview: previewingPort(options?.preview),
     resolve: resolvingPort(options?.resolve),
@@ -160,23 +189,25 @@ function executor(options?: {
 }
 
 describe("tool definitions", () => {
-  it("offers both strict function tools when both ports are configured", () => {
+  it("offers all three strict function tools when every port is configured", () => {
     const tools = executor();
-    expect(tools.toolSet.definitions).toHaveLength(2);
+    expect(tools.toolSet.definitions).toHaveLength(3);
     expect(tools.toolSet.definitions.map((d) => d.name)).toEqual([
       "resolve",
       "preview_people",
+      "explore_values",
     ]);
     for (const definition of tools.toolSet.definitions) {
       expect(definition.strict).toBe(true);
     }
   });
 
-  it("offers no tools when both ports are the unavailable sentinel", () => {
+  it("offers no tools when every port is the unavailable sentinel", () => {
     const tools = createSourcingChatToolExecutor({
       baseSpec: null,
       claim,
       clock,
+      explore: unavailableSourcingExploreValues,
       port: admittingPort(),
       preview: unavailableSourcingPeoplePreview,
       resolve: unavailableSourcingResolve,
@@ -189,12 +220,28 @@ describe("tool definitions", () => {
       baseSpec: null,
       claim,
       clock,
+      explore: unavailableSourcingExploreValues,
       port: admittingPort(),
       preview: previewingPort(),
       resolve: unavailableSourcingResolve,
     });
     expect(tools.toolSet.definitions.map((d) => d.name)).toEqual([
       "preview_people",
+    ]);
+  });
+
+  it("offers only explore_values when only that port is configured", () => {
+    const tools = createSourcingChatToolExecutor({
+      baseSpec: null,
+      claim,
+      clock,
+      explore: exploringPort(),
+      port: admittingPort(),
+      preview: unavailableSourcingPeoplePreview,
+      resolve: unavailableSourcingResolve,
+    });
+    expect(tools.toolSet.definitions.map((d) => d.name)).toEqual([
+      "explore_values",
     ]);
   });
 });
@@ -685,5 +732,249 @@ describe("preview_people (F9, PRO-259)", () => {
 
     expect(result).toStrictEqual({ outcome: "stale" });
     expect(previewPeople).not.toHaveBeenCalled();
+  });
+});
+
+describe("explore_values (F10, PRO-260)", () => {
+  it("writes exploring_values progress with no detail", async () => {
+    const recordSourcingChatTurnProgress = vi
+      .fn()
+      .mockResolvedValue({ outcome: "recorded" });
+    const tools = executor({ port: { recordSourcingChatTurnProgress } });
+    await tools.toolSet.executeRound([exploreCall()]);
+
+    expect(recordSourcingChatTurnProgress).toHaveBeenNthCalledWith(1, {
+      claimToken: claim.claimToken,
+      creditsUsedMilli: 0,
+      jobId: claim.jobId,
+      progressDetail: null,
+      progressLabel: "exploring_values",
+      toolCallCount: 0,
+    });
+  });
+
+  it("prefers looking_up over exploring_values when both share a round", async () => {
+    const recordSourcingChatTurnProgress = vi
+      .fn()
+      .mockResolvedValue({ outcome: "recorded" });
+    const tools = executor({ port: { recordSourcingChatTurnProgress } });
+    await tools.toolSet.executeRound([
+      call("company", ["Ramp"]),
+      exploreCall(),
+    ]);
+
+    expect(recordSourcingChatTurnProgress).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ progressLabel: "looking_up" }),
+    );
+  });
+
+  it("prefers exploring_values over previewing_people when both share a round", async () => {
+    const recordSourcingChatTurnProgress = vi
+      .fn()
+      .mockResolvedValue({ outcome: "recorded" });
+    const tools = executor({ port: { recordSourcingChatTurnProgress } });
+    await tools.toolSet.executeRound([exploreCall(), previewCall()]);
+
+    expect(recordSourcingChatTurnProgress).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ progressLabel: "exploring_values" }),
+    );
+  });
+
+  it("calls the port with the field and query and returns the returned values", async () => {
+    const exploreValues = vi.fn().mockResolvedValue({
+      outcome: "answered",
+      values: ["Founding Account Executive", "Founding Engineer"],
+    });
+    const tools = executor({ explore: { exploreValues } });
+    const result = await tools.toolSet.executeRound([
+      exploreCall("current_title", "founding"),
+    ]);
+
+    expect(result.outcome).toBe("completed");
+    expect(exploreValues).toHaveBeenCalledWith(
+      { field: "current_title", query: "founding" },
+      expect.objectContaining({ correlationId: claim.jobId }),
+    );
+    if (result.outcome === "completed") {
+      expect(JSON.parse(result.outputs[0]!.output)).toEqual({
+        untrustedToolResult: {
+          field: "current_title",
+          query: "founding",
+          values: ["Founding Account Executive", "Founding Engineer"],
+        },
+      });
+    }
+  });
+
+  it("accepts a null query as the empty-query, most-common-values request", async () => {
+    const exploreValues = vi.fn().mockResolvedValue({
+      outcome: "answered",
+      values: ["Manager", "Director"],
+    });
+    const tools = executor({ explore: { exploreValues } });
+    await tools.toolSet.executeRound([exploreCall("current_title", null)]);
+
+    expect(exploreValues).toHaveBeenCalledWith(
+      { field: "current_title", query: null },
+      expect.objectContaining({ correlationId: claim.jobId }),
+    );
+  });
+
+  it("refuses a field outside the explorable allowlist with no provider call", async () => {
+    const exploreValues = vi.fn();
+    const tools = executor({ explore: { exploreValues } });
+    const result = await tools.toolSet.executeRound([
+      exploreCall("years_of_experience", null),
+    ]);
+
+    expect(result.outcome).toBe("completed");
+    if (result.outcome === "completed") {
+      const output = JSON.parse(result.outputs[0]!.output).untrustedToolResult;
+      expect(output.status).toBe("unsupported_field");
+      expect(output.supportedFields).toContain("current_title");
+      expect(output.supportedFields).not.toContain("years_of_experience");
+    }
+    expect(exploreValues).not.toHaveBeenCalled();
+  });
+
+  it("reports a provider rejection as a readable status rather than a turn failure", async () => {
+    const exploreValues = vi.fn().mockResolvedValue({ outcome: "rejected" });
+    const tools = executor({ explore: { exploreValues } });
+    const result = await tools.toolSet.executeRound([exploreCall()]);
+
+    expect(result.outcome).toBe("completed");
+    if (result.outcome === "completed") {
+      expect(JSON.parse(result.outputs[0]!.output)).toEqual({
+        untrustedToolResult: { status: "provider_rejected" },
+      });
+    }
+  });
+
+  it("reports an unavailable outcome as the generic unavailable status", async () => {
+    const exploreValues = vi.fn().mockResolvedValue({ outcome: "unavailable" });
+    const tools = executor({ explore: { exploreValues } });
+    const result = await tools.toolSet.executeRound([exploreCall()]);
+
+    expect(result.outcome).toBe("completed");
+    if (result.outcome === "completed") {
+      expect(JSON.parse(result.outputs[0]!.output)).toEqual({
+        untrustedToolResult: { status: "unavailable" },
+      });
+    }
+  });
+
+  it("refuses invalid arguments without calling the port, but still counts the call", async () => {
+    const exploreValues = vi.fn();
+    const tools = executor({ explore: { exploreValues } });
+    const result = await tools.toolSet.executeRound([
+      Object.freeze({
+        callId: "bad-explore",
+        name: "explore_values",
+        rawArguments: "not json",
+      }),
+    ]);
+
+    expect(result.outcome).toBe("completed");
+    if (result.outcome === "completed") {
+      expect(JSON.parse(result.outputs[0]!.output)).toEqual({
+        untrustedToolResult: { status: "invalid_arguments" },
+      });
+    }
+    expect(exploreValues).not.toHaveBeenCalled();
+    expect(tools.toolCallCount()).toBe(1);
+  });
+
+  it("refuses an empty-string query as invalid_arguments -- null is the only unscoped form", async () => {
+    const tools = executor();
+    const result = await tools.toolSet.executeRound([
+      Object.freeze({
+        callId: "empty-query",
+        name: "explore_values",
+        rawArguments: JSON.stringify({ field: "current_title", query: "" }),
+      }),
+    ]);
+
+    expect(result.outcome).toBe("completed");
+    if (result.outcome === "completed") {
+      expect(JSON.parse(result.outputs[0]!.output)).toEqual({
+        untrustedToolResult: { status: "invalid_arguments" },
+      });
+    }
+  });
+
+  it("admits the autocomplete endpoint through the shared gate", async () => {
+    const admitSourcingChatLookup = vi
+      .fn()
+      .mockResolvedValue({ outcome: "admitted" });
+    const tools = executor({ port: { admitSourcingChatLookup } });
+    await tools.toolSet.executeRound([exploreCall()]);
+
+    expect(admitSourcingChatLookup).toHaveBeenCalledWith(
+      expect.objectContaining({ endpoint: "autocomplete" }),
+    );
+  });
+
+  it("reports unavailable to the model when the gate answers waiting, without aborting the loop", async () => {
+    const admitSourcingChatLookup = vi
+      .fn()
+      .mockResolvedValue({ outcome: "waiting" });
+    const exploreValues = vi.fn();
+    const tools = executor({
+      explore: { exploreValues },
+      port: { admitSourcingChatLookup },
+    });
+    const result = await tools.toolSet.executeRound([exploreCall()]);
+
+    expect(result.outcome).toBe("completed");
+    if (result.outcome === "completed") {
+      expect(JSON.parse(result.outputs[0]!.output)).toEqual({
+        untrustedToolResult: { status: "unavailable" },
+      });
+    }
+    expect(exploreValues).not.toHaveBeenCalled();
+  });
+
+  it("aborts the whole round and turn when admission reports the claim is stale", async () => {
+    const admitSourcingChatLookup = vi
+      .fn()
+      .mockResolvedValue({ outcome: "stale" });
+    const tools = executor({ port: { admitSourcingChatLookup } });
+    const result = await tools.toolSet.executeRound([exploreCall()]);
+
+    expect(result).toStrictEqual({ outcome: "stale" });
+    expect(tools.isStale()).toBe(true);
+  });
+
+  it("is refused as cap_reached once other tool calls have already spent the shared twenty-five query cap", async () => {
+    // Two resolve calls of ten queries each plus one of five spend exactly
+    // 25 queries across only three calls, leaving the eight-call cap
+    // nowhere near reached -- so a fourth call's cap_reached here can only
+    // be the shared query cap, proving explore_values draws from the same
+    // budget as resolve rather than one of its own.
+    const tenQueries = (label: string) =>
+      Array.from({ length: 10 }, (_, index) => `${label} ${index}`);
+    const fiveQueries = Array.from(
+      { length: 5 },
+      (_, index) => `Extra ${index}`,
+    );
+    const exploreValues = vi.fn();
+    const tools = executor({ explore: { exploreValues } });
+    const result = await tools.toolSet.executeRound([
+      call("title", tenQueries("First")),
+      call("title", tenQueries("Second")),
+      call("title", fiveQueries),
+      exploreCall(),
+    ]);
+
+    expect(result.outcome).toBe("completed");
+    if (result.outcome === "completed") {
+      expect(result.outputs).toHaveLength(4);
+      expect(JSON.parse(result.outputs[3]!.output)).toEqual({
+        untrustedToolResult: { status: "cap_reached" },
+      });
+    }
+    expect(exploreValues).not.toHaveBeenCalled();
   });
 });

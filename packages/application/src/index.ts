@@ -1677,6 +1677,13 @@ export {
   type SourcingPeoplePreviewRequest,
 } from "./sourcing-people-preview-port.ts";
 export {
+  unavailableSourcingExploreValues,
+  type SourcingExploreValuesCallContext,
+  type SourcingExploreValuesOutcome,
+  type SourcingExploreValuesPort,
+  type SourcingExploreValuesRequest,
+} from "./sourcing-explore-values-port.ts";
+export {
   loadSourcingRunResultsPage,
   requestSourcingRun,
   runSourcingRun,

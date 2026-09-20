@@ -28,6 +28,10 @@ import {
   type SourcingChatToolSet,
 } from "./sourcing-chat-tools.ts";
 import {
+  unavailableSourcingExploreValues,
+  type SourcingExploreValuesPort,
+} from "./sourcing-explore-values-port.ts";
+import {
   unavailableSourcingPeoplePreview,
   type SourcingPeoplePreviewPort,
 } from "./sourcing-people-preview-port.ts";
@@ -42,10 +46,11 @@ import {
 } from "./sourcing-resolve-port.ts";
 import { renderSourcingStrategyText } from "./sourcing-workspace.ts";
 
-/** The two tool ports a turn may exercise. Either or both may be the
+/** The three tool ports a turn may exercise. Any or all may be the
  * unavailable sentinel; `runSourcingChatTurn` offers the agent no tool loop
- * at all only when both are. */
+ * at all only when every one is. */
 export type SourcingChatTurnTools = Readonly<{
+  explore: SourcingExploreValuesPort;
   preview: SourcingPeoplePreviewPort;
   resolve: SourcingResolvePort;
 }>;
@@ -103,6 +108,7 @@ export const sourcingChatTurnProgressLabels = [
   "queued",
   "drafting_filters",
   "looking_up",
+  "exploring_values",
   "previewing_people",
 ] as const;
 
@@ -240,9 +246,10 @@ export type AdmitSourcingChatLookupPortResult = Readonly<{
 }>;
 
 /** F8. Worker-only: records the tool loop's current progress -- `looking_up`
- * plus a bounded, sanitized detail string, `previewing_people` (F9, no
- * detail) or `drafting_filters` with none -- and monotonically advances the
- * turn's `tool_call_count` and `credits_used_milli`. */
+ * plus a bounded, sanitized detail string, `previewing_people` (F9),
+ * `exploring_values` (F10, no detail) or `drafting_filters` with none -- and
+ * monotonically advances the turn's `tool_call_count` and
+ * `credits_used_milli`. */
 export type RecordSourcingChatTurnProgressCommand = Readonly<{
   claimToken: string;
   /** F9 (PRO-259). The running total this attempt has spent so far;
@@ -253,7 +260,7 @@ export type RecordSourcingChatTurnProgressCommand = Readonly<{
   progressDetail: string | null;
   progressLabel: Extract<
     SourcingChatTurnProgressLabel,
-    "drafting_filters" | "looking_up" | "previewing_people"
+    "drafting_filters" | "exploring_values" | "looking_up" | "previewing_people"
   >;
   toolCallCount: number;
 }>;
@@ -590,16 +597,18 @@ export async function runSourcingChatTurn(
   const { claim } = claimed;
   const basePreviousSpec = parsedBaseSpec(claim.baseSpec);
 
-  // Null exactly when both tool ports are unavailable (owner decision 4):
-  // the tool-free path, byte-identical to F4's request body and behaviour.
+  // Null exactly when every tool port is unavailable (owner decision 4): the
+  // tool-free path, byte-identical to F4's request body and behaviour.
   const executor =
     tools.resolve === unavailableSourcingResolve &&
-    tools.preview === unavailableSourcingPeoplePreview
+    tools.preview === unavailableSourcingPeoplePreview &&
+    tools.explore === unavailableSourcingExploreValues
       ? null
       : createSourcingChatToolExecutor({
           baseSpec: basePreviousSpec,
           claim: { claimToken: claim.claimToken, jobId: claim.jobId },
           clock,
+          explore: tools.explore,
           port,
           preview: tools.preview,
           resolve: tools.resolve,

@@ -4,6 +4,7 @@ import {
   requestSourcingChatTurn,
   runSourcingChatTurn,
   sourcingChatTurnErrorCodes,
+  unavailableSourcingExploreValues,
   unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
   type RequestSourcingChatTurnCommand,
@@ -11,6 +12,7 @@ import {
   type SourcingChatAgentPort,
   type SourcingChatTurnClaim,
   type SourcingChatTurnPort,
+  type SourcingExploreValuesPort,
   type SourcingPeoplePreviewPort,
   type SourcingResolvePort,
 } from "../src/index.ts";
@@ -230,6 +232,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted(validSpec, ["Assumed Ramp means the company Ramp."])),
       {
+        explore: unavailableSourcingExploreValues,
         preview: unavailableSourcingPeoplePreview,
         resolve: unavailableSourcingResolve,
       },
@@ -285,6 +288,7 @@ describe("running a sourcing chat turn", () => {
         }),
       ),
       {
+        explore: unavailableSourcingExploreValues,
         preview: unavailableSourcingPeoplePreview,
         resolve: unavailableSourcingResolve,
       },
@@ -324,6 +328,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted(specWithUnknownCompanyId)),
       {
+        explore: unavailableSourcingExploreValues,
         preview: unavailableSourcingPeoplePreview,
         resolve: unavailableSourcingResolve,
       },
@@ -367,6 +372,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted(specWithKnownCompanyId)),
       {
+        explore: unavailableSourcingExploreValues,
         preview: unavailableSourcingPeoplePreview,
         resolve: unavailableSourcingResolve,
       },
@@ -392,6 +398,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted(emptySpec)),
       {
+        explore: unavailableSourcingExploreValues,
         preview: unavailableSourcingPeoplePreview,
         resolve: unavailableSourcingResolve,
       },
@@ -423,6 +430,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted()),
       {
+        explore: unavailableSourcingExploreValues,
         preview: unavailableSourcingPeoplePreview,
         resolve: unavailableSourcingResolve,
       },
@@ -439,6 +447,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted({ not: "a valid spec" })),
       {
+        explore: unavailableSourcingExploreValues,
         preview: unavailableSourcingPeoplePreview,
         resolve: unavailableSourcingResolve,
       },
@@ -466,6 +475,7 @@ describe("running a sourcing chat turn", () => {
         retryable: true,
       }),
       {
+        explore: unavailableSourcingExploreValues,
         preview: unavailableSourcingPeoplePreview,
         resolve: unavailableSourcingResolve,
       },
@@ -492,6 +502,7 @@ describe("running a sourcing chat turn", () => {
         retryable: false,
       }),
       {
+        explore: unavailableSourcingExploreValues,
         preview: unavailableSourcingPeoplePreview,
         resolve: unavailableSourcingResolve,
       },
@@ -510,6 +521,7 @@ describe("running a sourcing chat turn", () => {
       database,
       throwing,
       {
+        explore: unavailableSourcingExploreValues,
         preview: unavailableSourcingPeoplePreview,
         resolve: unavailableSourcingResolve,
       },
@@ -534,6 +546,7 @@ describe("running a sourcing chat turn", () => {
       database,
       Object.freeze({ respond }),
       {
+        explore: unavailableSourcingExploreValues,
         preview: unavailableSourcingPeoplePreview,
         resolve: unavailableSourcingResolve,
       },
@@ -565,6 +578,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted()),
       {
+        explore: unavailableSourcingExploreValues,
         preview: unavailableSourcingPeoplePreview,
         resolve: unavailableSourcingResolve,
       },
@@ -581,6 +595,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted()),
       {
+        explore: unavailableSourcingExploreValues,
         preview: unavailableSourcingPeoplePreview,
         resolve: unavailableSourcingResolve,
       },
@@ -636,6 +651,18 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     });
   }
 
+  function explorePort(
+    overrides: Partial<SourcingExploreValuesPort> = {},
+  ): SourcingExploreValuesPort {
+    return Object.freeze({
+      exploreValues: vi.fn().mockResolvedValue({
+        outcome: "answered",
+        values: ["Founding Account Executive"],
+      }),
+      ...overrides,
+    });
+  }
+
   /** A fake agent that drives one tool round through `request.tools` before
    * answering with a spec, the way the real OpenAI adapter's loop would. */
   function toolUsingAgent(spec: unknown): SourcingChatAgentPort {
@@ -665,7 +692,11 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     const result = await runSourcingChatTurn(
       database,
       toolUsingAgent(specWithToolGroundedId),
-      { preview: unavailableSourcingPeoplePreview, resolve: resolvePort() },
+      {
+        explore: unavailableSourcingExploreValues,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
       ids.job,
       clock,
     );
@@ -680,7 +711,11 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     await runSourcingChatTurn(
       database,
       toolUsingAgent(specWithToolGroundedId),
-      { preview: unavailableSourcingPeoplePreview, resolve: resolvePort() },
+      {
+        explore: unavailableSourcingExploreValues,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
       ids.job,
       clock,
     );
@@ -712,6 +747,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       database,
       toolUsingAgent(twoRamps),
       {
+        explore: unavailableSourcingExploreValues,
         preview: unavailableSourcingPeoplePreview,
         resolve: resolvePort({
           resolveCompanies: vi.fn().mockResolvedValue({
@@ -770,7 +806,11 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     const result = await runSourcingChatTurn(
       database,
       agent(drafted(specWithUngroundedId)),
-      { preview: unavailableSourcingPeoplePreview, resolve: resolvePort() },
+      {
+        explore: unavailableSourcingExploreValues,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
       ids.job,
       clock,
     );
@@ -781,13 +821,14 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     );
   });
 
-  it("offers no tools to the agent when the resolve port is unavailable (tool-free fallback)", async () => {
+  it("offers no tools to the agent when every tool port is unavailable (tool-free fallback)", async () => {
     const database = port();
     const respond = vi.fn().mockResolvedValue(drafted());
     await runSourcingChatTurn(
       database,
       Object.freeze({ respond }),
       {
+        explore: unavailableSourcingExploreValues,
         preview: unavailableSourcingPeoplePreview,
         resolve: unavailableSourcingResolve,
       },
@@ -806,7 +847,11 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     await runSourcingChatTurn(
       database,
       Object.freeze({ respond }),
-      { preview: unavailableSourcingPeoplePreview, resolve: resolvePort() },
+      {
+        explore: unavailableSourcingExploreValues,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
       ids.job,
       clock,
     );
@@ -816,6 +861,32 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
         tools: expect.objectContaining({
           definitions: expect.arrayContaining([
             expect.objectContaining({ name: "resolve" }),
+          ]),
+        }),
+      }),
+    );
+  });
+
+  it("offers the tool to the agent when a real explore port is configured", async () => {
+    const database = port();
+    const respond = vi.fn().mockResolvedValue(drafted());
+    await runSourcingChatTurn(
+      database,
+      Object.freeze({ respond }),
+      {
+        explore: explorePort(),
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(respond).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tools: expect.objectContaining({
+          definitions: expect.arrayContaining([
+            expect.objectContaining({ name: "explore_values" }),
           ]),
         }),
       }),
@@ -849,7 +920,11 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     const result = await runSourcingChatTurn(
       staleDatabase,
       staleAgent,
-      { preview: unavailableSourcingPeoplePreview, resolve: resolvePort() },
+      {
+        explore: unavailableSourcingExploreValues,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
       ids.job,
       clock,
     );
@@ -925,7 +1000,11 @@ describe("preview_people's filters-equality rule (F9, PRO-259)", () => {
     await runSourcingChatTurn(
       database,
       previewingAgent(validSpec),
-      { preview: previewPort(), resolve: unavailableSourcingResolve },
+      {
+        explore: unavailableSourcingExploreValues,
+        preview: previewPort(),
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -962,7 +1041,11 @@ describe("preview_people's filters-equality rule (F9, PRO-259)", () => {
     await runSourcingChatTurn(
       database,
       previewingAgent(validSpec, differentSpec),
-      { preview: previewPort(), resolve: unavailableSourcingResolve },
+      {
+        explore: unavailableSourcingExploreValues,
+        preview: previewPort(),
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -997,7 +1080,11 @@ describe("preview_people's filters-equality rule (F9, PRO-259)", () => {
     await runSourcingChatTurn(
       database,
       Object.freeze({ respond }),
-      { preview: previewPort(), resolve: unavailableSourcingResolve },
+      {
+        explore: unavailableSourcingExploreValues,
+        preview: previewPort(),
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
@@ -1013,7 +1100,11 @@ describe("preview_people's filters-equality rule (F9, PRO-259)", () => {
     await runSourcingChatTurn(
       database,
       Object.freeze({ respond }),
-      { preview: previewPort(), resolve: unavailableSourcingResolve },
+      {
+        explore: unavailableSourcingExploreValues,
+        preview: previewPort(),
+        resolve: unavailableSourcingResolve,
+      },
       ids.job,
       clock,
     );
