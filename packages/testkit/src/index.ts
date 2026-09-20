@@ -23,6 +23,11 @@ export {
   type SourcingPeoplePreviewFakeScenario,
 } from "./sourcing-people-preview-fakes.ts";
 export {
+  FakeSourcingExploreValues,
+  sourcingExploreValuesFakeFoundingTitles,
+  type SourcingExploreValuesFakeScenario,
+} from "./sourcing-explore-values-fakes.ts";
+export {
   FakeMessageDrafter,
   FakeReplyClassifier,
   FakeSendingReplyPort,

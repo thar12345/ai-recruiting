@@ -3,20 +3,22 @@ import { randomUUID } from "node:crypto";
 import {
   loadSourcingWorkspace,
   requestSourcingChatTurn,
+  unavailableSourcingExploreValues,
   unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
   type SourcingChatAgentRequest,
-  type SourcingPeoplePreviewPort,
-  type SourcingResolvePort,
+  type SourcingChatTurnTools,
 } from "@provena/application";
 import { createDatabase, type Database } from "@provena/database";
 import {
   fakeResolvedCompanies,
+  FakeSourcingExploreValues,
   FakeSourcingPeoplePreview,
   FakeSourcingResolve,
   RecordingEventPublisher,
+  sourcingExploreValuesFakeFoundingTitles,
 } from "@provena/testkit";
 import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
@@ -171,15 +173,17 @@ async function runWorkerOnce(
   worker: Database,
   agent: SourcingChatAgentPort,
   envelope: unknown,
-  resolve: SourcingResolvePort = unavailableSourcingResolve,
-  preview: SourcingPeoplePreviewPort = unavailableSourcingPeoplePreview,
+  tools: Partial<SourcingChatTurnTools> = {},
 ) {
   const workerFunction = createRespondSourcingChat(
     new Inngest({ id: "local-sourcing-chat-worker", isDev: true }),
     worker,
     agent,
-    resolve,
-    preview,
+    {
+      explore: tools.explore ?? unavailableSourcingExploreValues,
+      preview: tools.preview ?? unavailableSourcingPeoplePreview,
+      resolve: tools.resolve ?? unavailableSourcingResolve,
+    },
   );
   return new InngestTestEngine({ function: workerFunction }).execute({
     events: [
@@ -538,7 +542,7 @@ async function exercise(
     worker,
     resolvingAgent,
     resolvePublication.envelope,
-    fakeResolve,
+    { resolve: fakeResolve },
   );
   if (resolveCompleted.error !== undefined) fail();
 
@@ -634,7 +638,7 @@ async function exercise(
     worker,
     hallucinatingAgent,
     ungroundedPublication.envelope,
-    new FakeSourcingResolve(),
+    { resolve: new FakeSourcingResolve() },
   );
   if (ungroundedCompleted.error !== undefined) fail();
 
@@ -764,8 +768,7 @@ async function exercise(
     worker,
     previewingAgent,
     previewPublication.envelope,
-    new FakeSourcingResolve(),
-    fakePreview,
+    { preview: fakePreview, resolve: new FakeSourcingResolve() },
   );
   if (previewCompleted.error !== undefined) fail();
 
@@ -862,8 +865,10 @@ async function exercise(
     worker,
     changedMindAgent,
     discardPublication.envelope,
-    new FakeSourcingResolve(),
-    new FakeSourcingPeoplePreview("accepted"),
+    {
+      preview: new FakeSourcingPeoplePreview("accepted"),
+      resolve: new FakeSourcingResolve(),
+    },
   );
   if (discardCompleted.error !== undefined) fail();
 
@@ -936,12 +941,123 @@ async function exercise(
     worker,
     previewHungryAgent,
     cappedPublication.envelope,
-    new FakeSourcingResolve(),
-    fakeCapPreview,
+    { preview: fakeCapPreview, resolve: new FakeSourcingResolve() },
   );
   if (cappedCompleted.error !== undefined) fail();
   if (fourthPreviewStatus !== "cap_reached") fail();
   if (fakeCapPreview.requests.length !== 3) fail();
+
+  // ---- F10 (PRO-260): a turn whose fake agent drives the real tool loop
+  // against a fake explore_values port, proving the saved title filter's
+  // values came from the tool's own returned vocabulary -- never a guess. ----
+  const exploreRequested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Find founding AEs",
+    roleId: input.roleId,
+  });
+  if (!exploreRequested.ok) fail();
+  const explorePublisher = new RecordingEventPublisher();
+  const exploreDispatched = await scanGenericDispatcher(
+    worker,
+    explorePublisher,
+  );
+  if (exploreDispatched.error !== undefined) fail();
+  const explorePublication = explorePublisher.published.find(
+    (event) => event.externalEventId === exploreRequested.turn.outboxEventId,
+  );
+  if (explorePublication === undefined) fail();
+
+  const fakeExplore = new FakeSourcingExploreValues();
+  const exploringAgent: SourcingChatAgentPort = Object.freeze({
+    respond: async (request: SourcingChatAgentRequest) => {
+      if (request.tools === null) throw new Error("expected tools");
+      const callId = "explore-call-1";
+      const outcome = await request.tools.executeRound([
+        Object.freeze({
+          callId,
+          name: "explore_values",
+          rawArguments: JSON.stringify({
+            field: "current_title",
+            query: "founding",
+          }),
+        }),
+      ]);
+      if (outcome.outcome !== "completed") {
+        throw new Error("expected completed");
+      }
+      const raw = outcome.outputs.find((o) => o.callId === callId)?.output;
+      const parsed = JSON.parse(raw ?? "{}") as {
+        untrustedToolResult?: { values?: readonly string[] };
+      };
+      const values = parsed.untrustedToolResult?.values ?? [];
+      if (values.length === 0) throw new Error("expected explored values");
+      return Object.freeze({
+        assumptions: Object.freeze([]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply: `I searched for these exact titles: ${values.join(", ")}.`,
+        spec: Object.freeze({
+          filters: Object.freeze([
+            Object.freeze({
+              companyIds: null,
+              field: "current_title",
+              max: null,
+              min: null,
+              mode: "include",
+              radiusKm: null,
+              values: Object.freeze([...values]),
+            }),
+          ]),
+          ranking: Object.freeze([]),
+          sort: "stable",
+        }),
+      });
+    },
+  });
+
+  const exploreCompleted = await runWorkerOnce(
+    worker,
+    exploringAgent,
+    explorePublication.envelope,
+    { explore: fakeExplore, resolve: new FakeSourcingResolve() },
+  );
+  if (exploreCompleted.error !== undefined) fail();
+
+  const exploreSettled = await owner.query<{
+    filters_json: unknown;
+    tool_call_count: number;
+    turn_status: string;
+  }>(
+    `select
+       turn_row.status as turn_status,
+       turn_row.tool_call_count,
+       version_row.filters_json
+     from app.sourcing_chat_turns as turn_row
+     left join app.strategy_versions as version_row
+       on version_row.id = turn_row.result_version_id
+     where turn_row.id = $1::uuid`,
+    [exploreRequested.turn.turnId],
+  );
+  const exploreRow = exploreSettled.rows[0];
+  const exploreFilters = isRecord(exploreRow?.filters_json)
+    ? exploreRow.filters_json.filters
+    : undefined;
+  if (
+    exploreRow?.turn_status !== "succeeded" ||
+    exploreRow.tool_call_count !== 1 ||
+    !Array.isArray(exploreFilters) ||
+    exploreFilters[0]?.field !== "current_title" ||
+    JSON.stringify(exploreFilters[0]?.values) !==
+      JSON.stringify(sourcingExploreValuesFakeFoundingTitles)
+  ) {
+    fail();
+  }
+  if (fakeExplore.requests.length !== 1) fail();
 }
 
 async function removeFixture(owner: Client, input: ChatFixture): Promise<void> {

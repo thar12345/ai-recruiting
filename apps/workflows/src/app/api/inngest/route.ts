@@ -88,6 +88,7 @@ import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-p
 import { createSourcingRunSearch } from "../../../lib/sourcing-run-search";
 import { createSourcingChatResolve } from "../../../lib/sourcing-chat-resolve";
 import { createSourcingChatPreview } from "../../../lib/sourcing-chat-preview";
+import { createSourcingChatExplore } from "../../../lib/sourcing-chat-explore";
 import {
   createSendingDayControlRunner,
   createSendingDayProvider,
@@ -144,6 +145,7 @@ function createHandlers(config: WorkflowsConfig) {
   const sourcingRunSearch = createSourcingRunSearch(config);
   const sourcingChatResolve = createSourcingChatResolve(config);
   const sourcingChatPreview = createSourcingChatPreview(config);
+  const sourcingChatExplore = createSourcingChatExplore(config);
   const replyClassifier = createTriageClassifierAiPort(config);
   const messageDrafter = createTriageMessageDrafterAiPort(config);
   const triageReplySendAvailable = isTriageReplySendAvailable(config);
@@ -309,13 +311,11 @@ function createHandlers(config: WorkflowsConfig) {
           campaignCopyDrafter,
           campaignBodySanitizer,
         ),
-        createRespondSourcingChat(
-          client,
-          database,
-          sourcingChatAgent,
-          sourcingChatResolve,
-          sourcingChatPreview,
-        ),
+        createRespondSourcingChat(client, database, sourcingChatAgent, {
+          explore: sourcingChatExplore,
+          preview: sourcingChatPreview,
+          resolve: sourcingChatResolve,
+        }),
         createExecuteSourcingRun(client, database, sourcingRunSearch),
         createAcceptReply(
           client,

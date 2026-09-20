@@ -25,6 +25,11 @@ export type SourcingChatFakeScenario =
    * then answers with that exact same spec -- F9's provider-free proof that
    * a kept preview's compiled filters equal the final saved spec's own. */
   | "previews"
+  /** Drives one `explore_values(current_title, "founding")` call, then
+   * answers with a title filter built from the exact values the tool
+   * returned -- F10's provider-free proof that the agent's real vocabulary
+   * lookup, not a guess, produced the persisted filter. */
+  | "explores"
   | Readonly<{
       errorCode: SourcingChatTurnFailureCode;
       kind: "failure";
@@ -60,7 +65,7 @@ const cannedSpec = Object.freeze({
 function output(
   scenario: Exclude<
     SourcingChatFakeScenario,
-    { kind: "failure" } | "resolves" | "previews"
+    { kind: "failure" } | "resolves" | "previews" | "explores"
   >,
 ): unknown {
   switch (scenario) {
@@ -94,6 +99,26 @@ const previewedSpec = Object.freeze({
   ranking: Object.freeze([]),
   sort: "stable",
 });
+
+/** The spec an "explores" scenario builds once the tool's real values are
+ * known: a title filter naming exactly the values the tool returned. */
+function exploredSpec(values: readonly string[]): unknown {
+  return Object.freeze({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze([...values]),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable",
+  });
+}
 
 /** The spec a "resolves" scenario returns, once `companyId` is known: one
  * `past_company` filter grounded through the real tool loop. */
@@ -227,6 +252,51 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
             ? "I set up a search for founding account executives."
             : `I set up a search for founding account executives -- about ${String(matchCount)} people match.`,
         spec: previewedSpec,
+      }) satisfies SourcingChatAgentOutcome;
+    }
+
+    if (scenario === "explores") {
+      if (request.tools === null) {
+        return Object.freeze({
+          errorCode: "configuration_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: false,
+        });
+      }
+      const callId = "fake-explore-call-1";
+      const outputs = await request.tools.executeRound([
+        Object.freeze({
+          callId,
+          name: "explore_values",
+          rawArguments: JSON.stringify({
+            field: "current_title",
+            query: "founding",
+          }),
+        }),
+      ]);
+      if (outputs.outcome === "stale") {
+        return Object.freeze({
+          errorCode: "provider_unavailable" as const,
+          outcome: "failed" as const,
+          retryable: true,
+        });
+      }
+      const parsed = JSON.parse(
+        outputs.outputs.find((entry) => entry.callId === callId)?.output ??
+          "{}",
+      ) as { untrustedToolResult?: { values?: readonly string[] } };
+      const values = parsed.untrustedToolResult?.values ?? [];
+      return Object.freeze({
+        assumptions: Object.freeze([]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        reply:
+          values.length === 0
+            ? "I could not find a real title for that."
+            : `I set up a search for these exact titles: ${values.join(", ")}.`,
+        spec: values.length === 0 ? null : exploredSpec(values),
       }) satisfies SourcingChatAgentOutcome;
     }
 

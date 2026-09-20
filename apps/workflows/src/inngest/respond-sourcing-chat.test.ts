@@ -5,6 +5,7 @@ import { Inngest } from "inngest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  unavailableSourcingExploreValues,
   unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
   type SourcingChatTurnPort,
@@ -101,8 +102,11 @@ function workflow(
     new Inngest({ id: "respond-sourcing-chat-test", isDev: true }),
     db,
     agent,
-    unavailableSourcingResolve,
-    unavailableSourcingPeoplePreview,
+    {
+      explore: unavailableSourcingExploreValues,
+      preview: unavailableSourcingPeoplePreview,
+      resolve: unavailableSourcingResolve,
+    },
   );
   return { agent, engine: new InngestTestEngine({ function: fn }) };
 }
