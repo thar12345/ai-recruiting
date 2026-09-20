@@ -139,7 +139,11 @@ async function prepare(
   if (prepared === null) throw new Error("Synthetic preparation refused");
   return prepared;
 }
-function safety(): SendingDaySafety {
+type GeneralSafety = Extract<
+  SendingDaySafety,
+  { verifiedCapabilities: readonly unknown[] }
+>;
+function safety(): GeneralSafety {
   return {
     verifiedCapabilities: [...sendingDayProofRequirements],
     countsComplete: true,
@@ -168,6 +172,7 @@ function snapshot(
     mailboxEmails: [s.mailboxEmail],
     dailyLimit: s.totalAllowance,
     dailyMaxLeads: 30,
+    evergreen: false,
     day: {
       policyDay: s.policyDay,
       timezone: s.policy.timeZone,
@@ -381,7 +386,7 @@ async function harness(
     setMode: (next: typeof mode) => {
       mode = next;
     },
-    setSafety: (next: Partial<SendingDaySafety>) => {
+    setSafety: (next: Partial<GeneralSafety>) => {
       safe = { ...safe, ...next };
     },
     getSafety: () => safe,
@@ -910,6 +915,8 @@ describe("unknown dispatch and settlement remain distinct", () => {
     { status: "completed", rawStatus: 3 },
     { dailyLimit: 9 },
     { dailyMaxLeads: 29 },
+    { evergreen: true },
+    { evergreen: null },
     { day: null },
     { sequences: null },
     { stopOnReply: false },
@@ -1371,4 +1378,114 @@ describe("unavailable current safety does not erase old liability", () => {
       expect(h.days.loadNext).toHaveBeenCalledOnce();
     },
   );
+});
+
+describe("explicit scoped authority in the ordinary day worker", () => {
+  async function scopedHarness(change: Record<string, unknown> = {}) {
+    const original = source();
+    const first = original.copy.steps[0]!;
+    const second = original.copy.steps[1]!;
+    const value = {
+      ...original,
+      copy: {
+        ...original.copy,
+        steps: [
+          first,
+          { ...second, dayOffset: 1 },
+          { ...second, id: id(13), position: 3, dayOffset: 2 },
+        ],
+      },
+    };
+    const h = await harness({ source: value });
+    const load = vi.mocked(h.days.loadNext).getMockImplementation()!;
+    vi.mocked(h.days.loadNext).mockImplementation(async (request) => {
+      const loaded = await load(request);
+      if (loaded.outcome !== "control" || loaded.safety === null) return loaded;
+      const { verifiedCapabilities: _capabilities, ...ordinary } =
+        loaded.safety;
+      void _capabilities;
+      const scopedAuthority = {
+        kind: "scoped_acceptance_v1",
+        grantId: id(200),
+        generation: 1,
+        campaignId: id(3),
+        providerCampaignId: id(2),
+        sendingInboxId: id(6),
+        providerConnectionId: id(7),
+        sourceVersionId: id(10),
+        payloadSha256: h.prepared[0]!.serialization!.payloadSha256,
+        memberIds: [id(201), id(202), id(203)],
+        policyDay: value.policyDay,
+        opensAt: Date.parse("2026-09-14T13:00:00Z"),
+        closesAt: Date.parse("2026-09-14T21:00:00Z"),
+        validUntil: Date.parse("2026-09-16T21:00:00Z"),
+        totalAllowance: 10,
+        lifetimeLiabilityLimit: 9,
+        ...change,
+      };
+      return {
+        ...loaded,
+        safety: { ...ordinary, scopedAuthority },
+      } as SendingDayControlStep;
+    });
+    return h;
+  }
+  it("configures and activates through the same worker with no capability array in scoped input", async () => {
+    const h = await scopedHarness();
+    expect(await h.run()).toEqual({ outcome: "complete" });
+    expect(h.provider.configureCampaignDay).toHaveBeenCalledOnce();
+    expect(h.provider.activateCampaign).toHaveBeenCalledOnce();
+    expect(h.controls.settle).not.toHaveBeenCalled();
+    expect(h.getSpent()).toBe(12);
+  });
+  it("retains scoped admission for configuration when reconstructing the control store", async () => {
+    const h = await scopedHarness();
+    Object.defineProperty(h.controls, "admissionPolicy", {
+      value: "scoped_acceptance_v1",
+    });
+    vi.mocked(h.controls.admit).mockResolvedValue({
+      outcome: "denied",
+      reason: "authorization_revoked",
+    });
+    await h.run();
+    expect(h.controls.admit).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: "configure_day" }),
+    );
+    expect(h.provider.configureCampaignDay).not.toHaveBeenCalled();
+    expect(h.provider.activateCampaign).not.toHaveBeenCalled();
+  });
+  it.each([
+    { campaignId: id(300) },
+    { sendingInboxId: id(300) },
+    { sourceVersionId: id(300) },
+    { payloadSha256: "c".repeat(64) },
+    { policyDay: "2026-09-15" },
+    { lifetimeLiabilityLimit: 10 },
+    { validUntil: Date.parse("2026-09-14T14:00:00Z") },
+    { verifiedCapabilities: sendingDayProofRequirements },
+  ])(
+    "refuses mismatched or malformed grant before provider mutation %j",
+    async (change) => {
+      const h = await scopedHarness(change);
+      expect((await h.run()).outcome).not.toBe("complete");
+      expect(h.provider.configureCampaignDay).not.toHaveBeenCalled();
+      expect(h.provider.activateCampaign).not.toHaveBeenCalled();
+    },
+  );
+  it("does not borrow unverified unattended-expiry evidence for scoped activation", async () => {
+    const h = await scopedHarness();
+    h.setSafety({ inactivity: "verified_expiry" });
+    expect((await h.run()).outcome).not.toBe("complete");
+    expect(h.provider.configureCampaignDay).not.toHaveBeenCalled();
+  });
+  it.each([
+    { reviewCurrent: false },
+    { campaignHeld: true },
+    { countsComplete: false },
+  ])("retains ordinary safety refusal %j", async (gate) => {
+    const h = await scopedHarness();
+    h.setSafety(gate);
+    expect((await h.run()).outcome).not.toBe("complete");
+    expect(h.provider.configureCampaignDay).not.toHaveBeenCalled();
+  });
 });

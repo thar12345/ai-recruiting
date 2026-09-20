@@ -122,7 +122,7 @@ interface EnvironmentVariables {
   readonly SUPABASE_REGION?: string | undefined;
 }
 
-function readEnvironment(): EnvironmentVariables {
+export function readEnvironment(): EnvironmentVariables {
   return {
     DIRECT_URL: process.env.DIRECT_URL,
     GITHUB_ACTIONS: process.env.GITHUB_ACTIONS,
@@ -146,7 +146,7 @@ function decoded(value: string): string | undefined {
   }
 }
 
-function parseDatabaseUrl(value: string): URL | undefined {
+export function parseDatabaseUrl(value: string): URL | undefined {
   try {
     const parsed = new URL(value);
     return parsed.protocol === "postgres:" || parsed.protocol === "postgresql:"
@@ -172,7 +172,7 @@ function validLocalOwnerUrl(parsed: URL): boolean {
   );
 }
 
-function validHostedOwnerUrl(parsed: URL): boolean {
+export function validHostedOwnerUrl(parsed: URL): boolean {
   const username = decoded(parsed.username);
   const password = decoded(parsed.password);
   const sslModes = parsed.searchParams.getAll("sslmode");
@@ -196,7 +196,10 @@ function validHostedOwnerUrl(parsed: URL): boolean {
   );
 }
 
-function hostedUrlMatchesProject(parsed: URL, projectRef: string): boolean {
+export function hostedUrlMatchesProject(
+  parsed: URL,
+  projectRef: string,
+): boolean {
   const username = decoded(parsed.username);
   return (
     (username === "postgres" &&
@@ -238,6 +241,13 @@ function approvedProductionInvocation(environment: EnvironmentVariables) {
     environment.GITHUB_REPOSITORY === repository &&
     environment.PROVENA_GITHUB_ENVIRONMENT === "production"
   );
+}
+
+/** Shared literal-key bootstrap for protected operator commands. */
+export function loadSendingReleaseAuthorityRuntimeConfig(
+  environment: SendingReleaseAuthorityEnvironment,
+): SendingReleaseAuthorityConfig {
+  return loadSendingReleaseAuthorityConfig(environment, readEnvironment());
 }
 
 export function loadSendingReleaseAuthorityConfig(

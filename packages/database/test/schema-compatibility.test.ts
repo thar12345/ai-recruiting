@@ -13,7 +13,7 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("requires the revision that executes one bounded sourcing run", () => {
+  it("requires scoped Sending workers while retaining the current Sourcing web floor", () => {
     // F6 adds `request_sourcing_run`, `claim_sourcing_run`,
     // `persist_sourcing_run_chunk`, `complete_sourcing_run`,
     // `fail_sourcing_run`, `dead_letter_sourcing_run` and the recreated
@@ -35,10 +35,14 @@ describe("schema compatibility", () => {
     // check constraint with a code only its own new sweep writes, and that
     // sweep is a door only a newer worker calls, so neither runtime window
     // moves with it.
-    expect(MAX_SCHEMA_REVISION).toBe("20260919150000");
+    //
+    // Scoped Sending acceptance raises the head again and, with it, the
+    // worker floor and the revision's own stored minimum: its doors are
+    // worker-only, so the web floor stays where the Sourcing work left it.
+    expect(MAX_SCHEMA_REVISION).toBe("20260920010000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260919130000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260919130000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260919120000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260920010000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260920010000");
   });
   it.each([
     {

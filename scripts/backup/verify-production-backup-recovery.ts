@@ -42,6 +42,8 @@ import {
   type CommandRunner,
 } from "./create-production-backup.js";
 import { readCheckedMigrationInventory } from "../database/checked-migration-inventory.js";
+import type { MigrationFile } from "../database/migration-contract.js";
+import { migrationBodyStatements } from "../database/migration-transaction.js";
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
@@ -383,6 +385,23 @@ interface RecoveryCatalogClient {
   readonly query: (statement: string) => Promise<unknown>;
 }
 
+/** Match the migration runner's transaction scope, including legacy files whose
+ * SET LOCAL ROLE relies on the runner rather than an explicit SQL BEGIN. */
+export async function replayProductionRecoveryMigration(
+  client: RecoveryCatalogClient,
+  migration: MigrationFile,
+): Promise<void> {
+  const statements = migrationBodyStatements(migration);
+  await client.query("begin");
+  try {
+    for (const statement of statements) await client.query(statement);
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
 export async function bootstrapManagedCatalogsForRecovery(
   client: RecoveryCatalogClient,
 ): Promise<void> {
@@ -686,9 +705,7 @@ export async function restoreProductionBackupLocally(
       await target.query("create schema extensions authorization postgres");
       await bootstrapManagedCatalogsForRecovery(target);
       for (const migration of inventory) {
-        for (const statement of migration.statements) {
-          await target.query(statement);
-        }
+        await replayProductionRecoveryMigration(target, migration);
       }
       await verifyProductionBackupSchema(target, manifest);
       await createRecoveryAuthUserPlaceholders(target, boundAuthUserIds);

@@ -31,6 +31,7 @@ import {
   createRecoveryAuthUserPlaceholders,
   downloadProductionBackup,
   postgresRestoreArguments,
+  replayProductionRecoveryMigration,
   runProductionBackupRecoveryCli,
 } from "./verify-production-backup-recovery.js";
 
@@ -523,4 +524,65 @@ test("accepts exactly one backup ID at the recovery CLI boundary", async () => {
   );
   assert.equal(calls, 1);
   assert.match(stderr.at(-1) ?? "", /Usage:/u);
+});
+
+test("recovery keeps legacy SET LOCAL role inside the complete migration transaction", async () => {
+  const calls: string[] = [];
+  await replayProductionRecoveryMigration(
+    {
+      query: async (sql) => {
+        calls.push(sql);
+      },
+    },
+    {
+      filename: "20260908023000_legacy.sql",
+      name: "legacy",
+      version: "20260908023000",
+      statements: [
+        "-- Runner supplies the transaction\nset local role provena_migrator",
+        "create function private.synthetic() returns integer language sql as 'select 1'",
+        "reset role",
+      ],
+    },
+  );
+  assert.deepEqual(calls, [
+    "begin",
+    "-- Runner supplies the transaction\nset local role provena_migrator",
+    "create function private.synthetic() returns integer language sql as 'select 1'",
+    "reset role",
+    "commit",
+  ]);
+});
+
+test("recovery rolls back failures without committing or weakening original role statements", async () => {
+  const calls: string[] = [];
+  const expected = new Error("synthetic migration refusal");
+  await assert.rejects(
+    replayProductionRecoveryMigration(
+      {
+        query: async (sql) => {
+          calls.push(sql);
+          if (sql === "select synthetic_failure()") throw expected;
+        },
+      },
+      {
+        filename: "synthetic.sql",
+        name: "synthetic",
+        version: "20260920010000",
+        statements: [
+          "-- explicit outer wrapper\n/* nested /* comment */ supported */ begin",
+          "set local role provena_migrator",
+          "select synthetic_failure()",
+          "commit",
+        ],
+      },
+    ),
+    expected,
+  );
+  assert.deepEqual(calls, [
+    "begin",
+    "set local role provena_migrator",
+    "select synthetic_failure()",
+    "rollback",
+  ]);
 });

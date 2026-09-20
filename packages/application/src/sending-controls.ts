@@ -159,7 +159,12 @@ export interface SendingControlStore extends SendingReleaseEffectAdmissionPort {
  * unsupported/partial/two-match evidence is indeterminate, never absent. */
 export type SendingControlEffect = Readonly<{
   intent: SendingControlIntent;
-  perform(context: ProviderCallContext): Promise<ProviderCallOutcome>;
+  perform(
+    context: ProviderCallContext,
+  ): Promise<
+    | ProviderCallOutcome
+    | Readonly<{ outcome: "not_dispatched"; reasonCode: string }>
+  >;
   reconcile(
     context: ProviderCallContext,
     acceptedExternalId: string | null,
@@ -581,7 +586,12 @@ export async function executeSendingControl(
         : { outcome: "blocked", reason: checked };
     }
     deadline = checked;
-    if (requiresSendingReleaseEffectAdmission(intent.operation)) {
+    if (
+      requiresSendingReleaseEffectAdmission(
+        intent.operation,
+        ports.store.admissionPolicy,
+      )
+    ) {
       const admission = await admitSendingReleaseEffect(ports.store, {
         operation: intent.operation,
         providerConnectionId: intent.providerConnectionId,
@@ -606,6 +616,29 @@ export async function executeSendingControl(
           ? { outcome: "blocked", reason: admission.reason }
           : saved;
       }
+      if (admission.validUntil !== undefined) {
+        deadline = Math.min(deadline, admission.validUntil);
+        const afterAdmission = clock.now().valueOf();
+        if (
+          !Number.isFinite(afterAdmission) ||
+          afterAdmission < now ||
+          afterAdmission >= deadline
+        ) {
+          const saved = await settle(
+            ports.store,
+            intent,
+            fence,
+            observation("not_dispatched", "not_dispatched"),
+            input.correlationId,
+          );
+          return saved.outcome === "settled"
+            ? {
+                outcome: "blocked",
+                reason: "release_authority_authorization_expired",
+              }
+            : saved;
+        }
+      }
     }
   }
   const context: ProviderCallContext = {
@@ -629,6 +662,14 @@ export async function executeSendingControl(
       ) {
         acceptedId = raw.externalId;
         accepted = true;
+      } else if (
+        raw?.outcome === "not_dispatched" &&
+        exact(raw, ["outcome", "reasonCode"]) &&
+        typeof raw.reasonCode === "string" &&
+        raw.reasonCode.length > 0
+      ) {
+        observed = observation("not_dispatched", "not_dispatched");
+        needsReadback = false;
       } else if (
         raw?.outcome === "rejected" &&
         exact(raw, ["outcome", "errorCode", "kind", "retryable"]) &&

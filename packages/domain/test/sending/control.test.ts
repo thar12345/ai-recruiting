@@ -212,3 +212,34 @@ describe("immutable ordered control identity", () => {
     }
   });
 });
+
+describe("scoped shutdown has a distinct immutable pause-only subject", () => {
+  it("uses the obligation ID for ordinary pause effect fencing", () => {
+    const value = {
+      ...intent,
+      operation: "pause",
+      subject: { kind: "scoped_sending_stop", id: id(50) },
+    };
+    expect(parseSendingControlIntent(value)).toEqual(value);
+    expect(deriveSendingControlEffect(value)?.idempotencyKey).toBe(
+      `v1|instantly_campaign_pause|${id(50)}`,
+    );
+  });
+  it.each([
+    "create",
+    "update",
+    "configure_day",
+    "activate",
+    "leads_add",
+    "lead_stop",
+    "lead_resume",
+  ])("cannot use a shutdown obligation to perform %s", (operation) => {
+    expect(
+      parseSendingControlIntent({
+        ...intent,
+        operation,
+        subject: { kind: "scoped_sending_stop", id: id(50) },
+      }),
+    ).toBeNull();
+  });
+});

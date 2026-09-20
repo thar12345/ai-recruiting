@@ -72,11 +72,15 @@ export type SendingReplyOutcome =
   | Readonly<{ code: SendingReplyAmbiguousCode; outcome: "ambiguous" }>;
 
 export interface SendingReplyPort {
+  /** Optional positive-send restriction; checked before claims in every send entry. */
+  readonly canDispatch?: (sendId: string) => boolean;
   readonly listSentReplies: (
     request: SentReplyListRequest,
   ) => Promise<SentReplyListOutcome>;
   readonly replyToEmail: (
     request: SendingReplyRequest,
+    /** Protected durable context; never serialized to the provider. */
+    context?: Readonly<{ sendId: string }>,
   ) => Promise<SendingReplyOutcome>;
 }
 

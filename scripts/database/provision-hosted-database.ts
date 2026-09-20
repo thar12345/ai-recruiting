@@ -62,6 +62,7 @@ interface HostedDatabaseProvisioningDependencies {
     inventory: readonly MigrationFile[],
     emptyStagingUpgrade?: boolean,
     stagingContractBridge?: boolean,
+    scopedSendingContractBridge?: boolean,
   ) => Promise<void>;
   readonly waitForSsl: (milliseconds: number) => Promise<void>;
 }
@@ -320,18 +321,67 @@ function isReviewedStagingContractBridge(
   );
 }
 
+function isReviewedScopedSendingContractBridge(
+  fromCurrent: string | null,
+  fromMinimum: string | null,
+  toCurrent: string,
+  toMinimum: string,
+): boolean {
+  if (
+    toCurrent !== "20260920010000" ||
+    toMinimum !== "20260920010000" ||
+    fromCurrent === null ||
+    fromMinimum === null
+  )
+    return false;
+  // The caller also requires an exact checked migration revision. These are
+  // the only floor boundaries encountered in this forward-only transition.
+  const boundaries = [
+    ["20260914020000", "20260908022000"],
+    ["20260916140000", "20260916140000"],
+    ["20260917042941", "20260917042941"],
+    ["20260918160000", "20260918160000"],
+    ["20260918180000", "20260918180000"],
+    ["20260919120000", "20260918222914"],
+    ["20260919130000", "20260919120000"],
+    ["20260920010000", "20260920010000"],
+  ] as const;
+  const boundary = boundaries.findLast(([revision]) => revision <= fromCurrent);
+  return (
+    fromCurrent <= toCurrent &&
+    boundary !== undefined &&
+    fromMinimum === boundary[1]
+  );
+}
+
 export async function verifyHostedReleaseCompatibility(
   config: HostedDatabaseProvisioningConfig,
   inventory: readonly MigrationFile[],
   emptyStagingUpgrade = false,
   stagingContractBridge = false,
+  scopedSendingContractBridge = false,
 ): Promise<void> {
   if (
-    (emptyStagingUpgrade || stagingContractBridge) &&
+    (emptyStagingUpgrade ||
+      stagingContractBridge ||
+      scopedSendingContractBridge) &&
     config.environment !== "staging"
   )
     fail();
-  if (emptyStagingUpgrade && stagingContractBridge) fail();
+  if (
+    [
+      emptyStagingUpgrade,
+      stagingContractBridge,
+      scopedSendingContractBridge,
+    ].filter(Boolean).length > 1
+  )
+    fail();
+  if (
+    scopedSendingContractBridge &&
+    (MAX_SCHEMA_REVISION !== "20260920010000" ||
+      MINIMUM_RUNTIME_SCHEMA_REVISION !== "20260920010000")
+  )
+    fail();
   const versions = inventory.map(({ version }) => version);
   if (
     !versions.includes(MAX_SCHEMA_REVISION) ||
@@ -360,6 +410,13 @@ export async function verifyHostedReleaseCompatibility(
     );
     const discovered = discovery.rows[0];
     if (discovery.rows.length !== 1 || discovered === undefined) fail();
+    if (
+      scopedSendingContractBridge &&
+      (!discovered.has_migration_ledger ||
+        !discovered.has_revision_table ||
+        !discovered.has_state_function)
+    )
+      fail();
 
     if (emptyStagingUpgrade) {
       if (
@@ -434,6 +491,15 @@ export async function verifyHostedReleaseCompatibility(
             !(
               stagingContractBridge &&
               isReviewedStagingContractBridge(
+                row.current_revision,
+                row.minimum_runtime_revision,
+                MAX_SCHEMA_REVISION,
+                MINIMUM_RUNTIME_SCHEMA_REVISION,
+              )
+            ) &&
+            !(
+              scopedSendingContractBridge &&
+              isReviewedScopedSendingContractBridge(
                 row.current_revision,
                 row.minimum_runtime_revision,
                 MAX_SCHEMA_REVISION,
@@ -1419,7 +1485,11 @@ export async function runHostedDatabaseProvisioningCli(
   const stagingContractBridge =
     mode === "--verify-staging-contract-bridge" ||
     mode === "--apply-staging-contract-bridge";
-  const stagingException = emptyStagingUpgrade || stagingContractBridge;
+  const scopedSendingContractBridge =
+    mode === "--verify-scoped-sending-contract-bridge" ||
+    mode === "--apply-scoped-sending-contract-bridge";
+  const stagingException =
+    emptyStagingUpgrade || stagingContractBridge || scopedSendingContractBridge;
   if (
     (normalized.length !== 1 &&
       !(
@@ -1430,7 +1500,7 @@ export async function runHostedDatabaseProvisioningCli(
     (environmentName !== "staging" && environmentName !== "production")
   ) {
     dependencies.stderr(
-      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge]",
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge]",
     );
     return 2;
   }
@@ -1453,10 +1523,17 @@ export async function runHostedDatabaseProvisioningCli(
       inventory,
       emptyStagingUpgrade,
       stagingContractBridge,
+      scopedSendingContractBridge,
     );
     if (mode === "--verify-empty-staging-upgrade") {
       dependencies.stdout(
         "Empty staging upgrade preflight passed; no database changes made.",
+      );
+      return 0;
+    }
+    if (mode === "--verify-scoped-sending-contract-bridge") {
+      dependencies.stdout(
+        "Scoped Sending staging bridge preflight passed; no database changes made.",
       );
       return 0;
     }

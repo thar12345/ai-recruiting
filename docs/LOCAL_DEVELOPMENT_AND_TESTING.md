@@ -536,6 +536,11 @@ request could pin; run `pnpm local:setup` immediately before it. When a check
 refuses, the command prints one content-free line,
 `Workflow runtime check failed: check=<name> reason=<reason>`, adding the child
 stage and the redacted error class and SQLSTATE when a child lane reports them.
+Before shared fixtures, its scoped Sending lane restores a separate disposable
+database and exercises the protected shipping path with synthetic provider HTTP.
+Lost-Pause recovery waits for the actual two-minute effect lease; it does not
+rewrite stored clocks. The lane verifies the exact clone identity before cleanup
+and does not contact a sending provider.
 `pnpm db:drift` starts Supabase if
 needed, holds the shared
 lifecycle lock while checking the applied migration state, protected schema

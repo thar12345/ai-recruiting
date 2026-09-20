@@ -136,7 +136,7 @@ export function createLeadOperations(
   execute: CampaignRunner,
 ): Pick<
   SendingCampaignPort,
-  "addLeads" | "listLeads" | "stopLead" | "resumeLead"
+  "addLeads" | "listLeads" | "listCampaignLeads" | "stopLead" | "resumeLead"
 > {
   return {
     addLeads: (input, context, dispatchBoundary) => {
@@ -209,6 +209,32 @@ export function createLeadOperations(
         dispatchBoundary,
       );
     },
+    listCampaignLeads: (input, context) =>
+      execute("listCampaignLeads", false, context, async (signal, tally) => {
+        const request = requestValue(
+          pageRequest.extend({ campaignId: providerId }),
+          input,
+        );
+        const raw = responseValue(
+          pageSchema(lead),
+          await client.leads.list(
+            {
+              campaign: request.campaignId,
+              limit: request.limit,
+              ...(request.cursor === null
+                ? {}
+                : { starting_after: request.cursor }),
+            },
+            { signal },
+          ),
+        );
+        if (raw.items.some((item) => item.campaign !== request.campaignId))
+          refuseResponse();
+        return mapPage(request, {
+          ...raw,
+          items: raw.items.map((item) => mapLead(item, tally)),
+        });
+      }),
     listLeads: (input, context) =>
       execute("listLeads", false, context, async (signal, tally) => {
         const request = requestValue(

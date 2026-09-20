@@ -62,3 +62,51 @@ describe("sending day release authority binding", () => {
     expect(bound).not.toBe(store);
   });
 });
+
+it("never falls back to general day authority or global renewals in scoped mode", async () => {
+  const general = vi.fn();
+  const renew = vi.fn();
+  const load = vi.fn(async () => ({ outcome: "blocked" as const, request }));
+  const scopedRenew = vi.fn(async () => []);
+  const store = {
+    loadNextSendingDayControl: general,
+    listSendingDayRenewals: renew,
+  } as unknown as SendingDayAuthorizationDatabaseStore;
+  const config = {
+    instantlyApiKey: "synthetic",
+    instantlyProviderExecutionEnabled: true,
+    sendingReleaseEnabled: true,
+    sendingScopedAcceptance: { grantId: request.providerCampaignId },
+  };
+  const bound = bindSendingDayReleaseAuthority(store, config, {
+    loadNextScopedSendingDayControl: load,
+    listScopedSendingDayRenewals: scopedRenew,
+  });
+  await bound.loadNextSendingDayControl(request, "attacker");
+  await bound.listSendingDayRenewals(10);
+  expect(load).toHaveBeenCalledWith(
+    request,
+    request.providerCampaignId,
+    expect.stringMatching(/^sha256:/),
+  );
+  expect(scopedRenew).toHaveBeenCalledWith(
+    expect.objectContaining({ grantId: request.providerCampaignId, limit: 10 }),
+  );
+  expect(general).not.toHaveBeenCalled();
+  expect(renew).not.toHaveBeenCalled();
+  const disabled = bindSendingDayReleaseAuthority(
+    store,
+    { ...config, sendingReleaseEnabled: false },
+    {
+      loadNextScopedSendingDayControl: load,
+      listScopedSendingDayRenewals: scopedRenew,
+    },
+  );
+  await expect(disabled.loadNextSendingDayControl(request)).resolves.toEqual({
+    outcome: "blocked",
+    request,
+  });
+  await expect(disabled.listSendingDayRenewals(10)).resolves.toEqual([]);
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(scopedRenew).toHaveBeenCalledTimes(1);
+});

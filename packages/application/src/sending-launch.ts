@@ -405,6 +405,7 @@ export const inactiveCampaignMismatchFields = [
   "mailboxEmails",
   "dailyLimit",
   "dailyMaxLeads",
+  "evergreen",
   "day",
   "stopOnReply",
   "openTracking",
@@ -445,6 +446,7 @@ export function inactiveCampaignReadbackMismatchFields(
       "linkTracking",
       "unsubscribeHeader",
       "sequences",
+      ...(Object.hasOwn(item, "evergreen") ? ["evergreen"] : []),
     ])
   )
     return ["shape"];
@@ -464,6 +466,8 @@ export function inactiveCampaignReadbackMismatchFields(
   if (item.dailyLimit !== input.day.totalDailyLimit)
     mismatches.push("dailyLimit");
   if (item.dailyMaxLeads !== 30) mismatches.push("dailyMaxLeads");
+  if (Object.hasOwn(item, "evergreen") && item.evergreen !== false)
+    mismatches.push("evergreen");
   if (!sameValue(item.day, input.day)) mismatches.push("day");
   if (item.stopOnReply !== true) mismatches.push("stopOnReply");
   if (item.openTracking !== false) mismatches.push("openTracking");
@@ -503,6 +507,13 @@ function createEffect(
           deadline: new Date(context.deadline.valueOf()),
         }),
       );
+      if (
+        raw?.outcome === "not_dispatched" &&
+        exact(raw, ["outcome", "reasonCode"]) &&
+        typeof raw.reasonCode === "string" &&
+        raw.reasonCode.length > 0
+      )
+        return { outcome: "not_dispatched", reasonCode: raw.reasonCode };
       if (raw?.outcome === "accepted" && exact(raw, ["outcome", "value"])) {
         const value = record(raw.value);
         return value !== null && uuid(value.id)

@@ -395,6 +395,22 @@ function databaseHandle(
     invalidateContactMethodForBounce: vi
       .fn()
       .mockResolvedValue({ outcome: "unavailable" }),
+    listScopedSendingSyncMailboxes: vi.fn(),
+    listScopedSendingDayCommands: vi.fn(),
+    listScopedSendingReleaseCampaigns: vi.fn(),
+    listScopedSendingOpenBatches: vi.fn(),
+    listScopedSendingWork: vi.fn(),
+    loadScopedSendingProviderScope: vi.fn(),
+    loadNextScopedSendingDayControl: vi.fn(),
+    admitScopedSendingControl: vi.fn(),
+    listScopedSendingDayRenewals: vi.fn(),
+    listScopedSendingStops: vi.fn(),
+    loadScopedSendingStopControl: vi.fn(),
+    claimScopedSendingStopControl: vi.fn(),
+    recheckScopedSendingStopControl: vi.fn(),
+    settleScopedSendingStopControl: vi.fn(),
+    readScopedSendingStopSettlement: vi.fn(),
+    recordScopedSendingFailure: vi.fn(),
     admitSendingReleaseEffect: vi
       .fn()
       .mockResolvedValue({ outcome: "unavailable" }),
@@ -573,6 +589,27 @@ describe("workflows readiness route", () => {
     expect(database.close).toHaveBeenCalledOnce();
   });
 
+  it("reports the exact drill pair only after readiness authentication", async () => {
+    const triageReplyDrill = {
+      sendId: "00000000-0000-4000-8000-000000000001",
+      expiresAt: "2026-09-19T12:20:00.000Z",
+    };
+    loadConfig.mockReturnValue({ ...config, triageReplyDrill });
+    createRuntimeDatabase.mockReturnValue(
+      databaseHandle({
+        currentRevision: MAX_SCHEMA_REVISION,
+        minimumRuntimeRevision: "20260827114317",
+        status: "compatible",
+      }),
+    );
+    const unauthorized = await GET(readinessRequest("wrong-token"));
+    expect(await unauthorized.json()).toEqual({ status: "unauthorized" });
+    const response = await GET(readinessRequest());
+    expect(await response.json()).toMatchObject({
+      status: "ready",
+      triageReplyDrill,
+    });
+  });
   it("maps a database failure to a safe unavailable response", async () => {
     createRuntimeDatabase.mockImplementation(() => {
       throw new Error("postgresql://secret@database.invalid");

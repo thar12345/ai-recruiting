@@ -13,6 +13,11 @@ import {
 } from "@provena/integrations/outreach/instantly";
 
 import { workflowsLogger } from "../observability";
+import { createHash } from "node:crypto";
+import {
+  bindScopedSendingProvider,
+  type ScopedProviderScopeStore,
+} from "./scoped-sending-provider";
 
 export type SendingInfrastructureOptions = Readonly<{
   fetchApi: InstantlyFetch;
@@ -157,4 +162,41 @@ export function createSendingReleaseCampaign(
       record: (event) => workflowsLogger.info(event, "sending_campaign_call"),
     },
   });
+}
+
+/** Scoped negative controls stay available after the positive gate closes.
+ * The wrapper refuses every positive operation when release is off, and the
+ * ordered control admission separately reloads the immutable protected grant. */
+export function createScopedSendingCampaign(
+  config: Pick<
+    WorkflowsConfig,
+    | "instantlyApiKey"
+    | "instantlyProviderExecutionEnabled"
+    | "sendingReleaseEnabled"
+    | "sendingScopedAcceptance"
+  >,
+  options: Pick<SendingInfrastructureOptions, "fetchApi">,
+  store: ScopedProviderScopeStore,
+): SendingCampaignPort | null {
+  if (
+    config.sendingScopedAcceptance === undefined ||
+    !config.instantlyProviderExecutionEnabled ||
+    config.instantlyApiKey === undefined
+  )
+    return null;
+  return bindScopedSendingProvider(
+    createInstantlySendingCampaign({
+      apiKey: config.instantlyApiKey,
+      fetchApi: options.fetchApi,
+      telemetry: {
+        record: (event) => workflowsLogger.info(event, "sending_campaign_call"),
+      },
+    }),
+    {
+      grantId: config.sendingScopedAcceptance.grantId,
+      providerCredentialSha256: `sha256:${createHash("sha256").update(config.instantlyApiKey).digest("hex")}`,
+      positiveEnabled: config.sendingReleaseEnabled,
+      store,
+    },
+  );
 }

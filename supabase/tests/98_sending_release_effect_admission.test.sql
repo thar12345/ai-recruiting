@@ -2,6 +2,13 @@
 begin;
 select plan(24);
 
+-- The real day-control loader reads the wall clock. Keep this positive fixture
+-- at least six hours from midnight; UTC 23:59 is outside a 0..1439 window.
+select pg_catalog.set_config('TimeZone',case
+  when extract(hour from clock_timestamp() at time zone 'UTC') < 6 then 'Etc/GMT-12'
+  when extract(hour from clock_timestamp() at time zone 'UTC') >= 18 then 'Etc/GMT+12'
+  else 'UTC' end,true);
+
 grant provena_worker, provena_backup to postgres with inherit false, set true;
 
 create function pg_temp.s20b(n integer) returns uuid language sql immutable as $fn$
@@ -63,9 +70,9 @@ set local role provena_migrator;
 -- Activation must cross the real day recheck and configured-day proof, not a
 -- synthetic transition.step='activate' with missing campaign parents.
 insert into app.companies(id,name,slug,time_zone,created_by_member_id)
-values(pg_temp.s20b(13),'Admission Company','admission-company','UTC',pg_temp.s20b(1));
+values(pg_temp.s20b(13),'Admission Company','admission-company',current_setting('TimeZone'),pg_temp.s20b(1));
 insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id)
-values(pg_temp.s20b(12),pg_temp.s20b(13),'Admission Role','active','UTC',pg_temp.s20b(1));
+values(pg_temp.s20b(12),pg_temp.s20b(13),'Admission Role','active',current_setting('TimeZone'),pg_temp.s20b(1));
 insert into app.sending_domains(id,company_id,role_id,domain_name,status,ordered_at,
   provisioning_started_at,provider_connection_id,created_by_member_id)
 values(pg_temp.s20b(90),pg_temp.s20b(13),pg_temp.s20b(12),'admission.example','warming',
@@ -90,7 +97,7 @@ update app.campaigns set status='launched',current_version_id=pg_temp.s20b(15),
   launched_version_id=pg_temp.s20b(15),launched_at=now(),
   client_reviewed_version_id=pg_temp.s20b(15),client_reviewed_by_member_id=pg_temp.s20b(1),
   client_reviewed_at=now() where id=pg_temp.s20b(11);
-update app.sending_policy set send_time_zone='UTC',send_weekdays='{1,2,3,4,5,6,7}',
+update app.sending_policy set send_time_zone=current_setting('TimeZone'),send_weekdays='{1,2,3,4,5,6,7}',
   window_start_minute=0,window_end_minute=1439 where id;
 insert into app.provider_object_mappings(id,provider_connection_id,object_type,
   internal_type,internal_id,external_id,metadata_json,first_seen_at,last_synced_at)

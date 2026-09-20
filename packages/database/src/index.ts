@@ -299,3 +299,12 @@ export {
   createCrustCapabilityRepository,
   type CrustCapabilityRepository,
 } from "./crust-capability-repository.ts";
+
+export type {
+  ScopedSendingDatabaseStore,
+  ScopedSendingWork,
+  ScopedSendingProviderScope,
+  ScopedSendingStopLoad,
+} from "./scoped-sending-repository.ts";
+
+export { createScopedSendingRepository } from "./scoped-sending-repository.ts";

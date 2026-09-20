@@ -1,0 +1,485 @@
+import { isDeepStrictEqual } from "node:util";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { Client } from "pg";
+import { verifiedPostgresConnection } from "@provena/database/transport-security";
+import { loadStagingBackupEnvironment } from "../../packages/config/src/staging-backup.js";
+import { verifyStagingMaintenance } from "../backup/staging-maintenance-snapshot.js";
+
+type Environment = ReturnType<typeof loadStagingBackupEnvironment>;
+export interface StagingMaintenanceRequest {
+  projectRef: string;
+  expectedWebDeploymentId: string;
+  expectedWorkflowDeploymentId: string;
+  maintenanceEvidence: string;
+  workersDrained: boolean;
+}
+interface SourceState {
+  currentRevision: string;
+  minimumRuntimeRevision: string;
+  migrationVersions: readonly string[];
+}
+export interface StagingMaintenancePorts {
+  fetchApi: typeof fetch;
+  probeBootstrap: (
+    origin: string,
+    route: string,
+    projectId: string,
+    environment: Environment,
+  ) => Promise<{ status: number; body: unknown }>;
+  readSource: (url: string) => Promise<SourceState>;
+  checkedSourceVersions: () => Promise<readonly string[]>;
+  wait: (milliseconds: number) => Promise<unknown>;
+}
+export const stagingMaintenanceProjectRef = "awlmdhtbmdygijyshhyp";
+const sourceHead = "20260914020000";
+const sourceFloor = "20260908022000";
+const failure = () => new Error("staging_maintenance_preparation_failed");
+const asRecord = (value: unknown): Record<string, unknown> => {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw failure();
+  return value as Record<string, unknown>;
+};
+async function readSource(url: string): Promise<SourceState> {
+  const client = new Client({
+    ...verifiedPostgresConnection(url),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+    application_name: "provena_staging_maintenance_preflight",
+  });
+  await client.connect();
+  try {
+    await client.query("begin isolation level repeatable read read only");
+    const state = await client.query<{
+      current_revision: string;
+      minimum_runtime_revision: string;
+    }>("select * from private.current_schema_state()");
+    const versions = await client.query<{ version: string }>(
+      "select version from supabase_migrations.schema_migrations order by version",
+    );
+    await client.query("commit");
+    if (state.rows.length !== 1) throw failure();
+    return {
+      currentRevision: state.rows[0]!.current_revision,
+      minimumRuntimeRevision: state.rows[0]!.minimum_runtime_revision,
+      migrationVersions: versions.rows.map((row) => row.version),
+    };
+  } finally {
+    await client.end();
+  }
+}
+export function protectedBootstrapCurlArguments(
+  origin: string,
+  route: string,
+  output: string,
+  environment: Environment,
+): string[] {
+  if (
+    !/^[a-zA-Z0-9-]+[.]vercel[.]app$/.test(origin) ||
+    !["/api/health", "/api/ready", "/api/inngest"].includes(route)
+  )
+    throw failure();
+  return [
+    "dlx",
+    "vercel@59.3.0",
+    "curl",
+    route,
+    "--deployment",
+    `https://${origin}`,
+    "--token",
+    environment.VERCEL_TOKEN!,
+    "--scope",
+    environment.VERCEL_ORG_ID!,
+    "--",
+    "--silent",
+    "--show-error",
+    "--connect-timeout",
+    "10",
+    "--max-time",
+    "30",
+    "--output",
+    output,
+    "--write-out",
+    "%{http_code}",
+  ];
+}
+
+/** Same authenticated immutable-deployment probe as deploy-staging, with an
+ * isolated project link. Uses existing token; never logs in or changes protection. */
+async function probeBootstrap(
+  origin: string,
+  route: string,
+  projectId: string,
+  environment: Environment,
+): Promise<{ status: number; body: unknown }> {
+  const directory = await mkdtemp(
+    path.join(tmpdir(), "provena-staging-bootstrap-probe-"),
+  );
+  try {
+    await mkdir(path.join(directory, ".vercel"), { mode: 0o700 });
+    await writeFile(
+      path.join(directory, ".vercel", "project.json"),
+      JSON.stringify({ projectId, orgId: environment.VERCEL_ORG_ID }),
+      { flag: "wx", mode: 0o600 },
+    );
+    const output = path.join(directory, "response.json");
+    const result = spawnSync(
+      "pnpm",
+      protectedBootstrapCurlArguments(origin, route, output, environment),
+      {
+        cwd: directory,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: 120_000,
+        maxBuffer: 1024 * 1024,
+        shell: false,
+      },
+    );
+    if (
+      result.status !== 0 ||
+      result.error !== undefined ||
+      result.signal !== null ||
+      !/^\d{3}$/.test(result.stdout.trim())
+    )
+      throw failure();
+    return {
+      status: Number(result.stdout.trim()),
+      body: JSON.parse(await readFile(output, "utf8")) as unknown,
+    };
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+const livePorts: StagingMaintenancePorts = {
+  fetchApi: fetch,
+  probeBootstrap,
+  readSource,
+  checkedSourceVersions: async () =>
+    (await readdir(new URL("../../supabase/migrations/", import.meta.url)))
+      .filter((name) => /^\d{14}_.+\.sql$/.test(name))
+      .map((name) => name.slice(0, 14))
+      .filter((version) => version <= sourceHead)
+      .sort(),
+  wait: delay,
+};
+
+/** Only restores two recorded staging maintenance deployments. Never migrates or syncs. */
+export async function prepareStagingMaintenance(
+  request: StagingMaintenanceRequest,
+  environment: Environment = loadStagingBackupEnvironment(),
+  ports: StagingMaintenancePorts = livePorts,
+) {
+  const env = environment;
+  if (
+    env.APP_ENV !== "staging" ||
+    env.GITHUB_REF !== "refs/heads/main" ||
+    env.INNGEST_ENVIRONMENT !== "staging" ||
+    !/^[a-f0-9]{40}$/.test(env.APP_VERSION ?? "") ||
+    !/^[a-z0-9]{20}$/.test(request.projectRef) ||
+    request.projectRef !== stagingMaintenanceProjectRef ||
+    request.projectRef !== env.SUPABASE_PROJECT_REF ||
+    !/^dpl_[a-zA-Z0-9]+$/.test(request.expectedWebDeploymentId) ||
+    !/^dpl_[a-zA-Z0-9]+$/.test(request.expectedWorkflowDeploymentId) ||
+    request.workersDrained !== true ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(request.maintenanceEvidence) ||
+    [
+      env.SENDING_RELEASE_ENABLED,
+      env.INSTANTLY_PROVIDER_EXECUTION_ENABLED,
+      env.SND06_INACTIVE_CAMPAIGN_ENABLED,
+      env.TRIAGE_REPLY_SEND_ENABLED,
+    ].some((value) => value === "1")
+  )
+    throw failure();
+  for (const value of [
+    env.DIRECT_URL,
+    env.SUPABASE_ACCESS_TOKEN,
+    env.SUPABASE_ORG_ID,
+    env.SUPABASE_REGION,
+    env.INNGEST_API_KEY,
+    env.VERCEL_TOKEN,
+    env.VERCEL_ORG_ID,
+    env.VERCEL_WEB_PROJECT_ID,
+    env.VERCEL_WORKFLOWS_PROJECT_ID,
+    env.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID,
+    env.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID,
+    env.HEALTHCHECK_TOKEN,
+  ])
+    if (typeof value !== "string" || !value) throw failure();
+  const database = new URL(env.DIRECT_URL!);
+  const user = decodeURIComponent(database.username);
+  if (
+    !["postgres:", "postgresql:"].includes(database.protocol) ||
+    (database.port !== "" && database.port !== "5432") ||
+    database.pathname !== "/postgres" ||
+    !database.password ||
+    !(
+      (database.hostname === `db.${request.projectRef}.supabase.co` &&
+        user === "postgres") ||
+      (database.hostname.endsWith(".pooler.supabase.com") &&
+        user === `postgres.${request.projectRef}`)
+    )
+  )
+    throw failure();
+  if (
+    env.VERCEL_WEB_PROJECT_ID === env.VERCEL_WORKFLOWS_PROJECT_ID ||
+    env.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID ===
+      env.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID
+  )
+    throw failure();
+  const team = encodeURIComponent(env.VERCEL_ORG_ID!);
+  const vercel = (pathname: string) =>
+    `https://api.vercel.com${pathname}?teamId=${team}`;
+  const get = async (
+    url: string,
+    token: string,
+    extra: Record<string, string> = {},
+  ) => {
+    const response = await ports.fetchApi(url, {
+      headers: { Authorization: `Bearer ${token}`, ...extra },
+      signal: AbortSignal.timeout(30_000),
+      redirect: "error",
+    });
+    if (!response.ok) throw failure();
+    return asRecord(await response.json());
+  };
+  const verifyPlatform = async () => {
+    const project = await get(
+      `https://api.supabase.com/v1/projects/${request.projectRef}`,
+      env.SUPABASE_ACCESS_TOKEN!,
+    );
+    if (
+      project.id !== request.projectRef ||
+      project.organization_id !== env.SUPABASE_ORG_ID ||
+      project.region !== env.SUPABASE_REGION ||
+      project.status !== "ACTIVE_HEALTHY"
+    )
+      throw failure();
+    const auth = await get(
+      `https://api.supabase.com/v1/projects/${request.projectRef}/config/auth`,
+      env.SUPABASE_ACCESS_TOKEN!,
+    );
+    const providers = Object.entries(auth).filter(
+      ([key]) => key.startsWith("external_") && key.endsWith("_enabled"),
+    );
+    if (
+      auth.site_url !== "https://provena-web-staging.vercel.app" ||
+      auth.uri_allow_list !==
+        "https://provena-web-staging.vercel.app/auth/callback" ||
+      auth.hook_before_user_created_enabled !== true ||
+      auth.hook_before_user_created_uri !==
+        "pg-functions://postgres/private/before_user_created" ||
+      providers.length === 0 ||
+      providers.some(([, enabled]) => enabled !== false)
+    )
+      throw failure();
+    const app = asRecord(
+      (
+        await get(
+          "https://api.inngest.com/v2/apps/provena-workflows",
+          env.INNGEST_API_KEY!,
+          { "X-Inngest-Env": "staging" },
+        )
+      ).data,
+    );
+    if (app.id !== "provena-workflows" || app.isArchived !== true)
+      throw failure();
+  };
+  const verifySource = async () => {
+    const source = await ports.readSource(env.DIRECT_URL!);
+    if (
+      source.currentRevision !== sourceHead ||
+      source.minimumRuntimeRevision !== sourceFloor ||
+      JSON.stringify(source.migrationVersions) !==
+        JSON.stringify(await ports.checkedSourceVersions())
+    )
+      throw failure();
+  };
+  const runtimes = [
+    {
+      name: "provena-workflows-staging",
+      projectId: env.VERCEL_WORKFLOWS_PROJECT_ID!,
+      bootstrap: env.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID!,
+      expected: request.expectedWorkflowDeploymentId,
+      minimum: "20260914020000",
+      worker: true,
+    },
+    {
+      name: "provena-web-staging",
+      projectId: env.VERCEL_WEB_PROJECT_ID!,
+      bootstrap: env.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID!,
+      expected: request.expectedWebDeploymentId,
+      minimum: "20260913190100",
+      worker: false,
+    },
+  ];
+  const deployment = async (id: string) =>
+    get(
+      vercel(`/v13/deployments/${encodeURIComponent(id)}`),
+      env.VERCEL_TOKEN!,
+    );
+  const canonical = async (runtime: (typeof runtimes)[number]) =>
+    deployment(`${runtime.name}.vercel.app`);
+  const checkIdentity = (
+    value: Record<string, unknown>,
+    runtime: (typeof runtimes)[number],
+    expected: string,
+  ) => {
+    if (
+      value.id !== expected ||
+      value.projectId !== runtime.projectId ||
+      value.name !== runtime.name ||
+      value.readyState !== "READY" ||
+      value.target !== "production"
+    )
+      throw failure();
+  };
+  const probe = async (
+    runtime: (typeof runtimes)[number],
+    origin: string,
+    route: string,
+    status: number,
+    expected: unknown,
+  ) => {
+    const response = await ports.probeBootstrap(
+      origin,
+      route,
+      runtime.projectId,
+      env,
+    );
+    if (
+      response.status !== status ||
+      !isDeepStrictEqual(response.body, expected)
+    )
+      throw failure();
+  };
+  await verifyPlatform();
+  await verifySource();
+  const before: string[] = [];
+  // Prove BOTH destinations and source identities before the first traffic mutation.
+  for (const runtime of runtimes) {
+    const project = await get(
+      vercel(`/v9/projects/${encodeURIComponent(runtime.projectId)}`),
+      env.VERCEL_TOKEN!,
+    );
+    if (
+      project.id !== runtime.projectId ||
+      project.name !== runtime.name ||
+      project.accountId !== env.VERCEL_ORG_ID
+    )
+      throw failure();
+    const domainList = await get(
+      vercel(`/v9/projects/${encodeURIComponent(runtime.projectId)}/domains`),
+      env.VERCEL_TOKEN!,
+    );
+    if (!Array.isArray(domainList.domains) || domainList.domains.length !== 1)
+      throw failure();
+    const domain = asRecord(domainList.domains[0]);
+    if (
+      domain.name !== `${runtime.name}.vercel.app` ||
+      domain.verified !== true ||
+      domain.redirect !== null
+    )
+      throw failure();
+    const bootstrap = await deployment(runtime.bootstrap);
+    checkIdentity(bootstrap, runtime, runtime.bootstrap);
+    if (
+      typeof bootstrap.url !== "string" ||
+      !/^[a-zA-Z0-9-]+[.]vercel[.]app$/.test(bootstrap.url)
+    )
+      throw failure();
+    await probe(runtime, bootstrap.url, "/api/health", 200, { status: "ok" });
+    await probe(runtime, bootstrap.url, "/api/ready", 503, {
+      reason: "initializing",
+      status: "unavailable",
+    });
+    if (runtime.worker)
+      await probe(runtime, bootstrap.url, "/api/inngest", 503, {
+        status: "unavailable",
+      });
+    const source = await canonical(runtime);
+    if (source.id !== runtime.bootstrap && source.id !== runtime.expected)
+      throw failure();
+    checkIdentity(source, runtime, String(source.id));
+    before.push(String(source.id));
+    if (source.id !== runtime.bootstrap) {
+      const readiness = await get(
+        `https://${runtime.name}.vercel.app/api/ready`,
+        env.HEALTHCHECK_TOKEN!,
+      );
+      if (
+        readiness.status !== "ready" ||
+        readiness.schemaRevision !== sourceHead ||
+        readiness.minimumRuntimeSchemaRevision !== sourceFloor ||
+        readiness.runtimeMinimumSchemaRevision !== runtime.minimum ||
+        readiness.runtimeMaximumSchemaRevision !== sourceHead ||
+        readiness.sendingReleaseEnabled !== false
+      )
+        throw failure();
+    }
+  }
+  for (const [index, runtime] of runtimes.entries()) {
+    await verifyPlatform();
+    await verifySource();
+    const current = await canonical(runtime);
+    if (current.id !== before[index]) throw failure();
+    checkIdentity(current, runtime, String(current.id));
+    if (current.id !== runtime.bootstrap) {
+      // Official previous-production deployment API; changes routing, never rebuilds.
+      // https://vercel.com/docs/rest-api/projects/point-production-traffic-to-a-previous-production-deployment-by-id
+      const response = await ports.fetchApi(
+        vercel(
+          `/v1/projects/${encodeURIComponent(runtime.projectId)}/rollback/${encodeURIComponent(runtime.bootstrap)}`,
+        ),
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${env.VERCEL_TOKEN}`,
+            "Content-Type": "application/json",
+          },
+          signal: AbortSignal.timeout(30_000),
+          redirect: "error",
+        },
+      );
+      if (!response.ok) throw failure(); // Never retry an ambiguous routing mutation blindly.
+    }
+    let verified = false;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const current = await canonical(runtime);
+      if (current.id === runtime.bootstrap) {
+        checkIdentity(current, runtime, runtime.bootstrap);
+        verified = true;
+        break;
+      }
+      if (current.id !== before[index]) throw failure();
+      if (attempt < 11) await ports.wait(5_000);
+    }
+    if (!verified) throw failure();
+  }
+  await verifySource();
+  await verifyStagingMaintenance(env, ports.fetchApi);
+  return {
+    status: "maintenance_ready",
+    projectRef: request.projectRef,
+    gitSha: env.APP_VERSION,
+    sourceHead,
+    sourceFloor,
+    previousWorkflowDeploymentId: before[0],
+    previousWebDeploymentId: before[1],
+    workflowDeploymentId: runtimes[0]!.bootstrap,
+    webDeploymentId: runtimes[1]!.bootstrap,
+    maintenanceEvidence: request.maintenanceEvidence,
+    databaseMutated: false,
+    backupRequired: true,
+  } as const;
+}

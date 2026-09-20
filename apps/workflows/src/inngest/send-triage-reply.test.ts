@@ -14,6 +14,8 @@ import type {
 import { unavailableSendingReply } from "@provena/integrations/outreach/instantly";
 import { FakeSendingReplyPort } from "@provena/testkit";
 
+import { createTriageReplySendPort } from "../lib/triage-reply-send";
+
 import {
   createSendTriageReply,
   runSendTriageReply,
@@ -173,6 +175,57 @@ beforeEach(() => {
 });
 
 describe("send-triage-reply-v1", () => {
+  it("shipping send holds the effect after forced loss; duplicate delivery never makes a second POST", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-19T12:00:00.000Z"));
+    try {
+      const network = vi.fn<typeof fetch>(async () =>
+        Response.json({
+          id: "email-1",
+          thread_id: "thread-1",
+          message_id: "message-1",
+        }),
+      );
+      const selected = createTriageReplySendPort(
+        {
+          appEnv: "staging",
+          instantlyApiKey: "synthetic",
+          instantlyProviderExecutionEnabled: true,
+          triageReplySendEnabled: true,
+          triageReplyDrill: {
+            sendId: ids.send,
+            expiresAt: "2026-09-19T12:20:00.000Z",
+          },
+        },
+        { fetchApi: network },
+      );
+      const worker = runtime();
+      const guarded = {
+        ...worker,
+        ports: { ...worker.ports, reply: selected },
+      };
+      await expect(runSendTriageReply(guarded, "unrelated")).resolves.toEqual({
+        outcome: "not_enabled",
+      });
+      expect(database.claimTriageReplySend).not.toHaveBeenCalled();
+      const first = runSendTriageReply(guarded, ids.send);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(first).resolves.toEqual({
+        outcome: "ambiguous",
+        code: "provider_timeout",
+      });
+      expect(database.settleTriageReplySend).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "ambiguous" }),
+      );
+      await expect(runSendTriageReply(guarded, ids.send)).rejects.toThrow(
+        "triage_reply_effect_in_flight",
+      );
+      expect(network).toHaveBeenCalledTimes(1);
+      expect(database.recordTriageReplySent).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("declares the architecture's id, concurrency, retries and trigger", () => {
     const fn = createSendTriageReply(
       new Inngest({ id: "send-triage-reply-test", isDev: true }),

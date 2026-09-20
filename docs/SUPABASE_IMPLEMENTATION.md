@@ -430,8 +430,13 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260919150000`; both runtime minimums are
-`20260919130000` and the database compatibility floor is `20260919120000`. The
+The checked maximum, worker minimum and database compatibility floor are
+`20260920010000`, the scoped Sending acceptance revision. The web minimum
+remains `20260919130000`. The new revision adds ten immutable, default-deny
+scope, binding, admission and stop-obligation tables, all included in the backup
+classification. It follows the merged Sourcing and Triage migrations rather
+than rewriting their history. Its protected commands require a compatible
+worker and its floor requires a maintenance cutover of both serving apps. The
 sourcing run execution revision `20260918222914` is where both runtimes first
 depended on one bounded run: the web runtime calls
 `private.request_sourcing_run` and `private.load_sourcing_run_results_page`, and

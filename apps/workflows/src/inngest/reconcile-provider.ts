@@ -87,6 +87,7 @@ export function createReconcileProvider(
   provider: SendingInfrastructurePort | null,
   dependencies: ReconcileProviderDependencies = productionDependencies,
   discovery: CrustCapabilityDiscoveryPort = unavailableCrustCapabilityDiscovery,
+  options: Readonly<{ observeSendingOnly?: boolean }> = {},
 ) {
   return inngest.createFunction(
     {
@@ -128,6 +129,7 @@ export function createReconcileProvider(
           try {
             return await syncSendingInfrastructure(
               {
+                observeOnly: options.observeSendingOnly ?? false,
                 alerts: database,
                 idempotency: providerIdempotencyFor(database),
                 provider,

@@ -1,6 +1,6 @@
 -- PRO-153: protected non-dispatch settlement and successor ownership surface.
 begin;
-select plan(13);
+select plan(14);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local role provena_migrator;
 
@@ -39,8 +39,13 @@ select ok(pg_catalog.has_function_privilege('provena_worker',
 
 select matches(pg_catalog.pg_get_functiondef(
     'private.release_members(uuid,uuid,uuid[],uuid,text,uuid)'::regprocedure),
+  'private.release_members_pre_scoped',
+  'the ordinary release command delegates through the scoped boundary');
+
+select matches(pg_catalog.pg_get_functiondef(
+    'private.release_members_pre_scoped(uuid,uuid,uuid[],uuid,text,uuid)'::regprocedure),
   'predecessorBatchMemberId',
-  'the ordinary release command contains the successor-aware implementation');
+  'the protected release implementation retains successor-aware behavior');
 
 select ok(not exists(select 1
     from pg_catalog.unnest(array['public','anon','authenticated','service_role',

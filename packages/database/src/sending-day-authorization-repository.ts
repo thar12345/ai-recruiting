@@ -10,7 +10,10 @@ import {
   type SendingDayControlSource,
   type SendingDaySafety,
 } from "@provena/application";
-import type { SendingControlIntent } from "@provena/domain";
+import {
+  parseScopedSendingAuthority,
+  type SendingControlIntent,
+} from "@provena/domain";
 
 export type SendingDayAuthorizationQueryExecutor = (
   query: TemplateStringsArray,
@@ -207,18 +210,25 @@ function receipt(
 export function createSendingDayAuthorizationRepository(
   execute: SendingDayAuthorizationQueryExecutor,
   sanitizer: CampaignBodySanitizerPort,
+  scopedGrantId?: string,
 ): SendingDayAuthorizationDatabaseStore {
   const store: SendingDayAuthorizationDatabaseStore = {
     async loadNextSendingDayControl(request, providerCredentialSha256) {
       for (let attempt = 0; attempt < 2; attempt++) {
         const candidateId = crypto.randomUUID();
         const loaded = resultValue(
-          providerCredentialSha256 === undefined
-            ? await execute`select private.load_sending_day_control_candidate(
+          scopedGrantId !== undefined
+            ? await execute`select private.load_scoped_sending_day_control_candidate(
+              ${request.providerCampaignId}::uuid,${request.requestOutboxId}::uuid,
+              ${request.caller},${request.correlationId}::uuid,${candidateId}::uuid,
+              ${scopedGrantId}::uuid,${providerCredentialSha256 ?? null}::text
+            ) as value`
+            : providerCredentialSha256 === undefined
+              ? await execute`select private.load_sending_day_control_candidate(
             ${request.providerCampaignId}::uuid,${request.requestOutboxId}::uuid,
             ${request.caller},${request.correlationId}::uuid,${candidateId}::uuid
           ) as value`
-            : await execute`select private.load_authorized_sending_day_control_candidate(
+              : await execute`select private.load_authorized_sending_day_control_candidate(
             ${request.providerCampaignId}::uuid,${request.requestOutboxId}::uuid,
             ${request.caller},${request.correlationId}::uuid,${candidateId}::uuid,
             ${providerCredentialSha256}::text
@@ -236,6 +246,7 @@ export function createSendingDayAuthorizationRepository(
           throw new Error("sending_day_authorization_unavailable");
         const safety = loaded.safety as {
           verifiedCapabilities?: unknown;
+          scopedAuthority?: unknown;
         } | null;
         const caller = String(request.caller);
         // Only the scoped protected loader can project current, account-bound
@@ -251,6 +262,16 @@ export function createSendingDayAuthorizationRepository(
           typeof safety === "object" &&
           Array.isArray(safety.verifiedCapabilities) &&
           safety.verifiedCapabilities.length === 0
+        )
+          return { outcome: "blocked", request };
+        if (
+          loaded.operation !== "pause" &&
+          scopedGrantId !== undefined &&
+          (safety === null ||
+            typeof safety !== "object" ||
+            Object.hasOwn(safety, "verifiedCapabilities") ||
+            parseScopedSendingAuthority(safety.scopedAuthority)?.grantId !==
+              scopedGrantId)
         )
           return { outcome: "blocked", request };
         const intentWithoutHash = {
