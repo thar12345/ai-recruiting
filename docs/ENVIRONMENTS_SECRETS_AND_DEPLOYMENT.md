@@ -129,6 +129,12 @@ the operator command must first create the exact immutable database authority.
 The general policy remains the default when both are absent. Staging rollout
 and maintenance evidence are recorded in the
 [scoped Sending staging runbook](plans/scoped-sending-staging.md).
+The manual maintenance-preparation and scoped-health workflows use the existing
+protected staging credentials and require successful checks on their exact
+`main` revision. They add no runtime flag or new secret: maintenance preparation
+only restores the recorded bootstrap routing; the health command consumes the
+Instantly key privately for one GET and a fenced database observation. It does not
+activate the provider runtime or mint a sending grant.
 
 Feature flags default false, are parsed as exact strings, and may never bypass suppression, warmup, publication, Brain approval, client Pass feedback, or introduction review.
 

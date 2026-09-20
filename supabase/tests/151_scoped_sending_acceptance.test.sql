@@ -116,6 +116,90 @@ insert into scoped_results select 'scope',jsonb_build_object('campaignId',pg_tem
  cross join lateral (select (clock_timestamp() at time zone policy.send_time_zone)::date+offset_days as day_value) day
  cross join lateral private.sending_day_window(day_value,policy.send_time_zone,policy.window_start_minute,policy.window_end_minute,policy.send_weekdays) w where policy.id;
 
+-- Each probe case rolls back, preserving the independent grant lifecycle below.
+reset role;
+select ok(not exists(select 1 from (values('private.prepare_scoped_sending_health_probe(jsonb)'),
+ ('private.finish_scoped_sending_health_probe(uuid,jsonb,jsonb)')) f(signature)
+ cross join unnest(array['public','anon','authenticated','service_role','provena_web','provena_worker','provena_backup','provena_migrator']) caller(name)
+ where has_function_privilege(caller.name,f.signature,'EXECUTE'))
+ and has_function_privilege('provena_release_operator','private.prepare_scoped_sending_health_probe(jsonb)','EXECUTE')
+ and not has_function_privilege('provena_release_operator','private.scoped_sending_health_probe_connection(jsonb)','EXECUTE'),
+ 'health refresh has only bounded operator doors, never runtime or direct helper access');
+create function pg_temp.scoped_health_case(p_case text) returns jsonb language plpgsql as $case$
+declare request jsonb; prepared jsonb; finished jsonb; observation jsonb:='{"status":"connected","errorCode":null}';
+  result jsonb; old_health timestamptz; old_config jsonb;
+begin
+ begin
+  set local role provena_migrator;
+  update app.provider_connections set last_health_check_at=clock_timestamp()-interval '2 hours' where id=pg_temp.ss(20);
+  select last_health_check_at,config_json into old_health,old_config from app.provider_connections where id=pg_temp.ss(20);
+  request:=jsonb_build_object('projectRef','awlmdhtbmdygijyshhyp','campaignId',pg_temp.ss(30),'sendingInboxId',pg_temp.ss(22),
+    'providerConnectionId',pg_temp.ss(20),'providerWorkspaceKey','synthetic-scoped-workspace','providerCredentialSha256','sha256:'||repeat('a',64),
+    'actorMemberId',pg_temp.ss(2),'actorAuthUserId',pg_temp.ss(1),'correlationId',pg_temp.ss(400));
+  if p_case='array' then request:='[]'; end if;
+  if p_case='bad_uuid' then request:=jsonb_set(request,'{campaignId}','"not-a-uuid"'); end if;
+  if p_case='bad_actor' then request:=jsonb_set(request,'{actorAuthUserId}',to_jsonb(pg_temp.ss(99))); end if;
+  if p_case='bad_workspace' then request:=jsonb_set(request,'{providerWorkspaceKey}','"unrelated-workspace"'); end if;
+  if p_case='bad_project' then request:=jsonb_set(request,'{projectRef}','"abcdefghijklmnopqrst"'); end if;
+  if p_case='bad_input' then request:=request||'{"observedAt":"2099-01-01"}'; end if;
+  set local role provena_release_operator;
+  prepared:=private.prepare_scoped_sending_health_probe(request);
+  result:=jsonb_build_object('prepare',prepared->>'outcome');
+  if prepared->>'outcome'='ready' then
+    result:=result||jsonb_build_object('deadlineBounded',(prepared->>'expiresAt')::timestamptz between clock_timestamp() and clock_timestamp()+interval '61 seconds');
+    if p_case='duplicate' then
+      result:=result||jsonb_build_object('duplicate',private.prepare_scoped_sending_health_probe(request)->>'outcome');
+    end if;
+    set local role provena_migrator;
+    if p_case='revoked' then update app.provider_connections set status='revoked',revoked_at=clock_timestamp() where id=pg_temp.ss(20); end if;
+    if p_case='workspace_drift' then update app.provider_connections set config_json=jsonb_set(config_json,'{workspace_id}','"changed"') where id=pg_temp.ss(20); end if;
+    if p_case='worker_probe_drift' then
+      set local role provena_worker;
+      perform private.record_provider_connection_probe('instantly','disconnected','provider_authentication_failed');
+      set local role provena_migrator;
+      select last_health_check_at into old_health from app.provider_connections where id=pg_temp.ss(20);
+    end if;
+    if p_case='version_drift' then update app.provider_connections set updated_at=clock_timestamp()+interval '1 second' where id=pg_temp.ss(20); end if;
+    if p_case='actor_drift' then update app.members set status='revoked',revoked_at=clock_timestamp() where id=pg_temp.ss(2); end if;
+    if p_case='mailbox_drift' then update app.sending_inboxes set provider_connection_id=null where id=pg_temp.ss(22); end if;
+    if p_case='expired' then update app.provider_connections set config_json=jsonb_set(config_json,'{scopedSendingHealthProbeV1,expiresAt}',to_jsonb(clock_timestamp()-interval '1 second')) where id=pg_temp.ss(20); end if;
+    if p_case='request_drift' then request:=jsonb_set(request,'{providerCredentialSha256}',to_jsonb('sha256:'||repeat('b',64))); end if;
+    if p_case='malformed_observation' then observation:='{"status":"connected","errorCode":"provider_authentication_failed"}'; end if;
+    if p_case='disconnected' then observation:='{"status":"disconnected","errorCode":"provider_authentication_failed"}'; end if;
+    set local role provena_release_operator;
+    finished:=private.finish_scoped_sending_health_probe((prepared->>'probeId')::uuid,request,observation);
+    result:=result||jsonb_build_object('finish',finished->>'outcome');
+    if p_case='replay' then result:=result||jsonb_build_object('replay',private.finish_scoped_sending_health_probe((prepared->>'probeId')::uuid,request,observation)->>'outcome'); end if;
+  end if;
+  set local role provena_migrator;
+  result:=result||jsonb_build_object('freshened',(select last_health_check_at>old_health from app.provider_connections where id=pg_temp.ss(20)),
+    'noGrant',(select count(*)=0 from app.scoped_sending_grants),'noCapabilities',(select count(*)=0 from app.sending_release_capability_evidence));
+  if p_case='worker_probe_drift' then result:=result||jsonb_build_object('competingStatusPreserved',
+    (select status='disconnected' and last_error_code='provider_authentication_failed' from app.provider_connections where id=pg_temp.ss(20))); end if;
+  if finished->>'outcome'='recorded' then result:=result||jsonb_build_object('leaseConsumed',
+    (select not config_json ? 'scopedSendingHealthProbeV1' from app.provider_connections where id=pg_temp.ss(20)),
+    'canonicalStatus',(select status::text from app.provider_connections where id=pg_temp.ss(20))); end if;
+  raise exception using errcode='PT002',message='Roll back synthetic health case';
+ exception when sqlstate 'PT002' then null;
+ end;
+ return result;
+end
+$case$;
+select is(pg_temp.scoped_health_case(name),'{"prepare":"refused","freshened":false,"noGrant":true,"noCapabilities":true}'::jsonb,
+ 'health preflight refuses '||name) from unnest(array['array','bad_uuid','bad_actor','bad_workspace','bad_project','bad_input']) name;
+select is(pg_temp.scoped_health_case(name),'{"prepare":"ready","deadlineBounded":true,"finish":"refused","freshened":false,"noGrant":true,"noCapabilities":true}'::jsonb,
+ 'health finalization refuses '||name||' without freshening') from unnest(array['revoked','workspace_drift','version_drift','actor_drift','mailbox_drift','expired','request_drift','malformed_observation']) name;
+select is(pg_temp.scoped_health_case('worker_probe_drift'),'{"prepare":"ready","deadlineBounded":true,"finish":"refused","freshened":false,"noGrant":true,"noCapabilities":true,"competingStatusPreserved":true}'::jsonb,
+ 'canonical worker health probe invalidates the operator lease and its result remains authoritative');
+select is(pg_temp.scoped_health_case('connected'),'{"prepare":"ready","deadlineBounded":true,"finish":"recorded","freshened":true,"noGrant":true,"noCapabilities":true,"leaseConsumed":true,"canonicalStatus":"connected"}'::jsonb,
+ 'bounded connected health refresh uses canonical state and creates no grant or capability');
+select is(pg_temp.scoped_health_case('disconnected'),'{"prepare":"ready","deadlineBounded":true,"finish":"recorded","freshened":true,"noGrant":true,"noCapabilities":true,"leaseConsumed":true,"canonicalStatus":"disconnected"}'::jsonb,
+ 'negative provider health is recorded truthfully');
+select is(pg_temp.scoped_health_case('duplicate'),'{"prepare":"ready","deadlineBounded":true,"duplicate":"refused","finish":"recorded","freshened":true,"noGrant":true,"noCapabilities":true,"leaseConsumed":true,"canonicalStatus":"connected"}'::jsonb,
+ 'an active probe lease refuses a second concurrent probe');
+select is(pg_temp.scoped_health_case('replay'),'{"prepare":"ready","deadlineBounded":true,"finish":"recorded","replay":"refused","freshened":true,"noGrant":true,"noCapabilities":true,"leaseConsumed":true,"canonicalStatus":"connected"}'::jsonb,
+ 'consumed probe cannot replay a later health timestamp');
+
 set local role provena_release_operator;
 select is(private.approve_scoped_sending_grant('[]',pg_temp.ss(2),pg_temp.ss(1),pg_temp.ss(60),pg_temp.ss(61))->>'outcome','refused','malformed approval writes no intent');
 insert into scoped_results select 'wrong-actor',private.approve_scoped_sending_grant(value,pg_temp.ss(2),pg_temp.ss(99),pg_temp.ss(60),pg_temp.ss(61)) from scoped_results where name='scope';

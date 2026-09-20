@@ -1,0 +1,83 @@
+name: Observe staging sending health
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_json:
+        description: Exact reviewed scope JSON (IDs, workspace and credential digest only; never the key)
+        required: true
+        type: string
+      workers_drained:
+        description: Exact staging app is archived and every invocation has completed or stopped
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: release-staging
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: staging
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require exact successful main and archived, drained workers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKERS_DRAINED: ${{ inputs.workers_drained }}
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+        run: |
+          umask 077
+          test "$GITHUB_REF" = refs/heads/main
+          test "$WORKERS_DRAINED" = true
+          test "$INNGEST_ENVIRONMENT" = staging
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${GITHUB_SHA}&event=push&per_page=100" | jq --exit-status --arg sha "$GITHUB_SHA" '
+            [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and .event == "push")] as $runs |
+            all(["CI", "Database"][]; . as $name |
+              [$runs[] | select(.name == $name)] | sort_by(.created_at) | last |
+              .status == "completed" and .conclusion == "success")
+          ' > /dev/null
+          app_file="${RUNNER_TEMP}/scoped-health-archived-app.json"
+          curl --silent --show-error --fail --connect-timeout 10 --max-time 30 \
+            --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+            --header "X-Inngest-Env: staging" \
+            --output "$app_file" https://api.inngest.com/v2/apps/provena-workflows
+          jq --exit-status '.data.id == "provena-workflows" and .data.isArchived == true' "$app_file" > /dev/null
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install checked dependencies
+        run: |
+          corepack enable pnpm
+          corepack install
+          test "$(pnpm --version)" = "11.24.0"
+          pnpm install --frozen-lockfile
+      - name: Perform one bounded health read and fenced persistence
+        env:
+          SCOPED_HEALTH_REQUEST: ${{ inputs.request_json }}
+          PROVENA_GITHUB_ENVIRONMENT: staging
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
+          INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
+          SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
+          TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
+        run: |
+          umask 077
+          request="${RUNNER_TEMP}/scoped-sending-health-request.json"
+          printf '%s' "$SCOPED_HEALTH_REQUEST" > "$request"
+          node --conditions=react-server --import tsx scripts/operators/scoped-sending-health.ts --environment staging --request-file "$request"

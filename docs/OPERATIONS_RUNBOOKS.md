@@ -965,6 +965,13 @@ The staging-only bridge checks archived admission but does not cancel running
 steps; actual drain evidence remains necessary. Production and the historical
 September 14 bridge are unchanged.
 
+The manual `prepare-staging-maintenance.yml` verifies and restores the two
+recorded maintenance deployments, then stops before migration. Use it to establish
+the maintenance boundary before the backup below. After compatible deployment,
+`scoped-sending-health.yml` can refresh the selected connection with one bounded
+provider read while ordinary provider execution remains closed; the linked
+procedure owns its exact scope, lease and actor checks.
+
 The manual `backup-staging-maintenance.yml` captures the quiesced staging
 database, Auth and private Storage into an age-encrypted artifact. Its recovery
 identity stays in the operator's durable local custody directory. The linked

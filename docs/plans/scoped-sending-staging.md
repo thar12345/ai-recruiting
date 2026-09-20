@@ -86,6 +86,25 @@ not prove old steps have drained. Promoting a canonical alias also does not
 retire an immutable old endpoint or stop a currently running request. Do not
 substitute either observation for step 3.
 
+### Enter maintenance without starting migration
+
+After verifying closed Auth, closed positive gates, the exact archived app and
+completed handler drain, dispatch `prepare-staging-maintenance.yml` on the exact
+green `main` revision. Supply `confirm_project_ref`, the captured
+`expected_web_deployment_id` and `expected_workflow_deployment_id`, the private
+`maintenance_evidence` reference, and `workers_drained=true`. Both source and
+recorded bootstrap deployments are checked before routing changes. The workflow
+uses existing staging credentials to restore workflow maintenance routing, then
+web maintenance routing, verifies both canonical identities, and stops. It does
+not apply migrations, build a runtime, sync Inngest or capture a backup.
+
+Retain its run and canonical deployment IDs. On a partial failure, keep the
+successful maintenance routing, inspect both current canonical identities, and
+retry only after reconciling the exact source. Do not dispatch the schema bridge
+and attempt to cancel it before migration: that cannot establish the required
+backup-before-migration order. Continue with the encrypted snapshot and local
+restore proof below only after maintenance preparation succeeds.
+
 ### Backup capability check — September 19, 2026
 
 Read-only GitHub configuration checks found the staging `DIRECT_URL` and
@@ -223,30 +242,43 @@ For Sending:
   freezes. Approval while paused grants no positive dispatch; normal Resume
   atomically attests that version. Do not edit the user's copy or silently
   substitute a campaign clone.
-- Create the exact grant using `pnpm exec tsx scripts/operators/scoped-sending-authority.ts
---environment staging --request-file <private-file>` and retain its identifier. Select
-  `SENDING_AUTHORITY_POLICY=scoped_acceptance_v1` with that exact
+- Refresh the selected connection before approving the grant. Approval requires
+  a connected, error-free provider connection with the
+  exact workspace identity and a health observation no older than thirty minutes.
+  While workers remain archived and drained, dispatch `scoped-sending-health.yml`
+  on the exact green `main` revision with the reviewed `request_json` and
+  `workers_drained=true`. The request pins project, campaign, mailbox, connection,
+  existing workspace binding, credential digest, active Member/Auth pair and
+  correlation ID; it carries no key, supplied health verdict or timestamp.
+  Provider execution, inactive campaign creation and Triage reply sending stay
+  off. The web Sending release gate may remain on so normal Launch/Resume intent
+  controls remain available.
+
+  The protected command issues a sixty-second, single-use database lease, performs
+  one existing Instantly account-health GET, then rechecks the actor, scope,
+  connection version and expiry before persisting the normalized observation.
+  It neither binds a workspace nor configures mailboxes, orders accounts or grants
+  sending. A negative observation is recorded honestly and fails the workflow.
+  Concurrent observations or changed scope refuse completion; inspect and retry
+  a fresh probe after the held lease expires. A successful `connected` outcome
+  is the fresh-health prerequisite, not proof that the Sending grant was approved.
+  Approve promptly; if health expires, repeat the bounded probe rather than
+  backdating it or enabling general reconciliation.
+
+  Create the exact grant using `pnpm exec tsx scripts/operators/scoped-sending-authority.ts
+--environment staging --request-file <private-file>` and retain its identifier.
+  The staging command pins the existing project and validates `DIRECT_URL`,
+  `SUPABASE_PROJECT_REF` and `SUPABASE_REGION`; it needs no production reference.
+  Keep the mode-0600 request containing recipient contacts private; do not put it
+  in workflow-dispatch inputs or logs. Select
+  `SENDING_AUTHORITY_POLICY=scoped_acceptance_v1` with the returned
   `SENDING_SCOPED_GRANT_ID` in the protected staging GitHub environment. Both
   values go only to workflows, and neither value creates permission.
-  Approval also requires a connected, error-free provider connection with the
-  exact workspace identity and a health observation no older than thirty minutes,
-  rechecked after taking locks. Plan that prerequisite explicitly: with provider
-  execution closed, `createSendingInfrastructure` returns no adapter, so
-  `reconcile-provider-v1` cannot refresh the provider observation and records
-  `disconnected` / `provider_not_configured` if it runs. General enabled
-  reconciliation also configures mailboxes. Scoped composition selects
-  observation-only sending sync, but still requires provider execution and its
-  handler includes other reconciliation work; it is not a standalone probe
-  shortcut.
-  If the observation expires during maintenance, stop before approval and review
-  a fresh observation operation; do not backdate health or fabricate evidence.
-  These checks live in
-  `supabase/migrations/20260920010000_scoped_sending_acceptance.sql` and
-  `apps/workflows/src/lib/sending-infrastructure.ts`.
   After approval, the CPL can use normal reviewed Resume while provider execution
   remains closed and workers remain archived and drained. Resume must attest the
   exact saved version frozen by the grant; changing copy after approval invalidates
   that tuple. This queues the selected join without dispatching it.
+
 - Enable the already authorized, bounded provider/release path only after
   reviewing the private sender/recipient/calendar tuple and positive-effect
   ceilings. The grant permits at most three recipients times three lifetime

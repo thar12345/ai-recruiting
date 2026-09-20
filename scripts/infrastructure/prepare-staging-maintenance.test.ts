@@ -1,0 +1,402 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import test from "node:test";
+import {
+  prepareStagingMaintenance,
+  protectedBootstrapCurlArguments,
+  stagingMaintenanceProjectRef,
+  type StagingMaintenancePorts,
+  type StagingMaintenanceRequest,
+} from "./prepare-staging-maintenance.js";
+
+const projectRef = stagingMaintenanceProjectRef;
+const request: StagingMaintenanceRequest = {
+  projectRef,
+  expectedWebDeploymentId: "dpl_oldweb",
+  expectedWorkflowDeploymentId: "dpl_oldworker",
+  maintenanceEvidence: "private-maintenance/2026-09-19",
+  workersDrained: true,
+};
+const env = {
+  APP_ENV: "staging",
+  APP_VERSION: "a".repeat(40),
+  GITHUB_REF: "refs/heads/main",
+  DIRECT_URL: `postgresql://postgres:synthetic@db.${projectRef}.supabase.co:5432/postgres`,
+  SUPABASE_PROJECT_REF: projectRef,
+  SUPABASE_ORG_ID: "org-test",
+  SUPABASE_REGION: "us-east-1",
+  SUPABASE_ACCESS_TOKEN: "synthetic",
+  INNGEST_API_KEY: "synthetic",
+  INNGEST_ENVIRONMENT: "staging",
+  VERCEL_TOKEN: "synthetic",
+  VERCEL_ORG_ID: "team_test",
+  VERCEL_WEB_PROJECT_ID: "prj_web",
+  VERCEL_WORKFLOWS_PROJECT_ID: "prj_worker",
+  VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID: "dpl_bootweb",
+  VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID: "dpl_bootworker",
+  HEALTHCHECK_TOKEN: "synthetic",
+  SENDING_RELEASE_ENABLED: "0",
+  INSTANTLY_PROVIDER_EXECUTION_ENABLED: "0",
+  SND06_INACTIVE_CAMPAIGN_ENABLED: "0",
+  TRIAGE_REPLY_SEND_ENABLED: "0",
+};
+function fixture(initialFault = "") {
+  let fault = initialFault;
+  const canonical = { web: "dpl_oldweb", worker: "dpl_oldworker" };
+  const posts: string[] = [];
+  const gets: string[] = [];
+  const reads = { web: 0, worker: 0 };
+  const ports: StagingMaintenancePorts = {
+    wait: async () => undefined,
+    probeBootstrap: async (origin, route, projectId, environment) => {
+      assert.equal(environment.VERCEL_TOKEN, env.VERCEL_TOKEN);
+      assert.equal(
+        projectId,
+        origin.includes("worker") ? "prj_worker" : "prj_web",
+      );
+      gets.push(`https://${origin}${route}`);
+      if (fault === "protected_auth")
+        throw new Error("synthetic_protected_probe_failed");
+      if (route === "/api/health")
+        return {
+          status: 200,
+          body: {
+            status:
+              fault === "web_health" && origin.startsWith("web-")
+                ? "broken"
+                : "ok",
+          },
+        };
+      if (route === "/api/inngest")
+        return { status: 503, body: { status: "unavailable" } };
+      return {
+        status: 503,
+        body: { status: "unavailable", reason: "initializing" },
+      };
+    },
+    checkedSourceVersions: async () => ["20260914020000"],
+    readSource: async () => ({
+      currentRevision: "20260914020000",
+      minimumRuntimeRevision:
+        fault === "floor" ? "20260920010000" : "20260908022000",
+      migrationVersions:
+        fault === "ledger" ? ["unexpected"] : ["20260914020000"],
+    }),
+    fetchApi: async (input, init) => {
+      const url = new URL(String(input));
+      let data: unknown;
+      let status = 200;
+      if (init?.method === "POST") {
+        assert.equal(url.origin, "https://api.vercel.com");
+        assert.ok(
+          url.pathname === "/v1/projects/prj_worker/rollback/dpl_bootworker" ||
+            url.pathname === "/v1/projects/prj_web/rollback/dpl_bootweb",
+        );
+        posts.push(url.pathname);
+        const runtime = url.pathname.includes("prj_worker") ? "worker" : "web";
+        canonical[runtime] =
+          runtime === "worker" ? "dpl_bootworker" : "dpl_bootweb";
+        if (fault === "lost_ack") throw new Error("synthetic_lost_ack");
+        return new Response("{}", { status: 202 });
+      }
+      assert.ok(init?.method === undefined || init.method === "GET");
+      gets.push(url.href);
+      if (url.hostname === "api.supabase.com") {
+        data = url.pathname.endsWith("/config/auth")
+          ? {
+              site_url: "https://provena-web-staging.vercel.app",
+              uri_allow_list:
+                "https://provena-web-staging.vercel.app/auth/callback",
+              hook_before_user_created_enabled: true,
+              hook_before_user_created_uri:
+                "pg-functions://postgres/private/before_user_created",
+              external_google_enabled: fault === "auth",
+            }
+          : {
+              id: projectRef,
+              organization_id: env.SUPABASE_ORG_ID,
+              region: env.SUPABASE_REGION,
+              status: "ACTIVE_HEALTHY",
+            };
+      } else if (url.hostname === "api.inngest.com")
+        data = {
+          data: { id: "provena-workflows", isArchived: fault !== "active_app" },
+        };
+      else if (url.hostname === "api.vercel.com") {
+        assert.equal(url.searchParams.get("teamId"), env.VERCEL_ORG_ID);
+        const runtime = /worker|workflows/.test(url.pathname)
+          ? "worker"
+          : "web";
+        const name =
+          runtime === "worker"
+            ? "provena-workflows-staging"
+            : "provena-web-staging";
+        const projectId = runtime === "worker" ? "prj_worker" : "prj_web";
+        if (url.pathname.startsWith("/v13/deployments/")) {
+          const isCanonical = url.pathname.endsWith(".vercel.app");
+          if (isCanonical) reads[runtime]++;
+          const id = isCanonical
+            ? fault === "race" && runtime === "web" && reads.web === 2
+              ? "dpl_unexpected"
+              : canonical[runtime]
+            : url.pathname.split("/").at(-1)!;
+          data = {
+            id,
+            name,
+            projectId,
+            readyState: "READY",
+            target: fault === "preview" ? "preview" : "production",
+            url: `${runtime}-bootstrap.vercel.app`,
+          };
+        } else if (url.pathname.endsWith("/domains"))
+          data = {
+            domains: [
+              { name: `${name}.vercel.app`, verified: true, redirect: null },
+              ...(fault === "domain"
+                ? [{ name: "production.example.com" }]
+                : []),
+            ],
+          };
+        else data = { id: projectId, name, accountId: env.VERCEL_ORG_ID };
+      } else if (url.hostname.endsWith(".vercel.app")) {
+        assert.ok(
+          !url.hostname.includes("bootstrap"),
+          "immutable URLs require authenticated CLI probe",
+        );
+        const runtime = /worker|workflows/.test(url.hostname)
+          ? "worker"
+          : "web";
+        const maintenance =
+          url.hostname.includes("bootstrap") ||
+          canonical[runtime].includes("boot");
+        if (url.pathname === "/api/health") {
+          data = {
+            status:
+              fault === "web_health" && runtime === "web" ? "broken" : "ok",
+          };
+        } else if (url.pathname === "/api/inngest") {
+          status = 503;
+          data = { status: "unavailable" };
+        } else if (maintenance) {
+          status = 503;
+          data = { status: "unavailable", reason: "initializing" };
+        } else
+          data = {
+            status: "ready",
+            schemaRevision: "20260914020000",
+            minimumRuntimeSchemaRevision: "20260908022000",
+            runtimeMinimumSchemaRevision:
+              runtime === "worker" ? "20260914020000" : "20260913190100",
+            runtimeMaximumSchemaRevision: "20260914020000",
+            sendingReleaseEnabled: false,
+          };
+      } else assert.fail("unexpected hosted destination");
+      return new Response(JSON.stringify(data), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  };
+  return {
+    ports,
+    posts,
+    gets,
+    canonical,
+    setFault: (value: string) => {
+      fault = value;
+    },
+  };
+}
+
+test("verifies both destinations before restoring workflows then web, and stops in maintenance", async () => {
+  const f = fixture();
+  const result = await prepareStagingMaintenance(request, env, f.ports);
+  assert.deepEqual(f.posts, [
+    "/v1/projects/prj_worker/rollback/dpl_bootworker",
+    "/v1/projects/prj_web/rollback/dpl_bootweb",
+  ]);
+  assert.equal(result.databaseMutated, false);
+  assert.equal(result.backupRequired, true);
+  assert.equal(result.workflowDeploymentId, "dpl_bootworker");
+  assert.equal(result.webDeploymentId, "dpl_bootweb");
+  assert.equal(result.previousWebDeploymentId, "dpl_oldweb");
+  assert.ok(
+    f.gets.some((url) => url.endsWith("web-bootstrap.vercel.app/api/health")),
+  );
+});
+for (const fault of [
+  "floor",
+  "ledger",
+  "auth",
+  "active_app",
+  "preview",
+  "domain",
+  "web_health",
+  "protected_auth",
+]) {
+  test(`refuses ${fault} before either routing mutation`, async () => {
+    const f = fixture(fault);
+    await assert.rejects(prepareStagingMaintenance(request, env, f.ports));
+    assert.deepEqual(f.posts, []);
+  });
+}
+test("requires staging/main identity, closed gates and exact drain/target confirmation", async () => {
+  for (const changed of [
+    { APP_ENV: "production" },
+    { GITHUB_REF: "refs/heads/feature" },
+    { SUPABASE_PROJECT_REF: "wrong" },
+    { TRIAGE_REPLY_SEND_ENABLED: "1" },
+    { SENDING_RELEASE_ENABLED: "1" },
+    { INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1" },
+    { SND06_INACTIVE_CAMPAIGN_ENABLED: "1" },
+    { DIRECT_URL: "postgresql://postgres:synthetic@localhost:5432/postgres" },
+  ]) {
+    const f = fixture();
+    await assert.rejects(
+      prepareStagingMaintenance(request, { ...env, ...changed }, f.ports),
+    );
+    assert.deepEqual(f.posts, []);
+  }
+  for (const changed of [
+    { workersDrained: false },
+    { maintenanceEvidence: "" },
+    { expectedWebDeploymentId: "dpl_wrong" },
+    { expectedWorkflowDeploymentId: "dpl_wrong" },
+  ]) {
+    const f = fixture();
+    await assert.rejects(
+      prepareStagingMaintenance({ ...request, ...changed }, env, f.ports),
+    );
+    assert.deepEqual(f.posts, []);
+  }
+});
+test("matching request and environment cannot substitute another project in the same organisation", async () => {
+  const f = fixture();
+  const other = "abcdefghijklmnopqrst";
+  await assert.rejects(
+    prepareStagingMaintenance(
+      { ...request, projectRef: other },
+      {
+        ...env,
+        SUPABASE_PROJECT_REF: other,
+        DIRECT_URL: `postgresql://postgres:synthetic@db.${other}.supabase.co:5432/postgres`,
+      },
+      f.ports,
+    ),
+  );
+  assert.deepEqual(f.posts, []);
+  assert.deepEqual(f.gets, []);
+});
+
+test("immutable bootstrap probes use pinned authenticated Vercel curl and keep auth outside curl arguments", () => {
+  const args = protectedBootstrapCurlArguments(
+    "worker-bootstrap.vercel.app",
+    "/api/ready",
+    "/private/response.json",
+    env,
+  );
+  assert.deepEqual(args.slice(0, 4), [
+    "dlx",
+    "vercel@59.3.0",
+    "curl",
+    "/api/ready",
+  ]);
+  const separator = args.indexOf("--");
+  assert.ok(separator > args.indexOf("--token"));
+  assert.ok(separator > args.indexOf("--scope"));
+  assert.equal(args[args.indexOf("--token") + 1], env.VERCEL_TOKEN);
+  assert.equal(args[args.indexOf("--scope") + 1], env.VERCEL_ORG_ID);
+  assert.equal(
+    args[args.indexOf("--deployment") + 1],
+    "https://worker-bootstrap.vercel.app",
+  );
+  assert.ok(
+    !args.includes("--fail-with-body"),
+    "expected bootstrap 503 must remain readable",
+  );
+  assert.ok(!args.includes("login") && !args.includes("link"));
+  assert.throws(() =>
+    protectedBootstrapCurlArguments(
+      "attacker.example.com",
+      "/api/ready",
+      "/private/out",
+      env,
+    ),
+  );
+  assert.throws(() =>
+    protectedBootstrapCurlArguments(
+      "worker-bootstrap.vercel.app",
+      "/api/mutate",
+      "/private/out",
+      env,
+    ),
+  );
+});
+
+test("will not overwrite a raced web deployment after workflows entered maintenance", async () => {
+  const f = fixture("race");
+  await assert.rejects(prepareStagingMaintenance(request, env, f.ports));
+  assert.deepEqual(f.posts, [
+    "/v1/projects/prj_worker/rollback/dpl_bootworker",
+  ]);
+  assert.equal(f.canonical.worker, "dpl_bootworker");
+});
+test("ambiguous routing acknowledgement is not retried; a fresh identity-checked run resumes partial maintenance", async () => {
+  const f = fixture("lost_ack");
+  await assert.rejects(prepareStagingMaintenance(request, env, f.ports));
+  assert.deepEqual(f.posts, [
+    "/v1/projects/prj_worker/rollback/dpl_bootworker",
+  ]);
+  f.setFault("");
+  await prepareStagingMaintenance(request, env, f.ports);
+  assert.deepEqual(f.posts, [
+    "/v1/projects/prj_worker/rollback/dpl_bootworker",
+    "/v1/projects/prj_web/rollback/dpl_bootweb",
+  ]);
+  await prepareStagingMaintenance(request, env, f.ports);
+  assert.equal(f.posts.length, 2);
+});
+test("manual workflow shares the release lock, demands exact main CI and Database, and contains no migration/deploy/sync", () => {
+  const workflow = readFileSync(
+    new URL(
+      "../../.github/workflows/prepare-staging-maintenance.yml",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(workflow, /environment: staging/u);
+  assert.match(workflow, /group: release-staging/u);
+  assert.match(workflow, /cancel-in-progress: false/u);
+  assert.doesNotMatch(
+    workflow,
+    /schedule:|db:hosted:provision|vercel.*deploy|\/syncs|backup:production|bootstrap_foundation/u,
+  );
+  const filter = workflow.match(
+    /--arg sha "\$\{GITHUB_SHA\}" '([\s\S]*?)' > \/dev\/null/u,
+  )?.[1];
+  assert.ok(filter);
+  const run = (name: string) => ({
+    name,
+    head_sha: env.APP_VERSION,
+    head_branch: "main",
+    event: "push",
+    created_at: "2026-09-19T00:00:00Z",
+    status: "completed",
+    conclusion: "success",
+  });
+  for (const [runs, allowed] of [
+    [[run("CI"), run("Database")], true],
+    [[run("CI")], false],
+    [[], false],
+    [[run("CI"), { ...run("Database"), head_sha: "b".repeat(40) }], false],
+    [[run("CI"), { ...run("Database"), conclusion: "failure" }], false],
+  ] as const) {
+    const result: ReturnType<typeof spawnSync> = spawnSync(
+      "jq",
+      ["-e", "--arg", "sha", env.APP_VERSION, filter],
+      { input: JSON.stringify({ workflow_runs: runs }), encoding: "utf8" },
+    );
+    assert.equal(result.status === 0, allowed);
+  }
+});

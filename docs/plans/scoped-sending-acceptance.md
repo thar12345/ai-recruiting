@@ -4,7 +4,7 @@
 | ------------------------ | --------------------------------------------------------------------------------------------------------- |
 | Status                   | `Active` — implementation in progress; no activation                                                      |
 | Owner                    | Sending engineering; integration and operational rollout owned by the root QA session                     |
-| Tracking                 | Current Sending QA request; PR not opened                                                                 |
+| Tracking                 | [Sending QA PR #542](https://github.com/provena-eng/provena-os/pull/542)                                  |
 | Target                   | One existing Role's normal CPL sending journey with explicit bounded authority                            |
 | Target branch            | `feat/sending-staging-acceptance`; current main integrated                                                |
 | Verified repository base | `aa53fe7d`                                                                                                |

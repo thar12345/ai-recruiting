@@ -604,6 +604,7 @@ export {
 export {
   mailboxConfigureEffectName,
   mailboxIdentityEffectName,
+  projectSendingConnectionProbe,
   syncSendingInfrastructure,
   type SendingSyncCounts,
   type SendingSyncTelemetryEventName,

@@ -7,6 +7,7 @@ import {
   type SendingReleaseAuthorityConfig,
   type SendingReleaseAuthorityEnvironment,
 } from "./sending-release-authority.js";
+import { loadScopedSendingStagingTargetRuntimeConfig } from "./scoped-sending-staging-target.js";
 
 const failure = "Scoped sending authority operation failed.";
 const uuid = (value: unknown): value is string =>
@@ -289,6 +290,18 @@ export async function executeScopedSendingOperator(
   }
 }
 
+export function loadScopedSendingAuthorityRuntimeConfig(
+  environment: SendingReleaseAuthorityEnvironment,
+  loaders = {
+    staging: loadScopedSendingStagingTargetRuntimeConfig,
+    general: loadSendingReleaseAuthorityRuntimeConfig,
+  },
+): SendingReleaseAuthorityConfig {
+  return environment === "staging"
+    ? loaders.staging()
+    : loaders.general(environment);
+}
+
 export async function runScopedSendingAuthorityCli(
   args: readonly string[],
 ): Promise<number> {
@@ -308,7 +321,7 @@ export async function runScopedSendingAuthorityCli(
       JSON.parse(readFileSync(args[3], "utf8")),
     );
     if (request === null) throw new Error(failure);
-    const config = loadSendingReleaseAuthorityRuntimeConfig(
+    const config = loadScopedSendingAuthorityRuntimeConfig(
       args[1] as SendingReleaseAuthorityEnvironment,
     );
     const result = await executeScopedSendingOperator(config, request);

@@ -1377,6 +1377,110 @@ grant execute on function
   private.load_scoped_sending_day_control_candidate(uuid,uuid,text,uuid,uuid,uuid,text)
  to provena_worker;
 
+-- A first grant still needs truthful fresh account health while scoped runtime
+-- discovery intentionally has no work. This operator-only lease authorizes one
+-- read-only probe; it never grants sending authority or changes capability proof.
+create function private.scoped_sending_health_probe_connection(p_request jsonb)
+returns uuid language plpgsql volatile security definer set search_path='' as $function$
+declare c app.campaigns%rowtype; i app.sending_inboxes%rowtype; connection app.provider_connections%rowtype;
+begin
+  if not private.scoped_json_has_keys(p_request,array['projectRef','campaignId','sendingInboxId',
+    'providerConnectionId','providerWorkspaceKey','providerCredentialSha256','actorMemberId','actorAuthUserId','correlationId'])
+    or exists(select 1 from pg_catalog.jsonb_each(p_request) item where pg_catalog.jsonb_typeof(item.value)<>'string')
+    or p_request->>'projectRef'<>'awlmdhtbmdygijyshhyp'
+    or p_request->>'providerCredentialSha256' !~ '^sha256:[a-f0-9]{64}$'
+    or nullif(pg_catalog.btrim(p_request->>'providerWorkspaceKey'),'') is null then return null; end if;
+  perform (p_request->>'correlationId')::uuid;
+  perform 1 from app.members m where m.id=(p_request->>'actorMemberId')::uuid
+    and m.auth_user_id=(p_request->>'actorAuthUserId')::uuid and m.status='active' for share;
+  if not found then return null; end if;
+  select campaign.* into c from app.campaigns campaign
+    join app.roles r on r.id=campaign.role_id join app.companies co on co.id=campaign.company_id
+    where campaign.id=(p_request->>'campaignId')::uuid and campaign.status in ('paused','launched')
+      and r.status='active' and co.status='active' for share of campaign,r,co;
+  if c.id is null then return null; end if;
+  select inbox.* into i from app.sending_inboxes inbox join app.sending_domains d on d.id=inbox.sending_domain_id
+    where inbox.id=(p_request->>'sendingInboxId')::uuid and inbox.company_id=c.company_id
+      and d.role_id=c.role_id and d.retired_at is null and inbox.retired_at is null
+      and inbox.halted_at is null for share of inbox,d;
+  if i.id is null then return null; end if;
+  select x.* into connection from app.provider_connections x
+    where x.id=(p_request->>'providerConnectionId')::uuid and x.id=i.provider_connection_id
+      and x.provider='instantly' and x.scope_type='global' and x.scope_key='global' and x.company_id is null
+      and x.status<>'revoked' and x.revoked_at is null
+      and nullif(pg_catalog.btrim(x.config_json->>'workspace_id'),'')=p_request->>'providerWorkspaceKey' for update;
+  return connection.id;
+exception when invalid_text_representation then return null;
+end
+$function$;
+
+create function private.prepare_scoped_sending_health_probe(p_request jsonb)
+returns jsonb language plpgsql volatile security definer set search_path='' as $function$
+declare connection_id uuid; connection app.provider_connections%rowtype; state jsonb;
+  probe_id uuid:=pg_catalog.gen_random_uuid(); now_value timestamptz; expires_value timestamptz;
+begin
+  connection_id:=private.scoped_sending_health_probe_connection(p_request);
+  if connection_id is null then return '{"schemaVersion":1,"outcome":"refused"}'::jsonb; end if;
+  select * into connection from app.provider_connections where id=connection_id;
+  now_value:=pg_catalog.clock_timestamp(); expires_value:=now_value+interval '60 seconds';
+  state:=connection.config_json->'scopedSendingHealthProbeV1';
+  if state is not null and (state->>'expiresAt')::timestamptz>now_value then
+    return '{"schemaVersion":1,"outcome":"refused"}'::jsonb; end if;
+  state:=pg_catalog.jsonb_build_object('probeId',probe_id,
+    'requestSha256',pg_catalog.encode(extensions.digest(p_request::text,'sha256'),'hex'),
+    'issuedAt',now_value,'expiresAt',expires_value,'connectionVersion',now_value);
+  update app.provider_connections set config_json=config_json||pg_catalog.jsonb_build_object('scopedSendingHealthProbeV1',state),
+    updated_at=now_value where id=connection_id;
+  return pg_catalog.jsonb_build_object('schemaVersion',1,'outcome','ready','probeId',probe_id,
+    'expiresAt',pg_catalog.to_char(expires_value at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'));
+exception when invalid_text_representation or invalid_datetime_format or datetime_field_overflow then
+  return '{"schemaVersion":1,"outcome":"refused"}'::jsonb;
+end
+$function$;
+
+create function private.finish_scoped_sending_health_probe(p_probe_id uuid,p_request jsonb,p_observation jsonb)
+returns jsonb language plpgsql volatile security definer set search_path='' as $function$
+declare connection_id uuid; connection app.provider_connections%rowtype; state jsonb; now_value timestamptz;
+begin
+  if p_probe_id is null or not private.scoped_json_has_keys(p_observation,array['status','errorCode'])
+    or pg_catalog.jsonb_typeof(p_observation->'status') is distinct from 'string'
+    or p_observation->>'status' not in ('connected','degraded','disconnected')
+    or (p_observation->>'status'='connected' and p_observation->'errorCode'<>'null'::jsonb)
+    or (p_observation->>'status'<>'connected' and (pg_catalog.jsonb_typeof(p_observation->'errorCode') is distinct from 'string'
+      or p_observation->>'errorCode' !~ '^[a-z][a-z0-9_]{0,63}$')) then
+    return '{"schemaVersion":1,"outcome":"refused"}'::jsonb; end if;
+  connection_id:=private.scoped_sending_health_probe_connection(p_request);
+  if connection_id is null then return '{"schemaVersion":1,"outcome":"refused"}'::jsonb; end if;
+  select * into connection from app.provider_connections where id=connection_id;
+  state:=connection.config_json->'scopedSendingHealthProbeV1';now_value:=pg_catalog.clock_timestamp();
+  if state is null or state->>'probeId' is distinct from p_probe_id::text
+    or state->>'requestSha256' is distinct from pg_catalog.encode(extensions.digest(p_request::text,'sha256'),'hex')
+    or connection.updated_at is distinct from (state->>'connectionVersion')::timestamptz
+    or (state->>'issuedAt')::timestamptz>now_value
+    or (state->>'expiresAt')::timestamptz<=now_value then
+    return '{"schemaVersion":1,"outcome":"refused"}'::jsonb; end if;
+  perform private.record_provider_connection_probe('instantly',p_observation->>'status',p_observation->>'errorCode');
+  update app.provider_connections set config_json=config_json-'scopedSendingHealthProbeV1' where id=connection_id;
+  insert into app.audit_events(action,resource_type,resource_id,actor_kind,member_id,correlation_id,after_json,occurred_at)
+    values('sending.scoped_health_probed','provider_connection',connection_id,'member',
+      (p_request->>'actorMemberId')::uuid,(p_request->>'correlationId')::uuid,
+      pg_catalog.jsonb_build_object('probeId',p_probe_id,'status',p_observation->'status','errorCode',p_observation->'errorCode',
+        'campaignId',p_request->'campaignId','sendingInboxId',p_request->'sendingInboxId'),now_value);
+  return pg_catalog.jsonb_build_object('schemaVersion',1,'outcome','recorded','status',p_observation->'status','providerConnectionId',connection_id);
+exception when invalid_text_representation or invalid_datetime_format or datetime_field_overflow then
+  return '{"schemaVersion":1,"outcome":"refused"}'::jsonb;
+end
+$function$;
+
+revoke all on function private.scoped_sending_health_probe_connection(jsonb),
+  private.prepare_scoped_sending_health_probe(jsonb),private.finish_scoped_sending_health_probe(uuid,jsonb,jsonb)
+from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,
+  provena_web,provena_worker,provena_backup,provena_release_operator;
+revoke execute on function private.prepare_scoped_sending_health_probe(jsonb),
+  private.finish_scoped_sending_health_probe(uuid,jsonb,jsonb) from provena_migrator;
+grant execute on function private.prepare_scoped_sending_health_probe(jsonb),
+  private.finish_scoped_sending_health_probe(uuid,jsonb,jsonb) to provena_release_operator;
+
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
 values('20260920010000','20260920010000',null);
 

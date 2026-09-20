@@ -164,7 +164,7 @@ function connectionErrorCode(
     : "provider_call_ambiguous";
 }
 
-function decideProbe(
+export function projectSendingConnectionProbe(
   outcome: Awaited<ReturnType<SendingInfrastructurePort["probe"]>>,
 ): ProbeDecision {
   if (outcome.outcome === "accepted") {
@@ -685,7 +685,7 @@ export async function syncSendingInfrastructure(
 
   const probed = await run.provider.probe(readContext(command, "probe"));
   counts.probed += 1;
-  const decision = decideProbe(probed);
+  const decision = projectSendingConnectionProbe(probed);
   await ports.store.recordConnectionProbe({
     ...decision.probe,
     provider: "instantly",

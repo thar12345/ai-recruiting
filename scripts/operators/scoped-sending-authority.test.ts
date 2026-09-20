@@ -1,10 +1,60 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  loadScopedSendingAuthorityRuntimeConfig,
   executeScopedSendingOperator,
   parseScopedSendingOperatorRequest,
   type ScopedOperatorClient,
 } from "./scoped-sending-authority.js";
+import { loadScopedSendingStagingTargetConfig } from "./scoped-sending-staging-target.js";
+
+test("scoped staging operator pins existing project without requiring a production reference", () => {
+  const env = {
+    SUPABASE_PROJECT_REF: "awlmdhtbmdygijyshhyp",
+    SUPABASE_REGION: "us-east-1",
+    DIRECT_URL:
+      "postgresql://postgres:synthetic@db.awlmdhtbmdygijyshhyp.supabase.co:5432/postgres?sslmode=require",
+  };
+  assert.deepEqual(loadScopedSendingStagingTargetConfig(env), {
+    environment: "staging",
+    directUrl: env.DIRECT_URL,
+  });
+  for (const patch of [
+    {
+      SUPABASE_PROJECT_REF: "abcdefghijklmnopqrst",
+      DIRECT_URL:
+        "postgresql://postgres:synthetic@db.abcdefghijklmnopqrst.supabase.co:5432/postgres?sslmode=require",
+    },
+    { SUPABASE_REGION: "us-west-1" },
+    {
+      DIRECT_URL: env.DIRECT_URL.replace("sslmode=require", "sslmode=disable"),
+    },
+    { DIRECT_URL: undefined },
+  ])
+    assert.throws(() =>
+      loadScopedSendingStagingTargetConfig({ ...env, ...patch }),
+    );
+});
+
+test("scoped CLI selects bounded staging loader only; local and production retain general validation", () => {
+  const calls: string[] = [];
+  const loaders = {
+    staging: () => {
+      calls.push("staging");
+      return { environment: "staging" as const, directUrl: "unused" };
+    },
+    general: (environment: "local" | "staging" | "production") => {
+      calls.push(`general:${environment}`);
+      return { environment, directUrl: "unused" };
+    },
+  };
+  for (const environment of ["staging", "local", "production"] as const)
+    assert.equal(
+      loadScopedSendingAuthorityRuntimeConfig(environment, loaders).environment,
+      environment,
+    );
+  assert.deepEqual(calls, ["staging", "general:local", "general:production"]);
+});
 
 const id = (n: number) =>
   `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
