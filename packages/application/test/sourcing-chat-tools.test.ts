@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createSourcingChatToolExecutor,
+  fillGroundedSourcingSpecCompanyNames,
   type SourcingChatToolCall,
   type SourcingChatToolExecutorPort,
 } from "../src/sourcing-chat-tools.ts";
@@ -739,6 +740,53 @@ describe("preview_people (F9, PRO-259)", () => {
     expect(previewPeople).toHaveBeenCalledTimes(1);
   });
 
+  it("fills a draft's grounded companyIds with null values before validating, reaching the preview port instead of invalid_arguments", async () => {
+    const previewPeople = vi.fn().mockResolvedValue({
+      creditsUsedMilli: 30,
+      dispatched: true,
+      outcome: "accepted",
+      profiles: [],
+      remarks: [],
+      totalCount: 0,
+      totalCountRelation: null,
+    });
+    const tools = executor({ preview: { previewPeople } });
+    // The model-facing schema is nullable everywhere in strict mode, so
+    // `values: null` beside a grounded `companyIds` is a legal model answer.
+    const draftWithNullValues = {
+      filters: [
+        {
+          companyIds: [101],
+          field: "past_company",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: null,
+        },
+      ],
+      ranking: [],
+      sort: "stable",
+    };
+
+    // The "Ramp" resolve call grounds company id 101 (see `resolvingPort`)
+    // before the preview call in the same round consumes it.
+    const result = await tools.toolSet.executeRound([
+      call("company", ["Ramp"]),
+      previewCall(draftWithNullValues),
+    ]);
+
+    expect(result.outcome).toBe("completed");
+    expect(previewPeople).toHaveBeenCalledTimes(1);
+    if (result.outcome === "completed") {
+      const previewOutput = JSON.parse(
+        result.outputs[1]!.output,
+      ).untrustedToolResult;
+      expect(previewOutput.status).toBeUndefined();
+      expect(previewOutput.matchCount).toBe(0);
+    }
+  });
+
   it("refuses a spec with no filters as spec_invalid, without calling the preview port", async () => {
     const previewPeople = vi.fn();
     const tools = executor({ preview: { previewPeople } });
@@ -1368,5 +1416,226 @@ describe("hostedWebSearch and recordHostedRound (F12, PRO-262)", () => {
   it("returns an empty webSources() array when no search ran", () => {
     const tools = executor();
     expect(tools.webSources()).toEqual([]);
+  });
+});
+
+describe("fillGroundedSourcingSpecCompanyNames", () => {
+  const pastCompanyFilter = (
+    companyIds: readonly number[] | null,
+    values: readonly string[] | null | undefined,
+  ) =>
+    Object.freeze({
+      companyIds,
+      field: "past_company",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      ...(values === undefined ? {} : { values }),
+    });
+
+  it("fills a filter's null values from the grounded map", () => {
+    const grounded = new Map([
+      [689_494, "Ramp"],
+      [631_432, "Robinhood"],
+    ]);
+    const spec = Object.freeze({
+      filters: [pastCompanyFilter([689_494, 631_432], null)],
+      ranking: [],
+      sort: "stable",
+    });
+
+    const filled = fillGroundedSourcingSpecCompanyNames(
+      spec,
+      grounded,
+      null,
+    ) as {
+      filters: readonly { values: readonly string[] }[];
+    };
+
+    expect(filled.filters[0]!.values).toEqual(["Ramp", "Robinhood"]);
+  });
+
+  it("fills from the base spec when the id was not resolved this turn", () => {
+    const baseSpec: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
+      filters: [
+        {
+          companyIds: [101],
+          field: "past_company",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: ["Ramp"],
+        },
+      ],
+      ranking: [],
+      sort: "stable",
+    });
+    const spec = Object.freeze({
+      filters: [pastCompanyFilter([101], null)],
+      ranking: [],
+      sort: "stable",
+    });
+
+    const filled = fillGroundedSourcingSpecCompanyNames(
+      spec,
+      new Map(),
+      baseSpec,
+    ) as { filters: readonly { values: readonly string[] }[] };
+
+    expect(filled.filters[0]!.values).toEqual(["Ramp"]);
+  });
+
+  it("prefers this turn's grounded name over the base spec's own name for the same id", () => {
+    const baseSpec: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
+      filters: [
+        {
+          companyIds: [101],
+          field: "past_company",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: ["Old Ramp Name"],
+        },
+      ],
+      ranking: [],
+      sort: "stable",
+    });
+    const spec = Object.freeze({
+      filters: [pastCompanyFilter([101], null)],
+      ranking: [],
+      sort: "stable",
+    });
+
+    const filled = fillGroundedSourcingSpecCompanyNames(
+      spec,
+      new Map([[101, "Ramp"]]),
+      baseSpec,
+    ) as { filters: readonly { values: readonly string[] }[] };
+
+    expect(filled.filters[0]!.values).toEqual(["Ramp"]);
+  });
+
+  it("leaves an item untouched when any one of its ids is unknown", () => {
+    const grounded = new Map([[689_494, "Ramp"]]);
+    const filter = pastCompanyFilter([689_494, 631_432], null);
+    const spec = Object.freeze({
+      filters: [filter],
+      ranking: [],
+      sort: "stable",
+    });
+
+    const filled = fillGroundedSourcingSpecCompanyNames(
+      spec,
+      grounded,
+      null,
+    ) as { filters: readonly unknown[] };
+
+    expect(filled.filters[0]).toBe(filter);
+  });
+
+  it("leaves an item untouched when it already carries values, including an empty array", () => {
+    const grounded = new Map([[689_494, "Ramp"]]);
+    const withValues = pastCompanyFilter([689_494], ["Something Else"]);
+    const withEmptyValues = pastCompanyFilter([689_494], []);
+    const spec = Object.freeze({
+      filters: [withValues, withEmptyValues],
+      ranking: [],
+      sort: "stable",
+    });
+
+    const filled = fillGroundedSourcingSpecCompanyNames(
+      spec,
+      grounded,
+      null,
+    ) as { filters: readonly unknown[] };
+
+    expect(filled.filters[0]).toBe(withValues);
+    expect(filled.filters[1]).toBe(withEmptyValues);
+  });
+
+  it("leaves a filter with no companyIds untouched", () => {
+    const filter = Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: null,
+    });
+    const spec = Object.freeze({
+      filters: [filter],
+      ranking: [],
+      sort: "stable",
+    });
+
+    const filled = fillGroundedSourcingSpecCompanyNames(
+      spec,
+      new Map([[689_494, "Ramp"]]),
+      null,
+    ) as { filters: readonly unknown[] };
+
+    expect(filled.filters[0]).toBe(filter);
+  });
+
+  it("fills a ranking criterion's null values the same way as a filter", () => {
+    const grounded = new Map([[689_494, "Ramp"]]);
+    const criterion = Object.freeze({
+      companyIds: [689_494],
+      kind: "signal",
+      max: null,
+      min: null,
+      signal: "company_set",
+      text: null,
+      values: null,
+      weight: "high",
+    });
+    const spec = Object.freeze({
+      filters: [],
+      ranking: [criterion],
+      sort: "stable",
+    });
+
+    const filled = fillGroundedSourcingSpecCompanyNames(
+      spec,
+      grounded,
+      null,
+    ) as { ranking: readonly { values: readonly string[] }[] };
+
+    expect(filled.ranking[0]!.values).toEqual(["Ramp"]);
+  });
+
+  it.each([null, undefined, "not an object", 42, [1, 2, 3]])(
+    "passes non-object input %p through unchanged",
+    (value) => {
+      expect(
+        fillGroundedSourcingSpecCompanyNames(
+          value,
+          new Map([[1, "Anything"]]),
+          null,
+        ),
+      ).toBe(value);
+    },
+  );
+
+  it("does not mutate its input", () => {
+    const filter = pastCompanyFilter([689_494], null);
+    const spec = Object.freeze({
+      filters: Object.freeze([filter]),
+      ranking: Object.freeze([]),
+      sort: "stable",
+    });
+    const snapshot = JSON.stringify(spec);
+
+    fillGroundedSourcingSpecCompanyNames(
+      spec,
+      new Map([[689_494, "Ramp"]]),
+      null,
+    );
+
+    expect(JSON.stringify(spec)).toBe(snapshot);
   });
 });

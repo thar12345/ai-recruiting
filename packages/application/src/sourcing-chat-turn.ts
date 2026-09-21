@@ -24,6 +24,7 @@ import {
 import {
   createSourcingChatToolExecutor,
   everySourcingSpecCompanyIdKnown,
+  fillGroundedSourcingSpecCompanyNames,
   knownSourcingSpecCompanyIds,
   withGroundedSourcingSpecNames,
   type SourcingChatToolSet,
@@ -739,12 +740,24 @@ export async function runSourcingChatTurn(
     return completedRunResult(completed, jobId, claim.turnId, toolCallCount());
   }
 
-  const parsed = sourcingSearchSpecSchema.safeParse(answered.spec);
+  const grounded = executor?.groundedCompanies() ?? new Map<number, string>();
+  // The model-facing structured-output schema (strict mode) makes every
+  // field nullable, so a grounded `companyIds` entry with `values: null` is
+  // a legal model answer even though the schema below requires a parallel
+  // `values` array. Fill it from this turn's own resolved names (or an id
+  // carried over from the base spec) before this first parse, rather than
+  // rejecting a spec the grounding checks below would happily accept anyway.
+  const parsed = sourcingSearchSpecSchema.safeParse(
+    fillGroundedSourcingSpecCompanyNames(
+      answered.spec,
+      grounded,
+      basePreviousSpec,
+    ),
+  );
   if (!parsed.success) {
     return terminalFailure("sourcing_chat_output_invalid");
   }
 
-  const grounded = executor?.groundedCompanies() ?? new Map<number, string>();
   const known = new Set([
     ...knownSourcingSpecCompanyIds(basePreviousSpec),
     ...grounded.keys(),

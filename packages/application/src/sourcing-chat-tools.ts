@@ -337,6 +337,110 @@ export function withGroundedSourcingSpecNames(
   };
 }
 
+function baseSpecCompanyNames(
+  baseSpec: SourcingSearchSpec | null,
+): ReadonlyMap<number, string> {
+  const known = new Map<number, string>();
+  if (baseSpec === null) return known;
+  const collect = (
+    companyIds: readonly number[] | null,
+    values: readonly string[] | null,
+  ): void => {
+    if (companyIds === null || values === null) return;
+    companyIds.forEach((id, index) => {
+      const value = values[index];
+      if (value !== undefined) known.set(id, value);
+    });
+  };
+  for (const filter of baseSpec.filters)
+    collect(filter.companyIds, filter.values);
+  for (const criterion of baseSpec.ranking) {
+    collect(criterion.companyIds, criterion.values);
+  }
+  return known;
+}
+
+function filledSourcingSpecCompanyNameItem(
+  item: unknown,
+  known: ReadonlyMap<number, string>,
+): unknown {
+  if (item === null || typeof item !== "object" || Array.isArray(item)) {
+    return item;
+  }
+  const record = item as Record<string, unknown>;
+  const companyIds = record.companyIds;
+  if (!Array.isArray(companyIds) || companyIds.length === 0) return item;
+  // Already carries `values` (even an empty array): never overwrite what the
+  // model itself supplied.
+  if (record.values !== null && record.values !== undefined) return item;
+
+  const names: string[] = [];
+  for (const id of companyIds) {
+    if (typeof id !== "number") return item;
+    const name = known.get(id);
+    // Any id neither source names leaves the whole item untouched, so the
+    // existing grounding checks reject it by name exactly as they do today
+    // rather than saving a partially-filled `values` array.
+    if (name === undefined) return item;
+    names.push(name);
+  }
+  return { ...record, values: names };
+}
+
+function filledSourcingSpecCompanyNameArray(
+  value: unknown,
+  known: ReadonlyMap<number, string>,
+): unknown {
+  if (!Array.isArray(value)) return value;
+  let changed = false;
+  const next = value.map((item) => {
+    const filled = filledSourcingSpecCompanyNameItem(item, known);
+    if (filled !== item) changed = true;
+    return filled;
+  });
+  return changed ? next : value;
+}
+
+/**
+ * The model-facing structured-output schema (strict mode) makes every field
+ * nullable, so a grounded `companyIds` entry with `values: null` (or
+ * omitted) is a legal model answer -- but `sourcingSearchSpecSchema`'s
+ * company-field rule requires a parallel `values` array before either
+ * `everySourcingSpecCompanyIdKnown` or `withGroundedSourcingSpecNames` ever
+ * run, so that answer fails validation before either check gets a chance to
+ * fix it. This fills the gap on the raw, not-yet-validated spec, before the
+ * first schema parse: for every filter or ranking criterion carrying a
+ * non-empty `companyIds` array and no `values`, each id's canonical name is
+ * looked up -- this turn's own grounded map first, then the base spec's own
+ * `companyIds`/`values` pairs (an id carried over from a previous version)
+ * -- and filled in as a parallel array. An item with any id neither source
+ * names is left exactly as the model wrote it, so the existing grounding
+ * checks still reject it by name; an item that already carries `values`
+ * (even an empty array), or carries no `companyIds`, is never touched.
+ * Operates on `unknown` and is defensive by construction -- it runs before
+ * any schema has looked at the shape -- and never mutates its input.
+ */
+export function fillGroundedSourcingSpecCompanyNames(
+  spec: unknown,
+  grounded: ReadonlyMap<number, string>,
+  baseSpec: SourcingSearchSpec | null,
+): unknown {
+  if (spec === null || typeof spec !== "object" || Array.isArray(spec)) {
+    return spec;
+  }
+  const known = new Map<number, string>([
+    ...baseSpecCompanyNames(baseSpec),
+    ...grounded,
+  ]);
+  if (known.size === 0) return spec;
+
+  const record = spec as Record<string, unknown>;
+  const filters = filledSourcingSpecCompanyNameArray(record.filters, known);
+  const ranking = filledSourcingSpecCompanyNameArray(record.ranking, known);
+  if (filters === record.filters && ranking === record.ranking) return spec;
+  return { ...record, filters, ranking };
+}
+
 function toStoredPreviewSample(
   row: Readonly<{
     currentCompanyName: string | null;
@@ -496,6 +600,27 @@ export function createSourcingChatToolExecutor(config: {
     return toolResultText({ results });
   }
 
+  /** Fills a `preview_people` draft's `companyIds`-bearing, `values`-less
+   * filters/criteria from this turn's grounded map (or the base spec) before
+   * the strict tool-argument schema ever sees them -- the same gap
+   * `fillGroundedSourcingSpecCompanyNames` closes for the final spec below. */
+  function normalizedPreviewArguments(rawArguments: string): unknown {
+    const raw = safeJsonParse(rawArguments);
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+      return raw;
+    }
+    const record = raw as Record<string, unknown>;
+    if (!("spec" in record)) return raw;
+    return {
+      ...record,
+      spec: fillGroundedSourcingSpecCompanyNames(
+        record.spec,
+        groundedCompanies,
+        config.baseSpec,
+      ),
+    };
+  }
+
   /** Resolve one `preview_people` call. Returns `null` only on a stale
    * admission, which aborts the whole round and turn exactly like a resolve
    * call going stale. Every other refusal is a named status the model reads
@@ -506,7 +631,7 @@ export function createSourcingChatToolExecutor(config: {
     }
 
     const parsedArguments = previewPeopleToolArgumentsSchema.safeParse(
-      safeJsonParse(rawArguments),
+      normalizedPreviewArguments(rawArguments),
     );
     if (!parsedArguments.success) {
       return toolResultText({ status: "invalid_arguments" });
