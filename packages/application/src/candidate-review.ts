@@ -88,6 +88,27 @@ export type CandidateReviewDetail = Readonly<{
   strategyVersionId: string;
   strategyVersionNumber: number;
   profileSnapshotId: string;
+  candidacyId: string | null;
+  pipelineState: string | null;
+  candidacyLockVersion: string | null;
+  reviewDisposition: string;
+  approvalAvailability: Readonly<{
+    available: boolean;
+    reason:
+      | "already_decided"
+      | "role_inactive"
+      | "role_brain_not_approved"
+      | "ineligible"
+      | "candidate_changed"
+      | "suppressed"
+      | null;
+  }>;
+  decision: null | Readonly<{
+    id: string;
+    action: "approve" | "reject";
+    actorMemberId: string;
+    occurredAt: Date;
+  }>;
   profileSchemaVersion: number;
   profile: CandidateReviewProfile;
   observedAt: Date;
@@ -119,7 +140,61 @@ export interface CandidateReviewPort {
   loadCandidateReviewDetail(
     command: CandidateReviewCommand & Readonly<{ resultId: string }>,
   ): Promise<CandidateReviewDetailOutcome>;
+  approveReviewedCandidate(
+    command: ApproveReviewedCandidateCommand,
+  ): Promise<ApproveReviewedCandidateOutcome>;
 }
+
+export type ApproveReviewedCandidateCommand = CandidateReviewActor &
+  Readonly<{
+    roleId: string;
+    runId: string;
+    resultId: string;
+    candidacyId: string;
+    profileSnapshotId: string;
+    strategyVersionId: string;
+    expectedLockVersion: string;
+    expectedReviewDisposition: "pending";
+    idempotencyKey: string;
+    correlationId: string;
+  }>;
+export type CandidateApprovalReceipt = Readonly<{
+  roleId: string;
+  runId: string;
+  resultId: string;
+  candidacyId: string;
+  profileSnapshotId: string;
+  strategyVersionId: string;
+  reviewActionId: string;
+  stateEventId: string;
+  auditEventId: string;
+  actorMemberId: string;
+  occurredAt: Date;
+  resultingLockVersion: string;
+}>;
+export type ApproveReviewedCandidateOutcome =
+  | Readonly<{
+      outcome: "approved" | "replayed";
+      receipt: CandidateApprovalReceipt;
+    }>
+  | Readonly<{
+      outcome:
+        | "invalid_request"
+        | "actor_forbidden"
+        | "not_found"
+        | "idempotency_conflict"
+        | "role_inactive"
+        | "role_brain_not_approved"
+        | "run_not_finished"
+        | "evidence_conflict"
+        | "state_conflict"
+        | "ineligible"
+        | "suppressed";
+    }>;
+export const approveReviewedCandidate = (
+  port: CandidateReviewPort,
+  command: ApproveReviewedCandidateCommand,
+) => port.approveReviewedCandidate(command);
 
 export const loadCandidateReviewQueue = (
   port: CandidateReviewPort,

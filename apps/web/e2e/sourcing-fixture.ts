@@ -29,6 +29,62 @@ import { createStoredRoleFixture } from "./roles-dashboard-fixture";
 
 const fixtureFailureMessage = "Synthetic sourcing fixture setup failed.";
 
+export async function readCandidateApprovalFootprint(roleId: string) {
+  return withOwnerClient(
+    "provena-e2e-candidate-approval-footprint",
+    async (client) => {
+      const result = await client.query<{
+        reviewActions: number;
+        ready: number;
+        memberships: number;
+        enrichmentOutbox: number;
+      }>(
+        `select
+      (select count(*)::int from app.review_actions ra join app.sourcing_run_results rr on rr.id=ra.sourcing_run_result_id where rr.role_id=$1) "reviewActions",
+      (select count(*)::int from app.candidacies where role_id=$1 and current_pipeline_state='cpl_approved') ready,
+      (select count(*)::int from app.campaign_memberships where role_id=$1) memberships,
+      (select count(*)::int from app.outbox_events where event_type='provena/publication.enrich.requested.v1' and payload_json->>'roleId'=$1::text) "enrichmentOutbox"`,
+        [roleId],
+      );
+      const row = result.rows[0];
+      if (!row) throw new Error(fixtureFailureMessage);
+      return row;
+    },
+  );
+}
+
+/** Open Publish's ordinary sequence gate without publishing or calling a provider. */
+export async function saveCandidateReviewPublicationSequence(
+  roleId: string,
+  memberId: string,
+): Promise<void> {
+  await withOwnerClient(
+    "provena-e2e-review-publication-sequence",
+    async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        const saved = await owner.query<{ outcome: string }>(
+          `select saved.outcome from app.members m
+         cross join lateral private.save_campaign_sequence(
+           m.id,m.auth_user_id,$1::uuid,0::bigint,null::uuid,
+           '[{"dayOffset":0,"subject":"A role to consider","body":"<p>Would you like to hear about this role?</p>"},
+             {"dayOffset":3,"subject":null,"body":"<p>Following up on the role.</p>"}]'::jsonb,
+           'cpl_edited',null::uuid,null::jsonb,$3::text,$4::uuid
+         ) saved where m.id=$2::uuid`,
+          [roleId, memberId, randomUUID(), randomUUID()],
+        );
+        if (saved.rows.length !== 1 || saved.rows[0]?.outcome !== "saved")
+          throw new Error(fixtureFailureMessage);
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback");
+        throw error;
+      }
+    },
+  );
+}
+
 function fail(cause: unknown): never {
   throw new Error(fixtureFailureMessage, { cause });
 }

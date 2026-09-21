@@ -1,11 +1,20 @@
-import { screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import { vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type {
   CandidateReviewDetail,
   CandidateReviewQueue,
 } from "@provena/application";
 import { renderWithIntl } from "@/test/render-with-intl";
+import {
+  approveReviewedCandidateAction,
+  type CandidateApprovalActionState,
+} from "@/features/roles/candidate-review-actions";
 import { ReviewScreen } from "./review-screen";
+vi.mock("@/features/roles/candidate-review-actions", () => ({
+  approveReviewedCandidateAction: vi.fn(),
+}));
+const approveAction = vi.mocked(approveReviewedCandidateAction);
 
 const queue: CandidateReviewQueue = {
   runId: "11111111-1111-4111-8111-111111111111",
@@ -31,6 +40,12 @@ const detail: CandidateReviewDetail = {
   strategyVersionId: queue.strategyVersionId,
   strategyVersionNumber: 3,
   profileSnapshotId: "55555555-5555-4555-8555-555555555555",
+  candidacyId: "66666666-6666-4666-8666-666666666666",
+  pipelineState: "surfaced",
+  candidacyLockVersion: "0",
+  reviewDisposition: "pending",
+  approvalAvailability: { available: true, reason: null },
+  decision: null,
   profileSchemaVersion: 2,
   observedAt: new Date("2026-09-21T00:00:00Z"),
   matchScore: 70,
@@ -97,8 +112,9 @@ describe("saved candidate profile review", () => {
     expect(screen.queryByText("opaque-criterion-key")).not.toBeInTheDocument();
     expect(screen.getByText("Engineer")).toBeVisible();
     expect(screen.getByText("Synthetic Company")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: /Approve|Reject|Skip/u }),
+      screen.queryByRole("button", { name: /Reject|Skip/u }),
     ).not.toBeInTheDocument();
   });
 
@@ -115,6 +131,8 @@ describe("saved candidate profile review", () => {
       />,
     );
     const counts = screen.getByLabelText("Whole-run review counts");
+    expect(counts).toHaveAttribute("aria-live", "polite");
+    expect(counts).toHaveAttribute("aria-atomic", "true");
     expect(within(counts).getByText("60")).toBeVisible();
     expect(within(counts).getByText("55")).toBeVisible();
     expect(screen.getByText("Profile detail is unavailable")).toBeVisible();
@@ -140,6 +158,250 @@ describe("saved candidate profile review", () => {
     expect(screen.getByRole("button", { name: /^Next$/u })).toBeDisabled();
     expect(
       screen.queryByRole("link", { name: /^Next$/u }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("candidate approval controls", () => {
+  beforeEach(() => {
+    approveAction.mockReset();
+    approveAction.mockResolvedValue({ status: "error", code: "unavailable" });
+  });
+
+  const review = (
+    selected: CandidateReviewDetail = detail,
+    currentQueue: CandidateReviewQueue = queue,
+  ) => (
+    <ReviewScreen
+      roleId="77777777-7777-4777-8777-777777777777"
+      companyName="Company"
+      roleTitle="Role"
+      data={{
+        queue: { outcome: "loaded", queue: currentQueue },
+        detail: { outcome: "loaded", detail: selected },
+      }}
+    />
+  );
+
+  async function clickApprove() {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    });
+  }
+
+  function submission(index: number) {
+    const posted = approveAction.mock.calls[index]?.[1];
+    if (posted === undefined) throw new Error("Expected an approval request.");
+    return Object.fromEntries(posted.entries());
+  }
+
+  it("disables approval, Previous, Next and Exit until the save settles, then retains a conflicted card", async () => {
+    let settle: (state: CandidateApprovalActionState) => void = () => {
+      throw new Error("Approval was not started.");
+    };
+    approveAction.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    renderWithIntl(
+      review(detail, {
+        ...queue,
+        previousResultId: "88888888-8888-4888-8888-888888888888",
+      }),
+    );
+    await clickApprove();
+    expect(screen.getByRole("button", { name: "Approving…" })).toBeDisabled();
+    for (const name of ["Previous", "Next", "Exit Run 2"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+      expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
+    }
+    expect(approveAction).toHaveBeenCalledOnce();
+    await act(async () => {
+      settle({ status: "error", code: "conflict" });
+    });
+    expect(screen.getByText("Candidate changed")).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Synthetic Candidate" }),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute(
+      "href",
+      expect.stringContaining(queue.nextResultId!),
+    );
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
+
+  it("retries an uncertain response with the same key and exact evidence without claiming nothing was saved", async () => {
+    renderWithIntl(review());
+    await clickApprove();
+    expect(
+      screen.getByText(
+        /We could not confirm whether the approval was recorded/u,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText("Approval was not recorded"),
+    ).not.toBeInTheDocument();
+    const first = submission(0);
+    expect(first).toMatchObject({
+      runId: detail.runId,
+      resultId: detail.resultId,
+      candidacyId: detail.candidacyId,
+      profileSnapshotId: detail.profileSnapshotId,
+      strategyVersionId: detail.strategyVersionId,
+      expectedLockVersion: "0",
+      expectedReviewDisposition: "pending",
+    });
+    await clickApprove();
+    expect(submission(1)).toEqual(first);
+  });
+
+  it("starts a new request identity when the exact viewed evidence changes", async () => {
+    const view = renderWithIntl(review());
+    await clickApprove();
+    const first = submission(0);
+    view.rerender(review({ ...detail, candidacyLockVersion: "1" }));
+    await clickApprove();
+    expect(submission(1).idempotencyKey).not.toEqual(first.idempotencyKey);
+    expect(submission(1).expectedLockVersion).toBe("1");
+    expect(submission(1).resultId).toBe(first.resultId);
+  });
+
+  it("releases disabled navigation if revalidation removes the pending profile", async () => {
+    let settle: (state: CandidateApprovalActionState) => void = () => {
+      throw new Error("Approval was not started.");
+    };
+    approveAction.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    const view = renderWithIntl(review());
+    await clickApprove();
+    expect(screen.getByRole("button", { name: "Exit Run 2" })).toBeDisabled();
+    view.rerender(
+      <ReviewScreen
+        roleId="role"
+        companyName="Company"
+        roleTitle="Role"
+        data={{
+          queue: {
+            outcome: "no_pending_candidates",
+            queue: {
+              ...queue,
+              pendingCount: 0,
+              selectedResultId: null,
+              nextResultId: null,
+            },
+          },
+          detail: null,
+        }}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Exit Run 2" })).toBeVisible();
+    await act(async () => {
+      settle({ status: "success", navigationUnavailable: true });
+    });
+  });
+
+  it("preserves saved truth and hides Approve when next-candidate navigation fails", async () => {
+    approveAction.mockResolvedValueOnce({
+      status: "success",
+      navigationUnavailable: true,
+    });
+    renderWithIntl(review());
+    await clickApprove();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Approval recorded. Reload this run to continue to the next candidate.",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Approve" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Approval was not recorded"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Synthetic Candidate" }),
+    ).toBeVisible();
+  });
+
+  it.each(["approve", "reject"] as const)(
+    "renders a stored %s decision truthfully without allowing another approval",
+    (action) => {
+      renderWithIntl(
+        review({
+          ...detail,
+          candidacyLockVersion: "1",
+          pipelineState: action === "approve" ? "cpl_approved" : "cpl_rejected",
+          reviewDisposition: action === "approve" ? "approved" : "rejected",
+          approvalAvailability: { available: false, reason: "already_decided" },
+          decision: {
+            id: "99999999-9999-4999-8999-999999999999",
+            action,
+            actorMemberId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            occurredAt: new Date("2026-09-21T00:00:00Z"),
+          },
+        }),
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(
+        action === "approve"
+          ? "This candidate was approved into the Ready pool."
+          : "This candidate was rejected in CPL review.",
+      );
+      expect(
+        screen.queryByRole("button", { name: "Approve" }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("keeps the selected approved profile visible after the final pending candidate is decided", () => {
+    renderWithIntl(
+      <ReviewScreen
+        roleId="role"
+        companyName="Company"
+        roleTitle="Role"
+        data={{
+          queue: {
+            outcome: "no_pending_candidates",
+            queue: {
+              ...queue,
+              pendingCount: 0,
+              nextResultId: null,
+              selectedReviewable: false,
+              selectedPosition: null,
+            },
+          },
+          detail: {
+            outcome: "loaded",
+            detail: {
+              ...detail,
+              reviewDisposition: "approved",
+              approvalAvailability: {
+                available: false,
+                reason: "already_decided",
+              },
+              decision: {
+                id: "99999999-9999-4999-8999-999999999999",
+                action: "approve",
+                actorMemberId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                occurredAt: new Date("2026-09-21T00:00:00Z"),
+              },
+            },
+          },
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole("heading", { name: "Synthetic Candidate" }),
+    ).toBeVisible();
+    expect(screen.queryByText(/1 of 0/)).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This candidate was approved into the Ready pool.",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Approve" }),
     ).not.toBeInTheDocument();
   });
 });

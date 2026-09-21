@@ -2,6 +2,7 @@ import {
   decodeCandidateReviewProfile,
   decodeCandidateReviewSignalScores,
 } from "@provena/application";
+import { candidatePipelineStates } from "@provena/domain";
 import type {
   CandidateReviewCommand,
   CandidateReviewCriterion,
@@ -9,6 +10,8 @@ import type {
   CandidateReviewDetailOutcome,
   CandidateReviewPort,
   CandidateReviewQueue,
+  ApproveReviewedCandidateCommand,
+  CandidateApprovalReceipt,
 } from "@provena/application";
 
 export type CandidateReviewQueryExecutor = (
@@ -130,6 +133,65 @@ function string(value: unknown, maximum: number): string | null {
     ? value
     : null;
 }
+const decimal = (value: unknown) => {
+  if (typeof value !== "string" || !/^(0|[1-9]\d*)$/u.test(value)) return null;
+  try {
+    return BigInt(value) <= BigInt("9223372036854775807") ? value : null;
+  } catch {
+    return null;
+  }
+};
+function approvalReceipt(
+  value: unknown,
+  command: ApproveReviewedCandidateCommand,
+): CandidateApprovalReceipt | null {
+  if (!rec(value)) return null;
+  const fields = [
+    "roleId",
+    "runId",
+    "resultId",
+    "candidacyId",
+    "profileSnapshotId",
+    "strategyVersionId",
+    "reviewActionId",
+    "stateEventId",
+    "auditEventId",
+    "actorMemberId",
+  ] as const;
+  if (fields.some((field) => id(value[field]) === null)) return null;
+  for (const field of [
+    "roleId",
+    "runId",
+    "resultId",
+    "candidacyId",
+    "profileSnapshotId",
+    "strategyVersionId",
+    "actorMemberId",
+  ] as const)
+    if (String(value[field]).toLowerCase() !== command[field].toLowerCase())
+      return null;
+  if (typeof value.occurredAt !== "string") return null;
+  const occurredAt = new Date(value.occurredAt);
+  if (
+    Number.isNaN(occurredAt.getTime()) ||
+    decimal(value.resultingLockVersion) === null
+  )
+    return null;
+  return Object.freeze({
+    roleId: value.roleId as string,
+    runId: value.runId as string,
+    resultId: value.resultId as string,
+    candidacyId: value.candidacyId as string,
+    profileSnapshotId: value.profileSnapshotId as string,
+    strategyVersionId: value.strategyVersionId as string,
+    reviewActionId: value.reviewActionId as string,
+    stateEventId: value.stateEventId as string,
+    auditEventId: value.auditEventId as string,
+    actorMemberId: value.actorMemberId as string,
+    occurredAt,
+    resultingLockVersion: value.resultingLockVersion as string,
+  });
+}
 
 export function createCandidateReviewRepository(
   execute: CandidateReviewQueryExecutor,
@@ -217,6 +279,64 @@ export function createCandidateReviewRepository(
         if (profile === null)
           return Object.freeze({ outcome: "unsupported_profile" as const });
         const signalScores = decodeCandidateReviewSignalScores(d.signalScores);
+        const availabilityReasons = new Set([
+          "already_decided",
+          "role_inactive",
+          "role_brain_not_approved",
+          "ineligible",
+          "candidate_changed",
+          "suppressed",
+        ]);
+        const candidacyId = d.candidacyId === null ? null : id(d.candidacyId);
+        const lock =
+          d.candidacyLockVersion === null
+            ? null
+            : decimal(d.candidacyLockVersion);
+        if (
+          (d.candidacyId !== null && candidacyId === null) ||
+          (d.pipelineState !== null &&
+            (typeof d.pipelineState !== "string" ||
+              !new Set<string>(candidatePipelineStates).has(
+                d.pipelineState,
+              ))) ||
+          (d.candidacyLockVersion !== null && lock === null) ||
+          typeof d.reviewDisposition !== "string" ||
+          !new Set([
+            "pending",
+            "approved",
+            "rejected",
+            "skipped",
+            "not_reviewable",
+          ]).has(d.reviewDisposition) ||
+          !rec(d.approvalAvailability) ||
+          typeof d.approvalAvailability.available !== "boolean" ||
+          (d.approvalAvailability.available
+            ? d.approvalAvailability.reason !== null ||
+              candidacyId === null ||
+              lock === null
+            : typeof d.approvalAvailability.reason !== "string" ||
+              !availabilityReasons.has(d.approvalAvailability.reason))
+        )
+          throw new Error();
+        let decision: CandidateReviewDetail["decision"] = null;
+        if (d.decision !== null) {
+          if (
+            !rec(d.decision) ||
+            id(d.decision.id) === null ||
+            id(d.decision.actorMemberId) === null ||
+            (d.decision.action !== "approve" && d.decision.action !== "reject")
+          )
+            throw new Error();
+          if (typeof d.decision.occurredAt !== "string") throw new Error();
+          const decisionAt = new Date(d.decision.occurredAt);
+          if (Number.isNaN(decisionAt.getTime())) throw new Error();
+          decision = Object.freeze({
+            id: d.decision.id as string,
+            action: d.decision.action,
+            actorMemberId: d.decision.actorMemberId as string,
+            occurredAt: decisionAt,
+          });
+        }
         if (
           [d.resultId, d.runId, d.strategyVersionId, d.profileSnapshotId].some(
             (v) => id(v) === null,
@@ -298,6 +418,15 @@ export function createCandidateReviewRepository(
             strategyVersionId: d.strategyVersionId as string,
             strategyVersionNumber: d.strategyVersionNumber as number,
             profileSnapshotId: d.profileSnapshotId as string,
+            candidacyId,
+            pipelineState: d.pipelineState as string | null,
+            candidacyLockVersion: lock,
+            reviewDisposition: d.reviewDisposition as string,
+            approvalAvailability: Object.freeze({
+              available: d.approvalAvailability.available,
+              reason: d.approvalAvailability.reason,
+            }) as CandidateReviewDetail["approvalAvailability"],
+            decision,
             profileSchemaVersion: schema!,
             observedAt: observed,
             matchScore: num(d.matchScore),
@@ -306,6 +435,57 @@ export function createCandidateReviewRepository(
             evaluation,
           }),
         });
+      } catch {
+        throw createError();
+      }
+    },
+    async approveReviewedCandidate(command: ApproveReviewedCandidateCommand) {
+      try {
+        if (
+          !valid(command, true) ||
+          [
+            command.candidacyId,
+            command.profileSnapshotId,
+            command.strategyVersionId,
+            command.idempotencyKey,
+            command.correlationId,
+          ].some((v) => id(v) === null) ||
+          decimal(command.expectedLockVersion) === null ||
+          command.expectedReviewDisposition !== "pending"
+        )
+          return Object.freeze({ outcome: "invalid_request" as const });
+        const rows =
+          await execute`select outcome,receipt_json as "receiptJson" from private.approve_reviewed_candidate(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid,${command.candidacyId}::uuid,${command.profileSnapshotId}::uuid,${command.strategyVersionId}::uuid,${command.expectedLockVersion}::bigint,${command.expectedReviewDisposition}::text,${command.idempotencyKey}::uuid,${command.correlationId}::uuid)`;
+        const r = row(rows);
+        if (r.outcome === "approved" || r.outcome === "replayed") {
+          const receipt = approvalReceipt(r.receiptJson, command);
+          if (receipt === null) throw new Error();
+          return Object.freeze({ outcome: r.outcome, receipt });
+        }
+        const refusals = new Set([
+          "invalid_request",
+          "actor_forbidden",
+          "not_found",
+          "idempotency_conflict",
+          "role_inactive",
+          "role_brain_not_approved",
+          "run_not_finished",
+          "evidence_conflict",
+          "state_conflict",
+          "ineligible",
+          "suppressed",
+        ]);
+        if (
+          typeof r.outcome !== "string" ||
+          !refusals.has(r.outcome) ||
+          r.receiptJson !== null
+        )
+          throw new Error();
+        return Object.freeze({ outcome: r.outcome }) as ReturnType<
+          CandidateReviewPort["approveReviewedCandidate"]
+        > extends Promise<infer T>
+          ? T
+          : never;
       } catch {
         throw createError();
       }

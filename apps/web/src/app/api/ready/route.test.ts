@@ -516,6 +516,7 @@ function databaseHandle(
     resumeMailboxSends: vi.fn(),
     loadCandidateReviewQueue: vi.fn(),
     loadCandidateReviewDetail: vi.fn(),
+    approveReviewedCandidate: vi.fn(),
   } satisfies Database;
 }
 

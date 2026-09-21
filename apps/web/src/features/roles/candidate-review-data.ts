@@ -45,7 +45,8 @@ export async function loadCandidateReviewData(
     const selected =
       queue.outcome === "loaded"
         ? queue.queue.selectedResultId
-        : queue.outcome === "selected_not_reviewable"
+        : queue.outcome === "selected_not_reviewable" ||
+            queue.outcome === "no_pending_candidates"
           ? resultId
           : null;
     let detail: CandidateReviewData["detail"] = null;

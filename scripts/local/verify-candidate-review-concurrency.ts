@@ -1,0 +1,311 @@
+// Disposable-local race verifier for the protected Candidate Review approval.
+// The fixture is deliberately sourced through production ingestion functions.
+import { randomUUID } from "node:crypto";
+import { Client } from "pg";
+import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
+import { localWebDatabaseUrl } from "./environment.js";
+
+const url = resolveLocalDatabaseConnectionUrl();
+const makeClient = (name: string, connectionString: string = url) =>
+  new Client({
+    application_name: name,
+    connectionString,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+type Fixture = {
+  auth: [string, string];
+  members: [string, string];
+  company: string;
+  role: string;
+  run: string;
+  strategy: string;
+  results: string[];
+  candidacies: string[];
+  profiles: string[];
+};
+
+async function setup(db: Client): Promise<Fixture> {
+  const auth: [string, string] = [randomUUID(), randomUUID()],
+    members: [string, string] = [randomUUID(), randomUUID()];
+  const company = randomUUID(),
+    role = randomUUID(),
+    brain = randomUUID(),
+    brainVersion = randomUUID(),
+    strategyId = randomUUID(),
+    strategy = randomUUID();
+  await db.query("begin");
+  try {
+    await db.query("insert into auth.users(id) values($1),($2)", auth);
+    await db.query("set local role provena_migrator");
+    await db.query(
+      "insert into app.members(id,auth_user_id,email,display_name) values($1,$2,$3,'Race A'),($4,$5,$6,'Race B')",
+      [
+        members[0],
+        auth[0],
+        `${members[0]}@example.test`,
+        members[1],
+        auth[1],
+        `${members[1]}@example.test`,
+      ],
+    );
+    await db.query(
+      "insert into app.companies(id,name,slug,time_zone,created_by_member_id) values($1,'Review race',$2,'UTC',$3)",
+      [company, `review-race-${company}`, members[0]],
+    );
+    await db.query(
+      "insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id) values($1,$2,'Review race','active','UTC',$3)",
+      [role, company, members[0]],
+    );
+    await db.query("insert into app.role_brains(id,role_id) values($1,$2)", [
+      brain,
+      role,
+    ]);
+    await db.query(
+      "insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id) values($1,$2,1,'human_edit',1,$3,'{}',$4)",
+      [brainVersion, brain, randomUUID(), members[0]],
+    );
+    await db.query(
+      "update app.role_brains set current_version_id=$2,latest_approved_version_id=$2 where id=$1",
+      [brain, brainVersion],
+    );
+    await db.query("insert into app.strategies(id,role_id) values($1,$2)", [
+      strategyId,
+      role,
+    ]);
+    await db.query(
+      `insert into app.strategy_versions(id,strategy_id,version_number,source,role_brain_version_id,filters_json,filters_display_text,criteria_display_text,change_reason,created_by_member_id)
+    values($1,$2,1,'human_edit',$3,'{"filters":[{"field":"current_title","mode":"include","values":["Engineer"],"companyIds":null,"min":null,"max":null,"radiusKm":null}],"ranking":[],"sort":"stable"}','All','None','race',$4)`,
+      [strategy, strategyId, brainVersion, members[0]],
+    );
+    await db.query(
+      "update app.strategies set current_version_id=$2,latest_approved_version_id=$2 where id=$1",
+      [strategyId, strategy],
+    );
+    const request = await db.query<{ job_id: string; run_id: string }>(
+      "select job_id,run_id from private.request_sourcing_run($1,$2,$3,$4,null,300,null,$5,$6)",
+      [
+        members[0],
+        auth[0],
+        role,
+        strategy,
+        `race-${randomUUID()}`,
+        randomUUID(),
+      ],
+    );
+    const { job_id: job, run_id: run } = request.rows[0]!;
+    const claim = await db.query<{ claim_token: string }>(
+      "select claim_token from private.claim_sourcing_run($1)",
+      [job],
+    );
+    const people = Array.from({ length: 4 }, (_, i) => ({
+      providerRank: i + 1,
+      providerPersonId: `race-${randomUUID()}`,
+      linkedinUrl: `https://www.linkedin.com/in/${randomUUID()}`,
+      firstName: "Race",
+      lastName: String(i + 1),
+      fullName: `Race ${i + 1}`,
+      headline: "Engineer",
+      currentTitle: "Engineer",
+      currentCompanyName: "Fixture",
+      photoUrl: null,
+      profileJson: {
+        schemaVersion: 2,
+        fullName: `Race ${i + 1}`,
+        location: "Toronto",
+        linkedinUrl: `https://www.linkedin.com/in/${randomUUID()}`,
+        photoUrl: null,
+        currentEmployment: [],
+        pastEmployment: [],
+        schools: [],
+      },
+      contentChecksum: randomUUID(),
+      matchRank: i + 1,
+      matchScore: 100 - i,
+      signalScores: {
+        schemaVersion: 1,
+        criteria: [],
+        judgementPending: 0,
+        facts: {
+          tenure: { averageMonths: null, currentMonths: null, employers: 0 },
+          trajectory: { label: "unknown", promotions: 0, spanMonths: null },
+        },
+      },
+    }));
+    await db.query(
+      "select outcome from private.persist_sourcing_run_chunk($1,$2,$3::jsonb)",
+      [job, claim.rows[0]!.claim_token, JSON.stringify(people)],
+    );
+    await db.query(
+      "select outcome from private.complete_sourcing_run($1,$2,4,4,null)",
+      [job, claim.rows[0]!.claim_token],
+    );
+    const rows = await db.query<{
+      id: string;
+      candidacy_id: string;
+      profile_snapshot_id: string;
+    }>(
+      "select id,candidacy_id,profile_snapshot_id from app.sourcing_run_results where sourcing_run_id=$1 order by match_rank",
+      [run],
+    );
+    const fixture = {
+      auth,
+      members,
+      company,
+      role,
+      run,
+      strategy,
+      results: rows.rows.map((x) => x.id),
+      candidacies: rows.rows.map((x) => x.candidacy_id),
+      profiles: rows.rows.map((x) => x.profile_snapshot_id),
+    };
+    await db.query("commit");
+    return fixture;
+  } catch (error) {
+    await db.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+async function approve(
+  db: Client,
+  f: Fixture,
+  i: number,
+  actor = 0,
+  key = randomUUID(),
+) {
+  return db.query<{ outcome: string }>(
+    "select outcome from private.approve_reviewed_candidate($1,$2,$3,$4,$5,$6,$7,$8,0,'pending',$9,$10)",
+    [
+      f.members[actor],
+      f.auth[actor],
+      f.role,
+      f.run,
+      f.results[i],
+      f.candidacies[i],
+      f.profiles[i],
+      f.strategy,
+      key,
+      randomUUID(),
+    ],
+  );
+}
+
+async function requireBlockedBy(
+  observer: Client,
+  blocked: number,
+  blocker: number,
+): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const result = await observer.query<{ blocked: boolean }>(
+      "select $1::integer=any(pg_catalog.pg_blocking_pids($2::integer)) as blocked",
+      [blocker, blocked],
+    );
+    if (result.rows[0]?.blocked) return;
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error("expected database lock wait was not observed");
+}
+
+async function main(): Promise<void> {
+  if (!process.argv.includes("--confirm-disposable-local"))
+    throw new Error("Pass --confirm-disposable-local.");
+  const owner = makeClient("candidate_review_race_owner"),
+    a = makeClient("candidate_review_race_a", localWebDatabaseUrl),
+    b = makeClient("candidate_review_race_b", localWebDatabaseUrl);
+  await Promise.all([owner.connect(), a.connect(), b.connect()]);
+  let fixture: Fixture | undefined;
+  try {
+    fixture = await setup(owner);
+    await owner.query("set role provena_migrator");
+    const ownerPid = (
+      await owner.query<{ pid: number }>("select pg_backend_pid() pid")
+    ).rows[0]!.pid;
+    const aPid = (await a.query<{ pid: number }>("select pg_backend_pid() pid"))
+      .rows[0]!.pid;
+    const bPid = (await b.query<{ pid: number }>("select pg_backend_pid() pid"))
+      .rows[0]!.pid;
+    const key = randomUUID();
+    await a.query("begin");
+    const firstSame = await approve(a, fixture, 0, 0, key);
+    const secondSame = approve(b, fixture, 0, 0, key);
+    await requireBlockedBy(owner, bPid, aPid);
+    await a.query("commit");
+    const same = [firstSame, await secondSame];
+    if (
+      same
+        .map((x) => x.rows[0]?.outcome)
+        .sort()
+        .join() !== "approved,replayed"
+    )
+      throw new Error("same-key race failed");
+    await a.query("begin");
+    const firstReviewer = await approve(a, fixture, 1, 0);
+    const secondReviewer = approve(b, fixture, 1, 1);
+    await requireBlockedBy(owner, bPid, aPid);
+    await a.query("commit");
+    const reviewers = [firstReviewer, await secondReviewer];
+    if (
+      reviewers
+        .map((x) => x.rows[0]?.outcome)
+        .sort()
+        .join() !== "approved,state_conflict"
+    )
+      throw new Error("different-reviewer race failed");
+    await owner.query("begin");
+    await owner.query(
+      "update app.roles set status='archived',archived_at=now() where id=$1",
+      [fixture.role],
+    );
+    const revoked = approve(a, fixture, 2);
+    await requireBlockedBy(owner, aPid, ownerPid);
+    await owner.query("commit");
+    if ((await revoked).rows[0]?.outcome !== "role_inactive")
+      throw new Error("role revocation race failed");
+    await owner.query("set role provena_migrator");
+    await owner.query(
+      "update app.roles set status='active',archived_at=null where id=$1",
+      [fixture.role],
+    );
+    await owner.query("begin");
+    await owner.query(
+      "select id from app.people where id=(select person_id from app.candidacies where id=$1) for update",
+      [fixture.candidacies[3]],
+    );
+    const suppressed = approve(a, fixture, 3);
+    await requireBlockedBy(owner, aPid, ownerPid);
+    await owner.query(
+      "insert into app.company_suppressions(company_id,person_id,reason,source_type,is_active,created_by_actor_kind,created_by_member_id) select $1,person_id,'client_dnc','cpl_manual',true,'member',$2 from app.candidacies where id=$3",
+      [fixture.company, fixture.members[0], fixture.candidacies[3]],
+    );
+    await owner.query("commit");
+    if ((await suppressed).rows[0]?.outcome !== "suppressed")
+      throw new Error("suppression race failed");
+    process.stdout.write("Candidate review concurrency verification passed.\n");
+  } finally {
+    await owner.query("rollback").catch(() => undefined);
+    await a.query("rollback").catch(() => undefined);
+    await b.query("rollback").catch(() => undefined);
+    try {
+      if (fixture) {
+        await owner.query("set role provena_migrator");
+        const revoked = await owner.query(
+          "update app.members set status='revoked',revoked_at=now() where id=any($1::uuid[]) returning id",
+          [fixture.members],
+        );
+        if (revoked.rowCount !== 2)
+          throw new Error("fixture Member revocation failed");
+        const active = await owner.query<{ count: string }>(
+          "select count(*)::text count from app.members where id=any($1::uuid[]) and status='active'",
+          [fixture.members],
+        );
+        if (active.rows[0]?.count !== "0")
+          throw new Error("active fixture Member residue remains");
+      }
+    } finally {
+      await Promise.all([owner.end(), a.end(), b.end()]);
+    }
+  }
+}
+
+void main();

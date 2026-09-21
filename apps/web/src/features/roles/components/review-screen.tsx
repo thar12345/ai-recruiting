@@ -2,7 +2,7 @@
 
 import type { Route } from "next";
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -40,6 +40,10 @@ import {
   formatCandidateReviewDate,
   orderCandidateReviewHistory,
 } from "@/features/roles/candidate-review-view-model";
+import {
+  approveReviewedCandidateAction,
+  type CandidateApprovalActionState,
+} from "@/features/roles/candidate-review-actions";
 
 const initials = (name: string) =>
   name
@@ -134,9 +138,13 @@ function JobList({
 function Profile({
   detail,
   queue,
+  roleId,
+  onPending,
 }: {
   detail: CandidateReviewDetail;
   queue: CandidateReviewQueue;
+  roleId: string;
+  onPending: (pending: boolean) => void;
 }) {
   const t = useTranslations("Product.Role.review");
   const heading = useRef<HTMLHeadingElement>(null);
@@ -172,6 +180,32 @@ function Profile({
           ]
         : [];
   const pastEmployment = orderCandidateReviewHistory(p.pastEmployment);
+  const initial: CandidateApprovalActionState = { status: "idle" };
+  const [approvalState, approvalAction, isApproving] = useActionState(
+    approveReviewedCandidateAction,
+    initial,
+  );
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const approvalReason = () => {
+    switch (detail.approvalAvailability.reason) {
+      case "already_decided":
+        return t("approval.reasons.already_decided");
+      case "role_inactive":
+        return t("approval.reasons.role_inactive");
+      case "role_brain_not_approved":
+        return t("approval.reasons.role_brain_not_approved");
+      case "ineligible":
+        return t("approval.reasons.ineligible");
+      case "suppressed":
+        return t("approval.reasons.suppressed");
+      default:
+        return t("approval.reasons.candidate_changed");
+    }
+  };
+  useEffect(() => {
+    onPending(isApproving);
+    return () => onPending(false);
+  }, [isApproving, onPending]);
   return (
     <>
       <Card>
@@ -211,12 +245,14 @@ function Profile({
             ) : (
               <Badge variant="outline">{t("profile.unscored")}</Badge>
             )}
-            <Badge variant="outline">
-              {t("profile.position", {
-                current: queue.selectedPosition ?? 1,
-                total: queue.pendingCount,
-              })}
-            </Badge>
+            {queue.selectedPosition !== null ? (
+              <Badge variant="outline">
+                {t("profile.position", {
+                  current: queue.selectedPosition,
+                  total: queue.pendingCount,
+                })}
+              </Badge>
+            ) : null}
           </div>
           {p.location ? (
             <p className="flex items-center gap-2 text-sm">
@@ -412,6 +448,89 @@ function Profile({
           })}
         </AlertDescription>
       </Alert>
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <h2>{t("approval.title")}</h2>
+          </CardTitle>
+          <CardDescription>
+            {detail.approvalAvailability.available
+              ? t("approval.description")
+              : approvalReason()}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {detail.approvalAvailability.available &&
+          approvalState.status !== "success" ? (
+            <form action={approvalAction}>
+              <input type="hidden" name="roleId" value={roleId} />
+              <input type="hidden" name="runId" value={detail.runId} />
+              <input type="hidden" name="resultId" value={detail.resultId} />
+              <input
+                type="hidden"
+                name="candidacyId"
+                value={detail.candidacyId!}
+              />
+              <input
+                type="hidden"
+                name="profileSnapshotId"
+                value={detail.profileSnapshotId}
+              />
+              <input
+                type="hidden"
+                name="strategyVersionId"
+                value={detail.strategyVersionId}
+              />
+              <input
+                type="hidden"
+                name="expectedLockVersion"
+                value={detail.candidacyLockVersion!}
+              />
+              <input
+                type="hidden"
+                name="expectedReviewDisposition"
+                value="pending"
+              />
+              <input
+                type="hidden"
+                name="idempotencyKey"
+                value={idempotencyKey}
+              />
+              <Button disabled={isApproving} type="submit">
+                {isApproving ? t("approval.saving") : t("approval.approve")}
+              </Button>
+            </form>
+          ) : null}
+          {detail.decision ? (
+            <p role="status" className="text-sm">
+              {detail.decision.action === "approve"
+                ? t("approval.saved")
+                : t("approval.rejected")}
+            </p>
+          ) : null}
+          {approvalState.status === "error" ? (
+            <Alert variant="destructive" className="mt-3">
+              <AlertTitle>
+                {approvalState.code === "conflict"
+                  ? t("approval.conflictTitle")
+                  : t("approval.errorTitle")}
+              </AlertTitle>
+              <AlertDescription>
+                {approvalState.code === "conflict"
+                  ? t("approval.conflictDescription")
+                  : t("approval.errorDescription")}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {approvalState.status === "success" ? (
+            <p role="status">
+              {approvalState.navigationUnavailable
+                ? t("approval.navigationUnavailable")
+                : t("approval.success")}
+            </p>
+          ) : null}
+        </CardContent>
+      </Card>
     </>
   );
 }
@@ -427,6 +546,7 @@ export function ReviewScreen({
   data: CandidateReviewData;
 }) {
   const t = useTranslations("Product.Role.review");
+  const [decisionPending, setDecisionPending] = useState(false);
   const runStatusDescription = (status: string) => {
     switch (status) {
       case "queued":
@@ -483,14 +603,21 @@ export function ReviewScreen({
     >
       <header className="flex flex-col gap-3 bg-background px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 items-center gap-3">
-          <Link
-            href={exit}
-            data-slot="button"
-            className={buttonVariants({ size: "sm", variant: "ghost" })}
-          >
-            <ArrowLeftIcon data-icon="inline-start" aria-hidden="true" />
-            {t("topbar.exit", { run: queue.runNumber })}
-          </Link>
+          {decisionPending ? (
+            <Button disabled variant="ghost">
+              <ArrowLeftIcon data-icon="inline-start" aria-hidden="true" />
+              {t("topbar.exit", { run: queue.runNumber })}
+            </Button>
+          ) : (
+            <Link
+              href={exit}
+              data-slot="button"
+              className={buttonVariants({ size: "sm", variant: "ghost" })}
+            >
+              <ArrowLeftIcon data-icon="inline-start" aria-hidden="true" />
+              {t("topbar.exit", { run: queue.runNumber })}
+            </Link>
+          )}
           <span className="truncate text-sm text-muted-foreground">
             {t("topbar.breadcrumb", { company: companyName, role: roleTitle })}
           </span>
@@ -508,6 +635,8 @@ export function ReviewScreen({
         {q.outcome !== "run_not_finished" ? (
           <dl
             aria-label={t("counts.label")}
+            aria-live="polite"
+            aria-atomic="true"
             className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3"
           >
             {(
@@ -539,7 +668,8 @@ export function ReviewScreen({
             title={t("states.emptyTitle")}
             description={t("states.emptyDescription")}
           />
-        ) : q.outcome === "no_pending_candidates" ? (
+        ) : q.outcome === "no_pending_candidates" &&
+          data.detail?.outcome !== "loaded" ? (
           <EmptyState
             title={t("states.completeTitle")}
             description={t("states.completeDescription")}
@@ -549,13 +679,19 @@ export function ReviewScreen({
             title={t("states.noReviewableTitle")}
             description={t("states.noReviewableDescription")}
           />
+        ) : data.detail?.outcome === "loaded" ? (
+          <Profile
+            key={`${data.detail.detail.resultId}:${data.detail.detail.candidacyId}:${data.detail.detail.candidacyLockVersion}:${data.detail.detail.profileSnapshotId}:${data.detail.detail.strategyVersionId}:${data.detail.detail.reviewDisposition}`}
+            detail={data.detail.detail}
+            queue={queue}
+            roleId={roleId}
+            onPending={setDecisionPending}
+          />
         ) : q.outcome === "selected_not_reviewable" ? (
           <EmptyState
             title={t("states.changedTitle")}
             description={t("states.changedDescription")}
           />
-        ) : data.detail?.outcome === "loaded" ? (
-          <Profile detail={data.detail.detail} queue={queue} />
         ) : (
           <EmptyState
             title={t("states.detailTitle")}
@@ -570,7 +706,7 @@ export function ReviewScreen({
           aria-label={t("navigation.label")}
           className="flex flex-wrap justify-between gap-2"
         >
-          {queue.previousResultId === null ? (
+          {queue.previousResultId === null || decisionPending ? (
             <Button disabled variant="outline">
               <ArrowLeftIcon data-icon="inline-start" aria-hidden="true" />
               {t("navigation.previous")}
@@ -585,7 +721,7 @@ export function ReviewScreen({
               {t("navigation.previous")}
             </Link>
           )}
-          {queue.nextResultId === null ? (
+          {queue.nextResultId === null || decisionPending ? (
             <Button disabled variant="outline">
               {t("navigation.next")}
               <ArrowRightIcon data-icon="inline-end" aria-hidden="true" />

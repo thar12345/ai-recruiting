@@ -2713,6 +2713,12 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return candidateReview.loadCandidateReviewDetail(...arguments_);
     },
+    approveReviewedCandidate: async (
+      ...arguments_: Parameters<CandidateReviewPort["approveReviewedCandidate"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateReview.approveReviewedCandidate(...arguments_);
+    },
     claimSourcingRun: async (
       ...arguments_: Parameters<SourcingRunPort["claimSourcingRun"]>
     ) => {

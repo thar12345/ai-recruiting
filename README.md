@@ -1146,7 +1146,7 @@ effect.
 | `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                                                                                            |
 | `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                                                                                              |
 | `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real agent, `resolve` + `preview_people` + `explore_values` + `find_companies` + `web_search` tools + approval + run + results |
-| `/roles/[roleId]/review`           | persisted, run-pinned candidate profile and scoring-evidence browsing; review decisions remain unavailable                                                        |
+| `/roles/[roleId]/review`           | persisted, run-pinned candidate profile and scoring-evidence browsing; Approve writes Ready, while Reject and Skip remain unavailable                             |
 | `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                                                                                                 |
 | `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                                                                                               |
 | `/triage`                          | grouped reply list and thread workspace                                                                                                                           |

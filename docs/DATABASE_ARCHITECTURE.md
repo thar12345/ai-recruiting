@@ -1277,10 +1277,27 @@ F2/F5/F6/F7); and F13's `begin_sourcing_run_evaluation`,
 both under **People, Candidacies, and review** above -- reference the two
 tables documented in this domain; the reset migration re-declares both FKs
 verbatim against the recreated tables, so a pre-reset row and a rebuilt row
-are bound the same way. Neither `review_actions` nor `review_bulk_operations`
-gained a column or a writer in F1-F13: no shipped Sourcing command opens a
-Review Action, and the Review Queue these two tables back remains
-fixture-backed for sourcing results (`docs/PRD.md` **3.3 CPL Review Queue**).
+are bound the same way. Neither table gained a column or a writer in F1-F13.
+PRO-265 subsequently added the persisted, run-pinned Review readers, and
+PRO-266 adds `private.approve_reviewed_candidate`, executable by `provena_web`
+alone. An active Member can approve the exact eligible pending result from a
+completed run on an active Role with a currently approved Role Brain. The
+command rechecks Company scope, suppression, the viewed profile and strategy,
+and the candidacy's expected state and lock version under the same root-lock
+order as Publish. It appends the Review Action, calls the protected
+`surfaced → cpl_approved` transition, updates the result's disposition and review
+time, and records an audit event in one transaction. The existing Ready reader
+then includes the candidacy; approval creates no Campaign Membership,
+enrichment intent, or provider effect.
+
+The Member-scoped approval idempotency record binds the exact request to its
+decision receipt, including the Review Action, state event, audit event, actor,
+time, and resulting lock version. Its expiry is PostgreSQL `infinity`, preserving
+the original receipt after later lifecycle or pipeline changes. A replay still
+requires current read authorization; it returns the receipt before applying
+the mutable admission conditions for a new approval. No table or backup
+classification changes are needed. Reject, Skip, and `review_bulk_operations`
+remain without a shipped command (`docs/PRD.md` **3.3 CPL Review Queue**).
 `strategy_expansion_proposals`, `strategy_feedback_review_inputs`, and
 `strategy_feedback_reviews` are precreated shells this rebuild does not use;
 `sourcing_runs.strategy_feedback_review_id` still points at the last of

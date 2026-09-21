@@ -4,12 +4,15 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { describeOutreachRscRequest } from "./outreach-request";
+import { markSequenceClientReviewed } from "./outreach-fixture";
 import {
   createSourcingFixture,
   failQueuedSourcingRun,
   seedSourcingStrategy,
   settleQueuedSourcingRun,
   settleSourcingRunEvaluation,
+  readCandidateApprovalFootprint,
+  saveCandidateReviewPublicationSequence,
   type SourcingRunResultFixtureRow,
 } from "./sourcing-fixture";
 
@@ -373,6 +376,137 @@ test.describe("the Sourcing tab's Run", () => {
       .click();
     await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
     await expect(page.getByText("Candidate 50", { exact: true })).toBeVisible();
+  });
+
+  test("approves a persisted result and reloads its stored Ready decision", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedRole(page, fixture.roleId, fixture.memberId);
+    await requestRun(page);
+    await settleQueuedSourcingRun(fixture.roleId, [
+      fixtureRow(1),
+      fixtureRow(2),
+    ]);
+    await page.reload();
+    const footprintBefore = await readCandidateApprovalFootprint(
+      fixture.roleId,
+    );
+    await page.getByRole("link", { name: "Review · 2 remaining" }).click();
+    await expect(page.getByRole("button", { name: "Approve" })).toBeVisible();
+    const before = testInfo.outputPath("candidate-review-before.png");
+    const approvedUrl = page.url();
+    await page.screenshot({ path: before, fullPage: true });
+    await testInfo.attach("candidate-review-before-desktop", {
+      path: before,
+      contentType: "image/png",
+    });
+    await page.getByRole("button", { name: "Approve" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Candidate 2" }),
+    ).toBeFocused();
+    const secondCandidateUrl = page.url();
+    await expect(page.getByLabel("Whole-run review counts")).toHaveAttribute(
+      "aria-live",
+      "polite",
+    );
+    const footprintAfter = await readCandidateApprovalFootprint(fixture.roleId);
+    expect(footprintAfter).toEqual({
+      reviewActions: footprintBefore.reviewActions + 1,
+      ready: footprintBefore.ready + 1,
+      memberships: footprintBefore.memberships,
+      enrichmentOutbox: footprintBefore.enrichmentOutbox,
+    });
+    await page.goto(approvedUrl);
+    await expect(
+      page.getByText("This candidate was approved into the Ready pool."),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Approve" }),
+    ).not.toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByText("This candidate was approved into the Ready pool."),
+    ).toBeVisible();
+    const after = testInfo.outputPath("candidate-review-after.png");
+    await page.screenshot({ path: after, fullPage: true });
+    await testInfo.attach("candidate-review-after-desktop", {
+      path: after,
+      contentType: "image/png",
+    });
+    await page.setViewportSize({ width: 320, height: 800 });
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth >
+          document.documentElement.clientWidth,
+      ),
+    ).toBe(false);
+    const phone = testInfo.outputPath("candidate-review-after-320.png");
+    await page.screenshot({ path: phone, fullPage: true });
+    await testInfo.attach("candidate-review-after-320", {
+      path: phone,
+      contentType: "image/png",
+    });
+    await expectNoAccessibilityViolations({
+      attachmentName: "candidate-review-saved-320-axe",
+      page,
+      testInfo,
+    });
+
+    // Confirm the same persisted candidate reaches the real protected Ready
+    // selector. Sequence setup opens its existing gate; no Publish is clicked.
+    await saveCandidateReviewPublicationSequence(
+      fixture.roleId,
+      fixture.memberId,
+    );
+    await markSequenceClientReviewed(fixture.roleId, fixture.memberId);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    const members = englishMessages.Product.Outreach.members;
+    await page
+      .getByRole("region", { name: members.title, exact: true })
+      .getByRole("button", { name: members.publish.open, exact: true })
+      .click();
+    const dialog = page.getByRole("dialog", { name: members.publish.title });
+    await expect(
+      dialog.getByRole("checkbox", { name: "Candidate 1", exact: true }),
+    ).toBeEnabled();
+    await expect(
+      dialog.getByRole("checkbox", { name: "Candidate 2", exact: true }),
+    ).toHaveCount(0);
+    const ready = testInfo.outputPath("candidate-review-ready-selector.png");
+    await page.screenshot({ path: ready, fullPage: true });
+    await testInfo.attach("candidate-review-ready-selector", {
+      path: ready,
+      contentType: "image/png",
+    });
+    expect(await readCandidateApprovalFootprint(fixture.roleId)).toEqual(
+      footprintAfter,
+    );
+
+    // Approving the last pending result keeps its saved profile and decision.
+    await page.goto(secondCandidateUrl);
+    await page.getByRole("button", { name: "Approve" }).click();
+    await expect(
+      page.getByText("This candidate was approved into the Ready pool."),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Candidate 2" }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
+    await expect(page.getByText(/1 of 0/)).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Exit Run 1" })).toBeEnabled();
+    await page.reload();
+    await expect(
+      page.getByText("This candidate was approved into the Ready pool."),
+    ).toBeVisible();
+    expect(await readCandidateApprovalFootprint(fixture.roleId)).toEqual({
+      ...footprintAfter,
+      ready: footprintAfter.ready + 1,
+      reviewActions: footprintAfter.reviewActions + 1,
+    });
   });
 });
 

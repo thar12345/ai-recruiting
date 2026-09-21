@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { candidatePipelineStates } from "@provena/domain";
 
 import {
   createCandidateReviewRepository,
@@ -13,6 +14,7 @@ const ids = {
   resultId: "55555555-5555-4555-8555-555555555555",
   strategyVersionId: "66666666-6666-4666-8666-666666666666",
   profileSnapshotId: "77777777-7777-4777-8777-777777777777",
+  candidacyId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   evaluationId: "88888888-8888-4888-8888-888888888888",
   criterionId: "99999999-9999-4999-8999-999999999999",
 };
@@ -59,6 +61,12 @@ function detail(overrides: Record<string, unknown> = {}) {
     strategyVersionId: ids.strategyVersionId,
     strategyVersionNumber: 3,
     profileSnapshotId: ids.profileSnapshotId,
+    candidacyId: ids.candidacyId,
+    pipelineState: "surfaced",
+    candidacyLockVersion: "0",
+    reviewDisposition: "pending",
+    approvalAvailability: { available: true, reason: null },
+    decision: null,
     profileSchemaVersion: 2,
     profile: {
       fullName: "Synthetic Candidate",
@@ -361,5 +369,299 @@ describe("candidate review detail database boundary", () => {
     await expect(port.loadCandidateReviewDetail(command)).rejects.toThrow(
       /^The candidate review is unavailable\.$/u,
     );
+  });
+
+  it.each(candidatePipelineStates)(
+    "keeps a saved profile readable in pipeline state %s",
+    async (pipelineState) => {
+      const { port } = repository([
+        {
+          outcome: "loaded",
+          detailJson: detail({
+            pipelineState,
+            reviewDisposition: "approved",
+            candidacyLockVersion: "9007199254740993",
+            approvalAvailability: {
+              available: false,
+              reason: "already_decided",
+            },
+          }),
+        },
+      ]);
+      await expect(
+        port.loadCandidateReviewDetail(command),
+      ).resolves.toMatchObject({
+        outcome: "loaded",
+        detail: { pipelineState, candidacyLockVersion: "9007199254740993" },
+      });
+    },
+  );
+
+  it("keeps an unlinked saved profile readable with approval unavailable", async () => {
+    const { port } = repository([
+      {
+        outcome: "loaded",
+        detailJson: detail({
+          candidacyId: null,
+          pipelineState: null,
+          candidacyLockVersion: null,
+          approvalAvailability: {
+            available: false,
+            reason: "candidate_changed",
+          },
+        }),
+      },
+    ]);
+    await expect(
+      port.loadCandidateReviewDetail(command),
+    ).resolves.toMatchObject({
+      outcome: "loaded",
+      detail: { candidacyId: null, approvalAvailability: { available: false } },
+    });
+  });
+
+  it.each([
+    ["unknown pipeline state", { pipelineState: "contacted" }],
+    ["numeric version", { candidacyLockVersion: 1 }],
+    ["version beyond bigint", { candidacyLockVersion: "9223372036854775808" }],
+    ["unknown disposition", { reviewDisposition: "accepted" }],
+    ["malformed candidacy", { candidacyId: "not-a-uuid" }],
+    ["unlinked approval", { candidacyId: null }],
+    ["missing approval lock", { candidacyLockVersion: null }],
+    [
+      "unknown reason",
+      { approvalAvailability: { available: false, reason: "imaginary" } },
+    ],
+    [
+      "available with refusal",
+      { approvalAvailability: { available: true, reason: "suppressed" } },
+    ],
+    [
+      "unavailable without reason",
+      { approvalAvailability: { available: false, reason: null } },
+    ],
+    [
+      "unknown decision",
+      {
+        decision: {
+          id: ids.evaluationId,
+          action: "accept",
+          actorMemberId: ids.actorMemberId,
+          occurredAt: "2026-09-21T00:00:00Z",
+        },
+      },
+    ],
+    [
+      "invalid decision time",
+      {
+        decision: {
+          id: ids.evaluationId,
+          action: "approve",
+          actorMemberId: ids.actorMemberId,
+          occurredAt: "invalid",
+        },
+      },
+    ],
+    [
+      "non-date decision time",
+      {
+        decision: {
+          id: ids.evaluationId,
+          action: "approve",
+          actorMemberId: ids.actorMemberId,
+          occurredAt: 0,
+        },
+      },
+    ],
+  ])("rejects %s in approval facts", async (_label, overrides) => {
+    const { port } = repository([
+      { outcome: "loaded", detailJson: detail(overrides) },
+    ]);
+    await expect(port.loadCandidateReviewDetail(command)).rejects.toThrow(
+      safeError,
+    );
+  });
+});
+
+const approvalCommand = {
+  ...command,
+  candidacyId: ids.candidacyId,
+  profileSnapshotId: ids.profileSnapshotId,
+  strategyVersionId: ids.strategyVersionId,
+  expectedLockVersion: "9007199254740993",
+  expectedReviewDisposition: "pending" as const,
+  idempotencyKey: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  correlationId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+};
+function receipt(overrides: Record<string, unknown> = {}) {
+  return {
+    roleId: ids.roleId,
+    runId: ids.runId,
+    resultId: ids.resultId,
+    candidacyId: ids.candidacyId,
+    profileSnapshotId: ids.profileSnapshotId,
+    strategyVersionId: ids.strategyVersionId,
+    reviewActionId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    stateEventId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    auditEventId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+    actorMemberId: ids.actorMemberId,
+    occurredAt: "2026-09-21T12:34:56.123Z",
+    resultingLockVersion: "9007199254740994",
+    ...overrides,
+  };
+}
+
+describe("candidate approval database boundary", () => {
+  it.each(["approved", "replayed"])(
+    "returns the exact %s receipt from one protected call without losing bigint precision",
+    async (outcome) => {
+      const { port, execute } = repository([
+        { outcome, receiptJson: receipt() },
+      ]);
+      await expect(
+        port.approveReviewedCandidate(approvalCommand),
+      ).resolves.toEqual({
+        outcome,
+        receipt: {
+          ...receipt(),
+          occurredAt: new Date("2026-09-21T12:34:56.123Z"),
+        },
+      });
+      expect(execute).toHaveBeenCalledOnce();
+      expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+        "private.approve_reviewed_candidate(",
+      );
+      expect(execute.mock.calls[0]?.slice(1)).toEqual([
+        approvalCommand.actorMemberId,
+        approvalCommand.actorAuthUserId,
+        approvalCommand.roleId,
+        approvalCommand.runId,
+        approvalCommand.resultId,
+        approvalCommand.candidacyId,
+        approvalCommand.profileSnapshotId,
+        approvalCommand.strategyVersionId,
+        approvalCommand.expectedLockVersion,
+        approvalCommand.expectedReviewDisposition,
+        approvalCommand.idempotencyKey,
+        approvalCommand.correlationId,
+      ]);
+    },
+  );
+
+  it.each([
+    { actorMemberId: "invalid" },
+    { actorAuthUserId: "invalid" },
+    { roleId: "invalid" },
+    { runId: "invalid" },
+    { resultId: "invalid" },
+    { candidacyId: "invalid" },
+    { profileSnapshotId: "invalid" },
+    { strategyVersionId: "invalid" },
+    { idempotencyKey: "invalid" },
+    { correlationId: "invalid" },
+    { expectedLockVersion: "-1" },
+    { expectedLockVersion: "01" },
+    { expectedLockVersion: "1.5" },
+    { expectedLockVersion: "9223372036854775808" },
+  ])(
+    "refuses malformed request %# without a database call",
+    async (overrides) => {
+      const { port, execute } = repository([]);
+      await expect(
+        port.approveReviewedCandidate({ ...approvalCommand, ...overrides }),
+      ).resolves.toEqual({ outcome: "invalid_request" });
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    "invalid_request",
+    "actor_forbidden",
+    "not_found",
+    "idempotency_conflict",
+    "role_inactive",
+    "role_brain_not_approved",
+    "run_not_finished",
+    "evidence_conflict",
+    "state_conflict",
+    "ineligible",
+    "suppressed",
+  ])("keeps %s separate from a saved approval", async (outcome) => {
+    const { port } = repository([{ outcome, receiptJson: null }]);
+    await expect(
+      port.approveReviewedCandidate(approvalCommand),
+    ).resolves.toEqual({ outcome });
+  });
+
+  it.each([
+    "roleId",
+    "runId",
+    "resultId",
+    "candidacyId",
+    "profileSnapshotId",
+    "strategyVersionId",
+    "actorMemberId",
+  ])("refuses a receipt for another %s", async (field) => {
+    const { port } = repository([
+      {
+        outcome: "approved",
+        receiptJson: receipt({ [field]: ids.criterionId }),
+      },
+    ]);
+    await expect(
+      port.approveReviewedCandidate(approvalCommand),
+    ).rejects.toThrow(safeError);
+  });
+
+  it.each([
+    { reviewActionId: null },
+    { stateEventId: "invalid" },
+    { auditEventId: "invalid" },
+    { occurredAt: "invalid" },
+    { occurredAt: 0 },
+    { resultingLockVersion: 9007199254740994 },
+    { resultingLockVersion: "-1" },
+    { resultingLockVersion: "9223372036854775808" },
+  ])("rejects malformed approval evidence %#", async (overrides) => {
+    const { port } = repository([
+      { outcome: "approved", receiptJson: receipt(overrides) },
+    ]);
+    await expect(
+      port.approveReviewedCandidate(approvalCommand),
+    ).rejects.toThrow(safeError);
+  });
+
+  it.each([
+    [],
+    [{ outcome: "approved", receiptJson: null }],
+    [{ outcome: "invented", receiptJson: receipt() }],
+    [{ outcome: "state_conflict", receiptJson: receipt() }],
+    [
+      { outcome: "approved", receiptJson: receipt() },
+      { outcome: "replayed", receiptJson: receipt() },
+    ],
+  ])("rejects an ambiguous result envelope %#", async (...rows) => {
+    const { port } = repository(rows);
+    await expect(
+      port.approveReviewedCandidate(approvalCommand),
+    ).rejects.toThrow(safeError);
+  });
+
+  it("strips unknown receipt fields and sanitizes unavailable errors", async () => {
+    const { port, execute } = repository([
+      {
+        outcome: "approved",
+        receiptJson: receipt({ privateContext: "internal details" }),
+      },
+    ]);
+    const result = await port.approveReviewedCandidate(approvalCommand);
+    expect(result.outcome).toBe("approved");
+    if (result.outcome !== "approved")
+      throw new Error("Expected approval receipt.");
+    expect(result.receipt).not.toHaveProperty("privateContext");
+    execute.mockRejectedValueOnce(new Error("sensitive database detail"));
+    await expect(
+      port.approveReviewedCandidate(approvalCommand),
+    ).rejects.toThrow(/^The candidate review is unavailable\.$/u);
   });
 });

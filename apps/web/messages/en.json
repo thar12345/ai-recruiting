@@ -912,6 +912,28 @@
         }
       },
       "review": {
+        "approval": {
+          "title": "Review decision",
+          "description": "Approve this candidate into the Ready pool.",
+          "approve": "Approve",
+          "saving": "Approving…",
+          "saved": "This candidate was approved into the Ready pool.",
+          "rejected": "This candidate was rejected in CPL review.",
+          "success": "Approval recorded.",
+          "navigationUnavailable": "Approval recorded. Reload this run to continue to the next candidate.",
+          "conflictTitle": "Candidate changed",
+          "conflictDescription": "Another reviewer or workflow changed this candidate. Refresh to continue.",
+          "errorTitle": "Could not confirm approval",
+          "errorDescription": "We could not confirm whether the approval was recorded. Retry this same request to check without creating a duplicate.",
+          "reasons": {
+            "already_decided": "A review decision is already stored for this candidate.",
+            "role_inactive": "This Role is not active.",
+            "role_brain_not_approved": "Approve the current Role Brain before reviewing candidates.",
+            "ineligible": "This result is not eligible for approval.",
+            "candidate_changed": "This candidate is no longer awaiting review.",
+            "suppressed": "This person is suppressed for this Company."
+          }
+        },
         "evidence": {
           "description": "Provider facts, deterministic signals and model judgement are shown separately.",
           "judgement": "Model judgement",

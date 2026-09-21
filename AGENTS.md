@@ -11,7 +11,8 @@ a Slack-native experience.
 
 Keep current behavior distinct from target architecture. Completed Sourcing runs
 can be browsed through their persisted, run-pinned candidate profiles and scoring
-evidence; review decisions remain future work. Most other checked web routes
+evidence; an active Member can approve an eligible pending result into the
+existing Ready pool. Reject and Skip remain future work. Most other checked web routes
 still render deterministic fixture-backed product states, and the database layer
 is the generic foundation plus a precreated, default-deny V1 relational
 baseline: a table existing does not make product persistence or a business

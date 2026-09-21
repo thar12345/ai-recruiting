@@ -107,4 +107,53 @@ describe("candidate review loader", () => {
     expect(mocks.loadCandidateReviewDetail).not.toHaveBeenCalled();
     expect(mocks.close).toHaveBeenCalledOnce();
   });
+
+  it("loads the explicitly selected saved decision when no pending candidates remain", async () => {
+    const completedQueue = {
+      outcome: "no_pending_candidates",
+      queue: {
+        ...queue.queue,
+        pendingCount: 0,
+        selectedReviewable: false,
+        nextResultId: null,
+      },
+    };
+    const approvedDetail = {
+      outcome: "loaded",
+      detail: { resultId: "selected-result-id", reviewDisposition: "approved" },
+    };
+    mocks.loadCandidateReviewQueue.mockResolvedValue(completedQueue);
+    mocks.loadCandidateReviewDetail.mockResolvedValue(approvedDetail);
+    await expect(
+      loadCandidateReviewData("role-id", "run-id", "selected-result-id"),
+    ).resolves.toEqual({ queue: completedQueue, detail: approvedDetail });
+    expect(mocks.loadCandidateReviewDetail).toHaveBeenCalledExactlyOnceWith(
+      database,
+      {
+        actorMemberId: actor.id,
+        actorAuthUserId: actor.authUserId,
+        roleId: "role-id",
+        runId: "run-id",
+        resultId: "selected-result-id",
+      },
+    );
+  });
+
+  it("keeps a completed queue with no selected candidate empty instead of inventing a profile", async () => {
+    const completedQueue = {
+      outcome: "no_pending_candidates",
+      queue: {
+        ...queue.queue,
+        pendingCount: 0,
+        selectedResultId: null,
+        selectedReviewable: false,
+        nextResultId: null,
+      },
+    };
+    mocks.loadCandidateReviewQueue.mockResolvedValue(completedQueue);
+    await expect(
+      loadCandidateReviewData("role-id", "run-id", null),
+    ).resolves.toEqual({ queue: completedQueue, detail: null });
+    expect(mocks.loadCandidateReviewDetail).not.toHaveBeenCalled();
+  });
 });
