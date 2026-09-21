@@ -146,7 +146,8 @@ set local role provena_migrator;
 -- writer constraint prevents creating one, but this proves the read fails
 -- closed if historical data predates that invariant.
 alter table app.sourcing_run_results drop constraint sourcing_run_results_candidacy_check;
-update app.sourcing_run_results set eligibility='duplicate',candidacy_id=null
+update app.sourcing_run_results
+set eligibility='duplicate',candidacy_id=null,review_disposition='not_reviewable'
 where sourcing_run_id=:'review_run_id'::uuid and match_rank=4;
 update app.sourcing_run_results set candidacy_id=null
 where sourcing_run_id=:'review_run_id'::uuid and match_rank=5;

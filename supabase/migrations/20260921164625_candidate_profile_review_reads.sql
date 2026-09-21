@@ -85,7 +85,8 @@ begin
     'approvedCount', (select count(*) from classified where review_disposition = 'approved'),
     'rejectedCount', (select count(*) from classified where review_disposition = 'rejected'),
     'skippedCount', (select count(*) from classified where review_disposition = 'skipped'),
-    'unavailableCount', (select count(*) from classified where not reviewable and review_disposition = 'pending'),
+    'unavailableCount', (select count(*) from classified
+      where not reviewable and review_disposition in ('pending', 'not_reviewable')),
     'selectedResultId', (select id from selected),
     'selectedReviewable', exists(select 1 from targets t join selected s on s.id=t.id),
     'selectedPosition', case
