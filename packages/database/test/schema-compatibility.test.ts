@@ -56,10 +56,17 @@ describe("schema compatibility", () => {
     // F12 (PRO-262) reshapes `complete_sourcing_chat_turn` (web_sources) and
     // recreates `load_sourcing_workspace` again for the new `webSources`
     // projection, so both floors and the head raise once more.
-    expect(MAX_SCHEMA_REVISION).toBe("20260920140000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260920140000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260920140000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260920130000");
+    //
+    // F13 (PRO-263) widens `complete_sourcing_run`'s return outcome set (a
+    // new "evaluating" value) and reshapes `load_sourcing_run_results_page`
+    // (judgementCriteriaCount, tier, rankingReason, fullyScored). Older
+    // runtime code reading either result would fail closed rather than
+    // silently misreading it, so both floors and the head raise to this
+    // revision itself.
+    expect(MAX_SCHEMA_REVISION).toBe("20260920150000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260920150000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260920150000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260920150000");
   });
   it.each([
     {

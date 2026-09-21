@@ -34,6 +34,7 @@ import type {
   SourcingWorkspacePort,
   SourcingChatTurnPort,
   SourcingRunPort,
+  SourcingRunEvaluationPort,
   CandidatePipelinePort,
   CompanyBrainEditPort,
   CompanyBrainGenerationPort,
@@ -137,6 +138,7 @@ import { createCampaignSequenceRepository } from "./campaign-sequence-repository
 import { createSourcingWorkspaceRepository } from "./sourcing-workspace-repository.ts";
 import { createSourcingChatTurnRepository } from "./sourcing-chat-turn-repository.ts";
 import { createSourcingRunRepository } from "./sourcing-run-repository.ts";
+import { createSourcingRunEvaluationRepository } from "./sourcing-run-evaluation-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
 import { createCompanyBrainEditRepository } from "./company-brain-edit-repository.ts";
@@ -295,6 +297,7 @@ export interface Database
     SourcingWorkspacePort,
     SourcingChatTurnPort,
     SourcingRunPort,
+    SourcingRunEvaluationPort,
     CandidatePipelinePort,
     CompanyBrainEditPort,
     CompanyBrainGenerationPort,
@@ -600,6 +603,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sourcingRun = createSourcingRunRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingRunEvaluation = createSourcingRunEvaluationRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2724,6 +2731,58 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingRun.deadLetterSourcingRun(...arguments_);
+    },
+    beginSourcingRunEvaluation: async (
+      ...arguments_: Parameters<
+        SourcingRunEvaluationPort["beginSourcingRunEvaluation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRunEvaluation.beginSourcingRunEvaluation(...arguments_);
+    },
+    beginSourcingJudgementBatch: async (
+      ...arguments_: Parameters<
+        SourcingRunEvaluationPort["beginSourcingJudgementBatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRunEvaluation.beginSourcingJudgementBatch(...arguments_);
+    },
+    completeSourcingJudgementBatch: async (
+      ...arguments_: Parameters<
+        SourcingRunEvaluationPort["completeSourcingJudgementBatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRunEvaluation.completeSourcingJudgementBatch(
+        ...arguments_,
+      );
+    },
+    failSourcingJudgementBatch: async (
+      ...arguments_: Parameters<
+        SourcingRunEvaluationPort["failSourcingJudgementBatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRunEvaluation.failSourcingJudgementBatch(...arguments_);
+    },
+    finalizeSourcingRunEvaluation: async (
+      ...arguments_: Parameters<
+        SourcingRunEvaluationPort["finalizeSourcingRunEvaluation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRunEvaluation.finalizeSourcingRunEvaluation(...arguments_);
     },
     pauseCampaign: async (
       ...arguments_: Parameters<CampaignReviewPort["pauseCampaign"]>

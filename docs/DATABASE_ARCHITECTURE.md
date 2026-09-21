@@ -136,6 +136,7 @@ The catalog is intentionally normalized and represents the full PRD-capable V1. 
 | Messaging and client decisions | `conversations`, `messages`, `message_participants`, `message_delivery_events`, `replies`, `reply_label_events`, `triage_edge_cases`, `message_drafts`, `message_draft_sources`, `submissions`, `submission_decisions`                                                                                                    |
 | Integrations                   | `provider_connections`, `slack_installations`, `slack_channels`, `provider_object_mappings`, `integration_sync_cursors`, `oauth_states`                                                                                                                                                                                   |
 | Reliability                    | `webhook_dedupe_keys`, `webhook_inbox`, `outbox_events`, `idempotency_records`, `job_runs`                                                                                                                                                                                                                                |
+| Strategy and sourcing          | `strategies`, `strategy_versions`, `strategy_approvals`, `strategy_criteria`, `sourcing_runs`, `sourcing_run_results`, `sourcing_chat_turns`, `candidate_evaluations`, `criterion_evaluations`                                                                                                                            |
 
 ### 1. Identity, access, activity, and audit
 
@@ -529,9 +530,20 @@ Indexes: `(role_id, current_pipeline_state, updated_at DESC)`, `(person_id, upda
 
 Append-only CPL actions. Columns: `id`, `sourcing_run_result_id`, `candidacy_id`, `action`, `actor_member_id`, nullable `feedback_event_id`, nullable `bulk_operation_id`, `occurred_at`, `recorded_at`. A Reject requires a Feedback Event; Approve and Reject atomically transition the Candidacy. Skip changes only `review_disposition` and does not enter the pipeline enum. A partial UQ on `sourcing_run_result_id WHERE action IN ('approve', 'reject')` prevents multiple terminal actions unless a future explicit reopen workflow is added.
 
+This table and `sourcing_run_result_id` are the precreated, currently inactive
+V1 baseline for the deferred CPL Review Queue (`docs/PRD.md` **3.3 CPL Review
+Queue**); no command in the live chat-driven Sourcing rebuild (see **Strategy
+and sourcing** below) ever inserts a row here or sets this column, so it stays
+empty rather than proving a Review Queue is live.
+
 #### `review_bulk_operations`
 
 The confirmable parent for table-view bulk review. Columns: `id`, `sourcing_run_id`, `action`, `selection_rule_json`, `selected_count`, `confirmed_count`, `status`, `initiated_by_member_id`, `confirmed_at`, `completed_at`, `idempotency_key`, `created_at`. UQ `idempotency_key`. Every affected Candidate still receives its own Review Action, Feedback Event where required, and state transition; this row proves which confirmed selection produced them.
+
+Also part of that same inactive baseline: no F1-F13 command creates a row
+here either, and `sourcing_run_id` names a table that is itself live for
+other reasons (see **Strategy and sourcing** below) without this bulk-review
+parent being live.
 
 #### `candidate_state_events`
 
@@ -1098,6 +1110,181 @@ subject_id, created_at DESC)`, plus capability-specific lease indexes.
 PII. Job types map in code to `interactive`, `bulk`, `integration`, or
 `recovery`; Inngest owns their separate concurrency limits. Do not reproduce
 every Inngest step log in PostgreSQL; retain the business-relevant outcome.
+
+### 10. Strategy and sourcing
+
+Chat-driven Sourcing (F1-F13, PRO-251 to PRO-263, `docs/plans/sourcing-chat.md`).
+`20260917042941_remove_strategy_and_sourcing_lanes.sql` reset every table in
+this domain (`sourcing_chat_turns` excepted, which did not exist yet) to its
+original V1 baseline shape before the rebuild; every migration between the
+baseline and that reset is dead history for these nine tables.
+
+#### `strategies`
+
+One row per Role: `id`, `role_id` (UQ), nullable `current_version_id`,
+nullable `latest_approved_version_id`, `lock_version`, `created_at`,
+`updated_at`. `current_version_id` and `latest_approved_version_id` are
+deferrable FKs into `strategy_versions(id, strategy_id)`. Approval is this
+pointer, never a boolean: it stops matching `current_version_id` the moment a
+later edit lands, and the launch/run gate shuts by arithmetic with no
+separate write (F5).
+
+#### `strategy_versions`
+
+One immutable version per edit or generation. Columns: `id`, `strategy_id`,
+`version_number`, nullable `parent_version_id`, `source`
+(`brain_generated | prompt_generated | feedback_adjusted | human_edit |
+expansion`), `role_brain_version_id`, nullable `company_brain_version_id`,
+`filters_json` (the search spec F1's compiler consumes), `filters_display_text`,
+`criteria_display_text`, nullable `generation_prompt`, nullable
+`change_reason`, nullable `readable_diff_json`, nullable `ai_run_id`,
+nullable `created_by_member_id`, `created_at`. UQ `(strategy_id,
+version_number)`; a `human_edit` source requires `created_by_member_id` and a
+non-blank `change_reason`, a `prompt_generated` source requires
+`generation_prompt`. `reject_immutable_product_row()` blocks every update and
+delete: a new version is always an append.
+
+#### `strategy_approvals`
+
+One immutable row per approved version: `id`, `strategy_version_id` (UQ),
+`approved_by_member_id`, `approved_at`. Re-approving an already-attested
+version keeps this first row rather than writing a second one (F5); the live
+"is approved" state lives on `strategies.latest_approved_version_id`, never
+here.
+
+#### `strategy_criteria`
+
+Per-criterion breakdown of a version: `id`, `strategy_version_id`,
+`criterion_key`, `label`, `description`, `effect`
+(`positive | penalty | hard_exclude`), `weight_label`
+(`low | medium | high`), `weight`, `ordinal`, nullable
+`source_role_brain_item_key`. UQ `(strategy_version_id, criterion_key)` and
+`(strategy_version_id, ordinal)`. F13's `begin_sourcing_run_evaluation`
+materializes exactly one row per **judgement** ranking criterion in a run's
+pinned `filters_json.ranking` (`effect = 'positive'`, `criterion_key =
+'judgement|<text>'`); a **signal** criterion is never written here and stays
+evidence-only in `sourcing_run_results.signal_scores_json`. `effect =
+'penalty'` is a baseline vocabulary member no shipped writer produces: F13's
+blend has no penalty concept (ADR 0009).
+
+#### `sourcing_runs`
+
+One request/run of the provider person-search for a Role against a pinned,
+approved strategy version. Columns include `role_id`, `run_number`
+(UQ with `role_id`), `source` (`crust_search | candidate_csv |
+linkedin_url_import`), `strategy_version_id`, `role_brain_version_id`,
+nullable `company_brain_version_id`, `requested_batch_size` (100-500 for
+`crust_search`), `status` (`queued | running | evaluating |
+partially_completed | completed | failed | cancelled`), `returned_count`,
+`net_new_count`, `qualified_count`, `requested_by_member_id`, nullable
+`failure_code`/`failure_detail`, and F6's `credits_used_milli`, `job_run_id`
+(UQ), `correlation_id`. A unique partial index on `(role_id) WHERE source =
+'crust_search' AND status IN (queued, running, evaluating,
+partially_completed)` enforces one active search per Role, the row lock F5's
+approval and F6's run request take in the same order to serialize.
+`evaluating` and `partially_completed` are both leftover `app.run_status`
+members from the deleted A4/A5 engine with no writer before this rebuild;
+`partially_completed` still has none, but F13's `complete_sourcing_run` is now
+the first writer of `evaluating`, moving a run there instead of completing it
+outright when its pinned version carries a judgement ranking criterion and at
+least one eligible row. `finalize_sourcing_run_evaluation` is what then moves
+an `evaluating` run to `completed`.
+
+#### `sourcing_run_results`
+
+One row per person a run returned: `sourcing_run_id`, `role_id`,
+`strategy_version_id`, `person_id`, nullable `candidacy_id`,
+`profile_snapshot_id`, nullable `provider_rank`, `is_net_new`, `eligibility`
+(`eligible | suppressed | recent_contact | duplicate | error`),
+`review_disposition` (`pending | approved | rejected | skipped |
+not_reviewable`), and F7's `match_score` (0-100), `match_rank` (dense,
+`(sourcing_run_id, match_rank)` unique), `signal_scores_json`. `eligibility =
+'eligible'` if and only if `candidacy_id is not null`. `persist_sourcing_run_chunk`
+is idempotent per `(sourcing_run_id, provider_rank)` (unique) and resolves
+eligibility as an existing Candidacy, then an active Company suppression,
+then a freshly opened one, inside the transaction that opens the Candidacy.
+The results page's keyset moved from `provider_rank` (F6) to `match_rank`
+(F7).
+
+#### `sourcing_chat_turns`
+
+New table (F3); columns added by F4 (`assumptions_json`), F8
+(`progress_detail`), F9 (`preview_json`), and F12 (`web_sources_json`). One
+durable chat message and the agent's answer: `role_id`, `company_id`,
+nullable `strategy_id`, `member_message` (1-4000 chars), nullable
+`agent_reply`, `status` (`pending | processing | succeeded | failed |
+dead_lettered`), `progress_label` (`queued | drafting_filters | looking_up |
+exploring_values | finding_companies | previewing_people`), nullable
+`base_version_id`/`result_version_id`, nullable `error_code`, `ai_run_id`
+(UQ), `job_run_id` (UQ), `role_brain_version_id`, nullable
+`company_brain_version_id`, `credits_used_milli`, `tool_call_count`,
+`assumptions_json` (array, at most 8 entries), nullable `progress_detail`
+(required, bounded and sanitized exactly when `progress_label =
+'looking_up'`), nullable `preview_json` (at most 5 samples), `web_sources_json`
+(array, at most 10 entries). A generated `active_role_id` column (`role_id`
+when `status IN (pending, processing)`, else null) backs a unique index
+enforcing one live turn per Role. `base_version_id is null or strategy_id is
+not null` -- a turn against an existing strategy always names its base.
+
+#### `candidate_evaluations`
+
+One immutable AI-judged score/tier per sourcing-run result: `id`,
+`sourcing_run_result_id`, `role_id`, `person_id`, nullable `candidacy_id`,
+`strategy_version_id`, `profile_snapshot_id`, `ai_run_id`, `score` (0-100),
+`tier` (1-3), `ranking_reason`, `thresholds_version`. UQ
+`(sourcing_run_result_id, ai_run_id)`. `reject_immutable_product_row()`
+blocks update/delete. Written only by F13's `complete_sourcing_judgement_batch`,
+once a run has at least one judgement ranking criterion; a row a permanently
+failed batch never reaches keeps only its F7 signal-only `match_score` on
+`sourcing_run_results`, never one of these rows.
+
+#### `criterion_evaluations`
+
+One immutable per-criterion verdict backing a `candidate_evaluations` row:
+`candidate_evaluation_id`, `strategy_criterion_id`, `strategy_version_id`,
+`outcome`, `score_contribution` (-100..100), `explanation`, `evidence_json`.
+UQ `(candidate_evaluation_id, strategy_criterion_id)`. F13
+(`20260920150000_sourcing_profile_judgement.sql`) widened the `outcome` check
+from `matched | missed | unknown | not_applicable` to add `partial`, for a
+judgement verdict of "partly" (`met`/`partly`/`not`/`not_enough_evidence`
+fulfilling `1`/`0.5`/`0`/`0`); `not_applicable` remains reserved and unused by
+F13's writer. `evidence_json` is currently always `{"schemaVersion": 1}` --
+F13 stores no structured per-criterion evidence beyond `explanation`'s text.
+
+**Backup classification.** All nine tables above are classified `exported` in
+`infrastructure/backups/production-classification.json` -- the ordinary
+disposition for a live product table, not the `migration-recreated` exception
+`sending_policy` and its neighbors use (see **Sending infrastructure and
+campaigns** above). F13 added no new table beyond the precreated V1 baseline
+and made no backup-classification change of its own.
+
+**Protected functions.** `save_sourcing_strategy_edit` and
+`set_sourcing_strategy_approval` (F2/F5); `request_sourcing_chat_turn`,
+`claim_sourcing_chat_turn`, `complete_sourcing_chat_turn`,
+`fail_sourcing_chat_turn`, `dead_letter_sourcing_chat_turn`,
+`record_sourcing_chat_turn_progress`, and `admit_sourcing_chat_lookup` (F3,
+F8); `request_sourcing_run`, `claim_sourcing_run`,
+`persist_sourcing_run_chunk`, `complete_sourcing_run`, `fail_sourcing_run`,
+`dead_letter_sourcing_run`, and `settle_sourcing_run_failed` (F6);
+`load_sourcing_workspace` and `load_sourcing_run_results_page` (read doors,
+F2/F5/F6/F7); and F13's `begin_sourcing_run_evaluation`,
+`begin_sourcing_judgement_batch`, `complete_sourcing_judgement_batch`,
+`fail_sourcing_judgement_batch`, and `finalize_sourcing_run_evaluation`.
+
+`app.review_actions.sourcing_run_result_id` (composite FK to
+`sourcing_run_results(id, candidacy_id)`) and
+`app.review_bulk_operations.sourcing_run_id` (FK to `sourcing_runs(id)`) --
+both under **People, Candidacies, and review** above -- reference the two
+tables documented in this domain; the reset migration re-declares both FKs
+verbatim against the recreated tables, so a pre-reset row and a rebuilt row
+are bound the same way. Neither `review_actions` nor `review_bulk_operations`
+gained a column or a writer in F1-F13: no shipped Sourcing command opens a
+Review Action, and the Review Queue these two tables back remains
+fixture-backed for sourcing results (`docs/PRD.md` **3.3 CPL Review Queue**).
+`strategy_expansion_proposals`, `strategy_feedback_review_inputs`, and
+`strategy_feedback_reviews` are precreated shells this rebuild does not use;
+`sourcing_runs.strategy_feedback_review_id` still points at the last of
+these, unwritten by any F1-F13 command.
 
 ## Database-enforced invariants
 

@@ -9,6 +9,7 @@ import {
   failQueuedSourcingRun,
   seedSourcingStrategy,
   settleQueuedSourcingRun,
+  settleSourcingRunEvaluation,
   type SourcingRunResultFixtureRow,
 } from "./sourcing-fixture";
 
@@ -187,7 +188,7 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
   });
 
-  test("F7: a lower-scored provider-rank-1 row renders after a higher-scored provider-rank-2 row, with derived trajectory/tenure and a judgement-pending note", async ({
+  test("F7/F13: a lower-scored provider-rank-1 row renders after a higher-scored provider-rank-2 row, with derived trajectory/tenure, and the judgement pass re-orders the table once it finishes", async ({
     page,
     syntheticSession,
   }) => {
@@ -266,9 +267,32 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(matchedRow).not.toContainText("Not enough history");
     await expect(matchedRow).toContainText("avg");
 
+    // The run is still evaluating: the table already shows on its F7 code
+    // scores, and the card names the still-running judgement pass.
     await expect(
-      page.getByText("1 criterion scored in a later pass"),
+      page.getByText("Scoring candidates…", { exact: true }),
     ).toBeVisible();
+    await expect(matchedRow).toContainText("Scoring…");
+    await expect(page.getByText("Not fully scored")).toHaveCount(0);
+
+    // F13: settle the judgement pass (the fake judge reads the batch's
+    // first ref "not" and every other "met" -- Nadia is p1, Priya is p2,
+    // matching the signal criterion's own preference, so the order this
+    // test already asserted does not change) and reload once.
+    await settleSourcingRunEvaluation(fixture.roleId);
+    await page.reload();
+
+    await expect(rows.first()).toContainText("Notion Match Priya");
+    await expect(rows.last()).toContainText("No Match Nadia");
+    await expect(
+      page.getByText("Scoring candidates…", { exact: true }),
+    ).toHaveCount(0);
+    await expect(matchedRow).toContainText("Tier 1");
+    await expect(matchedRow).toContainText("Synthetic reason for p2.");
+    const unmatchedRow = page.getByRole("row", { name: /No Match Nadia/ });
+    await expect(unmatchedRow).toContainText("Tier 3");
+    await expect(unmatchedRow).toContainText("Synthetic reason for p1.");
+    await expect(page.getByText("Not fully scored")).toHaveCount(0);
   });
 
   test("stops polling once the run reaches a terminal state", async ({

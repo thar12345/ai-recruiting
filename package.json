@@ -31,6 +31,8 @@
     "local:ai:prompts": "tsx scripts/local/ai-prompts.ts",
     "local:ai:canary": "node --conditions=react-server --import tsx scripts/local/ai-account-canary.ts",
     "local:ai:sourcing-chat:record": "node --conditions=react-server --import tsx scripts/local/sourcing-chat-eval-record.ts",
+    "local:sourcing:canary": "node --conditions=react-server --import tsx scripts/local/sourcing-canary.ts",
+    "local:sourcing:latency": "tsx scripts/local/sourcing-latency-report.ts",
     "local:outreach-live:preview": "tsx scripts/local/outreach-live-preview.ts",
     "local:outreach-live:snapshot": "tsx scripts/local/outreach-live-snapshot-command.ts",
     "triage:backfill": "tsx scripts/local/triage-backfill.ts",

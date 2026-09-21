@@ -121,6 +121,28 @@ export type SourcingRunRequestedEnvelope = z.infer<
   typeof sourcingRunRequestedEnvelopeSchema
 >;
 
+/**
+ * F13 (PRO-263). `private.complete_sourcing_run` is the producer, appended in
+ * the same transaction that moves a run to `evaluating`. `recordId` is the
+ * pending `evaluate-sourcing-run-v1` job run id; every profile, criterion and
+ * signal score stays off this envelope and is reloaded from the pinned run
+ * and its persisted results inside each worker step.
+ */
+export const sourcingRunEvaluationRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type SourcingRunEvaluationRequestedEnvelope = z.infer<
+  typeof sourcingRunEvaluationRequestedEnvelopeSchema
+>;
+
 /** Role Brain extraction carries only the durable generation and aggregate IDs. */
 export const roleBrainGenerationRequestedEnvelopeSchema =
   outboxEventEnvelopeSchema
@@ -464,6 +486,11 @@ const outboxEventRegistrySource = {
   "provena/sourcing-chat.turn.requested.v1": Object.freeze({
     lane: "interactive",
     schema: sourcingChatTurnRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/sourcing-run.evaluation.requested.v1": Object.freeze({
+    lane: "bulk",
+    schema: sourcingRunEvaluationRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/sourcing-run.requested.v1": Object.freeze({

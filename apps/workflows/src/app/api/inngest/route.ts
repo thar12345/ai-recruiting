@@ -32,6 +32,8 @@ import {
   createOpenAISourcingChatAgent,
   unavailableSourcingChatAgent,
 } from "@provena/integrations/sourcing-chat/openai";
+import { unavailableSourcingProfileJudge } from "@provena/application";
+import { createOpenAISourcingProfileJudge } from "@provena/integrations/sourcing-judgement/openai";
 
 import { createAcceptReply } from "../../../inngest/accept-reply";
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
@@ -40,6 +42,7 @@ import { createClassifyReply } from "../../../inngest/classify-reply";
 import { createDraftCampaignCopy } from "../../../inngest/draft-campaign-copy";
 import { createRespondSourcingChat } from "../../../inngest/respond-sourcing-chat";
 import { createExecuteSourcingRun } from "../../../inngest/execute-sourcing-run";
+import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
 import { createEnrichPublication } from "../../../inngest/enrich-publication";
@@ -149,6 +152,10 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableSourcingChatAgent
       : createOpenAISourcingChatAgent(config.openAiApiKey);
+  const sourcingProfileJudge =
+    config.openAiApiKey === undefined
+      ? unavailableSourcingProfileJudge
+      : createOpenAISourcingProfileJudge(config.openAiApiKey);
   const sourcingRunSearch = createSourcingRunSearch(config);
   const sourcingChatResolve = createSourcingChatResolve(config);
   const sourcingChatPreview = createSourcingChatPreview(config);
@@ -358,6 +365,7 @@ function createHandlers(config: WorkflowsConfig) {
           resolve: sourcingChatResolve,
         }),
         createExecuteSourcingRun(client, database, sourcingRunSearch),
+        createEvaluateSourcingRun(client, database, sourcingProfileJudge),
         createAcceptReply(
           client,
           database,

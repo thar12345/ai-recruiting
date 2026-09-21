@@ -372,11 +372,8 @@ export function SourcingStrategy({
                         </span>
                       )}
                     </span>
-                    {criterion.kind === "judgement" ? (
-                      <Badge variant="outline">
-                        {t("strategy.rankingScoredLater")}
-                      </Badge>
-                    ) : criterion.needsDetails ? (
+                    {criterion.kind ===
+                    "judgement" ? null : criterion.needsDetails ? (
                       <Badge variant="outline">
                         {t("strategy.rankingNeedsDetails")}
                       </Badge>

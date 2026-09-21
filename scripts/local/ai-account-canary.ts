@@ -562,31 +562,47 @@ function evidenceContents(
   )}\n`;
 }
 
+/**
+ * Atomic write of a bounded JSON evidence file: an initial write uses
+ * `O_EXCL` so a concurrent or repeated run cannot clobber existing evidence,
+ * and every later write goes to a sibling temp file first and is renamed
+ * into place, so a reader never observes a partial report. Exported so a
+ * sibling local canary (F14's `sourcing-canary.ts`, PRO-264) can reuse the
+ * exact same mechanics for its own, differently-shaped evidence file rather
+ * than re-implementing the O_EXCL/rename dance.
+ */
+export async function writeCanaryEvidenceFile(
+  evidencePath: string,
+  contents: string,
+  initial: boolean,
+): Promise<void> {
+  const target = initial ? evidencePath : `${evidencePath}.${process.pid}.tmp`;
+  const handle = await open(
+    target,
+    constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY,
+    0o644,
+  );
+  try {
+    await handle.writeFile(contents);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  if (!initial) await rename(target, evidencePath);
+}
+
 function evidenceWriter(
   evidencePath: string,
   cases: readonly CanaryCasePlan[],
   formatVersion: Parameters<typeof evidenceContents>[2],
   predecessorEvidence?: Parameters<typeof evidenceContents>[3],
 ): CanaryDependencies["record"] {
-  return async (report, initial) => {
-    const target = initial
-      ? evidencePath
-      : `${evidencePath}.${process.pid}.tmp`;
-    const handle = await open(
-      target,
-      constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY,
-      0o644,
+  return async (report, initial) =>
+    writeCanaryEvidenceFile(
+      evidencePath,
+      evidenceContents(report, cases, formatVersion, predecessorEvidence),
+      initial,
     );
-    try {
-      await handle.writeFile(
-        evidenceContents(report, cases, formatVersion, predecessorEvidence),
-      );
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    if (!initial) await rename(target, evidencePath);
-  };
 }
 
 function systemDependencies(

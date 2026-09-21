@@ -10,6 +10,7 @@ import {
   type SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
 import { requireActiveMember } from "@/lib/auth/require-member";
+import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
 
 export type SourcingResultsData =
   | Readonly<{ status: "ready"; view: SourcingResultsView }>
@@ -33,6 +34,7 @@ export async function loadSourcingResultsData(
   try {
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
+      readDiagnostics: await sourcingReadReporter(),
     });
     const result = await loadSourcingRunResultsPage(database, {
       actorAuthUserId: actor.authUserId,

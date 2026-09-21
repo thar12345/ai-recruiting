@@ -9,8 +9,10 @@ export {
   type SourcingChatFakeScenario,
 } from "./sourcing-chat-fakes.ts";
 export {
+  FakeSourcingProfileJudge,
   FakeSourcingRunSearch,
   sourcingRunFakeAcceptedProfiles,
+  type SourcingProfileJudgeFakeScenario,
   type SourcingRunSearchFakeScenario,
 } from "./sourcing-run-fakes.ts";
 export {

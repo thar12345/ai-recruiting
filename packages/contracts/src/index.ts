@@ -44,6 +44,8 @@ export {
   sendingReconcileRequestedEnvelopeSchema,
   sourcingChatTurnRequestedEnvelopeSchema,
   type SourcingChatTurnRequestedEnvelope,
+  sourcingRunEvaluationRequestedEnvelopeSchema,
+  type SourcingRunEvaluationRequestedEnvelope,
   sourcingRunRequestedEnvelopeSchema,
   type SourcingRunRequestedEnvelope,
   messageDraftGenerateRequestedEnvelopeSchema,
@@ -244,3 +246,14 @@ export {
   type SourcingSignalScoreStatus,
   type SourcingSignalTrajectoryLabel,
 } from "./sourcing-run.ts";
+export {
+  sourcingProfileJudgementJsonSchema,
+  sourcingProfileJudgementOutputSchema,
+  sourcingProfileJudgementRefPattern,
+  sourcingProfileJudgementThresholdsVersion,
+  sourcingProfileJudgementTierHighScore,
+  sourcingProfileJudgementTierMidScore,
+  sourcingProfileJudgementVerdicts,
+  type SourcingProfileJudgementOutput,
+  type SourcingProfileJudgementVerdict,
+} from "./sourcing-profile-judgement.ts";

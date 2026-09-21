@@ -430,9 +430,16 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and both runtime minimums are `20260920140000`, F12's
-`web_search` revision; the database compatibility floor is `20260920130000`,
-F11's `find_companies` revision. The four sourcing chat tool revisions
+The checked maximum, both runtime minimums and the database compatibility
+floor are all `20260920150000`, F13's (PRO-263) `sourcing_profile_judgement`
+revision: it widens `complete_sourcing_run`'s return outcome set (a new
+`evaluating` value) and reshapes `load_sourcing_run_results_page`
+(`judgementCriteriaCount`, `tier`, `rankingReason`, `fullyScored`), both doors
+either runtime calling the older shape would misread, so it raises the floor
+to itself rather than to the revision it replaces. Before it, the checked
+maximum and both runtime minimums were `20260920140000`, F12's `web_search`
+revision; the database compatibility floor was `20260920130000`, F11's
+`find_companies` revision. The four sourcing chat tool revisions
 `20260920110000` (F9 `preview_people`), `20260920120000` (F10
 `explore_values`), `20260920130000` (F11 `find_companies`) and `20260920140000`
 (F12 `web_search`) were authored against a base that lacked the scoped Sending

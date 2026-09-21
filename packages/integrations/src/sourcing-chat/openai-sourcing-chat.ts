@@ -603,21 +603,36 @@ export function createOpenAISourcingChatAgentFromSender(
   });
 }
 
-export function createOpenAISourcingChatAgent(
+/**
+ * The real, narrow Responses sender alone, with no port wrapped around it.
+ * F14 (PRO-264)'s sourcing canary needs exactly this -- a thin per-round
+ * timing wrapper around the real sender -- and has no other way to build one
+ * without importing the raw `openai` client type itself from a script
+ * outside this package.
+ */
+export function createOpenAISourcingChatSender(
   apiKey: string,
-): SourcingChatAgentPort {
+): SourcingChatOpenAIResponseSender {
   const client = new OpenAI({
     apiKey,
     maxRetries: 0,
     timeout: toolFreeTimeoutMilliseconds,
   });
-  return createOpenAISourcingChatAgentFromSender({
+  return Object.freeze({
     create: (body, options) =>
       client.responses.create(
         body as unknown as ResponseCreateParamsNonStreaming,
         options,
       ),
   });
+}
+
+export function createOpenAISourcingChatAgent(
+  apiKey: string,
+): SourcingChatAgentPort {
+  return createOpenAISourcingChatAgentFromSender(
+    createOpenAISourcingChatSender(apiKey),
+  );
 }
 
 /**

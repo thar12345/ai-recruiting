@@ -20,15 +20,24 @@ export type SourcingResultsRowView = Readonly<{
   currentCompanyName: string | null;
   currentTitle: string | null;
   eligibility: SourcingRunResultEligibility;
+  /** F13 (PRO-263): true once this exact row has a judgement evaluation on
+   * the run's pinned strategy version. */
+  fullyScored: boolean;
   fullName: string;
   headline: string | null;
-  /** Signal criteria awaiting F13; the same count on every row of one run. */
+  /** Signal criteria never scored by a judgement pass (a run with no
+   * judgement criteria at all reads this as its full pending count); the
+   * same value on every row of one run. */
   judgementPending: number;
   linkedinUrl: string | null;
   matchRank: number;
   matchScore: number | null;
   providerRank: number;
+  /** The blended reason F13 stores, null until this row is fully scored. */
+  rankingReason: string | null;
   tenure: SourcingResultsTenureView;
+  /** 1..3, null until this row is fully scored. */
+  tier: number | null;
   trajectory: SourcingResultsTrajectoryView;
 }>;
 
@@ -38,6 +47,9 @@ export type SourcingResultsRunView = Readonly<{
   createdAt: string;
   failureCode: string | null;
   id: string;
+  /** F13 (PRO-263): how many judgement ranking criteria the pinned version
+   * carries -- 0 means this run never enters `evaluating` at all. */
+  judgementCriteriaCount: number;
   netNewCount: number;
   returnedCount: number;
   runNumber: number;
@@ -69,13 +81,16 @@ export function toSourcingResultsView(
           currentTitle: row.currentTitle,
           eligibility: row.eligibility,
           fullName: row.fullName,
+          fullyScored: row.fullyScored,
           headline: row.headline,
           judgementPending: row.signalScores.judgementPending,
           linkedinUrl: row.linkedinUrl,
           matchRank: row.matchRank,
           matchScore: row.matchScore,
           providerRank: row.providerRank,
+          rankingReason: row.rankingReason,
           tenure: row.signalScores.facts.tenure,
+          tier: row.tier,
           trajectory: row.signalScores.facts.trajectory,
         }),
       ),
@@ -86,6 +101,7 @@ export function toSourcingResultsView(
       createdAt: result.run.createdAt.toISOString(),
       failureCode: result.run.failureCode,
       id: result.run.id,
+      judgementCriteriaCount: result.run.judgementCriteriaCount,
       netNewCount: result.run.netNewCount,
       returnedCount: result.run.returnedCount,
       runNumber: result.run.runNumber,

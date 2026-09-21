@@ -156,25 +156,25 @@ The Slack bot token is not a web environment variable. The verified Slack intera
 
 ### `apps/workflows` secrets
 
-| Variable                             | Purpose                                                                           |
-| ------------------------------------ | --------------------------------------------------------------------------------- |
-| `WORKER_DATABASE_URL`                | active blue/green `provena_worker_login_*` Supavisor transaction URL              |
-| `INNGEST_EVENT_KEY`                  | publish typed events                                                              |
-| `INNGEST_SIGNING_KEY`                | verify signed Inngest runtime invocations                                         |
-| `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                                |
-| `OPENAI_API_KEY`                     | shared workflows-only Brain and campaign-copy credential                          |
-| `CRUSTDATA_API_KEY`                  | optional workflows-only Crust discovery and contact-enrichment credential         |
-| `CONTACT_ENRICHMENT_ENABLED`         | nonsecret exact-`1`, default-off gate for paid member enrichment                  |
-| `INSTANTLY_API_KEY`                  | optional global Instantly API credential; absent means no adapter                 |
-| `SND06_INACTIVE_CAMPAIGN_ENABLED`    | nonsecret exact-`1`, default-off gate for inactive campaign create/read/list      |
-| `INSTANTLY_WEBHOOK_SECRET`           | static bearer for the workflows intake route; configured exactly with the API key |
-| `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static                  |
-| `CLAY_API_KEY`                       | optional; absent unless fallback is enabled                                       |
-| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                             |
-| `INTERNAL_SERVICE_TOKEN`             | shared with web; at least 32 characters hosted; verifies internal routes          |
-| `SENTRY_DSN`                         | workflow error and structured-log destination                                     |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                                           |
-| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization                                                            |
+| Variable                             | Purpose                                                                                     |
+| ------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `WORKER_DATABASE_URL`                | active blue/green `provena_worker_login_*` Supavisor transaction URL                        |
+| `INNGEST_EVENT_KEY`                  | publish typed events                                                                        |
+| `INNGEST_SIGNING_KEY`                | verify signed Inngest runtime invocations                                                   |
+| `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                                          |
+| `OPENAI_API_KEY`                     | shared workflows-only Brain, campaign-copy, sourcing chat and sourcing judgement credential |
+| `CRUSTDATA_API_KEY`                  | optional workflows-only Crust discovery and contact-enrichment credential                   |
+| `CONTACT_ENRICHMENT_ENABLED`         | nonsecret exact-`1`, default-off gate for paid member enrichment                            |
+| `INSTANTLY_API_KEY`                  | optional global Instantly API credential; absent means no adapter                           |
+| `SND06_INACTIVE_CAMPAIGN_ENABLED`    | nonsecret exact-`1`, default-off gate for inactive campaign create/read/list                |
+| `INSTANTLY_WEBHOOK_SECRET`           | static bearer for the workflows intake route; configured exactly with the API key           |
+| `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static                            |
+| `CLAY_API_KEY`                       | optional; absent unless fallback is enabled                                                 |
+| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                                       |
+| `INTERNAL_SERVICE_TOKEN`             | shared with web; at least 32 characters hosted; verifies internal routes                    |
+| `SENTRY_DSN`                         | workflow error and structured-log destination                                               |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                                                     |
+| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization                                                                      |
 
 Sentry and OTLP export are optional in `local` and `test`; empty local values
 disable export while Pino continues to emit readable logs. In `staging` and
@@ -206,6 +206,17 @@ same Security/Privacy approval Company Brain's paragraph names applies before
 enabling hosted web search for this account; hosted web deploys forward the
 existing `OPENAI_API_KEY`/`CRUSTDATA_API_KEY` pair with no additional
 variable.
+
+F13 (PRO-263) adds a second sourcing consumer of the same key with no
+execution flag of its own: `evaluate-sourcing-run-v1` selects
+`createOpenAISourcingProfileJudge` only when `OPENAI_API_KEY` is configured
+and an active `sourcing_profile_judgement` prompt exists, and fails closed as
+`configuration_unavailable` otherwise. Each batch call is identity-stripped
+(no name, LinkedIn URL, photo or provider id) and addressed only by an opaque
+per-batch reference, `store: false`, `maxRetries: 0`, following the reply
+classifier's own shape; a batch's own bounded local retries
+(`runSourcingJudgementBatchWithRetries`) are application-layer, not SDK
+retries, so a persisted step error never carries profile or criterion text.
 
 `CRUSTDATA_API_KEY` is optional and appears only in the workflows runtime
 projection as `crustDataApiKey`; it is excluded from web and browser projections.
@@ -288,63 +299,63 @@ enter their output or artifacts.
 
 ### GitHub environment automation secrets
 
-| Variable/secret                            | Scope                                                                             |
-| ------------------------------------------ | --------------------------------------------------------------------------------- |
-| `SUPABASE_ACCESS_TOKEN`                    | staging or production project management/release                                  |
-| `SUPABASE_ORG_ID`                          | exact organization that owns the target project                                   |
-| `SUPABASE_PROJECT_REF`                     | exact target project                                                              |
-| `PROVENA_GITHUB_ENVIRONMENT`               | fixed protected-environment marker for the future production Member bootstrap job |
-| `PRODUCTION_SUPABASE_PROJECT_REF`          | production ref used only to reject a recovery-target collision                    |
-| `STAGING_SUPABASE_PROJECT_REF`             | staging ref used to reject production/recovery target collisions                  |
-| `SUPABASE_REGION`                          | exact target region; currently `us-east-1`                                        |
-| `DIRECT_URL`                               | target owner URL via direct or port-5432 session mode; TLS required               |
-| `WEB_DATABASE_URL`                         | active-slot web login through port-6543 transaction mode                          |
-| `WORKER_DATABASE_URL`                      | same-slot worker login through port-6543 transaction mode                         |
-| `NEXT_PUBLIC_SUPABASE_URL`                 | browser-safe environment Supabase URL; web build/runtime                          |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`     | browser-safe publishable key; web build/runtime                                   |
-| `VERCEL_TOKEN`                             | expiring access token scoped to the Provena team                                  |
-| `VERCEL_ORG_ID`                            | Provena Vercel organization                                                       |
-| `VERCEL_WEB_PROJECT_ID`                    | environment's web project                                                         |
-| `VERCEL_WEB_ORIGIN`                        | canonical environment web origin                                                  |
-| `VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID`       | immutable, nonsecret first-release bootstrap deployment                           |
-| `VERCEL_WORKFLOWS_PROJECT_ID`              | environment's workflow project                                                    |
-| `VERCEL_WORKFLOWS_ORIGIN`                  | canonical environment workflow origin                                             |
-| `VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID` | immutable, nonsecret workflow bootstrap                                           |
-| `INNGEST_ENVIRONMENT`                      | exact custom environment slug matching the release target                         |
-| `INNGEST_EVENT_KEY`                        | workflow runtime event key                                                        |
-| `INNGEST_SIGNING_KEY`                      | workflow invocation signature verification                                        |
-| `INNGEST_SIGNING_KEY_FALLBACK`             | optional workflow signing-key rotation overlap                                    |
-| `INNGEST_API_KEY`                          | environment-scoped release-only sync/invoke/read API credential                   |
-| `OPENAI_API_KEY`                           | optional workflows-only Role/Company Brain credential; absence fails safely       |
-| `CRUSTDATA_API_KEY`                        | optional workflows-only Contact Enrichment credential; absence fails safely       |
-| `CONTACT_ENRICHMENT_ENABLED`               | exact `1` enables paid member enrichment only with the Crust key                  |
-| `INSTANTLY_API_KEY`                        | optional workflow runtime Instantly credential; absent until the key is issued    |
-| `INSTANTLY_PROVIDER_EXECUTION_ENABLED`     | environment variable; exact `1` globally permits outbound Instantly composition   |
-| `SND06_INACTIVE_CAMPAIGN_ENABLED`          | environment variable; exact `1` enables SND-06 only when the Instantly key exists |
-| `INSTANTLY_WEBHOOK_SECRET`                 | optional paired Instantly intake bearer; absent until the API key is issued       |
-| `INTERNAL_SERVICE_TOKEN`                   | shared web/workflow runtime token; generated, at least 32 characters              |
-| `SMOKE_TEST_MEMBER_EMAIL`                  | synthetic allowlisted staging user; production uses controlled service check      |
-| `HEALTHCHECK_TOKEN`                        | readiness/smoke bearer token                                                      |
-| `SENTRY_AUTH_TOKEN`                        | build-only release/source-map credential; never runtime                           |
-| `SENTRY_ORG`                               | build-only Sentry organization slug                                               |
-| `SENTRY_WEB_PROJECT`                       | web project slug mapped to build-only `SENTRY_PROJECT`                            |
-| `SENTRY_WORKFLOWS_PROJECT`                 | workflow project slug mapped to build-only `SENTRY_PROJECT`                       |
-| `SENTRY_WEB_DSN`                           | web server/browser DSN forwarded under runtime-standard names                     |
-| `SENTRY_WORKFLOWS_DSN`                     | workflow server DSN forwarded as `SENTRY_DSN`                                     |
-| `SENTRY_WEB_OTLP_TRACES_ENDPOINT`          | web OTLP endpoint forwarded under the standard runtime name                       |
-| `SENTRY_WEB_OTLP_HEADERS`                  | secret web OTLP authorization headers                                             |
-| `SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT`    | workflow OTLP endpoint forwarded under the standard runtime name                  |
-| `SENTRY_WORKFLOWS_OTLP_HEADERS`            | secret workflow OTLP authorization headers                                        |
-| `BACKUP_DATABASE_URL`                      | read-only `provena_backup_login` connection; backup workflow only                 |
-| `SUPABASE_STORAGE_S3_ENDPOINT`             | server-only Storage S3 endpoint; backup workflow only                             |
-| `SUPABASE_STORAGE_S3_REGION`               | source Storage S3 region                                                          |
-| `SUPABASE_STORAGE_S3_ACCESS_KEY_ID`        | full-access source Storage key; backup workflow only                              |
-| `SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY`    | full-access source Storage secret; backup workflow only                           |
-| `AWS_BACKUP_ROLE_ARN`                      | GitHub OIDC role allowed to write and verify the backup bucket                    |
-| `AWS_RESTORE_ROLE_ARN`                     | read-only GitHub OIDC role for exact-version recovery download                    |
-| `AWS_BACKUP_BUCKET`                        | exact destination bucket name                                                     |
-| `AWS_BACKUP_KMS_KEY_ARN`                   | destination encryption key                                                        |
-| `AWS_REGION`                               | `us-east-1`                                                                       |
+| Variable/secret                            | Scope                                                                                                             |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `SUPABASE_ACCESS_TOKEN`                    | staging or production project management/release                                                                  |
+| `SUPABASE_ORG_ID`                          | exact organization that owns the target project                                                                   |
+| `SUPABASE_PROJECT_REF`                     | exact target project                                                                                              |
+| `PROVENA_GITHUB_ENVIRONMENT`               | fixed protected-environment marker for the future production Member bootstrap job                                 |
+| `PRODUCTION_SUPABASE_PROJECT_REF`          | production ref used only to reject a recovery-target collision                                                    |
+| `STAGING_SUPABASE_PROJECT_REF`             | staging ref used to reject production/recovery target collisions                                                  |
+| `SUPABASE_REGION`                          | exact target region; currently `us-east-1`                                                                        |
+| `DIRECT_URL`                               | target owner URL via direct or port-5432 session mode; TLS required                                               |
+| `WEB_DATABASE_URL`                         | active-slot web login through port-6543 transaction mode                                                          |
+| `WORKER_DATABASE_URL`                      | same-slot worker login through port-6543 transaction mode                                                         |
+| `NEXT_PUBLIC_SUPABASE_URL`                 | browser-safe environment Supabase URL; web build/runtime                                                          |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`     | browser-safe publishable key; web build/runtime                                                                   |
+| `VERCEL_TOKEN`                             | expiring access token scoped to the Provena team                                                                  |
+| `VERCEL_ORG_ID`                            | Provena Vercel organization                                                                                       |
+| `VERCEL_WEB_PROJECT_ID`                    | environment's web project                                                                                         |
+| `VERCEL_WEB_ORIGIN`                        | canonical environment web origin                                                                                  |
+| `VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID`       | immutable, nonsecret first-release bootstrap deployment                                                           |
+| `VERCEL_WORKFLOWS_PROJECT_ID`              | environment's workflow project                                                                                    |
+| `VERCEL_WORKFLOWS_ORIGIN`                  | canonical environment workflow origin                                                                             |
+| `VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID` | immutable, nonsecret workflow bootstrap                                                                           |
+| `INNGEST_ENVIRONMENT`                      | exact custom environment slug matching the release target                                                         |
+| `INNGEST_EVENT_KEY`                        | workflow runtime event key                                                                                        |
+| `INNGEST_SIGNING_KEY`                      | workflow invocation signature verification                                                                        |
+| `INNGEST_SIGNING_KEY_FALLBACK`             | optional workflow signing-key rotation overlap                                                                    |
+| `INNGEST_API_KEY`                          | environment-scoped release-only sync/invoke/read API credential                                                   |
+| `OPENAI_API_KEY`                           | optional workflows-only Role/Company Brain, sourcing chat and sourcing judgement credential; absence fails safely |
+| `CRUSTDATA_API_KEY`                        | optional workflows-only Contact Enrichment credential; absence fails safely                                       |
+| `CONTACT_ENRICHMENT_ENABLED`               | exact `1` enables paid member enrichment only with the Crust key                                                  |
+| `INSTANTLY_API_KEY`                        | optional workflow runtime Instantly credential; absent until the key is issued                                    |
+| `INSTANTLY_PROVIDER_EXECUTION_ENABLED`     | environment variable; exact `1` globally permits outbound Instantly composition                                   |
+| `SND06_INACTIVE_CAMPAIGN_ENABLED`          | environment variable; exact `1` enables SND-06 only when the Instantly key exists                                 |
+| `INSTANTLY_WEBHOOK_SECRET`                 | optional paired Instantly intake bearer; absent until the API key is issued                                       |
+| `INTERNAL_SERVICE_TOKEN`                   | shared web/workflow runtime token; generated, at least 32 characters                                              |
+| `SMOKE_TEST_MEMBER_EMAIL`                  | synthetic allowlisted staging user; production uses controlled service check                                      |
+| `HEALTHCHECK_TOKEN`                        | readiness/smoke bearer token                                                                                      |
+| `SENTRY_AUTH_TOKEN`                        | build-only release/source-map credential; never runtime                                                           |
+| `SENTRY_ORG`                               | build-only Sentry organization slug                                                                               |
+| `SENTRY_WEB_PROJECT`                       | web project slug mapped to build-only `SENTRY_PROJECT`                                                            |
+| `SENTRY_WORKFLOWS_PROJECT`                 | workflow project slug mapped to build-only `SENTRY_PROJECT`                                                       |
+| `SENTRY_WEB_DSN`                           | web server/browser DSN forwarded under runtime-standard names                                                     |
+| `SENTRY_WORKFLOWS_DSN`                     | workflow server DSN forwarded as `SENTRY_DSN`                                                                     |
+| `SENTRY_WEB_OTLP_TRACES_ENDPOINT`          | web OTLP endpoint forwarded under the standard runtime name                                                       |
+| `SENTRY_WEB_OTLP_HEADERS`                  | secret web OTLP authorization headers                                                                             |
+| `SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT`    | workflow OTLP endpoint forwarded under the standard runtime name                                                  |
+| `SENTRY_WORKFLOWS_OTLP_HEADERS`            | secret workflow OTLP authorization headers                                                                        |
+| `BACKUP_DATABASE_URL`                      | read-only `provena_backup_login` connection; backup workflow only                                                 |
+| `SUPABASE_STORAGE_S3_ENDPOINT`             | server-only Storage S3 endpoint; backup workflow only                                                             |
+| `SUPABASE_STORAGE_S3_REGION`               | source Storage S3 region                                                                                          |
+| `SUPABASE_STORAGE_S3_ACCESS_KEY_ID`        | full-access source Storage key; backup workflow only                                                              |
+| `SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY`    | full-access source Storage secret; backup workflow only                                                           |
+| `AWS_BACKUP_ROLE_ARN`                      | GitHub OIDC role allowed to write and verify the backup bucket                                                    |
+| `AWS_RESTORE_ROLE_ARN`                     | read-only GitHub OIDC role for exact-version recovery download                                                    |
+| `AWS_BACKUP_BUCKET`                        | exact destination bucket name                                                                                     |
+| `AWS_BACKUP_KMS_KEY_ARN`                   | destination encryption key                                                                                        |
+| `AWS_REGION`                               | `us-east-1`                                                                                                       |
 
 `PROVENA_GITHUB_ENVIRONMENT` is a fixed assertion consumed only by the Member
 bootstrap command; it is not a secret and is not sufficient authority on its

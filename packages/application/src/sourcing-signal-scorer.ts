@@ -552,7 +552,14 @@ function scoreSignal(
 // Weighted blend
 // ---------------------------------------------------------------------------
 
-const weightMagnitude = Object.freeze({ high: 3, medium: 2, low: 1 } as const);
+/** High/medium/low magnitudes 3/2/1, `docs/PRD.md` V1-SRC-8's own weight
+ * semantics. Exported so F13's `sourcing-judgement-blend.ts` weighs a
+ * judgement criterion identically rather than restating the mapping. */
+export const weightMagnitude = Object.freeze({
+  high: 3,
+  medium: 2,
+  low: 1,
+} as const);
 
 function scoreOneRow(
   spec: SourcingSearchSpec,

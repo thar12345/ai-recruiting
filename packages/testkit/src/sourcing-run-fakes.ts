@@ -1,8 +1,13 @@
 import type {
+  SourcingProfileJudgeOutcome,
+  SourcingProfileJudgePort,
+  SourcingProfileJudgementFailureCode,
+  SourcingProfileJudgeRequest,
   SourcingRunSearchOutcome,
   SourcingRunSearchPort,
   SourcingRunSearchRequest,
 } from "@provena/application";
+import type { SourcingProfileJudgementVerdict } from "@provena/contracts";
 
 /**
  * What the fake sourcing run search adapter returns, named by what it
@@ -179,5 +184,83 @@ export class FakeSourcingRunSearch implements SourcingRunSearchPort {
               Math.min(request.limit, sourcingRunFakeAcceptedProfiles.length),
             ),
     }) satisfies SourcingRunSearchOutcome;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// F13 (PRO-263): the profile judge fake
+// ---------------------------------------------------------------------------
+
+/** What the fake profile judge returns, named by what it decided rather than
+ * by which field carries it, following `SourcingRunSearchFakeScenario`. */
+export type SourcingProfileJudgeFakeScenario =
+  | "succeeded"
+  | Readonly<{
+      errorCode: SourcingProfileJudgementFailureCode;
+      kind: "failure";
+      retryable?: boolean;
+    }>;
+
+/** `p1` (the batch's first row) reads "not"; every other ref reads "met" --
+ * a deterministic split a test can use to prove a batch re-orders away from
+ * provider order once the judgement pass finishes. */
+function defaultVerdictForRef(ref: string): SourcingProfileJudgementVerdict {
+  return ref === "p1" ? "not" : "met";
+}
+
+/** Deterministic fake used only through explicit test composition. Never
+ * calls OpenAI or any network. */
+export class FakeSourcingProfileJudge implements SourcingProfileJudgePort {
+  readonly requests: SourcingProfileJudgeRequest[] = [];
+  #scenario: SourcingProfileJudgeFakeScenario;
+  #verdictForRef: (
+    ref: string,
+    criterionIndex: number,
+  ) => SourcingProfileJudgementVerdict;
+
+  constructor(
+    scenario: SourcingProfileJudgeFakeScenario = "succeeded",
+    verdictForRef: (
+      ref: string,
+      criterionIndex: number,
+    ) => SourcingProfileJudgementVerdict = defaultVerdictForRef,
+  ) {
+    this.#scenario = scenario;
+    this.#verdictForRef = verdictForRef;
+  }
+
+  setScenario(scenario: SourcingProfileJudgeFakeScenario): void {
+    this.#scenario = scenario;
+  }
+
+  judge: SourcingProfileJudgePort["judge"] = async (request) => {
+    this.requests.push(request);
+    const scenario = this.#scenario;
+
+    if (typeof scenario === "object") {
+      return Object.freeze({
+        errorCode: scenario.errorCode,
+        outcome: "failed" as const,
+        retryable: scenario.retryable ?? false,
+      }) satisfies SourcingProfileJudgeOutcome;
+    }
+
+    const profiles = request.rows.map((row) => ({
+      assessments: request.criteria.map((_criterion, index) => ({
+        criterion: index,
+        explanation: `Synthetic explanation for ${row.ref}, criterion ${index}.`,
+        verdict: this.#verdictForRef(row.ref, index),
+      })),
+      reason: `Synthetic reason for ${row.ref}.`,
+      ref: row.ref,
+    }));
+
+    return Object.freeze({
+      costMinor: 0,
+      inputTokenCount: 10,
+      outcome: "succeeded" as const,
+      output: Object.freeze({ profiles }),
+      outputTokenCount: 10,
+    }) satisfies SourcingProfileJudgeOutcome;
   };
 }

@@ -217,9 +217,10 @@ function runStatusText(t: Translate, run: SourcingRunSummaryView): string {
     case "queued":
       return t("run.queued");
     case "running":
-    case "evaluating":
     case "partially_completed":
       return t("run.running");
+    case "evaluating":
+      return t("run.scoring");
     case "completed":
       return t("run.completed", {
         netNewCount: run.netNewCount,

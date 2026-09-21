@@ -134,7 +134,11 @@ export type PersistSourcingRunChunkPortResult = Readonly<{
 
 export type CompleteSourcingRunPortResult = Readonly<{
   netNewCount: number | null;
-  outcome: "completed" | "replayed" | "stale" | "lease_expired";
+  /** F13 (PRO-263): "evaluating" is a pinned version with a judgement ranking
+   * criterion and at least one eligible row -- the search job itself still
+   * succeeded, exactly like "completed"; a separate evaluate-sourcing-run-v1
+   * job now owns finishing the run. */
+  outcome: "completed" | "evaluating" | "replayed" | "stale" | "lease_expired";
   runId: string | null;
 }>;
 
@@ -378,6 +382,7 @@ export async function runSourcingRun(
 
   if (
     (completeResult.outcome === "completed" ||
+      completeResult.outcome === "evaluating" ||
       completeResult.outcome === "replayed") &&
     completeResult.runId !== null &&
     completeResult.netNewCount !== null
@@ -409,13 +414,24 @@ export type SourcingRunResultRow = Readonly<{
   currentCompanyName: string | null;
   currentTitle: string | null;
   eligibility: SourcingRunResultEligibility;
+  /** F13 (PRO-263): true once this exact row has an evaluation on the run's
+   * pinned strategy version -- false for a row a permanently failed batch
+   * never reached, which still carries its F7 code-only match score. Always
+   * true when the run has no judgement criteria at all is not implied here;
+   * the caller reads `judgementCriteriaCount` on the run summary for that. */
+  fullyScored: boolean;
   fullName: string;
   headline: string | null;
   linkedinUrl: string | null;
   matchRank: number;
   matchScore: number | null;
   providerRank: number;
+  /** The blended reason `candidate_evaluations.ranking_reason` carries, null
+   * until this row is fully scored. */
+  rankingReason: string | null;
   signalScores: SourcingSignalScores;
+  /** 1..3, null until this row is fully scored. */
+  tier: number | null;
 }>;
 
 export type SourcingRunResultsPageRunSummary = Readonly<{
@@ -424,6 +440,9 @@ export type SourcingRunResultsPageRunSummary = Readonly<{
   createdAt: Date;
   failureCode: string | null;
   id: string;
+  /** F13 (PRO-263): how many judgement ranking criteria the pinned version
+   * carries -- 0 means this run never enters `evaluating` at all. */
+  judgementCriteriaCount: number;
   netNewCount: number;
   returnedCount: number;
   runNumber: number;

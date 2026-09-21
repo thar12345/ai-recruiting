@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 
 import {
   requestSourcingRun,
+  unavailableSourcingProfileJudge,
   type RequestedSourcingRun,
 } from "@provena/application";
 import { createDatabase, type Database } from "@provena/database";
 import {
+  FakeSourcingProfileJudge,
   FakeSourcingRunSearch,
   RecordingEventPublisher,
   sourcingRunFakeAcceptedProfiles,
@@ -28,6 +30,7 @@ import {
 } from "../../../scripts/local/workflow-runtime-diagnostics.js";
 import { createOutboxDispatcher } from "../src/inngest/outbox-dispatcher.js";
 import { createExecuteSourcingRun } from "../src/inngest/execute-sourcing-run.js";
+import { createEvaluateSourcingRun } from "../src/inngest/evaluate-sourcing-run.js";
 
 const failureMessage = "The local sourcing run integration check failed.";
 
@@ -229,10 +232,31 @@ async function runWorkerOnce(
   });
 }
 
+async function runEvaluationWorkerOnce(
+  worker: Database,
+  judge: Parameters<typeof createEvaluateSourcingRun>[2],
+  envelope: unknown,
+) {
+  const workerFunction = createEvaluateSourcingRun(
+    new Inngest({ id: "local-sourcing-run-evaluation-worker", isDev: true }),
+    worker,
+    judge,
+  );
+  return new InngestTestEngine({ function: workerFunction }).execute({
+    events: [
+      {
+        data: envelope,
+        name: "provena/sourcing-run.evaluation.requested.v1",
+      },
+    ],
+  });
+}
+
 async function requestAndDispatch(
   web: Database,
   worker: Database,
   input: RunFixture,
+  versionId: string = input.strategyVersionId,
 ): Promise<Readonly<{ envelope: unknown; run: RequestedSourcingRun }>> {
   const requested = await requestSourcingRun(web, {
     actorAuthUserId: input.authUserId,
@@ -242,7 +266,7 @@ async function requestAndDispatch(
     idempotencyKey: randomUUID(),
     providerQuery: { filters: {}, sorts: [] },
     roleId: input.roleId,
-    versionId: input.strategyVersionId,
+    versionId,
     versionLockVersion: null,
   });
   if (!requested.ok || requested.run.wasReplayed) fail();
@@ -423,11 +447,454 @@ async function exercise(
   }
 }
 
+// ---------------------------------------------------------------------------
+// F13 (PRO-263): judgement scoring
+// ---------------------------------------------------------------------------
+
+// A judgement-only ranking criterion, no signal criterion, so a row's
+// pre-evaluation match_score is null and match_rank falls back to provider
+// order until the judgement pass finishes -- the same shape pgTAP suite 155
+// uses to prove the rank rewrite unambiguously.
+const judgementSpec = Object.freeze({
+  filters: canonicalSpec.filters,
+  ranking: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      kind: "judgement",
+      max: null,
+      min: null,
+      signal: null,
+      text: "Has built payments infrastructure",
+      values: null,
+      weight: "high",
+    }),
+  ]),
+  sort: "stable",
+});
+
+/**
+ * A whole fresh Role (its own Candidacy-identity space) under the shared
+ * fixture Company, pinned to a judgement-only ranking criterion and already
+ * approved. `exercise`'s own runs already turned the fake search's two
+ * synthetic profiles into Candidacies on the shared fixture Role, so
+ * persist_sourcing_run_chunk would mark them "duplicate" rather than
+ * "eligible" there; a fresh Role has no Candidacies yet for them, and each
+ * of this scenario's three runs below needs its own fresh Role for the same
+ * reason -- they all persist the identical two synthetic profiles again.
+ */
+async function insertJudgementRoleFixture(
+  owner: Client,
+  input: RunFixture,
+  label: string,
+): Promise<RunFixture> {
+  const roleId = randomUUID();
+  const roleBrainId = randomUUID();
+  const roleBrainVersionId = randomUUID();
+  const strategyId = randomUUID();
+  const strategyVersionId = randomUUID();
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `insert into app.roles (
+         id, company_id, title, status, time_zone, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, $3::text, 'active', 'UTC', $4::uuid
+       )`,
+      [
+        roleId,
+        input.companyId,
+        `Synthetic Judgement Role (${label})`,
+        input.memberId,
+      ],
+    );
+    await owner.query(
+      `insert into app.role_brains (id, role_id) values ($1::uuid, $2::uuid)`,
+      [roleBrainId, roleId],
+    );
+    await owner.query(
+      `insert into app.role_brain_versions (
+         id, role_brain_id, version_number, source, schema_version,
+         content_checksum, section_coverage_json, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 1, 'human_edit', 1, $3::text,
+         pg_catalog.jsonb_build_object(
+           'must_have', 'covered', 'nice_to_have', 'not_covered',
+           'anti_pattern', 'not_covered', 'target_company', 'not_covered',
+           'target_background', 'not_covered', 'salary_band', 'not_covered',
+           'location_rule', 'not_covered', 'seniority', 'not_covered',
+           'selling_point', 'not_covered'
+         ), $4::uuid
+       )`,
+      [
+        roleBrainVersionId,
+        roleBrainId,
+        `synthetic-judgement-checksum-${label}`,
+        input.memberId,
+      ],
+    );
+    await owner.query(
+      `update app.role_brains
+       set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+       where id = $2::uuid`,
+      [roleBrainVersionId, roleBrainId],
+    );
+    await owner.query(
+      `insert into app.strategies (id, role_id) values ($1::uuid, $2::uuid)`,
+      [strategyId, roleId],
+    );
+    await owner.query(
+      `insert into app.strategy_versions (
+         id, strategy_id, version_number, source, role_brain_version_id,
+         filters_json, filters_display_text, criteria_display_text,
+         change_reason, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 1, 'human_edit', $3::uuid, $4::jsonb,
+         'Founding Account Executive',
+         'Judgement: has built payments infrastructure (high)',
+         'Synthetic F13 integration fixture.', $5::uuid
+       )`,
+      [
+        strategyVersionId,
+        strategyId,
+        roleBrainVersionId,
+        JSON.stringify(judgementSpec),
+        input.memberId,
+      ],
+    );
+    await owner.query(
+      `update app.strategies
+       set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+       where id = $2::uuid`,
+      [strategyVersionId, strategyId],
+    );
+    await owner.query(
+      `insert into app.strategy_approvals (
+         id, strategy_version_id, approved_by_member_id, approved_at
+       ) values (
+         pg_catalog.gen_random_uuid(), $1::uuid, $2::uuid, pg_catalog.transaction_timestamp()
+       )`,
+      [strategyVersionId, input.memberId],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+  return Object.freeze({
+    authUserId: input.authUserId,
+    companyId: input.companyId,
+    memberId: input.memberId,
+    roleBrainId,
+    roleBrainVersionId,
+    roleId,
+    strategyId,
+    strategyVersionId,
+  });
+}
+
+async function removeJudgementRoleFixture(
+  owner: Client,
+  scenario: RunFixture,
+): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local session_replication_role = replica");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `delete from app.criterion_evaluations where candidate_evaluation_id in (
+         select id from app.candidate_evaluations where role_id = $1::uuid
+       )`,
+      [scenario.roleId],
+    );
+    await owner.query(
+      `delete from app.candidate_evaluations where role_id = $1::uuid`,
+      [scenario.roleId],
+    );
+    await owner.query(
+      `delete from app.sourcing_run_results where role_id = $1::uuid`,
+      [scenario.roleId],
+    );
+    await owner.query(
+      `delete from app.candidate_state_events where role_id = $1::uuid`,
+      [scenario.roleId],
+    );
+    await owner.query(`delete from app.candidacies where role_id = $1::uuid`, [
+      scenario.roleId,
+    ]);
+    await owner.query(
+      `delete from app.outbox_events where aggregate_id in (
+         select id from app.sourcing_runs where role_id = $1::uuid
+       )`,
+      [scenario.roleId],
+    );
+    await owner.query(
+      `delete from app.job_runs where subject_id in (
+         select id from app.sourcing_runs where role_id = $1::uuid
+       )`,
+      [scenario.roleId],
+    );
+    await owner.query(
+      `delete from app.sourcing_runs where role_id = $1::uuid`,
+      [scenario.roleId],
+    );
+    await owner.query(
+      "delete from app.idempotency_records where scope = $1::text",
+      [`sourcing_run:${scenario.roleId}`],
+    );
+    await owner.query(
+      `delete from app.strategy_approvals where strategy_version_id in (
+         select id from app.strategy_versions where strategy_id = $1::uuid
+       )`,
+      [scenario.strategyId],
+    );
+    await owner.query(
+      `delete from app.strategy_criteria where strategy_version_id in (
+         select id from app.strategy_versions where strategy_id = $1::uuid
+       )`,
+      [scenario.strategyId],
+    );
+    await owner.query(
+      "delete from app.strategy_versions where strategy_id = $1::uuid",
+      [scenario.strategyId],
+    );
+    await owner.query("delete from app.strategies where id = $1::uuid", [
+      scenario.strategyId,
+    ]);
+    await owner.query(
+      "delete from app.role_brain_versions where id = $1::uuid",
+      [scenario.roleBrainVersionId],
+    );
+    await owner.query("delete from app.role_brains where id = $1::uuid", [
+      scenario.roleBrainId,
+    ]);
+    await owner.query("delete from app.roles where id = $1::uuid", [
+      scenario.roleId,
+    ]);
+    await owner.query("reset role");
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+async function evaluationJobId(owner: Client, runId: string): Promise<string> {
+  const found = await owner.query<{ id: string }>(
+    `select id from app.job_runs
+     where job_type = 'evaluate-sourcing-run-v1' and idempotency_key = $1::text`,
+    [runId],
+  );
+  const id = found.rows[0]?.id;
+  if (id === undefined) fail();
+  return id;
+}
+
+async function dispatchEvaluationForRun(
+  owner: Client,
+  worker: Database,
+  runId: string,
+): Promise<unknown> {
+  const jobId = await evaluationJobId(owner, runId);
+  const publisher = new RecordingEventPublisher();
+  const dispatched = await scanGenericDispatcher(worker, publisher);
+  if (dispatched.error !== undefined) fail();
+  const publication = publisher.published.find(
+    (event) => isRecord(event.envelope) && event.envelope.recordId === jobId,
+  );
+  if (publication === undefined) fail();
+  return publication.envelope;
+}
+
+async function exerciseJudgement(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  input: RunFixture,
+): Promise<void> {
+  // Each of this scenario's three runs persists the fake search's identical
+  // two synthetic profiles again; each therefore needs its own fresh Role,
+  // exactly like the top-level happy-path Role needs one distinct from
+  // `exercise`'s own -- a role already holding a Candidacy for that person
+  // marks the row "duplicate" rather than "eligible", and complete_sourcing_run
+  // would never see the eligible row a scenario needs to reach "evaluating".
+  const happyPathRole = await insertJudgementRoleFixture(
+    owner,
+    input,
+    "happy-path",
+  );
+
+  // ---- Happy path: search completes, the run moves to evaluating, and the
+  // judgement pass re-orders match_rank once. ----
+  const requested = await requestAndDispatch(web, worker, happyPathRole);
+  const search = new FakeSourcingRunSearch("accepted", 1500);
+  const searched = await runWorkerOnce(worker, search, requested.envelope);
+  if (searched.error !== undefined) fail();
+
+  const afterSearch = await owner.query<{ status: string }>(
+    `select status from app.sourcing_runs where id = $1::uuid`,
+    [requested.run.runId],
+  );
+  if (afterSearch.rows[0]?.status !== "evaluating") fail();
+
+  const evaluationEnvelope = await dispatchEvaluationForRun(
+    owner,
+    worker,
+    requested.run.runId,
+  );
+
+  const judge = new FakeSourcingProfileJudge("succeeded");
+  const evaluated = await runEvaluationWorkerOnce(
+    worker,
+    judge,
+    evaluationEnvelope,
+  );
+  if (evaluated.error !== undefined) fail();
+  if (judge.requests.length !== 1) fail();
+
+  const settled = await owner.query<{ status: string }>(
+    `select status from app.sourcing_runs where id = $1::uuid`,
+    [requested.run.runId],
+  );
+  if (settled.rows[0]?.status !== "completed") fail();
+
+  const results = await owner.query<{
+    match_rank: number;
+    provider_rank: number;
+    tier: number | null;
+  }>(
+    `select result_row.provider_rank, result_row.match_rank,
+       evaluation_row.tier
+     from app.sourcing_run_results as result_row
+     left join app.candidate_evaluations as evaluation_row
+       on evaluation_row.sourcing_run_result_id = result_row.id
+       and evaluation_row.strategy_version_id = result_row.strategy_version_id
+     where result_row.sourcing_run_id = $1::uuid
+     order by result_row.provider_rank asc`,
+    [requested.run.runId],
+  );
+  // FakeSourcingProfileJudge's default verdict reads "not" for the batch's
+  // first ref (provider_rank 1, the fake search's first accepted profile)
+  // and "met" for every other -- the second row must now outrank the first.
+  const byProviderRank = new Map(
+    results.rows.map((row) => [row.provider_rank, row]),
+  );
+  if (
+    byProviderRank.get(1)?.match_rank !== 2 ||
+    byProviderRank.get(2)?.match_rank !== 1 ||
+    byProviderRank.get(1)?.tier !== 3 ||
+    byProviderRank.get(2)?.tier !== 1
+  ) {
+    fail();
+  }
+
+  // ---- Duplicate delivery of the evaluation event is a no-op. ----
+  const replay = await runEvaluationWorkerOnce(
+    worker,
+    judge,
+    evaluationEnvelope,
+  );
+  if (replay.error !== undefined) fail();
+  if (judge.requests.length !== 1) fail();
+
+  // ---- A permanently failing batch leaves its rows unscored and the run
+  // still completes. ----
+  const failedBatchRole = await insertJudgementRoleFixture(
+    owner,
+    input,
+    "failed-batch",
+  );
+  const second = await requestAndDispatch(web, worker, failedBatchRole);
+  const secondSearched = await runWorkerOnce(
+    worker,
+    new FakeSourcingRunSearch("accepted", 1500),
+    second.envelope,
+  );
+  if (secondSearched.error !== undefined) fail();
+  const secondEvaluationEnvelope = await dispatchEvaluationForRun(
+    owner,
+    worker,
+    second.run.runId,
+  );
+  const failingJudge = new FakeSourcingProfileJudge(
+    Object.freeze({
+      errorCode: "provider_refused" as const,
+      kind: "failure" as const,
+      retryable: false,
+    }),
+  );
+  const failedEvaluation = await runEvaluationWorkerOnce(
+    worker,
+    failingJudge,
+    secondEvaluationEnvelope,
+  );
+  if (failedEvaluation.error !== undefined) fail();
+  const secondSettled = await owner.query<{ status: string }>(
+    `select status from app.sourcing_runs where id = $1::uuid`,
+    [second.run.runId],
+  );
+  if (secondSettled.rows[0]?.status !== "completed") fail();
+  const secondResults = await owner.query<{ match_score: string | null }>(
+    `select match_score::text from app.sourcing_run_results
+     where sourcing_run_id = $1::uuid`,
+    [second.run.runId],
+  );
+  if (secondResults.rows.some((row) => row.match_score !== null)) fail();
+
+  // ---- An unavailable judge (no OPENAI_API_KEY) finalizes the run too. ----
+  const unavailableJudgeRole = await insertJudgementRoleFixture(
+    owner,
+    input,
+    "unavailable-judge",
+  );
+  const third = await requestAndDispatch(web, worker, unavailableJudgeRole);
+  const thirdSearched = await runWorkerOnce(
+    worker,
+    new FakeSourcingRunSearch("accepted", 1500),
+    third.envelope,
+  );
+  if (thirdSearched.error !== undefined) fail();
+  const thirdEvaluationEnvelope = await dispatchEvaluationForRun(
+    owner,
+    worker,
+    third.run.runId,
+  );
+  const thirdEvaluated = await runEvaluationWorkerOnce(
+    worker,
+    unavailableSourcingProfileJudge,
+    thirdEvaluationEnvelope,
+  );
+  if (thirdEvaluated.error !== undefined) fail();
+  const thirdSettled = await owner.query<{ status: string }>(
+    `select status from app.sourcing_runs where id = $1::uuid`,
+    [third.run.runId],
+  );
+  if (thirdSettled.rows[0]?.status !== "completed") fail();
+
+  await removeJudgementRoleFixture(owner, happyPathRole);
+  await removeJudgementRoleFixture(owner, failedBatchRole);
+  await removeJudgementRoleFixture(owner, unavailableJudgeRole);
+}
+
 async function removeFixture(owner: Client, input: RunFixture): Promise<void> {
   await owner.query("begin");
   try {
     await owner.query("set local session_replication_role = replica");
     await owner.query("set local role provena_migrator");
+    // F13 (PRO-263): criterion_evaluations/candidate_evaluations before
+    // sourcing_run_results, and strategy_criteria before strategy_versions --
+    // session_replication_role=replica already bypasses FK ordering, but this
+    // keeps the intent readable.
+    await owner.query(
+      `delete from app.criterion_evaluations where candidate_evaluation_id in (
+         select id from app.candidate_evaluations where role_id = $1::uuid
+       )`,
+      [input.roleId],
+    );
+    await owner.query(
+      `delete from app.candidate_evaluations where role_id = $1::uuid`,
+      [input.roleId],
+    );
     await owner.query(
       `delete from app.sourcing_run_results where role_id = $1::uuid`,
       [input.roleId],
@@ -498,8 +965,16 @@ async function removeFixture(owner: Client, input: RunFixture): Promise<void> {
       [input.memberId],
     );
     await owner.query(
-      "delete from app.strategy_approvals where strategy_version_id = $1::uuid",
-      [input.strategyVersionId],
+      `delete from app.strategy_approvals where strategy_version_id in (
+         select id from app.strategy_versions where strategy_id = $1::uuid
+       )`,
+      [input.strategyId],
+    );
+    await owner.query(
+      `delete from app.strategy_criteria where strategy_version_id in (
+         select id from app.strategy_versions where strategy_id = $1::uuid
+       )`,
+      [input.strategyId],
     );
     await owner.query(
       "delete from app.strategy_versions where strategy_id = $1::uuid",
@@ -572,6 +1047,8 @@ export async function verifySourcingRunIntegration(): Promise<void> {
     inserted = true;
     stage = "exercise";
     await exercise(owner, web, worker, input);
+    stage = "exercise";
+    await exerciseJudgement(owner, web, worker, input);
   } catch (caught) {
     reportWorkflowRuntimeChildFailure(stage, caught);
     failed = true;

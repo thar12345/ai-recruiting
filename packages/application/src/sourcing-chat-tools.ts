@@ -77,6 +77,7 @@ import {
   type SourcingPeoplePreviewPort,
 } from "./sourcing-people-preview-port.ts";
 import { normalizeSourcingSearchRows } from "./sourcing-run-normalizer.ts";
+import { toModelPreviewSample } from "./sourcing-profile-projection.ts";
 import {
   unavailableSourcingResolve,
   type SourcingResolveCallContext,
@@ -350,22 +351,6 @@ function toStoredPreviewSample(
     fullName: row.fullName,
     linkedinUrl: row.linkedinUrl,
   });
-}
-
-/** The model-facing profile fields: display-neutral, never a sample's name,
- * URL, photo or provider id (owner decision). `profileJson` schema v2 is
- * exactly `packages/application/src/sourcing-run-normalizer.ts`'s own
- * reading, so these keys already exclude every identity field. */
-function toModelPreviewSample(profileJson: Record<string, unknown>): unknown {
-  return {
-    currentCompanyName: profileJson.currentCompanyName ?? null,
-    currentEmployment: profileJson.currentEmployment ?? [],
-    currentTitle: profileJson.currentTitle ?? null,
-    headline: profileJson.headline ?? null,
-    location: profileJson.location ?? null,
-    pastEmployment: profileJson.pastEmployment ?? [],
-    schools: profileJson.schools ?? [],
-  };
 }
 
 export function createSourcingChatToolExecutor(config: {
