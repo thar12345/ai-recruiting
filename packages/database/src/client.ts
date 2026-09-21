@@ -23,6 +23,7 @@ import type {
   InboundObservationStorePort,
   RetryEnrichmentBatchPort,
   CampaignCopyDraftPort,
+  CandidateReviewPort,
   CampaignCopyDraftStatePort,
   CampaignReviewPort,
   CampaignSendingStatePort,
@@ -138,6 +139,7 @@ import { createCampaignSequenceRepository } from "./campaign-sequence-repository
 import { createSourcingWorkspaceRepository } from "./sourcing-workspace-repository.ts";
 import { createSourcingChatTurnRepository } from "./sourcing-chat-turn-repository.ts";
 import { createSourcingRunRepository } from "./sourcing-run-repository.ts";
+import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
 import { createSourcingRunEvaluationRepository } from "./sourcing-run-evaluation-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
@@ -297,6 +299,7 @@ export interface Database
     SourcingWorkspacePort,
     SourcingChatTurnPort,
     SourcingRunPort,
+    CandidateReviewPort,
     SourcingRunEvaluationPort,
     CandidatePipelinePort,
     CompanyBrainEditPort,
@@ -603,6 +606,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sourcingRun = createSourcingRunRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const candidateReview = createCandidateReviewRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2691,6 +2698,20 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingRun.loadSourcingRunResultsPage(...arguments_);
+    },
+    loadCandidateReviewQueue: async (
+      ...arguments_: Parameters<CandidateReviewPort["loadCandidateReviewQueue"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateReview.loadCandidateReviewQueue(...arguments_);
+    },
+    loadCandidateReviewDetail: async (
+      ...arguments_: Parameters<
+        CandidateReviewPort["loadCandidateReviewDetail"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateReview.loadCandidateReviewDetail(...arguments_);
     },
     claimSourcingRun: async (
       ...arguments_: Parameters<SourcingRunPort["claimSourcingRun"]>

@@ -12,12 +12,18 @@ import { loadSourcingResultsData } from "@/features/roles/sourcing-results-data"
 import { parseSourcingResultsPage } from "@/features/roles/sourcing-results-view-model";
 import { loadSourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import { requireMember } from "@/lib/auth/require-member";
+import { parseScopedId } from "@/features/roles/scoped-review-query";
 
 async function SourcingResultsSection({
   page,
   roleId,
 }: {
-  page: Readonly<{ afterRank: number | null; beforeRank: number | null }>;
+  page: Readonly<{
+    afterRank: number | null;
+    beforeRank: number | null;
+    runId: string | null;
+    runInvalid: boolean;
+  }>;
   roleId: string;
 }) {
   const data = await loadSourcingResultsData(roleId, page);
@@ -67,7 +73,13 @@ export default async function RoleSourcingPage(
   await requireMember();
   const { roleId } = await props.params;
   const searchParams = await props.searchParams;
-  const page = parseSourcingResultsPage(searchParams);
+  const pagination = parseSourcingResultsPage(searchParams);
+  const parsedRun = parseScopedId(searchParams.run);
+  const page = Object.freeze({
+    ...pagination,
+    runId: parsedRun.kind === "valid" ? parsedRun.value : null,
+    runInvalid: parsedRun.kind === "invalid",
+  });
 
   return (
     <Suspense fallback={<SourcingSkeleton />}>

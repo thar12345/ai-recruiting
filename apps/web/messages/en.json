@@ -893,7 +893,11 @@
             "previous": "Previous",
             "next": "Next"
           },
-          "caption": "Candidates from the newest completed search, {returnedCount, number} returned."
+          "review": {
+            "action": "Review · {count, number} remaining",
+            "description": "Open the saved profiles from completed Run {run, number}."
+          },
+          "caption": "Candidates from this completed search, {returnedCount, number} returned."
         },
         "unavailableTitle": "The Sourcing tab isn't available right now",
         "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
@@ -908,78 +912,109 @@
         }
       },
       "review": {
-        "actions": {
-          "approve": "Approve",
-          "reject": "Reject",
-          "skip": "Skip"
-        },
-        "card": {
-          "tier": "Tier {tier, number}",
-          "tierScore": "{score, number} · Tier {tier, number}",
-          "currentRole": "{role} at {company} · {tenure}",
-          "linkedin": "View LinkedIn",
-          "whyTitle": "Why this candidate",
-          "matchedTitle": "Matched criteria",
-          "missedTitle": "Missed criteria",
-          "criteria": {
-            "earlyStageGrowth": "Early-stage growth experience",
-            "outboundHeavy": "Outbound-heavy motion",
-            "fintechDomain": "Fintech domain knowledge",
-            "promotedInSeat": "Promoted within the seat",
-            "tenureOutsideMidpoint": "Tenure falls outside the preferred midpoint"
+        "evidence": {
+          "description": "Provider facts, deterministic signals and model judgement are shown separately.",
+          "judgement": "Model judgement",
+          "judgementUnavailable": "No model judgement was stored for this result. That does not mean the candidate is a poor fit.",
+          "signalScore": "The stored blended match score is {score, number}.",
+          "signals": "Deterministic signals",
+          "signalsUnavailable": "No final match score was stored.",
+          "signalStatuses": {
+            "notScorable": "Not scorable",
+            "unknown": "Unknown"
+          },
+          "title": "Match evidence",
+          "signalFulfilment": "{percent, number}% fulfilment · {weight} weight",
+          "judgementOutcomes": {
+            "matched": "Matched",
+            "partial": "Partial match",
+            "missed": "Missed",
+            "unknown": "Unknown"
+          },
+          "unknown": "Not recorded",
+          "months": "{count, number} months",
+          "currentTenure": "Current tenure when saved",
+          "averageTenure": "Average company tenure",
+          "trajectory": "Growth trajectory",
+          "promotions": "Observed promotions",
+          "trajectories": {
+            "fast": "Fast",
+            "steady": "Steady",
+            "flat": "Flat",
+            "unknown": "Unknown"
           }
         },
-        "rejection": {
-          "title": "Rejection feedback",
-          "description": "Choose at least one reason or add detail so future rankings can improve.",
-          "required": "Required",
-          "reasonLegend": "Rejection reasons",
-          "reasons": {
-            "alreadyAe": "Already an AE",
-            "tooSenior": "Too senior",
-            "tooJunior": "Too junior",
-            "wrongIndustry": "Wrong industry",
-            "tenureTooLong": "Tenure too long",
-            "exactRole": "Not in the exact role",
-            "agencyOnly": "Agency-only background"
-          },
-          "detailLabel": "Additional rejection detail",
-          "detailPlaceholder": "Add optional context…",
-          "feedbackHint": "Feedback adjusts future sourcing runs only after review.",
-          "saveNext": "Save and next"
+        "navigation": {
+          "label": "Candidate review navigation",
+          "next": "Next",
+          "nextAvailable": "Open next available",
+          "previous": "Previous"
         },
-        "table": {
-          "title": "Batch review",
-          "description": "Scan the full batch and apply tier-level actions with confirmation.",
-          "remaining": "{count, number} remaining",
-          "caption": "Candidates awaiting CPL review",
-          "columns": {
-            "candidate": "Candidate",
-            "company": "Company",
-            "tier": "Tier",
-            "score": "Score",
-            "why": "Why"
-          },
-          "confirmHint": "Bulk actions always require confirmation.",
-          "rejectTierThree": "Reject all Tier 3",
-          "approveTierOne": "Approve all Tier 1",
-          "confirmation": {
-            "close": "Close confirmation dialog",
-            "cancel": "Cancel",
-            "rejectTitle": "Reject all Tier 3 candidates?",
-            "rejectDescription": "This rejects every Tier 3 candidate in the selected batch and records the decision for future sourcing feedback.",
-            "rejectConfirm": "Reject all Tier 3",
-            "approveTitle": "Approve all Tier 1 candidates?",
-            "approveDescription": "This moves every Tier 1 candidate in the selected batch into the CPL-approved pool.",
-            "approveConfirm": "Approve all Tier 1"
+        "profile": {
+          "currentWhenObserved": "Current when saved",
+          "currentWork": "Current work when saved",
+          "education": "Education",
+          "linkedin": "View saved LinkedIn profile",
+          "missingEducation": "No schools were present in this saved search profile.",
+          "missingHeadline": "No headline was present in this saved search profile.",
+          "missingLinkedin": "No valid LinkedIn profile link was stored.",
+          "missingWork": "No positions were present in this saved search profile.",
+          "pastWork": "Past experience",
+          "position": "{current, number} of {total, number} reviewable",
+          "signalScore": "Match {score, number}",
+          "tierScore": "{score, number} · Tier {tier, number}",
+          "unknownCompany": "Company not recorded",
+          "unknownEnd": "End date not recorded",
+          "unknownTitle": "Title not recorded",
+          "unscored": "Score unavailable",
+          "unknownStart": "Start date not recorded"
+        },
+        "provenance": {
+          "description": "Observed {date} against pinned strategy v{strategy, number}. This is saved search data, not a complete or currently verified profile.",
+          "title": "Run {run, number} saved evidence"
+        },
+        "states": {
+          "changedDescription": "This result is no longer available for review. Continue to the next reviewable candidate without changing the saved run.",
+          "changedTitle": "Candidate is no longer reviewable",
+          "completeDescription": "This run has no candidates currently awaiting review.",
+          "completeTitle": "Nothing remains to review",
+          "detailDescription": "The saved profile or scoring evidence could not be read. Run counts and navigation are still available.",
+          "detailTitle": "Profile detail is unavailable",
+          "emptyDescription": "The completed run stored no candidate results.",
+          "emptyTitle": "This run is empty",
+          "notFinishedDescription": "This run is {status} and cannot be reviewed until it completes.",
+          "notFinishedTitle": "Run is not finished",
+          "notFoundDescription": "The requested run or candidate does not belong to this role.",
+          "notFoundTitle": "Review selection not found",
+          "noReviewableDescription": "The run has stored results, but none are currently eligible and surfaced without suppression.",
+          "noReviewableTitle": "No reviewable candidates",
+          "unavailableDescription": "The saved review queue could not be read. Reload the page to try again.",
+          "unavailableTitle": "Candidate review is unavailable",
+          "unsupportedDescription": "This profile was stored in a version this build cannot safely display.",
+          "runStatuses": {
+            "queued": "queued",
+            "running": "running",
+            "evaluating": "being evaluated",
+            "partially_completed": "partially completed",
+            "completed": "completed",
+            "failed": "failed",
+            "cancelled": "cancelled",
+            "unknown": "unavailable"
           }
         },
         "topbar": {
           "exit": "Exit Run {run, number}",
           "breadcrumb": "{company} · {role}",
-          "progress": "Candidate {current, number} of {total, number}",
-          "tableView": "Table view",
-          "focusView": "Focus view"
+          "title": "Run {run, number} review"
+        },
+        "counts": {
+          "label": "Whole-run review counts",
+          "stored": "Stored results",
+          "pending": "Awaiting review",
+          "approved": "Approved",
+          "rejected": "Rejected",
+          "skipped": "Skipped",
+          "unavailable": "Unavailable for review"
         }
       },
       "candidates": {

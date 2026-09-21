@@ -1,0 +1,365 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  createCandidateReviewRepository,
+  type CandidateReviewQueryExecutor,
+} from "../src/candidate-review-repository.js";
+
+const ids = {
+  actorAuthUserId: "11111111-1111-4111-8111-111111111111",
+  actorMemberId: "22222222-2222-4222-8222-222222222222",
+  roleId: "33333333-3333-4333-8333-333333333333",
+  runId: "44444444-4444-4444-8444-444444444444",
+  resultId: "55555555-5555-4555-8555-555555555555",
+  strategyVersionId: "66666666-6666-4666-8666-666666666666",
+  profileSnapshotId: "77777777-7777-4777-8777-777777777777",
+  evaluationId: "88888888-8888-4888-8888-888888888888",
+  criterionId: "99999999-9999-4999-8999-999999999999",
+};
+const command = {
+  actorAuthUserId: ids.actorAuthUserId,
+  actorMemberId: ids.actorMemberId,
+  roleId: ids.roleId,
+  runId: ids.runId,
+  resultId: ids.resultId,
+};
+const safeError = "The candidate review is unavailable.";
+function repository(rows: unknown) {
+  const execute = vi.fn<CandidateReviewQueryExecutor>().mockResolvedValue(rows);
+  return {
+    execute,
+    port: createCandidateReviewRepository(execute, () => new Error(safeError)),
+  };
+}
+function queue(overrides: Record<string, unknown> = {}) {
+  return {
+    runId: ids.runId,
+    runNumber: 2,
+    runStatus: "completed",
+    strategyVersionId: ids.strategyVersionId,
+    storedCount: 60,
+    pendingCount: 55,
+    approvedCount: 2,
+    rejectedCount: 1,
+    skippedCount: 1,
+    unavailableCount: 1,
+    selectedResultId: ids.resultId,
+    selectedReviewable: true,
+    selectedPosition: 55,
+    previousResultId: ids.criterionId,
+    nextResultId: null,
+    ...overrides,
+  };
+}
+function detail(overrides: Record<string, unknown> = {}) {
+  return {
+    resultId: ids.resultId,
+    runId: ids.runId,
+    runNumber: 2,
+    strategyVersionId: ids.strategyVersionId,
+    strategyVersionNumber: 3,
+    profileSnapshotId: ids.profileSnapshotId,
+    profileSchemaVersion: 2,
+    profile: {
+      fullName: "Synthetic Candidate",
+      headline: "Stored profile headline",
+      linkedinUrl: "https://www.linkedin.com/in/synthetic-candidate",
+      currentEmployment: [],
+      pastEmployment: [],
+      schools: [],
+    },
+    observedAt: "2026-09-20T12:34:56.000Z",
+    matchScore: "72.5",
+    signalScores: {
+      schemaVersion: 1,
+      criteria: [],
+      judgementPending: 0,
+      facts: {
+        tenure: { averageMonths: 24, currentMonths: 12, employers: 3 },
+        trajectory: { label: "steady", promotions: 1, spanMonths: 60 },
+      },
+    },
+    evaluation: {
+      id: ids.evaluationId,
+      score: "80.5",
+      tier: 1,
+      rankingReason: "Saved model assessment.",
+      criteria: [criterion()],
+    },
+    ...overrides,
+  };
+}
+function criterion(overrides: Record<string, unknown> = {}) {
+  return {
+    criterionId: ids.criterionId,
+    label: "Relevant experience",
+    outcome: "matched",
+    scoreContribution: "10",
+    explanation: "The saved profile supports this criterion.",
+    evidence: { employment: ["Synthetic Company"] },
+    ...overrides,
+  };
+}
+
+describe("candidate review queue database boundary", () => {
+  it("retains whole-run counts and the final candidate without inventing a next candidate", async () => {
+    const value = queue();
+    const { port, execute } = repository([
+      { outcome: "loaded", queueJson: value },
+    ]);
+    await expect(port.loadCandidateReviewQueue(command)).resolves.toEqual({
+      outcome: "loaded",
+      queue: value,
+    });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([
+      command.actorMemberId,
+      command.actorAuthUserId,
+      command.roleId,
+      command.runId,
+      command.resultId,
+    ]);
+  });
+
+  it.each([
+    "actor_forbidden",
+    "role_not_found",
+    "run_not_found",
+    "result_not_found",
+  ])("preserves %s without exposing an unrelated queue", async (outcome) => {
+    const { port } = repository([{ outcome, queueJson: null }]);
+    await expect(port.loadCandidateReviewQueue(command)).resolves.toEqual({
+      outcome,
+    });
+  });
+
+  it.each([
+    "empty_run",
+    "no_reviewable_candidates",
+    "no_pending_candidates",
+    "selected_not_reviewable",
+    "run_not_finished",
+  ])("keeps %s distinct", async (outcome) => {
+    const value = queue({ selectedReviewable: false });
+    const { port } = repository([{ outcome, queueJson: value }]);
+    await expect(port.loadCandidateReviewQueue(command)).resolves.toEqual({
+      outcome,
+      queue: value,
+    });
+  });
+
+  it("refuses malformed input before issuing a query", async () => {
+    const { port, execute } = repository([]);
+    await expect(
+      port.loadCandidateReviewQueue({ ...command, runId: "not-a-uuid" }),
+    ).resolves.toEqual({ outcome: "run_not_found" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each(["empty_run", "no_reviewable_candidates", "no_pending_candidates"])(
+    "allows %s without a selected target or ordinal",
+    async (outcome) => {
+      const value = queue({
+        pendingCount: 0,
+        selectedResultId: null,
+        selectedReviewable: false,
+        selectedPosition: null,
+        previousResultId: null,
+        nextResultId: null,
+      });
+      const { port } = repository([{ outcome, queueJson: value }]);
+      await expect(
+        port.loadCandidateReviewQueue({ ...command, resultId: null }),
+      ).resolves.toEqual({ outcome, queue: value });
+    },
+  );
+
+  it("preserves an unfinished run without pretending a candidate has been selected", async () => {
+    const value = queue({
+      runStatus: "evaluating",
+      selectedResultId: null,
+      selectedReviewable: false,
+      selectedPosition: null,
+      previousResultId: null,
+      nextResultId: null,
+    });
+    const { port } = repository([
+      { outcome: "run_not_finished", queueJson: value },
+    ]);
+    await expect(port.loadCandidateReviewQueue(command)).resolves.toEqual({
+      outcome: "run_not_finished",
+      queue: value,
+    });
+  });
+
+  it.each([
+    ["another run", { runId: ids.roleId }],
+    ["another explicit candidate", { selectedResultId: ids.criterionId }],
+    ["negative count", { pendingCount: -1 }],
+    ["fractional count", { storedCount: 1.5 }],
+    ["unknown run state", { runStatus: "imaginary" }],
+    ["malformed next candidate", { nextResultId: "not-a-uuid" }],
+    ["negative position", { selectedPosition: -1 }],
+  ])("rejects %s", async (_label, overrides) => {
+    const { port } = repository([
+      { outcome: "loaded", queueJson: queue(overrides) },
+    ]);
+    await expect(port.loadCandidateReviewQueue(command)).rejects.toThrow(
+      safeError,
+    );
+  });
+
+  it.each([
+    [],
+    [{ outcome: "loaded", queueJson: null }],
+    [{ outcome: "invented", queueJson: queue() }],
+    [{ outcome: "actor_forbidden", queueJson: queue() }],
+    [
+      { outcome: "loaded", queueJson: queue() },
+      { outcome: "loaded", queueJson: queue() },
+    ],
+  ])("rejects malformed result envelope %#", async (...rows) => {
+    const { port } = repository(rows);
+    await expect(port.loadCandidateReviewQueue(command)).rejects.toThrow(
+      safeError,
+    );
+  });
+});
+
+describe("candidate review detail database boundary", () => {
+  it("decodes the exact result's profile, observation time and separate assessment", async () => {
+    const value = detail();
+    const { port } = repository([{ outcome: "loaded", detailJson: value }]);
+    const result = await port.loadCandidateReviewDetail(command);
+    expect(result.outcome).toBe("loaded");
+    if (result.outcome !== "loaded") return;
+    expect(result.detail).toMatchObject({
+      resultId: ids.resultId,
+      runId: ids.runId,
+      profileSnapshotId: ids.profileSnapshotId,
+      strategyVersionNumber: 3,
+      observedAt: new Date("2026-09-20T12:34:56.000Z"),
+      matchScore: 72.5,
+      evaluation: {
+        score: 80.5,
+        tier: 1,
+        criteria: [{ scoreContribution: 10 }],
+      },
+      profile: {
+        fullName: "Synthetic Candidate",
+        headline: "Stored profile headline",
+      },
+    });
+  });
+
+  it("preserves incomplete scoring and never invents a tier", async () => {
+    const { port } = repository([
+      {
+        outcome: "loaded",
+        detailJson: detail({ matchScore: null, evaluation: null }),
+      },
+    ]);
+    const result = await port.loadCandidateReviewDetail(command);
+    expect(result.outcome).toBe("loaded");
+    if (result.outcome !== "loaded") return;
+    expect(result.detail.matchScore).toBeNull();
+    expect(result.detail.evaluation).toBeNull();
+  });
+
+  it("can still render supported legacy profiles", async () => {
+    const { port } = repository([
+      { outcome: "loaded", detailJson: detail({ profileSchemaVersion: 1 }) },
+    ]);
+    await expect(
+      port.loadCandidateReviewDetail(command),
+    ).resolves.toMatchObject({
+      outcome: "loaded",
+      detail: { profileSchemaVersion: 1 },
+    });
+  });
+
+  it("returns an explicit unsupported profile state", async () => {
+    const { port } = repository([
+      { outcome: "loaded", detailJson: detail({ profileSchemaVersion: 99 }) },
+    ]);
+    await expect(port.loadCandidateReviewDetail(command)).resolves.toEqual({
+      outcome: "unsupported_profile",
+    });
+  });
+
+  it.each([
+    "actor_forbidden",
+    "role_not_found",
+    "not_found",
+    "inconsistent_evidence",
+  ])("preserves %s", async (outcome) => {
+    const { port } = repository([{ outcome, detailJson: null }]);
+    await expect(port.loadCandidateReviewDetail(command)).resolves.toEqual({
+      outcome,
+    });
+  });
+
+  it.each([
+    ["another result", { resultId: ids.criterionId }],
+    ["another run", { runId: ids.roleId }],
+    ["malformed snapshot", { profileSnapshotId: "broken" }],
+    ["invalid observation time", { observedAt: "yesterday" }],
+    ["score out of bounds", { matchScore: 101 }],
+    [
+      "untyped signal facts",
+      { signalScores: { criteria: [], judgementPending: 0, facts: {} } },
+    ],
+    [
+      "unknown signal schema",
+      { signalScores: { ...detail().signalScores, schemaVersion: 9 } },
+    ],
+    [
+      "negative signal pending count",
+      { signalScores: { ...detail().signalScores, judgementPending: -1 } },
+    ],
+    [
+      "invalid signal criterion",
+      { signalScores: { ...detail().signalScores, criteria: [{}] } },
+    ],
+  ])("rejects %s", async (_label, overrides) => {
+    const { port } = repository([
+      { outcome: "loaded", detailJson: detail(overrides) },
+    ]);
+    await expect(port.loadCandidateReviewDetail(command)).rejects.toThrow(
+      safeError,
+    );
+  });
+
+  it.each([
+    { outcome: "invented" },
+    { criterionId: null },
+    { label: null },
+    { explanation: null },
+    { scoreContribution: null },
+    { scoreContribution: 101 },
+  ])("rejects malformed judgement criterion %#", async (overrides) => {
+    const evaluation = {
+      ...detail().evaluation,
+      criteria: [criterion(overrides)],
+    };
+    const { port } = repository([
+      { outcome: "loaded", detailJson: detail({ evaluation }) },
+    ]);
+    await expect(port.loadCandidateReviewDetail(command)).rejects.toThrow(
+      safeError,
+    );
+  });
+
+  it("does not leak raw database errors", async () => {
+    const execute = vi
+      .fn<CandidateReviewQueryExecutor>()
+      .mockRejectedValue(new Error("sensitive upstream payload"));
+    const port = createCandidateReviewRepository(
+      execute,
+      () => new Error(safeError),
+    );
+    await expect(port.loadCandidateReviewDetail(command)).rejects.toThrow(
+      /^The candidate review is unavailable\.$/u,
+    );
+  });
+});

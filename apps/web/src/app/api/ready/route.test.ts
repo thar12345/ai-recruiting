@@ -514,6 +514,8 @@ function databaseHandle(
     resumeEnrollment: vi.fn(),
     reassignEnrollment: vi.fn(),
     resumeMailboxSends: vi.fn(),
+    loadCandidateReviewQueue: vi.fn(),
+    loadCandidateReviewDetail: vi.fn(),
   } satisfies Database;
 }
 

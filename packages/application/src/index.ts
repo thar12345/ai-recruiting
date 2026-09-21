@@ -1744,6 +1744,23 @@ export {
   type SourcingExploreValuesRequest,
 } from "./sourcing-explore-values-port.ts";
 export {
+  decodeCandidateReviewProfile,
+  decodeCandidateReviewSignalScores,
+  loadCandidateReviewDetail,
+  loadCandidateReviewQueue,
+  type CandidateReviewActor,
+  type CandidateReviewCommand,
+  type CandidateReviewCriterion,
+  type CandidateReviewDetail,
+  type CandidateReviewDetailOutcome,
+  type CandidateReviewPort,
+  type CandidateReviewPosition,
+  type CandidateReviewProfile,
+  type CandidateReviewQueue,
+  type CandidateReviewQueueOutcome,
+  type CandidateReviewSchool,
+} from "./candidate-review.ts";
+export {
   loadSourcingRunResultsPage,
   requestSourcingRun,
   runSourcingRun,

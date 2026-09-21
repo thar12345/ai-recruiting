@@ -470,23 +470,27 @@ export type SourcingRunResultFixtureRow = Readonly<{
   headline?: string | null;
   lastName?: string | null;
   linkedinUrl: string;
+  location?: string | null;
+  photoUrl?: string | null;
   providerRank: number;
+  schools?: readonly Readonly<{
+    name: string;
+    startDate?: Readonly<{ precision: "year"; value: string }> | null;
+    endDate?: Readonly<{ precision: "year"; value: string }> | null;
+  }>[];
 }>;
 
 function fixtureChecksum(row: SourcingRunResultFixtureRow): string {
   return createHash("sha256")
-    .update(`${row.linkedinUrl}:${row.providerRank}`)
+    .update(JSON.stringify(fixtureProfileJson(row)))
     .digest("hex");
 }
 
 function fixtureProfileJson(
   row: SourcingRunResultFixtureRow,
 ): Record<string, unknown> {
-  if (row.employment === undefined) {
-    return { fullName: row.fullName, linkedinUrl: row.linkedinUrl };
-  }
   return {
-    currentEmployment: (row.employment.current ?? []).map((entry) => ({
+    currentEmployment: (row.employment?.current ?? []).map((entry) => ({
       companyId: entry.companyId ?? null,
       employerName: entry.employerName,
       endDate: entry.endDate ?? null,
@@ -495,7 +499,7 @@ function fixtureProfileJson(
     })),
     fullName: row.fullName,
     linkedinUrl: row.linkedinUrl,
-    pastEmployment: (row.employment.past ?? []).map((entry) => ({
+    pastEmployment: (row.employment?.past ?? []).map((entry) => ({
       companyId: entry.companyId ?? null,
       employerName: entry.employerName,
       endDate: entry.endDate ?? null,
@@ -503,7 +507,13 @@ function fixtureProfileJson(
       title: entry.title,
     })),
     schemaVersion: 2,
-    schools: [],
+    location: row.location ?? null,
+    photoUrl: row.photoUrl ?? null,
+    schools: (row.schools ?? []).map((school) => ({
+      name: school.name,
+      startDate: school.startDate ?? null,
+      endDate: school.endDate ?? null,
+    })),
   };
 }
 
@@ -519,7 +529,7 @@ function fixtureNormalizedRow(
     headline: row.headline ?? null,
     lastName: row.lastName ?? null,
     linkedinUrl: row.linkedinUrl,
-    photoUrl: null,
+    photoUrl: row.photoUrl ?? null,
     profileJson: fixtureProfileJson(row),
     providerPersonId: null,
     providerRank: row.providerRank,

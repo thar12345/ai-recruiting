@@ -407,6 +407,7 @@ export type SourcingRunResultsPageCommand = SourcingRunActor &
     beforeRank: number | null;
     limit: number;
     roleId: string;
+    runId?: string | null;
   }>;
 
 export type SourcingRunResultRow = Readonly<{
@@ -458,7 +459,11 @@ export type LoadSourcingRunResultsPagePortResult =
       run: SourcingRunResultsPageRunSummary;
     }>
   | Readonly<{
-      outcome: "actor_forbidden" | "no_completed_run" | "role_not_found";
+      outcome:
+        | "actor_forbidden"
+        | "no_completed_run"
+        | "role_not_found"
+        | "run_not_found";
     }>;
 
 export type SourcingRunResultsPageResult =
@@ -474,7 +479,8 @@ export type SourcingRunResultsPageResult =
         code:
           | "sourcing_run_results_forbidden"
           | "sourcing_run_results_no_completed_run"
-          | "sourcing_run_results_role_not_found";
+          | "sourcing_run_results_role_not_found"
+          | "sourcing_run_results_run_not_found";
         kind: "forbidden" | "not_found";
       }>;
       ok: false;
@@ -505,6 +511,10 @@ export async function loadSourcingRunResultsPage(
     },
     role_not_found: {
       code: "sourcing_run_results_role_not_found" as const,
+      kind: "not_found" as const,
+    },
+    run_not_found: {
+      code: "sourcing_run_results_run_not_found" as const,
       kind: "not_found" as const,
     },
   } as const;

@@ -9,7 +9,9 @@ Provena OS is internal recruiting operations software for one role end to end:
 intake, sourcing, CPL review, outreach, reply triage, and client approval through
 a Slack-native experience.
 
-Keep current behavior distinct from target architecture. Most checked web routes
+Keep current behavior distinct from target architecture. Completed Sourcing runs
+can be browsed through their persisted, run-pinned candidate profiles and scoring
+evidence; review decisions remain future work. Most other checked web routes
 still render deterministic fixture-backed product states, and the database layer
 is the generic foundation plus a precreated, default-deny V1 relational
 baseline: a table existing does not make product persistence or a business

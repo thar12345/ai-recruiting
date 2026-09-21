@@ -362,9 +362,11 @@ A Run control with the batch-size selector (100 to 500, default 300), enabled on
 
 Below: the run status — queued, running, a completed count, or a named failure — and, once complete, the results table: one row per candidate with Tier, score, reason, Match/Growth trajectory/Tenure, current company and title, and a LinkedIn link. A judgement-scored run shows a brief “Scoring candidates…” note while judging is still in progress and re-orders once it finishes.
 
-There is no Expand prompt, no Review Queue hop and no import controls on this tab in the shipped design (V1-SRC-13/14/15/16/17/26 remain deferred, tracked as a follow-up in the Strategy + Sourcing v2 Linear project); a result becomes a Candidacy directly, and Publish (V1-OUT-14 onward) surfaces it from there.
+There is no Expand prompt or import control on this tab in the shipped design (V1-SRC-13/14/15/16/17/26 remain deferred, tracked as a follow-up in the Strategy + Sourcing v2 Linear project). A completed persisted run now opens its saved profiles in the read-only Review route; decisions remain deferred. A result also becomes a surfaced Candidacy directly; it must later reach CPL-approved/Ready before the existing Publish flow (V1-OUT-14 onward) can include it.
 
 #### V1-SCR-8 — Review Queue (opened from a run; full-screen focus mode)
+
+The current slice browses the completed run's saved profiles and pinned scoring evidence with Previous/Next navigation. Approve, Reject, Skip and bulk decisions shown in the target design are not available yet.
 
 One large centered candidate card: profile photo, name, headline, current company + tenure, tier badge, ranking reason, matched-vs-missed criteria, LinkedIn link (opens a new tab).
 

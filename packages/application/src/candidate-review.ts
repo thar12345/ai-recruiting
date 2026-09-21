@@ -1,0 +1,232 @@
+import {
+  normalizeSuppressionLinkedInUrl,
+  partialDateDayBounds,
+} from "@provena/domain";
+import type { PartialCalendarDate } from "@provena/domain";
+import {
+  sourcingSignalScoresSchema,
+  type SourcingSignalScores,
+} from "@provena/contracts";
+
+export type CandidateReviewActor = Readonly<{
+  actorMemberId: string;
+  actorAuthUserId: string;
+}>;
+export type CandidateReviewCommand = CandidateReviewActor &
+  Readonly<{ roleId: string; runId: string; resultId: string | null }>;
+export type CandidateReviewQueue = Readonly<{
+  runId: string;
+  runNumber: number;
+  runStatus: string;
+  strategyVersionId: string;
+  storedCount: number;
+  pendingCount: number;
+  approvedCount: number;
+  rejectedCount: number;
+  skippedCount: number;
+  unavailableCount: number;
+  selectedResultId: string | null;
+  selectedReviewable: boolean;
+  selectedPosition: number | null;
+  previousResultId: string | null;
+  nextResultId: string | null;
+}>;
+export type CandidateReviewQueueOutcome =
+  | Readonly<{
+      outcome:
+        | "loaded"
+        | "empty_run"
+        | "no_reviewable_candidates"
+        | "no_pending_candidates"
+        | "selected_not_reviewable"
+        | "run_not_finished";
+      queue: CandidateReviewQueue;
+    }>
+  | Readonly<{
+      outcome:
+        | "actor_forbidden"
+        | "role_not_found"
+        | "run_not_found"
+        | "result_not_found";
+    }>;
+
+export type CandidateReviewPosition = Readonly<{
+  employerName: string | null;
+  title: string | null;
+  startDate: PartialCalendarDate | null;
+  endDate: PartialCalendarDate | null;
+}>;
+export type CandidateReviewSchool = Readonly<{
+  name: string;
+  startDate: PartialCalendarDate | null;
+  endDate: PartialCalendarDate | null;
+}>;
+export type CandidateReviewProfile = Readonly<{
+  fullName: string;
+  headline: string | null;
+  currentTitle: string | null;
+  currentCompanyName: string | null;
+  location: string | null;
+  photoUrl: string | null;
+  linkedinUrl: string | null;
+  currentEmployment: readonly CandidateReviewPosition[];
+  pastEmployment: readonly CandidateReviewPosition[];
+  schools: readonly CandidateReviewSchool[];
+}>;
+export type CandidateReviewCriterion = Readonly<{
+  criterionId: string;
+  label: string;
+  outcome: string;
+  scoreContribution: number;
+  explanation: string;
+  evidence: unknown;
+}>;
+export type CandidateReviewDetail = Readonly<{
+  resultId: string;
+  runId: string;
+  runNumber: number;
+  strategyVersionId: string;
+  strategyVersionNumber: number;
+  profileSnapshotId: string;
+  profileSchemaVersion: number;
+  profile: CandidateReviewProfile;
+  observedAt: Date;
+  matchScore: number | null;
+  signalScores: SourcingSignalScores;
+  evaluation: null | Readonly<{
+    id: string;
+    score: number;
+    tier: number;
+    rankingReason: string;
+    criteria: readonly CandidateReviewCriterion[];
+  }>;
+}>;
+export type CandidateReviewDetailOutcome =
+  | Readonly<{ outcome: "loaded"; detail: CandidateReviewDetail }>
+  | Readonly<{
+      outcome:
+        | "actor_forbidden"
+        | "role_not_found"
+        | "not_found"
+        | "inconsistent_evidence"
+        | "unsupported_profile";
+    }>;
+
+export interface CandidateReviewPort {
+  loadCandidateReviewQueue(
+    command: CandidateReviewCommand,
+  ): Promise<CandidateReviewQueueOutcome>;
+  loadCandidateReviewDetail(
+    command: CandidateReviewCommand & Readonly<{ resultId: string }>,
+  ): Promise<CandidateReviewDetailOutcome>;
+}
+
+export const loadCandidateReviewQueue = (
+  port: CandidateReviewPort,
+  command: CandidateReviewCommand,
+) => port.loadCandidateReviewQueue(command);
+export const loadCandidateReviewDetail = (
+  port: CandidateReviewPort,
+  command: CandidateReviewCommand & Readonly<{ resultId: string }>,
+) => port.loadCandidateReviewDetail(command);
+
+export function decodeCandidateReviewSignalScores(
+  value: unknown,
+): SourcingSignalScores | null {
+  const parsed = sourcingSignalScoresSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const text = (value: unknown, max = 500) =>
+  typeof value === "string" && value.trim() !== ""
+    ? value.trim().slice(0, max)
+    : null;
+function date(value: unknown): PartialCalendarDate | null {
+  if (
+    !record(value) ||
+    (value.precision !== "year" && value.precision !== "month") ||
+    typeof value.value !== "string"
+  )
+    return null;
+  const d = {
+    precision: value.precision,
+    value: value.value,
+  } as PartialCalendarDate;
+  return partialDateDayBounds(d) === null ? null : d;
+}
+function https(value: unknown): string | null {
+  const v = text(value, 2048);
+  if (v === null) return null;
+  try {
+    return new URL(v).protocol === "https:" ? v : null;
+  } catch {
+    return null;
+  }
+}
+function linkedin(value: unknown): string | null {
+  const v = text(value, 2048);
+  if (v === null) return null;
+  const normalized = normalizeSuppressionLinkedInUrl(v);
+  return normalized.ok
+    ? `https://www.${normalized.value.normalizedValue}`
+    : null;
+}
+function positions(value: unknown): readonly CandidateReviewPosition[] {
+  if (!Array.isArray(value)) return [];
+  return Object.freeze(
+    value
+      .slice(0, 10)
+      .filter(record)
+      .map((v) =>
+        Object.freeze({
+          employerName: text(v.employerName, 300),
+          title: text(v.title, 300),
+          startDate: date(v.startDate),
+          endDate: date(v.endDate),
+        }),
+      ),
+  );
+}
+function schools(value: unknown): readonly CandidateReviewSchool[] {
+  if (!Array.isArray(value)) return [];
+  return Object.freeze(
+    value
+      .slice(0, 10)
+      .filter(record)
+      .flatMap((v) => {
+        const name = text(v.name ?? v.school, 300);
+        return name === null
+          ? []
+          : [
+              Object.freeze({
+                name,
+                startDate: date(v.startDate),
+                endDate: date(v.endDate),
+              }),
+            ];
+      }),
+  );
+}
+export function decodeCandidateReviewProfile(
+  schemaVersion: number,
+  value: unknown,
+): CandidateReviewProfile | null {
+  if ((schemaVersion !== 1 && schemaVersion !== 2) || !record(value))
+    return null;
+  const fullName = text(value.fullName, 300);
+  if (fullName === null) return null;
+  return Object.freeze({
+    fullName,
+    headline: text(value.headline, 500),
+    currentTitle: text(value.currentTitle, 300),
+    currentCompanyName: text(value.currentCompanyName, 300),
+    location: text(value.location, 300),
+    photoUrl: https(value.photoUrl),
+    linkedinUrl: linkedin(value.linkedinUrl),
+    currentEmployment: positions(value.currentEmployment),
+    pastEmployment: positions(value.pastEmployment),
+    schools: schools(value.schools),
+  });
+}

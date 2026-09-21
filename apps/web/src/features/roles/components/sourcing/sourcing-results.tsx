@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { CircleAlertIcon, UsersIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Empty,
@@ -136,9 +136,14 @@ function EmptyCard({
   );
 }
 
-function pageHref(roleId: string, rank: number, direction: "after" | "before") {
+function pageHref(
+  roleId: string,
+  runId: string,
+  rank: number,
+  direction: "after" | "before",
+) {
   const param = direction === "after" ? "resultsAfter" : "resultsBefore";
-  return `/roles/${roleId}/sourcing?${param}=${rank}` as const;
+  return `/roles/${roleId}/sourcing?run=${runId}&${param}=${rank}` as const;
 }
 
 function ResultsPagination({
@@ -146,12 +151,14 @@ function ResultsPagination({
   hasPrevious,
   roleId,
   rows,
+  runId,
   t,
 }: Readonly<{
   hasNext: boolean;
   hasPrevious: boolean;
   roleId: string;
   rows: readonly SourcingResultsRowView[];
+  runId: string;
   t: Translate;
 }>) {
   const firstRank = rows[0]?.matchRank;
@@ -171,7 +178,7 @@ function ResultsPagination({
             href={
               firstRank === undefined
                 ? `/roles/${roleId}/sourcing`
-                : pageHref(roleId, firstRank, "before")
+                : pageHref(roleId, runId, firstRank, "before")
             }
             onClick={(event) => {
               if (!hasPrevious || firstRank === undefined) {
@@ -197,7 +204,7 @@ function ResultsPagination({
             href={
               lastRank === undefined
                 ? `/roles/${roleId}/sourcing`
-                : pageHref(roleId, lastRank, "after")
+                : pageHref(roleId, runId, lastRank, "after")
             }
             onClick={(event) => {
               if (!hasNext || lastRank === undefined) {
@@ -390,6 +397,7 @@ function ResultsTable({
         hasNext={view.hasNext}
         hasPrevious={view.hasPrevious}
         roleId={roleId}
+        runId={view.run.id}
         rows={view.rows}
         t={t}
       />
@@ -430,7 +438,27 @@ export function SourcingResults({
           title={t("results.emptyTitle")}
         />
       ) : (
-        <ResultsTable roleId={roleId} t={t} view={data.view} />
+        <div className="flex flex-col gap-4">
+          <ResultsTable roleId={roleId} t={t} view={data.view} />
+          {data.review?.outcome === "loaded" &&
+          data.review.queue.selectedResultId !== null ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+              <p className="text-sm text-muted-foreground">
+                {t("results.review.description", {
+                  run: data.review.queue.runNumber,
+                })}
+              </p>
+              <Link
+                className={buttonVariants()}
+                href={`/roles/${roleId}/review?run=${data.review.queue.runId}&candidate=${data.review.queue.selectedResultId}`}
+              >
+                {t("results.review.action", {
+                  count: data.review.queue.pendingCount,
+                })}
+              </Link>
+            </div>
+          ) : null}
+        </div>
       )}
     </Card>
   );
