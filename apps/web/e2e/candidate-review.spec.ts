@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { test } from "./authenticated-test";
 import { expectNoAccessibilityViolations } from "./accessibility";
@@ -27,6 +27,16 @@ const spec = Object.freeze({
   sort: "stable",
 });
 
+async function requestRun(page: Page, buttonName: string): Promise<void> {
+  const actionResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/sourcing"),
+  );
+  await page.getByRole("button", { name: buttonName, exact: true }).click();
+  expect((await actionResponse).ok()).toBe(true);
+}
+
 test("opens a completed run as pinned saved profiles across the whole run", async ({
   page,
   syntheticSession,
@@ -42,7 +52,10 @@ test("opens a completed run as pinned saved profiles across the whole run", asyn
   );
   await page.goto(`/roles/${fixture.roleId}/sourcing`);
   await page.getByRole("button", { name: sourcing.approval.approve }).click();
-  await page.getByRole("button", { name: sourcing.run.run }).click();
+  await expect(
+    page.getByRole("button", { name: sourcing.approval.undo }),
+  ).toBeVisible();
+  await requestRun(page, sourcing.run.run);
   const rows: SourcingRunResultFixtureRow[] = Array.from(
     { length: 55 },
     (_, index) => ({
@@ -105,11 +118,11 @@ test("opens a completed run as pinned saved profiles across the whole run", asyn
   });
   await page.goto(`/roles/${fixture.roleId}/sourcing?run=${completed.runId}`);
   await page.getByRole("link", { name: /Review/u }).click();
-  const pinnedProfileUrl = page.url();
   await expect(page).toHaveURL(new RegExp(`run=${completed.runId}&candidate=`));
   await expect(
     page.getByRole("heading", { name: rows[0]!.fullName }),
   ).toBeFocused();
+  const pinnedProfileUrl = page.url();
   await expect(
     page.locator('img[src="https://images.example.test/alexandra.jpg"]'),
   ).toBeVisible();
@@ -179,7 +192,7 @@ test("opens a completed run as pinned saved profiles across the whole run", asyn
   await expect(
     page.getByRole("link", { name: sourcing.results.pagination.next }),
   ).toHaveAttribute("href", new RegExp(`run=${completed.runId}`));
-  await page.getByRole("button", { name: sourcing.run.run }).click();
+  await requestRun(page, sourcing.run.runAgain);
   await settleQueuedSourcingRun(fixture.roleId, [
     {
       ...rows[0]!,
