@@ -36,10 +36,22 @@ function json(body: unknown, init: ResponseInit = {}) {
   });
 }
 
+/** The real `{ suggestions: [{ value }, ...] }` envelope -- see the module
+ * comment in `search-autocomplete.ts` -- built from a fixture's plain
+ * string values. */
+function suggestionsEnvelope(values: readonly string[]) {
+  return { suggestions: values.map((value) => ({ value })) };
+}
+
 describe("Crust search autocomplete", () => {
-  it("sends the exact frozen request for a person field and dedupes the bare array response", async () => {
+  it("sends the exact frozen request for a person field and dedupes the suggestions envelope", async () => {
     const fetchApi = vi.fn(async () =>
-      json([...syntheticTitleAutocompleteResponse, "Head of Engineering"]),
+      json(
+        suggestionsEnvelope([
+          ...syntheticTitleAutocompleteResponse,
+          "Head of Engineering",
+        ]),
+      ),
     );
     const port = createCrustSearchAutocomplete({
       apiKey: "synthetic-key",
@@ -68,7 +80,7 @@ describe("Crust search autocomplete", () => {
 
   it("routes the investor field to the company endpoint and accepts an empty answer", async () => {
     const fetchApi = vi.fn(async () =>
-      json(syntheticInvestorAutocompleteResponse),
+      json(suggestionsEnvelope(syntheticInvestorAutocompleteResponse)),
     );
     const port = createCrustSearchAutocomplete({
       apiKey: "synthetic-key",
@@ -108,19 +120,26 @@ describe("Crust search autocomplete", () => {
     expect(fetchApi).not.toHaveBeenCalled();
   });
 
-  it("projects a bare array of strings and refuses an unexpected shape", () => {
-    expect(parseCrustSearchAutocompleteResponse(["A", "B", "A"])).toEqual({
+  it("projects the suggestions envelope, deduping values, and refuses a bare array", () => {
+    expect(
+      parseCrustSearchAutocompleteResponse(
+        suggestionsEnvelope(["A", "B", "A"]),
+      ),
+    ).toEqual({
       ok: true,
       value: ["A", "B"],
     });
-    expect(
-      parseCrustSearchAutocompleteResponse({ suggestions: [{ value: "A" }] }),
-    ).toEqual({ ok: false, errorCode: "provider_response_malformed" });
+    expect(parseCrustSearchAutocompleteResponse(["A", "B"])).toEqual({
+      ok: false,
+      errorCode: "provider_response_malformed",
+    });
   });
 
   it("invalidates a nonzero-credit answer from this free endpoint", async () => {
     const fetchApi = vi.fn(async () =>
-      json(["A"], { headers: { "x-credits-used": "0.03" } }),
+      json(suggestionsEnvelope(["A"]), {
+        headers: { "x-credits-used": "0.03" },
+      }),
     );
     const port = createCrustSearchAutocomplete({
       apiKey: "synthetic-key",
@@ -195,7 +214,11 @@ describe("Crust search autocomplete", () => {
 describe("Crust explore values (F10, PRO-260)", () => {
   it("sends an empty query with the higher limit and returns the most common values", async () => {
     const fetchApi = vi.fn(async () =>
-      json([...syntheticExploreCurrentTitleEmptyQueryResponse]),
+      json(
+        suggestionsEnvelope([
+          ...syntheticExploreCurrentTitleEmptyQueryResponse,
+        ]),
+      ),
     );
     const port = createCrustSearchAutocomplete({
       apiKey: "synthetic-key",
@@ -229,7 +252,11 @@ describe("Crust explore values (F10, PRO-260)", () => {
 
   it("sends a non-empty query stem and returns its matching values", async () => {
     const fetchApi = vi.fn(async () =>
-      json([...syntheticExploreCurrentTitleFoundingQueryResponse]),
+      json(
+        suggestionsEnvelope([
+          ...syntheticExploreCurrentTitleFoundingQueryResponse,
+        ]),
+      ),
     );
     const port = createCrustSearchAutocomplete({
       apiKey: "synthetic-key",
@@ -299,7 +326,9 @@ describe("Crust explore values (F10, PRO-260)", () => {
 
   it("invalidates a nonzero-credit answer from this free endpoint", async () => {
     const fetchApi = vi.fn(async () =>
-      json(["A"], { headers: { "x-credits-used": "0.03" } }),
+      json(suggestionsEnvelope(["A"]), {
+        headers: { "x-credits-used": "0.03" },
+      }),
     );
     const port = createCrustSearchAutocomplete({
       apiKey: "synthetic-key",

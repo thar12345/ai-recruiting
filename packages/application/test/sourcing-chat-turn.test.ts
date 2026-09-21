@@ -840,6 +840,95 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     );
   });
 
+  it("fills a grounded companyIds filter's null values before validating, completing the turn with the canonical name", async () => {
+    const database = port();
+    // The model-facing structured-output schema is nullable everywhere in
+    // strict mode, so `values: null` beside a tool-grounded `companyIds` is a
+    // legal model answer that must still be filled and persisted correctly.
+    const specWithNullValues = Object.freeze({
+      filters: Object.freeze([
+        Object.freeze({
+          companyIds: Object.freeze([101]),
+          field: "current_company",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: null,
+        }),
+      ]),
+      ranking: Object.freeze([]),
+      sort: "stable",
+    });
+
+    const result = await runSourcingChatTurn(
+      database,
+      toolUsingAgent(specWithNullValues),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("completed");
+    expect(database.failSourcingChatTurn).not.toHaveBeenCalled();
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spec: expect.objectContaining({
+          filters: [
+            expect.objectContaining({ companyIds: [101], values: ["Ramp"] }),
+          ],
+        }),
+      }),
+    );
+  });
+
+  it("still refuses an ungrounded id carrying null values, exactly as a placeholder value would fail today", async () => {
+    const database = port();
+    const specWithUngroundedNullValues = Object.freeze({
+      filters: Object.freeze([
+        Object.freeze({
+          companyIds: Object.freeze([999]),
+          field: "current_company",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: null,
+        }),
+      ]),
+      ranking: Object.freeze([]),
+      sort: "stable",
+    });
+    // This agent never calls the tool at all, so nothing is grounded and
+    // there is no name to fill id 999's null values with.
+    const result = await runSourcingChatTurn(
+      database,
+      agent(drafted(specWithUngroundedNullValues)),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: resolvePort(),
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("failed");
+    expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorCode: "sourcing_chat_output_invalid",
+        retryable: false,
+      }),
+    );
+    expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
+  });
+
   it("offers no tools to the agent when every tool port is unavailable (tool-free fallback)", async () => {
     const database = port();
     const respond = vi.fn().mockResolvedValue(drafted());

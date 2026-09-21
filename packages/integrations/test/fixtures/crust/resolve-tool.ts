@@ -17,12 +17,19 @@
  *     explicit "no match": a nonsense query still returned twenty-five fuzzy
  *     candidates, the best at `confidence_score` 0.6, against Ramp and
  *     Robinhood's exact matches at 1.0 -- "no match" is this adapter's own
- *     0.8 confidence floor, not a provider signal.
- *   * `/person/search/autocomplete` and `/company/search/autocomplete` answer
- *     a **bare JSON array of strings**, never `{suggestions: [{value}]}`.
- *     `funding.investors` on the company endpoint answered empty for both a
- *     real query and an empty one; that field may be unindexed on this
- *     account.
+ *     0.8 confidence floor, not a provider signal. A real fifty-match
+ *     response also carried one match with `basic_info.name: null`; a
+ *     nameless match can never ground a company, so it is dropped during
+ *     projection regardless of its confidence score rather than failing the
+ *     whole response.
+ *   * `/person/search/autocomplete` and `/company/search/autocomplete` were
+ *     read through the vendor's MCP wrapper as answering a **bare JSON array
+ *     of strings**. A later direct HTTP call against the raw API
+ *     (2026-09-21, free, `x-credits-used: 0`) showed the wrapper reshapes
+ *     that response: the real wire shape is the envelope
+ *     `{ suggestions: [{ value: string }, ...] }`. `funding.investors` on
+ *     the company endpoint answered empty for both a real query and an
+ *     empty one; that field may be unindexed on this account.
  */
 
 export const syntheticCompanyIdentifyResponse = Object.freeze([
@@ -87,6 +94,58 @@ export const syntheticCompanyIdentifyResponse = Object.freeze([
             crustdata_company_id: 900_404,
             primary_domain: "syntheticmotors.example",
             industries: Object.freeze(["Motor Vehicle Manufacturing"]),
+          }),
+        }),
+      }),
+    ]),
+  }),
+]);
+
+/**
+ * One query whose matches carry a null and an entirely absent
+ * `basic_info.name`, mirroring the real fifty-match response that had a
+ * single null-named match among forty-nine well-formed ones. Both must be
+ * dropped during projection -- regardless of confidence, since a nameless
+ * match can never ground a company -- without failing the rest of the
+ * response.
+ */
+export const syntheticCompanyIdentifyResponseWithNamelessMatch = Object.freeze([
+  Object.freeze({
+    matched_on: "Synthetic Nameless Co",
+    match_type: "name",
+    matches: Object.freeze([
+      Object.freeze({
+        confidence_score: 1,
+        company_data: Object.freeze({
+          crustdata_company_id: 900_501,
+          basic_info: Object.freeze({
+            name: null,
+            crustdata_company_id: 900_501,
+            primary_domain: "syntheticnamelessone.example",
+            industries: Object.freeze(["Software"]),
+          }),
+        }),
+      }),
+      Object.freeze({
+        confidence_score: 0.95,
+        company_data: Object.freeze({
+          crustdata_company_id: 900_502,
+          basic_info: Object.freeze({
+            crustdata_company_id: 900_502,
+            primary_domain: "syntheticnamelesstwo.example",
+            industries: Object.freeze(["Software"]),
+          }),
+        }),
+      }),
+      Object.freeze({
+        confidence_score: 0.9,
+        company_data: Object.freeze({
+          crustdata_company_id: 900_503,
+          basic_info: Object.freeze({
+            name: "Synthetic Nameless Survivor",
+            crustdata_company_id: 900_503,
+            primary_domain: "syntheticsurvivor.example",
+            industries: Object.freeze(["Software"]),
           }),
         }),
       }),

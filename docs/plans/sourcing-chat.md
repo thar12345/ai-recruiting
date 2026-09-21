@@ -102,7 +102,13 @@ context for **ranking**; the agent may suggest a filter from them but never appl
   them, and the reviewing session re-confirmed the two load-bearing shapes on 2026-09-19 with three
   free calls (credits 103.84 before and after): identify answers a bare JSON array with one
   `{matched_on, match_type, matches}` entry per requested name, a nonsense name's best candidate
-  scored 0.6, and person autocomplete answers a bare JSON array of strings. `investor` answering
+  scored 0.6, and -- through the vendor's MCP wrapper -- person autocomplete was read as answering
+  a bare JSON array of strings. A later direct HTTP call against the raw API (2026-09-21, free,
+  `x-credits-used: 0`) showed the wrapper reshapes that response: the real wire shape is the
+  envelope `{ suggestions: [{ value: string }, ...] }`, which
+  `packages/integrations/src/crust/search-autocomplete.ts` now parses. A real fifty-match identify
+  response also carried one match with `basic_info.name: null`; that match is dropped during
+  projection regardless of confidence rather than failing the whole response. `investor` answering
   empty on this account was not re-checked. The same re-check showed a common name is ambiguous at
   full confidence: "Ramp" returned eight or more distinct companies at `confidence_score` 1.0, the
   intended one (`ramp.com`) first in provider order. The adapter offers the model the first three

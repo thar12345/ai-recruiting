@@ -1702,6 +1702,7 @@ export {
 export {
   createSourcingChatToolExecutor,
   everySourcingSpecCompanyIdKnown,
+  fillGroundedSourcingSpecCompanyNames,
   knownSourcingSpecCompanyIds,
   withGroundedSourcingSpecNames,
   type SourcingChatHostedWebSearchRoundInput,
