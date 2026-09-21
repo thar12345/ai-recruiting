@@ -450,9 +450,13 @@ nonsense query still returned twenty-five fuzzy candidates, the best at
 F8's `packages/integrations/src/crust/company-identify.ts` therefore treats
 "no match" as its own decision, a 0.8 confidence floor below which a
 candidate is not offered as groundable, not a provider signal. The same
-probe (`crustdata_autocomplete_person_v2`/`crustdata_autocomplete_company_v2`)
-found `/person/search/autocomplete` and `/company/search/autocomplete` answer
-a **bare JSON array of strings**, never `{suggestions: [{value}]}`; see
+probe (`crustdata_autocomplete_person_v2`/`crustdata_autocomplete_company_v2`),
+run through the vendor's MCP wrapper, was read as
+`/person/search/autocomplete` and `/company/search/autocomplete` answering a
+**bare JSON array of strings**. A direct HTTP call against the raw API
+(2026-09-21, free, `x-credits-used: 0`) showed the wrapper reshapes that
+response: the real wire shape is the envelope
+`{ suggestions: [{ value: string }, ...] }`; see
 `packages/integrations/src/crust/search-autocomplete.ts`.
 
 ### Search output versus Profile Enrich

@@ -26,15 +26,20 @@ import { crustEnforcedCooldownMs, readCrustMetadata } from "./metadata.ts";
  * `git show 29ff025d^1:packages/integrations/src/crust/strategy-autocomplete.ts`
  * without its `@provena/application`/`@provena/contracts` strategy imports.
  *
- * The same owner-authorised probe (2026-09-19, credits unchanged) corrected
- * the deleted lane's own assumption about this response: it is a **bare JSON
- * array of strings**, confirmed for title, industry, city, region, country,
- * school and skill fields on the person endpoint and for an industries field
- * on the company endpoint -- never `{suggestions: [{value}]}`. The one field
- * the plan named for `investor`, `funding.investors`, answered empty for both
- * a real query and an empty one on the company endpoint; this account may not
- * index it for autocomplete, so `investor` is wired correctly but is expected
- * to degrade to an honest empty result rather than ever being assumed to work.
+ * The 2026-09-19 owner-authorised probe that pinned this response's shape ran
+ * through the vendor's MCP wrapper, which reshapes what it returns; it was
+ * read as a **bare JSON array of strings**. A direct HTTP call against the
+ * raw API (2026-09-21, free, `x-credits-used: 0`) shows the wrapper was
+ * wrong: the real response is the envelope `{ suggestions: [{ value:
+ * string }, ...] }`, confirmed for a person-endpoint city field and a
+ * person-endpoint title field. This adapter parses that envelope; see
+ * `parseCrustSearchAutocompleteResponse`. The one field the plan named for
+ * `investor`, `funding.investors`, answered empty for both a real query and
+ * an empty one on the company endpoint under the wrapper; this account may
+ * not index it for autocomplete, so `investor` is wired correctly but is
+ * expected to degrade to an honest empty result rather than ever being
+ * assumed to work. The company endpoint's own envelope shape has not been
+ * re-confirmed against the raw API and is assumed identical.
  *
  * F10 (PRO-260) adds `explore`, the `explore_values` tool's one call: the same
  * endpoint accepts an empty `query` and returns the field's most common
@@ -121,8 +126,14 @@ export type CrustExploreValuesRequest = z.output<
   typeof crustExploreValuesRequestSchema
 >;
 
-/** A bare JSON array of strings -- see the module comment. */
-const autocompleteResponseSchema = z.array(z.string()).max(100);
+/** The `{ suggestions: [{ value }, ...] }` envelope -- see the module
+ * comment. A bare array is refused rather than accepted alongside it: no
+ * raw-API evidence has ever shown one, and silently tolerating both shapes
+ * would hide a future real shape change behind an accepted-but-wrong parse. */
+const autocompleteEntrySchema = z.object({ value: z.string() }).passthrough();
+const autocompleteResponseSchema = z
+  .object({ suggestions: z.array(autocompleteEntrySchema).max(100) })
+  .passthrough();
 
 type Projection =
   | Readonly<{ ok: true; value: readonly string[] }>
@@ -137,7 +148,9 @@ export function parseCrustSearchAutocompleteResponse(
   }
   return {
     ok: true,
-    value: Object.freeze([...new Set(parsed.data)]),
+    value: Object.freeze([
+      ...new Set(parsed.data.suggestions.map((entry) => entry.value)),
+    ]),
   };
 }
 

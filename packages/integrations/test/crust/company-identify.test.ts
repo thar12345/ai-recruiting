@@ -8,7 +8,10 @@ import {
   parseCrustCompanyIdentifyResponse,
   unavailableCompanyIdentify,
 } from "../../src/crust/company-identify.ts";
-import { syntheticCompanyIdentifyResponse } from "../fixtures/crust/resolve-tool.ts";
+import {
+  syntheticCompanyIdentifyResponse,
+  syntheticCompanyIdentifyResponseWithNamelessMatch,
+} from "../fixtures/crust/resolve-tool.ts";
 
 const context = () =>
   Object.freeze({
@@ -138,6 +141,30 @@ describe("Crust company identify", () => {
         "Only one name",
       ]),
     ).toEqual({ ok: false, errorCode: "provider_response_malformed" });
+  });
+
+  it("drops a match with a null or absent basic_info.name regardless of confidence, keeping the rest", () => {
+    expect(
+      parseCrustCompanyIdentifyResponse(
+        syntheticCompanyIdentifyResponseWithNamelessMatch,
+        ["Synthetic Nameless Co"],
+      ),
+    ).toEqual({
+      ok: true,
+      value: [
+        {
+          query: "Synthetic Nameless Co",
+          matches: [
+            {
+              companyId: 900_503,
+              confidence: 0.9,
+              domain: "syntheticsurvivor.example",
+              name: "Synthetic Nameless Survivor",
+            },
+          ],
+        },
+      ],
+    });
   });
 
   it("invalidates a nonzero-credit answer from this free endpoint", async () => {

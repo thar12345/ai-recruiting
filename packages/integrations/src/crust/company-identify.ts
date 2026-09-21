@@ -70,6 +70,11 @@ export type CrustCompanyIdentifyRequest = z.output<
   typeof crustCompanyIdentifyRequestSchema
 >;
 
+// A live response carried one match (of fifty, across two queries) whose
+// `basic_info.name` was `null`; the field is otherwise always a populated
+// string. Accepting null/absent here, and dropping that match during
+// projection below, keeps one nameless match from failing the whole
+// response for every requested name.
 const identifyMatchSchema = z
   .object({
     company_data: z
@@ -78,7 +83,7 @@ const identifyMatchSchema = z
           .object({
             crustdata_company_id: z.number().int().positive(),
             industries: z.array(z.string()).nullable().optional(),
-            name: z.string(),
+            name: z.string().nullable().optional(),
             primary_domain: z.string().nullable().optional(),
           })
           .passthrough(),
@@ -88,6 +93,16 @@ const identifyMatchSchema = z
     confidence_score: z.number().min(0).max(1),
   })
   .passthrough();
+type IdentifyMatch = z.infer<typeof identifyMatchSchema>;
+
+/** A nameless match can never ground a company -- F8 overwrites the filter
+ * value with the provider's own canonical name -- so it is dropped here
+ * regardless of its confidence score, before the floor and top-three rules
+ * ever see it. */
+function usableMatchName(match: IdentifyMatch): string | null {
+  const name = match.company_data.basic_info.name;
+  return typeof name === "string" && name.length > 0 ? name : null;
+}
 
 const identifyEntrySchema = z
   .object({
@@ -143,22 +158,29 @@ export function parseCrustCompanyIdentifyResponse(
     if (entry === undefined) {
       return { ok: false, errorCode: "provider_response_malformed" };
     }
-    const candidates = [...entry.matches]
+    const candidates = entry.matches
+      .flatMap((match) => {
+        const matchName = usableMatchName(match);
+        return matchName === null ? [] : [{ match, matchName }];
+      })
       .filter(
-        (match) =>
+        ({ match }) =>
           match.confidence_score >= crustCompanyIdentifyConfidenceFloor,
       )
-      .sort((left, right) => right.confidence_score - left.confidence_score)
+      .sort(
+        (left, right) =>
+          right.match.confidence_score - left.match.confidence_score,
+      )
       .slice(0, crustCompanyIdentifyMatchesPerQuery);
     results.push(
       Object.freeze({
         matches: Object.freeze(
-          candidates.map((match) =>
+          candidates.map(({ match, matchName }) =>
             Object.freeze({
               companyId: match.company_data.crustdata_company_id,
               confidence: match.confidence_score,
               domain: match.company_data.basic_info.primary_domain ?? null,
-              name: match.company_data.basic_info.name,
+              name: matchName,
             }),
           ),
         ),
