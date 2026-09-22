@@ -62,6 +62,17 @@ const initials = (name: string) =>
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase())
     .join("");
+async function safelyApproveReviewedCandidate(
+  state: CandidateApprovalActionState,
+  formData: FormData,
+): Promise<CandidateApprovalActionState> {
+  try {
+    return await approveReviewedCandidateAction(state, formData);
+  } catch (error) {
+    unstable_rethrow(error);
+    return { status: "error", code: "unavailable" };
+  }
+}
 async function safelySkipReviewedCandidate(
   state: CandidateSkipActionState,
   formData: FormData,
@@ -222,10 +233,10 @@ function Profile({
         : [];
   const pastEmployment = orderCandidateReviewHistory(p.pastEmployment);
   const initial: CandidateApprovalActionState = { status: "idle" };
-  const [approvalState, approvalAction, isApproving] = useActionState(
-    approveReviewedCandidateAction,
-    initial,
-  );
+  const [approvalState, approvalAction, isApproving] = useActionState<
+    CandidateApprovalActionState,
+    FormData
+  >(safelyApproveReviewedCandidate, initial);
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [skipState, skipAction, isSkipping] = useActionState<
     CandidateSkipActionState,

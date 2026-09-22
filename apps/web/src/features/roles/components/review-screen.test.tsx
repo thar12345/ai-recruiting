@@ -608,6 +608,27 @@ describe("candidate approval controls", () => {
     expect(submission(1)).toEqual(first);
   });
 
+  it("contains a rejected browser transport promise and retries the frozen approval", async () => {
+    approveAction
+      .mockRejectedValueOnce(new Error("synthetic response loss"))
+      .mockResolvedValueOnce({ status: "error", code: "conflict" });
+    renderWithIntl(review());
+
+    await clickApprove();
+
+    expect(
+      await screen.findByText(
+        /We could not confirm whether the approval was recorded/u,
+      ),
+    ).toBeVisible();
+    const first = submission(0);
+
+    await clickApprove();
+
+    expect(submission(1)).toEqual(first);
+    expect(await screen.findByText("Candidate changed")).toBeVisible();
+  });
+
   it("starts a new request identity when the exact viewed evidence changes", async () => {
     const view = renderWithIntl(review());
     await clickApprove();
