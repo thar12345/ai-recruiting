@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { normalizeMemberEmail } from "@provena/domain";
+import {
+  MAX_SCHEMA_REVISION,
+  MINIMUM_RUNTIME_SCHEMA_REVISION,
+} from "../src/schema-compatibility.js";
 
 const prismaClient = vi.hoisted(() => ({
   disconnect: vi.fn<() => Promise<void>>(),
@@ -900,8 +904,8 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260920150000",
-        minimumRuntimeRevision: "20260917042941",
+        currentRevision: MAX_SCHEMA_REVISION,
+        minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
       },
     ]);
     const database = createDatabase(connectionString, {
@@ -909,8 +913,8 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260920150000",
-      minimumRuntimeRevision: "20260917042941",
+      currentRevision: MAX_SCHEMA_REVISION,
+      minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
       status: "compatible",
     });
     expect(prismaClient.queryRaw).toHaveBeenCalledOnce();

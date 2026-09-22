@@ -182,7 +182,7 @@ describe("PUB-11 Sending row binding", () => {
     expect(within(row).queryByRole("button", { name: "Reassign" })).toBeNull();
   });
 
-  it("shows persisted reply time without fabricating a Triage destination", () => {
+  it("shows persisted reply time and accepted handoff without fabricating a Triage destination", () => {
     renderWithIntl(
       <MembersTable
         view={view(
@@ -201,7 +201,7 @@ describe("PUB-11 Sending row binding", () => {
     );
     const row = screen.getByRole("row", { name: /Synthetic candidate 1/u });
     expect(row).toHaveTextContent("Reply recorded");
-    expect(row).toHaveTextContent("Triage unavailable");
+    expect(row).toHaveTextContent("Reply received in Triage.");
     expect(within(row).queryByRole("link")).toBeNull();
   });
 

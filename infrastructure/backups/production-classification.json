@@ -386,7 +386,31 @@
       "disposition": "migration-recreated"
     },
     {
+      "name": "app.scoped_sending_adoption_checks",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.scoped_sending_adoption_receipts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.scoped_sending_calendar_amendments",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.scoped_sending_calendar_checks",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.scoped_sending_calendar_restorations",
+      "disposition": "exported"
+    },
+    {
       "name": "app.scoped_sending_campaign_bindings",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.scoped_sending_day_planning_repairs",
       "disposition": "exported"
     },
     {
@@ -395,6 +419,10 @@
     },
     {
       "name": "app.scoped_sending_enrollment_bindings",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.scoped_sending_generation_successors",
       "disposition": "exported"
     },
     {
@@ -455,6 +483,14 @@
     },
     {
       "name": "app.sending_inboxes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sending_mailbox_identity_alignment_receipts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sending_mailbox_identity_alignments",
       "disposition": "exported"
     },
     {
@@ -575,6 +611,10 @@
     },
     {
       "name": "app.triage_edge_cases",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.triage_reply_send_history_corrections",
       "disposition": "exported"
     },
     {

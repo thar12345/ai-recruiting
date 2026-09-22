@@ -211,6 +211,8 @@ values
 
 -- Only `current_version` and `launched_version` are deferred FKs, so every
 -- campaign is drafted first and its versions written after it.
+\ir fixtures/sending-mailbox-identity.psql
+
 insert into app.campaigns (
   id, company_id, role_id, status, current_version_id, created_by_member_id
 )
@@ -756,7 +758,7 @@ select is(
       '00000000-0000-4000-8000-0000000029f1'
     ) as blocked
   ),
-  array['sending_inbox', 'client_review', 'published_members'],
+  array['sending_inbox', 'client_review', 'published_members', 'sender_identity'],
   'a Role with no mailbox at all is blocked on having one'
 );
 

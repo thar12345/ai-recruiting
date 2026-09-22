@@ -101,13 +101,16 @@ connection. An unknown create settlement is retained as a durable fence and is
 reconciled before a later retry can reject changed launch admission or mark the
 transition failed. An exact durable ambiguous create remains loadable from its
 immutable serialization if a later provider observation truthfully downgrades
-mailbox warm-up; that path claims reconciliation-only and cannot create or
-mutate a provider campaign, while every perform claim still requires the full
-immediate readiness recheck.
+mailbox warm-up; that path cannot create another provider campaign. Read-only
+reconciliation may settle historical success without current readiness. A unique
+exact Draft differing only in safety switches may receive one corrective PATCH
+only after a fresh exact-fence readiness and applicable authority check; fresh
+readback must then verify every field. Missing switches remain unknown, and a
+refused or uncertain correction retains the original ambiguous create liability.
 
-`release-sends-v1` is now the sole checked lead-push worker. Every thirty
-minutes in the stored weekday window it recovers all unfinished batches before
-fresh demand, uses the release transaction's exact request hash for the ordered
+`release-sends-v1` is now the sole checked lead-push worker. It wakes every thirty
+minutes across all days and timezones, recovers unfinished batches before fresh
+demand, and enforces the stored weekday window and scoped authority in PostgreSQL. It uses the release transaction's exact request hash for the ordered
 control, rechecks connection/day/generation/suppression immediately before
 dispatch, and marks the dispatch boundary under the current fence. An expired
 pre-dispatch claim can be safely requeued; a marked or ambiguous claim remains
@@ -290,8 +293,11 @@ then arms workflows with the paired `TRIAGE_REPLY_DRILL_SEND_ID` and
 adapter loses its real 2xx response and times out through ordinary effect and
 history settlement. The at-most-thirty-minute window never opens unrelated
 sends when it expires. Production rejects the selector; absent settings retain
-ordinary gate behavior. This checked mechanism is not evidence the live drill
-passed. See [the staging procedure](docs/plans/scoped-sending-staging.md).
+ordinary gate behavior. The same exact-send drill is available with `APP_ENV=local`
+and a loopback worker database; it keeps the one-send fence, expiry and ordinary
+history reconciliation. The [local acceptance record](docs/plans/local-instantly-acceptance.md)
+records the completed September 22 live drill and remaining checks. Staging
+execution and its gate record remain open; see [the staging procedure](docs/plans/scoped-sending-staging.md).
 
 An active Member can request an exact Role-and-enrollment-bound Stop or resume an enrollment
 paused only because its mailbox was unusable. Both append scoped, immutable
@@ -1952,7 +1958,31 @@ A separate default-off `scoped_acceptance_v1` implementation is being verified
 for one campaign/mailbox, up to three frozen recipients and at most nine
 lifetime email obligations. It does not supply general capability evidence.
 Saved-copy approval while paused leaves client review pending; ordinary Resume
-must attest that exact version before positive work. No scoped grant or runtime
-has been activated. See the [implementation plan](docs/plans/scoped-sending-acceptance.md)
+must attest that exact version before positive work. A controlled local grant and
+runtime have been exercised; the [local acceptance record](docs/plans/local-instantly-acceptance.md)
+distinguishes confirmed delivery and TRI-17 evidence from unfinished checks. No
+hosted activation is claimed here. See the [implementation plan](docs/plans/scoped-sending-acceptance.md)
 and [proposed ADR 0008](docs/adr/0008-scoped-sending-acceptance.md) for the remaining
 integrated verification and release boundary.
+
+A subsequent human Pause/Resume can advance beyond the immutable grant's original
+generation. The additive generation-continuation implementation has passed
+isolated verification and was applied locally; ordinary UI Resume recorded the
+next generation without changing the original scope. Provider reactivation still
+waits for an approved open window. It appends a receipt
+inside the ordinary active-Member, current-version/CAS-checked Resume transaction,
+after an exact confirmed human Pause. It retains the original grant, copy,
+recipients, calendar, expiry, lifetime ceiling, counters and historical effects.
+Only its latest authorized generation may admit new positive work; workers cannot
+mint a continuation, reopen older generations or extend the calendar.
+
+The protected existing-campaign adoption path preserves a confirmed historical
+create and its external mapping. The operator first verifies the credential's
+current Instantly workspace; an absent local binding may be recorded once under
+an active Member pair, while a conflicting binding is refused. A sixty-second
+immutable check then pins the paused campaign, acknowledged provider copy and
+current intended copy separately. Two matching inactive reads bracket exhausted,
+empty lead, subsequence and sent/received history inventories. Approval binds the
+existing create receipt without inventing an earlier scoped admission. Prior
+send-capable dispatch, unresolved work, changed scope or expired evidence refuse
+adoption. Ordinary reviewed Resume updates that same campaign.

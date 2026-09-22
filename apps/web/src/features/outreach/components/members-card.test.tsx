@@ -1116,4 +1116,19 @@ describe("Enrichment's words on the row", () => {
     ).toBeVisible();
     expect(screen.queryByText(/^(Submitted|Declined) /u)).toBeNull();
   });
+
+  it("shows an accepted reply in Triage before a decision is made", () => {
+    render(
+      row({
+        sending: {
+          ...replied(null),
+          triage: "accepted",
+        } as MemberView["sending"],
+      }),
+    );
+    expect(screen.getAllByText("Reply received in Triage.")[0]).toBeVisible();
+    expect(
+      screen.queryByText("Reply recorded; Triage unavailable."),
+    ).not.toBeInTheDocument();
+  });
 });

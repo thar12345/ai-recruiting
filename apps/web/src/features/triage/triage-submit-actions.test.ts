@@ -330,6 +330,11 @@ describe("requestSubmitNoteDraftAction", () => {
   it.each([
     ["replayed", { status: "drafting" }, false],
     ["draft_in_progress", { status: "drafting" }, false],
+    [
+      "content_unavailable",
+      { reason: "could_not_finish", status: "failed" },
+      false,
+    ],
     ["no_profile_snapshot", { reason: "no_profile", status: "failed" }, false],
     [
       "prompt_unavailable",

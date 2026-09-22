@@ -83,6 +83,8 @@ insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email
 values(pg_temp.s20b(14),pg_temp.s20b(90),pg_temp.s20b(13),'sender',
   'sender@admission.example','Synthetic','Sender','Recruiter','ready',true,
   now()-interval '28 days',99,pg_temp.s20b(2),30);
+\ir fixtures/sending-mailbox-identity.psql
+
 insert into app.campaigns(id,company_id,role_id,created_by_member_id)
 values(pg_temp.s20b(11),pg_temp.s20b(13),pg_temp.s20b(12),pg_temp.s20b(1));
 insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,

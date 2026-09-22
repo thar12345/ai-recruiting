@@ -142,7 +142,11 @@ function barrier() {
 
 /** Synthetic durable-state model only. M9 must prove atomic SQL ownership,
  * uniqueness and mapping settlement; these maps are never a runtime adapter. */
-async function harness(kind: "launch" | "join" = "launch", inbox = 6) {
+async function harness(
+  kind: "launch" | "join" = "launch",
+  inbox = 6,
+  scoped = false,
+) {
   const frozen = await prepare(source(inbox), identity(kind, inbox));
   const intent = frozen.intent,
     events: string[] = [];
@@ -181,10 +185,15 @@ async function harness(kind: "launch" | "join" = "launch", inbox = 6) {
     ),
   };
   const controls: SendingControlStore = {
-    admit: vi.fn<SendingControlStore["admit"]>(async () => ({
-      outcome: "admitted",
-      admissionId: id(200),
-    })),
+    ...(scoped ? { admissionPolicy: "scoped_acceptance_v1" as const } : {}),
+    admit: vi.fn<SendingControlStore["admit"]>(async () => {
+      events.push("admit");
+      return {
+        outcome: "admitted",
+        admissionId: id(200),
+        validUntil: time + 10_000,
+      };
+    }),
     claim: vi.fn<SendingControlStore["claim"]>(async () => {
       events.push("claim");
       return receipt?.observation.resolution === "confirmed"
@@ -375,6 +384,46 @@ describe("Launch and later-ready join preparation", () => {
       expect(h.launch.recordSerialization).not.toHaveBeenCalled();
       expect(h.controls.claim).not.toHaveBeenCalled();
       expect(h.provider.createCampaign).not.toHaveBeenCalled();
+    },
+  );
+  it.each([null, 0, 60_000])(
+    "preserves definite adapter rejection with retryAfterMs %s",
+    async (retryAfterMs) => {
+      const h = await harness();
+      vi.mocked(h.provider.createCampaign).mockResolvedValue({
+        outcome: "rejected",
+        errorCode: "provider_http_429",
+        kind: "rate_limited",
+        retryable: true,
+        retryAfterMs,
+      });
+      expect(await h.run()).toMatchObject({
+        outcome: "settled",
+        resolution: "rejected_retryable",
+      });
+      expect(h.provider.readCampaign).not.toHaveBeenCalled();
+      expect(h.provider.listCampaigns).not.toHaveBeenCalled();
+    },
+  );
+  it.each([-1, Infinity, "1000", undefined])(
+    "retains ambiguity for malformed retryAfterMs %s",
+    async (retryAfterMs) => {
+      const h = await harness();
+      vi.mocked(h.provider.createCampaign).mockResolvedValue({
+        outcome: "rejected",
+        errorCode: "invalid",
+        kind: "invalid_request",
+        retryable: false,
+        retryAfterMs,
+      } as never);
+      vi.mocked(h.provider.listCampaigns).mockResolvedValue({
+        outcome: "ambiguous",
+        reasonCode: "unverified",
+      });
+      expect(await h.run()).toMatchObject({
+        outcome: "settled",
+        resolution: "ambiguous",
+      });
     },
   );
   it("separate ready-mailbox join intent does not recreate a prepared mailbox", async () => {
@@ -693,6 +742,7 @@ describe("uncertain create reconciliation", () => {
         outcome: "accepted",
         value: {
           ...snapshot(h.frozen),
+          evergreen: null,
           linkTracking: null,
           unsubscribeHeader: null,
         },
@@ -718,6 +768,7 @@ describe("uncertain create reconciliation", () => {
       "settle",
     ]);
     expect(h.recordReadbackMismatch).toHaveBeenCalledExactlyOnceWith([
+      "evergreen",
       "linkTracking",
       "unsubscribeHeader",
     ]);
@@ -726,6 +777,8 @@ describe("uncertain create reconciliation", () => {
   });
 
   it.each([
+    { evergreen: null, linkTracking: null, unsubscribeHeader: null },
+    { evergreen: true, linkTracking: false, unsubscribeHeader: false },
     { linkTracking: null, unsubscribeHeader: null },
     { linkTracking: true, unsubscribeHeader: true },
   ])(
@@ -762,9 +815,13 @@ describe("uncertain create reconciliation", () => {
     expect(h.provider.readCampaign).toHaveBeenCalledTimes(1);
   });
 
-  it("never mutates a draft from a reconciliation-only claim", async () => {
+  it("preserves the original ambiguity when current readiness refuses draft repair", async () => {
     const h = await harness();
     h.reconcileOnly();
+    vi.mocked(h.controls.recheck).mockResolvedValue({
+      outcome: "blocked",
+      reason: "held",
+    });
     vi.mocked(h.provider.readCampaign).mockResolvedValue({
       outcome: "accepted",
       value: { ...snapshot(h.frozen), linkTracking: null },
@@ -772,6 +829,126 @@ describe("uncertain create reconciliation", () => {
 
     expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
     expect(h.provider.createCampaign).not.toHaveBeenCalled();
+    expect(h.provider.updateCampaignSequence).not.toHaveBeenCalled();
+    expect(h.controls.settle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        observation: expect.objectContaining({ resolution: "ambiguous" }),
+      }),
+    );
+  });
+
+  it.each([false, true])(
+    "repairs an identified draft only after fresh authority (scoped=%s)",
+    async (scoped) => {
+      const h = await harness("launch", 6, scoped);
+      h.reconcileOnly();
+      vi.mocked(h.provider.readCampaign).mockResolvedValueOnce({
+        outcome: "accepted",
+        value: {
+          ...snapshot(h.frozen),
+          evergreen: null,
+          linkTracking: null,
+          unsubscribeHeader: null,
+        },
+      });
+      expect(await h.run()).toMatchObject({ resolution: "confirmed" });
+      expect(h.provider.createCampaign).not.toHaveBeenCalled();
+      expect(h.provider.updateCampaignSequence).toHaveBeenCalledExactlyOnceWith(
+        { campaignId: id(90), copy: h.frozen.createInput.copy },
+        expect.objectContaining({
+          deadline: new Date(initialTime + (scoped ? 10_000 : 20_000)),
+        }),
+      );
+      expect(h.events).toEqual([
+        "load",
+        "serialise",
+        "claim",
+        "list",
+        "recheck",
+        ...(scoped ? ["admit"] : []),
+        "update",
+        "read",
+        "settle",
+      ]);
+      expect(h.controls.admit).toHaveBeenCalledTimes(scoped ? 1 : 0);
+    },
+  );
+
+  it.each([
+    "authorization_revoked",
+    "stale_control",
+    "authorization_expired",
+  ] as const)(
+    "retains prior ambiguity when repair admission denies %s",
+    async (reason) => {
+      const h = await harness("launch", 6, true);
+      h.reconcileOnly();
+      vi.mocked(h.provider.readCampaign).mockResolvedValue({
+        outcome: "accepted",
+        value: { ...snapshot(h.frozen), evergreen: null },
+      });
+      vi.mocked(h.controls.admit).mockResolvedValue({
+        outcome: "denied",
+        reason,
+      });
+      expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+      expect(h.provider.createCampaign).not.toHaveBeenCalled();
+      expect(h.provider.updateCampaignSequence).not.toHaveBeenCalled();
+      expect(h.controls.settle).toHaveBeenCalledWith(
+        expect.objectContaining({
+          observation: expect.objectContaining({ resolution: "ambiguous" }),
+        }),
+      );
+    },
+  );
+
+  it("does not extend the recovery deadline while awaiting admission", async () => {
+    const h = await harness("launch", 6, true);
+    h.reconcileOnly();
+    vi.mocked(h.provider.readCampaign).mockResolvedValue({
+      outcome: "accepted",
+      value: { ...snapshot(h.frozen), evergreen: null },
+    });
+    vi.mocked(h.controls.admit).mockImplementation(async () => {
+      h.advance(30_000);
+      return {
+        outcome: "admitted",
+        admissionId: id(200),
+        validUntil: initialTime + 60_000,
+      };
+    });
+    expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+    expect(h.provider.updateCampaignSequence).not.toHaveBeenCalled();
+    expect(h.provider.createCampaign).not.toHaveBeenCalled();
+  });
+
+  it("keeps a lost corrective PATCH response ambiguous and recovers by readback without recreating", async () => {
+    const h = await harness();
+    h.reconcileOnly();
+    vi.mocked(h.provider.readCampaign).mockResolvedValueOnce({
+      outcome: "accepted",
+      value: { ...snapshot(h.frozen), evergreen: null },
+    });
+    vi.mocked(h.provider.updateCampaignSequence).mockRejectedValueOnce(
+      new Error("response lost"),
+    );
+    expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+    expect(await h.run()).toMatchObject({ resolution: "confirmed" });
+    expect(h.provider.updateCampaignSequence).toHaveBeenCalledTimes(1);
+    expect(h.controls.recheck).toHaveBeenCalledTimes(1);
+    expect(h.provider.createCampaign).not.toHaveBeenCalled();
+  });
+
+  it("does not request repair authority when an inactive draft has different copy", async () => {
+    const h = await harness("launch", 6, true);
+    h.reconcileOnly();
+    vi.mocked(h.provider.readCampaign).mockResolvedValue({
+      outcome: "accepted",
+      value: { ...snapshot(h.frozen), evergreen: null, sequences: null },
+    });
+    expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+    expect(h.controls.recheck).not.toHaveBeenCalled();
+    expect(h.controls.admit).not.toHaveBeenCalled();
     expect(h.provider.updateCampaignSequence).not.toHaveBeenCalled();
   });
 

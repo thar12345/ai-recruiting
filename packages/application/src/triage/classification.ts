@@ -183,6 +183,7 @@ export const requestReplyClassificationRefusals = Object.freeze([
   "not_enabled",
   "not_found",
   "prompt_unavailable",
+  "publication_failed",
   "reply_unmatched",
   "retry_limit_reached",
 ] as const);
@@ -222,7 +223,9 @@ export interface ReplyClassificationJobStorePort {
 /**
  * `private.list_replies_due_for_classification`: accepted, matched replies
  * whose content is available and which only a new request can move --
- * `awaiting_content`, and `not_enabled` once the gate is on. Oldest first.
+ * `awaiting_content`, and `not_enabled` once the gate is on. Also includes exact
+ * unpublished terminal classification jobs for recovery, even with the gate off.
+ * That recovery returns `publication_failed` and queues no successor. Oldest first.
  */
 export type ListRepliesDueForClassificationQuery = Readonly<{
   classifierEnabled: boolean;

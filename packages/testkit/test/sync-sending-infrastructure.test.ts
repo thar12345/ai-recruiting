@@ -454,6 +454,30 @@ describe("syncSendingInfrastructure", () => {
     expect(store.domains.get(domainId)?.status).toBe("provisioning");
   });
 
+  it("does not confirm ambiguous configuration from warm-up when the account identity still differs", async () => {
+    await provisioned(secondId, secondEmail);
+    report();
+    provider.script("configureMailbox", {
+      outcome: "ambiguous",
+      reasonCode: "provider_timeout",
+    });
+    provider.script("readMailboxes", {
+      outcome: "accepted",
+      value: [observation({ lastName: "Different" })],
+    });
+
+    const result = await run();
+
+    expect(result.configured).toBe(0);
+    expect(store.inboxes.get(firstId)?.providerMappingId).toBeNull();
+    expect(
+      providerCalls().filter((call) => call === "configureMailbox"),
+    ).toHaveLength(1);
+    expect(telemetry.named("sending_sync_effect")).toEqual([
+      expect.objectContaining({ outcome: "reconciled_absent" }),
+    ]);
+  });
+
   it("holds the claim, alerts once, and records nothing when warm-up stays pending", async () => {
     await provisioned(secondId, secondEmail);
     report();

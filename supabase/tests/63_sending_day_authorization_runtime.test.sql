@@ -5,8 +5,8 @@ grant provena_worker to postgres with inherit false, set true;
 
 select is(
   (select revision from app.schema_revisions order by revision desc limit 1),
-  '20260920150000',
-  'the database head includes F13''s judgement scoring after F12''s web_search tool after F11''s find_companies tool after F10''s explore_values tool after F9''s preview_people tool after scoped Sending authority and durable stop recovery after the Triage reply send ambiguity dwell after F8''s resolve tool after F7 code-signal ranking after one bounded sourcing run''s execution after the gate-free Triage reply send sweep and the per-outcome closing chip sets, bounds the shared history cooldown and derives the Triage admission deadline from the database clock, and includes shared Triage/Sending endpoint admission and cooldown, boolean evidence for unobserved sending generations, the enrollment control read-back millisecond fix, the Triage pre-staging hardening, the reply composer sender address, the submission note prompt activation, the Triage outcome on Members rows, Triage reply sends, the reply classification prompt activation, Triage decisions and submission, late reply content attachment and the receiving-mailbox unmatched count after the Sourcing workspace read and strategy edit, the removal of the Strategy and Sourcing lanes, Triage intake and inbox, the extracted reply stop cascade, shared Sending history admission, remaining-plan recovery and attribution, Company primary-domain identity, and ambiguous-launch recovery'
+  '20260921150000',
+  'the database head includes scoped adoption of an existing inactive campaign after F13''s judgement scoring after F12''s web_search tool after F11''s find_companies tool after F10''s explore_values tool after F9''s preview_people tool after scoped Sending authority and durable stop recovery after the Triage reply send ambiguity dwell after F8''s resolve tool after F7 code-signal ranking after one bounded sourcing run''s execution after the gate-free Triage reply send sweep and the per-outcome closing chip sets, bounds the shared history cooldown and derives the Triage admission deadline from the database clock, and includes shared Triage/Sending endpoint admission and cooldown, boolean evidence for unobserved sending generations, the enrollment control read-back millisecond fix, the Triage pre-staging hardening, the reply composer sender address, the submission note prompt activation, the Triage outcome on Members rows, Triage reply sends, the reply classification prompt activation, Triage decisions and submission, late reply content attachment and the receiving-mailbox unmatched count after the Sourcing workspace read and strategy edit, the removal of the Strategy and Sourcing lanes, Triage intake and inbox, the extracted reply stop cascade, shared Sending history admission, remaining-plan recovery and attribution, Company primary-domain identity, and ambiguous-launch recovery'
 );
 
 select is(
@@ -130,6 +130,11 @@ insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email
   (pg_temp.s7(61),pg_temp.s7(51),pg_temp.s7(21),'sender',
     'sender@snd07.example'::extensions.citext,'Synthetic','Sender','Recruiter','ready',true,
     timestamptz '2026-08-01 00:00:00+00',99,pg_temp.s7(41),30);
+-- Synthetic matching account proof, independent from this lane's day clock.
+set local role provena_worker;
+select private.record_sending_inbox_provisioned(pg_temp.s7(61),'sender@snd07.example');
+set local role provena_migrator;
+select private.record_sending_mailbox_identity_observation(i.id,i.identity_revision,i.provider_mapping_id,i.email::text,i.first_name,i.last_name,clock_timestamp()) from app.sending_inboxes i where i.id=pg_temp.s7(61);
 insert into app.campaigns(id,company_id,role_id,created_by_member_id) values
   (pg_temp.s7(71),pg_temp.s7(21),pg_temp.s7(31),pg_temp.s7(11));
 insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,

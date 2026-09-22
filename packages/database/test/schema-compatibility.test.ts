@@ -13,61 +13,42 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("requires scoped Sending workers while retaining the current Sourcing web floor", () => {
-    // F6 adds `request_sourcing_run`, `claim_sourcing_run`,
-    // `persist_sourcing_run_chunk`, `complete_sourcing_run`,
-    // `fail_sourcing_run`, `dead_letter_sourcing_run` and the recreated
-    // `load_sourcing_workspace`/new `load_sourcing_run_results_page`. Both
-    // the web app (request + results page) and the worker (the five doors)
-    // now depend on this migration, so both floors and the head all raise
-    // to it together.
-    //
-    // F7 (PRO-257) drops and recreates `load_sourcing_run_results_page`
-    // again (match_rank keyset, matchScore/signalScores on each row) and
-    // rewrites `persist_sourcing_run_chunk` to validate and write the same
-    // three columns, so both floors and the head raise once more.
-    //
-    // F8 (PRO-258) adds the two worker-only resolve-tool doors and recreates
-    // `load_sourcing_workspace` for the new `progressDetail` projection, so
-    // both floors and the head raise again to the revision it replaces.
-    //
-    // The ambiguity-dwell revision then raises the head alone: it widens one
-    // check constraint with a code only its own new sweep writes, and that
-    // sweep is a door only a newer worker calls, so neither runtime window
-    // moves with it.
-    //
-    // Scoped Sending acceptance raises the head again and, with it, the
-    // worker floor and the revision's own stored minimum: its doors are
-    // worker-only, so the web floor stays where the Sourcing work left it.
-    //
-    // F9 (PRO-259) reshapes `record_sourcing_chat_turn_progress` (credits)
-    // and `complete_sourcing_chat_turn` (preview) and recreates
-    // `load_sourcing_workspace` again for the new `preview` projection, so
-    // both floors and the head raise once more.
-    //
-    // F10 (PRO-260) widens `record_sourcing_chat_turn_progress`'s accepted
-    // label set with `exploring_values`, so both floors and the head raise
-    // once more.
-    //
-    // F11 (PRO-261) widens `record_sourcing_chat_turn_progress`'s accepted
-    // label set again with `finding_companies`, so both floors and the head
-    // raise once more.
-    //
-    // F12 (PRO-262) reshapes `complete_sourcing_chat_turn` (web_sources) and
-    // recreates `load_sourcing_workspace` again for the new `webSources`
-    // projection, so both floors and the head raise once more.
-    //
-    // F13 (PRO-263) widens `complete_sourcing_run`'s return outcome set (a
-    // new "evaluating" value) and reshapes `load_sourcing_run_results_page`
-    // (judgementCriteriaCount, tier, rankingReason, fullyScored). Older
-    // runtime code reading either result would fail closed rather than
-    // silently misreading it, so both floors and the head raise to this
-    // revision itself.
-    expect(MAX_SCHEMA_REVISION).toBe("20260920150000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260920150000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260920150000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260920150000");
+  it("requires controlled draft-input and classification-publication outcomes for both runtimes", () => {
+    // Draft request, claim, and state readers must decode the new outcomes.
+    expect(MAX_SCHEMA_REVISION).toBe("20260921150000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260921150000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260921150000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260921150000");
   });
+  it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
+    "requires draft-input contracts for runtime %s and accepts later additive changes",
+    (runtimeMinimum) => {
+      for (const currentRevision of [
+        "20260920150000",
+        "20260921010000",
+        "20260921095000",
+        "20260921130000",
+        "20260921140000",
+      ]) {
+        expect(
+          evaluateSchemaCompatibility(
+            { currentRevision, minimumRuntimeRevision: "20260920150000" },
+            runtimeMinimum,
+          ).status,
+        ).toBe("incompatible");
+      }
+      for (const currentRevision of [runtimeMinimum, MAX_SCHEMA_REVISION]) {
+        expect(
+          evaluateSchemaCompatibility(
+            { currentRevision, minimumRuntimeRevision: runtimeMinimum },
+            runtimeMinimum,
+          ).status,
+        ).toBe(
+          currentRevision < runtimeMinimum ? "incompatible" : "compatible",
+        );
+      }
+    },
+  );
   it.each([
     {
       currentRevision: MIN_SCHEMA_REVISION,

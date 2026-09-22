@@ -430,9 +430,35 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum, both runtime minimums and the database compatibility
-floor are all `20260920150000`, F13's (PRO-263) `sourcing_profile_judgement`
-revision: it widens `complete_sourcing_run`'s return outcome set (a new
+The checked maximum and web, worker, and database compatibility floors are
+`20260921150000`. Its Triage recovery pass settles an exact pending or expired
+classification job whose own publication ended terminally, retaining the
+outbox failure and source history. `publication_failed` queues no AI successor;
+the visible failure permits a Member to Classify again. Live claims, healthy
+publication retries, and human labels remain protected.
+
+Revision `20260921140000` filters unavailable and correction-marked
+messages from new and legacy drafting inputs without rewriting source history.
+A missing required latest reply returns controlled `content_unavailable` or
+`input_unavailable` outcomes, and a claimed job records
+`message_draft_input_unavailable` before any AI call. These strict decoder
+additions require the matching runtime. Revision `20260921110000` introduced
+the retryable `triage_reply_pending` send-reducer result while an exact Triage
+reply receipt is unresolved.
+Revision `20260921120000` adds an append-only Triage history correction receipt.
+The protected operator command can reverse one proven duplicate sequence debit
+and the thread projection omits only its receipt-bound duplicate Message. The
+original observation, delivery event and Message remain retained; it creates no
+send or sequence execution. That revision kept the existing web and worker floors unchanged.
+
+Revision `20260921130000` adds immutable scoped generation-successor receipts
+inside the existing human Resume transaction after an exact confirmed Pause.
+Authority and admission use the latest authorized generation while the original
+grant, frozen copy/members, calendar/expiry and lifetime counters stay unchanged.
+That revision retained worker and web floors `20260921110000` and `20260921100000`; revision `20260921140000` supersedes both.
+
+The prior shared floor was `20260920150000`, F13's (PRO-263)
+`sourcing_profile_judgement` revision: it widens `complete_sourcing_run`'s return outcome set (a new
 `evaluating` value) and reshapes `load_sourcing_run_results_page`
 (`judgementCriteriaCount`, `tier`, `rankingReason`, `fullyScored`), both doors
 either runtime calling the older shape would misread, so it raises the floor
@@ -449,6 +475,106 @@ merged base rather than the resolve-tool floor it inherited. Each reshapes a
 door both runtimes call -- the progress and completion writers and
 `load_sourcing_workspace`'s projection -- so each carries both windows forward
 to itself and raises the stored floor to the revision it replaces.
+
+The additive existing-campaign adoption revision `20260921010000` adds two
+append-only, default-deny ledgers: `scoped_sending_adoption_checks` retains the
+operator, exact scope hash, immutable provider snapshot and at-most-sixty-second
+lease; `scoped_sending_adoption_receipts` associates one verified observation
+with one granted scope. Both are included in the backup projection. Only the
+release operator can prepare/finalize adoption, bind an absent workspace after a
+truthful current-workspace read, or consume/report the shared history budget.
+The ordinary grant door still refuses an existing mapping. Adoption requires a
+paused, never-sent campaign with its original confirmed create receipt, no
+unresolved dispatch and complete empty provider inventories. It preserves that
+receipt rather than fabricating prior scoped admission. Existing web and worker
+minimums and the database floor remain `20260920150000`; only the compatible
+maximum advances. No running runtime depends on the new operator doors.
+
+The additive follow-up `20260921020000` narrows workspace bootstrap's unresolved
+effect check to the adopted campaign. Processing effects proven by exact
+canonical effect keys and durable transition, release-batch or enrollment-control
+relations to belong to another campaign remain unchanged and do not block this
+identity write. A missing or ambiguous owner, an effect owned by the target, or
+an unsettled target control still refuses bootstrap. The global checks for
+existing grants, release authorizations and capability evidence remain in place.
+This migration adds no tables and retains every runtime minimum and database
+floor; it neither settles historical liabilities nor grants sending permission.
+
+The additive calendar revision `20260921030000` adds three append-only backup
+tables: `scoped_sending_calendar_checks`, `scoped_sending_calendar_amendments`
+and `scoped_sending_calendar_restorations`. One short-lived, freshly observed
+pre-dispatch check can amend an existing grant's three calendar dates to
+`Asia/Tokyo` without changing its recipients, copy, generation, daily ceilings
+or lifetime liability. The original grant and days remain immutable; the
+canonical authority read projects the amendment's policy, windows and earlier
+expiry. Separate `calendar_close` obligations preserve the original stops while
+adding cleanup at the amended closes. The global policy changes only its timezone
+and audit metadata. The worker's expiry recovery restores the prior timezone
+only while the policy still exactly matches the recorded temporary state; a
+conflict preserves intervening edits and does not prevent independent stop
+recovery. Restoration never reopens the original grant's later window. Runtime
+minimums and the database floor remain `20260920150000`.
+
+The additive work-discovery correction `20260921040000` retains explicit outbox
+identity for launch/join and resolves ordinary provider commands through their
+canonical aggregate and event envelope. Normal Resume can therefore be discovered
+when its transition has no direct outbox pointer. Missing, mismatched or ambiguous
+canonical events remain unavailable. Positive work still requires current scoped
+authority and generation; pause/halt cleanup stays independently discoverable.
+The updated worker decoder accepts all seven supported transition kinds. Older
+four-kind decoders refuse the expanded result, so this correction requires the
+matching worker for functional rollout; retaining the existing compatibility
+floors does not establish hosted readiness. No tables or backup classes change.
+
+The day-planning correction `20260921050000` caps a new scoped mailbox ledger
+by the grant's approved daily ceiling. It also records a guarded decrease of an
+unused oversized ledger in the append-only, backup-classified
+`scoped_sending_day_planning_repairs` table. A proven undispatched day intent can
+be superseded and replaced without erasing its history. The day-intent partial
+unique index excludes superseded rows, and canonical lookups exclude them too.
+The application model applies the same scoped ceiling before comparing its
+plan with the database ledger. This repairs planning mismatches without raising
+the approved daily or lifetime liability, changing recipients, or treating an
+ambiguous provider effect as undispatched. Compatibility minimums remain
+`20260920150000`; use the matching worker model with this database correction.
+
+The Completed-state correction `20260921060000` preserves normalized active
+state for an automatically completed provider campaign only when it was already
+live, remains desired-active at the current observed generation, and has a
+current confirmed sending window with no configuration drift. This permits the
+ordinary bounded release path to add leads after an empty campaign auto-completes;
+it does not issue another activation or treat every Completed campaign as active.
+Other Completed observations remain stopped. A desired-paused Completed campaign
+still requires stop handling. The correction adds no tables or backup classes,
+and all compatibility minimums remain `20260920150000`.
+
+The redundant-activation correction `20260921070000` lets ordinary day
+completion retire an untouched queued activation only when an earlier confirmed
+activation already proves the exact current campaign, generation, copy, policy,
+allowance and sending day. The current observed campaign and confirmed window
+must still match. Any claim, dispatch, effect, settlement receipt or earlier
+unsettled control prevents retirement. The original request becomes abandoned,
+its settlement fields remain null, and an audit records the proving activation.
+This neither manufactures a provider receipt nor permits retrying ambiguous
+work. The helper is internal-only; there are no new tables, backup classes or
+compatibility minimums.
+
+The follow-up `20260921080000` retains every historical settlement receipt while
+allowing that same retirement when all receipts prove exactly
+`not_dispatched` resolution and reason, `evidence_only` projection, and a null
+external ID. The original blanket receipt refusal correctly blocked this
+known-safe retry history. A single uncertain, positive, rejected or malformed
+receipt still prevents retirement, as does any remaining provider effect. All
+other exact-current and confirmed-predecessor checks remain unchanged. This
+changes no tables, ACLs, backup classes or compatibility minimums.
+
+The Triage visibility amendment `20260921095000` applies one internal latest-reply
+predicate to inbox rows, tab counts and the navigation badge. Unlabelled replies
+awaiting intake or queued/running classification are hidden until a label or
+controlled recovery state exists. Existing labels, Unmatched replies and
+failed/not-enabled/awaiting-content states remain visible. No classification
+work, records, direct thread access or member authorization is changed. The
+migration adds no tables and preserves all runtime minimums at `20260920150000`.
 
 The scoped Sending acceptance revision `20260920010000` adds ten immutable,
 default-deny scope, binding, admission and stop-obligation tables, all included

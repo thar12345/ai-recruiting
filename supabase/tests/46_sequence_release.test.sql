@@ -167,6 +167,8 @@ insert into app.sending_inboxes(id, sending_domain_id, company_id, local_part, e
     'sam@m10-b1.example'::extensions.citext, 'Sam', 'Fixture', 'Head of Talent', 'ready', true,
     now() - interval '500 hours', 99, pg_temp.m10(51));
 
+\ir fixtures/sending-mailbox-identity.psql
+
 insert into app.campaigns(id, company_id, role_id, created_by_member_id) values
   (pg_temp.m10(71), pg_temp.m10(21), pg_temp.m10(31), pg_temp.m10(11)),
   (pg_temp.m10(72), pg_temp.m10(21), pg_temp.m10(32), pg_temp.m10(11)),

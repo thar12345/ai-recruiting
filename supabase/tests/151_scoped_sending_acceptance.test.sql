@@ -12,8 +12,8 @@ create temporary table scoped_results(name text primary key,value jsonb) on comm
 grant select,insert,update on scoped_results to provena_web,provena_worker,provena_migrator,provena_release_operator;
 
 select is((select count(*)::integer from pg_catalog.pg_class
- where relnamespace='app'::regnamespace and relname like 'scoped_sending_%' and relkind='r' and relrowsecurity),10,
- 'all ten scoped ledgers have default-deny RLS');
+ where relnamespace='app'::regnamespace and relname like 'scoped_sending_%' and relkind='r' and relrowsecurity),17,
+ 'all seventeen scoped ledgers have default-deny RLS');
 select ok(not exists(select 1 from pg_catalog.pg_class relation
  cross join unnest(array['public','anon','authenticated','service_role','provena_web','provena_worker','provena_release_operator']) caller(name)
  where relation.relnamespace='app'::regnamespace and relation.relname like 'scoped_sending_%' and relation.relkind='r'
@@ -22,8 +22,8 @@ select ok(not exists(select 1 from pg_catalog.pg_class relation
 select is((select count(*)::integer from pg_catalog.pg_class relation
  where relation.relnamespace='app'::regnamespace and relation.relname like 'scoped_sending_%' and relation.relkind='r'
  and has_table_privilege('provena_backup',relation.oid,'SELECT')
- and not has_table_privilege('provena_backup',relation.oid,'INSERT,UPDATE,DELETE')),10,
- 'backup may restore all ten ledgers through its read-only export');
+ and not has_table_privilege('provena_backup',relation.oid,'INSERT,UPDATE,DELETE')),17,
+ 'backup may restore all seventeen ledgers through its read-only export');
 select ok(not exists(select 1 from (values
  ('private.recheck_sending_launch_control_pre_scoped(uuid,uuid,bigint,uuid,bigint)'),
  ('private.recheck_sending_day_control_pre_scoped(uuid,uuid,bigint,uuid,bigint)'),
@@ -200,6 +200,13 @@ select is(pg_temp.scoped_health_case('duplicate'),'{"prepare":"ready","deadlineB
 select is(pg_temp.scoped_health_case('replay'),'{"prepare":"ready","deadlineBounded":true,"finish":"recorded","replay":"refused","freshened":true,"noGrant":true,"noCapabilities":true,"leaseConsumed":true,"canonicalStatus":"connected"}'::jsonb,
  'consumed probe cannot replay a later health timestamp');
 
+-- This lane injects a matching synthetic account observation; identity drift is covered by162.
+set local role provena_worker;
+select private.record_sending_inbox_provisioned(pg_temp.ss(22),'selected@scoped.example.test');
+select private.record_sending_inbox_provisioned(pg_temp.ss(23),'other@scoped.example.test');
+set local role provena_migrator;
+select private.record_sending_mailbox_identity_observation(i.id,i.identity_revision,i.provider_mapping_id,i.email::text,i.first_name,i.last_name,clock_timestamp())
+ from app.sending_inboxes i where i.id in(pg_temp.ss(22),pg_temp.ss(23));
 set local role provena_release_operator;
 select is(private.approve_scoped_sending_grant('[]',pg_temp.ss(2),pg_temp.ss(1),pg_temp.ss(60),pg_temp.ss(61))->>'outcome','refused','malformed approval writes no intent');
 insert into scoped_results select 'wrong-actor',private.approve_scoped_sending_grant(value,pg_temp.ss(2),pg_temp.ss(99),pg_temp.ss(60),pg_temp.ss(61)) from scoped_results where name='scope';

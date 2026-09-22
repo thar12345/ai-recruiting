@@ -62,6 +62,7 @@ function databaseHandle(
     loadNextScopedSendingDayControl: vi.fn(),
     admitScopedSendingControl: vi.fn(),
     listScopedSendingDayRenewals: vi.fn(),
+    restoreExpiredScopedSendingCalendar: vi.fn(),
     listScopedSendingStops: vi.fn(),
     loadScopedSendingStopControl: vi.fn(),
     claimScopedSendingStopControl: vi.fn(),
@@ -252,6 +253,9 @@ function databaseHandle(
     listMailboxesForSync: vi.fn().mockResolvedValue([]),
     loadProviderConnectionStatus: vi.fn().mockResolvedValue(null),
     recordProviderConnectionProbe: vi.fn().mockResolvedValue(undefined),
+    recordSendingMailboxIdentityObservation: vi
+      .fn()
+      .mockResolvedValue("verified"),
     recordSendingInboxObservation: vi.fn().mockResolvedValue({
       domainStatus: "requested",
       inboxStatus: "not_started",

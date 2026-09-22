@@ -1595,6 +1595,102 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 217"]),
     version: "20260920150000",
   }),
+  Object.freeze({
+    filename: "20260921010000_adopt_existing_scoped_sending_campaign.sql",
+    name: "adopt_existing_scoped_sending_campaign",
+    statements: Object.freeze(["select 218"]),
+    version: "20260921010000",
+  }),
+  Object.freeze({
+    filename: "20260921020000_scope_adoption_workspace_effect_checks.sql",
+    name: "scope_adoption_workspace_effect_checks",
+    statements: Object.freeze(["select 219"]),
+    version: "20260921020000",
+  }),
+  Object.freeze({
+    filename: "20260921030000_amend_scoped_sending_calendar.sql",
+    name: "amend_scoped_sending_calendar",
+    statements: Object.freeze(["select 220"]),
+    version: "20260921030000",
+  }),
+  Object.freeze({
+    filename: "20260921040000_fix_scoped_sending_work_discovery.sql",
+    name: "fix_scoped_sending_work_discovery",
+    statements: Object.freeze(["select 221"]),
+    version: "20260921040000",
+  }),
+  Object.freeze({
+    filename: "20260921050000_bound_scoped_sending_day_planning.sql",
+    name: "bound_scoped_sending_day_planning",
+    statements: Object.freeze(["select 222"]),
+    version: "20260921050000",
+  }),
+  Object.freeze({
+    filename: "20260921060000_normalize_current_completed_sending_campaign.sql",
+    name: "normalize_current_completed_sending_campaign",
+    statements: Object.freeze(["select 223"]),
+    version: "20260921060000",
+  }),
+  Object.freeze({
+    filename: "20260921070000_retire_redundant_undispatched_day_activation.sql",
+    name: "retire_redundant_undispatched_day_activation",
+    statements: Object.freeze(["select 224"]),
+    version: "20260921070000",
+  }),
+  Object.freeze({
+    filename: "20260921080000_preserve_no_dispatch_activation_history.sql",
+    name: "preserve_no_dispatch_activation_history",
+    statements: Object.freeze(["select 225"]),
+    version: "20260921080000",
+  }),
+  Object.freeze({
+    filename: "20260921090000_campaign_copy_sender_safe_prompt.sql",
+    name: "campaign_copy_sender_safe_prompt",
+    statements: Object.freeze(["select 226"]),
+    version: "20260921090000",
+  }),
+  Object.freeze({
+    filename: "20260921095000_hide_pending_triage_classification.sql",
+    name: "hide_pending_triage_classification",
+    statements: Object.freeze(["select 227"]),
+    version: "20260921095000",
+  }),
+  Object.freeze({
+    filename: "20260921100000_verify_sending_mailbox_identity.sql",
+    name: "verify_sending_mailbox_identity",
+    statements: Object.freeze(["select 228"]),
+    version: "20260921100000",
+  }),
+  Object.freeze({
+    filename: "20260921110000_exclude_triage_replies_from_sequence_history.sql",
+    name: "exclude_triage_replies_from_sequence_history",
+    statements: Object.freeze(["select 229"]),
+    version: "20260921110000",
+  }),
+  Object.freeze({
+    filename: "20260921120000_correct_triage_reply_sequence_history.sql",
+    name: "correct_triage_reply_sequence_history",
+    statements: Object.freeze(["select 230"]),
+    version: "20260921120000",
+  }),
+  Object.freeze({
+    filename: "20260921130000_continue_scoped_sending_after_human_pause.sql",
+    name: "continue_scoped_sending_after_human_pause",
+    statements: Object.freeze(["select 231"]),
+    version: "20260921130000",
+  }),
+  Object.freeze({
+    filename: "20260921140000_filter_unusable_message_draft_sources.sql",
+    name: "filter_unusable_message_draft_sources",
+    statements: Object.freeze(["select 232"]),
+    version: "20260921140000",
+  }),
+  Object.freeze({
+    filename: "20260921150000_recover_unpublished_reply_classification.sql",
+    name: "recover_unpublished_reply_classification",
+    statements: Object.freeze(["select 233"]),
+    version: "20260921150000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.

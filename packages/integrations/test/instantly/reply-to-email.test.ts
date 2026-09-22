@@ -78,7 +78,10 @@ describe("replyToEmail", () => {
       eaccount: mailbox,
       reply_to_uuid: inboundId,
       subject: "Re: A Staff role at Warp",
-      body: { text: bodyText },
+      body: {
+        text: bodyText,
+        html: "Happy to share more about the team.<br/><br/>Sam Lee<br/>Head of Talent @ Warp",
+      },
     });
     expect(events).toStrictEqual([
       expect.objectContaining({
@@ -88,6 +91,27 @@ describe("replyToEmail", () => {
         statusBucket: "http_2xx",
       }),
     ]);
+  });
+
+  it("preserves blank lines and signature lines as escaped HTML without changing the plain text", async () => {
+    const { port, requests } = harness(() =>
+      jsonResponse({
+        id: emailId,
+        thread_id: threadId,
+        message_id: "<reply-format@example.test>",
+      }),
+    );
+    const text =
+      "Hi Sam,\r\n\r\nR&D uses < and >; \"quoted\" & 'literal'.\r\n\r\nSam Lee\r\nHead of Talent @ Warp";
+    await expect(
+      port.replyToEmail({ ...request, bodyText: text }),
+    ).resolves.toMatchObject({ outcome: "accepted" });
+    expect(requests[0]?.body).toMatchObject({
+      body: {
+        text,
+        html: "Hi Sam,<br/><br/>R&amp;D uses &lt; and &gt;; &quot;quoted&quot; &amp; &#39;literal&#39;.<br/><br/>Sam Lee<br/>Head of Talent @ Warp",
+      },
+    });
   });
 
   it.each([

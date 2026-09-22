@@ -2,13 +2,13 @@
 
 | Field                    | Value                                                                                                     |
 | ------------------------ | --------------------------------------------------------------------------------------------------------- |
-| Status                   | `Active` — implementation in progress; no activation                                                      |
+| Status                   | `Active` — local continuation applied; next-window activation and remaining checks pending                |
 | Owner                    | Sending engineering; integration and operational rollout owned by the root QA session                     |
 | Tracking                 | [Sending QA PR #542](https://github.com/provena-eng/provena-os/pull/542)                                  |
 | Target                   | One existing Role's normal CPL sending journey with explicit bounded authority                            |
 | Target branch            | `feat/sending-staging-acceptance`; current main integrated                                                |
 | Verified repository base | `aa53fe7d`                                                                                                |
-| Last verified            | `2026-09-19`                                                                                              |
+| Last verified            | `2026-09-22`                                                                                              |
 | Review cadence           | Before implementation, after integrating the updated PR #514/#516 ancestry, and before runtime activation |
 
 ## Outcome
@@ -32,7 +32,39 @@ This introduces a distinct production-supported scoped policy. It does not
 assert that the broader provider capability suite passed. This document itself
 grants no authority and changes no runtime, provider state or database row.
 
-## Current evidence and gaps
+## September 22 local continuation checkpoint
+
+Controlled local scope has now produced real delivery and a completed TRI-17
+ambiguous-response drill; [the local acceptance record](local-instantly-acceptance.md)
+holds the exact evidence and remaining checks. The September 19 observations
+below remain historical and do not describe the current local runtime. This does
+not establish hosted activation or general provider capability evidence.
+
+The ordinary Resume initially hit the immutable grant's generation fence.
+Additive migration `20260921130000` passed isolated validation, was applied locally
+and allowed the fresh UI Resume to append generation 5 after human Pause 4 from
+the original generation 3. Provider reactivation awaits the next approved window.
+The migration keeps the original grant and appends a generation-successor
+receipt only inside the
+existing active-Member, current-version/CAS-checked human Resume transaction.
+Continuation requires the exact preceding human Pause, its confirmed current
+provider readback receipt, unchanged acknowledged copy and members, verified
+mailbox/connection identity, unexpired authority and no unresolved dispatch.
+Worker/runtime roles cannot call the continuation helpers or insert successor receipts.
+
+The original copy version, recipient/contact set, day windows, final expiry and
+lifetime ceiling remain fixed. Existing day counters, admissions, release history
+and provider effects are retained; continuation allocates no new liability. The
+latest recorded generation becomes the only positive-dispatch generation, while
+historical reconciliation and negative controls retain their existing paths.
+Grant revocation and calendar restoration use the same grant lock; the reviewed
+lock-order correction acquires that lock before the policy lock and refreshes
+the database clock after waiting. Two genuine competing-transaction schedules
+verified concurrent Resume and expiry restoration. The original grant, member,
+ledger and enrollment snapshots remained unchanged across the local UI command.
+The exact source and receipt evidence is in the local acceptance record.
+
+## September 19 evidence and gaps
 
 - The ordinary policy requires exact equality with seven capabilities in
   [`20260913160100_sending_release_capability_authority.sql`](../../supabase/migrations/20260913160100_sending_release_capability_authority.sql).

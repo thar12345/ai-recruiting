@@ -35,6 +35,8 @@ insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email
     'Second','Sender','Recruiter','ready',true,now()-interval '500 hours',99,pg_temp.s6(51)),
   (pg_temp.s6(63),pg_temp.s6(41),pg_temp.s6(21),'three','three@snd06.example'::extensions.citext,
     'Third','Sender','Recruiter','ready',true,now()-interval '500 hours',99,pg_temp.s6(51));
+\ir fixtures/sending-mailbox-identity.psql
+
 insert into app.campaigns(id,company_id,role_id,created_by_member_id) values
   (pg_temp.s6(71),pg_temp.s6(21),pg_temp.s6(31),pg_temp.s6(11));
 insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,

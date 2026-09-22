@@ -332,7 +332,7 @@ describe("Sending member row projection", () => {
     ).toMatchObject({
       kind: "replied",
       receivedAt: "2026-09-10T11:30:00.000Z",
-      triage: "unavailable",
+      triage: "accepted",
       outcome: null,
     });
   });

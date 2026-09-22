@@ -168,6 +168,10 @@ export type SendingControlEffect = Readonly<{
   reconcile(
     context: ProviderCallContext,
     acceptedExternalId: string | null,
+    /** One-use gate for recovered create or scoped configure-day repair. The
+     * effect must first prove its exact inactive target and safe repair scope.
+     * Null refuses repair without disproving the original possible dispatch. */
+    authorizeInactiveCampaignRepair?: () => Promise<number | null>,
   ): Promise<ProviderReconciliationOutcome>;
 }>;
 
@@ -488,8 +492,9 @@ async function settle(
 }
 
 /** One bounded sensitive operation. No generic store, network adapter or runtime
- * is composed here. Reconciliation-only claims NEVER mutate the provider, even
- * after absence: a later protected claim must independently authorize retry.
+ * is composed here. Reconciliation cannot repeat the original mutation, even
+ * after absence. Only create recovery may request a separately rechecked,
+ * bounded repair of an identified inactive draft's safety switches.
  * A lost local settlement response performs one exact read, never a second write.
  * The worker must persist/pass a prior unknown fence on its retry so mutable
  * preflight refusals cannot erase an earlier successful commit. */
@@ -648,6 +653,69 @@ export async function executeSendingControl(
     reconciliationTag: identity.reconciliationTag,
     providerConnectionId: intent.providerConnectionId,
   };
+  let repairRequested = false;
+  const repairCorrelationId = input.correlationId;
+  const authorizeInactiveCampaignRepair =
+    claim.mode === "reconcile" &&
+    (intent.operation === "create" ||
+      (intent.operation === "configure_day" &&
+        ports.store.admissionPolicy === "scoped_acceptance_v1"))
+      ? async (): Promise<number | null> => {
+          if (repairRequested) return null;
+          repairRequested = true;
+          const before = clock.now().valueOf();
+          if (!Number.isFinite(before) || before < now || before >= deadline)
+            return null;
+          try {
+            const ready = await ports.store.recheck({
+              intent,
+              fence,
+              correlationId: repairCorrelationId,
+            });
+            const checkedAt = clock.now().valueOf();
+            if (!Number.isFinite(checkedAt) || checkedAt < before) return null;
+            const checked = readinessDeadline(ready, intent, fence, checkedAt);
+            if (typeof checked !== "number") return null;
+            let repairDeadline = Math.min(deadline, checked);
+            if (checkedAt >= repairDeadline) return null;
+            if (
+              requiresSendingReleaseEffectAdmission(
+                intent.operation,
+                ports.store.admissionPolicy,
+              )
+            ) {
+              const admission = await admitSendingReleaseEffect(ports.store, {
+                operation: intent.operation,
+                providerConnectionId: intent.providerConnectionId,
+                controlRequestId: intent.requestId,
+                effectSubjectId: intent.subject.id,
+                effectKey: identity.idempotencyKey,
+                ownerToken: fence.ownerToken,
+                ownerGeneration: fence.ownerGeneration,
+                effectToken: fence.effectToken,
+                effectGeneration: fence.effectGeneration,
+                correlationId: repairCorrelationId,
+              });
+              if (admission.outcome === "refused") return null;
+              if (admission.validUntil !== undefined)
+                repairDeadline = Math.min(repairDeadline, admission.validUntil);
+            }
+            const after = clock.now().valueOf();
+            if (
+              !Number.isFinite(after) ||
+              after < checkedAt ||
+              after >= repairDeadline
+            )
+              return null;
+            deadline = repairDeadline;
+            return repairDeadline;
+          } catch {
+            // Never settle not_dispatched here: the original effect remains
+            // an outstanding liability regardless of this repair's refusal.
+            return null;
+          }
+        }
+      : undefined;
   let acceptedId: string | null = null;
   let accepted = false;
   let needsReadback = true;
@@ -703,7 +771,13 @@ export async function executeSendingControl(
       observed = observation("ambiguous", "readback_unknown", acceptedId);
     else
       try {
-        const raw = record(await ports.effect.reconcile(context, acceptedId));
+        const raw = record(
+          await ports.effect.reconcile(
+            context,
+            acceptedId,
+            authorizeInactiveCampaignRepair,
+          ),
+        );
         if (
           raw?.state === "confirmed" &&
           exact(raw, ["state", "externalId", "observedAt"]) &&

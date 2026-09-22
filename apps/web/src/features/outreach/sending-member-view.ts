@@ -76,7 +76,7 @@ export type SendingMemberView =
       Readonly<{
         kind: "replied";
         receivedAt: string | null;
-        triage: "pending" | "unavailable";
+        triage: "pending" | "accepted" | "unavailable";
         outcome: SendingMemberTriageLine | null;
       }>)
   | (SendingFacts & Readonly<{ kind: "completed" }>)
@@ -270,7 +270,9 @@ export function projectSendingMember(
       triage:
         handoff?.kind === "known" && handoff.value === "pending"
           ? "pending"
-          : "unavailable",
+          : handoff?.kind === "known" && handoff.value === "accepted"
+            ? "accepted"
+            : "unavailable",
       outcome: triageLine(enrollment.triageOutcome),
     };
   }

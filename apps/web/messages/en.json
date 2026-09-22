@@ -2311,7 +2311,7 @@
           "provisioning": "Provisioning · mailboxes being created",
           "warming": "Warming · first mailbox ready {date}",
           "warmingUnscheduled": "Warming · no mailbox has started warm-up",
-          "ready": "Warm-up eligible: {count, plural, one {# mailbox} other {# mailboxes}} · policy capacity {capacity, number} a day",
+          "ready": "Eligible to send: {count, plural, one {# mailbox} other {# mailboxes}} · policy capacity {capacity, number} a day",
           "needsAttention": "Needs attention · {reason}",
           "paused": "Paused in Provena · verify provider status in Launch",
           "stopped": "Stopped · the role is archived"
@@ -2353,14 +2353,18 @@
             "paused": "Paused",
             "failed": "Failed",
             "retired": "Retired",
-            "warmupOff": "Warm-up off"
+            "warmupOff": "Warm-up off",
+            "identityPending": "Verifying sender",
+            "identityMismatch": "Sender name mismatch"
           },
           "gates": {
             "notStarted": "warm-up has not started",
             "timeFloor": "{elapsed, number} of {required, number} hours warmed · safe {date}",
             "health": "health {score, number}, needs {needs, number}",
             "healthUnknown": "health not reported, needs {needs, number}",
-            "unusable": "this mailbox is not available for sending"
+            "unusable": "this mailbox is not available for sending",
+            "identityPending": "Waiting for the sender name to be verified at Instantly.",
+            "identityMismatch": "The sender name at Instantly does not match this mailbox. Sending is blocked until it is corrected."
           }
         },
         "order": {
@@ -2496,7 +2500,8 @@
             "noInbox": "This role has no sending mailbox.",
             "noSequence": "The campaign has no sequence version.",
             "clientReview": "The sequence has not been marked client-reviewed for this version.",
-            "noMembers": "No published candidate is eligible for email."
+            "noMembers": "No published candidate is eligible for email.",
+            "senderIdentity": "The sender name must be verified at Instantly before sending."
           },
           "feedback": {
             "launched": "The campaign is launched.",
@@ -2686,6 +2691,7 @@
           "reply": {
             "received": "Reply recorded {date} UTC.",
             "triagePending": "Waiting for Triage.",
+            "triageAccepted": "Reply received in Triage.",
             "triageUnavailable": "Reply recorded; Triage unavailable.",
             "submitted": "Submitted {date} · awaiting client delivery.",
             "declined": "Declined {date} · {reason}.",
@@ -2857,6 +2863,7 @@
         },
         "showClosed": "Show closed",
         "filterButton": "Filter",
+        "refresh": "Refresh replies",
         "filterSheet": {
           "title": "Filter",
           "description": "Choose which replies the list shows."
@@ -2896,7 +2903,7 @@
           },
           "other": {
             "title": "Nothing in Other.",
-            "description": "Replies that need a human read, and anything waiting for a label, land here."
+            "description": "Replies that need a human read or help getting a label land here."
           },
           "unmatched": {
             "title": "Nothing to match.",

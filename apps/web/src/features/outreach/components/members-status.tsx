@@ -278,7 +278,9 @@ function SendingDetail({ sending }: { sending: SendingMemberView }) {
           <p>
             {sending.triage === "pending"
               ? t("reply.triagePending")
-              : t("reply.triageUnavailable")}
+              : sending.triage === "accepted"
+                ? t("reply.triageAccepted")
+                : t("reply.triageUnavailable")}
           </p>
         ) : (
           <TriageOutcomeLine outcome={sending.outcome} />

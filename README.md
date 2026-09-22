@@ -227,8 +227,14 @@ durable workflow retries and is reconciled before changed admission can fail
 the transition or permit another create. A matching durable ambiguous-create
 effect can reload its immutable serialization after later warm-up drift, but
 only through reconciliation mode; without that exact liability the current
-readiness gate still holds the work. `release-sends-v1` is the sole checked
-lead-push worker: it recovers unfinished batches before fresh demand, uses the
+readiness gate still holds the work. A unique exact Draft whose only differences
+are safety switches (including an omitted evergreen flag) can receive one
+corrective PATCH after fresh exact-fence readiness and applicable authority
+checks. A subsequent read must verify all fields; missing settings never imply
+false, and uncertainty retains the original create liability. `release-sends-v1` is the sole checked
+lead-push worker: it wakes every thirty minutes independently of timezone or
+weekday, and PostgreSQL enforces the stored sending window and scoped authority.
+It recovers unfinished batches before fresh demand, uses the
 database-authored request hash and a durable dispatch fence, and admits
 permanent or unauthorized provider failure atomically. Lead adoption requires a
 complete listing and a unique provider/enrollment identity with a case-insensitive
@@ -798,8 +804,11 @@ then arms workflows with the paired `TRIAGE_REPLY_DRILL_SEND_ID` and
 adapter loses its real 2xx response and times out through ordinary effect and
 history settlement. The at-most-thirty-minute window never opens unrelated
 sends when it expires. Production rejects the selector; absent settings retain
-ordinary gate behavior. This checked mechanism is not evidence the live drill
-passed. See [the staging procedure](docs/plans/scoped-sending-staging.md).
+ordinary gate behavior. The same exact-send drill is available with `APP_ENV=local`
+and a loopback worker database; it keeps the one-send fence, expiry and ordinary
+history reconciliation. The [local acceptance record](docs/plans/local-instantly-acceptance.md)
+records the completed September 22 live drill and remaining checks. Staging
+execution and its gate record remain open; see [the staging procedure](docs/plans/scoped-sending-staging.md).
 
 The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,
@@ -1026,7 +1035,8 @@ terminates honestly; a permanently rejected mandatory Stop stays open with an
 operator task rather than being abandoned. The `SendingCampaignPort` adapter has
 synthetic coverage for campaign/day configuration, scoped lead control, webhook
 metadata and mail pages. Production SND-06 campaign creation exposes only
-create/read/list behind `SND06_INACTIVE_CAMPAIGN_ENABLED=1`; the shared key alone
+create/read/list and bounded inactive-draft correction behind
+`SND06_INACTIVE_CAMPAIGN_ENABLED=1`; the shared key alone
 does not enable campaign creation. M11 separately projects only the scoped
 lead-control methods when the key is configured. Bulk lead-add operations have
 no caller. Rich mail observations keep nullable provider links
@@ -1516,7 +1526,31 @@ A separate default-off `scoped_acceptance_v1` implementation is being verified
 for one campaign/mailbox, up to three frozen recipients and at most nine
 lifetime email obligations. It does not supply general capability evidence.
 Saved-copy approval while paused leaves client review pending; ordinary Resume
-must attest that exact version before positive work. No scoped grant or runtime
-has been activated. See the [implementation plan](docs/plans/scoped-sending-acceptance.md)
+must attest that exact version before positive work. A controlled local grant and
+runtime have been exercised; the [local acceptance record](docs/plans/local-instantly-acceptance.md)
+distinguishes confirmed delivery and TRI-17 evidence from unfinished checks. No
+hosted activation is claimed here. See the [implementation plan](docs/plans/scoped-sending-acceptance.md)
 and [proposed ADR 0008](docs/adr/0008-scoped-sending-acceptance.md) for the remaining
 integrated verification and release boundary.
+
+A subsequent human Pause/Resume can advance beyond the immutable grant's original
+generation. The additive generation-continuation implementation has passed
+isolated verification and was applied locally; ordinary UI Resume recorded the
+next generation without changing the original scope. Provider reactivation still
+waits for an approved open window. It appends a receipt
+inside the ordinary active-Member, current-version/CAS-checked Resume transaction,
+after an exact confirmed human Pause. It retains the original grant, copy,
+recipients, calendar, expiry, lifetime ceiling, counters and historical effects.
+Only its latest authorized generation may admit new positive work; workers cannot
+mint a continuation, reopen older generations or extend the calendar.
+
+The protected existing-campaign adoption path preserves a confirmed historical
+create and its external mapping. The operator first verifies the credential's
+current Instantly workspace; an absent local binding may be recorded once under
+an active Member pair, while a conflicting binding is refused. A sixty-second
+immutable check then pins the paused campaign, acknowledged provider copy and
+current intended copy separately. Two matching inactive reads bracket exhausted,
+empty lead, subsequence and sent/received history inventories. Approval binds the
+existing create receipt without inventing an earlier scoped admission. Prior
+send-capable dispatch, unresolved work, changed scope or expired evidence refuse
+adoption. Ordinary reviewed Resume updates that same campaign.
