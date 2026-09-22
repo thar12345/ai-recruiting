@@ -1,0 +1,47 @@
+{
+  "ok": true,
+  "members": [
+    {
+      "id": "U0PROVENA1",
+      "team_id": "T0PROVENA",
+      "name": "provena.synthetic",
+      "deleted": false,
+      "real_name": "Provena Synthetic",
+      "profile": {
+        "title": "Client Partner",
+        "display_name": "provena.synthetic",
+        "real_name": "Provena Synthetic",
+        "email": "provena.synthetic@example.invalid"
+      },
+      "is_bot": false
+    },
+    {
+      "id": "U0PROVENA2",
+      "team_id": "T0PROVENA",
+      "name": "provena.bot",
+      "deleted": false,
+      "real_name": "Provena Bot",
+      "profile": {
+        "title": "",
+        "display_name": "",
+        "real_name": "Provena Bot"
+      },
+      "is_bot": true
+    },
+    {
+      "id": "U0PROVENA3",
+      "team_id": "T0PROVENA",
+      "name": "former.synthetic",
+      "deleted": true,
+      "profile": {
+        "display_name": "former.synthetic",
+        "title": "Recruiter"
+      },
+      "is_bot": false
+    }
+  ],
+  "cache_ts": 1759000013,
+  "response_metadata": {
+    "next_cursor": ""
+  }
+}

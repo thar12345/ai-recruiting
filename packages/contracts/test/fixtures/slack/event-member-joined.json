@@ -1,0 +1,28 @@
+{
+  "token": "synthetic-verification-token",
+  "team_id": "T0PROVENA",
+  "api_app_id": "A0PROVENA1",
+  "event": {
+    "type": "member_joined_channel",
+    "user": "U0CLIENT1",
+    "channel": "C0CHANNEL1",
+    "channel_type": "G",
+    "team": "T0WARP",
+    "inviter": "U0PROVENA1",
+    "event_ts": "1759000004.000500"
+  },
+  "type": "event_callback",
+  "event_id": "Ev0PROVENA04",
+  "event_time": 1759000000,
+  "authorizations": [
+    {
+      "enterprise_id": null,
+      "team_id": "T0PROVENA",
+      "user_id": "U0PROVENA1",
+      "is_bot": true,
+      "is_enterprise_install": false
+    }
+  ],
+  "event_context": "1-message-T0PROVENA-C0CHANNEL1",
+  "is_ext_shared_channel": true
+}

@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "channel": "C0CHANNEL1",
+  "ts": "1758999000.000200",
+  "text": "Synthetic Candidate for Staff Engineer: approved",
+  "message": {
+    "type": "message",
+    "subtype": "bot_message",
+    "text": "Synthetic Candidate for Staff Engineer: approved",
+    "bot_id": "B0BOT1",
+    "blocks": []
+  }
+}

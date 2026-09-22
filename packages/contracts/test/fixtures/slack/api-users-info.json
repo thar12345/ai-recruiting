@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "user": {
+    "id": "U0CLIENT1",
+    "team_id": "T0WARP",
+    "name": "client.synthetic",
+    "deleted": false,
+    "real_name": "Client Synthetic",
+    "tz": "Europe/London",
+    "profile": {
+      "title": "Head of Talent",
+      "real_name": "Client Synthetic",
+      "display_name": "client.synthetic",
+      "email": "client.synthetic@example.invalid",
+      "team": "T0WARP"
+    },
+    "is_admin": false,
+    "is_bot": false,
+    "is_stranger": true,
+    "updated": 1759000008
+  }
+}

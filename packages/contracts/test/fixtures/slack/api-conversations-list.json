@@ -1,0 +1,26 @@
+{
+  "ok": true,
+  "channels": [
+    {
+      "id": "C0CHANNEL1",
+      "name": "warp-provena",
+      "is_channel": false,
+      "is_group": true,
+      "is_private": true,
+      "is_archived": false,
+      "is_ext_shared": true
+    },
+    {
+      "id": "C0CHANNEL2",
+      "name": "acme-provena",
+      "is_channel": false,
+      "is_group": true,
+      "is_private": true,
+      "is_archived": false,
+      "is_ext_shared": false
+    }
+  ],
+  "response_metadata": {
+    "next_cursor": "dGVhbTpDMENIQU5ORUwy"
+  }
+}

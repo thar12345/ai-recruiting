@@ -7,6 +7,11 @@ import {
   messageDraftGenerateRequestedEventName,
   outboxEventNames,
   outboxEventRegistry,
+  slackChannelCheckRequestedEventName,
+  slackChannelInviteRequestedEventName,
+  slackChannelProvisionRequestedEventName,
+  submissionCardUpdateRequestedEventName,
+  submissionDeliveryRequestedEventName,
   triageClassificationRunRequestedEventName,
   triageReplySendRequestedEventName,
   validateOutboxEvent,
@@ -49,9 +54,14 @@ describe("outbox event registry", () => {
       "provena/role-sending.mailbox.requested.v1",
       "provena/role-sending.setup.requested.v1",
       "provena/sending.reconcile.requested.v1",
+      "provena/slack-channel.check.requested.v1",
+      "provena/slack-channel.invite.requested.v1",
+      "provena/slack-channel.provision.requested.v1",
       "provena/sourcing-chat.turn.requested.v1",
       "provena/sourcing-run.evaluation.requested.v1",
       "provena/sourcing-run.requested.v1",
+      "provena/submission.card.update.requested.v1",
+      "provena/submission.delivery.requested.v1",
       "provena/triage-classification.run.requested.v1",
       "provena/triage-reply.send.requested.v1",
       "provena/webhook.process.requested.v1",
@@ -384,9 +394,14 @@ describe("outbox event registry", () => {
       "provena/role-sending.mailbox.requested.v1",
       "provena/role-sending.setup.requested.v1",
       "provena/sending.reconcile.requested.v1",
+      "provena/slack-channel.check.requested.v1",
+      "provena/slack-channel.invite.requested.v1",
+      "provena/slack-channel.provision.requested.v1",
       "provena/sourcing-chat.turn.requested.v1",
       "provena/sourcing-run.evaluation.requested.v1",
       "provena/sourcing-run.requested.v1",
+      "provena/submission.card.update.requested.v1",
+      "provena/submission.delivery.requested.v1",
       "provena/triage-classification.run.requested.v1",
       "provena/triage-reply.send.requested.v1",
       "provena/webhook.process.requested.v1",
@@ -428,9 +443,14 @@ describe("outbox event registry", () => {
       "provena/role-sending.mailbox.requested.v1": true,
       "provena/role-sending.setup.requested.v1": true,
       "provena/sending.reconcile.requested.v1": true,
+      "provena/slack-channel.check.requested.v1": true,
+      "provena/slack-channel.invite.requested.v1": true,
+      "provena/slack-channel.provision.requested.v1": true,
       "provena/sourcing-chat.turn.requested.v1": true,
       "provena/sourcing-run.evaluation.requested.v1": true,
       "provena/sourcing-run.requested.v1": true,
+      "provena/submission.card.update.requested.v1": true,
+      "provena/submission.delivery.requested.v1": true,
       "provena/triage-classification.run.requested.v1": true,
       "provena/triage-reply.send.requested.v1": true,
       "provena/webhook.process.requested.v1": true,
@@ -675,6 +695,201 @@ describe("outbox event registry", () => {
         ok: false,
       });
     });
+  });
+
+  describe("Slack channel events", () => {
+    const roleId = "b68118bf-023e-42e9-9a16-4018e7c23f26";
+
+    it.each([
+      [
+        "provena/slack-channel.provision.requested.v1",
+        slackChannelProvisionRequestedEventName,
+        {},
+      ],
+      [
+        "provena/slack-channel.invite.requested.v1",
+        slackChannelInviteRequestedEventName,
+        { inviteKind: "email" },
+      ],
+      [
+        "provena/slack-channel.check.requested.v1",
+        slackChannelCheckRequestedEventName,
+        {},
+      ],
+    ] as const)(
+      "%s is interactive generic-lane work on a Company, with or without a Role",
+      (name, exported, extra) => {
+        expect(exported).toBe(name);
+        expect(genericOutboxEventNames).toContain(name);
+        for (const owned of [
+          a2OutboxEventNames,
+          a3CompanyBrainOutboxEventNames,
+        ]) {
+          expect(owned).not.toContain(name);
+        }
+        for (const payload of [
+          { ...envelope(), ...extra },
+          { ...envelope({ roleId }), ...extra },
+          { ...envelope({ causationId: roleId }), ...extra },
+        ]) {
+          expect(validateOutboxEvent(name, 1, payload)).toMatchObject({
+            ok: true,
+            value: { lane: "interactive" },
+          });
+        }
+        for (const invalid of [
+          { ...envelope({ companyId: null }), ...extra },
+          { ...envelope({ outboxEventId: null }), ...extra },
+          { ...envelope({ candidacyId: roleId }), ...extra },
+          { ...envelope(), ...extra, channelName: "warp-provena" },
+        ]) {
+          expect(validateOutboxEvent(name, 1, invalid)).toMatchObject({
+            error: { code: "invalid_event_payload" },
+            ok: false,
+          });
+        }
+      },
+    );
+
+    it("carries the invite kind and never the address it invites", () => {
+      const name = slackChannelInviteRequestedEventName;
+      expect(
+        validateOutboxEvent(name, 1, { ...envelope(), inviteKind: "user" }),
+      ).toMatchObject({ ok: true });
+      expect(validateOutboxEvent(name, 1, envelope())).toMatchObject({
+        error: { code: "invalid_event_payload", paths: ["inviteKind"] },
+        ok: false,
+      });
+      expect(
+        validateOutboxEvent(name, 1, { ...envelope(), inviteKind: "link" }),
+      ).toMatchObject({
+        error: { code: "invalid_event_payload", paths: ["inviteKind"] },
+        ok: false,
+      });
+      const withAddress = validateOutboxEvent(name, 1, {
+        ...envelope(),
+        inviteKind: "email",
+        recipientEmail: "synthetic.client@example.invalid",
+      });
+      expect(withAddress).toMatchObject({
+        error: {
+          code: "event_payload_contains_personal_data",
+          paths: ["recipientEmail"],
+        },
+        ok: false,
+      });
+      expect(JSON.stringify(withAddress)).not.toContain("example.invalid");
+    });
+  });
+
+  describe("submission events", () => {
+    const payload = envelope({
+      candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e",
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+
+    it.each([
+      [
+        "provena/submission.delivery.requested.v1",
+        submissionDeliveryRequestedEventName,
+        {},
+      ],
+      [
+        "provena/submission.card.update.requested.v1",
+        submissionCardUpdateRequestedEventName,
+        { reason: "decision" },
+      ],
+    ] as const)(
+      "%s requires every owner because a submission is one candidacy at one client",
+      (name, exported, extra) => {
+        expect(exported).toBe(name);
+        expect(genericOutboxEventNames).toContain(name);
+        expect(
+          validateOutboxEvent(name, 1, { ...payload, ...extra }),
+        ).toMatchObject({
+          ok: true,
+          value: { lane: "interactive" },
+        });
+        for (const key of ["companyId", "roleId", "candidacyId"] as const) {
+          expect(
+            validateOutboxEvent(name, 1, { ...payload, ...extra, [key]: null }),
+          ).toMatchObject({
+            error: { code: "invalid_event_payload", paths: [key] },
+            ok: false,
+          });
+        }
+        expect(
+          validateOutboxEvent(name, 1, {
+            ...payload,
+            ...extra,
+            submissionVersionId: payload.recordId,
+          }),
+        ).toMatchObject({
+          error: { code: "invalid_event_payload" },
+          ok: false,
+        });
+        // A Slack id is uppercase, so the scanner refuses it before the strict
+        // parse: Slack's own identifiers stay on the row and never travel.
+        expect(
+          validateOutboxEvent(name, 1, {
+            ...payload,
+            ...extra,
+            slackChannelId: "C0CHANNEL1",
+          }),
+        ).toMatchObject({
+          error: {
+            code: "event_payload_contains_personal_data",
+            paths: ["slackChannelId"],
+          },
+          ok: false,
+        });
+      },
+    );
+
+    it("names why a card is rewritten and refuses any other reason", () => {
+      const name = submissionCardUpdateRequestedEventName;
+      expect(
+        validateOutboxEvent(name, 1, { ...payload, reason: "withdrawn" }),
+      ).toMatchObject({ ok: true });
+      expect(validateOutboxEvent(name, 1, payload)).toMatchObject({
+        error: { code: "invalid_event_payload", paths: ["reason"] },
+        ok: false,
+      });
+      expect(
+        validateOutboxEvent(name, 1, { ...payload, reason: "edited" }),
+      ).toMatchObject({
+        error: { code: "invalid_event_payload", paths: ["reason"] },
+        ok: false,
+      });
+    });
+
+    it.each([
+      ["candidateName", "Synthetic Candidate"],
+      ["cardText", "Synthetic Candidate for Staff Engineer"],
+      ["note", "Strong on distributed systems, moved fast at Warp."],
+    ])(
+      "refuses %s before the strict parse: a card body is copy about a person",
+      (key, value) => {
+        for (const name of [
+          submissionDeliveryRequestedEventName,
+          submissionCardUpdateRequestedEventName,
+        ]) {
+          const result = validateOutboxEvent(name, 1, {
+            ...payload,
+            reason: "decision",
+            [key]: value,
+          });
+          expect(result).toMatchObject({
+            error: {
+              code: "event_payload_contains_personal_data",
+              paths: [key],
+            },
+            ok: false,
+          });
+          expect(JSON.stringify(result)).not.toContain("Synthetic");
+        }
+      },
+    );
   });
 
   it("declares a lane for every entry so the alarms can classify a backlog", () => {

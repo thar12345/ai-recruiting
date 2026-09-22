@@ -1,0 +1,56 @@
+{
+  "type": "block_actions",
+  "user": {
+    "id": "U0CLIENT1",
+    "username": "client.synthetic",
+    "name": "client.synthetic",
+    "team_id": "T0WARP"
+  },
+  "api_app_id": "A0PROVENA1",
+  "token": "synthetic-verification-token",
+  "container": {
+    "type": "message",
+    "message_ts": "1758999000.000200",
+    "channel_id": "C0CHANNEL1",
+    "is_ephemeral": false
+  },
+  "trigger_id": "1759000009000.123456789.synthetictrigger0000000000000000",
+  "team": {
+    "id": "T0PROVENA",
+    "domain": "provena-synthetic"
+  },
+  "enterprise": null,
+  "is_enterprise_install": false,
+  "is_ext_shared_channel": true,
+  "channel": {
+    "id": "C0CHANNEL1",
+    "name": "privategroup"
+  },
+  "message": {
+    "type": "message",
+    "subtype": "bot_message",
+    "text": "Synthetic Candidate for Staff Engineer",
+    "ts": "1758999000.000200",
+    "bot_id": "B0BOT1",
+    "blocks": []
+  },
+  "state": {
+    "values": {}
+  },
+  "response_url": "https://hooks.slack.com/actions/T0PROVENA/0000000000/synthetic",
+  "actions": [
+    {
+      "action_id": "submission.approve.v1",
+      "block_id": "decision",
+      "text": {
+        "type": "plain_text",
+        "text": "Approve intro",
+        "emoji": true
+      },
+      "value": "00000000-0000-4000-8000-000000000001.c29tZW5vbmNl.1759000000.0000000000000000000000000000000000000000000000000000000000000000",
+      "style": "primary",
+      "type": "button",
+      "action_ts": "1759000009.000000"
+    }
+  ]
+}

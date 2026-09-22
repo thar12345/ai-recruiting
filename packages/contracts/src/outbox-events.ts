@@ -379,6 +379,99 @@ export type ReplyClassificationRequestedEnvelope = z.infer<
   typeof replyClassificationRequestedEnvelopeSchema
 >;
 
+export const slackChannelProvisionRequestedEventName =
+  "provena/slack-channel.provision.requested.v1" as const;
+
+export const slackChannelInviteRequestedEventName =
+  "provena/slack-channel.invite.requested.v1" as const;
+
+export const slackChannelCheckRequestedEventName =
+  "provena/slack-channel.check.requested.v1" as const;
+
+export const submissionDeliveryRequestedEventName =
+  "provena/submission.delivery.requested.v1" as const;
+
+export const submissionCardUpdateRequestedEventName =
+  "provena/submission.card.update.requested.v1" as const;
+
+/**
+ * A Slack channel belongs to a Company, so the Company is required and the
+ * Role that asked for it is optional. `recordId` is the
+ * `app.slack_channel_requests.id`; the channel name and every person to invite
+ * are reloaded from that row inside the claim.
+ */
+export const slackChannelProvisionRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid().nullable(),
+    })
+    .strict();
+
+export type SlackChannelProvisionRequestedEnvelope = z.infer<
+  typeof slackChannelProvisionRequestedEnvelopeSchema
+>;
+
+/**
+ * `recordId` is the `app.slack_channels.id`. `inviteKind` says whether the
+ * consumer is inviting by address or by Slack user id and nothing more: the
+ * address is personal data and the user ids are reloaded from the channel.
+ */
+export const slackChannelInviteRequestedEnvelopeSchema =
+  slackChannelProvisionRequestedEnvelopeSchema
+    .extend({
+      inviteKind: z.enum(["email", "user"]),
+    })
+    .strict();
+
+export type SlackChannelInviteRequestedEnvelope = z.infer<
+  typeof slackChannelInviteRequestedEnvelopeSchema
+>;
+
+/** A channel health check names the `app.slack_channels.id` and nothing else. */
+export const slackChannelCheckRequestedEnvelopeSchema =
+  slackChannelProvisionRequestedEnvelopeSchema;
+
+export type SlackChannelCheckRequestedEnvelope = z.infer<
+  typeof slackChannelCheckRequestedEnvelopeSchema
+>;
+
+/**
+ * A submission is a candidacy put in front of a client, so all three owner
+ * identifiers are required. `recordId` is the `app.submissions.id`; the card's
+ * copy, the candidate's name and the transcript are reloaded inside the claim.
+ */
+export const submissionDeliveryRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.uuid(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type SubmissionDeliveryRequestedEnvelope = z.infer<
+  typeof submissionDeliveryRequestedEnvelopeSchema
+>;
+
+/**
+ * `reason` is why the posted card must be rewritten: a client decided, or
+ * Provena withdrew. The decision itself, and who made it, are on the row.
+ */
+export const submissionCardUpdateRequestedEnvelopeSchema =
+  submissionDeliveryRequestedEnvelopeSchema
+    .extend({
+      reason: z.enum(["decision", "withdrawn"]),
+    })
+    .strict();
+
+export type SubmissionCardUpdateRequestedEnvelope = z.infer<
+  typeof submissionCardUpdateRequestedEnvelopeSchema
+>;
+
 export type OutboxEventRegistryEntry = Readonly<{
   /**
    * Provena-side observability only. Inngest configuration owns concurrency, so
@@ -483,6 +576,21 @@ const outboxEventRegistrySource = {
     schema: sendingReconcileRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
+  [slackChannelCheckRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: slackChannelCheckRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [slackChannelInviteRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: slackChannelInviteRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [slackChannelProvisionRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: slackChannelProvisionRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   "provena/sourcing-chat.turn.requested.v1": Object.freeze({
     lane: "interactive",
     schema: sourcingChatTurnRequestedEnvelopeSchema,
@@ -496,6 +604,16 @@ const outboxEventRegistrySource = {
   "provena/sourcing-run.requested.v1": Object.freeze({
     lane: "bulk",
     schema: sourcingRunRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [submissionCardUpdateRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: submissionCardUpdateRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [submissionDeliveryRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: submissionDeliveryRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [triageClassificationRunRequestedEventName]: Object.freeze({
