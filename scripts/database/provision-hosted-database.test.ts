@@ -2078,7 +2078,7 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
   }
 });
 
-test("scoped staging maintenance admits only the reviewed path to the checked sourcing head", async () => {
+test("scoped staging maintenance refuses once the checked head passes its reviewed release", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20260914020000";
   let floor = "20260908022000";
@@ -2120,8 +2120,10 @@ test("scoped staging maintenance admits only the reviewed path to the checked so
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
-    // The bridge preserves the exact older staging source plus every
-    // intermediate floor that can be left by a forward-only retry.
+    // The bridge was reviewed only through the 20260920150000 release. The
+    // candidate-review migration moves the checked head beyond that release,
+    // so every source it once accepted must fail closed until a new transition
+    // is explicitly reviewed.
     for (const [nextRevision, nextFloor] of [
       ["20260914020000", "20260908022000"],
       ["20260915090000", "20260908022000"],
@@ -2140,7 +2142,7 @@ test("scoped staging maintenance admits only the reviewed path to the checked so
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;
-      await assert.doesNotReject(() =>
+      await assert.rejects(() =>
         verifyHostedReleaseCompatibility(config, inventory, false, false, true),
       );
     }
