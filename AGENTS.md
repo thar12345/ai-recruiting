@@ -19,7 +19,12 @@ attributed review action and defers the result while leaving the candidacy
 surfaced. Pending and skipped review passes share persisted run-wide counts;
 the skipped pass advances through a finite cursor and requires an explicit new
 pass to revisit deferred candidates. Sourcing lists unfinished completed runs
-so older work remains resumable after a newer run finishes. Most other checked web routes
+so older work remains resumable after a newer run finishes. Approval enters Ready;
+only the separate, explicit Publish selection creates campaign memberships and
+enrichment intent. Saved rejection feedback does not automatically change the
+sourcing strategy. Review reads the run's saved profile without paid profile
+enrichment; bulk decisions, AI highlights and company logos remain deferred.
+Most other checked web routes
 still render deterministic fixture-backed product states, and the database layer
 is the generic foundation plus a precreated, default-deny V1 relational
 baseline: a table existing does not make product persistence or a business
@@ -579,9 +584,12 @@ stays labelled unavailable; export history is stored truth. The campaign-wide
 HeyReach entry uses a protected whole-campaign count of current LinkedIn-only
 members with no export-row lineage, independently of the visible page; bounced
 manual exports and repeat exports do not distort it. Archived history is
-readable without mutation controls. No production candidate creation command is
-wired; publishing operates only on the persisted Ready pool, and the enrichment
-workers below consume only canonical publication intent and durable work.
+readable without mutation controls. The sourcing worker creates persisted
+surfaced candidacies; the protected review commands can move those candidacies
+into Ready. Publishing operates only on that persisted pool, and the enrichment
+workers below consume only canonical publication intent and durable work. This
+does not activate the fixture-backed Candidates tab or a generic candidate
+creation/override command.
 
 HeyReach export persistence is implemented through five active-Member-pair-checked
 functions: replay, eligible snapshot, atomic export commit, history, and committed
