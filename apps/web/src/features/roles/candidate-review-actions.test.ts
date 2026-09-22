@@ -274,6 +274,15 @@ describe("approveReviewedCandidateAction", () => {
       });
       expect(mocks.redirect).not.toHaveBeenCalled();
       expect(mocks.close).toHaveBeenCalledOnce();
+      if (failure !== "revalidation") {
+        expect(mocks.revalidatePath).toHaveBeenCalledExactlyOnceWith(
+          `/roles/${fields.roleId}`,
+          "layout",
+        );
+        expect(mocks.revalidatePath.mock.invocationCallOrder[0]).toBeLessThan(
+          mocks.loadCandidateReviewQueue.mock.invocationCallOrder[0]!,
+        );
+      }
     },
   );
 

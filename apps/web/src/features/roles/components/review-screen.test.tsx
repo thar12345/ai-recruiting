@@ -147,6 +147,9 @@ describe("saved candidate profile review", () => {
       "href",
       `/roles/role/sourcing?run=${queue.runId}`,
     );
+    expect(
+      screen.getByRole("link", { name: "Outreach · 2 Ready from this run" }),
+    ).toHaveAttribute("href", "/roles/role/outreach");
     expect(screen.queryByText(/Tier/u)).not.toBeInTheDocument();
     expect(screen.getByText("Title matches")).toBeVisible();
     expect(screen.getByText("50% fulfilment · High weight")).toBeVisible();
@@ -161,6 +164,24 @@ describe("saved candidate profile review", () => {
     expect(screen.getByRole("button", { name: "Approve" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Reject" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Skip for now" })).toBeVisible();
+  });
+
+  it("keeps the Role-wide Outreach handoff available when this run has no Ready candidates", () => {
+    renderWithIntl(
+      <ReviewScreen
+        roleId="role"
+        companyName="Company"
+        roleTitle="Role"
+        data={{
+          queue: { outcome: "loaded", queue: { ...queue, readyCount: 0 } },
+          detail: { outcome: "loaded", detail },
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("link", { name: "Outreach · 0 Ready from this run" }),
+    ).toHaveAttribute("href", "/roles/role/outreach");
   });
 
   it("renders v3 education source text and truthful loss notices without interpreting markup", () => {
@@ -439,6 +460,11 @@ describe("review pass completion", () => {
         name: "Go to Outreach · 17 Ready from this run",
       }),
     ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Approving puts candidates in Ready. Outreach opens the Role-wide Ready pool, where you choose who to publish; approval alone does not start enrichment or sending.",
+      ),
+    ).toBeVisible();
   });
 
   it("finishes a skipped pass without wrapping to an earlier deferred candidate", () => {
@@ -533,7 +559,12 @@ describe("candidate approval controls", () => {
     );
     await clickApprove();
     expect(screen.getByRole("button", { name: "Approving…" })).toBeDisabled();
-    for (const name of ["Previous", "Next", "Exit Run 2"]) {
+    for (const name of [
+      "Previous",
+      "Next",
+      "Exit Run 2",
+      "Outreach · 2 Ready from this run",
+    ]) {
       expect(screen.getByRole("button", { name })).toBeDisabled();
       expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
     }

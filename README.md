@@ -815,7 +815,12 @@ has no mutation controls. The protected campaign-wide HeyReach operand counts
 current LinkedIn-only Memberships with no export-row lineage independently of
 pagination; bounced manual exports and repeat exports do not alter that count.
 The protected public Publish action on the Members card writes this durable
-intent and contacts no provider in its transaction. The registered enrichment parent and child
+intent and contacts no provider in its transaction. Enrichment is reached only
+after a Member explicitly selects Ready candidates and confirms
+Publish; review approval itself creates no Membership or enrichment intent. The
+completed and partial review states link to Outreach, whose selector remains
+Role-wide rather than filtering or preselecting the source run.
+The registered enrichment parent and child
 are described below. The mutually exclusive generic, A2,
 and A3 durable dispatchers are checked; `pnpm test:integration` proves a
 registered generic row goes `pending → succeeded` through the local Inngest

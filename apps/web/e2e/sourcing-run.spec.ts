@@ -5,6 +5,7 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { describeOutreachRscRequest } from "./outreach-request";
 import { markSequenceClientReviewed } from "./outreach-fixture";
+import { readSendingIntentFootprint } from "./outreach-members-fixture";
 import {
   createSourcingFixture,
   failQueuedSourcingRun,
@@ -13,12 +14,15 @@ import {
   settleSourcingRunEvaluation,
   readCandidateApprovalFootprint,
   readCandidateRejectionFootprint,
+  readReviewPublicationFootprint,
   saveCandidateReviewPublicationSequence,
   type SourcingRunResultFixtureRow,
 } from "./sourcing-fixture";
 
 const sourcing = englishMessages.Product.Role.sourcing;
+const review = englishMessages.Product.Role.review;
 const rejection = englishMessages.Product.rejection;
+const members = englishMessages.Product.Outreach.members;
 
 const oneFilterSpec = Object.freeze({
   filters: Object.freeze([
@@ -515,6 +519,264 @@ test.describe("the Sourcing tab's Run", () => {
       page,
       testInfo,
     });
+  });
+
+  test("hands reviewed candidates to an explicit subset publication without starting sending", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedRole(page, fixture.roleId, fixture.memberId);
+    await saveCandidateReviewPublicationSequence(
+      fixture.roleId,
+      fixture.memberId,
+    );
+    await markSequenceClientReviewed(fixture.roleId, fixture.memberId);
+
+    await requestRun(page);
+    await settleQueuedSourcingRun(fixture.roleId, [
+      fixtureRow(1),
+      fixtureRow(2),
+      fixtureRow(3),
+      fixtureRow(4),
+    ]);
+    await page.reload();
+    const sendingBefore = await readSendingIntentFootprint(fixture.roleId);
+
+    // Soft-navigate to the empty real Outreach route and back before any
+    // decision. The later handoff crosses the client router cache that approval
+    // must invalidate rather than starting from a fresh hard navigation.
+    await page.getByRole("link", { name: "Outreach", exact: true }).click();
+    const membersCard = page.getByRole("region", {
+      name: members.title,
+      exact: true,
+    });
+    await expect(membersCard.getByText(members.poolEmpty)).toBeVisible();
+    await expect(
+      membersCard.getByRole("button", { name: members.publish.open }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await page.getByRole("link", { name: "Sourcing", exact: true }).click();
+    await page.getByRole("link", { name: "Review · 4 remaining" }).click();
+
+    await page.getByRole("button", { name: review.approval.approve }).click();
+    await expect(
+      page.getByRole("heading", { name: "Candidate 2" }),
+    ).toBeFocused();
+    await page.getByRole("button", { name: review.approval.approve }).click();
+    await expect(
+      page.getByRole("heading", { name: "Candidate 3" }),
+    ).toBeFocused();
+
+    // Approval alone only creates Ready candidates; it does not publish,
+    // enrich, launch, release, or contact a provider.
+    expect(await readCandidateApprovalFootprint(fixture.roleId)).toMatchObject({
+      ready: 2,
+      memberships: 0,
+      enrichmentOutbox: 0,
+    });
+    expect(await readSendingIntentFootprint(fixture.roleId)).toEqual(
+      sendingBefore,
+    );
+    expect(await readReviewPublicationFootprint(fixture.roleId)).toMatchObject({
+      batches: 0,
+      memberships: [],
+      publicationOutbox: [],
+    });
+
+    await page.getByRole("button", { name: rejection.trigger }).click();
+    await page
+      .getByRole("dialog", { name: rejection.title })
+      .getByRole("button", { name: rejection.standards.too_senior })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Candidate 4" }),
+    ).toBeFocused();
+    await page.getByRole("button", { name: review.skip.action }).click();
+
+    const finish = page.getByRole("heading", {
+      name: review.finish.pendingCompleteTitle,
+    });
+    await expect(finish).toBeFocused();
+    await expect(page.getByText(review.finish.publishGuidance)).toBeVisible();
+    const finishUrl = page.url();
+    const handoff = page.getByRole("link", {
+      name: "Go to Outreach · 2 Ready from this run",
+    });
+    await expect(handoff).toHaveAttribute(
+      "href",
+      `/roles/${fixture.roleId}/outreach`,
+    );
+    const finishScreenshot = testInfo.outputPath(
+      "review-publication-handoff.png",
+    );
+    await page.screenshot({ path: finishScreenshot, fullPage: true });
+    await testInfo.attach("review-publication-handoff", {
+      path: finishScreenshot,
+      contentType: "image/png",
+    });
+    await page.setViewportSize({ width: 320, height: 900 });
+    const handoffOverflow = await page
+      .locator('[data-slot="sidebar-inset"]')
+      .evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(handoffOverflow).toBeLessThanOrEqual(1);
+    const handoffPhone = testInfo.outputPath(
+      "review-publication-handoff-320.png",
+    );
+    await page.screenshot({ path: handoffPhone, fullPage: true });
+    await testInfo.attach("review-publication-handoff-320", {
+      path: handoffPhone,
+      contentType: "image/png",
+    });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await handoff.click();
+
+    const publishEntry = membersCard.getByRole("button", {
+      name: members.publish.open,
+      exact: true,
+    });
+    await expect(publishEntry).toBeEnabled();
+    await publishEntry.click();
+    let dialog = page.getByRole("dialog", { name: members.publish.title });
+    await expect(
+      dialog.getByRole("checkbox", { name: "Candidate 1", exact: true }),
+    ).toBeEnabled();
+    await expect(
+      dialog.getByRole("checkbox", { name: "Candidate 2", exact: true }),
+    ).toBeEnabled();
+    await expect(
+      dialog.getByRole("checkbox", { name: "Candidate 3", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      dialog.getByRole("checkbox", { name: "Candidate 4", exact: true }),
+    ).toHaveCount(0);
+    await dialog
+      .getByRole("checkbox", { name: "Candidate 1", exact: true })
+      .check();
+    const dialogScreenshot = testInfo.outputPath(
+      "review-publication-selection.png",
+    );
+    await page.screenshot({ path: dialogScreenshot, fullPage: true });
+    await testInfo.attach("review-publication-selection", {
+      path: dialogScreenshot,
+      contentType: "image/png",
+    });
+    await dialog
+      .getByRole("button", { name: members.publish.close, exact: true })
+      .last()
+      .click();
+    await expect(dialog).toHaveCount(0);
+    expect(await readReviewPublicationFootprint(fixture.roleId)).toMatchObject({
+      batches: 0,
+      memberships: [],
+      publicationOutbox: [],
+    });
+
+    // Reopening fresh-reads the Role-wide pool. Lose the first response after
+    // it commits, then use the dialog's exact frozen request to replay once.
+    await publishEntry.click();
+    dialog = page.getByRole("dialog", { name: members.publish.title });
+    await dialog
+      .getByRole("checkbox", { name: "Candidate 1", exact: true })
+      .check();
+    let droppedResponses = 0;
+    await page.route("**/roles/**/outreach**", async (route) => {
+      if (droppedResponses > 0 || route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      await route.fetch();
+      droppedResponses += 1;
+      await route.abort("connectionfailed");
+    });
+    await dialog
+      .getByRole("button", { name: /^Publish 1 candidate$/u })
+      .click();
+    await expect(
+      dialog.getByText(members.publish.refusals.outcome_unknown),
+    ).toBeVisible();
+    expect(droppedResponses).toBe(1);
+
+    const committed = await readReviewPublicationFootprint(fixture.roleId);
+    expect(committed).toMatchObject({
+      batches: 1,
+      candidacies: [
+        { fullName: "Candidate 1", state: "published" },
+        { fullName: "Candidate 2", state: "cpl_approved" },
+        { fullName: "Candidate 3", state: "cpl_rejected" },
+        { fullName: "Candidate 4", state: "surfaced" },
+      ],
+      reviewResults: [
+        { fullName: "Candidate 1", disposition: "approved" },
+        { fullName: "Candidate 2", disposition: "approved" },
+        { fullName: "Candidate 3", disposition: "rejected" },
+        { fullName: "Candidate 4", disposition: "skipped" },
+      ],
+    });
+    expect(committed.memberships).toEqual([
+      expect.objectContaining({
+        fullName: "Candidate 1",
+        status: "pending_enrichment",
+      }),
+    ]);
+    const membership = committed.memberships[0];
+    expect(membership).toBeDefined();
+    expect(membership!.campaignVersionId).toBe(
+      membership!.batchCampaignVersionId,
+    );
+    expect(committed.transitions).toEqual([
+      {
+        fullName: "Candidate 1",
+        toState: "published",
+        sourceType: "campaign_membership",
+        sourceId: membership!.membershipId,
+        membershipId: membership!.membershipId,
+      },
+    ]);
+    expect(committed.publicationOutbox).toEqual([
+      {
+        aggregateId: membership!.batchId,
+        recordId: membership!.batchId,
+        candidacyId: null,
+        payloadKeys: [
+          "candidacyId",
+          "causationId",
+          "companyId",
+          "correlationId",
+          "outboxEventId",
+          "recordId",
+          "roleId",
+          "schemaVersion",
+        ],
+      },
+    ]);
+    expect(await readSendingIntentFootprint(fixture.roleId)).toEqual(
+      sendingBefore,
+    );
+
+    await dialog
+      .getByRole("button", { name: members.publish.retryCheck })
+      .click();
+    await expect(dialog).toHaveCount(0);
+    expect(await readReviewPublicationFootprint(fixture.roleId)).toEqual(
+      committed,
+    );
+
+    // The back navigation returns to the real run finish and reads the
+    // publication-invalidated count: one approved candidate remains Ready.
+    await page.goBack();
+    await expect(page).toHaveURL(finishUrl);
+    await expect(
+      page
+        .getByText(review.counts.ready, { exact: true })
+        .locator("..")
+        .getByText("1", { exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByRole("link", {
+        name: "Go to Outreach · 1 Ready from this run",
+      }),
+    ).toBeVisible();
   });
 
   test("rejects persisted results with quick-pick and custom reasons without side effects", async ({

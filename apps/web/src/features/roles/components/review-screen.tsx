@@ -901,21 +901,47 @@ export function ReviewScreen({
     >
       <header className="flex flex-col gap-3 bg-background px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 items-center gap-3">
-          {decisionPending ? (
-            <Button disabled variant="ghost">
-              <ArrowLeftIcon data-icon="inline-start" aria-hidden="true" />
-              {t("topbar.exit", { run: queue.runNumber })}
-            </Button>
-          ) : (
-            <Link
-              href={exit}
-              data-slot="button"
-              className={buttonVariants({ size: "sm", variant: "ghost" })}
-            >
-              <ArrowLeftIcon data-icon="inline-start" aria-hidden="true" />
-              {t("topbar.exit", { run: queue.runNumber })}
-            </Link>
-          )}
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
+            {decisionPending ? (
+              <Button disabled variant="ghost">
+                <ArrowLeftIcon data-icon="inline-start" aria-hidden="true" />
+                {t("topbar.exit", { run: queue.runNumber })}
+              </Button>
+            ) : (
+              <Link
+                href={exit}
+                data-slot="button"
+                className={buttonVariants({ size: "sm", variant: "ghost" })}
+              >
+                <ArrowLeftIcon data-icon="inline-start" aria-hidden="true" />
+                {t("topbar.exit", { run: queue.runNumber })}
+              </Link>
+            )}
+            {!showFinish && q.outcome !== "run_not_finished" ? (
+              decisionPending ? (
+                <Button
+                  disabled
+                  variant="ghost"
+                  className="h-auto min-h-7 max-w-full py-1 whitespace-normal"
+                >
+                  {t("topbar.outreach", { count: queue.readyCount })}
+                </Button>
+              ) : (
+                <Link
+                  href={outreach}
+                  data-slot="button"
+                  className={buttonVariants({
+                    size: "sm",
+                    variant: "ghost",
+                    className:
+                      "h-auto min-h-7 max-w-full py-1 whitespace-normal",
+                  })}
+                >
+                  {t("topbar.outreach", { count: queue.readyCount })}
+                </Link>
+              )
+            ) : null}
+          </div>
           <span className="truncate text-sm text-muted-foreground">
             {t("topbar.breadcrumb", { company: companyName, role: roleTitle })}
           </span>
@@ -977,14 +1003,23 @@ export function ReviewScreen({
                   </h2>
                 </CardTitle>
                 <CardDescription>{finishDescription}</CardDescription>
+                <CardDescription>{t("finish.publishGuidance")}</CardDescription>
               </CardHeader>
               <CardContent className="flex flex-wrap gap-2">
-                {queue.pendingCount > 0 ? (
+                {queue.pendingCount > 0 && decisionPending ? (
+                  <Button disabled>
+                    {t("finish.resumePending", { count: queue.pendingCount })}
+                  </Button>
+                ) : queue.pendingCount > 0 ? (
                   <Link className={buttonVariants()} href={pending}>
                     {t("finish.resumePending", { count: queue.pendingCount })}
                   </Link>
                 ) : null}
-                {queue.skippedCount > 0 ? (
+                {queue.skippedCount > 0 && decisionPending ? (
+                  <Button disabled variant={skippedButtonVariant}>
+                    {t("finish.reviewSkipped", { count: queue.skippedCount })}
+                  </Button>
+                ) : queue.skippedCount > 0 ? (
                   <Link
                     className={buttonVariants({
                       variant: skippedButtonVariant,
@@ -994,18 +1029,39 @@ export function ReviewScreen({
                     {t("finish.reviewSkipped", { count: queue.skippedCount })}
                   </Link>
                 ) : null}
-                <Link
-                  className={buttonVariants({ variant: "outline" })}
-                  href={outreach}
-                >
-                  {t("finish.outreach", { count: queue.readyCount })}
-                </Link>
-                <Link
-                  className={buttonVariants({ variant: "ghost" })}
-                  href={exit}
-                >
-                  {t("finish.exit")}
-                </Link>
+                {decisionPending ? (
+                  <>
+                    <Button
+                      disabled
+                      variant="outline"
+                      className="h-auto min-h-8 max-w-full py-2 whitespace-normal"
+                    >
+                      {t("finish.outreach", { count: queue.readyCount })}
+                    </Button>
+                    <Button disabled variant="ghost">
+                      {t("finish.exit")}
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Link
+                      className={buttonVariants({
+                        variant: "outline",
+                        className:
+                          "h-auto min-h-8 max-w-full py-2 whitespace-normal",
+                      })}
+                      href={outreach}
+                    >
+                      {t("finish.outreach", { count: queue.readyCount })}
+                    </Link>
+                    <Link
+                      className={buttonVariants({ variant: "ghost" })}
+                      href={exit}
+                    >
+                      {t("finish.exit")}
+                    </Link>
+                  </>
+                )}
               </CardContent>
             </Card>
             {data.detail?.outcome === "loaded" &&

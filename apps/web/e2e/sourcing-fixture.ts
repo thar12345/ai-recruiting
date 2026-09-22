@@ -14,6 +14,7 @@ import type {
   SourcingSignalScores,
 } from "@provena/contracts";
 import type { RoleBrainCoverage, RoleBrainSection } from "@provena/domain";
+import { z } from "zod";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
 import { localWorkerDatabaseUrl } from "../../../scripts/local/environment.js";
@@ -31,6 +32,61 @@ import { createStoredRoleFixture } from "./roles-dashboard-fixture";
  */
 
 const fixtureFailureMessage = "Synthetic sourcing fixture setup failed.";
+const reviewPublicationFootprintSchema = z
+  .object({
+    batches: z.number().int().nonnegative(),
+    candidacies: z.array(
+      z.object({ fullName: z.string(), state: z.string() }).strict(),
+    ),
+    memberships: z.array(
+      z
+        .object({
+          fullName: z.string(),
+          membershipId: z.uuid(),
+          batchId: z.uuid(),
+          campaignVersionId: z.uuid(),
+          batchCampaignVersionId: z.uuid(),
+          status: z.string(),
+        })
+        .strict(),
+    ),
+    publicationOutbox: z.array(
+      z
+        .object({
+          aggregateId: z.uuid(),
+          payloadKeys: z.array(z.string()),
+          recordId: z.uuid(),
+          candidacyId: z.null(),
+        })
+        .strict(),
+    ),
+    reviewResults: z.array(
+      z
+        .object({
+          fullName: z.string(),
+          disposition: z.enum([
+            "pending",
+            "approved",
+            "rejected",
+            "skipped",
+            "not_reviewable",
+          ]),
+        })
+        .strict(),
+    ),
+    transitions: z.array(
+      z
+        .object({
+          fullName: z.string(),
+          toState: z.literal("published"),
+          sourceType: z.string(),
+          sourceId: z.uuid(),
+          membershipId: z.uuid(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
 
 export async function readCandidateApprovalFootprint(roleId: string) {
   return withOwnerClient(
@@ -52,6 +108,90 @@ export async function readCandidateApprovalFootprint(roleId: string) {
       const row = result.rows[0];
       if (!row) throw new Error(fixtureFailureMessage);
       return row;
+    },
+  );
+}
+
+/**
+ * Read back the review-to-publication seam without treating Sourcing's own
+ * jobs or outbox rows as publication effects. The payload projection exposes
+ * keys and identifiers only, so this assertion cannot print candidate data.
+ */
+export async function readReviewPublicationFootprint(roleId: string) {
+  return withOwnerClient(
+    "provena-e2e-review-publication-footprint",
+    async (client) => {
+      const result = await client.query<{
+        batches: number;
+        candidacies: unknown;
+        memberships: unknown;
+        publicationOutbox: unknown;
+        reviewResults: unknown;
+        transitions: unknown;
+      }>(
+        `select
+          (select count(*)::int
+             from app.campaign_publication_batches as batch
+             join app.campaigns as campaign on campaign.id=batch.campaign_id
+            where campaign.role_id=$1::uuid) batches,
+          (select coalesce(jsonb_agg(jsonb_build_object(
+                    'fullName',person.full_name,
+                    'state',candidacy.current_pipeline_state
+                  ) order by person.full_name),'[]'::jsonb)
+             from app.candidacies as candidacy
+             join app.people as person on person.id=candidacy.person_id
+            where candidacy.role_id=$1::uuid) candidacies,
+          (select coalesce(jsonb_agg(jsonb_build_object(
+                    'fullName',person.full_name,
+                    'membershipId',membership.id,
+                    'batchId',membership.publication_batch_id,
+                    'campaignVersionId',membership.campaign_version_id,
+                    'batchCampaignVersionId',batch.campaign_version_id,
+                    'status',membership.status
+                  ) order by person.full_name),'[]'::jsonb)
+             from app.campaign_memberships as membership
+             join app.people as person on person.id=membership.person_id
+             join app.campaign_publication_batches as batch
+               on batch.id=membership.publication_batch_id
+            where membership.role_id=$1::uuid) memberships,
+          (select coalesce(jsonb_agg(jsonb_build_object(
+                    'aggregateId',event_row.aggregate_id,
+                    'payloadKeys',(select jsonb_agg(key order by key)
+                                     from jsonb_object_keys(event_row.payload_json) key),
+                    'recordId',event_row.payload_json->>'recordId',
+                    'candidacyId',event_row.payload_json->'candidacyId'
+                  ) order by event_row.id),'[]'::jsonb)
+             from app.outbox_events as event_row
+            where event_row.event_type='provena/publication.enrich.requested.v1'
+              and event_row.payload_json->>'roleId'=$1::text) "publicationOutbox",
+          (select coalesce(jsonb_agg(jsonb_build_object(
+                    'fullName',person.full_name,
+                    'disposition',result_row.review_disposition
+                  ) order by person.full_name),'[]'::jsonb)
+             from app.sourcing_run_results as result_row
+             join app.people as person on person.id=result_row.person_id
+            where result_row.role_id=$1::uuid) "reviewResults",
+          (select coalesce(jsonb_agg(jsonb_build_object(
+                    'fullName',person.full_name,
+                    'toState',state_event.to_state,
+                    'sourceType',state_event.source_type,
+                    'sourceId',state_event.source_id,
+                    'membershipId',membership.id
+                  ) order by person.full_name),'[]'::jsonb)
+             from app.candidate_state_events as state_event
+             join app.candidacies as candidacy on candidacy.id=state_event.candidacy_id
+             join app.people as person on person.id=candidacy.person_id
+             left join app.campaign_memberships as membership
+               on membership.id=state_event.source_id
+            where state_event.role_id=$1::uuid
+              and state_event.to_state='published') transitions`,
+        [roleId],
+      );
+      const row = result.rows[0];
+      if (!row) throw new Error(fixtureFailureMessage);
+      const parsed = reviewPublicationFootprintSchema.safeParse(row);
+      if (!parsed.success) throw new Error(fixtureFailureMessage);
+      return parsed.data;
     },
   );
 }

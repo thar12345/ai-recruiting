@@ -184,6 +184,14 @@ export async function approveReviewedCandidateAction(
     }
     saved = true;
     try {
+      // Approval changes both this run's Ready count and Outreach's Role-wide
+      // Ready pool. Invalidate the shared Role layout before the follow-up read
+      // so a queue failure cannot leave either destination stale.
+      revalidatePath(`/roles/${parsed.data.roleId}`, "layout");
+    } catch {
+      return { status: "success", navigationUnavailable: true };
+    }
+    try {
       const queue = await loadCandidateReviewQueue(database, {
         actorMemberId: actor.id,
         actorAuthUserId: actor.authUserId,
@@ -202,7 +210,6 @@ export async function approveReviewedCandidateAction(
     } catch {
       return { status: "success", navigationUnavailable: true };
     }
-    revalidatePath(`/roles/${parsed.data.roleId}`, "layout");
   } catch {
     return saved
       ? { status: "success", navigationUnavailable: true }

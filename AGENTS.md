@@ -560,7 +560,12 @@ requires the matching Membership source before a Candidacy can become published.
 Ready, Members and batch reads are active-Member scoped, and the Members adapter
 coordinates one repeatable-read, read-only connection with savepoints for
 independently unavailable reads. Counts and batch summaries remain available
-independently of page rows. The Outreach Members card reads that protected
+independently of page rows. Approval and publication remain explicit steps:
+approving a reviewed candidate puts it
+in Ready without publishing, and completed or partial review links to the
+Role-wide selector without filtering or preselecting the source run. A Member
+then selects and confirms the exact publication subset.
+The Outreach Members card reads that protected
 snapshot in its own loading/failure boundary, with 50-row pages, complete
 campaign totals and persisted batch/exclusion history. Per-Member batch dismissal
 survives reload and preserves that history. Pending rows refresh every twenty
