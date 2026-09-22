@@ -14,6 +14,7 @@ const readinessConfigKeys = [
   "databaseUrl",
   "healthcheckToken",
   "sendingReleaseEnabled",
+  "slackClientApprovalEnabled",
 ].sort();
 
 describe("web readiness environment", () => {
@@ -30,6 +31,7 @@ describe("web readiness environment", () => {
       databaseUrl: hostedWebEnv.DATABASE_URL,
       healthcheckToken: hostedWebEnv.HEALTHCHECK_TOKEN,
       sendingReleaseEnabled: false,
+      slackClientApprovalEnabled: false,
     });
     expect(Object.isFrozen(config)).toBe(true);
   });
@@ -90,6 +92,31 @@ describe("web readiness environment", () => {
           SENDING_RELEASE_ENABLED: value,
         }),
       ).toThrow(/SENDING_RELEASE_ENABLED/);
+    }
+  });
+
+  it("enables Slack client approval only for the exact value 1", () => {
+    expect(
+      parseWebReadinessEnv({
+        ...hostedWebEnv,
+        SLACK_CLIENT_APPROVAL_ENABLED: "1",
+      }).slackClientApprovalEnabled,
+    ).toBe(true);
+
+    expect(
+      parseWebReadinessEnv({
+        ...hostedWebEnv,
+        SLACK_CLIENT_APPROVAL_ENABLED: "",
+      }).slackClientApprovalEnabled,
+    ).toBe(false);
+
+    for (const value of ["0", "true", "TRUE", " 1 "]) {
+      expect(() =>
+        parseWebReadinessEnv({
+          ...hostedWebEnv,
+          SLACK_CLIENT_APPROVAL_ENABLED: value,
+        }),
+      ).toThrow(/SLACK_CLIENT_APPROVAL_ENABLED/);
     }
   });
 

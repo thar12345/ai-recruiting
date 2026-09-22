@@ -59,7 +59,7 @@ function assertSignedRegistryProbe(source: string): void {
 function assertCurrentWorkflowReadinessContract(source: string): void {
   assert.match(
     source,
-    /"contactEnrichmentEnabled",\s+"instantlyProviderExecutionEnabled",\s+"minimumRuntimeSchemaRevision",[\s\S]*"schemaRevision",\s+"sendingReleaseEnabled",\s+"snd06InactiveCampaignEnabled",\s+"status"/u,
+    /"contactEnrichmentEnabled",\s+"instantlyProviderExecutionEnabled",\s+"minimumRuntimeSchemaRevision",[\s\S]*"schemaRevision",\s+"sendingReleaseEnabled",\s+"slackClientApprovalEnabled",\s+"snd06InactiveCampaignEnabled",\s+"status"/u,
   );
   assert.match(source, /[.]contactEnrichmentEnabled \| type == "boolean"/u);
   assert.match(
@@ -67,6 +67,7 @@ function assertCurrentWorkflowReadinessContract(source: string): void {
     /[.]instantlyProviderExecutionEnabled \| type == "boolean"/u,
   );
   assert.match(source, /[.]sendingReleaseEnabled \| type == "boolean"/u);
+  assert.match(source, /[.]slackClientApprovalEnabled \| type == "boolean"/u);
   assert.match(source, /[.]snd06InactiveCampaignEnabled \| type == "boolean"/u);
 }
 
@@ -75,7 +76,12 @@ function assertCompatibleWebReadinessContract(source: string): void {
     source,
     /\] or\s+\(\(keys \| sort\) == \[\s+"minimumRuntimeSchemaRevision",\s+"runtimeMaximumSchemaRevision",\s+"runtimeMinimumSchemaRevision",\s+"schemaRevision",\s+"sendingReleaseEnabled",\s+"status"/u,
   );
+  assert.match(
+    source,
+    /\)\) or\s+\(\(keys \| sort\) == \[\s+"minimumRuntimeSchemaRevision",\s+"runtimeMaximumSchemaRevision",\s+"runtimeMinimumSchemaRevision",\s+"schemaRevision",\s+"sendingReleaseEnabled",\s+"slackClientApprovalEnabled",\s+"status"/u,
+  );
   assert.match(source, /[.]sendingReleaseEnabled \| type == "boolean"/u);
+  assert.match(source, /[.]slackClientApprovalEnabled \| type == "boolean"/u);
 }
 
 function assertExpectedSendingGateValues(source: string): void {
@@ -126,6 +132,18 @@ function assertExpectedSendingGateValues(source: string): void {
   assert.match(
     source,
     /[.]snd06InactiveCampaignEnabled == \(\$expected_snd06_inactive_campaign_enabled == "1"\)/u,
+  );
+  assert.match(
+    source,
+    /EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED: \$\{\{ vars[.]SLACK_CLIENT_APPROVAL_ENABLED \}\}/u,
+  );
+  assert.match(
+    source,
+    /--arg expected_slack_client_approval_enabled "\$\{EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED\}"/u,
+  );
+  assert.match(
+    source,
+    /[.]slackClientApprovalEnabled == \(\$expected_slack_client_approval_enabled == "1"\)/u,
   );
 }
 
@@ -360,6 +378,44 @@ test("releases only an immutable main commit that passed staging", () => {
   assert.doesNotMatch(workflow, /github[.]sha/u);
 });
 
+test("withholds both Slack secrets unless client approval is enabled", () => {
+  for (const [name, nextName, expectsSigningSecret] of [
+    [
+      "Preflight production release configuration",
+      "Preflight production Inngest API",
+      true,
+    ],
+    [
+      "Deploy production workflow candidate",
+      "Check production workflow candidate",
+      false,
+    ],
+  ] as const) {
+    const source = step(name, nextName);
+    assert.match(
+      source,
+      /SLACK_CLIENT_APPROVAL_ENABLED: \$\{\{ vars[.]SLACK_CLIENT_APPROVAL_ENABLED \}\}/u,
+    );
+    assert.match(
+      source,
+      /SLACK_BOT_TOKEN: \$\{\{ vars[.]SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets[.]SLACK_BOT_TOKEN \|\| '' \}\}/u,
+    );
+    if (expectsSigningSecret) {
+      assert.match(
+        source,
+        /SLACK_SIGNING_SECRET: \$\{\{ vars[.]SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets[.]SLACK_SIGNING_SECRET \|\| '' \}\}/u,
+      );
+    } else {
+      assert.doesNotMatch(source, /SLACK_SIGNING_SECRET/u);
+    }
+  }
+  const webDeployment = step(
+    "Deploy production web candidate",
+    "Check production web candidate liveness",
+  );
+  assert.doesNotMatch(webDeployment, /SLACK_/u);
+});
+
 test("migrates once before cutting over workflows and then web", () => {
   const orderedSteps = [
     "Build production web candidate",
@@ -481,6 +537,8 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "SENDING_RELEASE_ENABLED",
     "SENDING_SCOPED_GRANT_ID",
     "SENTRY_DSN",
+    "SLACK_BOT_TOKEN",
+    "SLACK_CLIENT_APPROVAL_ENABLED",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
     "TRIAGE_CLASSIFIER_ENABLED",
     "TRIAGE_REPLY_SEND_ENABLED",

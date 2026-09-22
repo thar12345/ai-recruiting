@@ -22,6 +22,7 @@ describe("workflows readiness environment", () => {
       contactEnrichmentEnabled: false,
       instantlyProviderExecutionEnabled: false,
       sendingReleaseEnabled: false,
+      slackClientApprovalEnabled: false,
       snd06InactiveCampaignEnabled: false,
     });
     expect(Object.isFrozen(config)).toBe(true);
@@ -107,6 +108,23 @@ describe("workflows readiness environment", () => {
           INSTANTLY_PROVIDER_EXECUTION_ENABLED: value,
         }),
       ).toThrow(/INSTANTLY_PROVIDER_EXECUTION_ENABLED/u);
+    }
+  });
+
+  it("reports only an exact Slack client-approval enablement", () => {
+    expect(
+      parseWorkflowsReadinessEnv({
+        ...hostedWorkflowsEnv,
+        SLACK_CLIENT_APPROVAL_ENABLED: "1",
+      }).slackClientApprovalEnabled,
+    ).toBe(true);
+    for (const value of ["0", "true", " 1", "1 "]) {
+      expect(() =>
+        parseWorkflowsReadinessEnv({
+          ...hostedWorkflowsEnv,
+          SLACK_CLIENT_APPROVAL_ENABLED: value,
+        }),
+      ).toThrow(/SLACK_CLIENT_APPROVAL_ENABLED/u);
     }
   });
 
