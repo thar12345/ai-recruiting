@@ -1,6 +1,12 @@
 # Slack Connect compatibility spike
 
-**Status: not yet run.** This is the two-workspace test [ADR 0004](../../adr/0004-slack-connect-topology.md)
+**Status: run 2026-09-22 (UTC), verdict `pass` on all eleven checks.** The
+gate ADR 0004 set is met: a client-side person can press the card's buttons,
+open and submit both modals, and have their thread messages reach an app
+installed in Provena's workspace alone. Five findings below change the Slack
+requirements at the edges; none changes the topology.
+
+This is the two-workspace test [ADR 0004](../../adr/0004-slack-connect-topology.md)
 makes a launch blocker: with the Provena app installed in one Slack workspace
 only, prove what a person in another workspace can do in a Slack Connect
 channel. It answers the eleven questions S1–S11 in the Slack integration
@@ -70,7 +76,7 @@ must get a private "only the client decides" message and no modal.
 7. **Start the spike server** in that terminal, from the repository root:
 
    ```sh
-   pnpm slack:connect-spike -- serve
+   pnpm slack:connect-spike serve
    ```
 
    It prints `listening` with the Provena team id. Leave it running.
@@ -92,7 +98,7 @@ Set the same two `export` lines in the second terminal first.
    can see the private channel:
 
    ```sh
-   pnpm slack:connect-spike -- create-channel --name provena-warp \
+   pnpm slack:connect-spike create-channel --name provena-warp \
      --invite-email <hiring-manager address> --member-email <your provena-spike address>
    ```
 
@@ -102,7 +108,7 @@ Set the same two `export` lines in the second terminal first.
    that it asked (S3). Then:
 
    ```sh
-   pnpm slack:connect-spike -- channel-info --channel C…
+   pnpm slack:connect-spike channel-info --channel C…
    ```
 
    `isExtShared` must be `true` and `isPrivate` `true`.
@@ -110,7 +116,7 @@ Set the same two `export` lines in the second terminal first.
 2. **Post the first card** (S1, S4, S5, S6):
 
    ```sh
-   pnpm slack:connect-spike -- post-card --channel C…
+   pnpm slack:connect-spike post-card --channel C…
    ```
 
    Then, **as the hiring manager in `warp-spike`**:
@@ -132,14 +138,14 @@ Set the same two `export` lines in the second terminal first.
    copy it from their Slack profile → More → Copy member ID):
 
    ```sh
-   pnpm slack:connect-spike -- lookup-user --user U…
+   pnpm slack:connect-spike lookup-user --user U…
    ```
 
 6. **Measure message length** (S9). It posts and deletes probes of 4,000 to
    45,000 characters in the channel:
 
    ```sh
-   pnpm slack:connect-spike -- measure-length --channel C…
+   pnpm slack:connect-spike measure-length --channel C…
    ```
 
 7. **Break the channel three ways** (S8), watching the server terminal after
@@ -149,7 +155,7 @@ Set the same two `export` lines in the second terminal first.
 8. **Record what you saw about admin controls** (S3), for example:
 
    ```sh
-   pnpm slack:connect-spike -- mark --check S3 --outcome pass \
+   pnpm slack:connect-spike mark --check S3 --outcome pass \
      --note "Warp org owner had to approve the connection; no app approval was asked"
    ```
 
@@ -159,7 +165,7 @@ Set the same two `export` lines in the second terminal first.
 9. **Print the report** and paste it below:
 
    ```sh
-   pnpm slack:connect-spike -- report
+   pnpm slack:connect-spike report
    ```
 
    Exit code 0 is a pass on all eleven; 1 is a fail or an incomplete run. The
@@ -172,5 +178,59 @@ different `--name`.
 
 ## Evidence
 
-_To be filled in after the run: date, operator, repository commit, the
-printed report, and the finding for each of S1–S11._
+Run once, 2026-09-22 between 07:23 and 07:55 UTC, by Tharsihan with this
+session driving the commands, from this branch at `e616e82c` plus the two
+script fixes committed with this record. Two Slack developer sandboxes,
+`provena-spike` (app installed, team `T0C3J5DQNAW`) and `warp-spike` (team
+`T0C4CK0BW7J`), joined by the channel the spike created. The hiring manager
+was a second personal account invited into `warp-spike`. Nothing touched
+Provena's database or a real client.
+
+| Check | Outcome | Evidence from the record                                                                                                                                                                                                                                         |
+| ----- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1    | pass    | Pass modal opened for the external user on `views.open` (206 ms ack); the empty submit came back as a field error and the modal stayed open; a Pass with one reason and an 8-character note was recorded (386 ms); Approve with a note on a second card (427 ms) |
+| S2    | pass    | `conversations.create` (private) then `conversations.inviteShared` by email succeeded; the invitation was accepted from the email with no approval step; `conversations.info` then reported `is_ext_shared` with the Warp team id                                |
+| S3    | pass    | Marked by the operator: accepting the invitation connected the orgs with no admin approval, and nothing on the client side offered to restrict the app. Sandbox defaults only; a real client org may run stricter Slack Connect policies                         |
+| S4    | pass    | Every external `block_actions` and `view_submission` carried `user.team_id` of the Warp org, so client and Provena are told apart                                                                                                                                |
+| S5    | pass    | The external thread reply, its `message_changed` and its `message_deleted` all arrived; no event was delivered twice                                                                                                                                             |
+| S6    | pass    | `chat.update` replaced the buttons with the outcome within a second of each decision; an external press on a card our side held as decided got an ephemeral (198 ms); a Provena member's press got the refusal ephemeral and no modal (191 ms)                   |
+| S7    | pass    | `users.info` answered for the hiring manager with a display name and the Warp enterprise id                                                                                                                                                                      |
+| S8    | pass    | `member_left_channel` when a client person left, `channel_unshared` when Warp was removed, `channel_archive` and `channel_unarchive` as message subtypes. See finding 1 for the bot's own removal                                                                |
+| S9    | pass    | Text messages of 4,000, 12,000, 39,000, 40,000 and 45,000 characters were all accepted; a transcript can split at about 4,000 per reply with wide headroom                                                                                                       |
+| S10   | pass    | Granted exactly the manifest's eleven scopes plus `mpim:read`, which Slack adds itself                                                                                                                                                                           |
+| S11   | pass    | The channel was private on our side and externally shared throughout, and every external interaction arrived in it                                                                                                                                               |
+
+Slowest acknowledgement across every interaction: 427 ms, against Slack's
+three-second limit.
+
+### Findings that change the requirements
+
+1. **The bot gets no event when it is removed from the channel.** After
+   `/kick @Provena`, nothing arrived, and `conversations.info`,
+   `conversations.members` and `chat.postMessage` all answered
+   `channel_not_found`. A removed bot is detected on the next post or by a
+   periodic check, never from an event; requirement A4 must say so.
+2. **Client-side people cannot add colleagues to the private channel until we
+   allow it.** The Add People control was absent for the hiring manager. The
+   channel's Settings → Organizations → Manage permissions for the client org
+   is ours to set at creation ("can post & invite").
+3. **A second client person can be invited by Slack id** once the orgs are
+   connected: `conversations.inviteShared` with `user_ids` succeeded and the
+   Warp owner joined without an email round-trip.
+4. **Edit and delete events do not carry the author's workspace.** The OS must
+   match them to the stored original message by id rather than read the
+   sender from the event.
+5. **Read methods refuse a JSON body.** `users.info`, `users.lookupByEmail`,
+   `conversations.info` and `chat.getPermalink` answered `invalid_arguments`
+   to JSON and worked form-encoded; the spike's caller now form-encodes every
+   call, which every method accepts.
+
+### Left open
+
+- The S3 answer comes from sandbox defaults. A real client on Enterprise
+  Grid can require admin approval for Slack Connect invitations and can
+  restrict apps in shared channels; onboarding should say what to ask their
+  admin for, and the OS should show an invitation as pending until accepted.
+- A message of 45,000 characters was accepted without an error; Slack's own
+  limit is documented as 40,000 with truncation, so the product should split
+  well below it rather than rely on this observation.

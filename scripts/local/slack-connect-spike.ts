@@ -39,7 +39,7 @@ import {
 } from "./slack-connect-spike-core.ts";
 
 const usage = [
-  "Usage: pnpm slack:connect-spike -- <command> [options]",
+  "Usage: pnpm slack:connect-spike <command> [options]",
   "  serve [--port 3999]                  answer Slack at /api/slack/events (needs SLACK_SIGNING_SECRET)",
   "  create-channel --name <slug> --invite-email <client address> [--member-email <provena address>]",
   "  post-card --channel <id>             post the sample card and its transcript thread",
@@ -571,7 +571,9 @@ function report(): number {
 export async function runSlackConnectSpike(
   arguments_: readonly string[],
 ): Promise<number> {
-  const [command, ...rest] = arguments_;
+  // pnpm 11 forwards a bare `--` to the script rather than swallowing it.
+  const [command, ...rest] =
+    arguments_[0] === "--" ? arguments_.slice(1) : arguments_;
   switch (command) {
     case "serve":
       return serve(rest);

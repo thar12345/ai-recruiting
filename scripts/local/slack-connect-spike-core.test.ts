@@ -7,6 +7,7 @@ import {
   approveModalCallbackId,
   buildCardBlocks,
   buildSpikeReport,
+  encodeSlackForm,
   handleEvent,
   handleInteraction,
   passActionId,
@@ -51,7 +52,7 @@ function harness(initial: CardState | null) {
     fetchApi: async (input, init) => {
       calls.push({
         method: input.slice(input.lastIndexOf("/") + 1),
-        payload: JSON.parse(init.body) as Record<string, unknown>,
+        payload: Object.fromEntries(new URLSearchParams(init.body)),
       });
       return {
         status: 200,
@@ -385,6 +386,23 @@ describe("buildSpikeReport", () => {
     ]);
     assert.equal(report.checks.S3.outcome, "blocked");
     assert.equal(report.checks.S3.evidence, "marked: admin approval required");
+  });
+});
+
+describe("encodeSlackForm", () => {
+  it("form-encodes strings as they are and nested values as JSON text", () => {
+    const encoded = new URLSearchParams(
+      encodeSlackForm({
+        channel: "C1",
+        blocks: [{ type: "divider" }],
+        skip: null,
+      }),
+    );
+    assert.equal(encoded.get("channel"), "C1");
+    assert.deepEqual(JSON.parse(encoded.get("blocks") ?? ""), [
+      { type: "divider" },
+    ]);
+    assert.equal(encoded.has("skip"), false);
   });
 });
 

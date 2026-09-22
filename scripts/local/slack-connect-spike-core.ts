@@ -76,6 +76,20 @@ export type SlackApiDependencies = Readonly<{
   record: (line: SpikeRecord) => void;
 }>;
 
+/**
+ * Slack's read methods (`users.info`, `conversations.info`, `chat.getPermalink`)
+ * refuse a JSON body; form encoding is what every method accepts, with a
+ * nested value such as `blocks` or `view` carried as its JSON text.
+ */
+export function encodeSlackForm(payload: Record<string, unknown>): string {
+  const form = new URLSearchParams();
+  for (const [key, value] of Object.entries(payload)) {
+    if (value === undefined || value === null) continue;
+    form.set(key, typeof value === "string" ? value : JSON.stringify(value));
+  }
+  return form.toString();
+}
+
 /** One Web API call, recorded by method, outcome and granted scopes only. */
 export async function callSlackApi(
   dependencies: SlackApiDependencies,
@@ -87,9 +101,9 @@ export async function callSlackApi(
     method: "POST",
     headers: {
       authorization: `Bearer ${dependencies.botToken}`,
-      "content-type": "application/json; charset=utf-8",
+      "content-type": "application/x-www-form-urlencoded; charset=utf-8",
     },
-    body: JSON.stringify(payload),
+    body: encodeSlackForm(payload),
   });
   const text = await response.text();
   let parsed: SlackApiResponse;
