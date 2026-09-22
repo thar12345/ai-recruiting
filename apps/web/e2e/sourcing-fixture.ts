@@ -709,6 +709,15 @@ async function newestSourcingRunJob(
   return row;
 }
 
+export async function readNewestSourcingRunIdentity(
+  roleId: string,
+): Promise<Readonly<{ jobId: string; runId: string }>> {
+  return withOwnerClient("provena_e2e_sourcing_run_identity", async (owner) => {
+    const run = await newestSourcingRunJob(owner, roleId);
+    return Object.freeze({ jobId: run.jobId, runId: run.runId });
+  });
+}
+
 /** F7 (PRO-257): one job-history entry in the normalizer's persisted shape
  * (`packages/application/src/sourcing-run-normalizer.ts`) -- dates are
  * already `PartialCalendarDate`, since this fixture builds `profileJson`

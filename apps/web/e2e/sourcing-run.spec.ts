@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
@@ -6,6 +6,7 @@ import { test } from "./authenticated-test";
 import { describeOutreachRscRequest } from "./outreach-request";
 import { markSequenceClientReviewed } from "./outreach-fixture";
 import { readSendingIntentFootprint } from "./outreach-members-fixture";
+import { runSourcingWorkerBridge } from "./sourcing-worker-bridge";
 import {
   createSourcingFixture,
   failQueuedSourcingRun,
@@ -14,6 +15,7 @@ import {
   settleSourcingRunEvaluation,
   readCandidateApprovalFootprint,
   readCandidateRejectionFootprint,
+  readNewestSourcingRunIdentity,
   readReviewPublicationFootprint,
   saveCandidateReviewPublicationSequence,
   type SourcingRunResultFixtureRow,
@@ -71,6 +73,25 @@ async function requestRun(page: Page): Promise<void> {
   );
   await page.getByRole("button", { name: sourcing.run.run }).click();
   expect((await actionResponse).ok()).toBe(true);
+}
+
+function committedActionResponseDropper(): Readonly<{
+  dropped: () => number;
+  handler: (route: Route) => Promise<void>;
+}> {
+  let dropped = 0;
+  return Object.freeze({
+    dropped: () => dropped,
+    handler: async (route: Route) => {
+      if (dropped > 0 || route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      await route.fetch();
+      dropped += 1;
+      await route.abort("connectionfailed");
+    },
+  });
 }
 
 function fixtureRow(rank: number): SourcingRunResultFixtureRow {
@@ -304,6 +325,51 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(page.getByText("Not fully scored")).toHaveCount(0);
   });
 
+  test("keeps worker-produced profiles reviewable when the judgement batch cannot score them", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedRole(
+      page,
+      fixture.roleId,
+      fixture.memberId,
+      rankedSpec,
+      "Company set: Notion (high); Sold to finance teams (medium)",
+    );
+    await requestRun(page);
+    const queuedRun = await readNewestSourcingRunIdentity(fixture.roleId);
+
+    const workerSettlement = await runSourcingWorkerBridge(
+      fixture.roleId,
+      queuedRun.runId,
+      2,
+      "failed",
+    );
+
+    expect(workerSettlement).toMatchObject({
+      evaluationFunctionId: "evaluate-sourcing-run-v1",
+      forbiddenNetworkAttempts: 0,
+      judgeCalls: 1,
+      judgementScenario: "failed",
+      runId: queuedRun.runId,
+      status: "completed",
+    });
+    await page.reload();
+    await expect(page.getByText("Not fully scored")).toHaveCount(2);
+
+    await page.getByRole("link", { name: "Review · 2 remaining" }).click();
+    await expect(
+      page.getByRole("heading", { name: /Worker Candidate/u }),
+    ).toBeFocused();
+    await expect(
+      page.getByText(review.evidence.judgementUnavailable),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: review.approval.approve }),
+    ).toBeEnabled();
+  });
+
   test("stops polling once the run reaches a terminal state", async ({
     page,
     syntheticSession,
@@ -525,6 +591,7 @@ test.describe("the Sourcing tab's Run", () => {
     page,
     syntheticSession,
   }, testInfo) => {
+    test.setTimeout(240_000);
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
     await seedApprovedRole(page, fixture.roleId, fixture.memberId);
     await saveCandidateReviewPublicationSequence(
@@ -534,12 +601,24 @@ test.describe("the Sourcing tab's Run", () => {
     await markSequenceClientReviewed(fixture.roleId, fixture.memberId);
 
     await requestRun(page);
-    await settleQueuedSourcingRun(fixture.roleId, [
-      fixtureRow(1),
-      fixtureRow(2),
-      fixtureRow(3),
-      fixtureRow(4),
-    ]);
+    const queuedRun = await readNewestSourcingRunIdentity(fixture.roleId);
+    const workerSettlement = await runSourcingWorkerBridge(
+      fixture.roleId,
+      queuedRun.runId,
+      55,
+    );
+    expect(workerSettlement).toMatchObject({
+      dispatcherFunctionId: "dispatch-outbox-v1",
+      forbiddenNetworkAttempts: 0,
+      jobId: queuedRun.jobId,
+      profileSchemaVersions: [3],
+      returnedCount: 55,
+      runId: queuedRun.runId,
+      searchCalls: 1,
+      searchComposition: "injected_synthetic_fake",
+      status: "completed",
+      workerFunctionId: "execute-sourcing-run-v1",
+    });
     await page.reload();
     const sendingBefore = await readSendingIntentFootprint(fixture.roleId);
 
@@ -556,15 +635,36 @@ test.describe("the Sourcing tab's Run", () => {
       membersCard.getByRole("button", { name: members.publish.open }),
     ).toHaveAttribute("aria-disabled", "true");
     await page.getByRole("link", { name: "Sourcing", exact: true }).click();
-    await page.getByRole("link", { name: "Review · 4 remaining" }).click();
+    await page.getByRole("link", { name: "Review · 55 remaining" }).click();
+    await expect(page).toHaveURL(
+      new RegExp(`run=${workerSettlement.runId}&pass=pending&candidate=`),
+    );
+    await expect(
+      page.getByText("Degree: Master of Applied Science"),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Synthetic robotics research lab"),
+    ).toBeVisible();
 
+    const approvalDrop = committedActionResponseDropper();
+    await page.route("**/roles/**/review**", approvalDrop.handler);
     await page.getByRole("button", { name: review.approval.approve }).click();
     await expect(
-      page.getByRole("heading", { name: "Candidate 2" }),
+      page.getByText(review.approval.errorDescription),
+    ).toBeVisible();
+    expect(approvalDrop.dropped()).toBe(1);
+    expect(await readCandidateApprovalFootprint(fixture.roleId)).toMatchObject({
+      ready: 1,
+      reviewActions: 1,
+    });
+    await page.getByRole("button", { name: review.approval.approve }).click();
+    await expect(
+      page.getByRole("heading", { name: "Worker Candidate 002" }),
     ).toBeFocused();
+    await page.unroute("**/roles/**/review**", approvalDrop.handler);
     await page.getByRole("button", { name: review.approval.approve }).click();
     await expect(
-      page.getByRole("heading", { name: "Candidate 3" }),
+      page.getByRole("heading", { name: "Worker Candidate 003" }),
     ).toBeFocused();
 
     // Approval alone only creates Ready candidates; it does not publish,
@@ -584,14 +684,55 @@ test.describe("the Sourcing tab's Run", () => {
     });
 
     await page.getByRole("button", { name: rejection.trigger }).click();
-    await page
-      .getByRole("dialog", { name: rejection.title })
+    const rejectionDrop = committedActionResponseDropper();
+    await page.route("**/roles/**/review**", rejectionDrop.handler);
+    const rejectionDialog = page.getByRole("dialog", { name: rejection.title });
+    await rejectionDialog
       .getByRole("button", { name: rejection.standards.too_senior })
       .click();
     await expect(
-      page.getByRole("heading", { name: "Candidate 4" }),
+      rejectionDialog.getByText(rejection.errors.unavailable),
+    ).toBeVisible();
+    expect(rejectionDrop.dropped()).toBe(1);
+    expect(await readCandidateRejectionFootprint(fixture.roleId)).toMatchObject(
+      {
+        rejected: 1,
+        rejectionFeedback: 1,
+      },
+    );
+    await rejectionDialog
+      .getByRole("button", { name: rejection.retry })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Worker Candidate 004" }),
     ).toBeFocused();
+    await page.unroute("**/roles/**/review**", rejectionDrop.handler);
+    const skipDrop = committedActionResponseDropper();
+    await page.route("**/roles/**/review**", skipDrop.handler);
     await page.getByRole("button", { name: review.skip.action }).click();
+    await expect(page.getByText(review.skip.errorDescription)).toBeVisible();
+    expect(skipDrop.dropped()).toBe(1);
+    const afterLostSkip = await readReviewPublicationFootprint(fixture.roleId);
+    expect(
+      afterLostSkip.reviewResults.find(
+        (row) => row.fullName === "Worker Candidate 004",
+      )?.disposition,
+    ).toBe("skipped");
+    await page.getByRole("button", { name: review.skip.action }).click();
+    await expect(
+      page.getByRole("heading", { name: "Worker Candidate 005" }),
+    ).toBeFocused();
+    await page.unroute("**/roles/**/review**", skipDrop.handler);
+    for (let ordinal = 5; ordinal <= 55; ordinal += 1) {
+      await page.getByRole("button", { name: review.skip.action }).click();
+      if (ordinal < 55) {
+        await expect(
+          page.getByRole("heading", {
+            name: `Worker Candidate ${String(ordinal + 1).padStart(3, "0")}`,
+          }),
+        ).toBeFocused();
+      }
+    }
 
     const finish = page.getByRole("heading", {
       name: review.finish.pendingCompleteTitle,
@@ -638,19 +779,34 @@ test.describe("the Sourcing tab's Run", () => {
     await publishEntry.click();
     let dialog = page.getByRole("dialog", { name: members.publish.title });
     await expect(
-      dialog.getByRole("checkbox", { name: "Candidate 1", exact: true }),
+      dialog.getByRole("checkbox", {
+        name: "Worker Candidate 001",
+        exact: true,
+      }),
     ).toBeEnabled();
     await expect(
-      dialog.getByRole("checkbox", { name: "Candidate 2", exact: true }),
+      dialog.getByRole("checkbox", {
+        name: "Worker Candidate 002",
+        exact: true,
+      }),
     ).toBeEnabled();
     await expect(
-      dialog.getByRole("checkbox", { name: "Candidate 3", exact: true }),
+      dialog.getByRole("checkbox", {
+        name: "Worker Candidate 003",
+        exact: true,
+      }),
     ).toHaveCount(0);
     await expect(
-      dialog.getByRole("checkbox", { name: "Candidate 4", exact: true }),
+      dialog.getByRole("checkbox", {
+        name: "Worker Candidate 004",
+        exact: true,
+      }),
     ).toHaveCount(0);
     await dialog
-      .getByRole("checkbox", { name: "Candidate 1", exact: true })
+      .getByRole("checkbox", {
+        name: "Worker Candidate 001",
+        exact: true,
+      })
       .check();
     const dialogScreenshot = testInfo.outputPath(
       "review-publication-selection.png",
@@ -676,7 +832,10 @@ test.describe("the Sourcing tab's Run", () => {
     await publishEntry.click();
     dialog = page.getByRole("dialog", { name: members.publish.title });
     await dialog
-      .getByRole("checkbox", { name: "Candidate 1", exact: true })
+      .getByRole("checkbox", {
+        name: "Worker Candidate 001",
+        exact: true,
+      })
       .check();
     let droppedResponses = 0;
     await page.route("**/roles/**/outreach**", async (route) => {
@@ -697,24 +856,43 @@ test.describe("the Sourcing tab's Run", () => {
     expect(droppedResponses).toBe(1);
 
     const committed = await readReviewPublicationFootprint(fixture.roleId);
-    expect(committed).toMatchObject({
-      batches: 1,
-      candidacies: [
-        { fullName: "Candidate 1", state: "published" },
-        { fullName: "Candidate 2", state: "cpl_approved" },
-        { fullName: "Candidate 3", state: "cpl_rejected" },
-        { fullName: "Candidate 4", state: "surfaced" },
-      ],
-      reviewResults: [
-        { fullName: "Candidate 1", disposition: "approved" },
-        { fullName: "Candidate 2", disposition: "approved" },
-        { fullName: "Candidate 3", disposition: "rejected" },
-        { fullName: "Candidate 4", disposition: "skipped" },
-      ],
-    });
+    expect(committed.batches).toBe(1);
+    expect(committed.candidacies).toHaveLength(55);
+    expect(committed.reviewResults).toHaveLength(55);
+    expect(committed.candidacies).toEqual(
+      expect.arrayContaining([
+        { fullName: "Worker Candidate 001", state: "published" },
+        { fullName: "Worker Candidate 002", state: "cpl_approved" },
+        { fullName: "Worker Candidate 003", state: "cpl_rejected" },
+        { fullName: "Worker Candidate 004", state: "surfaced" },
+        { fullName: "Worker Candidate 055", state: "surfaced" },
+      ]),
+    );
+    expect(committed.reviewResults).toEqual(
+      expect.arrayContaining([
+        { fullName: "Worker Candidate 001", disposition: "approved" },
+        { fullName: "Worker Candidate 002", disposition: "approved" },
+        { fullName: "Worker Candidate 003", disposition: "rejected" },
+        { fullName: "Worker Candidate 004", disposition: "skipped" },
+        { fullName: "Worker Candidate 055", disposition: "skipped" },
+      ]),
+    );
+    expect(
+      committed.reviewResults.filter((row) => row.disposition === "skipped"),
+    ).toHaveLength(52);
+    expect(
+      committed.reviewResults
+        .filter((row) => row.disposition === "skipped")
+        .map((row) => row.fullName),
+    ).toEqual(
+      Array.from(
+        { length: 52 },
+        (_, index) => `Worker Candidate ${String(index + 4).padStart(3, "0")}`,
+      ),
+    );
     expect(committed.memberships).toEqual([
       expect.objectContaining({
-        fullName: "Candidate 1",
+        fullName: "Worker Candidate 001",
         status: "pending_enrichment",
       }),
     ]);
@@ -725,7 +903,7 @@ test.describe("the Sourcing tab's Run", () => {
     );
     expect(committed.transitions).toEqual([
       {
-        fullName: "Candidate 1",
+        fullName: "Worker Candidate 001",
         toState: "published",
         sourceType: "campaign_membership",
         sourceId: membership!.membershipId,

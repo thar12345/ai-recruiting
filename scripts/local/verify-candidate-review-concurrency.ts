@@ -340,7 +340,7 @@ async function main(): Promise<void> {
 
     await a.query("begin");
     const approveWins = await approve(a, fixture, 4);
-    const rejectLoses = reject(b, fixture, 4);
+    const rejectLoses = reject(b, fixture, 4, 1);
     await requireBlockedBy(owner, bPid, aPid);
     await a.query("commit");
     if (
@@ -352,7 +352,7 @@ async function main(): Promise<void> {
 
     await a.query("begin");
     const rejectWins = await reject(a, fixture, 5);
-    const approveLoses = approve(b, fixture, 5);
+    const approveLoses = approve(b, fixture, 5, 1);
     await requireBlockedBy(owner, bPid, aPid);
     await a.query("commit");
     if (
@@ -424,7 +424,7 @@ async function main(): Promise<void> {
 
     await a.query("begin");
     const skipWinsApprove = await skip(a, fixture, 10);
-    const approveLosesToSkip = approve(b, fixture, 10);
+    const approveLosesToSkip = approve(b, fixture, 10, 1);
     await requireBlockedBy(owner, bPid, aPid);
     await a.query("commit");
     if (
@@ -439,7 +439,7 @@ async function main(): Promise<void> {
 
     await a.query("begin");
     const approveWinsSkip = await approve(a, fixture, 11);
-    const skipLosesToApprove = skip(b, fixture, 11);
+    const skipLosesToApprove = skip(b, fixture, 11, 1);
     await requireBlockedBy(owner, bPid, aPid);
     await a.query("commit");
     if (
@@ -454,7 +454,7 @@ async function main(): Promise<void> {
 
     await a.query("begin");
     const skipWinsReject = await skip(a, fixture, 12);
-    const rejectLosesToSkip = reject(b, fixture, 12);
+    const rejectLosesToSkip = reject(b, fixture, 12, 1);
     await requireBlockedBy(owner, bPid, aPid);
     await a.query("commit");
     if (
@@ -526,19 +526,47 @@ async function main(): Promise<void> {
       orphan_count: string;
       skip_count: string;
       terminal_count: string;
+      terminal_lineage_count: string;
+      winning_skip_count: string;
+      losing_action_count: string;
     }>(
       `select
         (select count(*)::text from app.feedback_events where role_id=$1 and kind='cpl_rejection') feedback_count,
         (select count(*)::text from app.feedback_events f left join app.review_actions r on r.feedback_event_id=f.id where f.role_id=$1 and f.kind='cpl_rejection' and r.id is null) orphan_count,
         (select count(*)::text from app.review_actions where sourcing_run_result_id=any($2::uuid[]) and action='skip') skip_count,
-        (select count(*)::text from app.review_actions where sourcing_run_result_id=any($2::uuid[]) and action in ('approve','reject')) terminal_count`,
-      [fixture.role, fixture.results],
+        (select count(*)::text from app.review_actions where sourcing_run_result_id=any($2::uuid[]) and action in ('approve','reject')) terminal_count,
+        (select count(*)::text
+          from app.review_actions r
+          join app.sourcing_run_results rr on rr.id=r.sourcing_run_result_id
+          join app.candidate_state_events e on e.source_type='review_action' and e.source_id=r.id
+          left join app.feedback_events f on f.id=r.feedback_event_id
+          where rr.id=any($2::uuid[]) and r.action in ('approve','reject')
+            and r.actor_member_id=$3 and e.actor_member_id=r.actor_member_id
+            and e.actor_kind='member' and e.candidacy_id=r.candidacy_id
+            and e.role_id=$1 and e.occurred_at=r.occurred_at
+            and e.from_state='surfaced'
+            and e.to_state::text=case r.action when 'approve' then 'cpl_approved' else 'cpl_rejected' end
+            and rr.review_disposition::text=case r.action when 'approve' then 'approved' else 'rejected' end
+            and e.metadata_json->>'sourcingRunResultId'=rr.id::text
+            and e.metadata_json->>'profileSnapshotId'=rr.profile_snapshot_id::text
+            and e.metadata_json->>'strategyVersionId'=rr.strategy_version_id::text
+            and (r.action='approve' and r.feedback_event_id is null or r.action='reject'
+              and f.actor_member_id=r.actor_member_id and f.candidacy_id=r.candidacy_id
+              and f.source_type='review_action' and f.source_id=r.id
+              and f.occurred_at=r.occurred_at
+              and e.metadata_json->>'feedbackEventId'=f.id::text)) terminal_lineage_count,
+        (select count(*)::text from app.review_actions where sourcing_run_result_id=any($2::uuid[]) and action='skip' and actor_member_id=$3) winning_skip_count,
+        (select count(*)::text from app.review_actions where sourcing_run_result_id=any($2::uuid[]) and actor_member_id=$4) losing_action_count`,
+      [fixture.role, fixture.results, fixture.members[0], fixture.members[1]],
     );
     if (
       residue.rows[0]?.feedback_count !== "4" ||
       residue.rows[0]?.orphan_count !== "0" ||
       residue.rows[0]?.skip_count !== "5" ||
-      residue.rows[0]?.terminal_count !== "8"
+      residue.rows[0]?.terminal_count !== "8" ||
+      residue.rows[0]?.terminal_lineage_count !== "8" ||
+      residue.rows[0]?.winning_skip_count !== "5" ||
+      residue.rows[0]?.losing_action_count !== "0"
     )
       throw new Error("candidate decision race residue check failed");
     process.stdout.write("Candidate review concurrency verification passed.\n");
