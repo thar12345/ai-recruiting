@@ -60,7 +60,9 @@ type Common = Readonly<{
   profileSnapshotId: string;
   strategyVersionId: string;
   expectedLockVersion: string;
-  expectedReviewDisposition: "pending";
+  expectedReviewDisposition: "pending" | "skipped";
+  pass: "pending" | "skipped";
+  afterResultId: string;
 }>;
 
 export function CandidateRejectionDialog({

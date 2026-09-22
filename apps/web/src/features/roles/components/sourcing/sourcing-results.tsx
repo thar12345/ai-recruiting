@@ -29,6 +29,7 @@ import type {
   SourcingResultsRowView,
   SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
+import { candidateReviewHref } from "@/features/roles/scoped-review-query";
 
 import { currentRoleText } from "./sourcing-current-role-text";
 
@@ -447,13 +448,47 @@ export function SourcingResults({
                 {t("results.review.description", {
                   run: data.review.queue.runNumber,
                 })}
+                <span className="block">
+                  {t("results.review.counts", {
+                    pending: data.review.queue.pendingCount,
+                    skipped: data.review.queue.skippedCount,
+                  })}
+                </span>
               </p>
               <Link
                 className={buttonVariants()}
-                href={`/roles/${roleId}/review?run=${data.review.queue.runId}&candidate=${data.review.queue.selectedResultId}`}
+                href={candidateReviewHref(roleId, {
+                  runId: data.review.queue.runId,
+                  pass: "pending",
+                  afterResultId: null,
+                  candidateId: data.review.queue.selectedResultId,
+                })}
               >
                 {t("results.review.action", {
                   count: data.review.queue.pendingCount,
+                })}
+              </Link>
+            </div>
+          ) : data.review?.outcome === "no_pending_candidates" &&
+            data.review.queue.skippedCount > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+              <p className="text-sm text-muted-foreground">
+                {t("results.review.counts", {
+                  pending: data.review.queue.pendingCount,
+                  skipped: data.review.queue.skippedCount,
+                })}
+              </p>
+              <Link
+                className={buttonVariants()}
+                href={candidateReviewHref(roleId, {
+                  runId: data.review.queue.runId,
+                  pass: "skipped",
+                  afterResultId: null,
+                  candidateId: null,
+                })}
+              >
+                {t("results.review.reviewSkipped", {
+                  count: data.review.queue.skippedCount,
                 })}
               </Link>
             </div>

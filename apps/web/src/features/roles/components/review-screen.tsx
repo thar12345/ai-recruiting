@@ -2,6 +2,7 @@
 
 import type { Route } from "next";
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import {
   useActionState,
   useCallback,
@@ -49,8 +50,11 @@ import {
 import {
   approveReviewedCandidateAction,
   type CandidateApprovalActionState,
+  skipReviewedCandidateAction,
+  type CandidateSkipActionState,
 } from "@/features/roles/candidate-review-actions";
 import { CandidateRejectionDialog } from "@/features/roles/components/candidate-rejection-dialog";
+import { candidateReviewHref } from "@/features/roles/scoped-review-query";
 
 const initials = (name: string) =>
   name
@@ -58,6 +62,17 @@ const initials = (name: string) =>
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase())
     .join("");
+async function safelySkipReviewedCandidate(
+  state: CandidateSkipActionState,
+  formData: FormData,
+): Promise<CandidateSkipActionState> {
+  try {
+    return await skipReviewedCandidateAction(state, formData);
+  } catch (error) {
+    unstable_rethrow(error);
+    return { status: "error", code: "unavailable" };
+  }
+}
 function dateRange(
   start: CandidateReviewDetail["profile"]["currentEmployment"][number]["startDate"],
   end: CandidateReviewDetail["profile"]["currentEmployment"][number]["endDate"],
@@ -194,6 +209,11 @@ function Profile({
     initial,
   );
   const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [skipState, skipAction, isSkipping] = useActionState<
+    CandidateSkipActionState,
+    FormData
+  >(safelySkipReviewedCandidate, initial);
+  const [skipIdempotencyKey] = useState(() => crypto.randomUUID());
   const [rejectionPending, setRejectionPending] = useState(false);
   const [rejectionRecorded, setRejectionRecorded] = useState<{
     navigationUnavailable: boolean;
@@ -220,9 +240,9 @@ function Profile({
     }
   };
   useEffect(() => {
-    onPending(isApproving || rejectionPending);
+    onPending(isApproving || isSkipping || rejectionPending);
     return () => onPending(false);
-  }, [isApproving, onPending, rejectionPending]);
+  }, [isApproving, isSkipping, onPending, rejectionPending]);
   return (
     <>
       <Card>
@@ -264,10 +284,12 @@ function Profile({
             )}
             {queue.selectedPosition !== null ? (
               <Badge variant="outline">
-                {t("profile.position", {
-                  current: queue.selectedPosition,
-                  total: queue.pendingCount,
-                })}
+                {queue.pass === "skipped"
+                  ? t("profile.skippedPass", { count: queue.skippedCount })
+                  : t("profile.position", {
+                      current: queue.selectedPosition,
+                      total: queue.pendingCount,
+                    })}
               </Badge>
             ) : null}
           </div>
@@ -479,6 +501,7 @@ function Profile({
         <CardContent>
           {detail.approvalAvailability.available &&
           approvalState.status !== "success" &&
+          skipState.status !== "success" &&
           rejectionRecorded === null ? (
             <div className="flex flex-wrap gap-2">
               <form action={approvalAction}>
@@ -508,18 +531,72 @@ function Profile({
                 <input
                   type="hidden"
                   name="expectedReviewDisposition"
-                  value="pending"
+                  value={detail.reviewDisposition}
                 />
                 <input
                   type="hidden"
                   name="idempotencyKey"
                   value={idempotencyKey}
                 />
+                <input type="hidden" name="pass" value={queue.pass} />
+                <input
+                  type="hidden"
+                  name="afterResultId"
+                  value={queue.afterResultId ?? ""}
+                />
                 <Button
-                  disabled={isApproving || rejectionPending}
+                  disabled={isApproving || isSkipping || rejectionPending}
                   type="submit"
                 >
                   {isApproving ? t("approval.saving") : t("approval.approve")}
+                </Button>
+              </form>
+              <form action={skipAction}>
+                <input type="hidden" name="roleId" value={roleId} />
+                <input type="hidden" name="runId" value={detail.runId} />
+                <input type="hidden" name="resultId" value={detail.resultId} />
+                <input
+                  type="hidden"
+                  name="candidacyId"
+                  value={detail.candidacyId!}
+                />
+                <input
+                  type="hidden"
+                  name="profileSnapshotId"
+                  value={detail.profileSnapshotId}
+                />
+                <input
+                  type="hidden"
+                  name="strategyVersionId"
+                  value={detail.strategyVersionId}
+                />
+                <input
+                  type="hidden"
+                  name="expectedLockVersion"
+                  value={detail.candidacyLockVersion!}
+                />
+                <input
+                  type="hidden"
+                  name="expectedReviewDisposition"
+                  value={detail.reviewDisposition}
+                />
+                <input
+                  type="hidden"
+                  name="idempotencyKey"
+                  value={skipIdempotencyKey}
+                />
+                <input type="hidden" name="pass" value={queue.pass} />
+                <input
+                  type="hidden"
+                  name="afterResultId"
+                  value={queue.afterResultId ?? ""}
+                />
+                <Button
+                  disabled={isApproving || isSkipping || rejectionPending}
+                  type="submit"
+                  variant="secondary"
+                >
+                  {isSkipping ? t("skip.saving") : t("skip.action")}
                 </Button>
               </form>
               <CandidateRejectionDialog
@@ -531,10 +608,13 @@ function Profile({
                   profileSnapshotId: detail.profileSnapshotId,
                   strategyVersionId: detail.strategyVersionId,
                   expectedLockVersion: detail.candidacyLockVersion!,
-                  expectedReviewDisposition: "pending",
+                  expectedReviewDisposition: detail.reviewDisposition as
+                    "pending" | "skipped",
+                  pass: queue.pass,
+                  afterResultId: queue.afterResultId ?? "",
                 }}
                 reasons={detail.rejectionReasons}
-                disabled={isApproving}
+                disabled={isApproving || isSkipping}
                 onPending={setRejectionPending}
                 onRecorded={handleRejectionRecorded}
               />
@@ -563,6 +643,11 @@ function Profile({
                     : ""}
                 </span>
               ) : null}
+            </p>
+          ) : null}
+          {detail.decision === null && detail.latestSkip !== null ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {t("skip.previous")}
             </p>
           ) : null}
           {approvalState.status === "error" ? (
@@ -594,6 +679,31 @@ function Profile({
                 : t("approval.success")}
             </p>
           ) : null}
+          {skipState.status === "error" ? (
+            <Alert variant="destructive" className="mt-3">
+              <AlertTitle>
+                {skipState.code === "conflict"
+                  ? t("approval.conflictTitle")
+                  : skipState.code === "unavailable"
+                    ? t("skip.errorTitle")
+                    : t("skip.refusedTitle")}
+              </AlertTitle>
+              <AlertDescription>
+                {skipState.code === "conflict"
+                  ? t("approval.conflictDescription")
+                  : skipState.code === "unavailable"
+                    ? t("skip.errorDescription")
+                    : t("skip.refusedDescription")}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {skipState.status === "success" ? (
+            <p role="status">
+              {skipState.navigationUnavailable
+                ? t("skip.navigationUnavailable")
+                : t("skip.saved")}
+            </p>
+          ) : null}
         </CardContent>
       </Card>
     </>
@@ -612,6 +722,20 @@ export function ReviewScreen({
 }) {
   const t = useTranslations("Product.Role.review");
   const [decisionPending, setDecisionPending] = useState(false);
+  const finishHeading = useRef<HTMLHeadingElement>(null);
+  const showAnchoredTerminalFinish =
+    data.queue.outcome === "selected_not_reviewable" &&
+    data.queue.queue.nextResultId === null &&
+    data.detail?.outcome === "loaded" &&
+    data.detail.detail.decision !== null;
+  useEffect(() => {
+    if (
+      data.queue.outcome === "no_pending_candidates" ||
+      data.queue.outcome === "pass_exhausted" ||
+      showAnchoredTerminalFinish
+    )
+      finishHeading.current?.focus();
+  }, [data.queue.outcome, showAnchoredTerminalFinish]);
   const runStatusDescription = (status: string) => {
     switch (status) {
       case "queued":
@@ -646,7 +770,9 @@ export function ReviewScreen({
     q.outcome === "actor_forbidden" ||
     q.outcome === "role_not_found" ||
     q.outcome === "run_not_found" ||
-    q.outcome === "result_not_found"
+    q.outcome === "result_not_found" ||
+    q.outcome === "cursor_not_found" ||
+    q.outcome === "invalid_request"
   )
     return (
       <div className="p-4">
@@ -659,8 +785,47 @@ export function ReviewScreen({
   if (!("queue" in q)) return null;
   const queue = q.queue;
   const href = (id: string) =>
-    `/roles/${roleId}/review?run=${queue.runId}&candidate=${id}` as Route;
+    candidateReviewHref(roleId, {
+      runId: queue.runId,
+      pass: queue.pass,
+      afterResultId: queue.afterResultId,
+      candidateId: id,
+    }) as Route;
   const exit = `/roles/${roleId}/sourcing?run=${queue.runId}` as Route;
+  const skipped = candidateReviewHref(roleId, {
+    runId: queue.runId,
+    pass: "skipped",
+    afterResultId: null,
+    candidateId: null,
+  }) as Route;
+  const pending = candidateReviewHref(roleId, {
+    runId: queue.runId,
+    pass: "pending",
+    afterResultId: null,
+    candidateId: null,
+  }) as Route;
+  const outreach = `/roles/${roleId}/outreach` as Route;
+  const finishTitle =
+    queue.pendingCount > 0
+      ? t("finish.pendingRemainsTitle")
+      : queue.skippedCount > 0
+        ? queue.pass === "pending"
+          ? t("finish.pendingCompleteTitle")
+          : t("finish.skippedPassTitle")
+        : t("finish.allDecidedTitle");
+  const finishDescription =
+    queue.pendingCount > 0
+      ? t("finish.pendingRemainsDescription")
+      : queue.skippedCount > 0
+        ? queue.pass === "pending"
+          ? t("finish.pendingCompleteDescription")
+          : t("finish.skippedPassDescription")
+        : t("finish.allDecidedDescription");
+  const skippedButtonVariant = queue.pendingCount > 0 ? "outline" : "default";
+  const showFinish =
+    q.outcome === "no_pending_candidates" ||
+    q.outcome === "pass_exhausted" ||
+    showAnchoredTerminalFinish;
   return (
     <section
       aria-labelledby="review-screen-title"
@@ -712,6 +877,7 @@ export function ReviewScreen({
                 [t("counts.rejected"), queue.rejectedCount],
                 [t("counts.skipped"), queue.skippedCount],
                 [t("counts.unavailable"), queue.unavailableCount],
+                [t("counts.ready"), queue.readyCount],
               ] as const
             ).map(([label, count]) => (
               <div key={label}>
@@ -733,12 +899,58 @@ export function ReviewScreen({
             title={t("states.emptyTitle")}
             description={t("states.emptyDescription")}
           />
-        ) : q.outcome === "no_pending_candidates" &&
-          data.detail?.outcome !== "loaded" ? (
-          <EmptyState
-            title={t("states.completeTitle")}
-            description={t("states.completeDescription")}
-          />
+        ) : showFinish ? (
+          <>
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  <h2 ref={finishHeading} tabIndex={-1}>
+                    {finishTitle}
+                  </h2>
+                </CardTitle>
+                <CardDescription>{finishDescription}</CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-wrap gap-2">
+                {queue.pendingCount > 0 ? (
+                  <Link className={buttonVariants()} href={pending}>
+                    {t("finish.resumePending", { count: queue.pendingCount })}
+                  </Link>
+                ) : null}
+                {queue.skippedCount > 0 ? (
+                  <Link
+                    className={buttonVariants({
+                      variant: skippedButtonVariant,
+                    })}
+                    href={skipped}
+                  >
+                    {t("finish.reviewSkipped", { count: queue.skippedCount })}
+                  </Link>
+                ) : null}
+                <Link
+                  className={buttonVariants({ variant: "outline" })}
+                  href={outreach}
+                >
+                  {t("finish.outreach", { count: queue.readyCount })}
+                </Link>
+                <Link
+                  className={buttonVariants({ variant: "ghost" })}
+                  href={exit}
+                >
+                  {t("finish.exit")}
+                </Link>
+              </CardContent>
+            </Card>
+            {data.detail?.outcome === "loaded" &&
+            data.detail.detail.decision !== null ? (
+              <Profile
+                key={`${data.detail.detail.resultId}:${data.detail.detail.candidacyId}:${data.detail.detail.candidacyLockVersion}:${data.detail.detail.profileSnapshotId}:${data.detail.detail.strategyVersionId}:${data.detail.detail.reviewDisposition}`}
+                detail={data.detail.detail}
+                queue={queue}
+                roleId={roleId}
+                onPending={setDecisionPending}
+              />
+            ) : null}
+          </>
         ) : q.outcome === "no_reviewable_candidates" ? (
           <EmptyState
             title={t("states.noReviewableTitle")}

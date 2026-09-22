@@ -9,15 +9,18 @@ import { renderWithIntl } from "@/test/render-with-intl";
 import {
   approveReviewedCandidateAction,
   rejectReviewedCandidateAction,
+  skipReviewedCandidateAction,
   type CandidateApprovalActionState,
 } from "@/features/roles/candidate-review-actions";
 import { ReviewScreen } from "./review-screen";
 vi.mock("@/features/roles/candidate-review-actions", () => ({
   approveReviewedCandidateAction: vi.fn(),
   rejectReviewedCandidateAction: vi.fn(),
+  skipReviewedCandidateAction: vi.fn(),
 }));
 const approveAction = vi.mocked(approveReviewedCandidateAction);
 const rejectAction = vi.mocked(rejectReviewedCandidateAction);
+const skipAction = vi.mocked(skipReviewedCandidateAction);
 
 const queue: CandidateReviewQueue = {
   runId: "11111111-1111-4111-8111-111111111111",
@@ -30,6 +33,10 @@ const queue: CandidateReviewQueue = {
   rejectedCount: 1,
   skippedCount: 1,
   unavailableCount: 1,
+  readyCount: 2,
+  pass: "pending",
+  afterResultId: null,
+  recoveryAfterResultId: null,
   selectedResultId: "33333333-3333-4333-8333-333333333333",
   selectedReviewable: true,
   selectedPosition: 1,
@@ -61,6 +68,7 @@ const detail: CandidateReviewDetail = {
     brain: [],
   },
   decision: null,
+  latestSkip: null,
   profileSchemaVersion: 2,
   observedAt: new Date("2026-09-21T00:00:00Z"),
   matchScore: 70,
@@ -115,7 +123,7 @@ describe("saved candidate profile review", () => {
     expect(screen.getByRole("button", { name: /^Previous$/u })).toBeDisabled();
     expect(screen.getByRole("link", { name: /^Next$/u })).toHaveAttribute(
       "href",
-      `/roles/role/review?run=${queue.runId}&candidate=${queue.nextResultId}`,
+      `/roles/role/review?run=${queue.runId}&pass=pending&candidate=${queue.nextResultId}`,
     );
     expect(screen.getByRole("link", { name: "Exit Run 2" })).toHaveAttribute(
       "href",
@@ -129,9 +137,7 @@ describe("saved candidate profile review", () => {
     expect(screen.getByText("Synthetic Company")).toBeVisible();
     expect(screen.getByRole("button", { name: "Approve" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Reject" })).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: "Skip" }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Skip for now" })).toBeVisible();
   });
 
   it("retains whole-run counts and navigation after a detail failure", () => {
@@ -175,6 +181,192 @@ describe("saved candidate profile review", () => {
     expect(
       screen.queryByRole("link", { name: /^Next$/u }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("candidate Skip controls", () => {
+  beforeEach(() => {
+    skipAction.mockReset();
+    skipAction.mockResolvedValue({ status: "error", code: "refused" });
+  });
+
+  const review = (
+    selected: CandidateReviewDetail = detail,
+    currentQueue: CandidateReviewQueue = queue,
+  ) => (
+    <ReviewScreen
+      roleId="77777777-7777-4777-8777-777777777777"
+      companyName="Company"
+      roleTitle="Role"
+      data={{
+        queue: { outcome: "loaded", queue: currentQueue },
+        detail: { outcome: "loaded", detail: selected },
+      }}
+    />
+  );
+
+  async function clickSkip() {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
+    });
+  }
+
+  function submission(index: number) {
+    const posted = skipAction.mock.calls[index]?.[1];
+    if (posted === undefined) throw new Error("Expected a Skip request.");
+    return Object.fromEntries(posted.entries());
+  }
+
+  it("retains the exact request key and evidence after a rejected browser transport promise", async () => {
+    skipAction
+      .mockRejectedValueOnce(new Error("synthetic transport loss"))
+      .mockResolvedValueOnce({ status: "error", code: "refused" });
+    renderWithIntl(review());
+
+    await clickSkip();
+
+    expect(
+      await screen.findByText(/could not confirm whether Skip was recorded/u),
+    ).toBeVisible();
+    const first = submission(0);
+    expect(first).toMatchObject({
+      runId: detail.runId,
+      resultId: detail.resultId,
+      expectedLockVersion: detail.candidacyLockVersion,
+      expectedReviewDisposition: "pending",
+      pass: "pending",
+      afterResultId: "",
+    });
+
+    await clickSkip();
+
+    expect(submission(1)).toEqual(first);
+    expect(
+      await screen.findByText(
+        /saved candidate or Role state no longer permits/u,
+      ),
+    ).toBeVisible();
+  });
+
+  it("re-Skips in a bounded skipped pass without lowering its cursor", async () => {
+    renderWithIntl(
+      review(
+        {
+          ...detail,
+          reviewDisposition: "skipped",
+          latestSkip: {
+            id: "99999999-9999-4999-8999-999999999999",
+            actorMemberId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            occurredAt: new Date("2026-09-21T01:00:00Z"),
+          },
+        },
+        {
+          ...queue,
+          pass: "skipped",
+          pendingCount: 0,
+          skippedCount: 2,
+          afterResultId: "88888888-8888-4888-8888-888888888888",
+          selectedPosition: 1,
+          previousResultId: null,
+        },
+      ),
+    );
+
+    expect(
+      screen.getByText(
+        "This candidate was skipped earlier and remains open for a decision.",
+      ),
+    ).toBeVisible();
+    await clickSkip();
+
+    expect(submission(0)).toMatchObject({
+      expectedReviewDisposition: "skipped",
+      pass: "skipped",
+      afterResultId: "88888888-8888-4888-8888-888888888888",
+    });
+  });
+});
+
+describe("review pass completion", () => {
+  it("focuses the pending finish state and offers the finite skipped pass", () => {
+    renderWithIntl(
+      <ReviewScreen
+        roleId="role"
+        companyName="Company"
+        roleTitle="Role"
+        data={{
+          queue: {
+            outcome: "no_pending_candidates",
+            queue: {
+              ...queue,
+              pendingCount: 0,
+              skippedCount: 2,
+              readyCount: 17,
+              selectedResultId: null,
+              selectedReviewable: false,
+              selectedPosition: null,
+              nextResultId: null,
+            },
+          },
+          detail: null,
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Pending review is complete" }),
+    ).toHaveFocus();
+    expect(
+      screen.getByRole("link", { name: "Review skipped (2)" }),
+    ).toHaveAttribute(
+      "href",
+      `/roles/role/review?run=${queue.runId}&pass=skipped`,
+    );
+    expect(
+      screen.getByRole("link", {
+        name: "Go to Outreach · 17 Ready from this run",
+      }),
+    ).toBeVisible();
+  });
+
+  it("finishes a skipped pass without wrapping to an earlier deferred candidate", () => {
+    const cursor = "99999999-9999-4999-8999-999999999999";
+    renderWithIntl(
+      <ReviewScreen
+        roleId="role"
+        companyName="Company"
+        roleTitle="Role"
+        data={{
+          queue: {
+            outcome: "pass_exhausted",
+            queue: {
+              ...queue,
+              pass: "skipped",
+              pendingCount: 0,
+              skippedCount: 2,
+              afterResultId: cursor,
+              recoveryAfterResultId: cursor,
+              selectedResultId: null,
+              selectedReviewable: false,
+              selectedPosition: null,
+              previousResultId: null,
+              nextResultId: null,
+            },
+          },
+          detail: null,
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Skipped pass complete" }),
+    ).toHaveFocus();
+    expect(
+      screen.getByRole("link", { name: "Review skipped (2)" }),
+    ).toHaveAttribute(
+      "href",
+      `/roles/role/review?run=${queue.runId}&pass=skipped`,
+    );
   });
 });
 
@@ -427,12 +619,21 @@ describe("candidate approval controls", () => {
     expect(
       screen.getByRole("heading", { name: "Synthetic Candidate" }),
     ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Pending review is complete" }),
+    ).toHaveFocus();
     expect(screen.queryByText(/1 of 0/)).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(
       "This candidate was approved into the Ready pool.",
     );
     expect(
       screen.queryByRole("button", { name: "Approve" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Reject" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Skip for now" }),
     ).not.toBeInTheDocument();
   });
 });

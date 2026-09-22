@@ -98,7 +98,7 @@ async function setup(db: Client): Promise<Fixture> {
       "select claim_token from private.claim_sourcing_run($1)",
       [job],
     );
-    const people = Array.from({ length: 8 }, (_, i) => ({
+    const people = Array.from({ length: 16 }, (_, i) => ({
       providerRank: i + 1,
       providerPersonId: `race-${randomUUID()}`,
       linkedinUrl: `https://www.linkedin.com/in/${randomUUID()}`,
@@ -137,7 +137,7 @@ async function setup(db: Client): Promise<Fixture> {
       [job, claim.rows[0]!.claim_token, JSON.stringify(people)],
     );
     await db.query(
-      "select outcome from private.complete_sourcing_run($1,$2,8,8,null)",
+      "select outcome from private.complete_sourcing_run($1,$2,16,16,null)",
       [job, claim.rows[0]!.claim_token],
     );
     const rows = await db.query<{
@@ -174,9 +174,10 @@ async function reject(
   actor = 0,
   key = randomUUID(),
   code = "too_senior",
+  expectedDisposition = "pending",
 ) {
   return db.query<{ outcome: string }>(
-    "select outcome from private.reject_reviewed_candidate($1,$2,$3,$4,$5,$6,$7,$8,0,'pending',$9,$10,'standard',$11,1,null,null,null)",
+    "select outcome from private.reject_reviewed_candidate($1,$2,$3,$4,$5,$6,$7,$8,0,$9,$10,$11,'standard',$12,1,null,null,null)",
     [
       f.members[actor],
       f.auth[actor],
@@ -186,6 +187,7 @@ async function reject(
       f.candidacies[i],
       f.profiles[i],
       f.strategy,
+      expectedDisposition,
       key,
       randomUUID(),
       code,
@@ -199,9 +201,10 @@ async function approve(
   i: number,
   actor = 0,
   key = randomUUID(),
+  expectedDisposition = "pending",
 ) {
   return db.query<{ outcome: string }>(
-    "select outcome from private.approve_reviewed_candidate($1,$2,$3,$4,$5,$6,$7,$8,0,'pending',$9,$10)",
+    "select outcome from private.approve_reviewed_candidate($1,$2,$3,$4,$5,$6,$7,$8,0,$9,$10,$11)",
     [
       f.members[actor],
       f.auth[actor],
@@ -211,6 +214,33 @@ async function approve(
       f.candidacies[i],
       f.profiles[i],
       f.strategy,
+      expectedDisposition,
+      key,
+      randomUUID(),
+    ],
+  );
+}
+
+async function skip(
+  db: Client,
+  f: Fixture,
+  i: number,
+  actor = 0,
+  key = randomUUID(),
+  expectedDisposition = "pending",
+) {
+  return db.query<{ outcome: string }>(
+    "select outcome from private.skip_reviewed_candidate($1,$2,$3,$4,$5,$6,$7,$8,0,$9,$10,$11)",
+    [
+      f.members[actor],
+      f.auth[actor],
+      f.role,
+      f.run,
+      f.results[i],
+      f.candidacies[i],
+      f.profiles[i],
+      f.strategy,
+      expectedDisposition,
       key,
       randomUUID(),
     ],
@@ -364,21 +394,151 @@ async function main(): Promise<void> {
     )
       throw new Error("different-reviewer rejection race failed");
 
+    const skipKey = randomUUID();
+    await a.query("begin");
+    const firstSkip = await skip(a, fixture, 8, 0, skipKey);
+    const secondSkip = skip(b, fixture, 8, 0, skipKey);
+    await requireBlockedBy(owner, bPid, aPid);
+    await a.query("commit");
+    if (
+      [firstSkip.rows[0]?.outcome, (await secondSkip).rows[0]?.outcome]
+        .sort()
+        .join() !== "replayed,skipped"
+    )
+      throw new Error("same-key Skip race failed");
+
+    await a.query("begin");
+    const firstPendingSkip = await skip(a, fixture, 9, 0);
+    const secondPendingSkip = skip(b, fixture, 9, 1);
+    await requireBlockedBy(owner, bPid, aPid);
+    await a.query("commit");
+    if (
+      [
+        firstPendingSkip.rows[0]?.outcome,
+        (await secondPendingSkip).rows[0]?.outcome,
+      ]
+        .sort()
+        .join() !== "skipped,state_conflict"
+    )
+      throw new Error("competing pending Skip race failed");
+
+    await a.query("begin");
+    const skipWinsApprove = await skip(a, fixture, 10);
+    const approveLosesToSkip = approve(b, fixture, 10);
+    await requireBlockedBy(owner, bPid, aPid);
+    await a.query("commit");
+    if (
+      [
+        skipWinsApprove.rows[0]?.outcome,
+        (await approveLosesToSkip).rows[0]?.outcome,
+      ]
+        .sort()
+        .join() !== "skipped,state_conflict"
+    )
+      throw new Error("Skip-versus-Approve Skip-winner race failed");
+
+    await a.query("begin");
+    const approveWinsSkip = await approve(a, fixture, 11);
+    const skipLosesToApprove = skip(b, fixture, 11);
+    await requireBlockedBy(owner, bPid, aPid);
+    await a.query("commit");
+    if (
+      [
+        approveWinsSkip.rows[0]?.outcome,
+        (await skipLosesToApprove).rows[0]?.outcome,
+      ]
+        .sort()
+        .join() !== "approved,state_conflict"
+    )
+      throw new Error("Skip-versus-Approve Approve-winner race failed");
+
+    await a.query("begin");
+    const skipWinsReject = await skip(a, fixture, 12);
+    const rejectLosesToSkip = reject(b, fixture, 12);
+    await requireBlockedBy(owner, bPid, aPid);
+    await a.query("commit");
+    if (
+      [
+        skipWinsReject.rows[0]?.outcome,
+        (await rejectLosesToSkip).rows[0]?.outcome,
+      ]
+        .sort()
+        .join() !== "skipped,state_conflict"
+    )
+      throw new Error("Skip-versus-Reject Skip-winner race failed");
+
+    const initiallySkipped = await skip(a, fixture, 13);
+    if (initiallySkipped.rows[0]?.outcome !== "skipped")
+      throw new Error("re-Skip fixture setup failed");
+    await a.query("begin");
+    const rejectWinsReskip = await reject(
+      a,
+      fixture,
+      13,
+      0,
+      randomUUID(),
+      "too_senior",
+      "skipped",
+    );
+    const reskipLoses = skip(b, fixture, 13, 1, randomUUID(), "skipped");
+    await requireBlockedBy(owner, bPid, aPid);
+    await a.query("commit");
+    if (
+      [rejectWinsReskip.rows[0]?.outcome, (await reskipLoses).rows[0]?.outcome]
+        .sort()
+        .join() !== "rejected,state_conflict"
+    )
+      throw new Error("re-Skip-versus-Reject terminal-winner race failed");
+
+    await owner.query("begin");
+    await owner.query(
+      "update app.roles set status='archived',archived_at=now() where id=$1",
+      [fixture.role],
+    );
+    const revokedSkip = skip(a, fixture, 14);
+    await requireBlockedBy(owner, aPid, ownerPid);
+    await owner.query("commit");
+    if ((await revokedSkip).rows[0]?.outcome !== "role_inactive")
+      throw new Error("Skip role revocation race failed");
+    await owner.query("set role provena_migrator");
+    await owner.query(
+      "update app.roles set status='active',archived_at=null where id=$1",
+      [fixture.role],
+    );
+
+    await owner.query("begin");
+    await owner.query(
+      "select id from app.people where id=(select person_id from app.candidacies where id=$1) for update",
+      [fixture.candidacies[15]],
+    );
+    const suppressedSkip = skip(a, fixture, 15);
+    await requireBlockedBy(owner, aPid, ownerPid);
+    await owner.query(
+      "insert into app.company_suppressions(company_id,person_id,reason,source_type,is_active,created_by_actor_kind,created_by_member_id) select $1,person_id,'client_dnc','cpl_manual',true,'member',$2 from app.candidacies where id=$3",
+      [fixture.company, fixture.members[0], fixture.candidacies[15]],
+    );
+    await owner.query("commit");
+    if ((await suppressedSkip).rows[0]?.outcome !== "suppressed")
+      throw new Error("Skip suppression race failed");
+
     const residue = await owner.query<{
       feedback_count: string;
       orphan_count: string;
+      skip_count: string;
       terminal_count: string;
     }>(
       `select
         (select count(*)::text from app.feedback_events where role_id=$1 and kind='cpl_rejection') feedback_count,
         (select count(*)::text from app.feedback_events f left join app.review_actions r on r.feedback_event_id=f.id where f.role_id=$1 and f.kind='cpl_rejection' and r.id is null) orphan_count,
-        (select count(*)::text from app.review_actions where sourcing_run_result_id=any($2::uuid[])) terminal_count`,
+        (select count(*)::text from app.review_actions where sourcing_run_result_id=any($2::uuid[]) and action='skip') skip_count,
+        (select count(*)::text from app.review_actions where sourcing_run_result_id=any($2::uuid[]) and action in ('approve','reject')) terminal_count`,
       [fixture.role, fixture.results],
     );
     if (
-      residue.rows[0]?.feedback_count !== "3" ||
+      residue.rows[0]?.feedback_count !== "4" ||
       residue.rows[0]?.orphan_count !== "0" ||
-      residue.rows[0]?.terminal_count !== "6"
+      residue.rows[0]?.skip_count !== "5" ||
+      residue.rows[0]?.terminal_count !== "8"
     )
       throw new Error("candidate decision race residue check failed");
     process.stdout.write("Candidate review concurrency verification passed.\n");

@@ -19,6 +19,10 @@ import type {
   CandidateApprovalReceipt,
   RejectReviewedCandidateCommand,
   CandidateRejectionReceipt,
+  CandidateReviewRunSummary,
+  CandidateSkipReceipt,
+  LoadUnfinishedCandidateReviewRunsCommand,
+  SkipReviewedCandidateCommand,
 } from "@provena/application";
 
 export type CandidateReviewQueryExecutor = (
@@ -41,7 +45,14 @@ function valid(command: CandidateReviewCommand, detail = false) {
     id(command.actorAuthUserId) &&
     id(command.roleId) &&
     id(command.runId) &&
-    ((!detail && command.resultId === null) || id(command.resultId))
+    ((!detail && command.resultId === null) || id(command.resultId)) &&
+    (command.pass === undefined ||
+      command.pass === "pending" ||
+      command.pass === "skipped") &&
+    (command.afterResultId === undefined ||
+      command.afterResultId === null ||
+      id(command.afterResultId)) &&
+    ((command.pass ?? "pending") === "skipped" || command.afterResultId == null)
   );
 }
 function row(value: unknown) {
@@ -53,6 +64,8 @@ function queue(value: unknown): CandidateReviewQueue | null {
   if (!rec(value)) return null;
   const ids = [value.runId, value.strategyVersionId].map(id);
   const nullable = [
+    value.afterResultId,
+    value.recoveryAfterResultId,
     value.selectedResultId,
     value.previousResultId,
     value.nextResultId,
@@ -65,19 +78,25 @@ function queue(value: unknown): CandidateReviewQueue | null {
     value.rejectedCount,
     value.skippedCount,
     value.unavailableCount,
+    value.readyCount,
   ];
   if (
     ids.some((v) => v === null) ||
     nullable.some(
       (v, i) =>
         v === null &&
-        [value.selectedResultId, value.previousResultId, value.nextResultId][
-          i
-        ] !== null,
+        [
+          value.afterResultId,
+          value.recoveryAfterResultId,
+          value.selectedResultId,
+          value.previousResultId,
+          value.nextResultId,
+        ][i] !== null,
     ) ||
     counts.some((v) => !Number.isSafeInteger(v) || (v as number) < 0) ||
     typeof value.runStatus !== "string" ||
     !runStatuses.has(value.runStatus) ||
+    (value.pass !== "pending" && value.pass !== "skipped") ||
     typeof value.selectedReviewable !== "boolean" ||
     (value.selectedPosition !== null &&
       (!Number.isSafeInteger(value.selectedPosition) ||
@@ -85,11 +104,15 @@ function queue(value: unknown): CandidateReviewQueue | null {
   )
     return null;
   return Object.freeze({
+    afterResultId: value.afterResultId as string | null,
+    recoveryAfterResultId: value.recoveryAfterResultId as string | null,
     approvedCount: value.approvedCount as number,
     nextResultId: value.nextResultId as string | null,
     pendingCount: value.pendingCount as number,
+    pass: value.pass,
     previousResultId: value.previousResultId as string | null,
     rejectedCount: value.rejectedCount as number,
+    readyCount: value.readyCount as number,
     runId: value.runId as string,
     runNumber: value.runNumber as number,
     runStatus: value.runStatus,
@@ -109,6 +132,7 @@ const queueOutcomes = new Set([
   "no_reviewable_candidates",
   "no_pending_candidates",
   "selected_not_reviewable",
+  "pass_exhausted",
   "run_not_finished",
 ]);
 const queueRefusals = new Set([
@@ -116,6 +140,8 @@ const queueRefusals = new Set([
   "role_not_found",
   "run_not_found",
   "result_not_found",
+  "cursor_not_found",
+  "invalid_request",
 ]);
 const detailRefusals = new Set([
   "actor_forbidden",
@@ -211,6 +237,72 @@ function rejectionReceipt(
     feedbackEventId: value.feedbackEventId as string,
   });
 }
+function skipReceipt(
+  value: unknown,
+  command: SkipReviewedCandidateCommand,
+): CandidateSkipReceipt | null {
+  if (!rec(value)) return null;
+  const fields = [
+    "roleId",
+    "runId",
+    "resultId",
+    "candidacyId",
+    "profileSnapshotId",
+    "strategyVersionId",
+    "reviewActionId",
+    "auditEventId",
+    "actorMemberId",
+  ] as const;
+  if (fields.some((field) => id(value[field]) === null)) return null;
+  for (const field of [
+    "roleId",
+    "runId",
+    "resultId",
+    "candidacyId",
+    "profileSnapshotId",
+    "strategyVersionId",
+    "actorMemberId",
+  ] as const)
+    if (String(value[field]).toLowerCase() !== command[field].toLowerCase())
+      return null;
+  if (typeof value.occurredAt !== "string") return null;
+  const occurredAt = new Date(value.occurredAt);
+  if (
+    Number.isNaN(occurredAt.getTime()) ||
+    decimal(value.resultingLockVersion) === null ||
+    value.stateEventId !== undefined ||
+    value.feedbackEventId !== undefined ||
+    value.resultingLockVersion !== command.expectedLockVersion
+  )
+    return null;
+  return Object.freeze({
+    roleId: value.roleId as string,
+    runId: value.runId as string,
+    resultId: value.resultId as string,
+    candidacyId: value.candidacyId as string,
+    profileSnapshotId: value.profileSnapshotId as string,
+    strategyVersionId: value.strategyVersionId as string,
+    reviewActionId: value.reviewActionId as string,
+    auditEventId: value.auditEventId as string,
+    actorMemberId: value.actorMemberId as string,
+    occurredAt,
+    resultingLockVersion: value.resultingLockVersion as string,
+  });
+}
+
+const decisionRefusals = new Set([
+  "invalid_request",
+  "actor_forbidden",
+  "not_found",
+  "idempotency_conflict",
+  "role_inactive",
+  "role_brain_not_approved",
+  "run_not_finished",
+  "evidence_conflict",
+  "state_conflict",
+  "ineligible",
+  "suppressed",
+]);
 
 export function createCandidateReviewRepository(
   execute: CandidateReviewQueryExecutor,
@@ -223,7 +315,7 @@ export function createCandidateReviewRepository(
         if (!valid(command))
           return Object.freeze({ outcome: "run_not_found" as const });
         const rows =
-          await execute`select outcome,queue_json as "queueJson" from private.load_candidate_review_queue(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid)`;
+          await execute`select outcome,queue_json as "queueJson" from private.load_candidate_review_queue(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid,${command.pass ?? "pending"}::text,${command.afterResultId ?? null}::uuid)`;
         const r = row(rows);
         if (typeof r.outcome !== "string") throw new Error();
         if (r.queueJson === null) {
@@ -233,7 +325,9 @@ export function createCandidateReviewRepository(
               | "actor_forbidden"
               | "role_not_found"
               | "run_not_found"
-              | "result_not_found",
+              | "result_not_found"
+              | "cursor_not_found"
+              | "invalid_request",
           });
         }
         if (!queueOutcomes.has(r.outcome)) throw new Error();
@@ -241,6 +335,9 @@ export function createCandidateReviewRepository(
         if (
           q === null ||
           q.runId.toLowerCase() !== command.runId.toLowerCase() ||
+          q.pass !== (command.pass ?? "pending") ||
+          q.afterResultId?.toLowerCase() !==
+            (command.afterResultId ?? null)?.toLowerCase() ||
           (r.outcome !== "run_not_finished" &&
             command.resultId !== null &&
             q.selectedResultId?.toLowerCase() !==
@@ -254,6 +351,7 @@ export function createCandidateReviewRepository(
             | "no_reviewable_candidates"
             | "no_pending_candidates"
             | "selected_not_reviewable"
+            | "pass_exhausted"
             | "run_not_finished",
           queue: q,
         });
@@ -399,6 +497,23 @@ export function createCandidateReviewRepository(
             feedback,
           });
         }
+        let latestSkip: CandidateReviewDetail["latestSkip"] = null;
+        if (d.latestSkip !== null) {
+          if (
+            !rec(d.latestSkip) ||
+            id(d.latestSkip.id) === null ||
+            id(d.latestSkip.actorMemberId) === null ||
+            typeof d.latestSkip.occurredAt !== "string"
+          )
+            throw new Error();
+          const occurredAt = new Date(d.latestSkip.occurredAt);
+          if (Number.isNaN(occurredAt.getTime())) throw new Error();
+          latestSkip = Object.freeze({
+            id: d.latestSkip.id as string,
+            actorMemberId: d.latestSkip.actorMemberId as string,
+            occurredAt,
+          });
+        }
         if (
           !rec(d.rejectionReasons) ||
           !Array.isArray(d.rejectionReasons.standards)
@@ -535,6 +650,7 @@ export function createCandidateReviewRepository(
               brain: Object.freeze(brain),
             }),
             decision,
+            latestSkip,
             profileSchemaVersion: schema!,
             observedAt: observed,
             matchScore: num(d.matchScore),
@@ -559,7 +675,8 @@ export function createCandidateReviewRepository(
             command.correlationId,
           ].some((v) => id(v) === null) ||
           decimal(command.expectedLockVersion) === null ||
-          command.expectedReviewDisposition !== "pending"
+          (command.expectedReviewDisposition !== "pending" &&
+            command.expectedReviewDisposition !== "skipped")
         )
           return Object.freeze({ outcome: "invalid_request" as const });
         const rows =
@@ -570,22 +687,9 @@ export function createCandidateReviewRepository(
           if (receipt === null) throw new Error();
           return Object.freeze({ outcome: r.outcome, receipt });
         }
-        const refusals = new Set([
-          "invalid_request",
-          "actor_forbidden",
-          "not_found",
-          "idempotency_conflict",
-          "role_inactive",
-          "role_brain_not_approved",
-          "run_not_finished",
-          "evidence_conflict",
-          "state_conflict",
-          "ineligible",
-          "suppressed",
-        ]);
         if (
           typeof r.outcome !== "string" ||
-          !refusals.has(r.outcome) ||
+          !decisionRefusals.has(r.outcome) ||
           r.receiptJson !== null
         )
           throw new Error();
@@ -613,7 +717,8 @@ export function createCandidateReviewRepository(
             command.correlationId,
           ].some((v) => id(v) === null) ||
           decimal(command.expectedLockVersion) === null ||
-          command.expectedReviewDisposition !== "pending" ||
+          (command.expectedReviewDisposition !== "pending" &&
+            command.expectedReviewDisposition !== "skipped") ||
           !validatedReason.ok
         )
           return Object.freeze({ outcome: "invalid_request" as const });
@@ -627,17 +732,7 @@ export function createCandidateReviewRepository(
           return Object.freeze({ outcome: r.outcome, receipt });
         }
         const refusals = new Set([
-          "invalid_request",
-          "actor_forbidden",
-          "not_found",
-          "idempotency_conflict",
-          "role_inactive",
-          "role_brain_not_approved",
-          "run_not_finished",
-          "evidence_conflict",
-          "state_conflict",
-          "ineligible",
-          "suppressed",
+          ...decisionRefusals,
           "reason_required",
           "reason_invalid",
           "reason_too_long",
@@ -652,6 +747,133 @@ export function createCandidateReviewRepository(
         return Object.freeze({ outcome: r.outcome }) as Awaited<
           ReturnType<CandidateReviewPort["rejectReviewedCandidate"]>
         >;
+      } catch {
+        throw createError();
+      }
+    },
+    async skipReviewedCandidate(command: SkipReviewedCandidateCommand) {
+      try {
+        if (
+          !valid(command, true) ||
+          [
+            command.candidacyId,
+            command.profileSnapshotId,
+            command.strategyVersionId,
+            command.idempotencyKey,
+            command.correlationId,
+          ].some((v) => id(v) === null) ||
+          decimal(command.expectedLockVersion) === null ||
+          (command.expectedReviewDisposition !== "pending" &&
+            command.expectedReviewDisposition !== "skipped")
+        )
+          return Object.freeze({ outcome: "invalid_request" as const });
+        const rows =
+          await execute`select outcome,receipt_json as "receiptJson" from private.skip_reviewed_candidate(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid,${command.candidacyId}::uuid,${command.profileSnapshotId}::uuid,${command.strategyVersionId}::uuid,${command.expectedLockVersion}::bigint,${command.expectedReviewDisposition}::text,${command.idempotencyKey}::uuid,${command.correlationId}::uuid)`;
+        const r = row(rows);
+        if (r.outcome === "skipped" || r.outcome === "replayed") {
+          const receipt = skipReceipt(r.receiptJson, command);
+          if (receipt === null) throw new Error();
+          return Object.freeze({ outcome: r.outcome, receipt });
+        }
+        if (
+          typeof r.outcome !== "string" ||
+          !decisionRefusals.has(r.outcome) ||
+          r.receiptJson !== null
+        )
+          throw new Error();
+        return Object.freeze({ outcome: r.outcome }) as Awaited<
+          ReturnType<CandidateReviewPort["skipReviewedCandidate"]>
+        >;
+      } catch {
+        throw createError();
+      }
+    },
+    async loadUnfinishedCandidateReviewRuns(
+      command: LoadUnfinishedCandidateReviewRunsCommand,
+    ) {
+      try {
+        if (
+          [command.actorMemberId, command.actorAuthUserId, command.roleId].some(
+            (value) => id(value) === null,
+          ) ||
+          (command.beforeRunNumber !== null &&
+            (!Number.isSafeInteger(command.beforeRunNumber) ||
+              command.beforeRunNumber < 1)) ||
+          !Number.isSafeInteger(command.limit) ||
+          command.limit < 1 ||
+          command.limit > 25
+        )
+          return Object.freeze({ outcome: "invalid_request" as const });
+        const rows =
+          await execute`select outcome,row_json as "rowJson",has_more as "hasMore" from private.load_unfinished_candidate_review_runs(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.beforeRunNumber}::bigint,${command.limit}::integer)`;
+        if (!Array.isArray(rows) || rows.length === 0 || !rec(rows[0]))
+          throw new Error();
+        const first = rows[0];
+        if (first.outcome !== "loaded") {
+          if (
+            rows.length !== 1 ||
+            first.rowJson !== null ||
+            first.hasMore !== null ||
+            (first.outcome !== "actor_forbidden" &&
+              first.outcome !== "role_not_found" &&
+              first.outcome !== "invalid_request")
+          )
+            throw new Error();
+          return Object.freeze({ outcome: first.outcome });
+        }
+        if (typeof first.hasMore !== "boolean") throw new Error();
+        const runs: CandidateReviewRunSummary[] = [];
+        for (const raw of rows) {
+          if (
+            !rec(raw) ||
+            raw.outcome !== "loaded" ||
+            raw.hasMore !== first.hasMore
+          )
+            throw new Error();
+          if (raw.rowJson === null) continue;
+          if (!rec(raw.rowJson)) throw new Error();
+          const value = raw.rowJson;
+          const completedAt = new Date(String(value.completedAt));
+          const counts = [
+            value.runNumber,
+            value.storedCount,
+            value.pendingCount,
+            value.skippedCount,
+            value.approvedCount,
+            value.rejectedCount,
+            value.unavailableCount,
+          ];
+          if (
+            id(value.runId) === null ||
+            id(value.entryResultId) === null ||
+            (value.entryPass !== "pending" && value.entryPass !== "skipped") ||
+            Number.isNaN(completedAt.getTime()) ||
+            counts.some(
+              (value) => !Number.isSafeInteger(value) || (value as number) < 0,
+            )
+          )
+            throw new Error();
+          runs.push(
+            Object.freeze({
+              runId: value.runId as string,
+              runNumber: value.runNumber as number,
+              completedAt,
+              storedCount: value.storedCount as number,
+              pendingCount: value.pendingCount as number,
+              skippedCount: value.skippedCount as number,
+              approvedCount: value.approvedCount as number,
+              rejectedCount: value.rejectedCount as number,
+              unavailableCount: value.unavailableCount as number,
+              entryPass: value.entryPass,
+              entryResultId: value.entryResultId as string,
+            }),
+          );
+        }
+        return Object.freeze({
+          outcome: "loaded" as const,
+          runs: Object.freeze(runs),
+          hasMore: first.hasMore,
+        });
       } catch {
         throw createError();
       }

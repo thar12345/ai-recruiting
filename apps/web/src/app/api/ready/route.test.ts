@@ -518,6 +518,8 @@ function databaseHandle(
     loadCandidateReviewDetail: vi.fn(),
     approveReviewedCandidate: vi.fn(),
     rejectReviewedCandidate: vi.fn(),
+    skipReviewedCandidate: vi.fn(),
+    loadUnfinishedCandidateReviewRuns: vi.fn(),
   } satisfies Database;
 }
 

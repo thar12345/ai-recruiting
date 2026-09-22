@@ -895,9 +895,22 @@
           },
           "review": {
             "action": "Review · {count, number} remaining",
-            "description": "Open the saved profiles from completed Run {run, number}."
+            "reviewSkipped": "Review skipped · {count, number}",
+            "description": "Open the saved profiles from completed Run {run, number}.",
+            "counts": "{pending, number} pending · {skipped, number} skipped"
           },
           "caption": "Candidates from this completed search, {returnedCount, number} returned."
+        },
+        "reviewRuns": {
+          "title": "Unfinished candidate reviews",
+          "run": "Run {run, number}",
+          "counts": "{pending, number} pending · {skipped, number} skipped",
+          "resume": "Resume review",
+          "reviewSkipped": "Review skipped",
+          "results": "View results",
+          "more": "Show older runs",
+          "unavailableTitle": "Saved review runs aren't available right now",
+          "unavailableDescription": "Results above remain available. Reload to try this review history again."
         },
         "unavailableTitle": "The Sourcing tab isn't available right now",
         "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
@@ -937,6 +950,31 @@
             "candidate_changed": "This candidate is no longer awaiting review.",
             "suppressed": "This person is suppressed for this Company."
           }
+        },
+        "skip": {
+          "action": "Skip for now",
+          "saving": "Skipping…",
+          "saved": "Candidate skipped. They remain available for a later review pass.",
+          "previous": "This candidate was skipped earlier and remains open for a decision.",
+          "navigationUnavailable": "Skip recorded. Reload this run to continue.",
+          "errorTitle": "Could not confirm Skip",
+          "errorDescription": "We could not confirm whether Skip was recorded. Retry this same request to check without creating a duplicate.",
+          "refusedTitle": "Candidate could not be skipped",
+          "refusedDescription": "The saved candidate or Role state no longer permits this review action. Refresh to continue."
+        },
+        "finish": {
+          "pendingCompleteTitle": "Pending review is complete",
+          "pendingCompleteDescription": "Every pending candidate was reviewed. Deferred candidates remain available in a separate pass.",
+          "skippedPassTitle": "Skipped pass complete",
+          "skippedPassDescription": "You reached the end of this skipped pass. Deferred candidates remain saved for another pass.",
+          "pendingRemainsTitle": "Pending candidates remain",
+          "pendingRemainsDescription": "Shared review work changed while this pass was open. Resume the pending queue to continue.",
+          "allDecidedTitle": "Run review complete",
+          "allDecidedDescription": "Every reviewable candidate has an approval or rejection decision.",
+          "resumePending": "Resume pending ({count, number})",
+          "reviewSkipped": "Review skipped ({count, number})",
+          "outreach": "Go to Outreach · {count, number} Ready from this run",
+          "exit": "View this run's results"
         },
         "evidence": {
           "description": "Provider facts, deterministic signals and model judgement are shown separately.",
@@ -987,6 +1025,7 @@
           "missingWork": "No positions were present in this saved search profile.",
           "pastWork": "Past experience",
           "position": "{current, number} of {total, number} reviewable",
+          "skippedPass": "Skipped pass · {count, number} deferred in this run",
           "signalScore": "Match {score, number}",
           "tierScore": "{score, number} · Tier {tier, number}",
           "unknownCompany": "Company not recorded",
@@ -1040,7 +1079,8 @@
           "approved": "Approved",
           "rejected": "Rejected",
           "skipped": "Skipped",
-          "unavailable": "Unavailable for review"
+          "unavailable": "Unavailable for review",
+          "ready": "Ready from this run"
         }
       },
       "candidates": {

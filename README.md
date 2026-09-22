@@ -1146,7 +1146,7 @@ effect.
 | `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                                                                                            |
 | `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                                                                                              |
 | `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real agent, `resolve` + `preview_people` + `explore_values` + `find_companies` + `web_search` tools + approval + run + results |
-| `/roles/[roleId]/review`           | persisted, run-pinned profile and scoring-evidence browsing; Approve writes Ready; Reject requires and saves a reason; Skip remains unavailable                   |
+| `/roles/[roleId]/review`           | persisted, run-pinned profiles and evidence; Approve writes Ready; Reject saves a required reason; Skip defers into a resumable, finite review pass               |
 | `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                                                                                                 |
 | `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                                                                                               |
 | `/triage`                          | grouped reply list and thread workspace                                                                                                                           |
@@ -1155,6 +1155,18 @@ effect.
 | `/settings`                        | live member allowlist + stored provider health and Crust capability evidence                                                                                      |
 | `/settings/company-events`         | live attributed company-event CSV import and recent events                                                                                                        |
 | `/dev/design-system` (development) | colour, typography, and component reference                                                                                                                       |
+
+Candidate review shares persisted progress across Members. Skip records the
+reviewer and audit evidence without moving the candidacy out of surfaced or
+creating feedback, enrichment or outreach work. After pending work ends,
+Review skipped starts an explicit pass that ends even if every candidate is
+skipped again. Approve and Reject remain available for skipped candidates.
+Sourcing lists unfinished completed runs with run-wide pending/skipped counts
+and links to resume review or open that run's results; a newer run does not
+replace those links or the run pinned in an open review. The finish screen's
+Ready count names candidates from that run currently in Ready; Publish remains
+a separate action. See the [implementation plan](docs/plans/pro-268-skip-and-resume-review-runs.md)
+for the checked contract and validation evidence.
 
 The chat-driven Sourcing rebuild's search spec, field catalog, compiler and
 diff (`packages/contracts/src/sourcing-search-spec.ts`,

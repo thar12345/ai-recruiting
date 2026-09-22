@@ -118,7 +118,9 @@ test("opens a completed run as pinned saved profiles across the whole run", asyn
   });
   await page.goto(`/roles/${fixture.roleId}/sourcing?run=${completed.runId}`);
   await page.getByRole("link", { name: /Review/u }).click();
-  await expect(page).toHaveURL(new RegExp(`run=${completed.runId}&candidate=`));
+  await expect(page).toHaveURL(
+    new RegExp(`run=${completed.runId}&pass=pending&candidate=`),
+  );
   await expect(
     page.getByRole("heading", { name: rows[0]!.fullName }),
   ).toBeFocused();
@@ -205,4 +207,133 @@ test("opens a completed run as pinned saved profiles across the whole run", asyn
     page.getByRole("heading", { name: rows[0]!.fullName }),
   ).toBeVisible();
   await expect(page.getByText("Newer mutable headline")).toHaveCount(0);
+});
+
+test("finishes a pending pass, bounds re-Skip, and resumes an older 50-plus run", async ({
+  page,
+  syntheticSession,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+  await seedSourcingStrategy(
+    fixture.roleId,
+    syntheticSession.ids.memberId,
+    spec,
+    "Engineer",
+    "No ranking criteria yet.",
+  );
+  await page.goto(`/roles/${fixture.roleId}/sourcing`);
+  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await expect(
+    page.getByRole("button", { name: sourcing.approval.undo }),
+  ).toBeVisible();
+  await requestRun(page, sourcing.run.run);
+  const olderRows: SourcingRunResultFixtureRow[] = Array.from(
+    { length: 52 },
+    (_, index) => ({
+      currentCompanyName: "Older Run Co",
+      currentTitle: "Engineer",
+      fullName: `Older Candidate ${index + 1}`,
+      headline: "Older saved profile",
+      linkedinUrl: `https://www.linkedin.com/in/pro-268-older-${index + 1}`,
+      providerRank: index + 1,
+    }),
+  );
+  const older = await settleQueuedSourcingRun(fixture.roleId, olderRows);
+  await page.goto(`/roles/${fixture.roleId}/sourcing?run=${older.runId}`);
+  await requestRun(page, sourcing.run.runAgain);
+  const currentRows: SourcingRunResultFixtureRow[] = Array.from(
+    { length: 3 },
+    (_, index) => ({
+      currentCompanyName: "Current Run Co",
+      currentTitle: "Engineer",
+      fullName: `Deferred Candidate ${index + 1}`,
+      headline: "Current saved profile",
+      linkedinUrl: `https://www.linkedin.com/in/pro-268-current-${index + 1}`,
+      providerRank: index + 1,
+    }),
+  );
+  const current = await settleQueuedSourcingRun(fixture.roleId, currentRows);
+  await page.goto(`/roles/${fixture.roleId}/sourcing?run=${current.runId}`);
+  await page
+    .getByRole("link", { name: /Review/u })
+    .first()
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Deferred Candidate 1" }),
+  ).toBeFocused();
+  await page.screenshot({
+    path: "/tmp/pro-268-review-pending.png",
+    fullPage: true,
+  });
+
+  for (let index = 1; index <= 3; index += 1) {
+    await page.getByRole("button", { name: review.skip.action }).click();
+    if (index < 3) {
+      await expect(
+        page.getByRole("heading", { name: `Deferred Candidate ${index + 1}` }),
+      ).toBeFocused();
+    }
+  }
+  await expect(
+    page.getByRole("heading", { name: review.finish.pendingCompleteTitle }),
+  ).toBeFocused();
+  await expect(
+    page.getByRole("link", { name: "Review skipped (3)" }),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: "Review skipped (3)" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Deferred Candidate 1" }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: review.skip.action }).click();
+  await expect(
+    page.getByRole("heading", { name: "Deferred Candidate 2" }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: review.approval.approve }).click();
+  await expect(
+    page.getByRole("heading", { name: "Deferred Candidate 3" }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: review.skip.action }).click();
+  await expect(
+    page.getByRole("heading", { name: review.finish.skippedPassTitle }),
+  ).toBeFocused();
+  await expect(
+    page.getByRole("link", { name: "Review skipped (2)" }),
+  ).toBeVisible();
+  const skippedFinishUrl = page.url();
+  await page.reload();
+  await expect(page).toHaveURL(skippedFinishUrl);
+  await expect(
+    page.getByRole("heading", { name: review.finish.skippedPassTitle }),
+  ).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 900 });
+  const overflow = await page
+    .locator('[data-slot="sidebar-inset"]')
+    .evaluate((element) => element.scrollWidth - element.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+  await expectNoAccessibilityViolations({
+    attachmentName: "skip-review-finish-mobile-axe-results",
+    page,
+    testInfo,
+  });
+  await page.screenshot({
+    path: "/tmp/pro-268-review-skipped-pass-finished.png",
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  await page.getByRole("link", { name: review.finish.exit }).click();
+  const olderItem = page
+    .getByRole("listitem")
+    .filter({ hasText: "Run 1" })
+    .filter({ hasText: "52 pending · 0 skipped" });
+  await expect(olderItem).toBeVisible();
+  await olderItem
+    .getByRole("link", { name: sourcing.reviewRuns.resume })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`run=${older.runId}`));
+  await expect(
+    page.getByRole("heading", { name: "Older Candidate 1" }),
+  ).toBeFocused();
 });

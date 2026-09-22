@@ -6,6 +6,7 @@ import {
   loadCandidateReviewDetail,
   loadCandidateReviewQueue,
   rejectReviewedCandidate,
+  skipReviewedCandidate,
 } from "@provena/application";
 import { validateCandidateReviewRejectionReason } from "@provena/domain";
 import { loadWebServerConfig } from "@provena/config/web-server";
@@ -14,6 +15,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireActiveMember } from "@/lib/auth/require-member";
+import { candidateReviewHref } from "@/features/roles/scoped-review-query";
 
 export type CandidateApprovalActionState =
   | { status: "idle" }
@@ -44,6 +46,17 @@ export type CandidateRejectionActionState =
       }>;
     }
   | { status: "success"; navigationUnavailable?: boolean };
+export type CandidateSkipActionState =
+  | { status: "idle" }
+  | {
+      status: "error";
+      code: "invalid" | "conflict" | "forbidden" | "refused" | "unavailable";
+      existingDecision?: Readonly<{
+        action: "approve" | "reject";
+        reason: string | null;
+      }>;
+    }
+  | { status: "success"; navigationUnavailable?: boolean };
 const keys = new Set([
   "roleId",
   "runId",
@@ -54,6 +67,8 @@ const keys = new Set([
   "expectedLockVersion",
   "expectedReviewDisposition",
   "idempotencyKey",
+  "pass",
+  "afterResultId",
 ]);
 const schema = z
   .object({
@@ -64,8 +79,10 @@ const schema = z
     profileSnapshotId: z.uuid(),
     strategyVersionId: z.uuid(),
     expectedLockVersion: z.string().regex(/^(0|[1-9]\d*)$/u),
-    expectedReviewDisposition: z.literal("pending"),
+    expectedReviewDisposition: z.enum(["pending", "skipped"]),
     idempotencyKey: z.uuid(),
+    pass: z.enum(["pending", "skipped"]),
+    afterResultId: z.union([z.uuid(), z.literal("")]),
   })
   .strict();
 const rejectionCommonKeys = new Set([...keys, "reasonKind", "reasonText"]);
@@ -130,6 +147,8 @@ export async function approveReviewedCandidateAction(
     Object.fromEntries(submitted.map((k) => [k, formData.get(k)])),
   );
   if (!parsed.success) return { status: "error", code: "invalid" };
+  if (parsed.data.pass === "pending" && parsed.data.afterResultId !== "")
+    return { status: "error", code: "invalid" };
   const actor = await requireActiveMember();
   let database: Database | undefined;
   let saved = false;
@@ -138,8 +157,10 @@ export async function approveReviewedCandidateAction(
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
     });
+    const { pass, afterResultId, ...mutation } = parsed.data;
+    void afterResultId;
     const result = await approveReviewedCandidate(database, {
-      ...parsed.data,
+      ...mutation,
       actorMemberId: actor.id,
       actorAuthUserId: actor.authUserId,
       correlationId: randomUUID(),
@@ -168,11 +189,16 @@ export async function approveReviewedCandidateAction(
         actorAuthUserId: actor.authUserId,
         roleId: parsed.data.roleId,
         runId: parsed.data.runId,
-        resultId: parsed.data.resultId,
+        resultId: pass === "pending" ? parsed.data.resultId : null,
+        pass,
+        afterResultId: pass === "skipped" ? parsed.data.resultId : null,
       });
       if (!("queue" in queue))
         return { status: "success", navigationUnavailable: true };
-      nextResultId = queue.queue.nextResultId;
+      nextResultId =
+        pass === "pending"
+          ? queue.queue.nextResultId
+          : queue.queue.selectedResultId;
     } catch {
       return { status: "success", navigationUnavailable: true };
     }
@@ -185,7 +211,108 @@ export async function approveReviewedCandidateAction(
     await database?.close().catch(() => undefined);
   }
   redirect(
-    `/roles/${parsed.data.roleId}/review?run=${parsed.data.runId}&candidate=${nextResultId ?? parsed.data.resultId}`,
+    candidateReviewHref(parsed.data.roleId, {
+      runId: parsed.data.runId,
+      pass: parsed.data.pass,
+      afterResultId:
+        parsed.data.pass === "skipped" ? parsed.data.resultId : null,
+      candidateId: nextResultId ?? parsed.data.resultId,
+    }),
+  );
+}
+
+export async function skipReviewedCandidateAction(
+  _state: CandidateSkipActionState,
+  formData: FormData,
+): Promise<CandidateSkipActionState> {
+  const submitted = Array.from(formData.keys()).filter(
+    (key) => !key.startsWith("$ACTION_"),
+  );
+  if (
+    submitted.length !== keys.size ||
+    submitted.some((key) => !keys.has(key) || formData.getAll(key).length !== 1)
+  )
+    return { status: "error", code: "invalid" };
+  const parsed = schema.safeParse(
+    Object.fromEntries(submitted.map((key) => [key, formData.get(key)])),
+  );
+  if (!parsed.success) return { status: "error", code: "invalid" };
+  if (parsed.data.pass === "pending" && parsed.data.afterResultId !== "")
+    return { status: "error", code: "invalid" };
+  const actor = await requireActiveMember();
+  let database: Database | undefined;
+  let saved = false;
+  let nextResultId: string | null = null;
+  try {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+    });
+    const { pass, afterResultId, ...mutation } = parsed.data;
+    void afterResultId;
+    const result = await skipReviewedCandidate(database, {
+      ...mutation,
+      actorMemberId: actor.id,
+      actorAuthUserId: actor.authUserId,
+      correlationId: randomUUID(),
+    });
+    if (result.outcome !== "skipped" && result.outcome !== "replayed") {
+      if (result.outcome === "actor_forbidden")
+        return { status: "error", code: "forbidden" };
+      const conflict = [
+        "idempotency_conflict",
+        "state_conflict",
+        "evidence_conflict",
+      ].includes(result.outcome);
+      const decision = conflict
+        ? await existingDecision(database, actor, parsed.data)
+        : undefined;
+      return {
+        status: "error",
+        code:
+          result.outcome === "invalid_request"
+            ? "invalid"
+            : conflict
+              ? "conflict"
+              : "refused",
+        ...(decision === undefined ? {} : { existingDecision: decision }),
+      };
+    }
+    saved = true;
+    try {
+      const queue = await loadCandidateReviewQueue(database, {
+        actorMemberId: actor.id,
+        actorAuthUserId: actor.authUserId,
+        roleId: parsed.data.roleId,
+        runId: parsed.data.runId,
+        resultId: pass === "pending" ? parsed.data.resultId : null,
+        pass,
+        afterResultId: pass === "skipped" ? parsed.data.resultId : null,
+      });
+      if (!("queue" in queue))
+        return { status: "success", navigationUnavailable: true };
+      nextResultId =
+        pass === "pending"
+          ? queue.queue.nextResultId
+          : queue.queue.selectedResultId;
+    } catch {
+      return { status: "success", navigationUnavailable: true };
+    }
+    revalidatePath(`/roles/${parsed.data.roleId}`, "layout");
+  } catch {
+    return saved
+      ? { status: "success", navigationUnavailable: true }
+      : { status: "error", code: "unavailable" };
+  } finally {
+    await database?.close().catch(() => undefined);
+  }
+  redirect(
+    candidateReviewHref(parsed.data.roleId, {
+      runId: parsed.data.runId,
+      pass: parsed.data.pass,
+      afterResultId:
+        parsed.data.pass === "skipped" ? parsed.data.resultId : null,
+      candidateId: nextResultId,
+    }),
   );
 }
 
@@ -218,6 +345,8 @@ export async function rejectReviewedCandidateAction(
   );
   const common = rejectionCommonSchema.safeParse(raw);
   if (!common.success) return { status: "error", code: "invalid" };
+  if (common.data.pass === "pending" && common.data.afterResultId !== "")
+    return { status: "error", code: "invalid" };
   let reasonInput;
   if (common.data.reasonKind === "standard") {
     if (typeof raw.reasonCode !== "string")
@@ -305,11 +434,17 @@ export async function rejectReviewedCandidateAction(
         actorAuthUserId: actor.authUserId,
         roleId: common.data.roleId,
         runId: common.data.runId,
-        resultId: common.data.resultId,
+        resultId: common.data.pass === "pending" ? common.data.resultId : null,
+        pass: common.data.pass,
+        afterResultId:
+          common.data.pass === "skipped" ? common.data.resultId : null,
       });
       if (!("queue" in queue))
         return { status: "success", navigationUnavailable: true };
-      nextResultId = queue.queue.nextResultId;
+      nextResultId =
+        common.data.pass === "pending"
+          ? queue.queue.nextResultId
+          : queue.queue.selectedResultId;
     } catch {
       return { status: "success", navigationUnavailable: true };
     }
@@ -322,6 +457,12 @@ export async function rejectReviewedCandidateAction(
     await database?.close().catch(() => undefined);
   }
   redirect(
-    `/roles/${common.data.roleId}/review?run=${common.data.runId}&candidate=${nextResultId ?? common.data.resultId}`,
+    candidateReviewHref(common.data.roleId, {
+      runId: common.data.runId,
+      pass: common.data.pass,
+      afterResultId:
+        common.data.pass === "skipped" ? common.data.resultId : null,
+      candidateId: nextResultId ?? common.data.resultId,
+    }),
   );
 }

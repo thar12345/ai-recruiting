@@ -12,6 +12,7 @@ import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
+import type { CandidateReviewQuery } from "@/features/roles/scoped-review-query";
 
 export type CandidateReviewData =
   | Readonly<{
@@ -24,9 +25,18 @@ export type CandidateReviewData =
   | Readonly<{ queue: { outcome: "unavailable" }; detail: null }>;
 export async function loadCandidateReviewData(
   roleId: string,
-  runId: string,
-  resultId: string | null,
+  queryOrRunId: CandidateReviewQuery | string,
+  legacyResultId?: string | null,
 ): Promise<CandidateReviewData> {
+  const query: CandidateReviewQuery =
+    typeof queryOrRunId === "string"
+      ? Object.freeze({
+          runId: queryOrRunId,
+          pass: "pending" as const,
+          candidateId: legacyResultId ?? null,
+          afterResultId: null,
+        })
+      : queryOrRunId;
   const actor = await requireActiveMember();
   let database: Database | undefined;
   try {
@@ -38,22 +48,28 @@ export async function loadCandidateReviewData(
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
       roleId,
-      runId,
-      resultId,
+      runId: query.runId,
+      resultId: query.candidateId,
+      pass: query.pass,
+      afterResultId: query.afterResultId,
     };
     const queue = await loadCandidateReviewQueue(database, command);
     const selected =
       queue.outcome === "loaded"
         ? queue.queue.selectedResultId
         : queue.outcome === "selected_not_reviewable" ||
-            queue.outcome === "no_pending_candidates"
-          ? resultId
+            queue.outcome === "no_pending_candidates" ||
+            queue.outcome === "pass_exhausted"
+          ? query.candidateId
           : null;
     let detail: CandidateReviewData["detail"] = null;
     if (selected !== null) {
       try {
         detail = await loadCandidateReviewDetail(database, {
-          ...command,
+          actorAuthUserId: command.actorAuthUserId,
+          actorMemberId: command.actorMemberId,
+          roleId: command.roleId,
+          runId: command.runId,
           resultId: selected,
         });
       } catch {

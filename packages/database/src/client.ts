@@ -2725,6 +2725,20 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return candidateReview.rejectReviewedCandidate(...arguments_);
     },
+    skipReviewedCandidate: async (
+      ...arguments_: Parameters<CandidateReviewPort["skipReviewedCandidate"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateReview.skipReviewedCandidate(...arguments_);
+    },
+    loadUnfinishedCandidateReviewRuns: async (
+      ...arguments_: Parameters<
+        CandidateReviewPort["loadUnfinishedCandidateReviewRuns"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateReview.loadUnfinishedCandidateReviewRuns(...arguments_);
+    },
     claimSourcingRun: async (
       ...arguments_: Parameters<SourcingRunPort["claimSourcingRun"]>
     ) => {

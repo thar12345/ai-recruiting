@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   approveReviewedCandidate: vi.fn(),
   rejectReviewedCandidate: vi.fn(),
+  skipReviewedCandidate: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
   loadCandidateReviewQueue: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock("@/lib/auth/require-member", () => ({
 import {
   approveReviewedCandidateAction,
   rejectReviewedCandidateAction,
+  skipReviewedCandidateAction,
 } from "./candidate-review-actions";
 
 const actor = {
@@ -62,7 +64,12 @@ const receipt = {
 };
 function form(overrides: Readonly<Record<string, string>> = {}) {
   const submitted = new FormData();
-  for (const [key, value] of Object.entries({ ...fields, ...overrides }))
+  for (const [key, value] of Object.entries({
+    ...fields,
+    pass: "pending",
+    afterResultId: "",
+    ...overrides,
+  }))
     submitted.set(key, value);
   return submitted;
 }
@@ -89,7 +96,7 @@ describe("approveReviewedCandidateAction", () => {
     });
     mocks.loadCandidateReviewQueue.mockResolvedValue({
       outcome: "no_pending_candidates",
-      queue: { nextResultId: null },
+      queue: { selectedResultId: null, nextResultId: null },
     });
     mocks.redirect.mockImplementation(() => {
       throw new Error("NEXT_REDIRECT");
@@ -116,7 +123,7 @@ describe("approveReviewedCandidateAction", () => {
       "layout",
     );
     expect(mocks.redirect).toHaveBeenCalledWith(
-      `/roles/${fields.roleId}/review?run=${fields.runId}&candidate=${fields.resultId}`,
+      `/roles/${fields.roleId}/review?run=${fields.runId}&pass=pending&candidate=${fields.resultId}`,
     );
     expect(mocks.close).toHaveBeenCalledOnce();
   });
@@ -203,7 +210,7 @@ describe("approveReviewedCandidateAction", () => {
   it("advances only after a confirmed save and a fresh queue for the same run", async () => {
     mocks.loadCandidateReviewQueue.mockResolvedValueOnce({
       outcome: "selected_not_reviewable",
-      queue: { nextResultId },
+      queue: { selectedResultId: nextResultId, nextResultId },
     });
     await expect(approveReviewedCandidateAction(idle, form())).rejects.toThrow(
       "NEXT_REDIRECT",
@@ -214,9 +221,11 @@ describe("approveReviewedCandidateAction", () => {
       roleId: fields.roleId,
       runId: fields.runId,
       resultId: fields.resultId,
+      pass: "pending",
+      afterResultId: null,
     });
     expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith(
-      `/roles/${fields.roleId}/review?run=${fields.runId}&candidate=${nextResultId}`,
+      `/roles/${fields.roleId}/review?run=${fields.runId}&pass=pending&candidate=${nextResultId}`,
     );
     expect(mocks.close.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.redirect.mock.invocationCallOrder[0]!,
@@ -295,6 +304,139 @@ describe("approveReviewedCandidateAction", () => {
   });
 });
 
+describe("skipReviewedCandidateAction", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.requireActiveMember.mockResolvedValue(actor);
+    mocks.loadWebServerConfig.mockReturnValue({
+      databaseUrl: "postgresql://synthetic-only",
+    });
+    mocks.createDatabase.mockReturnValue({
+      skipReviewedCandidate: mocks.skipReviewedCandidate,
+      loadCandidateReviewQueue: mocks.loadCandidateReviewQueue,
+      loadCandidateReviewDetail: mocks.loadCandidateReviewDetail,
+      close: mocks.close,
+    });
+    mocks.close.mockResolvedValue(undefined);
+    mocks.skipReviewedCandidate.mockResolvedValue({
+      outcome: "skipped",
+      receipt: {
+        ...receipt,
+        stateEventId: null,
+        feedbackEventId: null,
+        resultingLockVersion: fields.expectedLockVersion,
+      },
+    });
+    mocks.loadCandidateReviewQueue.mockResolvedValue({
+      outcome: "loaded",
+      queue: { selectedResultId: nextResultId, nextResultId },
+    });
+    mocks.redirect.mockImplementation(() => {
+      throw new Error("NEXT_REDIRECT");
+    });
+  });
+
+  it("records Skip without terminal fields and advances through the pending queue", async () => {
+    await expect(skipReviewedCandidateAction(idle, form())).rejects.toThrow(
+      "NEXT_REDIRECT",
+    );
+    expect(mocks.skipReviewedCandidate).toHaveBeenCalledExactlyOnceWith({
+      ...fields,
+      actorMemberId: actor.id,
+      actorAuthUserId: actor.authUserId,
+      correlationId: expect.any(String),
+    });
+    expect(mocks.loadCandidateReviewQueue).toHaveBeenCalledExactlyOnceWith({
+      actorMemberId: actor.id,
+      actorAuthUserId: actor.authUserId,
+      roleId: fields.roleId,
+      runId: fields.runId,
+      resultId: fields.resultId,
+      pass: "pending",
+      afterResultId: null,
+    });
+    expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith(
+      `/roles/${fields.roleId}/review?run=${fields.runId}&pass=pending&candidate=${nextResultId}`,
+    );
+  });
+
+  it("keeps a skipped pass bounded by the current result after a re-Skip", async () => {
+    const submitted = form({
+      expectedReviewDisposition: "skipped",
+      pass: "skipped",
+      afterResultId: "00000000-0000-4000-8000-000000000199",
+    });
+    await expect(skipReviewedCandidateAction(idle, submitted)).rejects.toThrow(
+      "NEXT_REDIRECT",
+    );
+    expect(mocks.loadCandidateReviewQueue).toHaveBeenCalledExactlyOnceWith({
+      actorMemberId: actor.id,
+      actorAuthUserId: actor.authUserId,
+      roleId: fields.roleId,
+      runId: fields.runId,
+      resultId: null,
+      pass: "skipped",
+      afterResultId: fields.resultId,
+    });
+    expect(mocks.redirect).toHaveBeenCalledWith(
+      `/roles/${fields.roleId}/review?run=${fields.runId}&pass=skipped&after=${fields.resultId}&candidate=${nextResultId}`,
+    );
+  });
+
+  it.each([
+    { pass: "unknown" },
+    { pass: "pending", afterResultId: fields.resultId },
+    { pass: "skipped", afterResultId: "not-a-uuid" },
+  ])(
+    "rejects malformed navigation context %# before database access",
+    async (overrides) => {
+      await expect(
+        skipReviewedCandidateAction(idle, form(overrides)),
+      ).resolves.toEqual({ status: "error", code: "invalid" });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+      expect(mocks.skipReviewedCandidate).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["actor_forbidden", "forbidden"],
+    ["invalid_request", "invalid"],
+    ["role_inactive", "refused"],
+    ["role_brain_not_approved", "refused"],
+    ["suppressed", "refused"],
+  ])("reports %s as a definitive %s response", async (outcome, code) => {
+    mocks.skipReviewedCandidate.mockResolvedValueOnce({ outcome });
+    await expect(skipReviewedCandidateAction(idle, form())).resolves.toEqual({
+      status: "error",
+      code,
+    });
+    expect(mocks.loadCandidateReviewQueue).not.toHaveBeenCalled();
+  });
+
+  it("reserves unavailable for an uncertain command exception", async () => {
+    mocks.skipReviewedCandidate.mockRejectedValueOnce(
+      new Error("synthetic transport loss"),
+    );
+    await expect(skipReviewedCandidateAction(idle, form())).resolves.toEqual({
+      status: "error",
+      code: "unavailable",
+    });
+  });
+
+  it("preserves confirmed Skip truth when the navigation read fails", async () => {
+    mocks.loadCandidateReviewQueue.mockRejectedValueOnce(
+      new Error("synthetic queue failure"),
+    );
+    await expect(skipReviewedCandidateAction(idle, form())).resolves.toEqual({
+      status: "success",
+      navigationUnavailable: true,
+    });
+    expect(mocks.skipReviewedCandidate).toHaveBeenCalledOnce();
+    expect(mocks.redirect).not.toHaveBeenCalled();
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+});
+
 function rejectionForm(
   reason:
     | Readonly<{ kind: "standard"; code: string; note?: string }>
@@ -341,7 +483,7 @@ describe("rejectReviewedCandidateAction", () => {
     });
     mocks.loadCandidateReviewQueue.mockResolvedValue({
       outcome: "selected_not_reviewable",
-      queue: { nextResultId },
+      queue: { selectedResultId: nextResultId, nextResultId },
     });
     mocks.redirect.mockImplementation(() => {
       throw new Error("NEXT_REDIRECT");
@@ -387,7 +529,7 @@ describe("rejectReviewedCandidateAction", () => {
         reason,
       });
       expect(mocks.redirect).toHaveBeenCalledWith(
-        `/roles/${fields.roleId}/review?run=${fields.runId}&candidate=${nextResultId}`,
+        `/roles/${fields.roleId}/review?run=${fields.runId}&pass=pending&candidate=${nextResultId}`,
       );
     },
   );

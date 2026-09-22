@@ -11,11 +11,15 @@ a Slack-native experience.
 
 Keep current behavior distinct from target architecture. Completed Sourcing runs
 can be browsed through their persisted, run-pinned candidate profiles and scoring
-evidence; an active Member can approve an eligible pending result into the
+evidence; an active Member can approve an eligible pending or skipped result into the
 existing Ready pool or reject it with a required standard, approved Role Brain,
 or custom reason. Rejection atomically saves feedback and a terminal decision
-for that Role's candidacy, without suppression or outreach. Skip remains future
-work. Most other checked web routes
+for that Role's candidacy, without suppression or outreach. Skip records an
+attributed review action and defers the result while leaving the candidacy
+surfaced. Pending and skipped review passes share persisted run-wide counts;
+the skipped pass advances through a finite cursor and requires an explicit new
+pass to revisit deferred candidates. Sourcing lists unfinished completed runs
+so older work remains resumable after a newer run finishes. Most other checked web routes
 still render deterministic fixture-backed product states, and the database layer
 is the generic foundation plus a precreated, default-deny V1 relational
 baseline: a table existing does not make product persistence or a business

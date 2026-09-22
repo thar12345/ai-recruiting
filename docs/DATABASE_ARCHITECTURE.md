@@ -1312,9 +1312,19 @@ cannot rewrite saved feedback; a new request with a stale Brain choice is
 refused. The protected detail read returns the saved snapshot and the currently
 available reason options. Rejection affects only the exact Role's candidacy,
 which is excluded by the existing Ready and Publish gates. It creates no
-Company suppression, Campaign Membership or outbox intent. Skip and
-`review_bulk_operations` remain without a shipped command (`docs/PRD.md`
+Company suppression, Campaign Membership or outbox intent.
+`review_bulk_operations` remains without a shipped command (`docs/PRD.md`
 **3.3 CPL Review Queue**).
+
+PRO-268 adds `private.skip_reviewed_candidate` in the same protected command
+family and idempotency namespace. Skip appends an attributed Review Action,
+sets only the run result's review disposition and time, and records IDs-only
+audit evidence. It leaves the surfaced Candidacy and lock unchanged and creates
+no feedback, state event, enrichment, membership, outbox or provider work.
+Approve and Reject accept an exact expected `pending` or `skipped` disposition;
+their existing hashes and replay receipts remain unchanged. Pass-aware queue
+reads use a forward-only skipped cursor, and a bounded Role-scoped reader lists
+older completed runs that still have actionable pending or skipped work.
 `strategy_expansion_proposals`, `strategy_feedback_review_inputs`, and
 `strategy_feedback_reviews` are precreated shells this rebuild does not use;
 `sourcing_runs.strategy_feedback_review_id` still points at the last of

@@ -17,7 +17,14 @@ export type CandidateReviewActor = Readonly<{
   actorAuthUserId: string;
 }>;
 export type CandidateReviewCommand = CandidateReviewActor &
-  Readonly<{ roleId: string; runId: string; resultId: string | null }>;
+  Readonly<{
+    roleId: string;
+    runId: string;
+    resultId: string | null;
+    pass?: CandidateReviewPass;
+    afterResultId?: string | null;
+  }>;
+export type CandidateReviewPass = "pending" | "skipped";
 export type CandidateReviewQueue = Readonly<{
   runId: string;
   runNumber: number;
@@ -29,6 +36,10 @@ export type CandidateReviewQueue = Readonly<{
   rejectedCount: number;
   skippedCount: number;
   unavailableCount: number;
+  readyCount: number;
+  pass: CandidateReviewPass;
+  afterResultId: string | null;
+  recoveryAfterResultId: string | null;
   selectedResultId: string | null;
   selectedReviewable: boolean;
   selectedPosition: number | null;
@@ -43,6 +54,7 @@ export type CandidateReviewQueueOutcome =
         | "no_reviewable_candidates"
         | "no_pending_candidates"
         | "selected_not_reviewable"
+        | "pass_exhausted"
         | "run_not_finished";
       queue: CandidateReviewQueue;
     }>
@@ -51,7 +63,9 @@ export type CandidateReviewQueueOutcome =
         | "actor_forbidden"
         | "role_not_found"
         | "run_not_found"
-        | "result_not_found";
+        | "result_not_found"
+        | "cursor_not_found"
+        | "invalid_request";
     }>;
 
 export type CandidateReviewPosition = Readonly<{
@@ -134,6 +148,11 @@ export type CandidateReviewDetail = Readonly<{
       note: string | null;
     }>;
   }>;
+  latestSkip: null | Readonly<{
+    id: string;
+    actorMemberId: string;
+    occurredAt: Date;
+  }>;
   profileSchemaVersion: number;
   profile: CandidateReviewProfile;
   observedAt: Date;
@@ -171,6 +190,12 @@ export interface CandidateReviewPort {
   rejectReviewedCandidate(
     command: RejectReviewedCandidateCommand,
   ): Promise<RejectReviewedCandidateOutcome>;
+  skipReviewedCandidate(
+    command: SkipReviewedCandidateCommand,
+  ): Promise<SkipReviewedCandidateOutcome>;
+  loadUnfinishedCandidateReviewRuns(
+    command: LoadUnfinishedCandidateReviewRunsCommand,
+  ): Promise<LoadUnfinishedCandidateReviewRunsOutcome>;
 }
 
 export type ApproveReviewedCandidateCommand = CandidateReviewActor &
@@ -182,7 +207,7 @@ export type ApproveReviewedCandidateCommand = CandidateReviewActor &
     profileSnapshotId: string;
     strategyVersionId: string;
     expectedLockVersion: string;
-    expectedReviewDisposition: "pending";
+    expectedReviewDisposition: "pending" | "skipped";
     idempotencyKey: string;
     correlationId: string;
   }>;
@@ -239,6 +264,51 @@ export type RejectReviewedCandidateOutcome =
         | "reason_too_long"
         | "reason_stale";
     }>;
+export type SkipReviewedCandidateCommand = ApproveReviewedCandidateCommand;
+export type CandidateSkipReceipt = Omit<
+  CandidateApprovalReceipt,
+  "stateEventId"
+>;
+export type SkipReviewedCandidateOutcome =
+  | Readonly<{
+      outcome: "skipped" | "replayed";
+      receipt: CandidateSkipReceipt;
+    }>
+  | Readonly<{
+      outcome: Exclude<
+        ApproveReviewedCandidateOutcome["outcome"],
+        "approved" | "replayed"
+      >;
+    }>;
+
+export type CandidateReviewRunSummary = Readonly<{
+  runId: string;
+  runNumber: number;
+  completedAt: Date;
+  storedCount: number;
+  pendingCount: number;
+  skippedCount: number;
+  approvedCount: number;
+  rejectedCount: number;
+  unavailableCount: number;
+  entryPass: CandidateReviewPass;
+  entryResultId: string;
+}>;
+export type LoadUnfinishedCandidateReviewRunsCommand = CandidateReviewActor &
+  Readonly<{
+    roleId: string;
+    beforeRunNumber: number | null;
+    limit: number;
+  }>;
+export type LoadUnfinishedCandidateReviewRunsOutcome =
+  | Readonly<{
+      outcome: "loaded";
+      runs: readonly CandidateReviewRunSummary[];
+      hasMore: boolean;
+    }>
+  | Readonly<{
+      outcome: "actor_forbidden" | "role_not_found" | "invalid_request";
+    }>;
 export const approveReviewedCandidate = (
   port: CandidateReviewPort,
   command: ApproveReviewedCandidateCommand,
@@ -247,6 +317,14 @@ export const rejectReviewedCandidate = (
   port: CandidateReviewPort,
   command: RejectReviewedCandidateCommand,
 ) => port.rejectReviewedCandidate(command);
+export const skipReviewedCandidate = (
+  port: CandidateReviewPort,
+  command: SkipReviewedCandidateCommand,
+) => port.skipReviewedCandidate(command);
+export const loadUnfinishedCandidateReviewRuns = (
+  port: CandidateReviewPort,
+  command: LoadUnfinishedCandidateReviewRunsCommand,
+) => port.loadUnfinishedCandidateReviewRuns(command);
 
 export const loadCandidateReviewQueue = (
   port: CandidateReviewPort,

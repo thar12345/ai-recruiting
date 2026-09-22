@@ -45,6 +45,10 @@ function queue(overrides: Record<string, unknown> = {}) {
     rejectedCount: 1,
     skippedCount: 1,
     unavailableCount: 1,
+    readyCount: 2,
+    pass: "pending",
+    afterResultId: null,
+    recoveryAfterResultId: null,
     selectedResultId: ids.resultId,
     selectedReviewable: true,
     selectedPosition: 55,
@@ -79,6 +83,7 @@ function detail(overrides: Record<string, unknown> = {}) {
       brain: [],
     },
     decision: null,
+    latestSkip: null,
     profileSchemaVersion: 2,
     profile: {
       fullName: "Synthetic Candidate",
@@ -138,6 +143,8 @@ describe("candidate review queue database boundary", () => {
       command.roleId,
       command.runId,
       command.resultId,
+      "pending",
+      null,
     ]);
   });
 
@@ -916,5 +923,94 @@ describe("candidate rejection database boundary", () => {
       null,
       "Wrong problem space",
     ]);
+  });
+});
+
+describe("candidate Skip and resumable run database boundaries", () => {
+  it("loads a skipped pass with its monotonic cursor and recovery bound", async () => {
+    const afterResultId = ids.criterionId;
+    const value = queue({
+      pass: "skipped",
+      afterResultId,
+      recoveryAfterResultId: ids.resultId,
+      pendingCount: 0,
+      skippedCount: 3,
+    });
+    const { port, execute } = repository([
+      { outcome: "loaded", queueJson: value },
+    ]);
+    await expect(
+      port.loadCandidateReviewQueue({
+        ...command,
+        pass: "skipped",
+        afterResultId,
+      }),
+    ).resolves.toEqual({ outcome: "loaded", queue: value });
+    expect(execute.mock.calls[0]?.slice(-2)).toEqual([
+      "skipped",
+      afterResultId,
+    ]);
+  });
+
+  it.each(["skipped", "replayed"])(
+    "returns the exact %s Skip receipt without invented terminal evidence",
+    async (outcome) => {
+      const { stateEventId, ...value } = receipt({
+        resultingLockVersion: approvalCommand.expectedLockVersion,
+      });
+      void stateEventId;
+      const { port } = repository([{ outcome, receiptJson: value }]);
+      await expect(
+        port.skipReviewedCandidate(approvalCommand),
+      ).resolves.toEqual({
+        outcome,
+        receipt: { ...value, occurredAt: new Date(value.occurredAt) },
+      });
+    },
+  );
+
+  it("rejects a Skip receipt that changes the candidacy lock", async () => {
+    const { stateEventId, ...value } = receipt();
+    void stateEventId;
+    const { port } = repository([{ outcome: "skipped", receiptJson: value }]);
+    await expect(port.skipReviewedCandidate(approvalCommand)).rejects.toThrow(
+      safeError,
+    );
+  });
+
+  it("decodes a bounded page of unfinished runs and its more flag", async () => {
+    const completedAt = "2026-09-21T12:34:56.123Z";
+    const { port } = repository([
+      {
+        outcome: "loaded",
+        hasMore: true,
+        rowJson: {
+          runId: ids.runId,
+          runNumber: 2,
+          completedAt,
+          storedCount: 60,
+          pendingCount: 55,
+          skippedCount: 1,
+          approvedCount: 2,
+          rejectedCount: 1,
+          unavailableCount: 1,
+          entryPass: "pending",
+          entryResultId: ids.resultId,
+        },
+      },
+    ]);
+    await expect(
+      port.loadUnfinishedCandidateReviewRuns({
+        actorMemberId: ids.actorMemberId,
+        actorAuthUserId: ids.actorAuthUserId,
+        roleId: ids.roleId,
+        beforeRunNumber: null,
+        limit: 10,
+      }),
+    ).resolves.toMatchObject({
+      outcome: "loaded",
+      hasMore: true,
+      runs: [{ runNumber: 2, completedAt: new Date(completedAt) }],
+    });
   });
 });
