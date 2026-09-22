@@ -844,7 +844,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   );
   assert.match(sync, /INNGEST_API_KEY: \$\{\{ secrets[.]INNGEST_API_KEY \}\}/u);
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "staging"/u);
-  assert.match(sync, /X-Inngest-Env: \$\{INNGEST_ENVIRONMENT\}/u);
+  assert.doesNotMatch(workflow, /X-Inngest-Env/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
   assert.match(sync, /\.data[.]functionCount == 42/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);

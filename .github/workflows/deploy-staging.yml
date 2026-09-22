@@ -371,7 +371,6 @@ jobs:
             --connect-timeout 10 \
             --max-time 30 \
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${response_file}" \
             --write-out "%{http_code}" \
             "https://api.inngest.com/v2/apps/provena-workflows")"
@@ -488,7 +487,6 @@ jobs:
             curl --silent --show-error --fail \
               --connect-timeout 10 --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-              --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --output "${retired_app_file}" \
               "https://api.inngest.com/v2/apps/provena-workflows"
             jq --exit-status '.data.id == "provena-workflows" and .data.isArchived == true' \
@@ -1734,7 +1732,6 @@ jobs:
             --request POST \
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --header "Content-Type: application/json" \
-            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --data "$(jq --null-input --compact-output --arg url "${canonical_url}" '{url:$url}')" \
             --output "${sync_file}" \
             --write-out "%{http_code}" \
@@ -1756,7 +1753,6 @@ jobs:
               --connect-timeout 10 \
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-              --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --output "${app_file}" \
               "https://api.inngest.com/v2/apps/provena-workflows" && \
               jq --exit-status \
@@ -1788,7 +1784,6 @@ jobs:
               --connect-timeout 10 \
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-              --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --output "${functions_file}" \
               "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=42" && \
               jq --exit-status '
@@ -1910,7 +1905,6 @@ jobs:
             --request POST \
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --header "Content-Type: application/json" \
-            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --data "$(jq --null-input --compact-output \
               --arg key "staging-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
               '{data:{},idempotencyKey:$key}')" \
@@ -1932,7 +1926,6 @@ jobs:
               --connect-timeout 10 \
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-              --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --output "${run_file}" \
               --write-out "%{http_code}" \
               "https://api.inngest.com/v2/runs/${run_id}?includeOutput=true")"
@@ -2428,7 +2421,6 @@ jobs:
                   --request POST \
                   --header "Authorization: Bearer ${INNGEST_API_KEY}" \
                   --header "Content-Type: application/json" \
-                  --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
                   --data "$(jq --null-input --compact-output \
                     --arg url "${VERCEL_WORKFLOWS_ORIGIN%/}/api/inngest" \
                     '{url:$url}')" \
