@@ -63,8 +63,8 @@ describe("schema compatibility", () => {
     // runtime code reading either result would fail closed rather than
     // silently misreading it, so both floors and the head raise to this
     // revision itself.
-    expect(MAX_SCHEMA_REVISION).toBe("20260921200113");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260921200113");
+    expect(MAX_SCHEMA_REVISION).toBe("20260921221332");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260921221332");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260920150000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260920150000");
   });

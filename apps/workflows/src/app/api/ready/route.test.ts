@@ -443,6 +443,7 @@ function databaseHandle(
     loadCandidateReviewQueue: vi.fn(),
     loadCandidateReviewDetail: vi.fn(),
     approveReviewedCandidate: vi.fn(),
+    rejectReviewedCandidate: vi.fn(),
     loadMailboxSendingBlock: vi.fn(),
     listMailboxHealthEvaluationCandidates: vi.fn().mockResolvedValue([]),
     evaluateMailboxHealth: vi.fn().mockResolvedValue({

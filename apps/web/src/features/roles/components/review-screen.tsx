@@ -2,7 +2,13 @@
 
 import type { Route } from "next";
 import Link from "next/link";
-import { useActionState, useEffect, useRef, useState } from "react";
+import {
+  useActionState,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -44,6 +50,7 @@ import {
   approveReviewedCandidateAction,
   type CandidateApprovalActionState,
 } from "@/features/roles/candidate-review-actions";
+import { CandidateRejectionDialog } from "@/features/roles/components/candidate-rejection-dialog";
 
 const initials = (name: string) =>
   name
@@ -147,6 +154,7 @@ function Profile({
   onPending: (pending: boolean) => void;
 }) {
   const t = useTranslations("Product.Role.review");
+  const rejection = useTranslations("Product.rejection");
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), [detail.resultId]);
   const p = detail.profile;
@@ -186,6 +194,15 @@ function Profile({
     initial,
   );
   const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [rejectionPending, setRejectionPending] = useState(false);
+  const [rejectionRecorded, setRejectionRecorded] = useState<{
+    navigationUnavailable: boolean;
+  } | null>(null);
+  const handleRejectionRecorded = useCallback(
+    (navigationUnavailable: boolean) =>
+      setRejectionRecorded((recorded) => recorded ?? { navigationUnavailable }),
+    [],
+  );
   const approvalReason = () => {
     switch (detail.approvalAvailability.reason) {
       case "already_decided":
@@ -203,9 +220,9 @@ function Profile({
     }
   };
   useEffect(() => {
-    onPending(isApproving);
+    onPending(isApproving || rejectionPending);
     return () => onPending(false);
-  }, [isApproving, onPending]);
+  }, [isApproving, onPending, rejectionPending]);
   return (
     <>
       <Card>
@@ -461,51 +478,91 @@ function Profile({
         </CardHeader>
         <CardContent>
           {detail.approvalAvailability.available &&
-          approvalState.status !== "success" ? (
-            <form action={approvalAction}>
-              <input type="hidden" name="roleId" value={roleId} />
-              <input type="hidden" name="runId" value={detail.runId} />
-              <input type="hidden" name="resultId" value={detail.resultId} />
-              <input
-                type="hidden"
-                name="candidacyId"
-                value={detail.candidacyId!}
+          approvalState.status !== "success" &&
+          rejectionRecorded === null ? (
+            <div className="flex flex-wrap gap-2">
+              <form action={approvalAction}>
+                <input type="hidden" name="roleId" value={roleId} />
+                <input type="hidden" name="runId" value={detail.runId} />
+                <input type="hidden" name="resultId" value={detail.resultId} />
+                <input
+                  type="hidden"
+                  name="candidacyId"
+                  value={detail.candidacyId!}
+                />
+                <input
+                  type="hidden"
+                  name="profileSnapshotId"
+                  value={detail.profileSnapshotId}
+                />
+                <input
+                  type="hidden"
+                  name="strategyVersionId"
+                  value={detail.strategyVersionId}
+                />
+                <input
+                  type="hidden"
+                  name="expectedLockVersion"
+                  value={detail.candidacyLockVersion!}
+                />
+                <input
+                  type="hidden"
+                  name="expectedReviewDisposition"
+                  value="pending"
+                />
+                <input
+                  type="hidden"
+                  name="idempotencyKey"
+                  value={idempotencyKey}
+                />
+                <Button
+                  disabled={isApproving || rejectionPending}
+                  type="submit"
+                >
+                  {isApproving ? t("approval.saving") : t("approval.approve")}
+                </Button>
+              </form>
+              <CandidateRejectionDialog
+                common={{
+                  roleId,
+                  runId: detail.runId,
+                  resultId: detail.resultId,
+                  candidacyId: detail.candidacyId!,
+                  profileSnapshotId: detail.profileSnapshotId,
+                  strategyVersionId: detail.strategyVersionId,
+                  expectedLockVersion: detail.candidacyLockVersion!,
+                  expectedReviewDisposition: "pending",
+                }}
+                reasons={detail.rejectionReasons}
+                disabled={isApproving}
+                onPending={setRejectionPending}
+                onRecorded={handleRejectionRecorded}
               />
-              <input
-                type="hidden"
-                name="profileSnapshotId"
-                value={detail.profileSnapshotId}
-              />
-              <input
-                type="hidden"
-                name="strategyVersionId"
-                value={detail.strategyVersionId}
-              />
-              <input
-                type="hidden"
-                name="expectedLockVersion"
-                value={detail.candidacyLockVersion!}
-              />
-              <input
-                type="hidden"
-                name="expectedReviewDisposition"
-                value="pending"
-              />
-              <input
-                type="hidden"
-                name="idempotencyKey"
-                value={idempotencyKey}
-              />
-              <Button disabled={isApproving} type="submit">
-                {isApproving ? t("approval.saving") : t("approval.approve")}
-              </Button>
-            </form>
+            </div>
+          ) : null}
+          {rejectionRecorded !== null ? (
+            <p role="status">
+              {rejectionRecorded.navigationUnavailable
+                ? rejection("navigationUnavailable")
+                : rejection("saved")}
+            </p>
           ) : null}
           {detail.decision ? (
             <p role="status" className="text-sm">
               {detail.decision.action === "approve"
                 ? t("approval.saved")
                 : t("approval.rejected")}
+              {detail.decision.action === "reject" &&
+              detail.decision.feedback !== null ? (
+                <span className="mt-1 block text-muted-foreground">
+                  {detail.decision.feedback.sourceText}
+                  {detail.decision.feedback.note
+                    ? t("approval.savedReasonWithNote", {
+                        note: detail.decision.feedback.note,
+                      })
+                    : ""}
+                </span>
+              ) : null}
             </p>
           ) : null}
           {approvalState.status === "error" ? (
@@ -516,9 +573,17 @@ function Profile({
                   : t("approval.errorTitle")}
               </AlertTitle>
               <AlertDescription>
-                {approvalState.code === "conflict"
-                  ? t("approval.conflictDescription")
-                  : t("approval.errorDescription")}
+                {approvalState.existingDecision?.action === "reject"
+                  ? t("approval.existingRejected", {
+                      reason:
+                        approvalState.existingDecision.reason ??
+                        t("approval.savedReasonUnavailable"),
+                    })
+                  : approvalState.existingDecision?.action === "approve"
+                    ? t("approval.existingApproved")
+                    : approvalState.code === "conflict"
+                      ? t("approval.conflictDescription")
+                      : t("approval.errorDescription")}
               </AlertDescription>
             </Alert>
           ) : null}

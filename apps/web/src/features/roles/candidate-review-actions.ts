@@ -3,8 +3,11 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import {
   approveReviewedCandidate,
+  loadCandidateReviewDetail,
   loadCandidateReviewQueue,
+  rejectReviewedCandidate,
 } from "@provena/application";
+import { validateCandidateReviewRejectionReason } from "@provena/domain";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { revalidatePath } from "next/cache";
@@ -17,6 +20,28 @@ export type CandidateApprovalActionState =
   | {
       status: "error";
       code: "invalid" | "conflict" | "forbidden" | "unavailable";
+      existingDecision?: Readonly<{
+        action: "approve" | "reject";
+        reason: string | null;
+      }>;
+    }
+  | { status: "success"; navigationUnavailable?: boolean };
+export type CandidateRejectionActionState =
+  | { status: "idle" }
+  | {
+      status: "error";
+      code:
+        | "invalid"
+        | "reason"
+        | "stale_reason"
+        | "conflict"
+        | "refused"
+        | "forbidden"
+        | "unavailable";
+      existingDecision?: Readonly<{
+        action: "approve" | "reject";
+        reason: string | null;
+      }>;
     }
   | { status: "success"; navigationUnavailable?: boolean };
 const keys = new Set([
@@ -43,6 +68,52 @@ const schema = z
     idempotencyKey: z.uuid(),
   })
   .strict();
+const rejectionCommonKeys = new Set([...keys, "reasonKind", "reasonText"]);
+const rejectionStandardKeys = new Set([
+  ...rejectionCommonKeys,
+  "reasonCode",
+  "reasonCatalogVersion",
+]);
+const rejectionBrainKeys = new Set([
+  ...rejectionCommonKeys,
+  "reasonItemId",
+  "reasonVersionId",
+]);
+const rejectionCommonSchema = schema
+  .extend({
+    reasonKind: z.enum(["standard", "brain", "custom"]),
+    reasonText: z.string(),
+  })
+  .passthrough();
+
+async function existingDecision(
+  database: Database,
+  actor: Readonly<{ id: string; authUserId: string }>,
+  target: Readonly<{ roleId: string; runId: string; resultId: string }>,
+) {
+  try {
+    const detail = await loadCandidateReviewDetail(database, {
+      actorMemberId: actor.id,
+      actorAuthUserId: actor.authUserId,
+      ...target,
+    });
+    if (detail.outcome !== "loaded" || detail.detail.decision === null)
+      return undefined;
+    const sourceText = detail.detail.decision.feedback?.sourceText ?? null;
+    const note = detail.detail.decision.feedback?.note ?? null;
+    return {
+      action: detail.detail.decision.action,
+      reason:
+        sourceText === null
+          ? note
+          : note === null
+            ? sourceText
+            : `${sourceText} — ${note}`,
+    } as const;
+  } catch {
+    return undefined;
+  }
+}
 export async function approveReviewedCandidateAction(
   _state: CandidateApprovalActionState,
   formData: FormData,
@@ -76,15 +147,18 @@ export async function approveReviewedCandidateAction(
     if (result.outcome !== "approved" && result.outcome !== "replayed") {
       if (result.outcome === "actor_forbidden")
         return { status: "error", code: "forbidden" };
+      const conflict = [
+        "idempotency_conflict",
+        "state_conflict",
+        "evidence_conflict",
+      ].includes(result.outcome);
+      const decision = conflict
+        ? await existingDecision(database, actor, parsed.data)
+        : undefined;
       return {
         status: "error",
-        code: [
-          "idempotency_conflict",
-          "state_conflict",
-          "evidence_conflict",
-        ].includes(result.outcome)
-          ? "conflict"
-          : "unavailable",
+        code: conflict ? "conflict" : "unavailable",
+        ...(decision === undefined ? {} : { existingDecision: decision }),
       };
     }
     saved = true;
@@ -112,5 +186,142 @@ export async function approveReviewedCandidateAction(
   }
   redirect(
     `/roles/${parsed.data.roleId}/review?run=${parsed.data.runId}&candidate=${nextResultId ?? parsed.data.resultId}`,
+  );
+}
+
+export async function rejectReviewedCandidateAction(
+  _state: CandidateRejectionActionState,
+  formData: FormData,
+): Promise<CandidateRejectionActionState> {
+  const submitted = Array.from(formData.keys()).filter(
+    (key) => !key.startsWith("$ACTION_"),
+  );
+  const kind = formData.get("reasonKind");
+  const expectedKeys =
+    kind === "standard"
+      ? rejectionStandardKeys
+      : kind === "brain"
+        ? rejectionBrainKeys
+        : kind === "custom"
+          ? rejectionCommonKeys
+          : null;
+  if (
+    expectedKeys === null ||
+    submitted.length !== expectedKeys.size ||
+    submitted.some(
+      (key) => !expectedKeys.has(key) || formData.getAll(key).length !== 1,
+    )
+  )
+    return { status: "error", code: "invalid" };
+  const raw = Object.fromEntries(
+    submitted.map((key) => [key, formData.get(key)]),
+  );
+  const common = rejectionCommonSchema.safeParse(raw);
+  if (!common.success) return { status: "error", code: "invalid" };
+  let reasonInput;
+  if (common.data.reasonKind === "standard") {
+    if (typeof raw.reasonCode !== "string")
+      return { status: "error", code: "invalid" };
+    reasonInput = {
+      kind: "standard" as const,
+      code: raw.reasonCode,
+      catalogVersion: Number(raw.reasonCatalogVersion),
+      note: common.data.reasonText,
+    };
+  } else if (common.data.reasonKind === "brain") {
+    if (
+      typeof raw.reasonItemId !== "string" ||
+      typeof raw.reasonVersionId !== "string"
+    )
+      return { status: "error", code: "invalid" };
+    reasonInput = {
+      kind: "brain" as const,
+      itemId: raw.reasonItemId,
+      versionId: raw.reasonVersionId,
+      note: common.data.reasonText,
+    };
+  } else {
+    reasonInput = { kind: "custom" as const, text: common.data.reasonText };
+  }
+  const reason = validateCandidateReviewRejectionReason(reasonInput);
+  if (!reason.ok) return { status: "error", code: "reason" };
+
+  const actor = await requireActiveMember();
+  let database: Database | undefined;
+  let saved = false;
+  let nextResultId: string | null = null;
+  try {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+    });
+    const result = await rejectReviewedCandidate(database, {
+      roleId: common.data.roleId,
+      runId: common.data.runId,
+      resultId: common.data.resultId,
+      candidacyId: common.data.candidacyId,
+      profileSnapshotId: common.data.profileSnapshotId,
+      strategyVersionId: common.data.strategyVersionId,
+      expectedLockVersion: common.data.expectedLockVersion,
+      expectedReviewDisposition: common.data.expectedReviewDisposition,
+      idempotencyKey: common.data.idempotencyKey,
+      actorMemberId: actor.id,
+      actorAuthUserId: actor.authUserId,
+      correlationId: randomUUID(),
+      reason: reason.value,
+    });
+    if (result.outcome !== "rejected" && result.outcome !== "replayed") {
+      if (result.outcome === "actor_forbidden")
+        return { status: "error", code: "forbidden" };
+      if (result.outcome === "reason_stale") {
+        revalidatePath(`/roles/${common.data.roleId}`, "layout");
+        return { status: "error", code: "stale_reason" };
+      }
+      if (
+        result.outcome === "reason_required" ||
+        result.outcome === "reason_invalid" ||
+        result.outcome === "reason_too_long"
+      )
+        return { status: "error", code: "reason" };
+      if (
+        [
+          "idempotency_conflict",
+          "state_conflict",
+          "evidence_conflict",
+        ].includes(result.outcome)
+      ) {
+        const decision = await existingDecision(database, actor, common.data);
+        return {
+          status: "error",
+          code: "conflict",
+          ...(decision === undefined ? {} : { existingDecision: decision }),
+        };
+      }
+      return { status: "error", code: "refused" };
+    }
+    saved = true;
+    try {
+      const queue = await loadCandidateReviewQueue(database, {
+        actorMemberId: actor.id,
+        actorAuthUserId: actor.authUserId,
+        roleId: common.data.roleId,
+        runId: common.data.runId,
+        resultId: common.data.resultId,
+      });
+      if (!("queue" in queue))
+        return { status: "success", navigationUnavailable: true };
+      nextResultId = queue.queue.nextResultId;
+    } catch {
+      return { status: "success", navigationUnavailable: true };
+    }
+    revalidatePath(`/roles/${common.data.roleId}`, "layout");
+  } catch {
+    return saved
+      ? { status: "success", navigationUnavailable: true }
+      : { status: "error", code: "unavailable" };
+  } finally {
+    await database?.close().catch(() => undefined);
+  }
+  redirect(
+    `/roles/${common.data.roleId}/review?run=${common.data.runId}&candidate=${nextResultId ?? common.data.resultId}`,
   );
 }

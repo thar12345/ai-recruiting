@@ -12,11 +12,13 @@ import {
   settleQueuedSourcingRun,
   settleSourcingRunEvaluation,
   readCandidateApprovalFootprint,
+  readCandidateRejectionFootprint,
   saveCandidateReviewPublicationSequence,
   type SourcingRunResultFixtureRow,
 } from "./sourcing-fixture";
 
 const sourcing = englishMessages.Product.Role.sourcing;
+const rejection = englishMessages.Product.rejection;
 
 const oneFilterSpec = Object.freeze({
   filters: Object.freeze([
@@ -507,6 +509,120 @@ test.describe("the Sourcing tab's Run", () => {
       ready: footprintAfter.ready + 1,
       reviewActions: footprintAfter.reviewActions + 1,
     });
+  });
+
+  test("rejects persisted results with quick-pick and custom reasons without side effects", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedRole(page, fixture.roleId, fixture.memberId);
+    await requestRun(page);
+    await settleQueuedSourcingRun(fixture.roleId, [
+      fixtureRow(1),
+      fixtureRow(2),
+      fixtureRow(3),
+    ]);
+    await page.reload();
+    const before = await readCandidateRejectionFootprint(fixture.roleId);
+    await page.getByRole("link", { name: "Review · 3 remaining" }).click();
+    const firstUrl = page.url();
+
+    await page.getByRole("button", { name: rejection.trigger }).click();
+    const dialog = page.getByRole("dialog", { name: rejection.title });
+    await expect(dialog).toBeVisible();
+    const picker = testInfo.outputPath("candidate-rejection-picker.png");
+    await page.screenshot({ path: picker, fullPage: true });
+    await testInfo.attach("candidate-rejection-picker", {
+      path: picker,
+      contentType: "image/png",
+    });
+    await page.setViewportSize({ width: 320, height: 900 });
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth >
+          document.documentElement.clientWidth,
+      ),
+    ).toBe(false);
+    await expectNoAccessibilityViolations({
+      attachmentName: "candidate-rejection-picker-320-axe",
+      page,
+      testInfo,
+    });
+    const pickerPhone = testInfo.outputPath(
+      "candidate-rejection-picker-320.png",
+    );
+    await page.screenshot({ path: pickerPhone, fullPage: true });
+    await testInfo.attach("candidate-rejection-picker-320", {
+      path: pickerPhone,
+      contentType: "image/png",
+    });
+    await dialog.getByRole("button", { name: rejection.cancel }).last().click();
+    await expect(dialog).toHaveCount(0);
+    expect(await readCandidateRejectionFootprint(fixture.roleId)).toEqual(
+      before,
+    );
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.getByRole("button", { name: rejection.trigger }).click();
+    await page
+      .getByRole("dialog", { name: rejection.title })
+      .getByRole("button", { name: rejection.standards.too_senior })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Candidate 2" }),
+    ).toBeFocused();
+    const secondUrl = page.url();
+    expect(await readCandidateRejectionFootprint(fixture.roleId)).toEqual({
+      ...before,
+      reviewActions: before.reviewActions + 1,
+      rejectionFeedback: before.rejectionFeedback + 1,
+      rejected: before.rejected + 1,
+    });
+
+    await page.getByRole("button", { name: rejection.trigger }).click();
+    const customDialog = page.getByRole("dialog", { name: rejection.title });
+    await customDialog
+      .getByLabel(rejection.customLabel)
+      .fill("Missing the required customer discovery experience");
+    await customDialog
+      .getByRole("button", { name: rejection.saveNext })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Candidate 3" }),
+    ).toBeFocused();
+    expect(await readCandidateRejectionFootprint(fixture.roleId)).toEqual({
+      ...before,
+      reviewActions: before.reviewActions + 2,
+      rejectionFeedback: before.rejectionFeedback + 2,
+      rejected: before.rejected + 2,
+    });
+
+    await page.goto(firstUrl);
+    await expect(
+      page.getByText("This candidate was rejected in CPL review."),
+    ).toBeVisible();
+    await expect(page.getByText(rejection.standards.too_senior)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: rejection.trigger }),
+    ).toHaveCount(0);
+    const saved = testInfo.outputPath("candidate-rejection-saved.png");
+    await page.screenshot({ path: saved, fullPage: true });
+    await testInfo.attach("candidate-rejection-saved", {
+      path: saved,
+      contentType: "image/png",
+    });
+
+    await page.goto(secondUrl);
+    await expect(
+      page.getByText("Missing the required customer discovery experience"),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByText("Missing the required customer discovery experience"),
+    ).toBeVisible();
   });
 });
 

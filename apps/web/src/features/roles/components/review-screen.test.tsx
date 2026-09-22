@@ -8,13 +8,16 @@ import type {
 import { renderWithIntl } from "@/test/render-with-intl";
 import {
   approveReviewedCandidateAction,
+  rejectReviewedCandidateAction,
   type CandidateApprovalActionState,
 } from "@/features/roles/candidate-review-actions";
 import { ReviewScreen } from "./review-screen";
 vi.mock("@/features/roles/candidate-review-actions", () => ({
   approveReviewedCandidateAction: vi.fn(),
+  rejectReviewedCandidateAction: vi.fn(),
 }));
 const approveAction = vi.mocked(approveReviewedCandidateAction);
+const rejectAction = vi.mocked(rejectReviewedCandidateAction);
 
 const queue: CandidateReviewQueue = {
   runId: "11111111-1111-4111-8111-111111111111",
@@ -45,6 +48,18 @@ const detail: CandidateReviewDetail = {
   candidacyLockVersion: "0",
   reviewDisposition: "pending",
   approvalAvailability: { available: true, reason: null },
+  rejectionReasons: {
+    standardCatalogVersion: 1,
+    standards: [
+      "too_senior",
+      "too_junior",
+      "wrong_industry",
+      "tenure_too_long",
+      "already_done_exact_role",
+    ],
+    brainVersionId: null,
+    brain: [],
+  },
   decision: null,
   profileSchemaVersion: 2,
   observedAt: new Date("2026-09-21T00:00:00Z"),
@@ -113,8 +128,9 @@ describe("saved candidate profile review", () => {
     expect(screen.getByText("Engineer")).toBeVisible();
     expect(screen.getByText("Synthetic Company")).toBeVisible();
     expect(screen.getByRole("button", { name: "Approve" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: /Reject|Skip/u }),
+      screen.queryByRole("button", { name: "Skip" }),
     ).not.toBeInTheDocument();
   });
 
@@ -342,6 +358,20 @@ describe("candidate approval controls", () => {
             action,
             actorMemberId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
             occurredAt: new Date("2026-09-21T00:00:00Z"),
+            feedback:
+              action === "reject"
+                ? {
+                    id: "88888888-8888-4888-8888-888888888888",
+                    sourceKind: "standard",
+                    sourceCode: "too_senior",
+                    sourceCatalogVersion: 1,
+                    sourceItemId: null,
+                    sourceVersionId: null,
+                    sourceStableKey: null,
+                    sourceText: "Too senior",
+                    note: null,
+                  }
+                : null,
           },
         }),
       );
@@ -387,6 +417,7 @@ describe("candidate approval controls", () => {
                 action: "approve",
                 actorMemberId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
                 occurredAt: new Date("2026-09-21T00:00:00Z"),
+                feedback: null,
               },
             },
           },
@@ -402,6 +433,159 @@ describe("candidate approval controls", () => {
     );
     expect(
       screen.queryByRole("button", { name: "Approve" }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("candidate rejection controls", () => {
+  beforeEach(() => {
+    approveAction.mockReset();
+    approveAction.mockResolvedValue({ status: "error", code: "unavailable" });
+    rejectAction.mockReset();
+    rejectAction.mockResolvedValue({ status: "error", code: "refused" });
+  });
+
+  const review = (selected: CandidateReviewDetail = detail) => (
+    <ReviewScreen
+      roleId="77777777-7777-4777-8777-777777777777"
+      companyName="Company"
+      roleTitle="Role"
+      data={{
+        queue: { outcome: "loaded", queue },
+        detail: { outcome: "loaded", detail: selected },
+      }}
+    />
+  );
+
+  async function openRejection() {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    });
+  }
+
+  function rejectionSubmission(index: number) {
+    const posted = rejectAction.mock.calls[index]?.[1];
+    if (posted === undefined) throw new Error("Expected a rejection request.");
+    return Object.fromEntries(posted.entries());
+  }
+
+  function cancelButton() {
+    const button = screen
+      .getAllByRole("button", { name: "Cancel" })
+      .find((candidate) => candidate.textContent === "Cancel");
+    if (button === undefined) throw new Error("Expected the Cancel button.");
+    return button;
+  }
+
+  it.each([
+    ["standard", detail, "Too senior", "standard"],
+    [
+      "Brain",
+      {
+        ...detail,
+        rejectionReasons: {
+          ...detail.rejectionReasons,
+          brainVersionId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          brain: [
+            {
+              itemId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+              stableKey: "moves_too_often",
+              text: "Moves too often",
+            },
+          ],
+        },
+      },
+      "Moves too often",
+      "brain",
+    ],
+  ] as const)(
+    "submits a %s quick pick in the trigger click plus option click",
+    async (_label, selected, option, kind) => {
+      renderWithIntl(review(selected));
+      await openRejection();
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: option }));
+      });
+      expect(rejectAction).toHaveBeenCalledOnce();
+      expect(rejectionSubmission(0).reasonKind).toBe(kind);
+    },
+  );
+
+  it("cancel closes without submitting anything", async () => {
+    renderWithIntl(review());
+    await openRejection();
+    await act(async () => {
+      fireEvent.click(cancelButton());
+    });
+    expect(rejectAction).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("heading", {
+        name: "Why are you rejecting this candidate?",
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("retains the exact note and request key after a rejected transport promise", async () => {
+    rejectAction
+      .mockRejectedValueOnce(new Error("synthetic transport failure"))
+      .mockResolvedValueOnce({ status: "error", code: "refused" });
+    renderWithIntl(review());
+    await openRejection();
+    fireEvent.change(screen.getByLabelText("Note or custom reason"), {
+      target: { value: "Keep this exact context" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Too senior" }));
+    });
+    expect(
+      await screen.findByText(/could not confirm whether the rejection/u),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Note or custom reason")).toHaveValue(
+      "Keep this exact context",
+    );
+    expect(cancelButton()).toBeDisabled();
+    const first = rejectionSubmission(0);
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Retry same request" }),
+      );
+    });
+    expect(rejectionSubmission(1)).toEqual(first);
+    expect(cancelButton()).toBeEnabled();
+  });
+
+  it("keeps a definitive refusal closable", async () => {
+    renderWithIntl(review());
+    await openRejection();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Too senior" }));
+    });
+    expect(
+      await screen.findByText(/no longer eligible for rejection/u),
+    ).toBeVisible();
+    expect(cancelButton()).toBeEnabled();
+  });
+
+  it("lifts confirmed saved truth and suppresses both commands", async () => {
+    rejectAction.mockResolvedValueOnce({
+      status: "success",
+      navigationUnavailable: true,
+    });
+    renderWithIntl(review());
+    await openRejection();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Too senior" }));
+    });
+    expect(
+      await screen.findByText(
+        "Rejection recorded. Reload this run to continue to the next candidate.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Approve" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Reject" }),
     ).not.toBeInTheDocument();
   });
 });

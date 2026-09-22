@@ -1296,8 +1296,25 @@ time, and resulting lock version. Its expiry is PostgreSQL `infinity`, preservin
 the original receipt after later lifecycle or pipeline changes. A replay still
 requires current read authorization; it returns the receipt before applying
 the mutable admission conditions for a new approval. No table or backup
-classification changes are needed. Reject, Skip, and `review_bulk_operations`
-remain without a shipped command (`docs/PRD.md` **3.3 CPL Review Queue**).
+classification changes are needed.
+
+PRO-267 adds `private.reject_reviewed_candidate`, also executable by
+`provena_web` alone. It preserves the approval command and uses the same
+admission, root-lock order and Member-scoped idempotency namespace. Its request
+hash includes the action and complete reason identity, so a key reused across
+Approve and Reject conflicts. The command resolves a versioned standard reason,
+an item in the Role's current approved Brain, or bounded custom text. It saves
+the source identity and exact text in `feedback_events.structured_feedback_json`,
+links the `cpl_rejection` feedback to one rejecting Review Action, calls
+`surfaced → cpl_rejected`, updates the result disposition, and records audit
+evidence and the permanent receipt in one transaction. A later Brain change
+cannot rewrite saved feedback; a new request with a stale Brain choice is
+refused. The protected detail read returns the saved snapshot and the currently
+available reason options. Rejection affects only the exact Role's candidacy,
+which is excluded by the existing Ready and Publish gates. It creates no
+Company suppression, Campaign Membership or outbox intent. Skip and
+`review_bulk_operations` remain without a shipped command (`docs/PRD.md`
+**3.3 CPL Review Queue**).
 `strategy_expansion_proposals`, `strategy_feedback_review_inputs`, and
 `strategy_feedback_reviews` are precreated shells this rebuild does not use;
 `sourcing_runs.strategy_feedback_review_id` still points at the last of

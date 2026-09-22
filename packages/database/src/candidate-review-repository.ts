@@ -2,7 +2,12 @@ import {
   decodeCandidateReviewProfile,
   decodeCandidateReviewSignalScores,
 } from "@provena/application";
-import { candidatePipelineStates } from "@provena/domain";
+import {
+  candidatePipelineStates,
+  candidateReviewReasonCatalogVersion,
+  candidateReviewStandardReasonCodes,
+  validateCandidateReviewRejectionReason,
+} from "@provena/domain";
 import type {
   CandidateReviewCommand,
   CandidateReviewCriterion,
@@ -12,6 +17,8 @@ import type {
   CandidateReviewQueue,
   ApproveReviewedCandidateCommand,
   CandidateApprovalReceipt,
+  RejectReviewedCandidateCommand,
+  CandidateRejectionReceipt,
 } from "@provena/application";
 
 export type CandidateReviewQueryExecutor = (
@@ -128,8 +135,8 @@ const runStatuses = new Set([
 ]);
 function string(value: unknown, maximum: number): string | null {
   return typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= maximum
+    Array.from(value).length > 0 &&
+    Array.from(value).length <= maximum
     ? value
     : null;
 }
@@ -190,6 +197,18 @@ function approvalReceipt(
     actorMemberId: value.actorMemberId as string,
     occurredAt,
     resultingLockVersion: value.resultingLockVersion as string,
+  });
+}
+function rejectionReceipt(
+  value: unknown,
+  command: RejectReviewedCandidateCommand,
+): CandidateRejectionReceipt | null {
+  const base = approvalReceipt(value, command);
+  if (base === null || !rec(value) || id(value.feedbackEventId) === null)
+    return null;
+  return Object.freeze({
+    ...base,
+    feedbackEventId: value.feedbackEventId as string,
   });
 }
 
@@ -330,13 +349,96 @@ export function createCandidateReviewRepository(
           if (typeof d.decision.occurredAt !== "string") throw new Error();
           const decisionAt = new Date(d.decision.occurredAt);
           if (Number.isNaN(decisionAt.getTime())) throw new Error();
+          let feedback: NonNullable<
+            CandidateReviewDetail["decision"]
+          >["feedback"] = null;
+          if (d.decision.feedback !== null) {
+            const raw = d.decision.feedback;
+            if (
+              !rec(raw) ||
+              id(raw.id) === null ||
+              !new Set(["standard", "brain", "custom"]).has(
+                String(raw.sourceKind),
+              ) ||
+              (raw.sourceCode !== null &&
+                string(raw.sourceCode, 300) === null) ||
+              (raw.sourceCatalogVersion !== null &&
+                (typeof raw.sourceCatalogVersion !== "number" ||
+                  !Number.isInteger(raw.sourceCatalogVersion) ||
+                  raw.sourceCatalogVersion < 1)) ||
+              (raw.sourceItemId !== null && id(raw.sourceItemId) === null) ||
+              (raw.sourceVersionId !== null &&
+                id(raw.sourceVersionId) === null) ||
+              (raw.sourceStableKey !== null &&
+                string(raw.sourceStableKey, 300) === null) ||
+              string(raw.sourceText, 4_000) === null ||
+              (raw.note !== null && string(raw.note, 2_000) === null)
+            )
+              throw new Error();
+            feedback = Object.freeze({
+              id: raw.id as string,
+              sourceKind: raw.sourceKind as "standard" | "brain" | "custom",
+              sourceCode: raw.sourceCode as string | null,
+              sourceCatalogVersion: raw.sourceCatalogVersion as number | null,
+              sourceItemId: raw.sourceItemId as string | null,
+              sourceVersionId: raw.sourceVersionId as string | null,
+              sourceStableKey: raw.sourceStableKey as string | null,
+              sourceText: raw.sourceText as string,
+              note: raw.note as string | null,
+            });
+          }
+          if (d.decision.action === "reject" && feedback === null)
+            throw new Error();
+          if (d.decision.action === "approve" && feedback !== null)
+            throw new Error();
           decision = Object.freeze({
             id: d.decision.id as string,
             action: d.decision.action,
             actorMemberId: d.decision.actorMemberId as string,
             occurredAt: decisionAt,
+            feedback,
           });
         }
+        if (
+          !rec(d.rejectionReasons) ||
+          !Array.isArray(d.rejectionReasons.standards)
+        )
+          throw new Error();
+        const standards = d.rejectionReasons.standards;
+        if (
+          standards.length !== candidateReviewStandardReasonCodes.length ||
+          d.rejectionReasons.standardCatalogVersion !==
+            candidateReviewReasonCatalogVersion ||
+          standards.some(
+            (code, index) => code !== candidateReviewStandardReasonCodes[index],
+          )
+        )
+          throw new Error();
+        const brainVersionId =
+          d.rejectionReasons.brainVersionId === null
+            ? null
+            : id(d.rejectionReasons.brainVersionId);
+        if (
+          (d.rejectionReasons.brainVersionId !== null &&
+            brainVersionId === null) ||
+          !Array.isArray(d.rejectionReasons.brain) ||
+          d.rejectionReasons.brain.length > 100
+        )
+          throw new Error();
+        const brain = d.rejectionReasons.brain.map((option: unknown) => {
+          if (
+            !rec(option) ||
+            id(option.itemId) === null ||
+            string(option.stableKey, 300) === null ||
+            string(option.text, 4_000) === null
+          )
+            throw new Error();
+          return Object.freeze({
+            itemId: option.itemId as string,
+            stableKey: option.stableKey as string,
+            text: option.text as string,
+          });
+        });
         if (
           [d.resultId, d.runId, d.strategyVersionId, d.profileSnapshotId].some(
             (v) => id(v) === null,
@@ -426,6 +528,12 @@ export function createCandidateReviewRepository(
               available: d.approvalAvailability.available,
               reason: d.approvalAvailability.reason,
             }) as CandidateReviewDetail["approvalAvailability"],
+            rejectionReasons: Object.freeze({
+              standardCatalogVersion: candidateReviewReasonCatalogVersion,
+              standards: Object.freeze([...candidateReviewStandardReasonCodes]),
+              brainVersionId,
+              brain: Object.freeze(brain),
+            }),
             decision,
             profileSchemaVersion: schema!,
             observedAt: observed,
@@ -486,6 +594,64 @@ export function createCandidateReviewRepository(
         > extends Promise<infer T>
           ? T
           : never;
+      } catch {
+        throw createError();
+      }
+    },
+    async rejectReviewedCandidate(command: RejectReviewedCandidateCommand) {
+      try {
+        const validatedReason = validateCandidateReviewRejectionReason(
+          command.reason,
+        );
+        if (
+          !valid(command, true) ||
+          [
+            command.candidacyId,
+            command.profileSnapshotId,
+            command.strategyVersionId,
+            command.idempotencyKey,
+            command.correlationId,
+          ].some((v) => id(v) === null) ||
+          decimal(command.expectedLockVersion) === null ||
+          command.expectedReviewDisposition !== "pending" ||
+          !validatedReason.ok
+        )
+          return Object.freeze({ outcome: "invalid_request" as const });
+        const reason = validatedReason.value;
+        const rows =
+          await execute`select outcome,receipt_json as "receiptJson" from private.reject_reviewed_candidate(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid,${command.candidacyId}::uuid,${command.profileSnapshotId}::uuid,${command.strategyVersionId}::uuid,${command.expectedLockVersion}::bigint,${command.expectedReviewDisposition}::text,${command.idempotencyKey}::uuid,${command.correlationId}::uuid,${reason.kind}::text,${reason.kind === "standard" ? reason.code : null}::text,${reason.kind === "standard" ? reason.catalogVersion : null}::integer,${reason.kind === "brain" ? reason.itemId : null}::uuid,${reason.kind === "brain" ? reason.versionId : null}::uuid,${reason.kind === "custom" ? reason.text : reason.note}::text)`;
+        const r = row(rows);
+        if (r.outcome === "rejected" || r.outcome === "replayed") {
+          const receipt = rejectionReceipt(r.receiptJson, command);
+          if (receipt === null) throw new Error();
+          return Object.freeze({ outcome: r.outcome, receipt });
+        }
+        const refusals = new Set([
+          "invalid_request",
+          "actor_forbidden",
+          "not_found",
+          "idempotency_conflict",
+          "role_inactive",
+          "role_brain_not_approved",
+          "run_not_finished",
+          "evidence_conflict",
+          "state_conflict",
+          "ineligible",
+          "suppressed",
+          "reason_required",
+          "reason_invalid",
+          "reason_too_long",
+          "reason_stale",
+        ]);
+        if (
+          typeof r.outcome !== "string" ||
+          !refusals.has(r.outcome) ||
+          r.receiptJson !== null
+        )
+          throw new Error();
+        return Object.freeze({ outcome: r.outcome }) as Awaited<
+          ReturnType<CandidateReviewPort["rejectReviewedCandidate"]>
+        >;
       } catch {
         throw createError();
       }

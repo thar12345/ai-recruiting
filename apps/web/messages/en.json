@@ -914,7 +914,7 @@
       "review": {
         "approval": {
           "title": "Review decision",
-          "description": "Approve this candidate into the Ready pool.",
+          "description": "Approve this candidate into the Ready pool or reject them with a saved reason.",
           "approve": "Approve",
           "saving": "Approving…",
           "saved": "This candidate was approved into the Ready pool.",
@@ -923,6 +923,10 @@
           "navigationUnavailable": "Approval recorded. Reload this run to continue to the next candidate.",
           "conflictTitle": "Candidate changed",
           "conflictDescription": "Another reviewer or workflow changed this candidate. Refresh to continue.",
+          "existingApproved": "This candidate was already approved.",
+          "existingRejected": "This candidate was already rejected: {reason}",
+          "savedReasonUnavailable": "saved reason unavailable",
+          "savedReasonWithNote": " — {note}",
           "errorTitle": "Could not confirm approval",
           "errorDescription": "We could not confirm whether the approval was recorded. Retry this same request to check without creating a duplicate.",
           "reasons": {
@@ -1141,6 +1145,44 @@
         "timeline": {
           "title": "Pipeline timeline"
         }
+      }
+    },
+    "rejection": {
+      "trigger": "Reject",
+      "title": "Why are you rejecting this candidate?",
+      "description": "Choose a review standard or current Role Brain anti-pattern to save immediately. Add a note first if useful, or write a custom reason.",
+      "standardsTitle": "Review standards",
+      "standards": {
+        "too_senior": "Too senior",
+        "too_junior": "Too junior",
+        "wrong_industry": "Wrong industry",
+        "tenure_too_long": "Tenure too long",
+        "already_done_exact_role": "Already done this exact role"
+      },
+      "brainTitle": "Role Brain anti-patterns",
+      "brainDescription": "These are the anti-patterns from the current approved Role Brain.",
+      "customLabel": "Note or custom reason",
+      "customPlaceholder": "Add context or write a custom reason",
+      "customDescription": "A note is included with a quick pick. Save & next uses it as the full custom reason.",
+      "characterCount": "{count, number} of {maximum, number} characters",
+      "saveNext": "Save & next",
+      "cancel": "Cancel",
+      "saving": "Saving rejection…",
+      "retry": "Retry same request",
+      "saved": "Rejection recorded.",
+      "navigationUnavailable": "Rejection recorded. Reload this run to continue to the next candidate.",
+      "savedReasonUnavailable": "saved reason unavailable",
+      "errors": {
+        "title": "Could not record rejection",
+        "invalid": "The submitted rejection was invalid. Reopen the picker and try again.",
+        "reason": "Enter a reason no longer than 2,000 characters, or choose one of the available reasons.",
+        "stale_reason": "The Role Brain reasons changed. Your note is still here; choose a current reason and try again.",
+        "conflict": "Another reviewer or workflow changed this candidate. Refresh to continue.",
+        "refused": "This candidate is no longer eligible for rejection. Close the picker and reload the review.",
+        "forbidden": "Your Member access changed. Reload before continuing.",
+        "unavailable": "We could not confirm whether the rejection was recorded. Retry this same request to check without creating a duplicate.",
+        "existingApproved": "This candidate was already approved.",
+        "existingRejected": "This candidate was already rejected: {reason}"
       }
     },
     "Companies": {

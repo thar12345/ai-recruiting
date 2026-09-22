@@ -98,7 +98,7 @@ async function setup(db: Client): Promise<Fixture> {
       "select claim_token from private.claim_sourcing_run($1)",
       [job],
     );
-    const people = Array.from({ length: 4 }, (_, i) => ({
+    const people = Array.from({ length: 8 }, (_, i) => ({
       providerRank: i + 1,
       providerPersonId: `race-${randomUUID()}`,
       linkedinUrl: `https://www.linkedin.com/in/${randomUUID()}`,
@@ -137,7 +137,7 @@ async function setup(db: Client): Promise<Fixture> {
       [job, claim.rows[0]!.claim_token, JSON.stringify(people)],
     );
     await db.query(
-      "select outcome from private.complete_sourcing_run($1,$2,4,4,null)",
+      "select outcome from private.complete_sourcing_run($1,$2,8,8,null)",
       [job, claim.rows[0]!.claim_token],
     );
     const rows = await db.query<{
@@ -165,6 +165,32 @@ async function setup(db: Client): Promise<Fixture> {
     await db.query("rollback").catch(() => undefined);
     throw error;
   }
+}
+
+async function reject(
+  db: Client,
+  f: Fixture,
+  i: number,
+  actor = 0,
+  key = randomUUID(),
+  code = "too_senior",
+) {
+  return db.query<{ outcome: string }>(
+    "select outcome from private.reject_reviewed_candidate($1,$2,$3,$4,$5,$6,$7,$8,0,'pending',$9,$10,'standard',$11,1,null,null,null)",
+    [
+      f.members[actor],
+      f.auth[actor],
+      f.role,
+      f.run,
+      f.results[i],
+      f.candidacies[i],
+      f.profiles[i],
+      f.strategy,
+      key,
+      randomUUID(),
+      code,
+    ],
+  );
 }
 
 async function approve(
@@ -281,6 +307,80 @@ async function main(): Promise<void> {
     await owner.query("commit");
     if ((await suppressed).rows[0]?.outcome !== "suppressed")
       throw new Error("suppression race failed");
+
+    await a.query("begin");
+    const approveWins = await approve(a, fixture, 4);
+    const rejectLoses = reject(b, fixture, 4);
+    await requireBlockedBy(owner, bPid, aPid);
+    await a.query("commit");
+    if (
+      [approveWins.rows[0]?.outcome, (await rejectLoses).rows[0]?.outcome]
+        .sort()
+        .join() !== "approved,state_conflict"
+    )
+      throw new Error("approve-versus-reject approve-winner race failed");
+
+    await a.query("begin");
+    const rejectWins = await reject(a, fixture, 5);
+    const approveLoses = approve(b, fixture, 5);
+    await requireBlockedBy(owner, bPid, aPid);
+    await a.query("commit");
+    if (
+      [rejectWins.rows[0]?.outcome, (await approveLoses).rows[0]?.outcome]
+        .sort()
+        .join() !== "rejected,state_conflict"
+    )
+      throw new Error("approve-versus-reject reject-winner race failed");
+
+    const rejectKey = randomUUID();
+    await a.query("begin");
+    const firstReject = await reject(a, fixture, 6, 0, rejectKey);
+    const secondReject = reject(b, fixture, 6, 0, rejectKey);
+    await requireBlockedBy(owner, bPid, aPid);
+    await a.query("commit");
+    if (
+      [firstReject.rows[0]?.outcome, (await secondReject).rows[0]?.outcome]
+        .sort()
+        .join() !== "rejected,replayed"
+    )
+      throw new Error("same-key rejection race failed");
+
+    await a.query("begin");
+    const firstReason = await reject(
+      a,
+      fixture,
+      7,
+      0,
+      randomUUID(),
+      "too_senior",
+    );
+    const secondReason = reject(b, fixture, 7, 1, randomUUID(), "too_junior");
+    await requireBlockedBy(owner, bPid, aPid);
+    await a.query("commit");
+    if (
+      [firstReason.rows[0]?.outcome, (await secondReason).rows[0]?.outcome]
+        .sort()
+        .join() !== "rejected,state_conflict"
+    )
+      throw new Error("different-reviewer rejection race failed");
+
+    const residue = await owner.query<{
+      feedback_count: string;
+      orphan_count: string;
+      terminal_count: string;
+    }>(
+      `select
+        (select count(*)::text from app.feedback_events where role_id=$1 and kind='cpl_rejection') feedback_count,
+        (select count(*)::text from app.feedback_events f left join app.review_actions r on r.feedback_event_id=f.id where f.role_id=$1 and f.kind='cpl_rejection' and r.id is null) orphan_count,
+        (select count(*)::text from app.review_actions where sourcing_run_result_id=any($2::uuid[])) terminal_count`,
+      [fixture.role, fixture.results],
+    );
+    if (
+      residue.rows[0]?.feedback_count !== "3" ||
+      residue.rows[0]?.orphan_count !== "0" ||
+      residue.rows[0]?.terminal_count !== "6"
+    )
+      throw new Error("candidate decision race residue check failed");
     process.stdout.write("Candidate review concurrency verification passed.\n");
   } finally {
     await owner.query("rollback").catch(() => undefined);

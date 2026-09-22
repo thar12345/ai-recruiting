@@ -1760,9 +1760,13 @@ export {
   type CandidateReviewQueueOutcome,
   type CandidateReviewSchool,
   approveReviewedCandidate,
+  rejectReviewedCandidate,
   type ApproveReviewedCandidateCommand,
   type ApproveReviewedCandidateOutcome,
   type CandidateApprovalReceipt,
+  type RejectReviewedCandidateCommand,
+  type RejectReviewedCandidateOutcome,
+  type CandidateRejectionReceipt,
 } from "./candidate-review.ts";
 export {
   loadSourcingRunResultsPage,

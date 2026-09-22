@@ -53,6 +53,36 @@ export async function readCandidateApprovalFootprint(roleId: string) {
   );
 }
 
+export async function readCandidateRejectionFootprint(roleId: string) {
+  return withOwnerClient(
+    "provena-e2e-candidate-rejection-footprint",
+    async (client) => {
+      const result = await client.query<{
+        reviewActions: number;
+        rejectionFeedback: number;
+        rejected: number;
+        ready: number;
+        memberships: number;
+        enrichmentOutbox: number;
+        suppressions: number;
+      }>(
+        `select
+      (select count(*)::int from app.review_actions ra join app.sourcing_run_results rr on rr.id=ra.sourcing_run_result_id where rr.role_id=$1) "reviewActions",
+      (select count(*)::int from app.feedback_events where role_id=$1 and kind='cpl_rejection') "rejectionFeedback",
+      (select count(*)::int from app.candidacies where role_id=$1 and current_pipeline_state='cpl_rejected') rejected,
+      (select count(*)::int from app.candidacies where role_id=$1 and current_pipeline_state='cpl_approved') ready,
+      (select count(*)::int from app.campaign_memberships where role_id=$1) memberships,
+      (select count(*)::int from app.outbox_events where event_type='provena/publication.enrich.requested.v1' and payload_json->>'roleId'=$1::text) "enrichmentOutbox",
+      (select count(*)::int from app.company_suppressions cs join app.roles r on r.company_id=cs.company_id where r.id=$1) suppressions`,
+        [roleId],
+      );
+      const row = result.rows[0];
+      if (!row) throw new Error(fixtureFailureMessage);
+      return row;
+    },
+  );
+}
+
 /** Open Publish's ordinary sequence gate without publishing or calling a provider. */
 export async function saveCandidateReviewPublicationSequence(
   roleId: string,

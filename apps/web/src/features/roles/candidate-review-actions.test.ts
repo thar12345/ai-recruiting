@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   approveReviewedCandidate: vi.fn(),
+  rejectReviewedCandidate: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
   loadCandidateReviewQueue: vi.fn(),
+  loadCandidateReviewDetail: vi.fn(),
   loadWebServerConfig: vi.fn(),
   redirect: vi.fn(),
   requireActiveMember: vi.fn(),
@@ -23,7 +25,10 @@ vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
 
-import { approveReviewedCandidateAction } from "./candidate-review-actions";
+import {
+  approveReviewedCandidateAction,
+  rejectReviewedCandidateAction,
+} from "./candidate-review-actions";
 
 const actor = {
   id: "00000000-0000-4000-8000-000000000101",
@@ -72,7 +77,9 @@ describe("approveReviewedCandidateAction", () => {
     });
     mocks.createDatabase.mockReturnValue({
       approveReviewedCandidate: mocks.approveReviewedCandidate,
+      rejectReviewedCandidate: mocks.rejectReviewedCandidate,
       loadCandidateReviewQueue: mocks.loadCandidateReviewQueue,
+      loadCandidateReviewDetail: mocks.loadCandidateReviewDetail,
       close: mocks.close,
     });
     mocks.close.mockResolvedValue(undefined);
@@ -285,5 +292,224 @@ describe("approveReviewedCandidateAction", () => {
       "NEXT_REDIRECT",
     );
     expect(mocks.approveReviewedCandidate).toHaveBeenCalledOnce();
+  });
+});
+
+function rejectionForm(
+  reason:
+    | Readonly<{ kind: "standard"; code: string; note?: string }>
+    | Readonly<{
+        kind: "brain";
+        itemId: string;
+        versionId: string;
+        note?: string;
+      }>
+    | Readonly<{ kind: "custom"; text: string }>,
+) {
+  const submitted = form();
+  submitted.set("reasonKind", reason.kind);
+  if (reason.kind === "standard") {
+    submitted.set("reasonCode", reason.code);
+    submitted.set("reasonCatalogVersion", "1");
+    submitted.set("reasonText", reason.note ?? "");
+  } else if (reason.kind === "brain") {
+    submitted.set("reasonItemId", reason.itemId);
+    submitted.set("reasonVersionId", reason.versionId);
+    submitted.set("reasonText", reason.note ?? "");
+  } else submitted.set("reasonText", reason.text);
+  return submitted;
+}
+
+describe("rejectReviewedCandidateAction", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.requireActiveMember.mockResolvedValue(actor);
+    mocks.loadWebServerConfig.mockReturnValue({
+      databaseUrl: "postgresql://synthetic-only",
+    });
+    mocks.createDatabase.mockReturnValue({
+      approveReviewedCandidate: mocks.approveReviewedCandidate,
+      rejectReviewedCandidate: mocks.rejectReviewedCandidate,
+      loadCandidateReviewQueue: mocks.loadCandidateReviewQueue,
+      loadCandidateReviewDetail: mocks.loadCandidateReviewDetail,
+      close: mocks.close,
+    });
+    mocks.close.mockResolvedValue(undefined);
+    mocks.rejectReviewedCandidate.mockResolvedValue({
+      outcome: "rejected",
+      receipt: { ...receipt, feedbackEventId: nextResultId },
+    });
+    mocks.loadCandidateReviewQueue.mockResolvedValue({
+      outcome: "selected_not_reviewable",
+      queue: { nextResultId },
+    });
+    mocks.redirect.mockImplementation(() => {
+      throw new Error("NEXT_REDIRECT");
+    });
+  });
+
+  it.each([
+    [
+      "standard",
+      rejectionForm({ kind: "standard", code: "too_senior", note: "Context" }),
+      {
+        kind: "standard",
+        code: "too_senior",
+        catalogVersion: 1,
+        note: "Context",
+      },
+    ],
+    [
+      "Brain",
+      rejectionForm({
+        kind: "brain",
+        itemId: "00000000-0000-4000-8000-000000000401",
+        versionId: "00000000-0000-4000-8000-000000000402",
+      }),
+      {
+        kind: "brain",
+        itemId: "00000000-0000-4000-8000-000000000401",
+        versionId: "00000000-0000-4000-8000-000000000402",
+        note: null,
+      },
+    ],
+  ])(
+    "submits a strict %s quick pick and advances only after save",
+    async (_label, submitted, reason) => {
+      await expect(
+        rejectReviewedCandidateAction(idle, submitted),
+      ).rejects.toThrow("NEXT_REDIRECT");
+      expect(mocks.rejectReviewedCandidate).toHaveBeenCalledExactlyOnceWith({
+        ...fields,
+        actorMemberId: actor.id,
+        actorAuthUserId: actor.authUserId,
+        correlationId: expect.any(String),
+        reason,
+      });
+      expect(mocks.redirect).toHaveBeenCalledWith(
+        `/roles/${fields.roleId}/review?run=${fields.runId}&candidate=${nextResultId}`,
+      );
+    },
+  );
+
+  it.each([
+    rejectionForm({ kind: "custom", text: "\u00a0\u2003" }),
+    rejectionForm({ kind: "standard", code: "wrong_location" }),
+  ])(
+    "refuses invalid reasons before authentication or database access",
+    async (submitted) => {
+      await expect(
+        rejectReviewedCandidateAction(idle, submitted),
+      ).resolves.toEqual({
+        status: "error",
+        code: "reason",
+      });
+      expect(mocks.requireActiveMember).not.toHaveBeenCalled();
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    },
+  );
+
+  it("fresh-reads and reports an existing rejection when Approve loses the race", async () => {
+    mocks.approveReviewedCandidate.mockResolvedValueOnce({
+      outcome: "state_conflict",
+    });
+    mocks.loadCandidateReviewDetail.mockResolvedValueOnce({
+      outcome: "loaded",
+      detail: {
+        decision: {
+          action: "reject",
+          feedback: { sourceText: "Too senior", note: "Context" },
+        },
+      },
+    });
+    await expect(approveReviewedCandidateAction(idle, form())).resolves.toEqual(
+      {
+        status: "error",
+        code: "conflict",
+        existingDecision: {
+          action: "reject",
+          reason: "Too senior — Context",
+        },
+      },
+    );
+  });
+
+  it("fresh-reads and reports an existing approval when Reject loses the race", async () => {
+    mocks.rejectReviewedCandidate.mockResolvedValueOnce({
+      outcome: "state_conflict",
+    });
+    mocks.loadCandidateReviewDetail.mockResolvedValueOnce({
+      outcome: "loaded",
+      detail: { decision: { action: "approve", feedback: null } },
+    });
+    await expect(
+      rejectReviewedCandidateAction(
+        idle,
+        rejectionForm({ kind: "standard", code: "too_junior" }),
+      ),
+    ).resolves.toEqual({
+      status: "error",
+      code: "conflict",
+      existingDecision: { action: "approve", reason: null },
+    });
+  });
+
+  it("keeps a stale Brain refusal distinct and revalidates the Role", async () => {
+    mocks.rejectReviewedCandidate.mockResolvedValueOnce({
+      outcome: "reason_stale",
+    });
+    await expect(
+      rejectReviewedCandidateAction(
+        idle,
+        rejectionForm({
+          kind: "brain",
+          itemId: "00000000-0000-4000-8000-000000000401",
+          versionId: "00000000-0000-4000-8000-000000000402",
+          note: "Keep me",
+        }),
+      ),
+    ).resolves.toEqual({ status: "error", code: "stale_reason" });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${fields.roleId}`,
+      "layout",
+    );
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+
+  it("returns a definitive refusal without treating it as an uncertain write", async () => {
+    mocks.rejectReviewedCandidate.mockResolvedValueOnce({
+      outcome: "role_inactive",
+    });
+    await expect(
+      rejectReviewedCandidateAction(
+        idle,
+        rejectionForm({ kind: "standard", code: "too_senior" }),
+      ),
+    ).resolves.toEqual({ status: "error", code: "refused" });
+    expect(mocks.loadCandidateReviewQueue).not.toHaveBeenCalled();
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+
+  it("preserves an authentication redirect before database access", async () => {
+    mocks.requireActiveMember.mockRejectedValueOnce(new Error("AUTH_REDIRECT"));
+    await expect(
+      rejectReviewedCandidateAction(
+        idle,
+        rejectionForm({ kind: "standard", code: "too_senior" }),
+      ),
+    ).rejects.toThrow("AUTH_REDIRECT");
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("reserves unavailable for an uncertain command exception", async () => {
+    mocks.rejectReviewedCandidate.mockRejectedValueOnce(
+      new Error("synthetic transport failure"),
+    );
+    await expect(
+      rejectReviewedCandidateAction(
+        idle,
+        rejectionForm({ kind: "custom", text: "Wrong problem space" }),
+      ),
+    ).resolves.toEqual({ status: "error", code: "unavailable" });
   });
 });

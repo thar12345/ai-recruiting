@@ -3,6 +3,10 @@ import {
   partialDateDayBounds,
 } from "@provena/domain";
 import type { PartialCalendarDate } from "@provena/domain";
+import type {
+  CandidateReviewRejectionReason,
+  CandidateReviewStandardReasonCode,
+} from "@provena/domain";
 import {
   sourcingSignalScoresSchema,
   type SourcingSignalScores,
@@ -103,11 +107,32 @@ export type CandidateReviewDetail = Readonly<{
       | "suppressed"
       | null;
   }>;
+  rejectionReasons: Readonly<{
+    standardCatalogVersion: number;
+    standards: readonly CandidateReviewStandardReasonCode[];
+    brainVersionId: string | null;
+    brain: readonly Readonly<{
+      itemId: string;
+      stableKey: string;
+      text: string;
+    }>[];
+  }>;
   decision: null | Readonly<{
     id: string;
     action: "approve" | "reject";
     actorMemberId: string;
     occurredAt: Date;
+    feedback: null | Readonly<{
+      id: string;
+      sourceKind: "standard" | "brain" | "custom";
+      sourceCode: string | null;
+      sourceCatalogVersion: number | null;
+      sourceItemId: string | null;
+      sourceVersionId: string | null;
+      sourceStableKey: string | null;
+      sourceText: string;
+      note: string | null;
+    }>;
   }>;
   profileSchemaVersion: number;
   profile: CandidateReviewProfile;
@@ -143,6 +168,9 @@ export interface CandidateReviewPort {
   approveReviewedCandidate(
     command: ApproveReviewedCandidateCommand,
   ): Promise<ApproveReviewedCandidateOutcome>;
+  rejectReviewedCandidate(
+    command: RejectReviewedCandidateCommand,
+  ): Promise<RejectReviewedCandidateOutcome>;
 }
 
 export type ApproveReviewedCandidateCommand = CandidateReviewActor &
@@ -191,10 +219,34 @@ export type ApproveReviewedCandidateOutcome =
         | "ineligible"
         | "suppressed";
     }>;
+export type RejectReviewedCandidateCommand = Omit<
+  ApproveReviewedCandidateCommand,
+  never
+> &
+  Readonly<{ reason: CandidateReviewRejectionReason }>;
+export type CandidateRejectionReceipt = CandidateApprovalReceipt &
+  Readonly<{ feedbackEventId: string }>;
+export type RejectReviewedCandidateOutcome =
+  | Readonly<{
+      outcome: "rejected" | "replayed";
+      receipt: CandidateRejectionReceipt;
+    }>
+  | Readonly<{
+      outcome:
+        | ApproveReviewedCandidateOutcome["outcome"]
+        | "reason_required"
+        | "reason_invalid"
+        | "reason_too_long"
+        | "reason_stale";
+    }>;
 export const approveReviewedCandidate = (
   port: CandidateReviewPort,
   command: ApproveReviewedCandidateCommand,
 ) => port.approveReviewedCandidate(command);
+export const rejectReviewedCandidate = (
+  port: CandidateReviewPort,
+  command: RejectReviewedCandidateCommand,
+) => port.rejectReviewedCandidate(command);
 
 export const loadCandidateReviewQueue = (
   port: CandidateReviewPort,

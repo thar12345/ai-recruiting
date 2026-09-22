@@ -66,6 +66,18 @@ function detail(overrides: Record<string, unknown> = {}) {
     candidacyLockVersion: "0",
     reviewDisposition: "pending",
     approvalAvailability: { available: true, reason: null },
+    rejectionReasons: {
+      standardCatalogVersion: 1,
+      standards: [
+        "too_senior",
+        "too_junior",
+        "wrong_industry",
+        "tenure_too_long",
+        "already_done_exact_role",
+      ],
+      brainVersionId: null,
+      brain: [],
+    },
     decision: null,
     profileSchemaVersion: 2,
     profile: {
@@ -420,6 +432,49 @@ describe("candidate review detail database boundary", () => {
     });
   });
 
+  it("decodes exact persisted rejection source identity and text", async () => {
+    const feedbackId = "abababab-abab-4aba-8aba-abababababab";
+    const { port } = repository([
+      {
+        outcome: "loaded",
+        detailJson: detail({
+          decision: {
+            id: ids.evaluationId,
+            action: "reject",
+            actorMemberId: ids.actorMemberId,
+            occurredAt: "2026-09-21T00:00:00Z",
+            feedback: {
+              id: feedbackId,
+              sourceKind: "brain",
+              sourceCode: "role_brain_anti_pattern",
+              sourceCatalogVersion: null,
+              sourceItemId: ids.criterionId,
+              sourceVersionId: ids.strategyVersionId,
+              sourceStableKey: "moves_too_often",
+              sourceText: "Moves too often for this team",
+              note: "Observed repeated short stays",
+            },
+          },
+        }),
+      },
+    ]);
+    await expect(
+      port.loadCandidateReviewDetail(command),
+    ).resolves.toMatchObject({
+      outcome: "loaded",
+      detail: {
+        decision: {
+          action: "reject",
+          feedback: {
+            id: feedbackId,
+            sourceText: "Moves too often for this team",
+            note: "Observed repeated short stays",
+          },
+        },
+      },
+    });
+  });
+
   it.each([
     ["unknown pipeline state", { pipelineState: "contacted" }],
     ["numeric version", { candidacyLockVersion: 1 }],
@@ -448,6 +503,7 @@ describe("candidate review detail database boundary", () => {
           action: "accept",
           actorMemberId: ids.actorMemberId,
           occurredAt: "2026-09-21T00:00:00Z",
+          feedback: null,
         },
       },
     ],
@@ -459,6 +515,7 @@ describe("candidate review detail database boundary", () => {
           action: "approve",
           actorMemberId: ids.actorMemberId,
           occurredAt: "invalid",
+          feedback: null,
         },
       },
     ],
@@ -470,6 +527,41 @@ describe("candidate review detail database boundary", () => {
           action: "approve",
           actorMemberId: ids.actorMemberId,
           occurredAt: 0,
+          feedback: null,
+        },
+      },
+    ],
+    [
+      "rejection without feedback",
+      {
+        decision: {
+          id: ids.evaluationId,
+          action: "reject",
+          actorMemberId: ids.actorMemberId,
+          occurredAt: "2026-09-21T00:00:00Z",
+          feedback: null,
+        },
+      },
+    ],
+    [
+      "approval with rejection feedback",
+      {
+        decision: {
+          id: ids.evaluationId,
+          action: "approve",
+          actorMemberId: ids.actorMemberId,
+          occurredAt: "2026-09-21T00:00:00Z",
+          feedback: {
+            id: ids.criterionId,
+            sourceKind: "custom",
+            sourceCode: "custom",
+            sourceCatalogVersion: null,
+            sourceItemId: null,
+            sourceVersionId: null,
+            sourceStableKey: null,
+            sourceText: "Wrong problem space",
+            note: null,
+          },
         },
       },
     ],
@@ -663,5 +755,166 @@ describe("candidate approval database boundary", () => {
     await expect(
       port.approveReviewedCandidate(approvalCommand),
     ).rejects.toThrow(/^The candidate review is unavailable\.$/u);
+  });
+});
+
+const rejectionCommand = {
+  ...approvalCommand,
+  reason: {
+    kind: "standard" as const,
+    code: "too_senior" as const,
+    catalogVersion: 1 as const,
+    note: "Leadership scope mismatch",
+  },
+};
+const feedbackEventId = "12121212-1212-4121-8121-121212121212";
+
+describe("candidate rejection database boundary", () => {
+  it.each(["rejected", "replayed"])(
+    "returns the exact %s receipt and passes the versioned reason snapshot",
+    async (outcome) => {
+      const { port, execute } = repository([
+        {
+          outcome,
+          receiptJson: receipt({ feedbackEventId }),
+        },
+      ]);
+      await expect(
+        port.rejectReviewedCandidate(rejectionCommand),
+      ).resolves.toEqual({
+        outcome,
+        receipt: {
+          ...receipt({ feedbackEventId }),
+          occurredAt: new Date("2026-09-21T12:34:56.123Z"),
+        },
+      });
+      expect(execute).toHaveBeenCalledOnce();
+      expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+        "private.reject_reviewed_candidate(",
+      );
+      expect(execute.mock.calls[0]?.slice(-6)).toEqual([
+        "standard",
+        "too_senior",
+        1,
+        null,
+        null,
+        "Leadership scope mismatch",
+      ]);
+    },
+  );
+
+  it.each([
+    { reason: { kind: "custom", text: "\u00a0\u2003" } },
+    {
+      reason: {
+        kind: "standard",
+        code: "invented",
+        catalogVersion: 1,
+        note: null,
+      },
+    },
+    {
+      reason: {
+        kind: "brain",
+        itemId: "invalid",
+        versionId: ids.strategyVersionId,
+        note: null,
+      },
+    },
+  ])("refuses malformed rejection reason %# before SQL", async (overrides) => {
+    const { port, execute } = repository([]);
+    await expect(
+      port.rejectReviewedCandidate({
+        ...rejectionCommand,
+        ...overrides,
+      } as typeof rejectionCommand),
+    ).resolves.toEqual({ outcome: "invalid_request" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "invalid_request",
+    "actor_forbidden",
+    "not_found",
+    "idempotency_conflict",
+    "role_inactive",
+    "role_brain_not_approved",
+    "run_not_finished",
+    "evidence_conflict",
+    "state_conflict",
+    "ineligible",
+    "suppressed",
+    "reason_required",
+    "reason_invalid",
+    "reason_too_long",
+    "reason_stale",
+  ])("keeps %s separate from a saved rejection", async (outcome) => {
+    const { port } = repository([{ outcome, receiptJson: null }]);
+    await expect(
+      port.rejectReviewedCandidate(rejectionCommand),
+    ).resolves.toEqual({ outcome });
+  });
+
+  it.each([
+    { feedbackEventId: null },
+    { feedbackEventId: "invalid" },
+    { feedbackEventId, resultingLockVersion: 9007199254740994 },
+  ])("rejects malformed rejection evidence %#", async (overrides) => {
+    const { port } = repository([
+      {
+        outcome: "rejected",
+        receiptJson: receipt(overrides),
+      },
+    ]);
+    await expect(
+      port.rejectReviewedCandidate(rejectionCommand),
+    ).rejects.toThrow(safeError);
+  });
+
+  it("passes Brain identity and custom text through distinct SQL slots", async () => {
+    const brainItemId = "13131313-1313-4131-8131-131313131313";
+    const brainVersionId = "14141414-1414-4141-8141-141414141414";
+    const brain = repository([
+      {
+        outcome: "rejected",
+        receiptJson: receipt({ feedbackEventId }),
+      },
+    ]);
+    await brain.port.rejectReviewedCandidate({
+      ...rejectionCommand,
+      reason: {
+        kind: "brain",
+        itemId: brainItemId,
+        versionId: brainVersionId,
+        note: null,
+      },
+    });
+    expect(brain.execute.mock.calls[0]?.slice(-6)).toEqual([
+      "brain",
+      null,
+      null,
+      brainItemId,
+      brainVersionId,
+      null,
+    ]);
+
+    const custom = repository([
+      {
+        outcome: "rejected",
+        receiptJson: receipt({ feedbackEventId }),
+      },
+    ]);
+    await custom.port.rejectReviewedCandidate({
+      ...rejectionCommand,
+      reason: { kind: "custom", text: "Wrong problem space" },
+    });
+    expect(custom.execute.mock.calls[0]?.slice(-6)).toEqual([
+      "custom",
+      null,
+      null,
+      null,
+      null,
+      "Wrong problem space",
+    ]);
   });
 });
