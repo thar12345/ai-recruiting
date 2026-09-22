@@ -5,7 +5,10 @@ import {
   blendSourcingJudgement,
   scoreSourcingRunRows,
 } from "@provena/application";
-import { sourcingSearchSpecSchema } from "@provena/contracts";
+import {
+  sourcingProfileV3Schema,
+  sourcingSearchSpecSchema,
+} from "@provena/contracts";
 import type {
   SourcingProfileJudgementVerdict,
   SourcingSignalScores,
@@ -44,6 +47,48 @@ export async function readCandidateApprovalFootprint(roleId: string) {
       (select count(*)::int from app.candidacies where role_id=$1 and current_pipeline_state='cpl_approved') ready,
       (select count(*)::int from app.campaign_memberships where role_id=$1) memberships,
       (select count(*)::int from app.outbox_events where event_type='provena/publication.enrich.requested.v1' and payload_json->>'roleId'=$1::text) "enrichmentOutbox"`,
+        [roleId],
+      );
+      const row = result.rows[0];
+      if (!row) throw new Error(fixtureFailureMessage);
+      return row;
+    },
+  );
+}
+
+export async function readCandidateReviewReadFootprint(roleId: string) {
+  return withOwnerClient(
+    "provena-e2e-candidate-review-read-footprint",
+    async (client) => {
+      const result = await client.query<{
+        jobs: number;
+        outboxEvents: number;
+        runs: number;
+        storedSearchEvidence: unknown;
+      }>(
+        `select
+          (select count(*)::int
+             from app.sourcing_runs as run
+            where run.role_id=$1::uuid) runs,
+          (select count(*)::int
+             from app.job_runs as job
+             join app.sourcing_runs as run on run.id=job.subject_id
+            where job.subject_type='sourcing_run' and run.role_id=$1::uuid) jobs,
+          (select count(*)::int
+             from app.outbox_events as event
+             join app.sourcing_runs as run on run.id=event.aggregate_id
+            where event.aggregate_type='sourcing_run' and run.role_id=$1::uuid) "outboxEvents",
+          (select coalesce(
+             jsonb_agg(jsonb_build_object(
+               'runId', run.id,
+               'providerQuery', run.provider_query_json,
+               'providerCursor', run.provider_cursor_json,
+               'creditsUsedMilli', run.credits_used_milli
+             ) order by run.run_number),
+             '[]'::jsonb
+           )
+             from app.sourcing_runs as run
+            where run.role_id=$1::uuid) "storedSearchEvidence"`,
         [roleId],
       );
       const row = result.rows[0];
@@ -524,7 +569,7 @@ async function newestSourcingRunJob(
   return row;
 }
 
-/** F7 (PRO-257): one job-history entry in the normalizer's schema v2 shape
+/** F7 (PRO-257): one job-history entry in the normalizer's persisted shape
  * (`packages/application/src/sourcing-run-normalizer.ts`) -- dates are
  * already `PartialCalendarDate`, since this fixture builds `profileJson`
  * directly rather than running a raw provider row through the normalizer. */
@@ -559,7 +604,14 @@ export type SourcingRunResultFixtureRow = Readonly<{
   location?: string | null;
   photoUrl?: string | null;
   providerRank: number;
+  profileSchemaVersion?: 1 | 2 | 3;
   schools?: readonly Readonly<{
+    degree?: string | null;
+    degreeTruncated?: boolean;
+    description?: string | null;
+    descriptionTruncated?: boolean;
+    location?: string | null;
+    locationTruncated?: boolean;
     name: string;
     startDate?: Readonly<{ precision: "year"; value: string }> | null;
     endDate?: Readonly<{ precision: "year"; value: string }> | null;
@@ -575,32 +627,72 @@ function fixtureChecksum(row: SourcingRunResultFixtureRow): string {
 function fixtureProfileJson(
   row: SourcingRunResultFixtureRow,
 ): Record<string, unknown> {
-  return {
-    currentEmployment: (row.employment?.current ?? []).map((entry) => ({
-      companyId: entry.companyId ?? null,
-      employerName: entry.employerName,
-      endDate: entry.endDate ?? null,
-      startDate: entry.startDate ?? null,
-      title: entry.title,
-    })),
+  const schemaVersion = row.profileSchemaVersion ?? 2;
+  const currentEmployment = (row.employment?.current ?? []).map((entry) => ({
+    companyId: entry.companyId ?? null,
+    employerName: entry.employerName,
+    endDate: entry.endDate ?? null,
+    startDate: entry.startDate ?? null,
+    title: entry.title,
+  }));
+  const pastEmployment = (row.employment?.past ?? []).map((entry) => ({
+    companyId: entry.companyId ?? null,
+    employerName: entry.employerName,
+    endDate: entry.endDate ?? null,
+    startDate: entry.startDate ?? null,
+    title: entry.title,
+  }));
+  const schools = (row.schools ?? []).map((school) => ({
+    ...(schemaVersion === 3
+      ? {
+          degree: school.degree ?? null,
+          degreeTruncated: school.degreeTruncated ?? false,
+          description: school.description ?? null,
+          descriptionTruncated: school.descriptionTruncated ?? false,
+          location: school.location ?? null,
+          locationTruncated: school.locationTruncated ?? false,
+        }
+      : {}),
+    name: school.name,
+    startDate: school.startDate ?? null,
+    endDate: school.endDate ?? null,
+  }));
+  const profile = {
+    currentCompanyName: row.currentCompanyName ?? null,
+    currentEmployment,
+    currentTitle: row.currentTitle ?? null,
     fullName: row.fullName,
+    headline: row.headline ?? null,
     linkedinUrl: row.linkedinUrl,
-    pastEmployment: (row.employment?.past ?? []).map((entry) => ({
-      companyId: entry.companyId ?? null,
-      employerName: entry.employerName,
-      endDate: entry.endDate ?? null,
-      startDate: entry.startDate ?? null,
-      title: entry.title,
-    })),
-    schemaVersion: 2,
+    pastEmployment,
+    schemaVersion,
     location: row.location ?? null,
     photoUrl: row.photoUrl ?? null,
-    schools: (row.schools ?? []).map((school) => ({
-      name: school.name,
-      startDate: school.startDate ?? null,
-      endDate: school.endDate ?? null,
-    })),
+    schools,
+    ...(schemaVersion === 3
+      ? {
+          collectionEvidence: {
+            currentEmployment: {
+              invalidWithinLimitCount: 0,
+              omittedByLimitCount: 0,
+              receivedCount: currentEmployment.length,
+            },
+            pastEmployment: {
+              invalidWithinLimitCount: 0,
+              omittedByLimitCount: 0,
+              receivedCount: pastEmployment.length,
+            },
+            schools: {
+              invalidWithinLimitCount: 0,
+              omittedByLimitCount: 0,
+              receivedCount: schools.length,
+            },
+          },
+        }
+      : {}),
   };
+  if (schemaVersion === 3) sourcingProfileV3Schema.parse(profile);
+  return profile;
 }
 
 function fixtureNormalizedRow(

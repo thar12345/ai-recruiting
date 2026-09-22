@@ -1323,13 +1323,21 @@ a spec with no ranking criteria degenerates to exactly F6's provider order.
 `private.persist_sourcing_run_chunk` validates and writes the three new
 `app.sourcing_run_results` columns and reads `profile_schema_version` from
 the row's own `profileJson.schemaVersion` (defaulting to 1) rather than a
-hardcoded literal. The normalizer's schema v2 keeps a person's dated job
-history -- `packages/application/src/sourcing-run-normalizer.ts` reads an
+hardcoded literal. The normalizer's schema v3 keeps a person's dated job
+history and bounded education detail -- `packages/application/src/sourcing-run-normalizer.ts` reads an
 employment entry's company name from `name` (not the F6-era `employer_name`
 guess an owner-authorized, bounded probe corrected), its provider company id
 from `crustdata_company_id`, and `start_date`/`end_date` at month precision;
-a school entry carries only a bare `start_year`/`end_year`, read at year
-precision. `years_at_company_raw` and `company_headcount_latest` are
+a school entry carries bare `start_year`/`end_year` at year precision plus
+verified `degree`, `description`, and `location.raw` source text. It records
+field truncation and collection loss within the existing first-ten limits;
+v1/v2 snapshots remain readable with unknown loss metadata. Review renders
+the saved school detail as plain source text from the run-pinned snapshot and
+makes no enrichment call. The scorer and the chat-preview/profile-judgement
+paths retain their previous structural inputs through an explicit nested
+allow-list. Search role descriptions and `field_of_study` remain excluded
+until their returned shapes are proven. `years_at_company_raw`,
+`company_headcount_latest`, contact fields and unrelated provider data are
 deliberately never stored. The Sourcing tab's results table adds Match,
 Growth trajectory and Tenure columns beside Candidate, Current role and
 Status; a ranking criterion the scorer could not evaluate shows "Needs

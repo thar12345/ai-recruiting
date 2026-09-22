@@ -1221,8 +1221,14 @@ tenure across a promotion rather than resetting the way the provider's own
 per-position counter does, and always computes a Growth trajectory and Tenure
 fact pair the results table renders in two new columns alongside Match;
 judgement criteria are scored by F13's later pass, described below. The
-normalizer's schema v2 keeps those employment dates, reading the shape an
-owner-authorized, bounded probe confirmed against the real account.
+normalizer's schema v3 keeps those employment dates plus bounded school
+degree, description and `location.raw` source text. It records actual
+field/collection truncation inside the unchanged first-ten limits, while v1/v2
+snapshots remain readable. Candidate review renders this evidence from the
+run-pinned snapshot as plain text with no enrichment request. The scorer and
+model paths retain their prior structural fields through explicit nested
+allow-lists; role descriptions and `field_of_study` stay excluded until a
+returned Search shape is established.
 The agent's first tool is live too (F8, PRO-258): a free, strict
 `resolve(kind, queries[])` function tool covering company, school, title,
 location, skill, industry and investor, offered only when a Crust resolve

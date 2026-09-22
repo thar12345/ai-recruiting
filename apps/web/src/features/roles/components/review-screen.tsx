@@ -103,10 +103,12 @@ function EmptyState({
 }
 function JobList({
   items,
+  evidence,
   current,
   title,
 }: {
   items: CandidateReviewDetail["profile"]["currentEmployment"];
+  evidence: CandidateReviewDetail["profile"]["collectionEvidence"]["currentEmployment"];
   current: boolean;
   title: string;
 }) {
@@ -153,6 +155,22 @@ function JobList({
             ))}
           </ul>
         )}
+        {evidence.omittedByLimitCount !== null &&
+        evidence.omittedByLimitCount > 0 ? (
+          <p className="mt-3 text-sm text-muted-foreground">
+            {t("profile.omittedHistory", {
+              count: evidence.omittedByLimitCount,
+            })}
+          </p>
+        ) : null}
+        {evidence.invalidWithinLimitCount !== null &&
+        evidence.invalidWithinLimitCount > 0 ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            {t("profile.invalidHistory", {
+              count: evidence.invalidWithinLimitCount,
+            })}
+          </p>
+        ) : null}
       </CardContent>
     </Card>
   );
@@ -320,11 +338,13 @@ function Profile({
       <div className="grid min-w-0 gap-4 md:grid-cols-2">
         <JobList
           current
+          evidence={p.collectionEvidence.currentEmployment}
           items={currentEmployment}
           title={t("profile.currentWork")}
         />
         <JobList
           current={false}
+          evidence={p.collectionEvidence.pastEmployment}
           items={pastEmployment}
           title={t("profile.pastWork")}
         />
@@ -354,10 +374,58 @@ function Profile({
                       locale,
                     )}
                   </p>
+                  {school.degree ? (
+                    <p className="mt-1 text-sm break-words whitespace-pre-wrap">
+                      {t("profile.schoolDegree", { degree: school.degree })}
+                    </p>
+                  ) : null}
+                  {school.location ? (
+                    <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">
+                      {t("profile.schoolLocation", {
+                        location: school.location,
+                      })}
+                    </p>
+                  ) : null}
+                  {school.description ? (
+                    <p className="mt-2 text-sm break-words whitespace-pre-wrap">
+                      {school.description}
+                    </p>
+                  ) : null}
+                  {(school.degree !== null &&
+                    school.degreeTruncated === true) ||
+                  (school.location !== null &&
+                    school.locationTruncated === true) ||
+                  (school.description !== null &&
+                    school.descriptionTruncated === true) ? (
+                    <p className="mt-1 type-caption text-muted-foreground">
+                      {t("profile.shortenedText")}
+                    </p>
+                  ) : null}
                 </li>
               ))}
             </ul>
           )}
+          {!p.richerDetailsSaved ? (
+            <p className="mt-3 text-sm text-muted-foreground">
+              {t("profile.detailsNotSaved")}
+            </p>
+          ) : null}
+          {p.collectionEvidence.schools.omittedByLimitCount !== null &&
+          p.collectionEvidence.schools.omittedByLimitCount > 0 ? (
+            <p className="mt-3 text-sm text-muted-foreground">
+              {t("profile.omittedHistory", {
+                count: p.collectionEvidence.schools.omittedByLimitCount,
+              })}
+            </p>
+          ) : null}
+          {p.collectionEvidence.schools.invalidWithinLimitCount !== null &&
+          p.collectionEvidence.schools.invalidWithinLimitCount > 0 ? (
+            <p className="mt-2 text-sm text-muted-foreground">
+              {t("profile.invalidHistory", {
+                count: p.collectionEvidence.schools.invalidWithinLimitCount,
+              })}
+            </p>
+          ) : null}
         </CardContent>
       </Card>
       <Card>

@@ -217,6 +217,16 @@ export {
   type SourcingResolveKind,
 } from "./sourcing-chat-tools.ts";
 export {
+  sourcingProfileMaximumDegreeLength,
+  sourcingProfileMaximumDescriptionLength,
+  sourcingProfileMaximumEducationLocationLength,
+  sourcingProfileMaximumEmploymentEntries,
+  sourcingProfileMaximumSchoolEntries,
+  sourcingProfileSnapshotSchema,
+  sourcingProfileV3Schema,
+  type SourcingProfileV3,
+} from "./sourcing-profile.ts";
+export {
   sourcingRunBatchSizes,
   sourcingRunBatchSizeSchema,
   sourcingRunFailFunctionCodes,

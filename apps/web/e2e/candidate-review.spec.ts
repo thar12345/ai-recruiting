@@ -4,6 +4,7 @@ import { test } from "./authenticated-test";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import {
   createSourcingFixture,
+  readCandidateReviewReadFootprint,
   seedSourcingStrategy,
   settleQueuedSourcingRun,
   type SourcingRunResultFixtureRow,
@@ -95,10 +96,18 @@ test("opens a completed run as pinned saved profiles across the whole run", asyn
             ? "https://images.example.test/broken.jpg"
             : null,
       providerRank: index + 1,
+      profileSchemaVersion: index < 2 ? 3 : index === 2 ? 1 : 2,
       schools:
         index === 0
           ? [
               {
+                degree: "Master of Applied Science",
+                degreeTruncated: false,
+                description:
+                  "Robotics research lab\n<a href='https://untrusted.example'>Engineering society</a>",
+                descriptionTruncated: true,
+                location: "Toronto, Ontario, Canada",
+                locationTruncated: false,
                 name: "University of Toronto",
                 startDate: { precision: "year", value: "2016" },
                 endDate: { precision: "year", value: "2020" },
@@ -108,6 +117,9 @@ test("opens a completed run as pinned saved profiles across the whole run", asyn
     }),
   );
   const completed = await settleQueuedSourcingRun(fixture.roleId, rows);
+  const readFootprintBefore = await readCandidateReviewReadFootprint(
+    fixture.roleId,
+  );
   await page.route("https://images.example.test/**", (route) => {
     if (route.request().url().endsWith("/broken.jpg")) return route.abort();
     return route.fulfill({
@@ -124,6 +136,23 @@ test("opens a completed run as pinned saved profiles across the whole run", asyn
   await expect(
     page.getByRole("heading", { name: rows[0]!.fullName }),
   ).toBeFocused();
+  await expect(
+    page.getByText("Degree: Master of Applied Science"),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Location: Toronto, Ontario, Canada"),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "Robotics research lab\n<a href='https://untrusted.example'>Engineering society</a>",
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Engineering society" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText("Saved source text was shortened by Provena."),
+  ).toBeVisible();
   const pinnedProfileUrl = page.url();
   await expect(
     page.locator('img[src="https://images.example.test/alexandra.jpg"]'),
@@ -136,7 +165,7 @@ test("opens a completed run as pinned saved profiles across the whole run", asyn
       ),
   ).toBe(true);
   await page.screenshot({
-    path: "/tmp/pro-265-candidate-review-desktop.png",
+    path: "/tmp/pro-269-candidate-review-desktop.png",
     fullPage: true,
   });
   await page.setViewportSize({ width: 320, height: 900 });
@@ -150,7 +179,7 @@ test("opens a completed run as pinned saved profiles across the whole run", asyn
     testInfo,
   });
   await page.screenshot({
-    path: "/tmp/pro-265-candidate-review-320.png",
+    path: "/tmp/pro-269-candidate-review-320.png",
     fullPage: true,
   });
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -158,10 +187,27 @@ test("opens a completed run as pinned saved profiles across the whole run", asyn
     .getByRole("link", { name: review.navigation.next, exact: true })
     .click();
   await expect(page.getByText("C2", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("No schools were present in this saved search profile."),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "Degree, location, and school description details were not saved in this older profile.",
+    ),
+  ).toHaveCount(0);
   await page
     .getByRole("link", { name: review.navigation.next, exact: true })
     .click();
   await expect(page.getByText("C3", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(
+      "Degree, location, and school description details were not saved in this older profile.",
+    ),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "/tmp/pro-269-candidate-review-legacy.png",
+    fullPage: true,
+  });
   for (let index = 3; index <= 50; index += 1) {
     await page
       .getByRole("link", { name: review.navigation.next, exact: true })
@@ -185,6 +231,9 @@ test("opens a completed run as pinned saved profiles across the whole run", asyn
     page.getByRole("heading", { name: "Candidate 50" }),
   ).toBeVisible();
   await page.goto(pinnedProfileUrl);
+  expect(await readCandidateReviewReadFootprint(fixture.roleId)).toEqual(
+    readFootprintBefore,
+  );
   const exit = page.getByRole("link", { name: /Exit Run/u });
   await expect(exit).toHaveAttribute(
     "href",

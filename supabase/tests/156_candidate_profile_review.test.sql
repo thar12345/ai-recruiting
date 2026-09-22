@@ -1,6 +1,6 @@
 begin;
 
-select plan(62);
+select plan(64);
 
 select has_function('private','load_candidate_review_queue',array['uuid','uuid','uuid','uuid','uuid'],'candidate review queue function exists');
 select has_function('private','load_candidate_review_detail',array['uuid','uuid','uuid','uuid','uuid'],'candidate review detail function exists');
@@ -65,9 +65,23 @@ select outcome,persisted_count from private.persist_sourcing_run_chunk(
     'providerRank',n,'providerPersonId','review-person-'||n,'linkedinUrl','https://www.linkedin.com/in/review-'||n,
     'firstName','Candidate','lastName',n::text,'fullName','Candidate '||n,'headline','Engineer',
     'currentTitle','Engineer','currentCompanyName','Fixture Co','photoUrl',null,
-    'profileJson',pg_catalog.jsonb_build_object('schemaVersion',2,'fullName','Candidate '||n,'location','Toronto',
+    'profileJson',case when n=1 then pg_catalog.jsonb_build_object(
+      'schemaVersion',3,'fullName','Candidate 1','headline','Engineer','currentTitle','Engineer',
+      'currentCompanyName','Fixture Co','location','Toronto','linkedinUrl','https://www.linkedin.com/in/review-1',
+      'photoUrl',null,'currentEmployment','[]'::jsonb,'pastEmployment','[]'::jsonb,
+      'schools',pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+        'name','Example University','startDate',pg_catalog.jsonb_build_object('precision','year','value','2014'),
+        'endDate',pg_catalog.jsonb_build_object('precision','year','value','2018'),
+        'degree','Bachelor of Science','degreeTruncated',false,
+        'description','Robotics lab','descriptionTruncated',false,
+        'location','Toronto, Canada','locationTruncated',false)),
+      'collectionEvidence',pg_catalog.jsonb_build_object(
+        'currentEmployment',pg_catalog.jsonb_build_object('receivedCount',0,'omittedByLimitCount',0,'invalidWithinLimitCount',0),
+        'pastEmployment',pg_catalog.jsonb_build_object('receivedCount',0,'omittedByLimitCount',0,'invalidWithinLimitCount',0),
+        'schools',pg_catalog.jsonb_build_object('receivedCount',1,'omittedByLimitCount',0,'invalidWithinLimitCount',0)))
+    else pg_catalog.jsonb_build_object('schemaVersion',2,'fullName','Candidate '||n,'location','Toronto',
       'linkedinUrl','https://www.linkedin.com/in/review-'||n,'photoUrl',null,'currentEmployment','[]'::jsonb,
-      'pastEmployment','[]'::jsonb,'schools','[]'::jsonb),
+      'pastEmployment','[]'::jsonb,'schools','[]'::jsonb) end,
     'contentChecksum',pg_catalog.md5('review-profile-'||n),
     'matchRank',n,'matchScore',100-n,
     'signalScores',pg_catalog.jsonb_build_object('schemaVersion',1,'criteria','[]'::jsonb,'judgementPending',0,
@@ -85,6 +99,11 @@ select id from app.sourcing_run_results where sourcing_run_id=:'review_run_id'::
 
 select is(:'review_persist_persisted_count'::integer,55,'the production ingestion door persists all 55 ranked rows');
 select is(:'review_complete_outcome'::text,'completed','the fixture run reaches completed');
+select is(
+  (select pg_catalog.count(*)::integer from app.person_profile_snapshots
+   where external_profile_id='review-person-1' and profile_schema_version=3
+     and profile_json#>>'{schools,0,description}'='Robotics lab'),
+  1,'v3 persistence stores exactly one snapshot with its source detail');
 
 set local role provena_web;
 select is(
@@ -104,6 +123,10 @@ select is(
   (select outcome||':'||(detail_json->>'resultId')||':'||(detail_json->>'strategyVersionNumber')
    from private.load_candidate_review_detail('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,:'rank1_id'::uuid)),
   'loaded:'||:'rank1_id'::text||':2','detail pins the exact run result, profile and strategy version');
+select is(
+  (select (detail_json->>'profileSchemaVersion')||':'||(detail_json#>>'{profile,schools,0,degree}')
+   from private.load_candidate_review_detail('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,:'rank1_id'::uuid)),
+  '3:Bachelor of Science','the protected detail reader returns the result-pinned v3 education evidence');
 select detail_json->>'candidacyId' candidacy_id,detail_json->>'profileSnapshotId' profile_snapshot_id,detail_json->>'strategyVersionId' strategy_version_id
 from private.load_candidate_review_detail('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,:'rank1_id'::uuid) \gset approve_
 select outcome,receipt_json from private.approve_reviewed_candidate(

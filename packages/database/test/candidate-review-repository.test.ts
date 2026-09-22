@@ -305,6 +305,68 @@ describe("candidate review detail database boundary", () => {
     });
   });
 
+  it("decodes v3 education evidence returned by the protected detail function", async () => {
+    const { port } = repository([
+      {
+        outcome: "loaded",
+        detailJson: detail({
+          profileSchemaVersion: 3,
+          profile: {
+            schemaVersion: 3,
+            fullName: "Synthetic Candidate",
+            currentEmployment: [],
+            pastEmployment: [],
+            schools: [
+              {
+                degree: "Bachelor of Science",
+                degreeTruncated: false,
+                description: "Robotics lab",
+                descriptionTruncated: false,
+                location: "Toronto, Canada",
+                locationTruncated: false,
+                name: "Example University",
+              },
+            ],
+            collectionEvidence: {
+              currentEmployment: {
+                invalidWithinLimitCount: 0,
+                omittedByLimitCount: 0,
+                receivedCount: 0,
+              },
+              pastEmployment: {
+                invalidWithinLimitCount: 0,
+                omittedByLimitCount: 0,
+                receivedCount: 0,
+              },
+              schools: {
+                invalidWithinLimitCount: 0,
+                omittedByLimitCount: 0,
+                receivedCount: 1,
+              },
+            },
+          },
+        }),
+      },
+    ]);
+    await expect(
+      port.loadCandidateReviewDetail(command),
+    ).resolves.toMatchObject({
+      outcome: "loaded",
+      detail: {
+        profileSchemaVersion: 3,
+        profile: {
+          schools: [
+            {
+              degree: "Bachelor of Science",
+              description: "Robotics lab",
+              location: "Toronto, Canada",
+            },
+          ],
+        },
+      },
+    });
+  });
+
   it("returns an explicit unsupported profile state", async () => {
     const { port } = repository([
       { outcome: "loaded", detailJson: detail({ profileSchemaVersion: 99 }) },

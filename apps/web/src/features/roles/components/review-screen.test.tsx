@@ -83,6 +83,24 @@ const detail: CandidateReviewDetail = {
     currentEmployment: [],
     pastEmployment: [],
     schools: [],
+    richerDetailsSaved: false,
+    collectionEvidence: {
+      currentEmployment: {
+        invalidWithinLimitCount: null,
+        omittedByLimitCount: null,
+        receivedCount: null,
+      },
+      pastEmployment: {
+        invalidWithinLimitCount: null,
+        omittedByLimitCount: null,
+        receivedCount: null,
+      },
+      schools: {
+        invalidWithinLimitCount: null,
+        omittedByLimitCount: null,
+        receivedCount: null,
+      },
+    },
   },
   signalScores: {
     schemaVersion: 1,
@@ -135,9 +153,103 @@ describe("saved candidate profile review", () => {
     expect(screen.queryByText("opaque-criterion-key")).not.toBeInTheDocument();
     expect(screen.getByText("Engineer")).toBeVisible();
     expect(screen.getByText("Synthetic Company")).toBeVisible();
+    expect(
+      screen.getByText(
+        "Degree, location, and school description details were not saved in this older profile.",
+      ),
+    ).toBeVisible();
     expect(screen.getByRole("button", { name: "Approve" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Reject" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Skip for now" })).toBeVisible();
+  });
+
+  it("renders v3 education source text and truthful loss notices without interpreting markup", () => {
+    const sourceDescription =
+      "Research lab\n<a href='https://bad.test'>Society</a>";
+    renderWithIntl(
+      <ReviewScreen
+        roleId="role"
+        companyName="Company"
+        roleTitle="Role"
+        data={{
+          queue: { outcome: "loaded", queue },
+          detail: {
+            outcome: "loaded",
+            detail: {
+              ...detail,
+              profileSchemaVersion: 3,
+              profile: {
+                ...detail.profile,
+                richerDetailsSaved: true,
+                currentEmployment: Array.from({ length: 10 }, (_, index) => ({
+                  employerName: `Current ${index + 1}`,
+                  title: "Engineer",
+                  startDate: null,
+                  endDate: null,
+                })),
+                schools: [
+                  {
+                    degree: "Master of Science",
+                    degreeTruncated: false,
+                    description: sourceDescription,
+                    descriptionTruncated: true,
+                    endDate: null,
+                    location: "Cambridge, Massachusetts",
+                    locationTruncated: false,
+                    name: "Example Institute",
+                    startDate: null,
+                  },
+                ],
+                collectionEvidence: {
+                  currentEmployment: {
+                    invalidWithinLimitCount: 0,
+                    omittedByLimitCount: 2,
+                    receivedCount: 12,
+                  },
+                  pastEmployment: {
+                    invalidWithinLimitCount: 0,
+                    omittedByLimitCount: 0,
+                    receivedCount: 0,
+                  },
+                  schools: {
+                    invalidWithinLimitCount: 1,
+                    omittedByLimitCount: 0,
+                    receivedCount: 2,
+                  },
+                },
+              },
+            },
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Degree: Master of Science")).toBeVisible();
+    expect(
+      screen.getByText("Location: Cambridge, Massachusetts"),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        (_content, element) => element?.textContent === sourceDescription,
+        { selector: "p" },
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("link", { name: "Society" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Saved source text was shortened by Provena."),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "2 additional returned entries were omitted by the saved-profile limit.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "1 returned entry was incomplete or unreadable and could not be saved.",
+      ),
+    ).toBeVisible();
   });
 
   it("retains whole-run counts and navigation after a detail failure", () => {

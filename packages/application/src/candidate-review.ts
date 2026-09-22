@@ -8,6 +8,11 @@ import type {
   CandidateReviewStandardReasonCode,
 } from "@provena/domain";
 import {
+  sourcingProfileMaximumDegreeLength,
+  sourcingProfileMaximumDescriptionLength,
+  sourcingProfileMaximumEducationLocationLength,
+  sourcingProfileMaximumEmploymentEntries,
+  sourcingProfileMaximumSchoolEntries,
   sourcingSignalScoresSchema,
   type SourcingSignalScores,
 } from "@provena/contracts";
@@ -75,9 +80,20 @@ export type CandidateReviewPosition = Readonly<{
   endDate: PartialCalendarDate | null;
 }>;
 export type CandidateReviewSchool = Readonly<{
+  degree: string | null;
+  degreeTruncated: boolean | null;
+  description: string | null;
+  descriptionTruncated: boolean | null;
   name: string;
+  location: string | null;
+  locationTruncated: boolean | null;
   startDate: PartialCalendarDate | null;
   endDate: PartialCalendarDate | null;
+}>;
+export type CandidateReviewCollectionEvidence = Readonly<{
+  invalidWithinLimitCount: number | null;
+  omittedByLimitCount: number | null;
+  receivedCount: number | null;
 }>;
 export type CandidateReviewProfile = Readonly<{
   fullName: string;
@@ -90,6 +106,12 @@ export type CandidateReviewProfile = Readonly<{
   currentEmployment: readonly CandidateReviewPosition[];
   pastEmployment: readonly CandidateReviewPosition[];
   schools: readonly CandidateReviewSchool[];
+  richerDetailsSaved: boolean;
+  collectionEvidence: Readonly<{
+    currentEmployment: CandidateReviewCollectionEvidence;
+    pastEmployment: CandidateReviewCollectionEvidence;
+    schools: CandidateReviewCollectionEvidence;
+  }>;
 }>;
 export type CandidateReviewCriterion = Readonly<{
   criterionId: string;
@@ -382,7 +404,7 @@ function positions(value: unknown): readonly CandidateReviewPosition[] {
   if (!Array.isArray(value)) return [];
   return Object.freeze(
     value
-      .slice(0, 10)
+      .slice(0, sourcingProfileMaximumEmploymentEntries)
       .filter(record)
       .map((v) =>
         Object.freeze({
@@ -394,11 +416,14 @@ function positions(value: unknown): readonly CandidateReviewPosition[] {
       ),
   );
 }
-function schools(value: unknown): readonly CandidateReviewSchool[] {
+function schools(
+  value: unknown,
+  richerDetailsSaved: boolean,
+): readonly CandidateReviewSchool[] {
   if (!Array.isArray(value)) return [];
   return Object.freeze(
     value
-      .slice(0, 10)
+      .slice(0, sourcingProfileMaximumSchoolEntries)
       .filter(record)
       .flatMap((v) => {
         const name = text(v.name ?? v.school, 300);
@@ -406,7 +431,44 @@ function schools(value: unknown): readonly CandidateReviewSchool[] {
           ? []
           : [
               Object.freeze({
+                degree: richerDetailsSaved
+                  ? boundedDetail(v.degree, sourcingProfileMaximumDegreeLength)
+                      .value
+                  : null,
+                degreeTruncated: richerDetailsSaved
+                  ? boundedDetail(
+                      v.degree,
+                      sourcingProfileMaximumDegreeLength,
+                      v.degreeTruncated,
+                    ).truncated
+                  : null,
+                description: richerDetailsSaved
+                  ? boundedDetail(
+                      v.description,
+                      sourcingProfileMaximumDescriptionLength,
+                    ).value
+                  : null,
+                descriptionTruncated: richerDetailsSaved
+                  ? boundedDetail(
+                      v.description,
+                      sourcingProfileMaximumDescriptionLength,
+                      v.descriptionTruncated,
+                    ).truncated
+                  : null,
                 name,
+                location: richerDetailsSaved
+                  ? boundedDetail(
+                      v.location,
+                      sourcingProfileMaximumEducationLocationLength,
+                    ).value
+                  : null,
+                locationTruncated: richerDetailsSaved
+                  ? boundedDetail(
+                      v.location,
+                      sourcingProfileMaximumEducationLocationLength,
+                      v.locationTruncated,
+                    ).truncated
+                  : null,
                 startDate: date(v.startDate),
                 endDate: date(v.endDate),
               }),
@@ -414,14 +476,87 @@ function schools(value: unknown): readonly CandidateReviewSchool[] {
       }),
   );
 }
+
+function boundedDetail(
+  value: unknown,
+  maximum: number,
+  truncatedFlag?: unknown,
+): Readonly<{ truncated: boolean | null; value: string | null }> {
+  if (
+    typeof value !== "string" ||
+    value.trim() === "" ||
+    value.length > maximum
+  ) {
+    return Object.freeze({ truncated: null, value: null });
+  }
+  return Object.freeze({
+    truncated: typeof truncatedFlag === "boolean" ? truncatedFlag : null,
+    value: value.trim(),
+  });
+}
+
+const unknownCollectionEvidence = Object.freeze({
+  invalidWithinLimitCount: null,
+  omittedByLimitCount: null,
+  receivedCount: null,
+});
+
+function collectionEvidence(
+  value: unknown,
+  savedCount: number,
+  limit: number,
+): CandidateReviewCollectionEvidence {
+  if (!record(value)) return unknownCollectionEvidence;
+  const receivedCount = value.receivedCount;
+  const omittedByLimitCount = value.omittedByLimitCount;
+  const invalidWithinLimitCount = value.invalidWithinLimitCount;
+  if (
+    typeof receivedCount !== "number" ||
+    !Number.isSafeInteger(receivedCount) ||
+    receivedCount < 0 ||
+    typeof omittedByLimitCount !== "number" ||
+    !Number.isSafeInteger(omittedByLimitCount) ||
+    omittedByLimitCount < 0 ||
+    typeof invalidWithinLimitCount !== "number" ||
+    !Number.isSafeInteger(invalidWithinLimitCount) ||
+    invalidWithinLimitCount < 0
+  ) {
+    return unknownCollectionEvidence;
+  }
+  const retainedWindow = Math.min(receivedCount, limit);
+  if (
+    omittedByLimitCount !== Math.max(0, receivedCount - limit) ||
+    invalidWithinLimitCount > retainedWindow ||
+    retainedWindow - invalidWithinLimitCount !== savedCount
+  ) {
+    return unknownCollectionEvidence;
+  }
+  return Object.freeze({
+    invalidWithinLimitCount,
+    omittedByLimitCount,
+    receivedCount,
+  });
+}
 export function decodeCandidateReviewProfile(
   schemaVersion: number,
   value: unknown,
 ): CandidateReviewProfile | null {
-  if ((schemaVersion !== 1 && schemaVersion !== 2) || !record(value))
+  if (
+    (schemaVersion !== 1 && schemaVersion !== 2 && schemaVersion !== 3) ||
+    !record(value)
+  )
     return null;
+  if (schemaVersion === 3 && value.schemaVersion !== 3) return null;
+  if (schemaVersion !== 3 && value.schemaVersion === 3) return null;
   const fullName = text(value.fullName, 300);
   if (fullName === null) return null;
+  const richerDetailsSaved = schemaVersion === 3;
+  const currentEmployment = positions(value.currentEmployment);
+  const pastEmployment = positions(value.pastEmployment);
+  const decodedSchools = schools(value.schools, richerDetailsSaved);
+  const evidence = record(value.collectionEvidence)
+    ? value.collectionEvidence
+    : {};
   return Object.freeze({
     fullName,
     headline: text(value.headline, 500),
@@ -430,8 +565,32 @@ export function decodeCandidateReviewProfile(
     location: text(value.location, 300),
     photoUrl: https(value.photoUrl),
     linkedinUrl: linkedin(value.linkedinUrl),
-    currentEmployment: positions(value.currentEmployment),
-    pastEmployment: positions(value.pastEmployment),
-    schools: schools(value.schools),
+    currentEmployment,
+    pastEmployment,
+    schools: decodedSchools,
+    richerDetailsSaved,
+    collectionEvidence: Object.freeze({
+      currentEmployment: richerDetailsSaved
+        ? collectionEvidence(
+            evidence.currentEmployment,
+            currentEmployment.length,
+            sourcingProfileMaximumEmploymentEntries,
+          )
+        : unknownCollectionEvidence,
+      pastEmployment: richerDetailsSaved
+        ? collectionEvidence(
+            evidence.pastEmployment,
+            pastEmployment.length,
+            sourcingProfileMaximumEmploymentEntries,
+          )
+        : unknownCollectionEvidence,
+      schools: richerDetailsSaved
+        ? collectionEvidence(
+            evidence.schools,
+            decodedSchools.length,
+            sourcingProfileMaximumSchoolEntries,
+          )
+        : unknownCollectionEvidence,
+    }),
   });
 }
