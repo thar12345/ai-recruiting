@@ -240,13 +240,9 @@ export async function prepareStagingMaintenance(
   const team = encodeURIComponent(env.VERCEL_ORG_ID!);
   const vercel = (pathname: string) =>
     `https://api.vercel.com${pathname}?teamId=${team}`;
-  const get = async (
-    url: string,
-    token: string,
-    extra: Record<string, string> = {},
-  ) => {
+  const get = async (url: string, token: string) => {
     const response = await ports.fetchApi(url, {
-      headers: { Authorization: `Bearer ${token}`, ...extra },
+      headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(30_000),
       redirect: "error",
     });
@@ -288,7 +284,6 @@ export async function prepareStagingMaintenance(
         await get(
           "https://api.inngest.com/v2/apps/provena-workflows",
           env.INNGEST_API_KEY!,
-          { "X-Inngest-Env": "staging" },
         )
       ).data,
     );
