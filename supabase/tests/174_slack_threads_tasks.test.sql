@@ -1,6 +1,6 @@
 -- SLK-09 uses real protected Triage and delivery producers for pending-card lineage.
 begin;
-select plan(107);
+select plan(109);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -589,6 +589,12 @@ select is(private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c
 set local role provena_migrator;
 update app.conversations set triage_state='handled' where id=pg_temp.k('c1');
 set local role provena_web;
+select ok((private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))
+    #>>'{thread,actionRow,replyComposer,answerableReplyMessageId}')::uuid is not null,
+  'a handled approved thread still projects the inbound message an intro answers');
+select is(private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))
+    #>>'{thread,actionRow,replyComposer,subject}', 'Re: Synthetic subject',
+  'a handled approved thread still projects the intro reply subject');
 select pg_temp.keep('intro-lock',pg_temp.k('c1'),
   (private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))#>>'{thread,triageLockVersion}')::bigint);
 select is((select outcome from private.request_triage_reply_send(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'),
