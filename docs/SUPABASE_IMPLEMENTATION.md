@@ -430,57 +430,37 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260923030000`; the web and worker read floors remain
-`20260921150000`, while the database compatibility floor is `20260923020000`
-because enrichment registration now returns an additional result field. Revision 16 keeps an exact durable
-ambiguous create readable after sender-identity drift, while the positive-effect
-recheck still requires fresh identity verification and current scope.
+The combined checked head is `20260923200000`. Its web, worker and database
+compatibility floor is `20260923073824`, which supplies the active Sourcing
+contracts. The final migration changes the lasting weekday sending window to
+09:00–20:00 Toronto time, stored as 08:00–19:00 America/Chicago, only after
+scoped calendar restoration and active sending authority have cleared. The local QA calendar and its grant remain
+private operator data and are not carried to staging.
 
-Revision `20260923020000` projects an all-contacts-reusable hint from canonical
-enrichment registration. The parent skips provider discovery only for this
-positive hint; child workers retain all freshness, suppression and admission
-checks. Revision `20260923030000` adds an operator-only, one-time fourth-recipient
-amendment to an existing three-member scoped grant. It preserves the original
-grant, calendar and stop obligations, and reserves three additional liability
-units. No migration adds a recipient or activates a provider.
+The earlier candidate-review checkpoint had maximum and web minimum
+`20260922004517`; its worker minimum and database compatibility floor were
+`20260920150000`. The four review migrations add protected reads
+(`20260921164625`), approval (`20260921200113`), rejection with feedback
+(`20260921221332`) and Skip/resume (`20260922004517`) in that order. Apply
+them before deploying the web build that requires their commands. The final
+migration retains the earlier five-argument queue read as a wrapper, while
+the current web uses its pass-aware overload.
 
-Revision `20260923010000` adds classification state to the protected Members
-reply projection. It changes no message, reply, enrollment, or policy rows.
-The new web parser accepts older projection shapes conservatively as Reply
-received with Triage readiness unavailable; the global runtime floor stays put.
+Review rollback may remove the UI but must preserve review actions, feedback,
+state events, replay receipts, snapshots and publication history. Do not delete
+decisions or reset dispositions to make an older interface appear unchanged.
+Check the selected rollback build's compatibility window and its support for
+v3 profile snapshots; schema overlap alone does not prove profile-reader
+compatibility. The [Approval Flow acceptance plan](plans/pro-271-approval-flow-acceptance.md)
+records the rollout and verification boundary. Hosted execution remains a
+separate operator action.
 
-Revision `20260921150000`’s Triage recovery pass settles an exact pending or expired
-classification job whose own publication ended terminally, retaining the
-outbox failure and source history. `publication_failed` queues no AI successor;
-the visible failure permits a Member to Classify again. Live claims, healthy
-publication retries, and human labels remain protected.
-
-Revision `20260921140000` filters unavailable and correction-marked
-messages from new and legacy drafting inputs without rewriting source history.
-A missing required latest reply returns controlled `content_unavailable` or
-`input_unavailable` outcomes, and a claimed job records
-`message_draft_input_unavailable` before any AI call. These strict decoder
-additions require the matching runtime. Revision `20260921110000` introduced
-the retryable `triage_reply_pending` send-reducer result while an exact Triage
-reply receipt is unresolved.
-Revision `20260921120000` adds an append-only Triage history correction receipt.
-The protected operator command can reverse one proven duplicate sequence debit
-and the thread projection omits only its receipt-bound duplicate Message. The
-original observation, delivery event and Message remain retained; it creates no
-send or sequence execution. That revision kept the existing web and worker floors unchanged.
-
-Revision `20260921130000` adds immutable scoped generation-successor receipts
-inside the existing human Resume transaction after an exact confirmed Pause.
-Authority and admission use the latest authorized generation while the original
-grant, frozen copy/members, calendar/expiry and lifetime counters stay unchanged.
-That revision retained worker and web floors `20260921110000` and `20260921100000`; revision `20260921140000` supersedes both.
-
-The prior shared floor was `20260920150000`, F13's (PRO-263)
-`sourcing_profile_judgement` revision: it widens `complete_sourcing_run`'s return outcome set (a new
+F13's (PRO-263) `sourcing_profile_judgement` revision established the current
+worker/database floor: it widens `complete_sourcing_run`'s return outcome set (a new
 `evaluating` value) and reshapes `load_sourcing_run_results_page`
 (`judgementCriteriaCount`, `tier`, `rankingReason`, `fullyScored`), both doors
 either runtime calling the older shape would misread, so it raises the floor
-to itself rather than to the revision it replaces. Before it, the checked
+to itself rather than to the revision it replaces. Before F13, the checked
 maximum and both runtime minimums were `20260920140000`, F12's `web_search`
 revision; the database compatibility floor was `20260920130000`, F11's
 `find_companies` revision. The four sourcing chat tool revisions

@@ -1698,46 +1698,88 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260921160000",
   }),
   Object.freeze({
+    filename: "20260921164625_candidate_profile_review_reads.sql",
+    name: "candidate_profile_review_reads",
+    statements: Object.freeze(["select 235"]),
+    version: "20260921164625",
+  }),
+  Object.freeze({
+    filename: "20260921200113_approve_reviewed_candidate.sql",
+    name: "approve_reviewed_candidate",
+    statements: Object.freeze(["select 236"]),
+    version: "20260921200113",
+  }),
+  Object.freeze({
+    filename: "20260921221332_reject_reviewed_candidate.sql",
+    name: "reject_reviewed_candidate",
+    statements: Object.freeze(["select 237"]),
+    version: "20260921221332",
+  }),
+  Object.freeze({
+    filename: "20260922004517_skip_and_resume_candidate_review.sql",
+    name: "skip_and_resume_candidate_review",
+    statements: Object.freeze(["select 238"]),
+    version: "20260922004517",
+  }),
+  Object.freeze({
     filename: "20260923010000_project_member_reply_classification.sql",
     name: "project_member_reply_classification",
-    statements: Object.freeze(["select 235"]),
+    statements: Object.freeze(["select 239"]),
     version: "20260923010000",
   }),
   Object.freeze({
     filename: "20260923020000_reuse_contacts_before_provider_discovery.sql",
     name: "reuse_contacts_before_provider_discovery",
-    statements: Object.freeze(["select 236"]),
+    statements: Object.freeze(["select 240"]),
     version: "20260923020000",
   }),
   Object.freeze({
     filename: "20260923030000_amend_scoped_sending_fourth_recipient.sql",
     name: "amend_scoped_sending_fourth_recipient",
-    statements: Object.freeze(["select 237"]),
+    statements: Object.freeze(["select 241"]),
     version: "20260923030000",
   }),
   Object.freeze({
     filename: "20260923040000_preserve_unstarted_enrichment_details.sql",
     name: "preserve_unstarted_enrichment_details",
-    statements: Object.freeze(["select 238"]),
+    statements: Object.freeze(["select 242"]),
     version: "20260923040000",
+  }),
+  Object.freeze({
+    filename: "20260923041845_activate_role_for_sourcing.sql",
+    name: "activate_role_for_sourcing",
+    statements: Object.freeze(["select 243"]),
+    version: "20260923041845",
   }),
   Object.freeze({
     filename: "20260923050000_amend_scoped_sending_daily_allowance.sql",
     name: "amend_scoped_sending_daily_allowance",
-    statements: Object.freeze(["select 239"]),
+    statements: Object.freeze(["select 244"]),
     version: "20260923050000",
   }),
   Object.freeze({
     filename: "20260923060000_reuse_identical_acknowledged_release_copy.sql",
     name: "reuse_identical_acknowledged_release_copy",
-    statements: Object.freeze(["select 240"]),
+    statements: Object.freeze(["select 245"]),
     version: "20260923060000",
   }),
   Object.freeze({
     filename: "20260923070000_require_latest_acknowledged_release_copy.sql",
     name: "require_latest_acknowledged_release_copy",
-    statements: Object.freeze(["select 241"]),
+    statements: Object.freeze(["select 246"]),
     version: "20260923070000",
+  }),
+  Object.freeze({
+    filename: "20260923073824_complete_sourcing_profile_scoring.sql",
+    name: "complete_sourcing_profile_scoring",
+    statements: Object.freeze(["select 247"]),
+    version: "20260923073824",
+  }),
+  Object.freeze({
+    filename: "20260923200000_extend_sending_window.sql",
+    name: "extend_sending_window",
+    statements: Object.freeze(["select 248"]),
+    version: "20260923200000",
   }),
 ]);
 
@@ -2216,7 +2258,7 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
   }
 });
 
-test("scoped staging maintenance refuses a checked head beyond its reviewed release", async () => {
+test("scoped staging maintenance accepts only reviewed floor boundaries through the combined release", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20260914020000";
   let floor = "20260908022000";
@@ -2258,9 +2300,8 @@ test("scoped staging maintenance refuses a checked head beyond its reviewed rele
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
-    // The bridge is reviewed only through 20260920150000. This branch raises
-    // the head and runtime floor beyond that release, so even its previously
-    // reviewed source pairs must fail closed until a new transition is reviewed.
+    // Every accepted source is a checked migration with the effective floor
+    // after all earlier revisions. An arbitrary intermediate state is refused.
     for (const [nextRevision, nextFloor] of [
       ["20260914020000", "20260908022000"],
       ["20260915090000", "20260908022000"],
@@ -2279,7 +2320,22 @@ test("scoped staging maintenance refuses a checked head beyond its reviewed rele
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;
-      await assert.rejects(() =>
+      await assert.doesNotReject(() =>
+        verifyHostedReleaseCompatibility(config, inventory, false, false, true),
+      );
+    }
+    for (const [nextRevision, nextFloor] of [
+      ["20260921100000", "20260921100000"],
+      ["20260921110000", "20260921110000"],
+      ["20260921140000", "20260921140000"],
+      ["20260921150000", "20260921150000"],
+      ["20260923020000", "20260923020000"],
+      ["20260923041845", "20260923041845"],
+      ["20260923073824", "20260923073824"],
+    ]) {
+      revision = nextRevision!;
+      floor = nextFloor!;
+      await assert.doesNotReject(() =>
         verifyHostedReleaseCompatibility(config, inventory, false, false, true),
       );
     }
@@ -2312,6 +2368,9 @@ test("scoped staging maintenance refuses a checked head beyond its reviewed rele
       ["20260920020000", "20260920010000"],
       ["20260920130000", "20260920110000"],
       ["20260920150000", "20260920140000"],
+      ["20260921150000", "20260920150000"],
+      ["20260923020000", "20260921150000"],
+      ["20260923073824", "20260923020000"],
     ]) {
       revision = invalidRevision!;
       floor = invalidFloor!;

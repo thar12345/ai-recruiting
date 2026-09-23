@@ -192,7 +192,7 @@ test.describe("stored Outreach Members", () => {
           : scenario === "empty_pool"
             ? members.poolEmpty
             : scenario === "ready_pool"
-              ? "1 CPL-approved candidate is ready to publish."
+              ? "1 approved candidate is in the Ready pool. Open Publish to choose eligible candidates; suppressed candidates remain visible but cannot be selected."
               : scenario === "review_needed"
                 ? members.reviewNeeded
                 : sequence.brainLocked.title;

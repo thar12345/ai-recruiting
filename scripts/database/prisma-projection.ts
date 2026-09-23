@@ -43,6 +43,14 @@ const inferredManyRelationCorrections = Object.freeze([
     "people",
   ],
   ["sourcing_run_results", "review_actions", "review_actions"],
+  // The result+strategy uniqueness implies at most one evaluation, but Prisma
+  // cannot validate the inferred optional inverse without an exact five-column
+  // unique key on the evaluation FK. Keep the checked Client's many-side shape.
+  [
+    "sourcing_run_results",
+    "candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results",
+    "candidate_evaluations",
+  ],
   [
     "role_brain_versions",
     "role_brains_role_brains_current_version_id_idTorole_brain_versions",
@@ -932,6 +940,123 @@ function withoutProtectedRevision(
   return Object.freeze(
     blocks.filter(({ identity }) => identity !== protectedRevisionIdentity),
   );
+}
+
+/** Bounded, schema-only coordinates for diagnosing a failed exact comparison. */
+export function prismaProjectionDifferenceCoordinates(
+  checkedSchema: string,
+  firstEnrichedLiveSchema: string,
+  secondEnrichedLiveSchema: string,
+): readonly string[] {
+  const checked = projectionBlocks(checkedSchema);
+  const first = projectionBlocks(firstEnrichedLiveSchema);
+  const second = projectionBlocks(secondEnrichedLiveSchema);
+  const checkedIdentities = new Set(checked.map((block) => block.identity));
+  const repeated = !projectionsMatch(first, second);
+  const left = repeated ? first : checked;
+  const right = repeated ? second : withoutProtectedRevision(first);
+  const rightByIdentity = new Map(
+    right.map((block) => [block.identity, block]),
+  );
+  const leftByIdentity = new Map(left.map((block) => [block.identity, block]));
+  const coordinates: string[] = [];
+  const safeName = (value: string): string =>
+    /^[A-Za-z_][A-Za-z_0-9]{0,62}$/u.test(value) ? value : "redacted";
+  const safeIdentity = (value: string): string => {
+    if (!checkedIdentities.has(value)) return "unreviewed_block";
+    const match = /^(model|view|enum):app\.(.+)$/u.exec(value);
+    return match === null
+      ? "redacted"
+      : `${match[1]}:app.${safeName(match[2] ?? "")}`;
+  };
+  const lineKey = (line: string | undefined): string => {
+    if (line === undefined) return "absent";
+    const trimmed = line.trim();
+    const match = /^(?:@@?[A-Za-z_][A-Za-z_0-9]*|[A-Za-z_][A-Za-z_0-9]*)/u.exec(
+      trimmed,
+    );
+    return safeName(match?.[0]?.replace(/^@+/u, "") ?? "redacted");
+  };
+  const lineDetails = (
+    line: string | undefined,
+    includeCheckedFieldName: boolean,
+  ): string => {
+    if (line === undefined) return "absent";
+    const masked = line.replace(/"(?:\\.|[^"\\])*"/gu, '""');
+    const deleteAction =
+      /\bonDelete:\s*(Cascade|Restrict|NoAction|SetNull|SetDefault)\b/u.exec(
+        masked,
+      )?.[1];
+    const updateAction =
+      /\bonUpdate:\s*(Cascade|Restrict|NoAction|SetNull|SetDefault)\b/u.exec(
+        masked,
+      )?.[1];
+    const allowedDirectives = new Set([
+      "id",
+      "unique",
+      "index",
+      "fulltext",
+      "relation",
+      "default",
+      "map",
+      "schema",
+      "db",
+      "updatedAt",
+      "ignore",
+      "check",
+      "raw",
+    ]);
+    const directives = Array.from(
+      masked.matchAll(/@@?([A-Za-z_][A-Za-z_0-9]*)/gu),
+      (match) => match[1] ?? "",
+    )
+      .filter((directive) => allowedDirectives.has(directive))
+      .slice(0, 8);
+    const fieldType = /^\s*\S+\s+(\S+)/u.exec(masked)?.[1];
+    const arity = fieldType?.endsWith("[]")
+      ? "many"
+      : fieldType?.endsWith("?")
+        ? "optional"
+        : fieldType === undefined
+          ? "none"
+          : "required";
+    return `key=${includeCheckedFieldName ? lineKey(masked) : "unreviewed"},arity=${arity},directives=${directives.join("+") || "none"},delete=${deleteAction ?? "default"},update=${updateAction ?? "default"}`;
+  };
+
+  for (const block of left) {
+    if (coordinates.length >= 8) break;
+    const counterpart = rightByIdentity.get(block.identity);
+    if (counterpart === undefined) {
+      coordinates.push(`${safeIdentity(block.identity)}:missing_live`);
+      continue;
+    }
+    if (block.canonical === counterpart.canonical) continue;
+    const leftLines = block.canonical.split("\n");
+    const rightLines = counterpart.canonical.split("\n");
+    const firstDifference = Array.from(
+      { length: Math.max(leftLines.length, rightLines.length) },
+      (_, index) => index,
+    ).find(
+      (index) =>
+        leftLines[index]?.trim().replace(/\s+/gu, " ") !==
+        rightLines[index]?.trim().replace(/\s+/gu, " "),
+    );
+    if (firstDifference === undefined) {
+      coordinates.push(`${safeIdentity(block.identity)}:formatting_only`);
+    } else {
+      const lineNumber = firstDifference + 1;
+      coordinates.push(
+        `${safeIdentity(block.identity)}:line=${lineNumber}:checked(${lineDetails(leftLines[firstDifference], !repeated)}):live(${lineDetails(rightLines[firstDifference], false)})`,
+      );
+    }
+  }
+  for (const block of right) {
+    if (coordinates.length >= 8) break;
+    if (!leftByIdentity.has(block.identity)) {
+      coordinates.push(`${safeIdentity(block.identity)}:missing_checked`);
+    }
+  }
+  return Object.freeze(coordinates);
 }
 
 /**

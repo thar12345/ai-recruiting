@@ -1,0 +1,43 @@
+begin;
+select plan(4);
+
+select ok(
+  exists (
+    select 1 from app.schema_revisions
+    where revision = '20260923200000'
+      and minimum_runtime_revision = '20260923073824'
+  ),
+  'the weekday window change is recorded after the combined runtime floor'
+);
+
+select is(
+  (select send_time_zone from app.sending_policy where id),
+  'America/Chicago',
+  'the lasting window uses the original Chicago time zone'
+);
+
+select is(
+  (select pg_catalog.jsonb_build_object(
+    'weekdays', pg_catalog.to_jsonb(send_weekdays),
+    'start', window_start_minute,
+    'end', window_end_minute,
+    'cap', inbox_daily_send_cap
+  ) from app.sending_policy where id),
+  '{"weekdays":[1,2,3,4,5],"start":480,"end":1140,"cap":30}'::jsonb,
+  'only the requested weekday hours changed; the cap remains 30'
+);
+
+select is(
+  (select pg_catalog.jsonb_build_object(
+    'opens', window_start_at,
+    'closes', window_end_at
+  ) from private.sending_day_window(
+    date '2026-09-25', 'America/Chicago', 480, 1140,
+    '{1,2,3,4,5}'::smallint[]
+  )),
+  '{"opens":"2026-09-25T13:00:00+00:00","closes":"2026-09-26T00:00:00+00:00"}'::jsonb,
+  'the Friday window spans 9 a.m. to 8 p.m. Toronto time'
+);
+
+select * from finish();
+rollback;

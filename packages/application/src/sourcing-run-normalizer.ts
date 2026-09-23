@@ -4,6 +4,11 @@ import {
 } from "@provena/domain";
 import type { PartialCalendarDate } from "@provena/domain";
 import {
+  sourcingProfileMaximumDegreeLength,
+  sourcingProfileMaximumDescriptionLength,
+  sourcingProfileMaximumEducationLocationLength,
+  sourcingProfileMaximumEmploymentEntries,
+  sourcingProfileMaximumSchoolEntries,
   sourcingRunNormalizedRowSchema,
   type SourcingRunNormalizedRow,
   type SourcingRunRowQuarantineReason,
@@ -29,10 +34,11 @@ import {
  * provider reports at month granularity (always the first of the month), so
  * they are read at `"month"` precision, never `"day"` -- the exact day is
  * never independently known. A school entry carries only `start_year`/
- * `end_year` integers, so it is read at `"year"` precision. `profileJson`
- * schema v2 is this reading; schema v1 (the pre-probe guess, `employerName`/
- * `title` only, no dates) is never read back by this normalizer -- only ever
- * written, and only by runs persisted before this migration.
+ * `end_year` integers, so it is read at `"year"` precision. Snapshot v3 adds
+ * bounded school degree, description and `location.raw` source text where
+ * returned, plus collection-loss evidence. Returned Search evidence does not
+ * establish employment descriptions or field-of-study, so neither is read.
+ * Schema v1/v2 remain read-compatible but are never written here.
  */
 
 const maxNameLength = 300;
@@ -41,8 +47,8 @@ const maxTitleLength = 300;
 const maxLocationLength = 300;
 const maxProviderIdLength = 200;
 const maxUrlLength = 2048;
-const maxEmploymentEntries = 10;
-const maxSchoolEntries = 10;
+const maxEmploymentEntries = sourcingProfileMaximumEmploymentEntries;
+const maxSchoolEntries = sourcingProfileMaximumSchoolEntries;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -53,6 +59,34 @@ function readString(value: unknown, maxLength: number): string | null {
   const trimmed = value.trim();
   if (trimmed === "") return null;
   return trimmed.length > maxLength ? trimmed.slice(0, maxLength) : trimmed;
+}
+
+type BoundedSourceText = Readonly<{
+  truncated: boolean;
+  value: string | null;
+}>;
+
+function readBoundedSourceText(
+  value: unknown,
+  maxLength: number,
+): BoundedSourceText {
+  if (typeof value !== "string") {
+    return Object.freeze({ truncated: false, value: null });
+  }
+  const sanitized = value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/gu, "")
+    .trim();
+  if (sanitized === "") {
+    return Object.freeze({ truncated: false, value: null });
+  }
+  if (sanitized.length <= maxLength) {
+    return Object.freeze({ truncated: false, value: sanitized });
+  }
+  const sliced = sanitized.slice(0, maxLength);
+  return Object.freeze({
+    truncated: true,
+    value: /[\uD800-\uDBFF]$/u.test(sliced) ? sliced.slice(0, -1) : sliced,
+  });
 }
 
 function readUrl(value: unknown, maxLength: number): string | null {
@@ -75,10 +109,45 @@ type EmploymentEntry = Readonly<{
 }>;
 
 type SchoolEntry = Readonly<{
+  degree: string | null;
+  degreeTruncated: boolean;
+  description: string | null;
+  descriptionTruncated: boolean;
   endDate: PartialCalendarDate | null;
+  location: string | null;
+  locationTruncated: boolean;
   name: string;
   startDate: PartialCalendarDate | null;
 }>;
+
+type CollectionEvidence = Readonly<{
+  invalidWithinLimitCount: number | null;
+  omittedByLimitCount: number | null;
+  receivedCount: number | null;
+}>;
+
+type ParsedCollection<T> = Readonly<{
+  entries: readonly T[];
+  evidence: CollectionEvidence;
+}>;
+
+const unknownCollectionEvidence = Object.freeze({
+  invalidWithinLimitCount: null,
+  omittedByLimitCount: null,
+  receivedCount: null,
+});
+
+function knownCollectionEvidence(
+  receivedCount: number,
+  invalidWithinLimitCount: number,
+  limit: number,
+): CollectionEvidence {
+  return Object.freeze({
+    invalidWithinLimitCount,
+    omittedByLimitCount: Math.max(0, receivedCount - limit),
+    receivedCount,
+  });
+}
 
 /** `raw` is an ISO datetime Crustdata reports at month granularity (always
  * the first calendar day of the month) -- the `YYYY-MM` prefix is the most
@@ -118,11 +187,22 @@ function readCompanyId(value: unknown): number | null {
   return value;
 }
 
-function readEmploymentEntries(value: unknown): readonly EmploymentEntry[] {
-  if (!Array.isArray(value)) return [];
+function readEmploymentEntries(
+  value: unknown,
+): ParsedCollection<EmploymentEntry> {
+  if (!Array.isArray(value)) {
+    return Object.freeze({
+      entries: Object.freeze([]),
+      evidence: unknownCollectionEvidence,
+    });
+  }
   const entries: EmploymentEntry[] = [];
+  let invalidWithinLimitCount = 0;
   for (const raw of value.slice(0, maxEmploymentEntries)) {
-    if (!isRecord(raw)) continue;
+    if (!isRecord(raw)) {
+      invalidWithinLimitCount += 1;
+      continue;
+    }
     entries.push(
       Object.freeze({
         companyId: readCompanyId(raw.crustdata_company_id),
@@ -133,25 +213,70 @@ function readEmploymentEntries(value: unknown): readonly EmploymentEntry[] {
       }),
     );
   }
-  return Object.freeze(entries);
+  return Object.freeze({
+    entries: Object.freeze(entries),
+    evidence: knownCollectionEvidence(
+      value.length,
+      invalidWithinLimitCount,
+      maxEmploymentEntries,
+    ),
+  });
 }
 
-function readSchools(value: unknown): readonly SchoolEntry[] {
-  if (!Array.isArray(value)) return [];
+function readSchools(value: unknown): ParsedCollection<SchoolEntry> {
+  if (!Array.isArray(value)) {
+    return Object.freeze({
+      entries: Object.freeze([]),
+      evidence: unknownCollectionEvidence,
+    });
+  }
   const schools: SchoolEntry[] = [];
+  let invalidWithinLimitCount = 0;
   for (const raw of value.slice(0, maxSchoolEntries)) {
-    if (!isRecord(raw)) continue;
+    if (!isRecord(raw)) {
+      invalidWithinLimitCount += 1;
+      continue;
+    }
     const name = readString(raw.school, maxNameLength);
-    if (name === null) continue;
+    if (name === null) {
+      invalidWithinLimitCount += 1;
+      continue;
+    }
+    const degree = readBoundedSourceText(
+      raw.degree,
+      sourcingProfileMaximumDegreeLength,
+    );
+    const description = readBoundedSourceText(
+      raw.description,
+      sourcingProfileMaximumDescriptionLength,
+    );
+    const rawLocation = isRecord(raw.location) ? raw.location.raw : null;
+    const location = readBoundedSourceText(
+      rawLocation,
+      sourcingProfileMaximumEducationLocationLength,
+    );
     schools.push(
       Object.freeze({
+        degree: degree.value,
+        degreeTruncated: degree.truncated,
+        description: description.value,
+        descriptionTruncated: description.truncated,
         endDate: readYearDate(raw.end_year),
+        location: location.value,
+        locationTruncated: location.truncated,
         name,
         startDate: readYearDate(raw.start_year),
       }),
     );
   }
-  return Object.freeze(schools);
+  return Object.freeze({
+    entries: Object.freeze(schools),
+    evidence: knownCollectionEvidence(
+      value.length,
+      invalidWithinLimitCount,
+      maxSchoolEntries,
+    ),
+  });
 }
 
 async function sha256Hex(text: string): Promise<string> {
@@ -225,7 +350,7 @@ export async function normalizeSourcingSearchRow(
   const headline = readString(basicProfile.headline, maxHeadlineLength);
   const currentTitle = readString(basicProfile.current_title, maxTitleLength);
   const currentCompanyName =
-    currentEmployment.find((entry) => entry.employerName !== null)
+    currentEmployment.entries.find((entry) => entry.employerName !== null)
       ?.employerName ?? null;
   const photoUrl = readUrl(
     professionalNetwork.profile_picture_permalink,
@@ -233,7 +358,7 @@ export async function normalizeSourcingSearchRow(
   );
 
   const profileJson = Object.freeze({
-    schemaVersion: 2,
+    schemaVersion: 3,
     fullName,
     headline,
     currentTitle,
@@ -241,9 +366,14 @@ export async function normalizeSourcingSearchRow(
     location: readString(basicProfile.location, maxLocationLength),
     photoUrl,
     linkedinUrl,
-    currentEmployment,
-    pastEmployment,
-    schools,
+    currentEmployment: currentEmployment.entries,
+    pastEmployment: pastEmployment.entries,
+    schools: schools.entries,
+    collectionEvidence: Object.freeze({
+      currentEmployment: currentEmployment.evidence,
+      pastEmployment: pastEmployment.evidence,
+      schools: schools.evidence,
+    }),
   });
 
   const contentChecksum = await sha256Hex(JSON.stringify(profileJson));

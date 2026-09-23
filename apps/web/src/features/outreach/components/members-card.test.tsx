@@ -216,7 +216,7 @@ describe("persisted Members card", () => {
             ? /Ready pool unavailable/
             : readyCount === 0
               ? /No candidates in the Ready pool yet/
-              : /31 CPL-approved candidates are ready to publish/,
+              : /31 approved candidates are in the Ready pool/,
         ),
       ).toBeVisible();
       expect(screen.queryByRole("table")).not.toBeInTheDocument();

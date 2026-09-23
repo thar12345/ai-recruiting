@@ -190,6 +190,64 @@ describe("loadSourcingWorkspace", () => {
     expect(result.snapshot.currentVersion?.spec).toEqual(specWithTwoTitles);
   });
 
+  it("loads a failed run whose persisted scoring is incomplete", async () => {
+    const latestRun = Object.freeze({
+      batchSize: 100,
+      completedAt: new Date("2026-09-23T09:10:00.000Z"),
+      createdAt: new Date("2026-09-23T09:05:00.000Z"),
+      failureCode: "sourcing_scoring_incomplete",
+      id: "77777777-7777-4777-8777-777777777777",
+      netNewCount: 2,
+      returnedCount: 2,
+      runNumber: 1,
+      status: "failed",
+    });
+    const result = await loadSourcingWorkspace(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(specWithTwoTitles, { latestRun })),
+      }),
+      actor,
+      roleId,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.snapshot.latestRun).toMatchObject({
+      failureCode: "sourcing_scoring_incomplete",
+      id: latestRun.id,
+      status: "failed",
+    });
+  });
+
+  it("rejects an unknown stored run failure code", async () => {
+    await expect(
+      loadSourcingWorkspace(
+        port({
+          loadSourcingWorkspace: vi
+            .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+            .mockResolvedValue(
+              loadedResult(specWithTwoTitles, {
+                latestRun: Object.freeze({
+                  batchSize: 100,
+                  completedAt: new Date("2026-09-23T09:10:00.000Z"),
+                  createdAt: new Date("2026-09-23T09:05:00.000Z"),
+                  failureCode: "unknown_code",
+                  id: "77777777-7777-4777-8777-777777777777",
+                  netNewCount: 2,
+                  returnedCount: 2,
+                  runNumber: 1,
+                  status: "failed",
+                }),
+              }),
+            ),
+        }),
+        actor,
+        roleId,
+      ),
+    ).rejects.toThrow("Unknown sourcing run failure code: unknown_code");
+  });
+
   it("throws on a stored spec the schema refuses", async () => {
     await expect(
       loadSourcingWorkspace(
