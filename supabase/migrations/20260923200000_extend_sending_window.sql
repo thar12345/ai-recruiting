@@ -49,8 +49,28 @@ begin
     raise exception using errcode = '55000',
       message = 'sending_window_change_policy_mismatch';
   end if;
+
+  -- Main's Sourcing activation landed between these already-authored Sending
+  -- migrations. Preserve their applied files and raise only their recorded
+  -- compatibility floors after both lineages are present.
+  if not exists (
+    select 1 from app.schema_revisions
+    where revision = '20260923041845'
+      and minimum_runtime_revision = '20260923041845'
+  ) or (
+    select pg_catalog.count(*) from app.schema_revisions
+    where revision in ('20260923050000', '20260923060000', '20260923070000')
+      and minimum_runtime_revision = '20260923020000'
+  ) <> 3 then
+    raise exception using errcode = '55000',
+      message = 'sending_window_change_schema_lineage_mismatch';
+  end if;
 end
 $preflight$;
+
+update app.schema_revisions
+set minimum_runtime_revision = '20260923041845'
+where revision in ('20260923050000', '20260923060000', '20260923070000');
 
 update app.sending_policy
 set window_start_minute = 480,

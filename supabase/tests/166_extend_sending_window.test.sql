@@ -1,5 +1,5 @@
 begin;
-select plan(4);
+select plan(5);
 
 select ok(
   exists (
@@ -8,6 +8,14 @@ select ok(
       and minimum_runtime_revision = '20260923073824'
   ),
   'the weekday window change is recorded after the combined runtime floor'
+);
+
+select is(
+  (select pg_catalog.count(*)::integer from app.schema_revisions
+    where revision in ('20260923050000', '20260923060000', '20260923070000')
+      and minimum_runtime_revision = '20260923041845'),
+  3,
+  'the merged Sending lineage retains its migrations with nondecreasing runtime floors'
 );
 
 select is(
@@ -27,6 +35,7 @@ select is(
   'only the requested weekday hours changed; the cap remains 30'
 );
 
+set local role provena_migrator;
 select is(
   (select pg_catalog.jsonb_build_object(
     'opens', window_start_at,
@@ -38,6 +47,7 @@ select is(
   '{"opens":"2026-09-25T13:00:00+00:00","closes":"2026-09-26T00:00:00+00:00"}'::jsonb,
   'the Friday window spans 9 a.m. to 8 p.m. Toronto time'
 );
+reset role;
 
 select * from finish();
 rollback;
