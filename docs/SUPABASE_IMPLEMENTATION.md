@@ -436,9 +436,9 @@ contracts. The final migration changes the lasting weekday sending window to
 09:00–20:00 Toronto time, stored as 08:00–19:00 America/Chicago, only after
 scoped calendar restoration and active sending authority have cleared. The local QA calendar and its grant remain
 private operator data and are not carried to staging.
-It also raises the recorded compatibility floors for the three already-authored
-September 23 Sending revisions after the intervening Sourcing activation was
-merged; their migration files and application data remain unchanged.
+It also raises the recorded compatibility floors for seven interleaved
+Candidate Review and Sending revisions after the independent branches merged;
+their migration files and application data remain unchanged.
 
 The earlier candidate-review checkpoint had maximum and web minimum
 `20260922004517`; its worker minimum and database compatibility floor were

@@ -1,5 +1,5 @@
 begin;
-select plan(5);
+select plan(6);
 
 select ok(
   exists (
@@ -8,6 +8,16 @@ select ok(
       and minimum_runtime_revision = '20260923073824'
   ),
   'the weekday window change is recorded after the combined runtime floor'
+);
+
+select is(
+  (select pg_catalog.count(*)::integer from app.schema_revisions
+    where revision in (
+      '20260921164625', '20260921200113',
+      '20260921221332', '20260922004517'
+    ) and minimum_runtime_revision = '20260921150000'),
+  4,
+  'the merged Candidate Review lineage retains its migrations with nondecreasing runtime floors'
 );
 
 select is(

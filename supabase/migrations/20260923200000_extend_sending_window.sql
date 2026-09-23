@@ -50,10 +50,19 @@ begin
       message = 'sending_window_change_policy_mismatch';
   end if;
 
-  -- Main's Sourcing activation landed between these already-authored Sending
-  -- migrations. Preserve their applied files and raise only their recorded
+  -- Independently authored Sending and Candidate Review revisions interleaved
+  -- after merge. Preserve their applied files and raise only their recorded
   -- compatibility floors after both lineages are present.
   if not exists (
+    select 1 from app.schema_revisions
+    where revision = '20260921150000'
+  ) or (
+    select pg_catalog.count(*) from app.schema_revisions
+    where revision in (
+      '20260921164625', '20260921200113',
+      '20260921221332', '20260922004517'
+    ) and minimum_runtime_revision = '20260920150000'
+  ) <> 4 or not exists (
     select 1 from app.schema_revisions
     where revision = '20260923041845'
       and minimum_runtime_revision = '20260923041845'
@@ -67,6 +76,13 @@ begin
   end if;
 end
 $preflight$;
+
+update app.schema_revisions
+set minimum_runtime_revision = '20260921150000'
+where revision in (
+  '20260921164625', '20260921200113',
+  '20260921221332', '20260922004517'
+);
 
 update app.schema_revisions
 set minimum_runtime_revision = '20260923041845'
