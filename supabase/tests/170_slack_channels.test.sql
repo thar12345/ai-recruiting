@@ -12,7 +12,7 @@
 --   request;
 -- - an elapsed hour on an invitation (time passing).
 begin;
-select plan(71);
+select plan(72);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -841,7 +841,7 @@ select ok(
     'lastCheckedAt', pg_catalog.transaction_timestamp(), 'remoteTeamCount', 1,
     'clientJoinedAt', pg_catalog.transaction_timestamp(), 'pendingInviteUserCount', 1,
     'permalinkChannelId', 'C0SYNCH01', 'installationTeamId', 'T0SYNTH01',
-    'remoteTeamIds', '["T0CLIENT1"]'::jsonb)
+    'remoteTeamIds', '["T0CLIENT1"]'::jsonb, 'inviteStateChangedAt', pg_catalog.transaction_timestamp())
   and pg_temp.d('cc-a') -> 'request' = pg_catalog.jsonb_build_object(
     'id', pg_temp.du('rq-a', 'request_id'), 'status', 'created', 'failureCode', null,
     'requestedName', 'provena-slack-company-a', 'createdAt', pg_catalog.transaction_timestamp())
@@ -939,8 +939,27 @@ select ok(
   and pg_temp.d('cc-a-pending') -> 'channel' ->> 'status' = 'pending'
   and pg_temp.d('cc-a-pending') -> 'channel' ->> 'installationTeamId' = 'T0SYNTH01'
   and pg_temp.d('cc-a-pending') -> 'channel' -> 'remoteTeamIds' = '[]'::jsonb
-  and (pg_temp.d('cc-a-pending') -> 'channel' ->> 'remoteTeamCount')::integer = 0,
-  'a pending channel reads its installation team and an empty remote team list');
+  and (pg_temp.d('cc-a-pending') -> 'channel' ->> 'remoteTeamCount')::integer = 0
+  and (pg_temp.d('cc-a-pending') -> 'channel' ->> 'inviteStateChangedAt')::timestamptz
+    = (select invite_last_sent_at from app.slack_channels where id = pg_temp.du('st-replace', 'slack_channel_id')),
+  'a pending channel reads its installation team, an empty remote team list, and the send as its last invitation change');
+-- An hour passes, then the client declines.
+update app.slack_channels set invite_sent_at = now() - interval '1 hour', invite_last_sent_at = now() - interval '1 hour'
+where id = pg_temp.du('st-replace', 'slack_channel_id');
+set local role provena_worker;
+insert into tr select 'ev-declined', to_jsonb(r) from private.record_slack_invite_event(
+  'T0SYNTH01', 'C0SYNCH02', 'invite_declined', null, 'T0CLIENT1', pg_temp.tid(900)) as r;
+set local role provena_web;
+insert into tr select 'cc-a-declined', private.load_company_slack_channel(pg_temp.tid(11), pg_temp.tid(1), pg_temp.tid(20));
+set local role provena_migrator;
+select ok(
+  pg_temp.dv('ev-declined', 'outcome') = 'recorded'
+  and pg_temp.d('cc-a-declined') -> 'channel' ->> 'inviteState' = 'declined'
+  and (pg_temp.d('cc-a-declined') -> 'channel' ->> 'inviteStateChangedAt')::timestamptz
+    = pg_catalog.transaction_timestamp()
+  and (pg_temp.d('cc-a-declined') -> 'channel' ->> 'inviteLastSentAt')::timestamptz
+    = pg_catalog.transaction_timestamp() - interval '1 hour',
+  'after a decline the last invitation change is the decline''s time, not the send''s');
 select ok(
   pg_temp.dv('ob-retired', 'outcome') = 'ignored_retired'
   and pg_temp.dv('ev-retired', 'outcome') = 'ignored_retired'
@@ -1027,7 +1046,7 @@ select ok(
   and pg_temp.dv('ob-extern-back', 'transitioned') = 'disconnected->connected'
   and pg_temp.dv('ob-new-back', 'transitioned') = 'disconnected->pending'
   and (select status = 'connected' from app.slack_channels where id = pg_temp.tid(60))
-  and (select status = 'pending' and invite_state = 'sent'
+  and (select status = 'pending' and invite_state = 'declined'
        from app.slack_channels where id = pg_temp.du('st-replace', 'slack_channel_id')),
   'a connected probe keeps the one installation; a healthy check with a remote team returns a joined channel to connected, and one without returns an unjoined channel to pending');
 

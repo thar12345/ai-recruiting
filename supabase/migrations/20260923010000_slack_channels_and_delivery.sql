@@ -2661,7 +2661,8 @@ as $function$
         pg_catalog.jsonb_array_length(channel_row.pending_member_user_ids_json),
       'permalinkChannelId', channel_row.channel_id,
       'installationTeamId', installation_row.team_id,
-      'remoteTeamIds', channel_row.remote_team_ids_json) as document
+      'remoteTeamIds', channel_row.remote_team_ids_json,
+      'inviteStateChangedAt', greatest(channel_row.invite_last_sent_at, channel_row.last_event_at)) as document
     from app.slack_channels as channel_row
     join company on company.id = channel_row.company_id
     left join app.slack_installations as installation_row
