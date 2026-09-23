@@ -1,6 +1,6 @@
 begin;
 
-select plan(64);
+select plan(66);
 
 select has_function('private','load_candidate_review_queue',array['uuid','uuid','uuid','uuid','uuid'],'candidate review queue function exists');
 select has_function('private','load_candidate_review_detail',array['uuid','uuid','uuid','uuid','uuid'],'candidate review detail function exists');
@@ -99,6 +99,14 @@ select id from app.sourcing_run_results where sourcing_run_id=:'review_run_id'::
 
 select is(:'review_persist_persisted_count'::integer,55,'the production ingestion door persists all 55 ranked rows');
 select is(:'review_complete_outcome'::text,'completed','the fixture run reaches completed');
+select is((select eligible_count::text||':'||scored_count::text||':'||missing_count::text
+  from private.sourcing_run_evaluation_coverage(:'review_run_id'::uuid)),
+  '55:55:0','every eligible result has one complete run-pinned evaluation');
+select is((select pg_catalog.count(*)::integer from app.candidate_evaluations ce
+  join app.sourcing_run_results rr on rr.id=ce.sourcing_run_result_id
+  where rr.sourcing_run_id=:'review_run_id'::uuid and ce.evaluation_kind='deterministic'
+    and ce.ai_run_id is null and ce.score=rr.match_score),55,
+  'the no-judgement fixture records honest deterministic scores without AI lineage');
 select is(
   (select pg_catalog.count(*)::integer from app.person_profile_snapshots
    where external_profile_id='review-person-1' and profile_schema_version=3

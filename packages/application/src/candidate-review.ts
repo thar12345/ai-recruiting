@@ -182,8 +182,9 @@ export type CandidateReviewDetail = Readonly<{
   signalScores: SourcingSignalScores;
   evaluation: null | Readonly<{
     id: string;
-    score: number;
-    tier: number;
+    evaluationKind: "judgement" | "deterministic" | "not_ranked";
+    score: number | null;
+    tier: number | null;
     rankingReason: string;
     criteria: readonly CandidateReviewCriterion[];
   }>;

@@ -1,9 +1,26 @@
 -- PRO-295: activation is a separate guarded Role transition, never a search.
 begin;
-select plan(48);
+select plan(52);
 
 select ok(exists(select 1 from app.schema_revisions where revision='20260923041845'),
   'the Role activation revision is present');
+select has_table('app','sourcing_judgement_batches',
+  'durable scoring batches have their own protected recovery table');
+select ok(not pg_catalog.has_table_privilege('provena_web',
+  'app.sourcing_judgement_batches','SELECT')
+  and not pg_catalog.has_table_privilege('provena_worker',
+  'app.sourcing_judgement_batches','INSERT')
+  and pg_catalog.has_table_privilege('provena_backup',
+  'app.sourcing_judgement_batches','SELECT'),
+  'runtime roles have no direct batch-table access and backup can export it');
+select function_privs_are('private','settle_sourcing_judgement_batch',
+  array['uuid','integer','uuid','uuid','jsonb','jsonb','text','boolean','integer','integer','bigint'],
+  'provena_worker',array['EXECUTE'],
+  'only the worker receives the batch settlement door');
+select function_privs_are('private','request_sourcing_run_rescore',
+  array['uuid','uuid','uuid','uuid','uuid','uuid','uuid'],
+  'provena_web',array['EXECUTE'],
+  'only the web runtime receives the explicit scoring repair door');
 select ok(pg_catalog.has_function_privilege('provena_web',
   'private.load_role_sourcing_activation(uuid,uuid,uuid)','EXECUTE')
   and pg_catalog.has_function_privilege('provena_web',

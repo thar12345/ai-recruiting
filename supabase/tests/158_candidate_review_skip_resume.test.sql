@@ -1,6 +1,6 @@
 begin;
 
-select plan(41);
+select plan(42);
 
 select has_function('private','load_candidate_review_queue',array['uuid','uuid','uuid','uuid','uuid','text','uuid'],'pass-aware review queue exists');
 select has_function('private','load_unfinished_candidate_review_runs',array['uuid','uuid','uuid','bigint','integer'],'unfinished review-run discovery exists');
@@ -48,6 +48,9 @@ select outcome from private.persist_sourcing_run_chunk(:'skip_job_id'::uuid,:'sk
       'trajectory',pg_catalog.jsonb_build_object('label','unknown','promotions',0,'spanMonths',null)))) order by n)
    from pg_catalog.generate_series(1,4)n));
 select outcome from private.complete_sourcing_run(:'skip_job_id'::uuid,:'skip_claim_claim_token'::uuid,4,4,null);
+select is((select eligible_count::text||':'||scored_count::text||':'||missing_count::text
+  from private.sourcing_run_evaluation_coverage(:'skip_run_id'::uuid)),
+  '4:4:0','skip fixtures use fully evaluated completed-run evidence');
 select id r1,candidacy_id c1,profile_snapshot_id p1 from app.sourcing_run_results where sourcing_run_id=:'skip_run_id'::uuid and match_rank=1 \gset
 select id r2,candidacy_id c2,profile_snapshot_id p2 from app.sourcing_run_results where sourcing_run_id=:'skip_run_id'::uuid and match_rank=2 \gset
 select id r3,candidacy_id c3,profile_snapshot_id p3,person_id person3 from app.sourcing_run_results where sourcing_run_id=:'skip_run_id'::uuid and match_rank=3 \gset

@@ -11,6 +11,7 @@ import {
   removeSourcingStrategyFilter,
   requestSourcingChatTurn,
   requestSourcingRun,
+  requestSourcingRunRescore,
   setSourcingStrategyApproval,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
@@ -26,6 +27,7 @@ import type {
   SourcingApprovalActionState,
   SourcingChatActionState,
   SourcingRunActionState,
+  SourcingRescoreActionState,
 } from "@/features/roles/sourcing-action-state";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
@@ -573,4 +575,83 @@ export async function runSourcingSearchAction(
   revalidatePath(`/roles/${input.data.roleId}/sourcing`);
   refresh();
   return runState({ status: "queued" });
+}
+
+const rescoreInputSchema = z
+  .object({
+    expectedEvaluationJobId: z.union([z.literal(""), z.uuid()]),
+    idempotencyKey: z.uuid(),
+    roleId: z.uuid(),
+    runId: z.uuid(),
+  })
+  .strict();
+
+/** Repair only the exact run's missing evaluations; the search is never repeated. */
+export async function requestSourcingRunRescoreAction(
+  _previousState: SourcingRescoreActionState,
+  formData: FormData,
+): Promise<SourcingRescoreActionState> {
+  const actor = await requireActiveMember();
+  const input = rescoreInputSchema.safeParse(
+    exactFormData(
+      formData,
+      new Set(["expectedEvaluationJobId", "idempotencyKey", "roleId", "runId"]),
+    ),
+  );
+  if (!input.success)
+    return Object.freeze({ status: "error", code: "invalid-request" });
+
+  const correlationId = randomUUID();
+  const result = await executeSourcingCommand((database) =>
+    requestSourcingRunRescore(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId,
+      expectedEvaluationJobId: input.data.expectedEvaluationJobId || null,
+      idempotencyKey: input.data.idempotencyKey,
+      roleId: input.data.roleId,
+      runId: input.data.runId,
+    }),
+  );
+  if (result === null)
+    return Object.freeze({ status: "error", code: "unavailable" });
+  if (result.outcome === "actor_forbidden") return redirect("/not-authorized");
+  if (result.outcome === "created" && result.outboxEventId !== null) {
+    scheduleCommittedOutboxWake({
+      correlationId,
+      outboxEventId: result.outboxEventId,
+    });
+  }
+  if (
+    result.outcome === "created" ||
+    result.outcome === "replayed" ||
+    result.outcome === "completed" ||
+    result.outcome === "already_complete"
+  ) {
+    revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+    revalidatePath(`/roles/${input.data.roleId}/review`);
+    refresh();
+    if (result.outcome === "created" || result.outcome === "replayed") {
+      return result.jobId === null
+        ? Object.freeze({ status: "error", code: "unavailable" })
+        : Object.freeze({
+            status: "queued",
+            jobId: result.jobId,
+            runId: input.data.runId,
+            expectedEvaluationJobId: input.data.expectedEvaluationJobId || null,
+          });
+    }
+    return Object.freeze({ status: "complete" });
+  }
+  const codes = {
+    invalid_request: "invalid-request",
+    role_not_found: "not-found",
+    role_inactive: "not-repairable",
+    run_not_found: "not-found",
+    run_active: "run-active",
+    source_unavailable: "source-unavailable",
+    not_repairable: "not-repairable",
+    conflict: "conflict",
+  } as const;
+  return Object.freeze({ status: "error", code: codes[result.outcome] });
 }

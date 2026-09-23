@@ -2714,6 +2714,14 @@ export function createDatabase(
       }
       return sourcingRun.requestSourcingRun(...arguments_);
     },
+    requestSourcingRunRescore: async (
+      ...arguments_: Parameters<SourcingRunPort["requestSourcingRunRescore"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.requestSourcingRunRescore(...arguments_);
+    },
     loadSourcingRunResultsPage: async (
       ...arguments_: Parameters<SourcingRunPort["loadSourcingRunResultsPage"]>
     ) => {
@@ -2822,27 +2830,15 @@ export function createDatabase(
       }
       return sourcingRunEvaluation.beginSourcingJudgementBatch(...arguments_);
     },
-    completeSourcingJudgementBatch: async (
+    settleSourcingJudgementBatch: async (
       ...arguments_: Parameters<
-        SourcingRunEvaluationPort["completeSourcingJudgementBatch"]
+        SourcingRunEvaluationPort["settleSourcingJudgementBatch"]
       >
     ) => {
       if (closed || options.runtime !== "worker") {
         throw new RuntimeDatabaseError();
       }
-      return sourcingRunEvaluation.completeSourcingJudgementBatch(
-        ...arguments_,
-      );
-    },
-    failSourcingJudgementBatch: async (
-      ...arguments_: Parameters<
-        SourcingRunEvaluationPort["failSourcingJudgementBatch"]
-      >
-    ) => {
-      if (closed || options.runtime !== "worker") {
-        throw new RuntimeDatabaseError();
-      }
-      return sourcingRunEvaluation.failSourcingJudgementBatch(...arguments_);
+      return sourcingRunEvaluation.settleSourcingJudgementBatch(...arguments_);
     },
     finalizeSourcingRunEvaluation: async (
       ...arguments_: Parameters<

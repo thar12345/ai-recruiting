@@ -6,7 +6,11 @@ import { test } from "./authenticated-test";
 import { describeOutreachRscRequest } from "./outreach-request";
 import { markSequenceClientReviewed } from "./outreach-fixture";
 import { readSendingIntentFootprint } from "./outreach-members-fixture";
-import { runSourcingWorkerBridge } from "./sourcing-worker-bridge";
+import {
+  runSourcingScoringRepairBridge,
+  runSourcingWorkerBridge,
+} from "./sourcing-worker-bridge";
+import { readSourcingScoringFootprint } from "./sourcing-scoring-fixture";
 import {
   createSourcingFixture,
   failQueuedSourcingRun,
@@ -325,7 +329,7 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(page.getByText("Not fully scored")).toHaveCount(0);
   });
 
-  test("keeps worker-produced profiles reviewable when the judgement batch cannot score them", async ({
+  test("recovers a partly invalid judgement batch by sending only the missing profile", async ({
     page,
     syntheticSession,
   }) => {
@@ -344,19 +348,23 @@ test.describe("the Sourcing tab's Run", () => {
       fixture.roleId,
       queuedRun.runId,
       2,
-      "failed",
+      "partial_then_success",
     );
 
     expect(workerSettlement).toMatchObject({
       evaluationFunctionId: "evaluate-sourcing-run-v1",
       forbiddenNetworkAttempts: 0,
-      judgeCalls: 1,
-      judgementScenario: "failed",
+      judgeCalls: 2,
+      judgeRequestSizes: [2, 1],
+      judgementScenario: "partial_then_success",
       runId: queuedRun.runId,
       status: "completed",
     });
+    const footprint = await readSourcingScoringFootprint(queuedRun.runId);
+    expect(footprint.rows).toHaveLength(2);
+    expect(footprint.rows.every((row) => row.evaluationId !== null)).toBe(true);
     await page.reload();
-    await expect(page.getByText("Not fully scored")).toHaveCount(2);
+    await expect(page.getByText("Not fully scored")).toHaveCount(0);
 
     await page.getByRole("link", { name: "Review · 2 remaining" }).click();
     await expect(
@@ -364,10 +372,189 @@ test.describe("the Sourcing tab's Run", () => {
     ).toBeFocused();
     await expect(
       page.getByText(review.evidence.judgementUnavailable),
-    ).toBeVisible();
+    ).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: review.approval.approve }),
     ).toBeEnabled();
+  });
+
+  test("exhausted scoring stays incomplete until a Member retries the same run", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    test.setTimeout(180_000);
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedRole(
+      page,
+      fixture.roleId,
+      fixture.memberId,
+      rankedSpec,
+      "Company set: Notion (high); Sold to finance teams (medium)",
+    );
+    await requestRun(page);
+    const queuedRun = await readNewestSourcingRunIdentity(fixture.roleId);
+    const exhausted = await runSourcingWorkerBridge(
+      fixture.roleId,
+      queuedRun.runId,
+      2,
+      "partial_exhausted",
+    );
+    expect(exhausted).toMatchObject({
+      judgeCalls: 3,
+      judgeRequestSizes: [2, 1, 1],
+      searchCalls: 1,
+      status: "failed",
+    });
+    const before = await readSourcingScoringFootprint(queuedRun.runId);
+    expect(before.runStatus).toBe("failed");
+    expect(before.rows).toHaveLength(2);
+    expect(before.rows.every((row) => row.eligibility === "eligible")).toBe(
+      true,
+    );
+    expect(before.rows.filter((row) => row.evaluationId !== null)).toHaveLength(
+      1,
+    );
+    expect(before.searchOutboxIds).toHaveLength(1);
+    expect(before.evaluationJobs).toHaveLength(1);
+    expect(before.evaluationOutbox.map((row) => row.recordId)).toEqual([
+      before.evaluationJobs[0]!.id,
+    ]);
+    const publicationBefore = await readReviewPublicationFootprint(
+      fixture.roleId,
+    );
+    expect(publicationBefore.batches).toBe(0);
+    expect(publicationBefore.memberships).toEqual([]);
+    expect(publicationBefore.publicationOutbox).toEqual([]);
+
+    await page.reload();
+    await expect(
+      page.getByText("Scoring incomplete", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("1 of 2 candidates fully scored", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Ready to publish", { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: "Review · 2 remaining" }),
+    ).toHaveCount(0);
+    const retry = page.getByRole("button", { name: "Retry scoring" });
+    await expect(retry).toBeEnabled();
+    const beforeScreenshot = testInfo.outputPath(
+      "synthetic-sourcing-scoring-incomplete.png",
+    );
+    await page.screenshot({ path: beforeScreenshot, fullPage: true });
+    await testInfo.attach("synthetic-sourcing-scoring-incomplete", {
+      path: beforeScreenshot,
+      contentType: "image/png",
+    });
+    await page.setViewportSize({ width: 320, height: 900 });
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+    await expectNoAccessibilityViolations({
+      attachmentName: "synthetic-sourcing-scoring-retry-320-axe",
+      page,
+      testInfo,
+    });
+    const phoneScreenshot = testInfo.outputPath(
+      "synthetic-sourcing-scoring-incomplete-320.png",
+    );
+    await page.screenshot({ path: phoneScreenshot, fullPage: true });
+    await testInfo.attach("synthetic-sourcing-scoring-incomplete-320", {
+      path: phoneScreenshot,
+      contentType: "image/png",
+    });
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    const response = page.waitForResponse(
+      (item) =>
+        item.request().method() === "POST" &&
+        new URL(item.url()).pathname.endsWith("/sourcing"),
+    );
+    await retry.focus();
+    await expect(retry).toBeFocused();
+    await retry.press("Enter");
+    expect((await response).ok()).toBe(true);
+    await expect(retry).toHaveCount(0);
+    await expect(
+      page.getByText("Scoring candidates…", { exact: true }),
+    ).toBeVisible();
+    const scoringScreenshot = testInfo.outputPath(
+      "synthetic-sourcing-scoring-repair-pending.png",
+    );
+    await page.screenshot({ path: scoringScreenshot, fullPage: true });
+    await testInfo.attach("synthetic-sourcing-scoring-repair-pending", {
+      path: scoringScreenshot,
+      contentType: "image/png",
+    });
+    const queuedRepair = await readSourcingScoringFootprint(queuedRun.runId);
+    expect(queuedRepair.evaluationJobs).toHaveLength(2);
+    const repairJob = queuedRepair.evaluationJobs.at(-1);
+    expect(repairJob?.id).toBeDefined();
+    expect(queuedRepair.evaluationOutbox.map((row) => row.recordId)).toEqual([
+      before.evaluationJobs[0]!.id,
+      repairJob!.id,
+    ]);
+    expect(queuedRepair.rows).toEqual(before.rows);
+    expect(queuedRepair.searchOutboxIds).toEqual(before.searchOutboxIds);
+    const repaired = await runSourcingScoringRepairBridge(
+      fixture.roleId,
+      queuedRun.runId,
+      repairJob!.id,
+    );
+    expect(repaired).toMatchObject({
+      evaluationJobId: repairJob!.id,
+      forbiddenNetworkAttempts: 0,
+      judgeCalls: 1,
+      judgeRequestSizes: [1],
+      resultIds: before.rows.map((row) => row.resultId),
+      profileSnapshotIds: before.rows.map((row) => row.profileSnapshotId),
+      searchCalls: 0,
+      status: "completed",
+    });
+    const after = await readSourcingScoringFootprint(queuedRun.runId);
+    expect(after.runStatus).toBe("completed");
+    expect(after.rows.map((row) => row.resultId)).toEqual(
+      before.rows.map((row) => row.resultId),
+    );
+    expect(after.rows.map((row) => row.profileSnapshotId)).toEqual(
+      before.rows.map((row) => row.profileSnapshotId),
+    );
+    expect(after.searchOutboxIds).toEqual(before.searchOutboxIds);
+    for (const prior of before.rows.filter(
+      (row) => row.evaluationId !== null,
+    )) {
+      expect(
+        after.rows.find((row) => row.resultId === prior.resultId)?.evaluationId,
+      ).toBe(prior.evaluationId);
+    }
+    expect(after.rows.every((row) => row.evaluationId !== null)).toBe(true);
+    expect(await readReviewPublicationFootprint(fixture.roleId)).toEqual(
+      publicationBefore,
+    );
+    await page.reload();
+    await expect(
+      page.getByRole("link", { name: "Review · 2 remaining" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("2 of 2 candidates fully scored", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Retry scoring" }),
+    ).toHaveCount(0);
+    const repairedScreenshot = testInfo.outputPath(
+      "synthetic-sourcing-scoring-repaired.png",
+    );
+    await page.screenshot({ path: repairedScreenshot, fullPage: true });
+    await testInfo.attach("synthetic-sourcing-scoring-repaired", {
+      path: repairedScreenshot,
+      contentType: "image/png",
+    });
   });
 
   test("stops polling once the run reaches a terminal state", async ({

@@ -578,12 +578,17 @@ export function createCandidateReviewRepository(
           if (
             !rec(d.evaluation) ||
             id(d.evaluation.id) === null ||
-            num(d.evaluation.score) === null ||
-            num(d.evaluation.score)! < 0 ||
-            num(d.evaluation.score)! > 100 ||
-            !Number.isSafeInteger(d.evaluation.tier) ||
-            (d.evaluation.tier as number) < 1 ||
-            (d.evaluation.tier as number) > 3 ||
+            !["judgement", "deterministic", "not_ranked"].includes(
+              String(d.evaluation.evaluationKind),
+            ) ||
+            (d.evaluation.evaluationKind === "not_ranked"
+              ? d.evaluation.score !== null || d.evaluation.tier !== null
+              : num(d.evaluation.score) === null ||
+                num(d.evaluation.score)! < 0 ||
+                num(d.evaluation.score)! > 100 ||
+                !Number.isSafeInteger(d.evaluation.tier) ||
+                (d.evaluation.tier as number) < 1 ||
+                (d.evaluation.tier as number) > 3) ||
             string(d.evaluation.rankingReason, 4000) === null ||
             !Array.isArray(d.evaluation.criteria) ||
             d.evaluation.criteria.length > 50
@@ -620,8 +625,11 @@ export function createCandidateReviewRepository(
           }
           evaluation = Object.freeze({
             id: d.evaluation.id as string,
-            score: num(d.evaluation.score)!,
-            tier: d.evaluation.tier as number,
+            evaluationKind: d.evaluation.evaluationKind as
+              "judgement" | "deterministic" | "not_ranked",
+            score:
+              d.evaluation.score === null ? null : num(d.evaluation.score)!,
+            tier: d.evaluation.tier as number | null,
             rankingReason: d.evaluation.rankingReason as string,
             criteria: Object.freeze(decodedCriteria),
           });
