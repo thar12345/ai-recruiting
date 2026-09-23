@@ -303,8 +303,8 @@ describe("web server environment", () => {
       for (const appOrigin of [
         "http://127.0.0.1:3099",
         "http://127.0.0.1:3103",
-        "http://localhost:3100",
-        "http://127.0.0.2:3100",
+        "http://localhost:3101",
+        "http://127.0.0.2:3101",
         "https://127.0.0.1:3100",
         "http://127.0.0.1:3100/",
       ]) {
