@@ -257,3 +257,40 @@ remain uncompleted.
   recoverable beyond seven days while reply capture stays bounded; its decision
   suite passed 84 assertions. A final clean replay is running. No SLK-09 PR or
   merge yet.
+
+## 2026-09-23 — final decision replay and next consumers
+
+- The clean final SLK-09 replay passed all 225 migrations. The new old-card
+  recovery assertion initially advanced the test clock fourteen days before
+  the existing one-second polling rotation proof. Independent review confirmed
+  the failure was test ordering; `30d9275b4` preserves monotonic time. All 335
+  assertions in the six selected suites now pass on private port 55832. This
+  includes the 84-assertion decisions suite and the Role Brain suite matched
+  by the `17*` glob. A fresh `pnpm check` at `30d9275b4` completed with exit
+  zero: 2,835 web tests, 709 workflow tests and both builds passed.
+- SLK-10 source `ef64d905e` passed 99 focused tests. A final cross-lane review
+  found that successful decisions lacked the required deferred outbox wake;
+  reviewed fix `7818d5257` adds it with commit/refusal/failure tests.
+- SLK-12 source `d267d4bf7` and browser coverage `8394ac17d` are independently
+  reviewed and committed. 105 web/catalog and four worker tests, scoped
+  typechecks and lint pass. Shared registration, full check, actual browser
+  evidence and stacked PR remain lead work. Linear PRO-285 and PRO-287 record
+  these limits; neither gate is claimed complete.
+
+## 2026-09-23 — current takeover continuation
+
+- #557 advanced to current main in reviewed merge `3a98c9533` and was pushed;
+  both required current-head checks are running. GitHub refused the prior
+  merge while its head lagged main, and no protection was bypassed.
+- #568's current-head Verify found one critical axe `button-name` finding on
+  the Withdraw dialog's default close icon. Reviewed fix `7803ffc70` removes
+  that redundant control; the named Cancel action remains. Focused tests and
+  full `pnpm check` passed with Node 24.19.0; exact-head CI is running.
+- The SLK-09 final `pnpm check` passed with exit zero. SLK-10's missing
+  after-commit IDs-only wake fix is independently reviewed and committed as
+  `7818d5257`; its full check and stacked PR remain. Independent SLK-11 review
+  found four thread-capture edge cases; the lane is fixing them before commit.
+- The narrow local HG-1 callback gateway remains unexposed. Explicit owner
+  approval was requested after the earlier automatic approval-review rejection.
+  No sandbox invitation, client card, hosted activation or candidate email was
+  sent in this continuation.

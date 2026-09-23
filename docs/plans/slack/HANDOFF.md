@@ -68,17 +68,33 @@ and two exact Prisma comparisons passed on 55832. Full `pnpm check` passed
 at `1417126d2`, then again at `53801930e` after the reviewed worker identity
 reads and channel decoder correction. Reviewed SQL-only followup `cba06e3a7`
 keeps decided cards with missing update receipts recoverable beyond seven days;
-reply capture remains bounded to the last seven days. Its scoped SQL tests pass,
-and a final clean replay is running before the SLK-09 PR. Corrected Pass remains
-unsupported pending the owner.
+reply capture remains bounded to the last seven days. A fresh clean replay
+passed all 225 migrations. The final selected SQL run passed 335 assertions
+after reviewed test-only correction `30d9275b4` kept its simulated polling
+clock monotonic. A fresh `pnpm check` completed with exit zero at
+`30d9275b4`: 2,835 web tests, 709 workflow tests and both builds passed.
+Corrected Pass remains unsupported pending the owner.
 
 SLK-10/11/12 now run in parallel from the reviewed `88c046dfe` base:
 `provena-slack10-ingress` / `feat/slack-10-ingress`,
 `provena-slack11-threads` / `feat/slack-11-threads`, and
 `provena-slack12-tasks` / `feat/slack-12-tasks`. PRO-285/286/287 are In Progress.
-They must receive the final SLK-09 head before integration. Root owns shared
-worker registration/composition reconciliation. No new provider consumer is
-merged or activated yet.
+SLK-10 is committed at `ef64d905e` with 99 focused tests passing; its missing
+after-commit outbox wake is independently reviewed and committed at `7818d5257`.
+SLK-12 is committed at `d267d4bf7` and `8394ac17d`; independent review, 105
+web/catalog tests and four worker tests pass. SLK-11 implementation and focused
+verification continue. These lanes must receive the final SLK-09 head before
+integration. Root owns shared worker registration/composition reconciliation.
+No new provider consumer is merged or activated yet.
+
+The current takeover resumed the train: #557 was merged forward to current
+main and pushed at `3a98c9533`; its two exact-head checks are running. #568's
+browser accessibility failure was traced to the unnamed default close icon in
+the Withdraw dialog. Reviewed fix `7803ffc70` removes that redundant control,
+and a fresh `pnpm check` passed; exact-head CI is running. No PR in the train
+has merged. The isolated HG-1 callback tunnel remains unexposed while the owner
+answers the explicit approval question after the earlier automatic review
+rejection.
 
 HG rig `/private/tmp/provena-slack-hg-rig` (`chore/slack-hg-rig`, `06b2df22`)
 uses private Supabase project `provena-slack-hg` on 55920–55924, web/workflows
