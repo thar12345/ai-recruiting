@@ -99,6 +99,9 @@ test("a historical completed Draft run becomes reviewable through explicit activ
     name: sourcing.activation.activate,
   });
   await expect(activate).toBeEnabled();
+  await expect(
+    page.getByRole("link", { name: "Review · 3 remaining" }),
+  ).toBeVisible();
   const draftDesktop = testInfo.outputPath(
     "synthetic-sourcing-draft-desktop.png",
   );
@@ -187,8 +190,20 @@ test("a historical completed Draft run becomes reviewable through explicit activ
   });
   await page.reload();
   await expect(
-    page.getByText(role.header.status.active, { exact: true }),
-  ).toBeVisible();
+    page.getByRole("heading", { name: review.finish.pendingCompleteTitle }),
+  ).toBeFocused();
+  await expect(
+    page.getByRole("link", { name: "Review skipped (1)" }),
+  ).toHaveAttribute(
+    "href",
+    `/roles/${fixture.roleId}/review?run=${queued.runId}&pass=skipped`,
+  );
+  expect(await readRoleActivationFootprint(fixture.roleId)).toEqual({
+    status: "active",
+    runCount: before.runCount,
+    searchJobs: before.searchJobs,
+    activationAudits: 1,
+  });
   await expectNoAccessibilityViolations({
     attachmentName: "historical-sourcing-review-320-axe",
     page,

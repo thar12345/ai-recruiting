@@ -312,7 +312,18 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
   });
   await page.reload();
   await expect(
-    page.getByText(role.header.status.active, { exact: true }),
-  ).toBeVisible();
-  await expect(page.getByText("1 remaining", { exact: false })).toBeVisible();
+    page.getByRole("heading", { name: review.finish.pendingCompleteTitle }),
+  ).toBeFocused();
+  await expect(
+    page.getByRole("link", { name: "Review skipped (1)" }),
+  ).toHaveAttribute(
+    "href",
+    `/roles/${roleId}/review?run=${queued.runId}&pass=skipped`,
+  );
+  expect(await readRoleActivationFootprint(roleId)).toMatchObject({
+    status: "active",
+    runCount: 1,
+    searchJobs: 1,
+    activationAudits: 1,
+  });
 });
