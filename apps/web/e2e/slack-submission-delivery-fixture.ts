@@ -126,8 +126,8 @@ export async function setDeliveryFixtureState(
         from app.submissions s join app.slack_channels c on c.id=$3::uuid join app.slack_installations i on i.id=c.slack_installation_id where s.id=$1::uuid`,
         [fixture.submissionId, conversationId, fixture.channelId, messageTs],
       );
-      await owner.query(
-        `update app.submissions set status='pending',delivery_channel_id=$2::uuid,slack_channel_id=$2::uuid,slack_conversation_id=$3::uuid,slack_message_external_id=$4::text,posted_at=now()-interval '2 days',transcript_posted_at=null,delivery_hold_reason=null,delivery_last_error=null,delivery_lease_expires_at=null,card_permalink=$5::text,lock_version=lock_version+1 where id=$1::uuid`,
+      const posted = await owner.query<{ candidacy_id: string }>(
+        `update app.submissions set status='pending',delivery_channel_id=$2::uuid,slack_channel_id=$2::uuid,slack_conversation_id=$3::uuid,slack_message_external_id=$4::text,posted_at=now()-interval '2 days',transcript_posted_at=null,delivery_hold_reason=null,delivery_last_error=null,delivery_lease_expires_at=null,card_permalink=$5::text,lock_version=lock_version+1 where id=$1::uuid returning candidacy_id`,
         [
           fixture.submissionId,
           fixture.channelId,
@@ -136,6 +136,22 @@ export async function setDeliveryFixtureState(
           permalink,
         ],
       );
+      const candidacyId = posted.rows[0]?.candidacy_id;
+      if (candidacyId === undefined)
+        throw new Error("Synthetic posted submission missing.");
+      // Real card settlement makes this transition before a client decision.
+      const transition = await owner.query<{ outcome: string }>(
+        `select outcome from private.transition_candidate(
+          $1::uuid,'submitted'::app.candidate_pipeline_state,'system'::app.actor_kind,
+          null,null,null,null,'submission',$2::uuid,null,null,now(),$3::uuid,null,'{}'::jsonb)`,
+        [candidacyId, fixture.submissionId, randomUUID()],
+      );
+      if (
+        !["transitioned", "already_applied"].includes(
+          transition.rows[0]?.outcome ?? "",
+        )
+      )
+        throw new Error("Synthetic posted candidacy transition refused.");
     } else {
       await owner.query(
         `update app.submissions set status=$2::app.submission_status,delivery_channel_id=$3::uuid,delivery_hold_reason=$4::text,delivery_last_error=$5::text,delivery_lease_expires_at=null,lock_version=lock_version+1 where id=$1::uuid`,
