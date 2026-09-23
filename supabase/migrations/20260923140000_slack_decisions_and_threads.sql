@@ -1100,7 +1100,9 @@ begin
     select s.id,s.slack_thread_last_listed_at from app.submissions s
     join app.conversations c on c.id=s.slack_conversation_id
     join app.slack_channels ch on ch.id=s.delivery_channel_id
-    where s.status='pending' or greatest(c.last_message_at,s.decided_at)>=p_now-interval '7 days'
+    where s.status='pending'
+      or (s.status in ('approved','passed') and s.decision_card_updated_at is null)
+      or greatest(c.last_message_at,s.decided_at)>=p_now-interval '7 days'
     order by s.slack_thread_last_listed_at nulls first,s.id
     limit p_limit for update of s skip locked
   ), stamped as (

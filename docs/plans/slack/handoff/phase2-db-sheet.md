@@ -139,9 +139,11 @@ receipt. The SLK07 four-argument withdrawal marker remains unchanged.
 
 Thread list returns `{schemaVersion:1, rows:[{submissionId, connectionId,
 channelId, threadTs, status, decision: Decision|null, cardUpdatedAt:string|null}]}`.
-Bound 1..100; pending cards or activity/decision in preceding seven days, never
-listed first then oldest last-handed-out time for fairness. Sensitive content is
-reloaded inside worker steps.
+Bound 1..100; pending cards, activity/decision in the preceding seven days, or
+approved/passed cards still missing their decision-card update receipt. Missing
+receipts remain eligible regardless of age; reply capture stays bounded to the
+preceding seven days. Never listed first, then oldest last-handed-out time for
+fairness. Sensitive content is reloaded inside worker steps.
 Chase returns `{schemaVersion:1, raisedCount}`; bound 1..100.
 
 Internal (no runtime execute grant):
