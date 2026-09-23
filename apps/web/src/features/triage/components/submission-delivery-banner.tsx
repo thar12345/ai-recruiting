@@ -265,7 +265,7 @@ export function SubmissionDeliveryBanner({
                 <DialogTrigger render={<Button size="sm" variant="outline" />}>
                   {t("withdraw")}
                 </DialogTrigger>
-                <DialogContent>
+                <DialogContent showCloseButton={false}>
                   <DialogHeader>
                     <DialogTitle>
                       {t("withdrawTitle", { candidate })}
