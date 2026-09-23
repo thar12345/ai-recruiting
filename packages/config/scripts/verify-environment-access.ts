@@ -89,6 +89,10 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 ]);
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
+  [
+    "apps/web/e2e/slack-phase1-journey-fixture.ts",
+    new Set(["cwd", "execPath"]),
+  ],
   ["scripts/operators/scoped-sending-health.test.ts", new Set(["execPath"])],
   [
     "scripts/operators/scoped-sending-health.ts",
@@ -408,6 +412,10 @@ function expectedNames(
 }
 
 const expectedDirectReads = new Map<string, ReadonlySet<string>>([
+  [
+    "packages/config/src/provider-free-test.ts",
+    new Set(["CI", "GITHUB_ACTIONS"]),
+  ],
   [
     "packages/config/src/scoped-sending-health.ts",
     new Set([

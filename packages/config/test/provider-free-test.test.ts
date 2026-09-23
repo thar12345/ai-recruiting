@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   PROVIDER_FREE_TEST_ENVIRONMENT_POLICY,
   PROVIDER_FREE_TEST_OVERRIDES,
   providerFreeTestEnvironment,
+  providerFreeGithubCi,
   providerFreeTestPolicyCovers,
 } from "../src/provider-free-test.ts";
 import {
@@ -85,5 +86,23 @@ describe("provider-free test environment", () => {
     expect(parsed.slackClientApprovalEnabled).toBe(false);
     expect(parsed.slackBotToken).toBeUndefined();
     expect(inherited.SLACK_BOT_TOKEN).toBe("synthetic-slack-bot-token");
+  });
+});
+
+describe("disposable GitHub runner admission", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it("requires both exact GitHub Actions and CI markers", () => {
+    for (const [ci, github, allowed] of [
+      [undefined, undefined, false],
+      ["true", undefined, false],
+      [undefined, "true", false],
+      ["1", "true", false],
+      ["true", "false", false],
+      ["true", "true", true],
+    ] as const) {
+      vi.stubEnv("CI", ci);
+      vi.stubEnv("GITHUB_ACTIONS", github);
+      expect(providerFreeGithubCi()).toBe(allowed);
+    }
   });
 });

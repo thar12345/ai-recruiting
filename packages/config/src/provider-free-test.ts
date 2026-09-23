@@ -95,3 +95,8 @@ export function providerFreeTestEnvironment(
     ...PROVIDER_FREE_TEST_OVERRIDES,
   };
 }
+
+/** The default Supabase ports belong only to the disposable GitHub CI runner. */
+export function providerFreeGithubCi(): boolean {
+  return process.env.CI === "true" && process.env.GITHUB_ACTIONS === "true";
+}
