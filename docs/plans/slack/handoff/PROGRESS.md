@@ -383,3 +383,261 @@ remain uncompleted.
   unfinished. The owner approved signing the Warp account out and requesting
   a Thar Test sign-in code to continue the check. No real client or candidate
   message was sent, and no hosted activation occurred.
+
+## 2026-09-23 20:41 UTC — live continuation checkpoint
+
+- #557 merged. #563/#564 exact-head Database foundation passed; Verify browser
+  runs remain active, so the approved merge train remains paused before #563.
+  #565 `a68083b12` is pushed after full check; #566 `c23158a1d` is rerunning
+  full check after a focused retry cleared one slow existing web test.
+- #572 SLK-09 `ea185a073` has Database foundation green and Verify active.
+  #573 SLK-10 `31bdad709` is in review with PRO-285 after full check and
+  private SQL 208/208. #574 SLK-11 `5ecae8de4` is in review with PRO-286
+  after full check. SLK-12 `f732efc33` is in full check; SLK-13
+  `f5dd57c05` has final stack merge committed and offline dependencies
+  installed.
+- HG-1 bot removal returned OS7 after the owner-controlled work account
+  joined the private channel and the bot left. The owner-side UI re-added
+  Provena (spike), and Check again restored OS5 Connected with the private
+  database row connected/no health reason. Evidence:
+  `hg1-os7-bot-removed.png`, `hg1-os5-restored-after-bot-readd.png` in the
+  private evidence directory. Gate-off OS9/OS35 passed earlier. The final
+  replacement-channel click is pending explicit approval for a second private
+  channel and Thar Test invitation. Linear PRO-278 has these checkpoints.
+
+## 2026-09-23 20:54 UTC — phase-zero merge and retarget
+
+- #563 merged as `66cc1acff` after exact-head Verify and Database foundation
+  succeeded. PRO-272/273 are Done with PR/check/merge completion records.
+- #564 automatically retargeted to main. The old exact-head jobs were created
+  against its former base, so reviewed merge `97131a882` records new main
+  as a second parent with an identical source tree; it was pushed for fresh
+  CI. #565/#566 are locally green and pushed at `a68083b12`/`c23158a1d`,
+  awaiting this retarget's propagation.
+- #575 SLK-12 is open on #574 and PRO-287 is In Review after full check.
+  SLK-13's `7011397f8` adds its correction Server Action to both security
+  inventories after independent review and focused tests; full check runs.
+
+## 2026-09-23 21:07 UTC — HG-1 replacement and exact-head stack
+
+- HG-1 replacement created private `provena-warp-hg1-2` in Provena Spike and
+  invited only owner-controlled Thar Test. The product showed Waiting; the old
+  channel is retired in the isolated database and remains visible in Slack.
+  Evidence: `hg1-replacement-waiting.png` and
+  `hg1-old-channel-still-visible.png`. The Warp owner add-person invitation
+  remains provider-reported `sent` but is absent from that owner's Slack
+  Invitations list, so that item is **unverified**, not a pass. PRO-278 has the
+  checkpoint. No hosted activation or real client/candidate message occurred.
+- #564 `97131a882` exact-head Database foundation and Verify remain active
+  following #563's merge. #565 `26de375e6`, #566 `9a6d72efa`, and #568
+  `c126db28c` carry independently reviewed retarget merges and have fresh
+  CI. #568's private migration replay and pgTAP passed 328 assertions; full
+  `pnpm check` passed. #569's exact #568 retarget was independently reviewed
+  and committed as `7d87ab2a0`; full check and push are next.
+- #575 and #576 are in review after full checks. #573's Verify rerun addresses
+  an unrelated existing colour-policy timeout without changing source.
+- The isolated rig now has a fresh synthetic Company `warp-hg1-reset` with no
+  channel. Its browser is at the step-1 Connect dialog, channel name prefilled
+  and owner-controlled Thar Test address entered but **not submitted**;
+  `hg1-step1-reset.png` records this. Existing channels and evidence remain.
+  The temporary ngrok tunnel and narrow callback gateway were stopped after
+  the sandbox checks; the isolated local web/workflow rig stays available.
+
+## 2026-09-23 21:20 UTC — phase-2 CI repair and phase-3 lanes
+
+- #564's fresh exact-head Database foundation passed; Verify is in browser
+  tests. #569 retarget `7d87ab2a0` passed full `pnpm check`, was pushed, and
+  has fresh Verify/Database jobs running.
+- #572 Verify found an unnamed close control in the Withdraw dialog. The
+  one-line `showCloseButton={false}` fix was independently reviewed, its focused
+  component suite passed 7/7, and it was committed as `cacf4b659`. Full
+  `pnpm check` runs before push and fresh CI.
+- SLK-14 has a separate `/private/tmp/provena-slack14-acceptance` worktree
+  from #576. Its provider-free phase-2 Playwright journey and fake runner are
+  uncommitted, independently reviewed, and await focused validation/full check
+  and CI browser evidence. SLK-15 has a separate
+  `/private/tmp/provena-slack15-intro` migration/worker worktree. SLK-16 has
+  a separate `/private/tmp/provena-slack16-intro` web UI worktree; its focused
+  reply composer/action tests passed 87/87, with typecheck waiting for the
+  SLK-15 `introSentAt` and scheduling URL thread read contract.
+- #572's accessibility head was pushed, but GitHub attached no checks because
+  #569's new exact head made its stacked PR merge-conflicting. The #569 → #572
+  forward merge is being staged and independently reviewed. The one-line fix
+  was already carried, through reviewed merges, to #573 `9a071688c`, #574
+  `1c65f2054`, #575 `b9a548f33`, and #576 `ec9ca243a`; these branches will
+  absorb #572's final exact-head merge and rerun checks before integration.
+
+## 2026-09-23 21:30 UTC — current integration gates
+
+- #564 and #568 exact-head Database foundation checks passed; their Verify
+  jobs remain in browser tests. #569 exact-head Database foundation passed;
+  Verify remains active. No successor was merged on an older head.
+- #573's exact `9a071688c` local `pnpm check` passed, including both builds.
+  Its push is held until #572's conflict resolution has a final reviewed head.
+- #572's #569 forward merge has eleven resolved conflicts, primarily schema
+  inventory revisions. Focused database, provision and compatibility tests
+  pass; a private migration rehearsal is in progress. The monotone schema
+  floor must remain `20260923073824` while retaining SLK-09's
+  `20260923140000` migration. Independent staged-diff review, full check,
+  push and fresh CI remain.
+- SLK-14's preliminary full check passed (2,906 web and 735 workflow tests,
+  both builds). Its exact #576 `ec9ca243a` merge was independently reviewed:
+  the only staged change was the accessible Withdraw dialog. Final full check,
+  own diff review/commit and stacked PR remain.
+- SLK-15's unique private rig on 55836 replayed all existing migrations and
+  Slack/Triage pgTAP passed 368 assertions. Core application, worker and web
+  typechecks pass; private intro SQL tests and full check remain. SLK-16's
+  fixed intro template no longer displays Triage's separate composed closing
+  or a Discard control; its focused composer test passes. Its contracts and
+  complete UI checks await the SLK-15 branch.
+- #572's reviewed upstream merge was committed as `f1c55cfce`, but its full
+  check caught a missed incoming sourcing export block in
+  `packages/application/src/index.ts`. The lane is restoring those upstream
+  exports and will re-review before push. #573 staged and independently
+  reviewed that exact upstream merge as `fb8f95f95`, but is held locally and
+  must absorb the corrected #572 head before its final check or push.
+- SLK-15 found that Submit handles/closes the Triage thread and the ordinary
+  Reply SQL claim refuses handled threads. The intro needs its own exact
+  approved, unsent claim and read eligibility, while ordinary Reply remains
+  closed; pgTAP must prove both. SLK-16 will consume the dedicated fact rather
+  than deriving intro permission from the Reply button.
+- SLK-15's handled-thread test then found that the worker claim also refused
+  queued intros as `thread_closed`. The lane is adding an intro-only claim gate
+  that rechecks exact approval and pending intro immediately before provider
+  delivery, plus recovery composition that preserves the frozen template body
+  verbatim. Ordinary reply claims stay closed; private tests are running.
+
+## 2026-09-23 21:38 UTC — stacked corrections and phase-2 acceptance PR
+
+- #572's reviewed sourcing export correction is `824e179f9` on top of
+  `f1c55cfce`; focused typechecks passed and the repeated full check has all
+  tests green, with builds outstanding. No push/current-head CI yet.
+- #573 absorbed both exact #572 commits through independently reviewed
+  merges `fb8f95f95` and `a7e5a2fdc`; its full check is running. #574
+  absorbed exact #573 as reviewed `6902d992a`; #575 absorbed exact #574 as
+  reviewed `1bbc13d51`; #576 absorbed exact #575 as reviewed `73979408b`.
+  Full checks, pushes and fresh CI are still required on #574–#576.
+- SLK-14 full `pnpm check` passed at `5be7d0c46` (2,906 web / 735 workflow
+  tests and both builds). [PR #577](https://github.com/provena-eng/provena-os/pull/577)
+  is stacked on #576; PRO-290 is In Review. Its provider-free browser journey
+  awaits exact-head CI. The branch must still absorb #576's new head, receive
+  independent review, rerun checks and push before that CI is final.
+- SLK-15's private 55836 rig replayed 226 migrations; focused pgTAP 174
+  passed 85/85, including handled-thread intro request/claim, ordinary Reply
+  refusal, ambiguous pending state and confirmed recovery to Introduced.
+  `thread.actionRow.introSendEligible` is the dedicated approval/task/unsent
+  read fact; UI combines it with the existing send health facts. SLK-16 now
+  uses that fact through an intro-specific button decision.
+- #572 exact `824e179f9` and #573 exact `a7e5a2fdc` passed full
+  `pnpm check` and were pushed. Fresh exact-head GitHub jobs are queued/running;
+  prior checks do not count. #574 `6902d992a` and #575 `1bbc13d51` are in
+  full local check. #576 `73979408b` is reviewed and awaits its full check.
+- SLK-15 found and fixed the effective-decision case: original Pass history
+  remains, while a later correction to Approve grants intro eligibility.
+  A narrow correction fence refuses Approve→Pass while an intro send is
+  queued, claimed or ambiguous, because provider delivery may still occur;
+  it remains allowed before queue and after demonstrable refusal/failure.
+  Private pgTAP/replay and independent review are outstanding.
+- SLK-16 now treats intro send failures and uncertainty separately: queued or
+  ambiguous sends do not offer a duplicate composer; a demonstrably failed
+  intro can reopen with its saved body; unknown outcome stays closed. Focused
+  lint passed; thread-level tests await SLK-15's final read contract.
+- #574 exact `6902d992a` and #575 exact `1bbc13d51` passed full
+  `pnpm check` and are pushed with fresh Verify/Database CI. #576's
+  `73979408b` full check remains active. #577 absorbed that #576 head in a
+  reviewed merge `3bb44bd2a`; full check passed (2,918 web / 737 workflow
+  tests, both builds) and it is pushed with fresh CI. It remains based on
+  #576. These checks are provisional until each predecessor retargets after
+  merge; require new exact-head checks at each merge-train step.
+- #576 exact `73979408b` subsequently passed full `pnpm check` and was
+  pushed; fresh Verify/Database CI attached. #577's reviewed `3bb44bd2a`
+  is also pushed and has CI attached. #564's Database foundation is green,
+  Verify continues in its long browser step; the prior successful #563
+  browser step took 33m16s, so no stall is inferred from elapsed time alone.
+- SLK-15 private replay has 226 migrations and Slack suites 170–174 green
+  354/354; foundation 01–02 green 91/91. Its broad check found only a pinned
+  refusal-vocabulary test missing two intro codes, corrected with 58 focused
+  tests green; the full check is rerunning. The final branch must absorb exact
+  #577 `3bb44bd2a` and receive independent review before commit and PR.
+- The SLK-15 pre-stack full check passed both builds. It staged exact #577
+  `3bb44bd2a` and resolved seven additive shared inventory/docs conflicts;
+  integrated schema head is `20260923160000`, runtime minima are the intro
+  head, and the schema floor remains `20260923140000`. A 227-migration private
+  replay and independent review are active. The reviewer found one duplicate
+  `isIntro` SQL alias for correction before commit.
+- Preliminary independent SLK-16 UI review found a failed intro could expose
+  generic Edit and resend and lose `intro=true`. The UI now suppresses that
+  generic action for intro sends, reopens a demonstrably failed intro with its
+  saved body, and reports the body as retained even on a handled thread.
+  Thread-level auto-open/queued/ambiguous/retry/later-reply tests remain.
+- SLK-15 independent migration review found an archive race: an approved
+  intro queued before Role archive could still claim/send because the intro
+  eligibility lacked an active-Role check. The lane is adding the condition
+  at read/request/claim and a private race regression before commit. SLK-16
+  auto-open now follows the dedicated eligibility fact, so archive hides the
+  composer rather than offering a send that SQL will refuse.
+
+## 2026-09-23 21:55 UTC — shared schema merged
+
+- #564 exact `97131a882` passed [Verify](https://github.com/provena-eng/provena-os/actions/runs/35918864620)
+  and [Database foundation](https://github.com/provena-eng/provena-os/actions/runs/35918864824).
+  It merged as `3ccc2ef49`. The owner was reminded to tell Shivam about X8
+  `load_role_identity` immediately before the merge; standing shared-file
+  authorization had already been recorded. PRO-274 completion record is next.
+- #565 automatically retargeted to main `3ccc2ef49` and is BEHIND. That
+  exact main head is staged as a tree-identical, conflict-free merge in
+  `.claude/worktrees/slack-phase1`; independent review is underway before
+  commit/push and fresh exact-head CI. No successor merged on old checks.
+- SLK-15 integrated private replay after the Role archive fence passed all
+  227 migrations and focused intro/thread pgTAP 107/107. Broader SQL and
+  full checks, independent final review and PR remain.
+- SLK-15 final staged diff received independent approval after private
+  replay 227 migrations, Slack pgTAP 361/361, foundation 91/91 and scoring
+  85/85. The integrated full `pnpm check` is still running; commit, push and
+  PR on #577 wait for green. SLK-16 keeps the shared correction refusal code
+  but now says an intro is being sent or has been sent, which truthfully covers
+  the queued/ambiguous and confirmed cases; its focused panel test passed.
+
+## 2026-09-23 22:07 UTC — intro UI validation and merge-train status
+
+- #578 SLK-15 is open at exact `f3c5755` on #577. Its post-review
+  handled-thread assertion passed in the private rig; fresh Verify and Database
+  foundation are running. PRO-291 is In Review.
+- SLK-16 absorbed that exact head through independently reviewed ancestry
+  merges. Its ten-path UI diff includes thread-level tests for auto-open,
+  no-link, queued, ambiguous, unknown, failed retry with `intro=true`, and
+  ordinary Reply after a confirmed intro. The thread-pane file passed 88/88,
+  web typecheck, ESLint, Prettier and diff checks passed. Full `pnpm check`
+  and independent final diff review are active before commit/PR.
+- #565 is MERGEABLE against exact main `3ccc2ef49`; its reviewed head
+  `0e0796e33` has both fresh required CI jobs in progress. No successor has
+  merged on stale checks. The HG-1 replacement channel approval was received;
+  its sandbox creation and Thar Test invitation were already completed, while
+  the Warp-owner invitation remains unverified and the rig remains at step 1.
+- SLK-16 full Node24 `pnpm check` passed: 2,928 web tests, 737 workflow
+  tests, and both production builds. Independent final review cleared the ten
+  web paths; `8f185bd30` was committed as tharsihan-provena and pushed as
+  [PR #579](https://github.com/provena-eng/provena-os/pull/579), stacked on
+  exact #578. Fresh CI is pending; PRO-292 is being moved to In Review.
+- #566 has exact #565 `0e0796e33` staged as an independently reviewed,
+  tree-identical ancestry merge. Its full check is running alone now; commit,
+  push and fresh CI follow green. All later stacked PRs currently contain their
+  immediate predecessor head; each still needs retargeting after merge.
+
+## 2026-09-23 22:18 UTC — HG-1 invitation follow-up and phase-3 PR
+
+- Warp Spike Slack Connect admin's Channel invitations view shows two completed
+  invitations, both to owner-controlled Thar Test and neither to the Warp
+  owner. The Warp-owner Slack app's Invitations view shows only an older
+  accepted `unknown-channel` invitation and says that account is no longer a
+  member; the current HG-1 channel is absent. Provider-reported `sent` is still
+  not proof of joining. PRO-278 has the exact observation; HG-1 remains open.
+  No new invite or message was sent in this follow-up.
+- #579 SLK-16 has both fresh CI jobs attached. #565 Database foundation passed
+  at exact `0e0796e33` (run 35925451313); Verify remains active. #566's
+  independently reviewed, tree-identical restack passed full Node24 check and
+  was pushed at `e4c59f6ac`; fresh CI attached. SLK-17's separate executable
+  lane is in independent review and its documentation lane is in a separate
+  worktree. The review found the production Playwright suite omitted the phase-2
+  CI-only spec from `testIgnore`; #577's owner is correcting that before its
+  merge, and SLK-17 will also exclude phase 3 from the production suite.

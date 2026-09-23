@@ -7,6 +7,97 @@ you cannot open), the exact state of the code, every open PR, what to do next,
 and the rules you must work under. Read it top to bottom once before touching
 anything.
 
+### Live checkpoint — 2026-09-23 22:18 UTC
+
+This paragraph supersedes older status sentences below. #564's reviewed
+retarget `97131a882` passed exact-head Verify and Database foundation and
+merged as `3ccc2ef49`. The owner was reminded to relay X8 `load_role_identity`
+to Shivam before integration. #565 auto-retargeted to new main and its
+independently reviewed tree-identical ancestry merge `0e0796e33` is pushed
+for fresh exact-head CI; Database foundation passed and Verify remains active.
+#566 absorbed that exact #565 head in independently reviewed, tree-identical
+merge `e4c59f6ac`; full Node24 check passed and fresh CI attached. #568
+`c126db28c` has reviewed retarget merge and fresh CI; its
+Database foundation is green. #569's exact #568 retarget `7d87ab2a0` passed
+full `pnpm check`, is pushed, and has Database foundation green with Verify in
+progress. #572's reviewed #569 merge and sourcing-export correction passed
+private rehearsal and full `pnpm check`; exact `824e179f9` is pushed with
+fresh CI. #573 absorbed that exact head, passed full check and is pushed at
+`a7e5a2fdc` with fresh CI. Reviewed downstream local merges are #574
+`6902d992a`, #575 `1bbc13d51`, and #576 `73979408b`; all three passed full
+`pnpm check` and are pushed with fresh exact-head CI. The upstream merge train
+now waits for #565's fresh CI. Every successor needs rechecking after its
+predecessor merges or retargets.
+
+SLK-14 is [PR #577](https://github.com/provena-eng/provena-os/pull/577)
+on #576, with a provider-free phase-2 Playwright journey that uses only CI's
+disposable database and injected fake. Its original head passed full check;
+its reviewed merge of #576's new head `3bb44bd2a` also passed full check
+and was pushed. Fresh CI is running on #577, with browser acceptance still
+unproven until Verify.
+SLK-15 is [PR #578](https://github.com/provena-eng/provena-os/pull/578)
+at `f3c5755`, stacked on #577, after a green integrated full `pnpm check`,
+private replay of 227 migrations, Slack pgTAP 361/361, foundation 91/91
+and scoring 85/85. PRO-291 is In Review and fresh CI is running. An
+independent reviewer cleared the final diff after fixes for a duplicate
+claim alias and an archive race. The
+effective corrected decision must govern eligibility while
+the original decision stays immutable; an in-flight or ambiguous intro fences
+Approve→Pass until the send outcome is certain.
+SLK-16 is [PR #579](https://github.com/provena-eng/provena-os/pull/579)
+at `8f185bd30`, stacked on exact #578 `f3c5755`. Its editable fixed intro
+template, auto-open, no-link, queued/uncertain/failed and sent states passed
+independent final review and full `pnpm check` (2,928 web tests, 737 workflow
+tests, both builds). The thread-pane tests passed 88/88. Fresh CI is running.
+SLK-17 executable and documentation lanes are active in separate worktrees.
+Independent review found the production Playwright suite omitted the phase-2
+CI-only spec from `testIgnore`; #577 is fixing that, and SLK-17 will add the
+phase-3 exclusion. A
+review found that Submit leaves the Triage thread handled, and the ordinary
+Reply claim refuses handled threads. SLK-15 is adding an exact approved-intro
+send door and a dedicated read eligibility fact; SLK-16 must use that fact,
+not the ordinary Reply button gate. Prove the handled-thread intro in pgTAP
+and the browser flow before closing phase 3.
+
+HG-1 replacement created private `provena-warp-hg1-2` and invited only
+owner-controlled Thar Test. Provena shows Waiting; the old channel is retired
+in the isolated DB and remains visible in Slack. Earlier OS3, OS5, OS7,
+restored OS5, and gate-off OS9/OS35 passed. The separate Warp-owner add-person
+invitation is still provider-reported sent but absent from that owner's Slack
+Invitations list, so the checklist item is unverified. Evidence and exact
+details are in `handoff/PROGRESS.md` and PRO-278. A later inspection of Warp
+admin Channel invitations showed only two completed Thar Test rows and no
+Warp-owner row. The isolated browser is at
+the step-1 Connect dialog for synthetic `warp-hg1-reset`; the temporary
+tunnel/gateway are stopped. No hosted activation or real client/candidate
+message occurred.
+
+### Earlier checkpoint — 2026-09-23 20:41 UTC
+
+#557 and #563 are merged; #563 merged as `66cc1acff` after exact-head Verify
+and Database foundation passed. PRO-272/273 are Done with completion records.
+#564 was automatically retargeted to main; reviewed tree-identical merge
+`97131a882` was pushed to trigger fresh exact-head CI against that base.
+Do not merge it on the old-base checks. #565 passed full `pnpm check` at
+`a68083b12` and is pushed; it is awaiting propagation of #564's retarget.
+#566 passed full check on unchanged rerun at `c23158a1d` and is pushed;
+it awaits the same propagation through #565.
+
+#572 SLK-09 is pushed at `ea185a073` with full local checks and Database
+foundation green; Verify is running. SLK-10 is PR #573 at `31bdad709`,
+fully checked, and PRO-285 is In Review. SLK-11 is PR #574 at `5ecae8de4`,
+fully checked, and PRO-286 is In Review. SLK-12 is PR #575 at `f732efc33`,
+fully checked, and PRO-287 is In Review. SLK-13's security-inventory fix
+`7011397f8` is committed after independent review; full check is running.
+
+HG-1 private rig proved OS3, OS5, OS7 bot removed, OS5 restored after re-add,
+and gate-off OS9/OS35. The bot was re-added through the owner-side Slack UI;
+private row is connected again. The final replacement-channel click is pending
+explicit approval because it creates a second private channel and emails one
+more owner-controlled Thar Test invitation. Screenshots and details are in
+`/private/tmp/provena-slack-hg-evidence/` and Linear PRO-278. No real client
+or candidate message or hosted activation occurred.
+
 ### Latest continuation — 2026-09-23
 
 Read this update with [PROGRESS.md](handoff/PROGRESS.md), then the full handoff
