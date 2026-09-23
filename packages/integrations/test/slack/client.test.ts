@@ -352,6 +352,7 @@ describe("createSlackClient", () => {
             botId: null,
             text: "Looks good",
             edited: true,
+            editedAt: "1758542500.000000",
             threadTs: "1758542400.000100",
             files: [
               { name: "cv.pdf", mimetype: "application/pdf", permalink: null },
@@ -363,6 +364,7 @@ describe("createSlackClient", () => {
             botId: "B0PROVENA",
             text: "",
             edited: false,
+            editedAt: null,
             threadTs: null,
             files: [],
           },
@@ -462,6 +464,50 @@ describe("createSlackClient", () => {
 });
 
 describe("createSlackInteractive", () => {
+  it("aborts a slow interaction transport for the ingress to handle", async () => {
+    const fetchApi = vi.fn<typeof fetch>(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => reject(new Error("synthetic abort")),
+            { once: true },
+          );
+        }),
+    );
+    const interactive = createSlackInteractive({
+      botToken: token,
+      fetchApi,
+      timeoutMs: 5,
+    });
+    const response = interactive.openView({
+      triggerId: "synthetic",
+      view: { type: "modal" },
+    });
+    await expect(response).rejects.toThrow("synthetic abort");
+    expect(fetchApi.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  });
+
+  it("bounds interaction HTTP requests with an abort signal and refuses unsafe bounds", async () => {
+    const fetchApi = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(jsonResponse({ ok: true, view: { id: "VVIEW" } }));
+    const interactive = createSlackInteractive({
+      botToken: token,
+      fetchApi,
+      timeoutMs: 1_000,
+    });
+    await interactive.openView({
+      triggerId: "synthetic",
+      view: { type: "modal" },
+    });
+    expect(fetchApi.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    for (const timeoutMs of [0, 2501, NaN, 1.5])
+      expect(() =>
+        createSlackInteractive({ botToken: token, fetchApi, timeoutMs }),
+      ).toThrow(RangeError);
+  });
+
   it("exposes only listTeamUsers, openView and postEphemeral over the same client", async () => {
     const fetchApi = vi
       .fn<typeof fetch>()

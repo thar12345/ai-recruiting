@@ -294,3 +294,68 @@ remain uncompleted.
   approval was requested after the earlier automatic approval-review rejection.
   No sandbox invitation, client card, hosted activation or candidate email was
   sent in this continuation.
+
+## 2026-09-23 — owner decisions, private callback and phase-2 review
+
+- The owner chose Approve→Pass correction to move a candidate to Passed before
+  intro, and to refuse it after intro. SLK-09's isolated SQL lane implemented
+  that rule; independent review caught a reopened Triage thread and a missing
+  corrected Pass note. The fixes now fence thread closure to its exact latest
+  submission reply and project the latest effective correction note. The
+  note-only original Pass fallback and open-first Tasks feed regression are
+  implemented. The newer-reply thread regression passed with both focused
+  suites on the private 55832 rig (178 assertions). A final full check remains.
+- The owner approved a narrow HTTPS tunnel for HG-1. The private stack remains
+  on 55920–55924 with web 3100, workflows 3103, Inngest 8388/8389 and login 55925. The tunnel forwards only the bounded POST callback through the
+  loopback gateway on 55926; external UI returns 404 and unsigned POST returns 401. The local Company page loads at step 1 with its synthetic operator.
+  Slack developer-sandbox sign-in requires a CAPTCHA, so callback URL setup
+  and the invitation checklist remain pending. No real workspace or hosted
+  environment is connected.
+- SLK-10's integrated branch passed full `pnpm check`, including 2,860 web
+  tests, 709 workflow tests and both builds. It will absorb the final SLK-09
+  amendment before its PR. SLK-11's thread edge-case fixes and owner-approved
+  shared registration are committed as `992d821f2` and `877f38462`; a full
+  check is running. SLK-12's independent review found an unregistered hourly
+  chase worker and possible starvation of open Tasks by dismissed rows. The
+  SQL ordering fix is in SLK-09. The owner approved SLK-12's shared registration,
+  committed as `86d2d5829`; its staging test follow-up is committed as
+  `fbc4aa1cb` after independent review.
+- SLK-13 UI started in separate `/private/tmp/provena-slack13-ui` branch
+  `feat/slack-13-ui`, based on the SLK-12 lane. It has no hosted/provider work.
+- #557's current-head Database foundation passed and Verify is running browser
+  tests. #568's latest Verify and Database foundation are in progress. #572 is
+  open on #569; its amendment will require fresh exact-head CI.
+
+## 2026-09-23 — exact-head spike merge and final SLK-09 check
+
+- #557's reviewed head `3a98c9533` passed Database foundation and Verify,
+  including browser tests, then merged as `a150c7a3b`. #563 now conflicts with
+  main; its isolated worktree is receiving a reviewed forward merge. #568's
+  latest head `7803ffc70` passed both exact-head jobs.
+- SLK-09's final amended branch passed private pgTAP 173 and 174 (178/178)
+  and full `pnpm check` with `VITEST_MAX_WORKERS=2`: 2,835 web tests, 709
+  workflow tests, and both builds. Two earlier default-worker runs had
+  unrelated existing web-test timeouts; no implementation failures remained.
+  PR #572 needs the amendment pushed and fresh exact-head CI.
+- An independent review of committed SLK-13 UI `5aa8980c2` found no actionable
+  correctness, security, or accessibility issue. Full branch integration and
+  validation remain pending.
+
+## 2026-09-23 — HG-1 private sandbox and lane checks
+
+- The owner approved the narrow HTTPS tunnel, app callback URL setup, existing
+  work-account sign-in and CAPTCHA. The callback URLs were verified against the
+  approved tunnel. Its gateway still exposes only the bounded POST callback;
+  external UI GET returned 404 and unsigned POST returned 401.
+- The owner-approved private-channel invitation to Thar Test was sent. The OS
+  showed waiting (OS3), then connected (OS5), and Settings showed Slack
+  connected. A user-ID invitation to the Warp owner returned provider success
+  but is still pending in Slack; do not count it as membership. Bot
+  removal/replacement and the final gate-off checklist remain unfinished. No
+  real client or candidate message was sent, and no hosted activation occurred.
+- SLK-11's full `pnpm check` passed after reviewed thread fixes and shared
+  registration: 731 workflow and 2,835 web tests, plus both builds. SLK-12's
+  full `pnpm check` passed after the reviewed chase registration and staging
+  test correction: 713 workflow and 2,866 web tests, plus both builds. Both
+  lanes still need final integration review. SLK-13 UI is committed at
+  `5aa8980c2`; its full check and integration review remain pending.

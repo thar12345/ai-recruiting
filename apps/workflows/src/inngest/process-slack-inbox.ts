@@ -4,6 +4,7 @@ import {
   processSlackInboxBatch,
   type ProcessSlackInboxSummary,
   type SlackInboxProcessingStore,
+  type SlackThreadCapturePorts,
   type TelemetryRecord,
 } from "@provena/application";
 import { webhookProcessRequestedEnvelopeSchema } from "@provena/contracts";
@@ -53,6 +54,7 @@ export function createProcessSlackInbox(
   database: SlackInboxProcessingStore,
   dependencies: ProcessSlackInboxDependencies = productionDependencies,
   telemetry: ProcessSlackInboxTelemetry = productionTelemetry,
+  capture?: SlackThreadCapturePorts,
 ) {
   return inngest.createFunction(
     {
@@ -82,6 +84,7 @@ export function createProcessSlackInbox(
             workerId,
           },
           telemetry.record,
+          capture,
         ),
       );
     },

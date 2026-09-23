@@ -1,6 +1,6 @@
 -- SLK-09 uses real protected Triage and delivery producers for pending-card lineage.
 begin;
-select plan(61);
+select plan(67);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -495,6 +495,25 @@ set local role provena_web;
 select ok(exists(select 1 from jsonb_array_elements(private.load_operator_tasks(pg_temp.tid(11),pg_temp.tid(1),100)->'rows') row
   where row->>'submissionId'=pg_temp.k('sub-2')::text),'unassigned Role tasks are visible to every active Member');
 select is(private.load_operator_tasks(pg_temp.tid(11),pg_temp.tid(1),1)->>'truncated','true','task pagination reports omitted rows');
+set local role provena_migrator;
+update app.operator_tasks set created_at=now()-interval '2 days' where id=pg_temp.k('channel-task');
+insert into app.operator_tasks(type,company_id,status,created_at,completed_at,dismissed_at,dismissed_by_member_id,dedupe_key)
+select 'slack_channel_unhealthy',pg_temp.tid(20),'dismissed',now()-interval '1 day'+n*interval '1 second',
+  now()-interval '1 hour',now()-interval '1 hour',pg_temp.tid(11),'synthetic-dismissed-'||n::text
+from pg_catalog.generate_series(1,101) n;
+set local role provena_web;
+insert into tr values ('priority-tasks',private.load_operator_tasks(pg_temp.tid(11),pg_temp.tid(1),100));
+select is(pg_temp.d('priority-tasks')#>>'{rows,0,status}','open','open tasks sort before newer dismissed history');
+select ok(exists(select 1 from pg_catalog.jsonb_array_elements(pg_temp.d('priority-tasks')->'rows') row
+  where row->>'id'=pg_temp.k('channel-task')::text),'an older open task cannot be starved by 101 dismissed tasks');
+select is(pg_catalog.jsonb_array_length(pg_temp.d('priority-tasks')->'rows'),100,'the mixed task page stays bounded');
+select is(pg_temp.dv('priority-tasks','truncated'),'true','truncation still reports omitted dismissal history');
+select is(pg_temp.decide(4,'note-only-pass','pass','{}','The client needs a different profile.')->>'outcome','recorded','note-only client Pass is stored');
+set local role provena_migrator;
+select is((select private.slack_task_document(id)->>'reason' from app.operator_tasks
+  where submission_id=pg_temp.k('sub-4') and type='client_passed' and status='open'),
+  'The client needs a different profile.','original note-only client Pass gives its task a truthful reason');
+set local role provena_web;
 select throws_ok(format('select private.load_operator_tasks(%L,%L,101)',pg_temp.tid(11),pg_temp.tid(1)),
   '22023',null,'Member task reads have a hard bound');
 select is(private.load_triage_thread_with_client_state(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))->>'schemaVersion','2','X3 is additive schema v2');

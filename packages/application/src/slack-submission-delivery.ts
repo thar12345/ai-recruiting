@@ -66,7 +66,7 @@ const maximumHistoryPages = 100;
 const transcriptMetadataType = "provena_submission_transcript";
 const withdrawalMetadataType = "provena_submission_withdrawn";
 
-function deferred(
+export function deferred(
   state: SlackSubmissionDelivery,
   now: Date,
 ): SlackSubmissionResult | null {
@@ -148,7 +148,7 @@ async function reconcileMessage(
   return { state: "indeterminate", reasonCode: "history_incomplete" };
 }
 
-async function postCall(
+export async function postCall(
   run: () => ReturnType<SlackPort["postMessage"]>,
   recordWait?: (seconds: number) => void,
 ): Promise<ProviderCallOutcome> {
@@ -181,18 +181,20 @@ async function postCall(
     return { outcome: "ambiguous", reasonCode: "transport_failed" };
   }
 }
-function effectReason(effect: ExecuteProviderEffectResult): string {
+export function effectReason(effect: ExecuteProviderEffectResult): string {
   if (effect.outcome === "failed") return effect.errorCode;
   if (effect.outcome === "ambiguous") return effect.reasonCode;
   if (effect.outcome === "blocked") return effect.reason;
   return "effect_in_flight";
 }
-function completedTs(effect: ExecuteProviderEffectResult): string | null {
+export function completedTs(
+  effect: ExecuteProviderEffectResult,
+): string | null {
   return effect.outcome === "accepted" || effect.outcome === "confirmed"
     ? effect.externalId
     : null;
 }
-async function postEffect(
+export async function postEffect(
   ports: SlackSubmissionPorts,
   state: SlackSubmissionDelivery,
   input: Readonly<{
@@ -203,6 +205,7 @@ async function postEffect(
     threadTs?: string;
     plainText?: boolean;
     root?: boolean;
+    retryDefiniteRejection?: boolean;
   }>,
 ): Promise<
   ExecuteProviderEffectResult & Readonly<{ retryAfterSeconds: number | null }>
@@ -242,7 +245,7 @@ async function postEffect(
             };
           }
         }
-        return postCall(
+        const called = await postCall(
           () =>
             ports.slack.postMessage({
               channelId,
@@ -259,6 +262,9 @@ async function postEffect(
             retryAfterSeconds = seconds;
           },
         );
+        return called.outcome === "rejected" && input.retryDefiniteRejection
+          ? { ...called, retryable: true }
+          : called;
       },
       reconcile: () =>
         reconcileMessage(

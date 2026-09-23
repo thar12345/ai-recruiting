@@ -1000,7 +1000,7 @@ gate: it reads the global `slack` connection row and every live channel through
 and with the gate off, no probed row or no token reads "Not configured" without
 a read.
 
-### Slack client approval (phase 1 delivery and phase 2 database contracts)
+### Slack client approval (phase 1 delivery and phase 2 thread workers)
 
 Client approval runs in Slack Connect: one private channel per Company, created
 by Provena's own bot, with a submission card the client answers. Phase 1 lays
@@ -1047,8 +1047,10 @@ web-role `private.accept_slack_event` into the shared webhook inbox, and answers
 a button press with a "could not record" ephemeral until the decision handler
 lands; window submissions are acknowledged without recording a decision. `process-slack-inbox-v1` claims only Slack rows
 through the provider-filtered `claim_webhook_deliveries` and applies the
-invitation and channel-membership events; thread messages finalise as
-informational until phase 2.
+invitation and channel-membership events. Its phase-2 message branch captures
+known card-thread replies, edits and deletions with workspace provenance; a
+revision whose original is missing retries and eventually raises an operator
+task rather than being recorded as complete.
 
 Migration `20260923120000` adds pinned delivery snapshots, transcript-chunk
 receipts, durable retry timing and a versioned Member delivery projection.
@@ -1084,10 +1086,14 @@ reasons to the submitted Brain, and records an already-known Pass as an external
 actor’s Company suppression. Chase intent is once per Submission after three
 US-Eastern business days; its policy and dismissal history persist. The checked
 concurrency runner admits only the private disposable rig locally or explicitly
-identified GitHub CI. These database contracts have no new provider consumer yet:
-buttons still return the phase-1 refusal, thread events remain informational,
-and no Tasks page or intro send path is wired. The gate remains off in every
-hosted environment.
+identified GitHub CI. `update-submission-card-v1` now handles original client
+decisions as well as withdrawals, replacing the card and posting one deduped
+thread notice. `sync-slack-threads-v1` polls selected cards every ten minutes
+from each card's root, including older replies on pending and recently decided
+cards. Both use the same exact-`1` gate, bot token and signing secret as card
+delivery, and provider calls stay in sensitive worker steps. Buttons still
+return the phase-1 refusal until interactive ingress lands; no Tasks page or
+intro send path is wired. The gate remains off in every hosted environment.
 
 ### What is still inactive
 
@@ -1166,7 +1172,7 @@ provider scope remain audit-visible under bounded durable backoff, while direct
 event replay can recheck them immediately after repair. Permanent Resume rejection terminates;
 permanent mandatory Stop rejection stays open with an operator task. Nothing
 sends email, and no HeyReach integration is wired; Slack is limited to the
-phase-1 channels and submission delivery described above. The authenticated
+channels, submission delivery and phase-2 thread workers described above. The authenticated
 Instantly webhook intake is the exception described above; its checked runtime
 makes no provider call. Contact Enrichment also uses the separate account-discovery
 factory in `apps/workflows/src/lib/contact-enrichment.ts`. The parent and existing

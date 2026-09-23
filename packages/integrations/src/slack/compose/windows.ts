@@ -41,16 +41,19 @@ export const slackWindowCopy = Object.freeze({
   approveQuestion: (
     candidateName: string,
     roleTitle: string,
-    cplFirstName: string,
+    cplFirstName: string | null,
   ) =>
-    `Approve an intro to ${candidateName} for ${roleTitle}? ${cplFirstName} will send it.`,
-  approveNoteLabel: "Note for the CPL (optional)",
+    `Approve an intro to ${candidateName} for ${roleTitle}? ${cplFirstName === null ? "Provena" : `${cplFirstName} at Provena`} will send it.`,
+  approveNoteLabel: (cplFirstName: string | null) =>
+    `Note for ${cplFirstName ?? "Provena"} (optional)`,
   passTitle: "Pass",
   passSubmit: "Pass",
   passQuestion: (candidateName: string) =>
-    `Passing on ${candidateName}. Tell us why so the next batch is better.`,
+    `Passing on ${candidateName}. Tell us why, so the next candidates are closer.`,
   passReasonsLabel: "Reasons",
-  passNoteLabel: "Anything else",
+  passNoteLabel: "Anything else (optional)",
+  emptyPassError: "Pick a reason or tell us why below.",
+  invalidInputError: "Please check this field and try again.",
 });
 
 /**
@@ -73,7 +76,7 @@ export function composeApproveView(
   input: Readonly<{
     candidateName: string;
     roleTitle: string;
-    cplFirstName: string;
+    cplFirstName: string | null;
   }>,
 ): SlackModalView {
   return Object.freeze({
@@ -88,13 +91,15 @@ export function composeApproveView(
         slackWindowCopy.approveQuestion(
           bold(input.candidateName),
           escapeMarkdown(input.roleTitle),
-          escapeMarkdown(input.cplFirstName),
+          input.cplFirstName === null
+            ? null
+            : escapeMarkdown(input.cplFirstName),
         ),
       ),
       noteInput(
         slackApproveNoteBlockId,
         slackApproveNoteActionId,
-        slackWindowCopy.approveNoteLabel,
+        slackWindowCopy.approveNoteLabel(input.cplFirstName),
       ),
     ],
   });

@@ -34,16 +34,18 @@ create table app.submission_decision_corrections (
   decision text not null check (decision in ('approve','pass')),
   note_text text not null check (pg_catalog.char_length(pg_catalog.btrim(note_text)) between 1 and 4000),
   actor_member_id uuid not null references app.members(id),
+  submission_lock_version bigint not null check (submission_lock_version >= 0),
   occurred_at timestamptz not null default pg_catalog.transaction_timestamp(),
   recorded_at timestamptz not null default pg_catalog.transaction_timestamp(),
   idempotency_key uuid not null,
   request_hash text not null check (request_hash ~ '^[a-f0-9]{64}$'),
   correlation_id uuid not null,
   unique(actor_member_id,idempotency_key),
+  unique(submission_id,submission_lock_version),
   foreign key(submission_id,role_id,company_id) references app.submissions(id,role_id,company_id)
 );
 create index submission_decision_corrections_latest_idx
-on app.submission_decision_corrections(submission_id,occurred_at desc,id desc);
+on app.submission_decision_corrections(submission_id,submission_lock_version desc);
 
 alter table app.messages
   add column slack_attachments_json jsonb not null default '[]'::jsonb,
@@ -276,7 +278,7 @@ begin
   if p_type not in ('post_approval_intro','client_passed','pending_client_chase') then
     raise exception using errcode='22023',message='Submission task type is invalid.'; end if;
   select id into task_id from app.operator_tasks where submission_id=p_submission_id
-    and type=p_type order by created_at,id limit 1;
+    and type=p_type and status='open' order by created_at,id limit 1;
   if task_id is not null then return task_id; end if;
   insert into app.operator_tasks(type,assigned_member_id,company_id,role_id,candidacy_id,submission_id,dedupe_key)
   select p_type,r.assigned_member_id,s.company_id,s.role_id,s.candidacy_id,s.id,p_type||':'||s.id::text
@@ -291,7 +293,7 @@ returns integer language plpgsql volatile security definer set search_path = '' 
 declare completed integer;
 begin
   if p_subject_type<>'submission' or p_subject_id is null
-    or p_type not in ('post_approval_intro','pending_client_chase','submission_delivery_failed')
+    or p_type not in ('post_approval_intro','client_passed','pending_client_chase','submission_delivery_failed')
     or p_resolution_code !~ '^[a-z][a-z0-9_]{0,63}$' or p_resolution_code is null or p_correlation_id is null then
     raise exception using errcode='22023',message='Task completion input is invalid.'; end if;
   with updated as (update app.operator_tasks set status='completed',completed_at=pg_catalog.transaction_timestamp()
@@ -758,7 +760,7 @@ returns jsonb language plpgsql volatile security definer set search_path = '' as
 declare s app.submissions%rowtype; original app.submission_decisions%rowtype;
   prior app.submission_decision_corrections%rowtype; correction_id uuid:=pg_catalog.gen_random_uuid();
   command_hash text; note text:=nullif(pg_catalog.btrim(p_note_text),''); transitioned record;
-  new_version bigint;
+  new_version bigint; thread_id uuid; latest_reply_id uuid;
 begin
   if not private.slack_active_member(p_actor_member_id,p_actor_auth_user_id) then return private.slack_outcome('actor_forbidden'); end if;
   if p_submission_id is null or p_decision is null or p_decision not in ('approve','pass')
@@ -766,7 +768,6 @@ begin
     or p_correlation_id is null or pg_catalog.char_length(coalesce(note,''))>4000 then
     raise exception using errcode='22023',message='Correction input is invalid.'; end if;
   if note is null then return private.slack_outcome('note_required'); end if;
-  if p_decision='pass' then return private.slack_outcome('correction_not_supported'); end if;
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('slack-correction:'||p_actor_member_id::text||':'||p_idempotency_key::text,0));
   command_hash:=private.slack_hash(pg_catalog.jsonb_build_object('submission',p_submission_id,'decision',p_decision,
     'note',note,'version',p_expected_lock_version));
@@ -785,10 +786,13 @@ begin
   if exists(select 1 from app.candidacies where id=s.candidacy_id and current_pipeline_state not in ('client_passed','client_approved')) then
     return private.slack_outcome('correction_not_supported'); end if;
   insert into app.submission_decision_corrections(id,submission_id,original_decision_id,role_id,company_id,
-    decision,note_text,actor_member_id,idempotency_key,request_hash,correlation_id)
-  values(correction_id,s.id,original.id,s.role_id,s.company_id,p_decision,note,p_actor_member_id,p_idempotency_key,command_hash,p_correlation_id);
-  if exists(select 1 from app.candidacies where id=s.candidacy_id and current_pipeline_state='client_passed') then
-    select * into transitioned from private.transition_candidate(s.candidacy_id,'client_approved','member',p_actor_member_id,
+    decision,note_text,actor_member_id,submission_lock_version,idempotency_key,request_hash,correlation_id)
+  values(correction_id,s.id,original.id,s.role_id,s.company_id,p_decision,note,p_actor_member_id,s.lock_version+1,p_idempotency_key,command_hash,p_correlation_id);
+  if exists(select 1 from app.candidacies where id=s.candidacy_id and current_pipeline_state =
+    (case p_decision when 'approve' then 'client_passed' else 'client_approved' end)::app.candidate_pipeline_state) then
+    select * into transitioned from private.transition_candidate(s.candidacy_id,
+      (case p_decision when 'approve' then 'client_approved' else 'client_passed' end)::app.candidate_pipeline_state,
+      'member',p_actor_member_id,
       null,null,null,'submission_decision_correction',correction_id,note,null,pg_catalog.transaction_timestamp(),p_correlation_id,null,'{}');
     if transitioned.outcome not in ('transitioned','already_applied') then
       raise exception using errcode='23514',message='Correction pipeline transition refused.'; end if;
@@ -796,8 +800,24 @@ begin
   -- The original Submission status and client decision remain historical truth.
   update app.submissions set lock_version=lock_version+1,updated_at=pg_catalog.transaction_timestamp()
     where id=s.id returning lock_version into new_version;
-  perform private.slack_reopen_submission_thread(s.id);
-  perform private.raise_submission_operator_task(s.id,'post_approval_intro');
+  if p_decision='approve' then
+    perform private.slack_reopen_submission_thread(s.id);
+    perform private.complete_operator_task_for('submission',s.id,'client_passed','correction_approved',p_correlation_id);
+    perform private.raise_submission_operator_task(s.id,'post_approval_intro');
+  else
+    perform private.complete_operator_task_for('submission',s.id,'post_approval_intro','correction_passed',p_correlation_id);
+    perform private.raise_submission_operator_task(s.id,'client_passed');
+    -- Approve reopened only the submitted reply. A later candidate reply must
+    -- remain open for a Member, so close only that same thread/reply lineage.
+    select m.conversation_id into thread_id from app.messages m where m.id=s.submitted_from_reply_message_id;
+    select r.message_id into latest_reply_id from app.replies r join app.messages m on m.id=r.message_id
+      where m.conversation_id=thread_id order by r.received_at desc,r.message_id desc limit 1;
+    if latest_reply_id=s.submitted_from_reply_message_id
+      and exists(select 1 from app.conversations c where c.id=thread_id and c.candidacy_id=s.candidacy_id and c.triage_state='open')
+      and exists(select 1 from app.replies r where r.message_id=latest_reply_id and r.triage_status in ('open','unread')) then
+      perform private.close_triage_thread_internal(thread_id,latest_reply_id,'submitted',p_actor_member_id,null,null);
+    end if;
+  end if;
   insert into app.audit_events(action,resource_type,resource_id,actor_kind,member_id,correlation_id,after_json,occurred_at)
   values('submission.correction_recorded','submission',s.id,'member',p_actor_member_id,p_correlation_id,
     pg_catalog.jsonb_build_object('correctionId',correction_id,'decision',p_decision),pg_catalog.transaction_timestamp());
@@ -895,7 +915,7 @@ returns jsonb language sql stable security definer set search_path = '' as $func
     'lockVersion',s.lock_version,'postedAt',s.posted_at,'decidedAt',s.decided_at,'cardUrl',s.card_permalink,
     'roleBrainVersionId',s.role_brain_version_id,'decision',private.slack_decision_document(s.id),
     'correction',(select private.slack_correction_document(c.id) from app.submission_decision_corrections c
-      where c.submission_id=s.id order by c.occurred_at desc,c.id desc limit 1),
+      where c.submission_id=s.id order by c.submission_lock_version desc limit 1),
     'messages',coalesce((select pg_catalog.jsonb_agg(page.document order by page.occurred_at,page.id) from (
       select msg.id,msg.occurred_at,pg_catalog.jsonb_build_object('id',msg.id,'externalMessageId',msg.external_message_id,
         'actorName',actor.display_name,'workspaceId',actor.external_workspace_id,
@@ -929,7 +949,11 @@ returns jsonb language sql stable security definer set search_path = '' as $func
     'candidateName',coalesce(s.delivery_snapshot_json->>'candidateName',person.full_name),
     'conversationId',m.conversation_id,'cardUrl',s.card_permalink,'createdAt',t.created_at,
     'dismissedAt',t.dismissed_at,'reason',case t.type
-      when 'client_passed' then private.slack_decision_document(s.id)->'reasonLabels'->>0
+      when 'client_passed' then coalesce((select case when c.decision='pass' then c.note_text end
+        from app.submission_decision_corrections c where c.submission_id=s.id
+        order by c.submission_lock_version desc limit 1),
+        private.slack_decision_document(s.id)->'reasonLabels'->>0,
+        private.slack_decision_document(s.id)->>'note')
       when 'submission_delivery_failed' then s.delivery_last_error
       when 'slack_channel_unhealthy' then (select health_reason from app.slack_channels where company_id=t.company_id and retired_at is null limit 1)
       else null end,'postedAt',s.posted_at,'businessDays',case when s.posted_at is not null then private.slack_business_days(s.posted_at,pg_catalog.transaction_timestamp()) end)
@@ -944,10 +968,11 @@ declare rows_json jsonb; more boolean;
 begin
   if not private.slack_active_member(p_actor_member_id,p_actor_auth_user_id) then return private.slack_outcome('actor_forbidden'); end if;
   if p_limit is null or p_limit not between 1 and 100 then raise exception using errcode='22023',message='Task page input is invalid.'; end if;
-  select coalesce(pg_catalog.jsonb_agg(private.slack_task_document(page.id) order by page.created_at desc,page.id desc),'[]') into rows_json
-  from (select id,created_at from app.operator_tasks t where private.slack_task_is_visible(t.id,p_actor_member_id)
+  select coalesce(pg_catalog.jsonb_agg(private.slack_task_document(page.id)
+    order by (page.status='open') desc,page.created_at desc,page.id desc),'[]') into rows_json
+  from (select id,status,created_at from app.operator_tasks t where private.slack_task_is_visible(t.id,p_actor_member_id)
     and (t.status='open' or (t.status='dismissed' and t.dismissed_at>pg_catalog.transaction_timestamp()-interval '7 days'))
-    order by t.created_at desc,t.id desc limit p_limit) page;
+    order by (t.status='open') desc,t.created_at desc,t.id desc limit p_limit) page;
   select pg_catalog.count(*)>p_limit into more from app.operator_tasks t where private.slack_task_is_visible(t.id,p_actor_member_id)
     and (t.status='open' or (t.status='dismissed' and t.dismissed_at>pg_catalog.transaction_timestamp()-interval '7 days'));
   return private.slack_outcome('loaded')||pg_catalog.jsonb_build_object('generatedAt',pg_catalog.transaction_timestamp(),'rows',rows_json,'truncated',more);
@@ -1001,7 +1026,7 @@ begin
     else pg_catalog.jsonb_set(item.value,'{clientDelivery}',item.value->'clientDelivery'||pg_catalog.jsonb_build_object(
       'decision',private.slack_decision_document((item.value->'clientDelivery'->>'submissionId')::uuid),
       'correction',(select private.slack_correction_document(c.id) from app.submission_decision_corrections c
-        where c.submission_id=(item.value->'clientDelivery'->>'submissionId')::uuid order by c.occurred_at desc,c.id desc limit 1))) end
+        where c.submission_id=(item.value->'clientDelivery'->>'submissionId')::uuid order by c.submission_lock_version desc limit 1))) end
     order by item.ordinal),'[]') into members from pg_catalog.jsonb_array_elements(original->'members') with ordinality item(value,ordinal);
   return pg_catalog.jsonb_set(original,'{members}',members)||pg_catalog.jsonb_build_object('schemaVersion',3);
 end
@@ -1145,6 +1170,7 @@ as $function$
         ('submitted', 'client_approved'),
         ('submitted', 'client_passed'),
         ('client_passed', 'client_approved'),
+        ('client_approved', 'client_passed'),
         -- Roles with client review switched off (V1-CLI-11) record a bypassed
         -- Submission and introduce without any client decision.
         ('submitted', 'introduced'),
