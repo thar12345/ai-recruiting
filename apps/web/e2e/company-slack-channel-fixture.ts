@@ -53,7 +53,7 @@ async function recordSyntheticProbe(): Promise<string> {
     await worker.connect();
     const probed = await worker.query<{ installation_id: string | null }>(
       `select installation_id from private.record_slack_connection_probe(
-         'connected', null, 'T0SYNTH01', null, 'U0SYNTHBOT', 'Provena', 'provena')`,
+         'connected', null, 'T0SYNTH01', null, 'U0SYNTHBOT', 'Provena', null)`,
     );
     const installationId = probed.rows[0]?.installation_id;
     if (installationId === undefined || installationId === null) {
