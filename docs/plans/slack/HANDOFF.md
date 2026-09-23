@@ -7,6 +7,43 @@ you cannot open), the exact state of the code, every open PR, what to do next,
 and the rules you must work under. Read it top to bottom once before touching
 anything.
 
+### Codex takeover — 2026-09-23
+
+The five read-only context passes are complete (packages, migration, workers and
+repositories, web, and reference implementations). Current #566 head is
+`6c84efa3`; fixture fix `f0d7922f` is present. Database foundation passed
+[run 35824724835](https://github.com/provena-eng/provena-os/actions/runs/35824724835).
+Verify failed before browser tests in
+[run 35824724864](https://github.com/provena-eng/provena-os/actions/runs/35824724864):
+the mockup generator's three computed imports violate the environment-access
+check. Repair is isolated in `/private/tmp/provena-slack-ci`, branch
+`fix/slack-06-mockup-imports`, based on `6c84efa3`. The main checkout remains
+untouched. The repair passed independent review and full `pnpm check`.
+The owner has given standing merge approval after independent review and CI,
+including shared migration/outbox/registration changes, and will relay X8 to
+Shivam before #564 merges. Sandbox invitation emails to the owner-controlled
+Thar Test account are authorized; hosted activation and candidate email remain
+disabled. Parallel polling and SLK-07 lanes are active.
+See [the progress record](handoff/PROGRESS.md) for current evidence.
+
+Additional gaps verified in code before SLK-07 planning:
+
+- The Company Slack card has no polling; worker completion and invitation
+  acceptance require reload today. Repair this for HG-1's promised refresh.
+- Delivery claim returns no content after settlement moves to `pending`.
+  Transcript recovery and withdrawn-card updates need narrow worker reads;
+  X6 and the Triage delivery projection also require SQL, beyond the existing
+  claim/settle commands. Coordinate these migrations and registration before
+  integration.
+- The Slack port has no history/metadata read for nonce recovery. Pin the
+  possibly posted channel across replacement, and preserve transcript text
+  without interpreting stored Slack mention syntax.
+- Retired-channel cards must remain decidable (A5); the phase-2 authorization
+  summary's word "live" cannot override that requirement.
+
+No merge, gate run, hosted change, Slack call or email has occurred in this
+takeover. The private `provena-slack-rig` container remains on port 55832.
+
 ## 0. How to work from this document
 
 1. Read this whole file. Then read, in the repository: `AGENTS.md` (whole file —

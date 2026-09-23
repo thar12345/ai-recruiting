@@ -6,10 +6,9 @@
 // Warp, CPL Sarah Chen, hiring manager Jane Doe.
 import { mkdirSync, writeFileSync } from "node:fs";
 
-const T = new URL("./", import.meta.url).href;
-const { CSS } = await import(`${T}css.mjs`);
-const { icon, screen, pill } = await import(`${T}ui.mjs`);
-const D = await import(`${T}data.mjs`);
+import { CSS } from "./css.mjs";
+import * as D from "./data.mjs";
+import { icon, screen, pill } from "./ui.mjs";
 
 const out = new URL("./out/project/", import.meta.url);
 mkdirSync(out, { recursive: true });
