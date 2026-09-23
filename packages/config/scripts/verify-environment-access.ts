@@ -138,6 +138,14 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exit", "on", "once", "send"]),
   ],
   [
+    "apps/workflows/testkit/sourcing-run-browser-fixture.ts",
+    new Set(["exit", "once", "send"]),
+  ],
+  [
+    "apps/workflows/testkit/sourcing-activation-browser-worker.ts",
+    new Set(["exit", "once", "send"]),
+  ],
+  [
     "apps/workflows/testkit/verify-enrichment-integration.ts",
     new Set(["once", "removeListener"]),
   ],
@@ -229,6 +237,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "off", "on", "pid", "platform"]),
   ],
   ["scripts/local/verify-auth-member-access.ts", new Set(["argv", "exitCode"])],
+  [
+    "scripts/local/verify-candidate-review-concurrency.ts",
+    new Set(["argv", "stdout"]),
+  ],
   [
     "scripts/local/verify-campaign-sequence-concurrency.ts",
     new Set(["argv", "exitCode"]),
@@ -1833,6 +1845,16 @@ function verifyRuleFixtures(): number {
         'const entry = process.argv[1]; process.on("message", () => process.send?.({ ok: true })); process.once("SIGTERM", () => process.exit(1));',
     },
     {
+      path: "apps/workflows/testkit/sourcing-run-browser-fixture.ts",
+      source:
+        'process.once("message", () => process.send?.({ ok: true }, () => process.exit(0)));',
+    },
+    {
+      path: "apps/workflows/testkit/sourcing-activation-browser-worker.ts",
+      source:
+        'process.once("message", () => process.send?.({ ok: true }, () => process.exit(0)));',
+    },
+    {
       path: "apps/web/src/features/outreach/components/members-refresher.tsx",
       source:
         "window.getComputedStyle(document.body); const timer = window.setInterval(() => {}, 20000); window.clearInterval(timer);",
@@ -1943,6 +1965,8 @@ function verifyRuleFixtures(): number {
     ...[
       "apps/web/e2e/campaign-control-worker-fixture.ts",
       "apps/workflows/testkit/sending-campaign-browser-worker.ts",
+      "apps/workflows/testkit/sourcing-run-browser-fixture.ts",
+      "apps/workflows/testkit/sourcing-activation-browser-worker.ts",
     ].flatMap((path) =>
       [
         "const environment = process.env;",

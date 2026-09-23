@@ -1,6 +1,10 @@
 import "server-only";
 
-import { loadSourcingRunResultsPage } from "@provena/application";
+import {
+  loadCandidateReviewQueue,
+  loadSourcingRunResultsPage,
+} from "@provena/application";
+import type { CandidateReviewQueueOutcome } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 
@@ -13,7 +17,11 @@ import { requireActiveMember } from "@/lib/auth/require-member";
 import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
 
 export type SourcingResultsData =
-  | Readonly<{ status: "ready"; view: SourcingResultsView }>
+  | Readonly<{
+      status: "ready";
+      view: SourcingResultsView;
+      review?: CandidateReviewQueueOutcome | null;
+    }>
   | Readonly<{ status: "unavailable" }>;
 
 /**
@@ -26,8 +34,14 @@ export type SourcingResultsData =
  */
 export async function loadSourcingResultsData(
   roleId: string,
-  page: Readonly<{ afterRank: number | null; beforeRank: number | null }>,
+  page: Readonly<{
+    afterRank: number | null;
+    beforeRank: number | null;
+    runId: string | null;
+    runInvalid: boolean;
+  }>,
 ): Promise<SourcingResultsData> {
+  if (page.runInvalid) return Object.freeze({ status: "unavailable" });
   const actor = await requireActiveMember();
   let database: Database | undefined;
 
@@ -43,12 +57,13 @@ export async function loadSourcingResultsData(
       beforeRank: page.beforeRank,
       limit: sourcingResultsPageSize,
       roleId,
+      runId: page.runId,
     });
-    await database.close();
-
     if (!result.ok) {
+      await database.close();
       if (result.error.code === "sourcing_run_results_no_completed_run") {
         return Object.freeze({
+          review: null,
           status: "ready",
           view: Object.freeze({ outcome: "no_completed_run" as const }),
         });
@@ -56,7 +71,17 @@ export async function loadSourcingResultsData(
       return Object.freeze({ status: "unavailable" });
     }
 
+    const review = await loadCandidateReviewQueue(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      roleId,
+      runId: result.run.id,
+      resultId: null,
+    }).catch(() => null);
+    await database.close();
+
     return Object.freeze({
+      review,
       status: "ready",
       view: toSourcingResultsView(result),
     });

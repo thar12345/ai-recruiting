@@ -45,7 +45,16 @@ function rawRow(overrides: Record<string, unknown> = {}): unknown {
       },
     },
     education: {
-      schools: [{ end_year: 2018, school: "NYU", start_year: 2014 }],
+      schools: [
+        {
+          degree: "Bachelor of Science",
+          description: "Built robots\nLed the engineering society",
+          end_year: 2018,
+          location: { raw: "New York, NY" },
+          school: "NYU",
+          start_year: 2014,
+        },
+      ],
     },
     contact: { personal_emails: [{ email: "jane@example.com" }] },
     ...overrides,
@@ -68,12 +77,12 @@ describe("normalizeSourcingSearchRow", () => {
     expect(JSON.stringify(result.row.profileJson)).not.toContain("contact");
   });
 
-  it("reads job history at month precision and schools at year precision (schema v2)", async () => {
+  it("writes v3 with dated job history and documentation-backed school details", async () => {
     const result = await normalizeSourcingSearchRow(rawRow(), 1);
     expect(result.accepted).toBe(true);
     if (!result.accepted) return;
     const profile = result.row.profileJson as Record<string, unknown>;
-    expect(profile.schemaVersion).toBe(2);
+    expect(profile.schemaVersion).toBe(3);
     expect(profile.currentEmployment).toEqual([
       {
         companyId: 1001,
@@ -94,11 +103,34 @@ describe("normalizeSourcingSearchRow", () => {
     ]);
     expect(profile.schools).toEqual([
       {
+        degree: "Bachelor of Science",
+        degreeTruncated: false,
+        description: "Built robots\nLed the engineering society",
+        descriptionTruncated: false,
         endDate: { precision: "year", value: "2018" },
+        location: "New York, NY",
+        locationTruncated: false,
         name: "NYU",
         startDate: { precision: "year", value: "2014" },
       },
     ]);
+    expect(profile.collectionEvidence).toEqual({
+      currentEmployment: {
+        invalidWithinLimitCount: 0,
+        omittedByLimitCount: 0,
+        receivedCount: 1,
+      },
+      pastEmployment: {
+        invalidWithinLimitCount: 0,
+        omittedByLimitCount: 0,
+        receivedCount: 1,
+      },
+      schools: {
+        invalidWithinLimitCount: 0,
+        omittedByLimitCount: 0,
+        receivedCount: 1,
+      },
+    });
   });
 
   it("reads an unparseable employment date as unknown rather than refusing the row", async () => {
@@ -202,6 +234,183 @@ describe("normalizeSourcingSearchRow", () => {
     if (!first.accepted || !second.accepted) return;
     // providerRank differs, but the profile content is identical.
     expect(first.row.contentChecksum).toBe(second.row.contentChecksum);
+  });
+
+  it("bounds source text, preserves newlines and Unicode, and records truncation", async () => {
+    const result = await normalizeSourcingSearchRow(
+      rawRow({
+        education: {
+          schools: [
+            {
+              degree: `${"D".repeat(299)}🙂tail`,
+              description: `${"Line one\n"}${"x".repeat(4_100)}\u0000`,
+              location: { raw: `${"L".repeat(300)}extra` },
+              school: "Unicode University",
+            },
+          ],
+        },
+      }),
+      1,
+    );
+    expect(result.accepted).toBe(true);
+    if (!result.accepted) return;
+    const profile = result.row.profileJson as Record<string, unknown>;
+    const school = (profile.schools as Record<string, unknown>[])[0]!;
+    expect((school.degree as string).endsWith("\ud83d")).toBe(false);
+    expect((school.degree as string).length).toBeLessThanOrEqual(300);
+    expect(school.degreeTruncated).toBe(true);
+    expect(school.description).toContain("Line one\n");
+    expect(school.description).not.toContain("\u0000");
+    expect((school.description as string).length).toBe(4_000);
+    expect(school.descriptionTruncated).toBe(true);
+    expect((school.location as string).length).toBe(300);
+    expect(school.locationTruncated).toBe(true);
+  });
+
+  it("soft-fails missing or wrong-type optional school details", async () => {
+    const result = await normalizeSourcingSearchRow(
+      rawRow({
+        education: {
+          schools: [
+            {
+              degree: { value: "not accepted" },
+              description: null,
+              location: "not the documented object shape",
+              school: "Sparse University",
+            },
+          ],
+        },
+      }),
+      1,
+    );
+    expect(result.accepted).toBe(true);
+    if (!result.accepted) return;
+    const profile = result.row.profileJson as Record<string, unknown>;
+    expect(profile.schools).toEqual([
+      {
+        degree: null,
+        degreeTruncated: false,
+        description: null,
+        descriptionTruncated: false,
+        endDate: null,
+        location: null,
+        locationTruncated: false,
+        name: "Sparse University",
+        startDate: null,
+      },
+    ]);
+  });
+
+  it("records missing, empty, invalid and capped collections without changing first-ten selection", async () => {
+    const schools = [
+      { school: "Saved 1" },
+      null,
+      ...Array.from({ length: 9 }, (_, index) => ({
+        school: `Saved ${index + 2}`,
+      })),
+    ];
+    const result = await normalizeSourcingSearchRow(
+      rawRow({
+        education: { schools },
+        experience: { employment_details: { current: [], past: "missing" } },
+      }),
+      1,
+    );
+    expect(result.accepted).toBe(true);
+    if (!result.accepted) return;
+    const profile = result.row.profileJson as Record<string, unknown>;
+    expect(
+      (profile.schools as unknown[]).map(
+        (school) => (school as Record<string, unknown>).name,
+      ),
+    ).toEqual([
+      "Saved 1",
+      "Saved 2",
+      "Saved 3",
+      "Saved 4",
+      "Saved 5",
+      "Saved 6",
+      "Saved 7",
+      "Saved 8",
+      "Saved 9",
+    ]);
+    expect(profile.collectionEvidence).toMatchObject({
+      currentEmployment: {
+        invalidWithinLimitCount: 0,
+        omittedByLimitCount: 0,
+        receivedCount: 0,
+      },
+      pastEmployment: {
+        invalidWithinLimitCount: null,
+        omittedByLimitCount: null,
+        receivedCount: null,
+      },
+      schools: {
+        invalidWithinLimitCount: 1,
+        omittedByLimitCount: 1,
+        receivedCount: 11,
+      },
+    });
+  });
+
+  it("does not accept unverified role descriptions, field of study, or nested contacts", async () => {
+    const result = await normalizeSourcingSearchRow(
+      rawRow({
+        education: {
+          schools: [
+            {
+              contact: { email: "school-contact@example.test" },
+              field_of_study: "Robotics",
+              school: "Evidence University",
+            },
+          ],
+        },
+        experience: {
+          employment_details: {
+            current: [
+              {
+                description: "Unverified returned shape",
+                email: "role-contact@example.test",
+                name: "Acme",
+                title: "Engineer",
+              },
+            ],
+            past: [],
+          },
+        },
+      }),
+      1,
+    );
+    expect(result.accepted).toBe(true);
+    if (!result.accepted) return;
+    const serialized = JSON.stringify(result.row.profileJson);
+    expect(serialized).not.toContain("Unverified returned shape");
+    expect(serialized).not.toContain("Robotics");
+    expect(serialized).not.toContain("example.test");
+  });
+
+  it("changes the checksum when a preserved school detail changes", async () => {
+    const first = await normalizeSourcingSearchRow(rawRow(), 1);
+    const second = await normalizeSourcingSearchRow(
+      rawRow({
+        education: {
+          schools: [
+            {
+              degree: "Master of Science",
+              description: "Built robots\nLed the engineering society",
+              end_year: 2018,
+              location: { raw: "New York, NY" },
+              school: "NYU",
+              start_year: 2014,
+            },
+          ],
+        },
+      }),
+      1,
+    );
+    expect(first.accepted && second.accepted).toBe(true);
+    if (!first.accepted || !second.accepted) return;
+    expect(first.row.contentChecksum).not.toBe(second.row.contentChecksum);
   });
 });
 

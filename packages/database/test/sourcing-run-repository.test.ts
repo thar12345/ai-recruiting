@@ -404,4 +404,38 @@ describe("loadSourcingRunResultsPage", () => {
     const result = await port.loadSourcingRunResultsPage(pageCommand);
     expect(result).toEqual({ outcome: "no_completed_run" });
   });
+
+  it("rejects a scoped envelope for a different run", async () => {
+    const { port } = repository([
+      {
+        hasNext: false,
+        hasPrevious: false,
+        outcome: "loaded",
+        rowJson: null,
+        runJson: {
+          batchSize: 300,
+          completedAt: "2026-09-18T00:12:00.000Z",
+          createdAt: "2026-09-18T00:11:00.000Z",
+          failureCode: null,
+          id: ids.job,
+          judgementCriteriaCount: 0,
+          netNewCount: 0,
+          runNumber: 1,
+          returnedCount: 0,
+          status: "completed",
+        },
+      },
+    ]);
+    await expect(
+      port.loadSourcingRunResultsPage({ ...pageCommand, runId: ids.run }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("does not treat an explicitly malformed run as absent", async () => {
+    const { execute, port } = repository([]);
+    await expect(
+      port.loadSourcingRunResultsPage({ ...pageCommand, runId: "" }),
+    ).resolves.toEqual({ outcome: "role_not_found" });
+    expect(execute).not.toHaveBeenCalled();
+  });
 });

@@ -23,6 +23,7 @@ import type {
   InboundObservationStorePort,
   RetryEnrichmentBatchPort,
   CampaignCopyDraftPort,
+  CandidateReviewPort,
   CampaignCopyDraftStatePort,
   CampaignReviewPort,
   CampaignSendingStatePort,
@@ -32,6 +33,7 @@ import type {
   CampaignMembersSnapshotPort,
   CampaignSequencePort,
   SourcingWorkspacePort,
+  RoleSourcingActivationPort,
   SourcingChatTurnPort,
   SourcingRunPort,
   SourcingRunEvaluationPort,
@@ -141,8 +143,10 @@ import { createCampaignReviewRepository } from "./campaign-review-repository.ts"
 import { createCampaignSendingStateRepository } from "./campaign-sending-state-repository.ts";
 import { createCampaignSequenceRepository } from "./campaign-sequence-repository.ts";
 import { createSourcingWorkspaceRepository } from "./sourcing-workspace-repository.ts";
+import { createRoleSourcingActivationRepository } from "./role-sourcing-activation-repository.ts";
 import { createSourcingChatTurnRepository } from "./sourcing-chat-turn-repository.ts";
 import { createSourcingRunRepository } from "./sourcing-run-repository.ts";
+import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
 import { createSourcingRunEvaluationRepository } from "./sourcing-run-evaluation-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
@@ -308,8 +312,10 @@ export interface Database
     CampaignMembersSnapshotPort,
     CampaignSequencePort,
     SourcingWorkspacePort,
+    RoleSourcingActivationPort,
     SourcingChatTurnPort,
     SourcingRunPort,
+    CandidateReviewPort,
     SourcingRunEvaluationPort,
     CandidatePipelinePort,
     CompanyBrainEditPort,
@@ -617,11 +623,19 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const roleSourcingActivation = createRoleSourcingActivationRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const sourcingChatTurn = createSourcingChatTurnRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
   const sourcingRun = createSourcingRunRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const candidateReview = createCandidateReviewRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2893,6 +2907,22 @@ export function createDatabase(
       }
       return sourcingWorkspace.loadSourcingWorkspace(...arguments_);
     },
+    loadRoleSourcingActivation: async (
+      ...arguments_: Parameters<
+        RoleSourcingActivationPort["loadRoleSourcingActivation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleSourcingActivation.loadRoleSourcingActivation(...arguments_);
+    },
+    activateRoleForSourcing: async (
+      ...arguments_: Parameters<
+        RoleSourcingActivationPort["activateRoleForSourcing"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleSourcingActivation.activateRoleForSourcing(...arguments_);
+    },
     saveSourcingStrategyEdit: async (
       ...arguments_: Parameters<
         SourcingWorkspacePort["saveSourcingStrategyEdit"]
@@ -2990,6 +3020,46 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingRun.loadSourcingRunResultsPage(...arguments_);
+    },
+    loadCandidateReviewQueue: async (
+      ...arguments_: Parameters<CandidateReviewPort["loadCandidateReviewQueue"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateReview.loadCandidateReviewQueue(...arguments_);
+    },
+    loadCandidateReviewDetail: async (
+      ...arguments_: Parameters<
+        CandidateReviewPort["loadCandidateReviewDetail"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateReview.loadCandidateReviewDetail(...arguments_);
+    },
+    approveReviewedCandidate: async (
+      ...arguments_: Parameters<CandidateReviewPort["approveReviewedCandidate"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateReview.approveReviewedCandidate(...arguments_);
+    },
+    rejectReviewedCandidate: async (
+      ...arguments_: Parameters<CandidateReviewPort["rejectReviewedCandidate"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateReview.rejectReviewedCandidate(...arguments_);
+    },
+    skipReviewedCandidate: async (
+      ...arguments_: Parameters<CandidateReviewPort["skipReviewedCandidate"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateReview.skipReviewedCandidate(...arguments_);
+    },
+    loadUnfinishedCandidateReviewRuns: async (
+      ...arguments_: Parameters<
+        CandidateReviewPort["loadUnfinishedCandidateReviewRuns"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateReview.loadUnfinishedCandidateReviewRuns(...arguments_);
     },
     claimSourcingRun: async (
       ...arguments_: Parameters<SourcingRunPort["claimSourcingRun"]>

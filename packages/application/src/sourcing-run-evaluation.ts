@@ -111,7 +111,9 @@ export const unavailableSourcingProfileJudge: SourcingProfileJudgePort =
 // ---------------------------------------------------------------------------
 
 export type BeginSourcingRunEvaluationPortResult =
-  | Readonly<{ outcome: "already_settled" | "not_found" | "stale" }>
+  | Readonly<{
+      outcome: "already_settled" | "not_found" | "stale" | "role_inactive";
+    }>
   | Readonly<{ batchCount: number; outcome: "claimed"; runId: string }>;
 
 export type SourcingJudgementBatchCriterion = Readonly<{
@@ -127,7 +129,10 @@ export type SourcingJudgementBatchRow = Readonly<{
 }>;
 
 export type BeginSourcingJudgementBatchPortResult =
-  | Readonly<{ outcome: "already_scored" | "prompt_unavailable" | "stale" }>
+  | Readonly<{
+      outcome:
+        "already_scored" | "prompt_unavailable" | "stale" | "role_inactive";
+    }>
   | Readonly<{
       aiRunId: string;
       criteria: readonly SourcingJudgementBatchCriterion[];
@@ -178,7 +183,12 @@ export type FailSourcingJudgementBatchPortResult = Readonly<{
 
 export type FinalizeSourcingRunEvaluationPortResult = Readonly<{
   eligibleCount: number | null;
-  outcome: "already_settled" | "completed" | "not_found" | "replayed";
+  outcome:
+    | "already_settled"
+    | "completed"
+    | "not_found"
+    | "replayed"
+    | "role_inactive";
   runId: string | null;
   scoredCount: number | null;
 }>;
@@ -206,7 +216,7 @@ export interface SourcingRunEvaluationPort {
 // ---------------------------------------------------------------------------
 
 export type RunSourcingJudgementBatchOutcome =
-  | Readonly<{ outcome: "already_scored" | "stale" }>
+  | Readonly<{ outcome: "already_scored" | "stale" | "role_inactive" }>
   | Readonly<{
       errorCode: SourcingProfileJudgementFailureCode;
       outcome: "unscored";

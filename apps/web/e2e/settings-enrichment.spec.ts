@@ -46,14 +46,40 @@ async function withCrustFixture(
     query_timeout: 10_000,
   });
   let connected = false;
+  let parkedConnectionId: string | null = null;
+  const parkedScopeKey = `settings-fixture:${id}`;
   try {
     await owner.connect();
     connected = true;
     await owner.query("set role provena_migrator");
-    const existing = await owner.query(
+    const existing = await owner.query<{ id: string }>(
       "select id from app.provider_connections where provider='crust' and scope_type='global' and scope_key='global'",
     );
-    if (existing.rows.length !== 0) throw new Error(fixtureFailure);
+    if (existing.rows.length > 1) throw new Error(fixtureFailure);
+    const sourcingConnectionId = existing.rows[0]?.id;
+    if (sourcingConnectionId !== undefined) {
+      // Persisted sourcing profiles reference this empty connection. Keep those
+      // references intact while the Settings fixture owns the global read slot.
+      const parked = await owner.query(
+        `update app.provider_connections
+         set scope_type='workspace', scope_key=$2::text,
+             created_by_member_id=(
+               select id from app.members
+               where status='active'::app.member_status
+               order by id
+               limit 1
+             )
+         where id=$1::uuid and provider='crust'
+           and scope_type='global' and scope_key='global'
+           and status='pending'::app.connection_status
+           and credential_secret_ref is null
+           and config_json='{}'::jsonb and capabilities_json='{}'::jsonb
+         returning id`,
+        [sourcingConnectionId, parkedScopeKey],
+      );
+      if (parked.rowCount !== 1) throw new Error(fixtureFailure);
+      parkedConnectionId = sourcingConnectionId;
+    }
     await operation({
       connectionId: id,
       async writeCapabilities(contactEnabled) {
@@ -228,7 +254,22 @@ async function withCrustFixture(
         );
         if (residue.rows.length !== 0) throw new Error(fixtureFailure);
       } finally {
-        await owner.end();
+        try {
+          if (parkedConnectionId !== null) {
+            const restored = await owner.query(
+              `update app.provider_connections
+               set scope_type='global', scope_key='global',
+                   created_by_member_id=null
+               where id=$1::uuid and provider='crust'
+                 and scope_type='workspace' and scope_key=$2::text
+               returning id`,
+              [parkedConnectionId, parkedScopeKey],
+            );
+            if (restored.rowCount !== 1) throw new Error(fixtureFailure);
+          }
+        } finally {
+          await owner.end();
+        }
       }
     }
   }

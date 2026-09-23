@@ -546,6 +546,14 @@ function databaseHandle(
     resumeEnrollment: vi.fn(),
     reassignEnrollment: vi.fn(),
     resumeMailboxSends: vi.fn(),
+    loadCandidateReviewQueue: vi.fn(),
+    loadCandidateReviewDetail: vi.fn(),
+    approveReviewedCandidate: vi.fn(),
+    rejectReviewedCandidate: vi.fn(),
+    skipReviewedCandidate: vi.fn(),
+    loadUnfinishedCandidateReviewRuns: vi.fn(),
+    loadRoleSourcingActivation: vi.fn(),
+    activateRoleForSourcing: vi.fn(),
   } satisfies Database;
 }
 

@@ -407,7 +407,8 @@ test.describe("public Publish on the Outreach route", () => {
       disabled: false,
       name: "an open gate and a ready candidate",
       options: { readyNames: [readyName] } as const,
-      reason: "1 CPL-approved candidate is ready to publish.",
+      reason:
+        "1 approved candidate is in the Ready pool. Open Publish to choose eligible candidates; suppressed candidates remain visible but cannot be selected.",
     },
   ])
     test(`presses the entry with ${scenario.name}`, async ({
