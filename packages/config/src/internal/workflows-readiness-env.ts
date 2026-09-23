@@ -41,6 +41,7 @@ export const WORKFLOWS_READINESS_ENVIRONMENT_NAMES = [
   "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
   "CONTACT_ENRICHMENT_ENABLED",
   "SND06_INACTIVE_CAMPAIGN_ENABLED",
+  "SLACK_CLIENT_APPROVAL_ENABLED",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
   "SENTRY_DSN",
@@ -67,6 +68,10 @@ const workflowsReadinessSchema = z.object({
     (value) => (value === "" ? undefined : value),
     z.literal("1").optional(),
   ),
+  SLACK_CLIENT_APPROVAL_ENABLED: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.literal("1").optional(),
+  ),
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
   SENTRY_DSN: optionalStringSchema,
@@ -82,6 +87,7 @@ export interface WorkflowsReadinessConfig
   readonly instantlyProviderExecutionEnabled: boolean;
   readonly contactEnrichmentEnabled: boolean;
   readonly snd06InactiveCampaignEnabled: boolean;
+  readonly slackClientApprovalEnabled: boolean;
 }
 
 export function parseWorkflowsReadinessEnv(
@@ -101,6 +107,7 @@ export function parseWorkflowsReadinessEnv(
     CONTACT_ENRICHMENT_ENABLED: environment.CONTACT_ENRICHMENT_ENABLED,
     SND06_INACTIVE_CAMPAIGN_ENABLED:
       environment.SND06_INACTIVE_CAMPAIGN_ENABLED,
+    SLACK_CLIENT_APPROVAL_ENABLED: environment.SLACK_CLIENT_APPROVAL_ENABLED,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
     OTEL_EXPORTER_OTLP_HEADERS: environment.OTEL_EXPORTER_OTLP_HEADERS,
@@ -146,5 +153,6 @@ export function parseWorkflowsReadinessEnv(
     contactEnrichmentEnabled: parsed.CONTACT_ENRICHMENT_ENABLED === "1",
     snd06InactiveCampaignEnabled:
       parsed.SND06_INACTIVE_CAMPAIGN_ENABLED === "1",
+    slackClientApprovalEnabled: parsed.SLACK_CLIENT_APPROVAL_ENABLED === "1",
   });
 }

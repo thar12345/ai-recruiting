@@ -1,0 +1,73 @@
+{
+  "token": "synthetic-verification-token",
+  "team_id": "T0PROVENA",
+  "api_app_id": "A0PROVENA1",
+  "event": {
+    "type": "shared_channel_invite_accepted",
+    "approval_required": false,
+    "invite": {
+      "id": "I0INVITE1",
+      "date_created": 1758990000,
+      "date_invalid": 1760194800,
+      "inviting_team": {
+        "id": "T0PROVENA",
+        "name": "Provena Synthetic",
+        "icon": {},
+        "is_verified": false,
+        "domain": "provena-synthetic",
+        "date_created": 1700000000
+      },
+      "inviting_user": {
+        "id": "U0PROVENA1",
+        "team_id": "T0PROVENA",
+        "name": "provena.synthetic",
+        "updated": 1758990000,
+        "profile": {
+          "real_name": "Provena Synthetic",
+          "display_name": "provena.synthetic",
+          "team": "T0PROVENA"
+        }
+      },
+      "recipient_email": "client.synthetic@example.invalid"
+    },
+    "channel": {
+      "id": "C0CHANNEL1",
+      "is_private": true,
+      "is_im": false,
+      "name": "warp-provena"
+    },
+    "teams_in_channel": [
+      {
+        "id": "T0PROVENA",
+        "name": "Provena Synthetic",
+        "domain": "provena-synthetic",
+        "date_created": 1700000000
+      }
+    ],
+    "accepting_user": {
+      "id": "U0CLIENT1",
+      "team_id": "T0WARP",
+      "name": "client.synthetic",
+      "updated": 1759000008,
+      "profile": {
+        "real_name": "Client Synthetic",
+        "display_name": "client.synthetic",
+        "team": "T0WARP"
+      }
+    },
+    "event_ts": "1759000008.000900"
+  },
+  "type": "event_callback",
+  "event_id": "Ev0PROVENA08",
+  "event_time": 1759000000,
+  "authorizations": [
+    {
+      "enterprise_id": null,
+      "team_id": "T0PROVENA",
+      "user_id": "U0PROVENA1",
+      "is_bot": true,
+      "is_enterprise_install": false
+    }
+  ],
+  "event_context": "1-message-T0PROVENA-C0CHANNEL1"
+}

@@ -119,6 +119,7 @@ exposing an error.
 | `TRIAGE_CLASSIFIER_ENABLED`            | exact `1` with `OPENAI_API_KEY` lets intake request classification and, with an active prompt, selects OpenAI reply classifier and drafter; web passes it to Classify again; absent/blank (default) requests none, records a Classify again press on the reply as not enabled (TS23) without queuing work, and fails any job as `configuration_unavailable`. Web cannot see the workflows-only key, so never set the gate on web unless workflows holds `OPENAI_API_KEY`: Classify again would queue jobs that fail `configuration_unavailable`, at most three per reply, spending nothing | both apps                |
 | `TRIAGE_INBOX_ENABLED`                 | exact `1` opens the Triage tab, its sidebar unread badge and its Server Actions; absent/blank (default) keeps the unavailable screen, makes no badge read and leaves Outreach and Settings copy unchanged                                                                                                                                                                                                                                                                                                                                                                                  | web                      |
 | `TRIAGE_REPLY_SEND_ENABLED`            | exact `1` on workflows, with `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` and `INSTANTLY_API_KEY`, selects the Instantly reply-send adapter for `send-triage-reply-v1` and the stuck and ambiguous reply-send steps in `reconcile-sending-v1`; exact `1` on web offers Triage's Reply composer and is passed to `request_triage_reply_send`, which refuses `reply_send_disabled` while it is off. Absent/blank (default) claims no send, calls nothing and reads no sent history. Keep it off on both apps until the TRI-13 reply spike has passed                                             | both apps                |
+| `SLACK_CLIENT_APPROVAL_ENABLED`        | exact `1` opens the Slack client-approval path: web verifies Slack requests and opens the Approve/Pass modals, workflows post and update submission cards; it requires `SLACK_SIGNING_SECRET` and `SLACK_BOT_TOKEN` on web and `SLACK_BOT_TOKEN` on workflows, and configuration refuses startup by name when one is missing. Absent/blank (default) keeps every Slack call answering `provider_not_configured` and the secrets may stay unset                                                                                                                                             | both apps                |
 | `FEATURE_CLAY_FALLBACK`                | `false` until measured activation decision                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | workflows                |
 | `FEATURE_HEYREACH_REPLY_SEND`          | `false` until provider gate passes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | workflows                |
 
@@ -140,41 +141,43 @@ Feature flags default false, are parsed as exact strings, and may never bypass s
 
 ### `apps/web` secrets
 
-| Variable                             | Purpose                                                                                                                     |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                       | active blue/green `provena_web_login_*` Supavisor transaction URL                                                           |
-| `INNGEST_EVENT_KEY`                  | sends versioned best-effort outbox-wake events only by application policy; does not authenticate `/api/inngest` invocations |
-| `SLACK_SIGNING_SECRET`               | raw-body verification for Events API/interactivity                                                                          |
-| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                                                                       |
-| `INTERNAL_SERVICE_TOKEN`             | shared with workflows; at least 32 characters hosted; bearer token the web app presents to internal workflow routes         |
-| `SENTRY_DSN`                         | server error and structured-log destination                                                                                 |
-| `NEXT_PUBLIC_SENTRY_DSN`             | browser error destination; safe to expose by design                                                                         |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                                                                                     |
-| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization header; never log                                                                                    |
+| Variable                             | Purpose                                                                                                                                               |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                       | active blue/green `provena_web_login_*` Supavisor transaction URL                                                                                     |
+| `INNGEST_EVENT_KEY`                  | sends versioned best-effort outbox-wake events only by application policy; does not authenticate `/api/inngest` invocations                           |
+| `SLACK_SIGNING_SECRET`               | raw-body verification for Events API/interactivity                                                                                                    |
+| `SLACK_BOT_TOKEN`                    | bot token for the two Slack calls web makes itself, opening a decision modal and answering privately; required with `SLACK_CLIENT_APPROVAL_ENABLED=1` |
+| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                                                                                                 |
+| `INTERNAL_SERVICE_TOKEN`             | shared with workflows; at least 32 characters hosted; bearer token the web app presents to internal workflow routes                                   |
+| `SENTRY_DSN`                         | server error and structured-log destination                                                                                                           |
+| `NEXT_PUBLIC_SENTRY_DSN`             | browser error destination; safe to expose by design                                                                                                   |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                                                                                                               |
+| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization header; never log                                                                                                              |
 
-The Slack bot token is not a web environment variable. The verified Slack interaction path may call the narrow database credential accessor required to open the Approve/Pass decision modals; other web code cannot retrieve it.
+The web app holds the Slack bot token only for the interactive replies its signature-verified ingress route makes itself, through `@provena/integrations/slack/interactive`; posting, updating and every other Slack Web API call live behind `@provena/integrations/slack/execution`, which the web ESLint boundary refuses.
 
 ### `apps/workflows` secrets
 
-| Variable                             | Purpose                                                                                     |
-| ------------------------------------ | ------------------------------------------------------------------------------------------- |
-| `WORKER_DATABASE_URL`                | active blue/green `provena_worker_login_*` Supavisor transaction URL                        |
-| `INNGEST_EVENT_KEY`                  | publish typed events                                                                        |
-| `INNGEST_SIGNING_KEY`                | verify signed Inngest runtime invocations                                                   |
-| `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                                          |
-| `OPENAI_API_KEY`                     | shared workflows-only Brain, campaign-copy, sourcing chat and sourcing judgement credential |
-| `CRUSTDATA_API_KEY`                  | optional workflows-only Crust discovery and contact-enrichment credential                   |
-| `CONTACT_ENRICHMENT_ENABLED`         | nonsecret exact-`1`, default-off gate for paid member enrichment                            |
-| `INSTANTLY_API_KEY`                  | optional global Instantly API credential; absent means no adapter                           |
-| `SND06_INACTIVE_CAMPAIGN_ENABLED`    | nonsecret exact-`1`, default-off gate for inactive campaign create/read/list                |
-| `INSTANTLY_WEBHOOK_SECRET`           | static bearer for the workflows intake route; configured exactly with the API key           |
-| `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static                            |
-| `CLAY_API_KEY`                       | optional; absent unless fallback is enabled                                                 |
-| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                                       |
-| `INTERNAL_SERVICE_TOKEN`             | shared with web; at least 32 characters hosted; verifies internal routes                    |
-| `SENTRY_DSN`                         | workflow error and structured-log destination                                               |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                                                     |
-| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization                                                                      |
+| Variable                             | Purpose                                                                                       |
+| ------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `WORKER_DATABASE_URL`                | active blue/green `provena_worker_login_*` Supavisor transaction URL                          |
+| `INNGEST_EVENT_KEY`                  | publish typed events                                                                          |
+| `INNGEST_SIGNING_KEY`                | verify signed Inngest runtime invocations                                                     |
+| `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                                            |
+| `OPENAI_API_KEY`                     | shared workflows-only Brain, campaign-copy, sourcing chat and sourcing judgement credential   |
+| `CRUSTDATA_API_KEY`                  | optional workflows-only Crust discovery and contact-enrichment credential                     |
+| `CONTACT_ENRICHMENT_ENABLED`         | nonsecret exact-`1`, default-off gate for paid member enrichment                              |
+| `INSTANTLY_API_KEY`                  | optional global Instantly API credential; absent means no adapter                             |
+| `SND06_INACTIVE_CAMPAIGN_ENABLED`    | nonsecret exact-`1`, default-off gate for inactive campaign create/read/list                  |
+| `INSTANTLY_WEBHOOK_SECRET`           | static bearer for the workflows intake route; configured exactly with the API key             |
+| `SLACK_BOT_TOKEN`                    | bot token for every other Slack Web API call; required with `SLACK_CLIENT_APPROVAL_ENABLED=1` |
+| `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static                              |
+| `CLAY_API_KEY`                       | optional; absent unless fallback is enabled                                                   |
+| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                                         |
+| `INTERNAL_SERVICE_TOKEN`             | shared with web; at least 32 characters hosted; verifies internal routes                      |
+| `SENTRY_DSN`                         | workflow error and structured-log destination                                                 |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                                                       |
+| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization                                                                        |
 
 Sentry and OTLP export are optional in `local` and `test`; empty local values
 disable export while Pino continues to emit readable logs. In `staging` and
@@ -333,6 +336,9 @@ enter their output or artifacts.
 | `INSTANTLY_PROVIDER_EXECUTION_ENABLED`     | environment variable; exact `1` globally permits outbound Instantly composition                                   |
 | `SND06_INACTIVE_CAMPAIGN_ENABLED`          | environment variable; exact `1` enables SND-06 only when the Instantly key exists                                 |
 | `INSTANTLY_WEBHOOK_SECRET`                 | optional paired Instantly intake bearer; absent until the API key is issued                                       |
+| `SLACK_CLIENT_APPROVAL_ENABLED`            | environment variable; exact `1` opens the Slack client-approval path on both apps and requires the Slack secrets  |
+| `SLACK_SIGNING_SECRET`                     | optional web runtime Slack request-signing secret; required once the Slack gate is on                             |
+| `SLACK_BOT_TOKEN`                          | optional web and workflow runtime Slack bot token; required once the Slack gate is on                             |
 | `INTERNAL_SERVICE_TOKEN`                   | shared web/workflow runtime token; generated, at least 32 characters                                              |
 | `SMOKE_TEST_MEMBER_EMAIL`                  | synthetic allowlisted staging user; production uses controlled service check                                      |
 | `HEALTHCHECK_TOKEN`                        | readiness/smoke bearer token                                                                                      |

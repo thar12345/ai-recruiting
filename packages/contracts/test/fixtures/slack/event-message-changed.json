@@ -1,0 +1,51 @@
+{
+  "token": "synthetic-verification-token",
+  "team_id": "T0PROVENA",
+  "api_app_id": "A0PROVENA1",
+  "event": {
+    "type": "message",
+    "subtype": "message_changed",
+    "channel": "C0CHANNEL1",
+    "channel_type": "group",
+    "ts": "1759000002.000300",
+    "event_ts": "1759000002.000300",
+    "hidden": true,
+    "message": {
+      "type": "message",
+      "user": "U0CLIENT1",
+      "user_team": "T0WARP",
+      "team": "T0WARP",
+      "text": "Thanks, we would like to meet this candidate on Thursday.",
+      "ts": "1759000001.000100",
+      "thread_ts": "1758999000.000200",
+      "edited": {
+        "user": "U0CLIENT1",
+        "ts": "1759000002.000000"
+      },
+      "client_msg_id": "3f1a5c7e-9b2d-4a6f-8c11-0d2e4f6a8b3c"
+    },
+    "previous_message": {
+      "type": "message",
+      "user": "U0CLIENT1",
+      "user_team": "T0WARP",
+      "team": "T0WARP",
+      "text": "Thanks, we would like to meet this candidate next week.",
+      "ts": "1759000001.000100",
+      "thread_ts": "1758999000.000200"
+    }
+  },
+  "type": "event_callback",
+  "event_id": "Ev0PROVENA02",
+  "event_time": 1759000000,
+  "authorizations": [
+    {
+      "enterprise_id": null,
+      "team_id": "T0PROVENA",
+      "user_id": "U0PROVENA1",
+      "is_bot": true,
+      "is_enterprise_install": false
+    }
+  ],
+  "event_context": "1-message-T0PROVENA-C0CHANNEL1",
+  "is_ext_shared_channel": true
+}

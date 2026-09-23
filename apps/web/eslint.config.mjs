@@ -37,10 +37,19 @@ const clientJdAdapterRestrictions = [
   },
 ];
 
+// Slack's interactive subpath is the one provider execution the web app does
+// (opening a modal and answering privately from the ingress route); compose is
+// the Block Kit those answers are built from. Sending, posting cards and every
+// other Slack Web API call stays behind `slack/execution`, workflows-only.
+// esquery reads a selector regex between slashes, so that form escapes them.
+const webIntegrationSubpaths = "[^/]+/ingress|slack/(?:interactive|compose)";
+const webIntegrationSubpathsSelector =
+  "[^/]+\\/ingress|slack\\/(?:interactive|compose)";
+
 function webRestrictedDynamicImports(allowJdExtraction) {
   const integrationModulePattern = allowJdExtraction
-    ? "/^@provena\\/integrations(?:$|\\/(?!(?:[^/]+\\/ingress|jd-extraction)$))/"
-    : "/^@provena\\/integrations(?:$|\\/(?![^/]+\\/ingress$))/";
+    ? `/^@provena\\/integrations(?:$|\\/(?!(?:${webIntegrationSubpathsSelector}|jd-extraction)$))/`
+    : `/^@provena\\/integrations(?:$|\\/(?!(?:${webIntegrationSubpathsSelector})$))/`;
   const message =
     "Dynamic integration imports must use a reviewed web subpath and server-only composition boundary.";
 
@@ -68,8 +77,8 @@ function webRestrictedDynamicImports(allowJdExtraction) {
 
 function webRestrictedImports(allowJdExtraction) {
   const integrationSubpaths = allowJdExtraction
-    ? "^@provena/integrations/(?!(?:[^/]+/ingress|jd-extraction)$)"
-    : "^@provena/integrations/(?![^/]+/ingress$)";
+    ? `^@provena/integrations/(?!(?:${webIntegrationSubpaths}|jd-extraction)$)`
+    : `^@provena/integrations/(?!(?:${webIntegrationSubpaths})$)`;
 
   return [
     "error",
@@ -109,7 +118,7 @@ function webRestrictedImports(allowJdExtraction) {
         {
           regex: integrationSubpaths,
           message:
-            "The web deployable may import only provider ingress subpaths and the server-only JD resolver.",
+            "The web deployable may import only provider ingress subpaths, the Slack interactive and compose subpaths, and the server-only JD resolver.",
         },
         {
           group: [

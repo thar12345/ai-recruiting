@@ -1,0 +1,33 @@
+{
+  "ok": true,
+  "channel": {
+    "id": "C0CHANNEL1",
+    "name": "warp-provena",
+    "is_channel": false,
+    "is_group": true,
+    "is_private": true,
+    "created": 1758990000,
+    "creator": "U0PROVENA1",
+    "is_archived": false,
+    "is_general": false,
+    "is_member": true,
+    "is_ext_shared": true,
+    "is_shared": true,
+    "is_org_shared": false,
+    "is_pending_ext_shared": false,
+    "pending_shared": [],
+    "shared_team_ids": ["T0PROVENA", "T0WARP"],
+    "internal_team_ids": ["T0PROVENA"],
+    "connected_team_ids": ["T0WARP"],
+    "topic": {
+      "value": "",
+      "creator": "",
+      "last_set": 0
+    },
+    "purpose": {
+      "value": "",
+      "creator": "",
+      "last_set": 0
+    }
+  }
+}

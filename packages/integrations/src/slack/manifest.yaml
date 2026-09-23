@@ -1,0 +1,50 @@
+# The Provena Slack app, as "Create New App > From a manifest" reads it.
+# REQUEST_URL is a placeholder: each environment's public origin is injected
+# when the app is set up there, keeping the `/api/slack/events` path. No token
+# or secret belongs here; the deployables read them from their environment.
+#
+# The scopes are what the ADR 0004 spike proved necessary (S10):
+# `users:read.email` was dropped because nothing looks a person up by address.
+display_information:
+  name: Provena
+  description: Candidate cards with Approve and Pass, in a shared channel with your recruiter.
+  background_color: "#1F2937"
+features:
+  bot_user:
+    display_name: Provena
+    always_online: true
+oauth_config:
+  scopes:
+    bot:
+      - chat:write
+      - channels:history
+      - channels:read
+      - groups:history
+      - groups:read
+      - groups:write
+      - conversations.connect:write
+      - conversations.connect:read
+      - conversations.connect:manage
+      - users:read
+settings:
+  event_subscriptions:
+    request_url: REQUEST_URL/api/slack/events
+    bot_events:
+      - message.channels
+      - message.groups
+      - member_joined_channel
+      - member_left_channel
+      - channel_archive
+      - channel_unarchive
+      - channel_shared
+      - channel_unshared
+      - shared_channel_invite_accepted
+      - shared_channel_invite_approved
+      - shared_channel_invite_declined
+      - shared_channel_invite_received
+  interactivity:
+    is_enabled: true
+    request_url: REQUEST_URL/api/slack/events
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

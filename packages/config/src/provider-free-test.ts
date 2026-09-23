@@ -32,6 +32,8 @@ export const PROVIDER_FREE_TEST_ENVIRONMENT_POLICY = Object.freeze({
   INSTANTLY_API_KEY: "blank",
   INSTANTLY_WEBHOOK_SECRET: "blank",
   CRUSTDATA_API_KEY: "blank",
+  SLACK_CLIENT_APPROVAL_ENABLED: "blank",
+  SLACK_BOT_TOKEN: "blank",
   SENTRY_DSN: "preserve",
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "preserve",
   OTEL_EXPORTER_OTLP_HEADERS: "preserve",
@@ -57,6 +59,9 @@ export const PROVIDER_FREE_TEST_OVERRIDES = Object.freeze({
   INSTANTLY_API_KEY: "",
   INSTANTLY_WEBHOOK_SECRET: "",
   CRUSTDATA_API_KEY: "",
+  SLACK_CLIENT_APPROVAL_ENABLED: "",
+  SLACK_SIGNING_SECRET: "",
+  SLACK_BOT_TOKEN: "",
 } as const);
 
 export function providerFreeTestPolicyCovers(

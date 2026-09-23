@@ -713,3 +713,58 @@ export {
   type ScopedSendingAuthority,
   type ScopedSendingAuthorityContext,
 } from "./sending/scoped-authority.ts";
+export {
+  parsePassReasonCode,
+  readPassSubmission,
+  slackAlreadyKnownPassReason,
+  slackAlreadyKnownPassReasonLabel,
+  slackBrainPassReasonPrefix,
+  slackDecisionKinds,
+  slackFixedPassReasonLabels,
+  slackFixedPassReasons,
+  slackPassNoteMaximumCharacters,
+  slackPassSubmissionErrors,
+  type SlackDecisionKind,
+  type SlackFixedPassReason,
+  type SlackPassReasonCode,
+  type SlackPassSubmission,
+  type SlackPassSubmissionField,
+  type SlackPassSubmissionInput,
+  type SlackPassSubmissionResult,
+} from "./slack/decision.ts";
+export {
+  composeChannelHealthSentence,
+  isSlackChannelHealthReason,
+  isSlackChannelRequestStatus,
+  isSlackInviteState,
+  isSubmissionDeliveryHoldReason,
+  slackChannelHealthReasonLabels,
+  slackChannelHealthReasons,
+  slackChannelRequestStatuses,
+  slackInviteStates,
+  submissionDeliveryHoldReasons,
+  type SlackChannelHealthReason,
+  type SlackChannelHealthSentenceInput,
+  type SlackChannelRequestStatus,
+  type SlackInviteState,
+  type SubmissionDeliveryHoldReason,
+} from "./slack/channel.ts";
+export {
+  composeTaskSentence,
+  isSlackTaskKind,
+  slackTaskKinds,
+  type SlackTaskKind,
+  type SlackTaskSentenceInput,
+} from "./slack/tasks.ts";
+export {
+  composeChaseMessage,
+  composeIntroMessage,
+  type SlackChaseMessageInput,
+  type SlackIntroMessageInput,
+} from "./slack/templates.ts";
+export {
+  chunkTranscript,
+  slackTranscriptChunkLimit,
+  type SlackTranscriptInput,
+  type SlackTranscriptLine,
+} from "./slack/transcript.ts";

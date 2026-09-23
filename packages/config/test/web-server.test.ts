@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { parseWebServerEnv } from "../src/internal/runtime-env.js";
-import { hostedWebEnv, localWebEnv, omitEnvironmentKey } from "./fixtures.js";
+import {
+  hostedWebEnv,
+  localWebEnv,
+  omitEnvironmentKey,
+  renderThrownValue,
+} from "./fixtures.js";
 
 const webServerConfigKeys = [
   "appEnv",
@@ -19,6 +24,7 @@ const webServerConfigKeys = [
   "otelServiceName",
   "sentryDsn",
   "sendingReleaseEnabled",
+  "slackClientApprovalEnabled",
   "supabasePublishableKey",
   "supabaseUrl",
   "triageClassifierEnabled",
@@ -43,6 +49,7 @@ describe("web server environment", () => {
       logLevel: "info",
       otelServiceName: "provena-web",
       sendingReleaseEnabled: false,
+      slackClientApprovalEnabled: false,
       supabasePublishableKey: "sb_publishable_0123456789abcdefghijklmnop",
       supabaseUrl: "https://staging-project.supabase.co",
       triageClassifierEnabled: false,
@@ -102,6 +109,93 @@ describe("web server environment", () => {
       false,
     );
   });
+
+  it("opens the Slack client-approval gate only for the exact value 1 with both secrets", () => {
+    const enabled = parseWebServerEnv({
+      ...hostedWebEnv,
+      SLACK_CLIENT_APPROVAL_ENABLED: "1",
+      SLACK_SIGNING_SECRET: "test-only-slack-signing-secret",
+      SLACK_BOT_TOKEN: "test-only-slack-bot-token",
+    });
+
+    expect(enabled.slackClientApprovalEnabled).toBe(true);
+    expect(enabled.slackSigningSecret).toBe("test-only-slack-signing-secret");
+    expect(enabled.slackBotToken).toBe("test-only-slack-bot-token");
+    expect(enabled.sendingReleaseEnabled).toBe(false);
+    expect(parseWebServerEnv(hostedWebEnv).slackClientApprovalEnabled).toBe(
+      false,
+    );
+    expect(
+      parseWebServerEnv({ ...hostedWebEnv, SLACK_CLIENT_APPROVAL_ENABLED: "" })
+        .slackClientApprovalEnabled,
+    ).toBe(false);
+  });
+
+  it.each(["0", "true", "TRUE", " 1", "1 "])(
+    "rejects non-exact Slack client-approval gate %j",
+    (value) => {
+      expect(() =>
+        parseWebServerEnv({
+          ...hostedWebEnv,
+          SLACK_CLIENT_APPROVAL_ENABLED: value,
+          SLACK_SIGNING_SECRET: "test-only-slack-signing-secret",
+          SLACK_BOT_TOKEN: "test-only-slack-bot-token",
+        }),
+      ).toThrow(/SLACK_CLIENT_APPROVAL_ENABLED/u);
+    },
+  );
+
+  it("requires both Slack secrets by name once the gate is on", () => {
+    expect(() =>
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        SLACK_CLIENT_APPROVAL_ENABLED: "1",
+        SLACK_BOT_TOKEN: "test-only-slack-bot-token",
+      }),
+    ).toThrow(/SLACK_SIGNING_SECRET/u);
+    expect(() =>
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        SLACK_CLIENT_APPROVAL_ENABLED: "1",
+        SLACK_SIGNING_SECRET: "test-only-slack-signing-secret",
+      }),
+    ).toThrow(/SLACK_BOT_TOKEN/u);
+    expect(
+      renderThrownValue(() =>
+        parseWebServerEnv({
+          ...hostedWebEnv,
+          SLACK_CLIENT_APPROVAL_ENABLED: "1",
+        }),
+      ),
+    ).toMatch(/SLACK_SIGNING_SECRET[\s\S]*SLACK_BOT_TOKEN/u);
+  });
+
+  it("keeps Slack secrets optional and absent from the config while the gate is off", () => {
+    const config = parseWebServerEnv({
+      ...hostedWebEnv,
+      SLACK_SIGNING_SECRET: "",
+      SLACK_BOT_TOKEN: "test-only-slack-bot-token",
+    });
+
+    expect(config.slackClientApprovalEnabled).toBe(false);
+    expect(Object.keys(config)).not.toContain("slackSigningSecret");
+    expect(config.slackBotToken).toBe("test-only-slack-bot-token");
+    expect(Object.keys(parseWebServerEnv(hostedWebEnv))).not.toContain(
+      "slackBotToken",
+    );
+  });
+
+  it.each(["SLACK_SIGNING_SECRET", "SLACK_BOT_TOKEN"])(
+    "rejects a hosted placeholder %s without the gate",
+    (name) => {
+      expect(() =>
+        parseWebServerEnv({ ...hostedWebEnv, [name]: "fake-local-only" }),
+      ).toThrow(new RegExp(name, "u"));
+      expect(() =>
+        parseWebServerEnv({ ...localWebEnv, [name]: "fake-local-only" }),
+      ).not.toThrow();
+    },
+  );
 
   it.each(
     [

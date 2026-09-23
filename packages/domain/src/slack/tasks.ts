@@ -1,0 +1,82 @@
+/**
+ * The tasks the Slack channel raises for a CPL, and the one sentence each is
+ * announced with.
+ *
+ * The sentences are verbatim product copy: the task row is what a CPL reads
+ * first, and a task list where the wording drifts by producer reads as five
+ * different systems. Every input is a fact the producer already holds — a
+ * name, a count, a reason — so the composer formats and never looks anything
+ * up.
+ */
+
+import {
+  slackChannelHealthReasonLabels,
+  type SlackChannelHealthReason,
+} from "./channel.ts";
+
+export const slackTaskKinds = Object.freeze([
+  "post_approval_intro",
+  "client_passed",
+  "pending_client_chase",
+  "submission_delivery_failed",
+  "slack_channel_unhealthy",
+] as const);
+
+export type SlackTaskKind = (typeof slackTaskKinds)[number];
+
+export type SlackTaskSentenceInput = Readonly<{
+  post_approval_intro: Readonly<{ company: string; candidate: string }>;
+  /** The first picked reason's label as the Pass window showed it. */
+  client_passed: Readonly<{
+    company: string;
+    candidate: string;
+    reasonLabel: string;
+  }>;
+  pending_client_chase: Readonly<{
+    company: string;
+    candidate: string;
+    days: number;
+  }>;
+  submission_delivery_failed: Readonly<{
+    candidate: string;
+    reason: SlackChannelHealthReason;
+  }>;
+  slack_channel_unhealthy: Readonly<{
+    company: string;
+    reason: SlackChannelHealthReason;
+  }>;
+}>;
+
+/**
+ * A reason label is capitalised on its own but sits mid-sentence after a dash
+ * here, so only its first letter is lowered; the rest is the label's own.
+ */
+function lowerFirst(label: string): string {
+  return label.charAt(0).toLowerCase() + label.slice(1);
+}
+
+const taskSentences: Readonly<{
+  [Kind in SlackTaskKind]: (input: SlackTaskSentenceInput[Kind]) => string;
+}> = Object.freeze({
+  post_approval_intro: (input) =>
+    `${input.company} approved ${input.candidate} — send the intro`,
+  client_passed: (input) =>
+    `${input.company} passed on ${input.candidate} — ${lowerFirst(input.reasonLabel)}`,
+  pending_client_chase: (input) =>
+    `${input.candidate}'s card has waited ${input.days} days — chase ${input.company}`,
+  submission_delivery_failed: (input) =>
+    `Could not deliver ${input.candidate}'s card — ${slackChannelHealthReasonLabels[input.reason]}`,
+  slack_channel_unhealthy: (input) =>
+    `${input.company}'s Slack channel needs attention — ${slackChannelHealthReasonLabels[input.reason]}`,
+});
+
+export function composeTaskSentence<Kind extends SlackTaskKind>(
+  kind: Kind,
+  input: SlackTaskSentenceInput[Kind],
+): string {
+  return taskSentences[kind](input);
+}
+
+export function isSlackTaskKind(value: string): value is SlackTaskKind {
+  return (slackTaskKinds as readonly string[]).includes(value);
+}
