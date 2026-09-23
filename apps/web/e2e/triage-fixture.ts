@@ -2084,6 +2084,7 @@ type ReplySendClaim = Readonly<{
   body_text: string | null;
   claim_token: string | null;
   company_name: string | null;
+  is_intro: boolean;
   outcome: string;
   refusal_code: string | null;
   sender_first_name: string | null;
@@ -2099,6 +2100,7 @@ async function claimReplySend(
     (
       await worker.query<ReplySendClaim>(
         `select outcome, claim_token, refusal_code, body_text, company_name,
+                private.triage_reply_send_is_intro($1::uuid) as is_intro,
                 sender_first_name, sender_last_name, sender_title
            from private.claim_triage_reply_send($1::uuid)`,
         [sendId],
@@ -2125,9 +2127,11 @@ export async function answerReplySendAsWorker(
       throw new Error(`Synthetic reply send was not claimed: ${claim.outcome}`);
     }
     if (answer.kind === "accepted") {
-      const delivered = `${claim.body_text ?? ""}\n\n${claim.sender_first_name ?? ""} ${
-        claim.sender_last_name ?? ""
-      }\n${claim.sender_title ?? ""} @ ${claim.company_name ?? ""}`;
+      const delivered = claim.is_intro
+        ? (claim.body_text ?? "")
+        : `${claim.body_text ?? ""}\n\n${claim.sender_first_name ?? ""} ${
+            claim.sender_last_name ?? ""
+          }\n${claim.sender_title ?? ""} @ ${claim.company_name ?? ""}`;
       const recorded = only(
         (
           await worker.query<{ outcome: string }>(
