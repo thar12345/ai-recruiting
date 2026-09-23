@@ -153,7 +153,9 @@ function PublishDialogSession({
   }, [open, state.pool]);
 
   const rows = state.pool?.outcome === "loaded" ? state.pool.rows : [];
-  const enabled = rows.filter((row) => row.suppression === null);
+  const enabled = rows.filter(
+    (row) => row.suppression === null && row.scoringComplete,
+  );
   const selectedCount = state.selected.size;
   const atLimit = selectedCount >= publishSelectionLimit;
   const tooMany = enabled.length > publishSelectionLimit;
@@ -165,7 +167,12 @@ function PublishDialogSession({
     !newIntentAllowed;
   const toggleCandidate = useCallback(
     (row: PublishCandidate, checked: boolean) => {
-      if (selectionLocked || busyRef.current || row.suppression !== null)
+      if (
+        selectionLocked ||
+        busyRef.current ||
+        row.suppression !== null ||
+        !row.scoringComplete
+      )
         return;
       setState((previous) => {
         const next = new Set(previous.selected);
@@ -419,7 +426,9 @@ function PublishDialogSession({
                                   ? members("exclusions.suppressed")
                                   : exclusion.reason === "already_published"
                                     ? members("exclusions.alreadyPublished")
-                                    : members("exclusions.notReady"),
+                                    : exclusion.reason === "scoring_incomplete"
+                                      ? members("exclusions.scoringIncomplete")
+                                      : members("exclusions.notReady"),
                             })}
                           </li>
                         ))}
@@ -483,14 +492,17 @@ const CandidateRow = memo(function CandidateRow({
   const t = useTranslations("Product.Outreach.members.publish");
   const suppression = useTranslations("Product.Company.suppression");
   const format = useFormatter();
-  const limited = atLimit && !checked && row.suppression === null;
+  const limited =
+    atLimit && !checked && row.suppression === null && row.scoringComplete;
   return (
     <li className="flex min-w-0 items-start gap-3 rounded-lg border p-3">
       <Checkbox
         id={id}
         ref={checkboxRef}
         checked={checked}
-        disabled={locked || row.suppression !== null || limited}
+        disabled={
+          locked || row.suppression !== null || !row.scoringComplete || limited
+        }
         aria-labelledby={`${id}-name`}
         aria-describedby={`${id}-details`}
         onCheckedChange={(checked) => onChange(row, checked)}
@@ -522,6 +534,11 @@ const CandidateRow = memo(function CandidateRow({
               </span>
             </Badge>
           ) : null}
+          {row.tier === null && row.scoringComplete ? (
+            <p className="type-caption text-muted-foreground">
+              {t("notRanked")}
+            </p>
+          ) : null}
           {row.rankingReason !== null ? (
             <p
               className="truncate text-muted-foreground"
@@ -552,6 +569,11 @@ const CandidateRow = memo(function CandidateRow({
                 })}
               </p>
             </div>
+          ) : null}
+          {!row.scoringComplete ? (
+            <p className="type-caption text-muted-foreground">
+              {t("scoringIncomplete")}
+            </p>
           ) : null}
           {limited ? (
             <p className="type-caption text-muted-foreground">{t("limit")}</p>

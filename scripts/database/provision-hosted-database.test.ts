@@ -1632,15 +1632,21 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260923041845",
   }),
   Object.freeze({
+    filename: "20260923073824_complete_sourcing_profile_scoring.sql",
+    name: "complete_sourcing_profile_scoring",
+    statements: Object.freeze(["select 224"]),
+    version: "20260923073824",
+  }),
+  Object.freeze({
     filename: "20260923120000_slack_submission_delivery_runtime.sql",
     name: "slack_submission_delivery_runtime",
-    statements: Object.freeze(["select 224"]),
+    statements: Object.freeze(["select 225"]),
     version: "20260923120000",
   }),
   Object.freeze({
     filename: "20260923140000_slack_decisions_and_threads.sql",
     name: "slack_decisions_and_threads",
-    statements: Object.freeze(["select 225"]),
+    statements: Object.freeze(["select 226"]),
     version: "20260923140000",
   }),
 ]);
@@ -2183,8 +2189,9 @@ test("scoped staging maintenance refuses once the checked head passes its review
       ["20260920150000", "20260920150000"],
       ["20260923010000", "20260920150000"],
       ["20260923041845", "20260923041845"],
-      ["20260923120000", "20260923041845"],
-      ["20260923140000", "20260923041845"],
+      ["20260923073824", "20260923073824"],
+      ["20260923120000", "20260923073824"],
+      ["20260923140000", "20260923073824"],
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;

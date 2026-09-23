@@ -1,7 +1,19 @@
-import { screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  refresh: vi.fn(),
+  requestSourcingRunRescoreAction: vi.fn(),
+}));
+vi.mock("@/features/roles/sourcing-actions", () => ({
+  requestSourcingRunRescoreAction: mocks.requestSourcingRunRescoreAction,
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: mocks.refresh }),
+}));
 
 import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
+import type { SourcingResultsRunView } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { SourcingResults } from "./sourcing-results";
@@ -64,6 +76,10 @@ const noHistoryRow = Object.freeze({
 
 const loadedRun = Object.freeze({
   batchSize: 300,
+  eligibleCount: 1,
+  scoredCount: 1,
+  missingCount: 0,
+  evaluationJobId: null,
   completedAt: "2026-09-18T09:12:00.000Z",
   createdAt: "2026-09-18T09:10:00.000Z",
   failureCode: null,
@@ -120,7 +136,118 @@ const evaluatingRun = Object.freeze({
   status: "evaluating",
 });
 
+const failedScoringRun = Object.freeze({
+  ...judgementRun,
+  eligibleCount: 2,
+  scoredCount: 1,
+  missingCount: 1,
+  evaluationJobId: "77777777-7777-4777-8777-777777777777",
+  failureCode: "sourcing_scoring_incomplete",
+  status: "failed",
+});
+
+function failedScoringData(
+  run: SourcingResultsRunView = failedScoringRun,
+): SourcingResultsData {
+  return Object.freeze({
+    status: "ready",
+    view: Object.freeze({
+      hasNext: false,
+      hasPrevious: false,
+      outcome: "loaded" as const,
+      rows: Object.freeze([judgementRow, notFullyScoredRow]),
+      run,
+    }),
+  });
+}
+
 describe("SourcingResults", () => {
+  it("shows exact incomplete counts, guards review and offers repair of the saved run", () => {
+    renderWithIntl(
+      <SourcingResults data={failedScoringData()} roleId={roleId} />,
+    );
+    expect(
+      screen.getByText("1 of 2 candidates fully scored"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("Scoring incomplete").length).toBeGreaterThan(0);
+    expect(screen.getByText("Scored — run incomplete")).toBeInTheDocument();
+    expect(
+      screen.getAllByText("92 · signal-only, scoring incomplete"),
+    ).toHaveLength(2);
+    expect(screen.queryByText("Ready to publish")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /Review ·/u }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry scoring" })).toBeEnabled();
+  });
+
+  it("stops polling after evaluation settles and permits another retry after failure", () => {
+    vi.useFakeTimers();
+    try {
+      mocks.refresh.mockClear();
+      const { rerender } = renderWithIntl(
+        <SourcingResults
+          data={failedScoringData({
+            ...failedScoringRun,
+            status: "evaluating",
+          })}
+          roleId={roleId}
+        />,
+      );
+      act(() => {
+        vi.advanceTimersByTime(2_000);
+      });
+      expect(mocks.refresh).toHaveBeenCalledOnce();
+      rerender(
+        <SourcingResults
+          data={failedScoringData({
+            ...failedScoringRun,
+            evaluationJobId: "88888888-8888-4888-8888-888888888888",
+          })}
+          roleId={roleId}
+        />,
+      );
+      mocks.refresh.mockClear();
+      act(() => {
+        vi.advanceTimersByTime(4_000);
+      });
+      expect(mocks.refresh).not.toHaveBeenCalled();
+      expect(
+        screen.getByRole("button", { name: "Retry scoring" }),
+      ).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not carry a queued repair fence onto another selected run", async () => {
+    const successorId = "88888888-8888-4888-8888-888888888888";
+    mocks.requestSourcingRunRescoreAction.mockResolvedValueOnce({
+      status: "queued",
+      jobId: successorId,
+      runId: failedScoringRun.id,
+      expectedEvaluationJobId: failedScoringRun.evaluationJobId,
+    });
+    const { rerender } = renderWithIntl(
+      <SourcingResults data={failedScoringData()} roleId={roleId} />,
+    );
+    const retry = screen.getByRole("button", { name: "Retry scoring" });
+    await act(async () => {
+      fireEvent.submit(retry.closest("form")!);
+    });
+    expect(mocks.requestSourcingRunRescoreAction).toHaveBeenCalledOnce();
+    expect(retry).toBeDisabled();
+    rerender(
+      <SourcingResults
+        data={failedScoringData({
+          ...failedScoringRun,
+          id: "99999999-9999-4999-8999-999999999999",
+        })}
+        roleId={roleId}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Retry scoring" })).toBeEnabled();
+  });
   it("shows the no-run empty state and offers no pagination", () => {
     const data: SourcingResultsData = Object.freeze({
       status: "ready",
@@ -272,7 +399,7 @@ describe("SourcingResults", () => {
       }),
     });
     renderWithIntl(<SourcingResults data={data} roleId={roleId} />);
-    expect(screen.getByText("Scoring…")).toBeInTheDocument();
+    expect(screen.getAllByText("Scoring…")).toHaveLength(2);
     expect(screen.queryByText("Not fully scored")).not.toBeInTheDocument();
   });
 
