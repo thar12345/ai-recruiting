@@ -1939,3 +1939,17 @@ export {
   type SlackConnectionSummaryLoadResult,
   type SlackConnectionView,
 } from "./slack-channel-web.ts";
+export {
+  type SlackSubmissionDelivery,
+  type SlackSubmissionClaim,
+  type SlackSubmissionSettlement,
+  type SlackSubmissionWorkerStore,
+} from "./slack-submission-store.ts";
+export {
+  postSubmissionCard,
+  updateSubmissionCard,
+  type SlackSubmissionComposer,
+  type SlackSubmissionMessage,
+  type SlackSubmissionPorts,
+  type SlackSubmissionResult,
+} from "./slack-submission-delivery.ts";

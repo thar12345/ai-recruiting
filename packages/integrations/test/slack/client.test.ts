@@ -368,6 +368,7 @@ describe("createSlackClient", () => {
           },
         ],
         nextCursor: null,
+        hasMore: false,
       },
     });
     expect(
@@ -531,5 +532,69 @@ describe("createSlackInteractive", () => {
     expect(request.url).toBe("https://slack.com/api/users.list");
     expect(request.body).toBe("team_id=T0CLIENT1&limit=200");
     expect(request.authorization).toBe(`Bearer ${token}`);
+  });
+});
+
+describe("submission recovery and frozen email text", () => {
+  it("reads complete metadata pages with an explicit completeness signal", async () => {
+    const { client, fetchApi } = harness(
+      jsonResponse({
+        ok: true,
+        has_more: true,
+        messages: [
+          {
+            ts: "1758542400.000100",
+            bot_id: "B0PROVENA",
+            metadata: {
+              event_type: "provena_submission",
+              event_payload: { nonce: "opaque", extra: { ignored: true } },
+            },
+          },
+        ],
+        response_metadata: { next_cursor: "next-page" },
+      }),
+    );
+    const result = await client.listChannelHistory({
+      channelId: "C0SYNTH",
+      cursor: "page-1",
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        hasMore: true,
+        nextCursor: "next-page",
+        messages: [
+          {
+            metadata: {
+              eventType: "provena_submission",
+              eventPayload: { nonce: "opaque" },
+            },
+          },
+        ],
+      },
+    });
+    const request = sentRequest(fetchApi);
+    const form = new URLSearchParams(request.body);
+    expect(request.url).toMatch(/conversations.history$/u);
+    expect(form.get("include_all_metadata")).toBe("true");
+    expect(form.get("cursor")).toBe("page-1");
+  });
+  it("turns off mrkdwn, mention parsing and unfurls for transcript messages", async () => {
+    const { client, fetchApi } = harness(
+      jsonResponse({ ok: true, channel: "C0SYNTH", ts: "1758542400.000100" }),
+    );
+    await client.postMessage({
+      channelId: "C0SYNTH",
+      threadTs: "1758542400.000001",
+      text: "<@U0SYNTH> *private email* https://example.test",
+      plainText: true,
+    });
+    const form = new URLSearchParams(sentRequest(fetchApi).body);
+    expect(form.get("mrkdwn")).toBe("false");
+    expect(form.get("parse")).toBe("none");
+    expect(form.get("link_names")).toBe("false");
+    expect(form.get("unfurl_links")).toBe("false");
+    expect(form.get("unfurl_media")).toBe("false");
+    expect(form.get("text")).toContain("<@U0SYNTH>");
   });
 });

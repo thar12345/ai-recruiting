@@ -128,9 +128,12 @@ describe("deployment environment boundaries", () => {
     ).not.toThrow();
   });
 
-  it("allows the web-only Slack signing secret on hosted web", () => {
+  it("allows the shared Slack signing secret on both hosted runtimes", () => {
     expect(() =>
       assertWebDeploymentBoundary("production", ["SLACK_SIGNING_SECRET"]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("production", ["SLACK_SIGNING_SECRET"]),
     ).not.toThrow();
   });
 
@@ -144,7 +147,6 @@ describe("deployment environment boundaries", () => {
     "DATABASE_URL",
     "WORKFLOWS_INTERNAL_BASE_URL",
     "TRIAGE_INBOX_ENABLED",
-    "SLACK_SIGNING_SECRET",
   ])("rejects web-only %s from hosted workflows", (name) => {
     expect(() =>
       assertWorkflowsDeploymentBoundary("production", [name]),

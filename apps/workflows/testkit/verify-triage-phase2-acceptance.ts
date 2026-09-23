@@ -114,7 +114,7 @@ function unmatched(harness: Harness) {
 }
 
 /** A reply from the story's candidate, accepted by Triage. */
-async function acceptedReply(
+export async function acceptedReply(
   harness: Harness,
   story: Story,
   body: string,
@@ -142,7 +142,7 @@ async function acceptedReply(
   return Object.freeze({ ...found, externalEmailId: reply.emailId });
 }
 
-async function lockVersion(
+export async function lockVersion(
   harness: Harness,
   actor: TriageActor,
   conversationId: string,
@@ -848,7 +848,7 @@ async function submitAndHold(harness: Harness): Promise<void> {
  * The inputs Submit's draft needs that nothing in V1 produces for a replied
  * candidate: an approved Role Brain, a stored profile and a LinkedIn URL.
  */
-async function seedSubmissionInputs(
+export async function seedSubmissionInputs(
   harness: Harness,
   story: Story,
   linkedinHandle: string,
