@@ -28,12 +28,16 @@ browser tests. Re-check exact heads before each merge; do not bypass protection.
 SLK-07 is integrated in `/private/tmp/provena-slack07-delivery`, branch
 `feat/slack-07-delivery`, based on #566 `0433621e`. Reviewed source commits are
 schema `666e7795`, worker `c918cacb`, web `3a2afb0d` and browser fixtures
-`6b6ac653`; lead integration ends at `510ace40` before documentation updates.
+`6b6ac653`; lead integration is now `24c1cf02` before final evidence updates.
 The new migration is `20260923120000`; private replay and focused tests passed.
-Combined `pnpm check`, final review of documentation and a PR stacked on #566
-remain. PRO-279 is In Progress. SLK-08 signed-fixture preparation is separate at
+Combined `pnpm check` passed at `3e381139`; manual browser verification then
+found and fixed native-bigint withdrawal decoding (`6dea71df`) and a stale
+delivery footer (`24c1cf02`). Their final combined check and a PR stacked on
+#566 remain. PRO-279 is In Progress. SLK-08 signed-fixture preparation is separate at
 `/private/tmp/provena-slack08-fixtures` (`feat/slack-08-fixtures`, `c8057ddb`),
-reviewed but not integrated or opened as a PR.
+reviewed and integrated with journey `d8df9ac3` in
+`/private/tmp/provena-slack08-acceptance` (`feat/slack-08-acceptance`,
+`23eaeaeb` before final SLK-07 fixes). PRO-283 is In Progress; no PR yet.
 
 HG rig `/private/tmp/provena-slack-hg-rig` (`chore/slack-hg-rig`, `06b2df22`)
 uses private Supabase project `provena-slack-hg` on 55920–55924, web/workflows
@@ -46,6 +50,17 @@ on 55926 forwards only bounded POST `/api/slack/events`; all UI paths return
 existing Google login that may own the Slack app await owner answers after
 automatic approval-review rejections. Do not retry those rejected actions until
 permission arrives. Continue code and CI work meanwhile.
+
+A separate UI-only rig `/private/tmp/provena-slack07-visual` uses Auth 55921
+and synthetic app data on 55832 with no worker. Real protected Withdraw and
+Retry now pass in Chrome, with screenshots at
+[SLK-07 evidence](handoff/evidence/slk07/README.md). Never start a real Slack
+worker against these synthetic queued intents. Restore the original HG rig on
+55922 for sandbox gates; the UI-only rig is not HG completion.
+
+Phase-2 corrected Pass semantics await an owner answer: the handoff specifies
+corrected Approve but not whether reverse correction changes the pipeline or
+what happens after Introduced. Implement independent work meanwhile.
 
 Facts learned and encoded in SLK-07:
 
