@@ -325,6 +325,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "stdout"]),
   ],
   [
+    "scripts/local/slack-connect-spike.ts",
+    new Set(["argv", "exitCode", "on", "stdout"]),
+  ],
+  [
     "scripts/providers/outreach-spikes/crust-probe.mjs",
     new Set(["argv", "exit"]),
   ],
@@ -463,6 +467,12 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   ["scripts/providers/instantly-observe.ts", new Set(["INSTANTLY_API_KEY"])],
   // TRI-13's owner-run spike reads only its key, once, and only under `--go`.
   ["scripts/local/instantly-reply-spike.ts", new Set(["INSTANTLY_API_KEY"])],
+  // ADR 0004's owner-run Slack Connect spike reads its sandbox app's two
+  // secrets from the shell; no app or worker reads them.
+  [
+    "scripts/local/slack-connect-spike.ts",
+    new Set(["SLACK_BOT_TOKEN", "SLACK_SIGNING_SECRET"]),
+  ],
   // Historical, manually invoked evidence tools. Each reads only its own key once;
   // these entries do not grant any runtime import or provider-call capability.
   [
