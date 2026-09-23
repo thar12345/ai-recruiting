@@ -19,6 +19,7 @@ const candidateSchema = z
     company: z.string().nullable(),
     tier: z.number().int().nonnegative().nullable(),
     rankingReason: z.string().nullable(),
+    scoringComplete: z.boolean(),
     otherRoleTitle: z.string().nullable(),
     suppression: z
       .object({
@@ -59,7 +60,12 @@ export function toPublishReadyPool(result: ReadyPoolResult): PublishReadyPool {
         title: row.currentTitle,
         company: row.currentCompanyName,
         tier: row.currentTier,
-        rankingReason: row.currentRankingReason,
+        rankingReason:
+          row.currentRankingReason === "signal_criteria_only" ||
+          row.currentRankingReason === "no_scorable_ranking_criteria"
+            ? null
+            : row.currentRankingReason,
+        scoringComplete: row.scoringComplete,
         otherRoleTitle: row.otherRoleTitle,
         suppression:
           row.suppression === null

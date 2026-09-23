@@ -204,6 +204,7 @@ describe("Ready pool and acknowledgement", () => {
     currentCompanyName: null,
     currentTier: 2,
     currentRankingReason: null,
+    scoringComplete: true,
     updatedAt: "2026-09-06T12:00:00Z",
     suppression: null,
     otherRoleTitle: null,

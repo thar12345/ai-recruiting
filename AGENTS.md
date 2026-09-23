@@ -1665,8 +1665,10 @@ batches of twenty-five, waves of four concurrently:
 `app.strategy_criteria` row per judgement criterion -- F7 never wrote this
 table, and signal criteria still never do, staying evidence in
 `signal_scores_json` alone -- and `begin_sourcing_judgement_batch` slices the
-batch deterministically by `provider_rank`, skipping rows a prior attempt
-already scored, then opens the batch's `app.ai_runs` row.
+batch deterministically by `provider_rank` into stable cohorts of at most
+twenty-five and claims only missing evaluations. `app.sourcing_judgement_batches`
+owns the three-attempt budget, claim token and lease across worker retries;
+each claim opens one `app.ai_runs` row with the evaluation job's pinned prompt.
 `createOpenAISourcingProfileJudge`
 (`packages/integrations/src/sourcing-judgement/openai-sourcing-profile-judge.ts`)
 is the adapter, selected only when the shared `OPENAI_API_KEY` is configured
@@ -1677,38 +1679,31 @@ F9's `preview_people` tool trusts and addressed only by an opaque per-batch
 ref (`p1`..`p25`), and its criteria travel as plain text only, addressed
 positionally by index -- the model never sees a `strategy_criteria` id or
 weight. `runSourcingJudgementBatch`
-(`packages/application/src/sourcing-run-evaluation.ts`) validates that the
-model's output covers exactly the supplied refs and criterion indices before
+(`packages/application/src/sourcing-run-evaluation.ts`) validates each
+candidate independently against the supplied refs and criterion indices before
 `sourcing-judgement-blend.ts` blends each verdict with the row's own
 persisted F7 signal scores -- one denominator of every scored-or-unknown
 signal criterion plus every judgement criterion, the same high/medium/low
 3/2/1 magnitudes, `met`/`partly`/`not`/`not_enough_evidence` fulfilling
-1/0.5/0/0 -- into a 0-100 score and a 1-3 tier; `complete_sourcing_judgement_batch`
-writes `app.candidate_evaluations` and `app.criterion_evaluations` and
-projects the blended score, tier and reason onto the Candidacy.
-`fail_sourcing_judgement_batch` writes nothing else, so a permanently failed
-batch's rows simply keep their F7 code score, and
-`finalize_sourcing_run_evaluation` -- replayable, and also what a stalled
-evaluation's lazy recovery in `request_sourcing_run` calls -- copies every
-evaluated row's blended score onto `match_score`, rewrites `match_rank` once
-in a single multi-row update, and completes the run. No step in the worker
-throws for an expected outcome: every batch's own provider call and its
-bounded local retries happen entirely inside that one step, so the
-function's `retries: 3` exists only to recover a genuine crash in the
-`begin-judgement` or `finalize-judgement` steps, and `onFailure` finalizes
-the run rather than dead-lettering it, since whatever already scored is
-already paid for and persisted. A batch settling unscored for
-`configuration_unavailable` or `provider_credits_exhausted` short-circuits
-the run's remaining batches. The Sourcing tab's results table shows Tier and
-Reason columns once a run's pinned version carries a judgement criterion, a
-quiet "Scoring candidates…" note while `evaluating`, and "Not fully scored"
-on a row a permanently failed batch never reached; the table shows on the
-run's code scores immediately and re-orders once when the judgement pass
-finishes, since `load_sourcing_run_results_page` now also matches an
-`evaluating` run, not only a `completed` one. An ineligible row (duplicate,
-suppressed) is never judged and keeps its code score without that marker,
-and an unscored row's code score sits on a smaller denominator than a
-blended one would -- both by design, not a gap this slice closes.
+1/0.5/0/0 -- into a 0-100 score and a 1-3 tier. The token-bound
+`settle_sourcing_judgement_batch` retains valid peers, safe diagnostics and
+paid usage atomically, then retries only missing profiles. A malformed or
+incomplete response spends an attempt; duplicate/unknown refs cannot score
+an unrelated candidate. `finalize_sourcing_run_evaluation` copies blended
+scores and rewrites ranks only at exact whole-run coverage. Exhaustion or
+fatal failure marks the run `failed` with `sourcing_scoring_incomplete`,
+preserving successful evidence. No-judgement runs store deterministic or
+honest Not ranked evaluation evidence without an AI call. The worker's
+bounded local loop uses the durable database budget; a duplicate delivery
+cannot earn extra attempts. Configuration, authentication, permission,
+credits and refusal failures stop remaining waves. The Sourcing results
+table shows run-wide fully-scored counts, Scoring pending or Scoring
+incomplete for eligible rows without evidence, and Scored — run incomplete
+for complete rows in an incomplete run. An exact failed run exposes Retry
+scoring: an active Member can request a successor evaluation job that uses
+the saved profiles and strategy without another Crust search. Review and
+Publish gate on the exact approval-origin run's complete evaluations;
+existing review decisions and published memberships are never rewritten.
 
 `pnpm local:sourcing:canary` (F14, PRO-264) exists as a guarded, owner-
 confirmed local script: `preview` mode prints the closed eight-case cohort,
