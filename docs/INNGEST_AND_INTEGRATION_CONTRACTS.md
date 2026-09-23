@@ -801,24 +801,23 @@ Return `401` for a failed machine signature without revealing why. Return succes
 
 ## Slack Connect contract
 
-Checked phase 1 now includes channel provisioning, signed inbox ingestion,
-submission-card delivery and withdrawal. The checked adapter uses typed Fetch
-calls behind its Slack ports; the receiver requirement below describes the
-target boundary. Delivery freezes its first-claim channel/content, uses a
-Submission-scoped effect plus per-chunk receipts, and reconciles uncertain
-responses through Slack metadata on that original channel. An absent history
-match is not permission to repeat an uncertain post. Durable rate-limit timing
-also fences the minute recovery sweep. Only a persisted successful card receipt
-moves the candidate to Submitted. Triage and Members read the delivery state;
-Approve/Pass still return the phase-1 refusal and thread events remain
-informational. Decision modals and thread synchronization below are phase-2
-contracts, not checked behavior. Migration `20260923140000` now supplies their
-protected decision, thread-history, task and recovery reads with strict adapters;
-no new consumer or cron is registered in this slice. Decision commands emit only
-identifiers in card-update intent. Member corrections preserve the immutable
-client decision and feedback. [The wire contract](plans/slack/handoff/phase2-db-sheet.md)
-defines the new ports; later ingress and worker PRs must compose them explicitly.
-Hosted activation remains disabled.
+The checked, default-off slice includes channel provisioning, signed inbox
+ingestion, recoverable card delivery and withdrawal, interactive Approve/Pass
+modals, protected decisions and corrections, card updates, thread capture and
+polling, scoped tasks and hourly client-chase intent, and the guarded approved
+intro send. The adapter uses typed Fetch calls behind Slack ports; the receiver
+requirement below describes the target boundary. Delivery freezes its
+first-claim channel/content, uses a Submission-scoped effect and per-chunk
+receipts, and reconciles uncertain responses through Slack metadata on the
+original channel. An absent history match does not permit a duplicate post.
+Only a persisted card receipt moves the candidate to Submitted. Decision
+commands emit identifiers-only card-update intent and preserve immutable
+original feedback through Member corrections. The intro send has a separate
+exact approved, unsent claim on the handled Triage thread; its worker rechecks
+Role, task and decision, and only confirmed delivery moves the candidate to
+Introduced and completes the task. [The wire contract](plans/slack/handoff/phase2-db-sheet.md)
+records the protected decision and thread ports. Hosted activation remains
+disabled; local and CI evidence is separate from the two-workspace pilot gate.
 
 V1 has one Provena-workspace installation and HTTPS transport. Configure the Slack app manifest in a checked-in redacted template under `packages/integrations/src/slack/manifest.yaml`; environment-specific URLs/IDs are injected during setup, and tokens are never in the manifest.
 
