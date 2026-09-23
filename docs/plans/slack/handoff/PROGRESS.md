@@ -176,3 +176,33 @@ remain uncompleted.
   PRO-279 to In Review with its link and complete local validation record.
   Exact-head CI remains pending. Final local log:
   `/private/tmp/provena-slack07-check7.log`.
+
+## 2026-09-23 — acceptance PR, CI repairs and main reconciliation
+
+- SLK-08 full `pnpm check` passed at `ddae1e50`; PR #569 is stacked on #568
+  and PRO-283 is In Review with its link and completion evidence. Its remote
+  Verify stopped at a synthetic-fixture token scan finding; a narrowly scoped,
+  independently reviewed historical fingerprint exception is `2c32f453`.
+- Both #568 and #569 Database foundation reached drift verification and found
+  a Prisma projection mismatch. An isolated repair adds the two missing
+  `onDelete: NoAction` annotations and matches catalog field/relation ordering.
+  Required exact-head CI remains outstanding; no green claim for these PRs.
+- #557’s `4006847a` passed both required jobs, but main advanced through #567.
+  A reviewed clean merge of `11226e62` produced `eb240aaf`; fresh checks are
+  running. Auto-merge is disabled in this repository, so completion requires
+  an explicit exact-head merge once both checks pass. No train PR merged yet.
+- Main’s Sourcing activation raises the database runtime floor to
+  `20260923041845`. The isolated `fix/slack-main-compatibility` lane prepares
+  the combined 224-migration inventory, preserves Slack’s head and runtime
+  minimums `20260923120000`, and retains main’s higher database floor.
+  Compatibility/release tests pass 35/35 and database client/window tests
+  pass 49/49. Independent review passed; reconciliation commit `a1b0be70` is retained
+  separately until its prerequisite stack reaches main.
+- Phase 2 has three active disjoint lanes. Private decision pgTAP passed 61/61;
+  thread/task tests exposed a restore outcome mismatch after client decision
+  completion.
+  These are developing-lane results, not a completed SLK-09 acceptance record.
+- The UI-only delivery server is stopped. The original HG web/workflows rig
+  on 3100/3103 with database55922 is restored at Company Connect step 1.
+  No invitation has been sent; public callback exposure and app-admin login
+  remain pending owner permissions.
