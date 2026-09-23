@@ -5,8 +5,8 @@ grant provena_worker to postgres with inherit false, set true;
 
 select is(
   (select revision from app.schema_revisions order by revision desc limit 1),
-  '20260923140000',
-  'the database head includes Slack decision and thread contracts after delivery recovery and sourcing activation and scoring'
+  '20260923160000',
+  'the database head includes Slack intro send contracts after delivery recovery and sourcing activation and scoring'
 );
 
 select is(
