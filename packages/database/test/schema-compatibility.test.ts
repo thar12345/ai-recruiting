@@ -13,7 +13,7 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("requires scoped Sending workers while retaining the current Sourcing web floor", () => {
+  it("requires the activation and active-only Sourcing seam on both runtimes", () => {
     // F6 adds `request_sourcing_run`, `claim_sourcing_run`,
     // `persist_sourcing_run_chunk`, `complete_sourcing_run`,
     // `fail_sourcing_run`, `dead_letter_sourcing_run` and the recreated
@@ -63,10 +63,12 @@ describe("schema compatibility", () => {
     // runtime code reading either result would fail closed rather than
     // silently misreading it, so both floors and the head raise to this
     // revision itself.
-    expect(MAX_SCHEMA_REVISION).toBe("20260922004517");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260922004517");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260920150000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260920150000");
+    // PRO-295 adds the activation command/read and replaces the run and
+    // worker settlement doors. Both runtimes now require this head revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20260923041845");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923041845");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923041845");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923041845");
   });
   it.each([
     {

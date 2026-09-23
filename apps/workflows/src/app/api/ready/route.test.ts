@@ -544,6 +544,8 @@ function databaseHandle(
     recordSequenceCompleted: vi.fn(),
     settleAttribution: vi.fn(),
     listRelevant: vi.fn().mockResolvedValue([]),
+    loadRoleSourcingActivation: vi.fn(),
+    activateRoleForSourcing: vi.fn(),
   } satisfies Database;
 }
 

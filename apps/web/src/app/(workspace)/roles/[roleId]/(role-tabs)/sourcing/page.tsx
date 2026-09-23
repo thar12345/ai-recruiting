@@ -11,6 +11,7 @@ import { loadRoleWorkspaceData } from "@/features/roles/role-workspace-data";
 import { loadSourcingResultsData } from "@/features/roles/sourcing-results-data";
 import { parseSourcingResultsPage } from "@/features/roles/sourcing-results-view-model";
 import { loadSourcingWorkspaceData } from "@/features/roles/sourcing-data";
+import { loadSourcingActivationData } from "@/features/roles/sourcing-activation-data";
 import { requireMember } from "@/lib/auth/require-member";
 import { parseScopedId } from "@/features/roles/scoped-review-query";
 import { loadCandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
@@ -50,9 +51,10 @@ async function SourcingSection({
   resultsSection: React.ReactNode;
   roleId: string;
 }) {
-  const [workspace, sourcing] = await Promise.all([
+  const [workspace, sourcing, activation] = await Promise.all([
     loadRoleWorkspaceData(roleId),
     loadSourcingWorkspaceData(roleId),
+    loadSourcingActivationData(roleId),
   ]);
 
   if (workspace.status === "not_found" || sourcing.status === "not_found") {
@@ -65,6 +67,7 @@ async function SourcingSection({
   return (
     <SourcingScreen
       archived={workspace.view.status === "archived"}
+      activation={activation}
       data={sourcing}
       resultsSection={resultsSection}
     />

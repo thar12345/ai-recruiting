@@ -1,0 +1,203 @@
+import { expect } from "@playwright/test";
+
+import englishMessages from "../messages/en.json";
+import { expectNoAccessibilityViolations } from "./accessibility";
+import { test } from "./authenticated-test";
+import {
+  createSourcingFixture,
+  markHistoricalCompletedRunDraft,
+  readNewestSourcingRunIdentity,
+  readReviewPublicationFootprint,
+  readRoleActivationFootprint,
+  seedSourcingStrategy,
+} from "./sourcing-fixture";
+import { runSourcingWorkerBridge } from "./sourcing-worker-bridge";
+
+const sourcing = englishMessages.Product.Role.sourcing;
+const review = englishMessages.Product.Role.review;
+const rejection = englishMessages.Product.rejection;
+const role = englishMessages.Product.Role;
+
+const spec = {
+  filters: [
+    {
+      field: "current_title",
+      mode: "include",
+      values: ["Engineer"],
+      companyIds: null,
+      min: null,
+      max: null,
+      radiusKm: null,
+    },
+  ],
+  ranking: [],
+  sort: "stable",
+};
+
+test("a historical completed Draft run becomes reviewable through explicit activation without another search", async ({
+  page,
+  syntheticSession,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+  await seedSourcingStrategy(
+    fixture.roleId,
+    fixture.memberId,
+    spec,
+    "Current title includes Engineer",
+    "No ranking criteria yet.",
+  );
+  await page.goto(`/roles/${fixture.roleId}/sourcing`);
+  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  const runButton = page.getByRole("button", { name: sourcing.run.run });
+  await expect(runButton).toBeEnabled();
+  const requestRun = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      "next-action" in response.request().headers(),
+  );
+  await runButton.click();
+  expect((await requestRun).ok()).toBe(true);
+  const queued = await readNewestSourcingRunIdentity(fixture.roleId);
+  const settled = await runSourcingWorkerBridge(
+    fixture.roleId,
+    queued.runId,
+    3,
+  );
+  expect(settled).toMatchObject({
+    status: "completed",
+    searchCalls: 1,
+    forbiddenNetworkAttempts: 0,
+  });
+  await markHistoricalCompletedRunDraft(fixture.roleId, queued.runId);
+  expect(await readRoleActivationFootprint(fixture.roleId)).toMatchObject({
+    status: "draft",
+    runCount: 1,
+    searchJobs: 1,
+    activationAudits: 0,
+  });
+
+  await page.goto(`/roles/${fixture.roleId}/sourcing`);
+  await expect(
+    page.getByText(role.header.status.draft, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: sourcing.run.runAgain }),
+  ).toBeDisabled();
+  await page.getByRole("link", { name: "Review · 3 remaining" }).click();
+  await expect(
+    page.getByText(review.approval.reasons.role_inactive),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: review.approval.approve }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("link", { name: review.approval.activateRoleLink })
+    .click();
+  await expect(page).toHaveURL(`/roles/${fixture.roleId}/sourcing`);
+  const activate = page.getByRole("button", {
+    name: sourcing.activation.activate,
+  });
+  await expect(activate).toBeEnabled();
+  const draftDesktop = testInfo.outputPath(
+    "synthetic-sourcing-draft-desktop.png",
+  );
+  await page.screenshot({ path: draftDesktop, fullPage: true });
+  await testInfo.attach("synthetic-sourcing-draft-desktop", {
+    path: draftDesktop,
+    contentType: "image/png",
+  });
+  const before = await readRoleActivationFootprint(fixture.roleId);
+  await activate.click();
+  await expect(
+    page.getByText(role.header.status.active, { exact: true }),
+  ).toBeVisible();
+  expect(await readRoleActivationFootprint(fixture.roleId)).toEqual({
+    status: "active",
+    runCount: before.runCount,
+    searchJobs: before.searchJobs,
+    activationAudits: 1,
+  });
+  await expect(
+    page.getByRole("button", { name: sourcing.run.runAgain }),
+  ).toBeEnabled();
+  await expectNoAccessibilityViolations({
+    attachmentName: "historical-sourcing-activation-desktop-axe",
+    page,
+    testInfo,
+  });
+  const activationDesktop = testInfo.outputPath(
+    "synthetic-sourcing-activation-desktop.png",
+  );
+  await page.screenshot({ path: activationDesktop, fullPage: true });
+  await testInfo.attach("synthetic-sourcing-activation-desktop", {
+    path: activationDesktop,
+    contentType: "image/png",
+  });
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth,
+    ),
+  ).toBe(false);
+  const activationNarrow = testInfo.outputPath(
+    "synthetic-sourcing-activation-320.png",
+  );
+  await page.screenshot({ path: activationNarrow, fullPage: true });
+  await testInfo.attach("synthetic-sourcing-activation-320", {
+    path: activationNarrow,
+    contentType: "image/png",
+  });
+
+  await page.getByRole("link", { name: "Review · 3 remaining" }).click();
+  await expect(
+    page.getByRole("button", { name: review.approval.approve }),
+  ).toBeEnabled();
+  await page.getByRole("button", { name: review.approval.approve }).click();
+  await expect(
+    page.getByRole("heading", { name: "Worker Candidate 002" }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: rejection.trigger }).click();
+  const dialog = page.getByRole("dialog", { name: rejection.title });
+  await dialog
+    .getByRole("button", { name: rejection.standards.too_senior })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Worker Candidate 003" }),
+  ).toBeFocused();
+  const skipResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      "next-action" in response.request().headers(),
+  );
+  await page.getByRole("button", { name: review.skip.action }).click();
+  expect((await skipResponse).ok()).toBe(true);
+  const footprint = await readReviewPublicationFootprint(fixture.roleId);
+  expect(footprint.reviewResults).toEqual([
+    { fullName: "Worker Candidate 001", disposition: "approved" },
+    { fullName: "Worker Candidate 002", disposition: "rejected" },
+    { fullName: "Worker Candidate 003", disposition: "skipped" },
+  ]);
+  expect(footprint).toMatchObject({
+    batches: 0,
+    memberships: [],
+    publicationOutbox: [],
+  });
+  await page.reload();
+  await expect(
+    page.getByText(role.header.status.active, { exact: true }),
+  ).toBeVisible();
+  await expectNoAccessibilityViolations({
+    attachmentName: "historical-sourcing-review-320-axe",
+    page,
+    testInfo,
+  });
+  const reviewNarrow = testInfo.outputPath("synthetic-sourcing-review-320.png");
+  await page.screenshot({ path: reviewNarrow, fullPage: true });
+  await testInfo.attach("synthetic-sourcing-review-320", {
+    path: reviewNarrow,
+    contentType: "image/png",
+  });
+});
