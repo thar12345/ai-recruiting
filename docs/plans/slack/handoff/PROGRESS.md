@@ -715,3 +715,23 @@ remain uncompleted.
   this sync awaits review and commit. Full Node24 check, exact-head CI and the
   HG-4 local fake-send gate record remain. No hosted activation, real client
   connection or real candidate message occurred.
+
+## 2026-09-23 22:46 UTC — decision migration restacked
+
+- #572's independently reviewed exact #569 ancestry-only restack passed the
+  full Node24 `pnpm check`, including both builds. Head `757b4d753` is pushed
+  on #569 `80c31f9bf`; fresh Verify 35930144469 and Database foundation
+  35930144446 are queued. #573 is staging that head for independent review.
+- SLK-17 committed its independently reviewed final HANDOFF/PROGRESS sync at
+  `6af95ced0` on exact #579 ancestry. Its full Node24 check is next in the
+  isolated check slot before PR #580. HG-1 and HG-4 remain open; no hosted
+  Slack activation or real intro occurred.
+
+## 2026-09-23 22:47 UTC — worker and ingress layer merged
+
+- #565 exact reviewed head `0e0796e33` passed [Verify](https://github.com/provena-eng/provena-os/actions/runs/35925451298)
+  and [Database foundation](https://github.com/provena-eng/provena-os/actions/runs/35925451313).
+  It merged at 22:47:05 UTC as main `50f2935a9`; PRO-275's completion record
+  is in progress. #566 automatically retargeted to that commit and needs
+  reviewed ancestry integration and fresh exact-head CI before its own merge.
+  No successor merged on predecessor-only checks.

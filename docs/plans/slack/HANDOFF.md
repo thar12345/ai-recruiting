@@ -7,7 +7,28 @@ you cannot open), the exact state of the code, every open PR, what to do next,
 and the rules you must work under. Read it top to bottom once before touching
 anything.
 
-### Live checkpoint — 2026-09-23 22:45 UTC
+### Live checkpoint — 2026-09-23 22:47 UTC
+
+#565 exact reviewed head `0e0796e33` passed
+[Verify](https://github.com/provena-eng/provena-os/actions/runs/35925451298)
+and [Database foundation](https://github.com/provena-eng/provena-os/actions/runs/35925451313)
+and merged at 22:47:05 UTC as main `50f2935a9`. #566 automatically
+retargeted to that main commit and must pass reviewed ancestry integration,
+full local check and fresh exact-head CI before merging. #572 is pushed at
+`757b4d753`, #579 at `60208615c`, and SLK-17's final docs sync is in
+full-check preparation. HG-1's Warp-owner membership remains unverified.
+
+### Earlier live checkpoint — 2026-09-23 22:46 UTC
+
+#572's independently reviewed exact #569 ancestry-only restack passed full
+Node24 `pnpm check`, including both builds, and was pushed as `757b4d753` on
+#569 `80c31f9bf`. Fresh Verify 35930144469 and Database foundation
+35930144446 are queued; #573 is staging that head for review. SLK-17 has
+exact #579 ancestry and reviewed handoff sync `6af95ced0`; its isolated full
+check is next before PR #580. #565 still awaited browser Verify at this
+checkpoint.
+
+### Earlier live checkpoint — 2026-09-23 22:45 UTC
 
 SLK-17's reviewed executable journey is `fb568de38`; its reviewed docs lane
 was merged as `f13014ed4`. Exact #577 `f4cedfb90` and exact #579
