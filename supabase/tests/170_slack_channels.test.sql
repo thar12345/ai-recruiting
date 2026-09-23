@@ -12,7 +12,7 @@
 --   request;
 -- - an elapsed hour on an invitation (time passing).
 begin;
-select plan(69);
+select plan(70);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -819,7 +819,8 @@ select ok(
     'inviteLastSentAt', pg_catalog.transaction_timestamp(), 'healthReason', null,
     'lastCheckedAt', pg_catalog.transaction_timestamp(), 'remoteTeamCount', 1,
     'clientJoinedAt', pg_catalog.transaction_timestamp(), 'pendingInviteUserCount', 1,
-    'permalinkChannelId', 'C0SYNCH01')
+    'permalinkChannelId', 'C0SYNCH01', 'installationTeamId', 'T0SYNTH01',
+    'remoteTeamIds', '["T0CLIENT1"]'::jsonb)
   and pg_temp.d('cc-a') -> 'request' = pg_catalog.jsonb_build_object(
     'id', pg_temp.du('rq-a', 'request_id'), 'status', 'created', 'failureCode', null,
     'requestedName', 'provena-slack-company-a', 'createdAt', pg_catalog.transaction_timestamp())
@@ -909,7 +910,16 @@ insert into tr select 'ls-retired', private.list_slack_channels_to_check();
 insert into tr select 'st-replace', to_jsonb(r) from private.settle_slack_channel_request(pg_temp.du('rq-replace', 'request_id'),
   'created', 'C0SYNCH02', 'provena-slack-company-a-2', 'I0INVITE2', null, pg_temp.tid(900)) as r;
 insert into tr select 'ls-replaced', private.list_slack_channels_to_check();
+set local role provena_web;
+insert into tr select 'cc-a-pending', private.load_company_slack_channel(pg_temp.tid(11), pg_temp.tid(1), pg_temp.tid(20));
 set local role provena_migrator;
+select ok(
+  pg_temp.d('cc-a-pending') -> 'channel' ->> 'id' = pg_temp.dv('st-replace', 'slack_channel_id')
+  and pg_temp.d('cc-a-pending') -> 'channel' ->> 'status' = 'pending'
+  and pg_temp.d('cc-a-pending') -> 'channel' ->> 'installationTeamId' = 'T0SYNTH01'
+  and pg_temp.d('cc-a-pending') -> 'channel' -> 'remoteTeamIds' = '[]'::jsonb
+  and (pg_temp.d('cc-a-pending') -> 'channel' ->> 'remoteTeamCount')::integer = 0,
+  'a pending channel reads its installation team and an empty remote team list');
 select ok(
   pg_temp.dv('ob-retired', 'outcome') = 'ignored_retired'
   and pg_temp.dv('ev-retired', 'outcome') = 'ignored_retired'

@@ -2644,9 +2644,15 @@ as $function$
       'clientJoinedAt', channel_row.client_joined_at,
       'pendingInviteUserCount',
         pg_catalog.jsonb_array_length(channel_row.pending_member_user_ids_json),
-      'permalinkChannelId', channel_row.channel_id) as document
+      'permalinkChannelId', channel_row.channel_id,
+      'installationTeamId', installation_row.team_id,
+      'remoteTeamIds', channel_row.remote_team_ids_json) as document
     from app.slack_channels as channel_row
     join company on company.id = channel_row.company_id
+    left join app.slack_installations as installation_row
+      on installation_row.id = channel_row.slack_installation_id
+      and installation_row.installation_type = 'provena_workspace'
+      and installation_row.revoked_at is null
     where channel_row.retired_at is null
   ),
   request as (
