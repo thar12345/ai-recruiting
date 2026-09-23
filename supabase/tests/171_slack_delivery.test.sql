@@ -835,7 +835,7 @@ insert into tr select 'rt-unknown', to_jsonb(r) from private.retry_submission_de
   pg_temp.tid(999), pg_temp.tid(7205), pg_temp.tid(900)) as r;
 set local role provena_worker;
 insert into tr select 'ob-healthy', to_jsonb(r) from private.record_slack_channel_observation(
-  pg_temp.k('channel'), 'healthy', null, null, pg_temp.tid(900)) as r;
+  pg_temp.k('channel'), 'healthy', null, '["T0CLIENT1"]'::jsonb, pg_temp.tid(900)) as r;
 set local role provena_web;
 insert into tr select 'rt-2', to_jsonb(r) from private.retry_submission_delivery(pg_temp.tid(11), pg_temp.tid(1),
   pg_temp.k('sub-2'), pg_temp.tid(7206), pg_temp.tid(900)) as r;

@@ -604,6 +604,21 @@ begin
     return;
   end if;
 
+  -- Slack never frees a channel name, so one any channel has held, retired
+  -- or not, and one another Company is waiting on, are both taken.
+  if exists (
+    select 1 from app.slack_channels as channel_row
+    where channel_row.channel_name = normalized_name
+  ) or exists (
+    select 1 from app.slack_channel_requests as request_row
+    where request_row.requested_name = normalized_name
+      and request_row.status = 'requested'
+      and request_row.company_id <> p_company_id
+  ) then
+    return query select 'name_claimed'::text, null::uuid, null::uuid, false;
+    return;
+  end if;
+
   select channel_row.* into live_channel
   from app.slack_channels as channel_row
   where channel_row.company_id = p_company_id and channel_row.retired_at is null
@@ -1563,9 +1578,14 @@ begin
 end
 $function$;
 
--- Moves a channel to healthy: connected once a client-side person is in,
--- otherwise still pending. On the edge out of `disconnected` the held
--- submissions are re-requested and the unhealthy task completed.
+-- Records a healthy observation. Only one that carries a remote team proves
+-- a client is in: it connects the channel, completes the unhealthy task and
+-- re-requests the held submissions. Without one the observation says only
+-- that the bot could see the channel with a token that works: the check
+-- times are recorded, and a channel disconnected because the bot was gone,
+-- the channel archived or the token refused goes back to where it was before
+-- that edge, pending if no client was ever in and otherwise still
+-- disconnected as the client having left.
 create function private.mark_slack_channel_healthy_internal(
   p_channel_id uuid, p_remote_team_ids jsonb, p_correlation_id uuid)
 returns table (transitioned text, re_requested_delivery_count integer)
@@ -1576,39 +1596,53 @@ set search_path = ''
 as $function$
 declare
   channel_record app.slack_channels%rowtype;
+  client_present boolean;
   next_status app.connection_status;
+  next_reason text;
   re_requested integer := 0;
 begin
   select channel_row.* into channel_record
   from app.slack_channels as channel_row
   where channel_row.id = p_channel_id;
 
-  next_status := case
-    when channel_record.status = 'connected'::app.connection_status
-      or channel_record.invite_state = 'accepted'
-      or channel_record.client_joined_at is not null
-      or pg_catalog.jsonb_array_length(
-        coalesce(p_remote_team_ids, channel_record.remote_team_ids_json)) > 0
-      then 'connected'::app.connection_status
-    else 'pending'::app.connection_status end;
+  client_present := p_remote_team_ids is not null
+    and pg_catalog.jsonb_array_length(p_remote_team_ids) > 0;
+
+  if client_present then
+    next_status := 'connected'::app.connection_status;
+    next_reason := null;
+  elsif channel_record.status = 'disconnected'::app.connection_status
+    and channel_record.health_reason in ('bot_removed', 'archived', 'token_invalid')
+  then
+    next_status := case when channel_record.client_joined_at is null
+      then 'pending'::app.connection_status
+      else 'disconnected'::app.connection_status end;
+    next_reason := case when channel_record.client_joined_at is null
+      then null else 'client_disconnected' end;
+  else
+    next_status := channel_record.status;
+    next_reason := channel_record.health_reason;
+  end if;
 
   update app.slack_channels as channel_row set
     status = next_status,
-    health_reason = null,
+    health_reason = next_reason,
     bot_membership_verified_at = pg_catalog.transaction_timestamp(),
     last_checked_at = pg_catalog.transaction_timestamp(),
-    remote_team_ids_json = coalesce(p_remote_team_ids, channel_row.remote_team_ids_json),
+    remote_team_ids_json = case when client_present
+      then p_remote_team_ids else channel_row.remote_team_ids_json end,
+    client_joined_at = case when client_present
+      then coalesce(channel_row.client_joined_at, pg_catalog.transaction_timestamp())
+      else channel_row.client_joined_at end,
     updated_at = pg_catalog.transaction_timestamp()
   where channel_row.id = channel_record.id;
 
-  if channel_record.status = 'disconnected'::app.connection_status then
+  if client_present and channel_record.status <> 'connected'::app.connection_status then
     perform private.complete_slack_operator_task(
       'slack_channel_unhealthy:' || channel_record.id::text,
       'channel_healthy', p_correlation_id);
-    if next_status = 'connected'::app.connection_status then
-      re_requested := private.request_submission_delivery_for_company(
-        channel_record.company_id, p_correlation_id);
-    end if;
+    re_requested := private.request_submission_delivery_for_company(
+      channel_record.company_id, p_correlation_id);
   end if;
 
   return query select
@@ -1787,13 +1821,10 @@ begin
     client_side := p_external_team_id is not null
       and p_external_team_id is distinct from installation_record.team_id
       and p_external_team_id is distinct from installation_record.enterprise_id;
-    next_status := case
-      when client_side and channel_record.status = 'pending'::app.connection_status
-        then 'connected'::app.connection_status
-      when client_side and channel_record.status = 'disconnected'::app.connection_status
-        and channel_record.health_reason = 'client_disconnected'
-        then 'connected'::app.connection_status
-      else channel_record.status end;
+    -- The bot received the event, so it is in the channel with a working
+    -- token: a remote join connects the channel from any live state.
+    next_status := case when client_side
+      then 'connected'::app.connection_status else channel_record.status end;
     update app.slack_channels as channel_row set
       status = next_status,
       health_reason = case when next_status = 'connected'::app.connection_status
@@ -1813,11 +1844,9 @@ begin
     if next_status = 'connected'::app.connection_status
       and channel_record.status <> 'connected'::app.connection_status
     then
-      if channel_record.status = 'disconnected'::app.connection_status then
-        perform private.complete_slack_operator_task(
-          'slack_channel_unhealthy:' || channel_record.id::text,
-          'client_rejoined', p_correlation_id);
-      end if;
+      perform private.complete_slack_operator_task(
+        'slack_channel_unhealthy:' || channel_record.id::text,
+        'client_rejoined', p_correlation_id);
       perform private.request_submission_delivery_for_company(
         channel_record.company_id, p_correlation_id);
     end if;
@@ -3491,11 +3520,11 @@ comment on function private.request_slack_channel_invite_internal(uuid, uuid, te
 comment on function private.withdraw_submission_internal(uuid, uuid, uuid) is
   'Withdraws a locked submission: status, card-update event when posted, Triage thread reopened, audit; internal.';
 comment on function private.mark_slack_channel_healthy_internal(uuid, jsonb, uuid) is
-  'Moves a locked channel to healthy; on the edge out of disconnected completes the task and re-requests held deliveries; internal.';
+  'Records a healthy observation on a locked channel; only a remote team connects it, completes the task and re-requests held deliveries; internal.';
 comment on function private.mark_slack_channel_unhealthy_internal(uuid, text, uuid) is
   'Moves a locked channel to disconnected with a reason; on the edge raises the task; internal.';
 comment on function private.request_slack_channel(uuid, uuid, uuid, text, text, uuid, uuid, uuid) is
-  'Web: a Member asks for a Company''s Slack channel, optionally replacing the live one, which retires now.';
+  'Web: a Member asks for a Company''s Slack channel under a name no channel has held, optionally replacing the live one, which retires now.';
 comment on function private.resend_slack_invitation(uuid, uuid, uuid, uuid, uuid) is
   'Web: sends the pending channel''s email invitation again, at most once an hour.';
 comment on function private.request_slack_channel_member(uuid, uuid, uuid, text, uuid, uuid) is

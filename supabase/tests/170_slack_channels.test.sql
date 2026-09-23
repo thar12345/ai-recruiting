@@ -12,7 +12,7 @@
 --   request;
 -- - an elapsed hour on an invitation (time passing).
 begin;
-select plan(66);
+select plan(69);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -725,8 +725,21 @@ select ok(
   'the edge raises one open unhealthy task for the Company, and the repeat does not raise a second');
 
 set local role provena_worker;
+insert into tr select 'ob-recovered-empty', to_jsonb(r) from private.record_slack_channel_observation(
+  pg_temp.du('st-a', 'slack_channel_id'), 'healthy', null, '[]'::jsonb, pg_temp.tid(900)) as r;
+set local role provena_migrator;
+select ok(
+  pg_temp.dv('ob-recovered-empty', 'transitioned') is null
+  and (pg_temp.dv('ob-recovered-empty', 're_requested_delivery_count'))::integer = 0
+  and (select status = 'disconnected' and health_reason = 'client_disconnected'
+         and last_checked_at = pg_catalog.transaction_timestamp()
+       from app.slack_channels where id = pg_temp.du('st-a', 'slack_channel_id'))
+  and (select status = 'open' from app.operator_tasks
+       where dedupe_key = 'slack_channel_unhealthy:' || pg_temp.dv('st-a', 'slack_channel_id')),
+  'a healthy observation with no remote team proves no client: the bot being back leaves a channel the client once joined disconnected as the client having left, task open');
+set local role provena_worker;
 insert into tr select 'ob-recovered', to_jsonb(r) from private.record_slack_channel_observation(
-  pg_temp.du('st-a', 'slack_channel_id'), 'healthy', null, null, pg_temp.tid(900)) as r;
+  pg_temp.du('st-a', 'slack_channel_id'), 'healthy', null, '["T0CLIENT1"]'::jsonb, pg_temp.tid(900)) as r;
 set local role provena_migrator;
 select ok(
   pg_temp.dv('ob-recovered', 'transitioned') = 'disconnected->connected'
@@ -736,11 +749,16 @@ select ok(
        where dedupe_key = 'slack_channel_unhealthy:' || pg_temp.dv('st-a', 'slack_channel_id'))
   and exists(select 1 from app.audit_events where action = 'operator_task.completed'
        and after_json ->> 'resolutionCode' = 'channel_healthy'),
-  'recovery is the other edge: the channel is connected again and the task completes, audited');
+  'a healthy observation carrying a remote team is the other edge: the channel is connected again and the task completes, audited');
 
 set local role provena_worker;
 insert into tr select 'ev-unshared', to_jsonb(r) from private.record_slack_invite_event(
   'T0SYNTH01', 'C0SYNCH01', 'channel_unshared', null, 'T0CLIENT1', pg_temp.tid(900)) as r;
+insert into tr select 'ob-unshared-empty', to_jsonb(r) from private.record_slack_channel_observation(
+  pg_temp.du('st-a', 'slack_channel_id'), 'healthy', null, null, pg_temp.tid(900)) as r;
+insert into tr select 'ld-unshared', private.load_slack_channel_for_worker(pg_temp.du('st-a', 'slack_channel_id'));
+insert into tr select 'ob-unshared-remote', to_jsonb(r) from private.record_slack_channel_observation(
+  pg_temp.du('st-a', 'slack_channel_id'), 'healthy', null, '["T0CLIENT1"]'::jsonb, pg_temp.tid(900)) as r;
 insert into tr select 'ev-rejoin', to_jsonb(r) from private.record_slack_invite_event(
   'T0SYNTH01', 'C0SYNCH01', 'member_joined', 'U0CLIENT1', 'T0CLIENT1', pg_temp.tid(900)) as r;
 insert into tr select 'ev-archived', to_jsonb(r) from private.record_slack_invite_event(
@@ -748,22 +766,34 @@ insert into tr select 'ev-archived', to_jsonb(r) from private.record_slack_invit
 insert into tr select 'ld-archived', private.load_slack_channel_for_worker(pg_temp.du('st-a', 'slack_channel_id'));
 insert into tr select 'ev-unarchived', to_jsonb(r) from private.record_slack_invite_event(
   'T0SYNTH01', 'C0SYNCH01', 'channel_unarchived', null, null, pg_temp.tid(900)) as r;
+insert into tr select 'ld-unarchived', private.load_slack_channel_for_worker(pg_temp.du('st-a', 'slack_channel_id'));
+insert into tr select 'ob-unarchived-remote', to_jsonb(r) from private.record_slack_channel_observation(
+  pg_temp.du('st-a', 'slack_channel_id'), 'healthy', null, '["T0CLIENT1"]'::jsonb, pg_temp.tid(900)) as r;
 insert into tr select 'ev-left', to_jsonb(r) from private.record_slack_invite_event(
   'T0SYNTH01', 'C0SYNCH01', 'member_left', 'U0CLIENT1', 'T0CLIENT1', pg_temp.tid(900)) as r;
 set local role provena_migrator;
 select ok(
-  pg_temp.dv('ev-unshared', 'outcome') = 'recorded' and pg_temp.dv('ev-rejoin', 'outcome') = 'recorded'
+  pg_temp.dv('ev-unshared', 'outcome') = 'recorded'
+  and pg_temp.dv('ob-unshared-empty', 'transitioned') is null
+  and pg_temp.d('ld-unshared') ->> 'status' = 'disconnected'
+  and pg_temp.d('ld-unshared') ->> 'healthReason' = 'client_disconnected'
+  and pg_temp.dv('ob-unshared-remote', 'transitioned') = 'disconnected->connected'
+  and pg_temp.dv('ev-rejoin', 'outcome') = 'recorded'
   and pg_temp.dv('ev-archived', 'outcome') = 'recorded'
   and pg_temp.d('ld-archived') ->> 'status' = 'disconnected'
   and pg_temp.d('ld-archived') ->> 'healthReason' = 'archived'
-  and pg_temp.dv('ev-unarchived', 'outcome') = 'recorded' and pg_temp.dv('ev-left', 'outcome') = 'recorded'
+  and pg_temp.dv('ev-unarchived', 'outcome') = 'recorded'
+  and pg_temp.d('ld-unarchived') ->> 'status' = 'disconnected'
+  and pg_temp.d('ld-unarchived') ->> 'healthReason' = 'client_disconnected'
+  and pg_temp.dv('ob-unarchived-remote', 'transitioned') = 'disconnected->connected'
+  and pg_temp.dv('ev-left', 'outcome') = 'recorded'
   and (select status = 'connected' and health_reason is null
        from app.slack_channels where id = pg_temp.du('st-a', 'slack_channel_id'))
   and (select pg_catalog.count(*) filter (where status = 'completed') = 3
          and pg_catalog.count(*) filter (where status = 'open') = 0
        from app.operator_tasks
        where dedupe_key = 'slack_channel_unhealthy:' || pg_temp.dv('st-a', 'slack_channel_id')),
-  'unsharing, a client rejoin, archiving and unarchiving each move the channel and its task; a leave changes nothing');
+  'after an unshare or an archive, a healthy observation without a remote team leaves the channel disconnected as the client having left with its task open; one with a remote team connects it and completes the task; a leave changes nothing');
 
 -- ---------------------------------------------------------------------------
 -- Reads for the web
@@ -832,6 +862,12 @@ set local role provena_worker;
 insert into tr select 'ob-before-retire', to_jsonb(r) from private.record_slack_channel_observation(
   pg_temp.du('st-a', 'slack_channel_id'), 'unhealthy', 'bot_removed', null, pg_temp.tid(900)) as r;
 set local role provena_web;
+insert into tr select 'rq-same-name', to_jsonb(r) from private.request_slack_channel(pg_temp.tid(11), pg_temp.tid(1),
+  pg_temp.tid(20), 'provena-slack-company-a', 'other@example.test', pg_temp.du('st-a', 'slack_channel_id'),
+  pg_temp.tid(5403), pg_temp.tid(900)) as r;
+set local role provena_worker;
+insert into tr select 'ld-same-name', private.load_slack_channel_for_worker(pg_temp.du('st-a', 'slack_channel_id'));
+set local role provena_web;
 insert into tr select 'rq-live', to_jsonb(r) from private.request_slack_channel(pg_temp.tid(11), pg_temp.tid(1),
   pg_temp.tid(20), 'provena-slack-company-a-2', 'other@example.test', null, pg_temp.tid(5401), pg_temp.tid(900)) as r;
 insert into tr select 'rq-replace', to_jsonb(r) from private.request_slack_channel(pg_temp.tid(11), pg_temp.tid(1),
@@ -839,6 +875,13 @@ insert into tr select 'rq-replace', to_jsonb(r) from private.request_slack_chann
   pg_temp.tid(5402), pg_temp.tid(900)) as r;
 insert into tr select 'ri-a-retired', to_jsonb(r) from private.load_role_identity(pg_temp.tid(11), pg_temp.tid(1), pg_temp.tid(31)) as r;
 set local role provena_migrator;
+select ok(
+  pg_temp.dv('rq-same-name', 'outcome') = 'name_claimed'
+  and pg_temp.d('ld-same-name') ->> 'retired' = 'false'
+  and pg_temp.d('ld-same-name') ->> 'status' = 'disconnected'
+  and not exists(select 1 from app.slack_channel_requests where idempotency_key = pg_temp.tid(5403))
+  and not exists(select 1 from app.idempotency_records where idempotency_key = pg_temp.tid(5403)::text),
+  'replacing a channel under the name it already holds is refused as claimed, and retires nothing');
 select ok(
   pg_temp.dv('rq-live', 'outcome') = 'channel_live'
   and pg_temp.dv('rq-replace', 'outcome') = 'requested'
@@ -902,6 +945,19 @@ select ok(
   and exists(select 1 from app.audit_events where action = 'slack.channel_request_failed'
     and resource_id = pg_temp.du('rq-b', 'request_id')),
   'a failed settlement is visible on the Company read and does not block the next request');
+set local role provena_web;
+insert into tr select 'rq-a-claimed-by-b', to_jsonb(r) from private.request_slack_channel(pg_temp.tid(11), pg_temp.tid(1),
+  pg_temp.tid(20), 'provena-slack-company-b-2', 'other@example.test', pg_temp.du('st-replace', 'slack_channel_id'),
+  pg_temp.tid(5503), pg_temp.tid(900)) as r;
+insert into tr select 'rq-a-retired-name', to_jsonb(r) from private.request_slack_channel(pg_temp.tid(11), pg_temp.tid(1),
+  pg_temp.tid(20), 'provena-slack-company-a', 'other@example.test', pg_temp.du('st-replace', 'slack_channel_id'),
+  pg_temp.tid(5504), pg_temp.tid(900)) as r;
+set local role provena_migrator;
+select ok(
+  pg_temp.dv('rq-a-claimed-by-b', 'outcome') = 'name_claimed'
+  and pg_temp.dv('rq-a-retired-name', 'outcome') = 'name_claimed'
+  and (select retired_at is null from app.slack_channels where id = pg_temp.du('st-replace', 'slack_channel_id')),
+  'a name another Company is waiting on, and one a retired channel held, are both claimed');
 
 -- The channel created outside the OS: nobody requested it and nobody was invited.
 insert into app.slack_channels(id, company_id, slack_installation_id, channel_id, channel_name,
@@ -928,7 +984,7 @@ set local role provena_worker;
 insert into tr select 'probe-back', to_jsonb(r) from private.record_slack_connection_probe(
   'connected', null, 'T0SYNTH01', null, 'U0SYNBOT1', 'Provena synthetic', 'A0SYNTH01') as r;
 insert into tr select 'ob-extern-back', to_jsonb(r) from private.record_slack_channel_observation(
-  pg_temp.tid(60), 'healthy', null, null, pg_temp.tid(900)) as r;
+  pg_temp.tid(60), 'healthy', null, '["T0CLIENT9"]'::jsonb, pg_temp.tid(900)) as r;
 insert into tr select 'ob-new-back', to_jsonb(r) from private.record_slack_channel_observation(
   pg_temp.du('st-replace', 'slack_channel_id'), 'healthy', null, null, pg_temp.tid(900)) as r;
 set local role provena_migrator;
@@ -942,7 +998,7 @@ select ok(
   and (select status = 'connected' from app.slack_channels where id = pg_temp.tid(60))
   and (select status = 'pending' and invite_state = 'sent'
        from app.slack_channels where id = pg_temp.du('st-replace', 'slack_channel_id')),
-  'a connected probe keeps the one installation; a healthy check returns a joined channel to connected and an unjoined one to pending');
+  'a connected probe keeps the one installation; a healthy check with a remote team returns a joined channel to connected, and one without returns an unjoined channel to pending');
 
 -- The worker learns from an invitation that the bot is no longer in the channel.
 set local role provena_worker;
