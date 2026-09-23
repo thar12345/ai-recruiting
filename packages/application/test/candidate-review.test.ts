@@ -1,0 +1,163 @@
+import { describe, expect, it } from "vitest";
+import { decodeCandidateReviewProfile } from "../src/candidate-review.ts";
+
+describe("decodeCandidateReviewProfile", () => {
+  it("decodes dated v2 profile fields and rejects unsafe URLs", () => {
+    const profile = decodeCandidateReviewProfile(2, {
+      fullName: "Ada Lovelace",
+      location: "Toronto",
+      photoUrl: "javascript:alert(1)",
+      linkedinUrl: "https://www.linkedin.com/in/ada-lovelace",
+      currentEmployment: [
+        {
+          name: "Ignored",
+          employerName: "Analytical Engines",
+          title: "Engineer",
+          startDate: { precision: "month", value: "2024-03" },
+        },
+      ],
+      pastEmployment: [],
+      schools: [
+        {
+          name: "University of London",
+          startDate: { precision: "year", value: "2020" },
+        },
+      ],
+    });
+    expect(profile?.photoUrl).toBeNull();
+    expect(profile?.currentEmployment[0]?.startDate).toEqual({
+      precision: "month",
+      value: "2024-03",
+    });
+    expect(profile?.schools[0]?.name).toBe("University of London");
+  });
+
+  it("preserves legacy v1 location, photo, and undated schools", () => {
+    const profile = decodeCandidateReviewProfile(1, {
+      fullName: "Grace Hopper",
+      location: "New York",
+      photoUrl: "https://images.example.test/grace.jpg",
+      linkedinUrl: "https://linkedin.com/in/grace-hopper",
+      currentEmployment: [{ employerName: "US Navy", title: "Rear Admiral" }],
+      pastEmployment: [],
+      schools: [{ name: "Yale University" }],
+    });
+    expect(profile).toMatchObject({
+      location: "New York",
+      photoUrl: "https://images.example.test/grace.jpg",
+    });
+    expect(profile?.schools).toEqual([
+      {
+        degree: null,
+        degreeTruncated: null,
+        description: null,
+        descriptionTruncated: null,
+        endDate: null,
+        location: null,
+        locationTruncated: null,
+        name: "Yale University",
+        startDate: null,
+      },
+    ]);
+    expect(profile?.richerDetailsSaved).toBe(false);
+    expect(profile?.collectionEvidence.schools).toEqual({
+      invalidWithinLimitCount: null,
+      omittedByLimitCount: null,
+      receivedCount: null,
+    });
+  });
+
+  it("rejects unsupported versions and malformed required identity", () => {
+    expect(decodeCandidateReviewProfile(4, { fullName: "Ada" })).toBeNull();
+    expect(decodeCandidateReviewProfile(2, { fullName: "" })).toBeNull();
+  });
+
+  it("decodes v3 education details and truthful collection loss", () => {
+    const profile = decodeCandidateReviewProfile(3, {
+      schemaVersion: 3,
+      fullName: "Ada Lovelace",
+      currentEmployment: [
+        {
+          employerName: "Analytical Engines",
+          startDate: { precision: "month", value: "2024-03" },
+          title: "Engineer",
+        },
+      ],
+      pastEmployment: [],
+      schools: [
+        {
+          degree: "Bachelor of Science",
+          degreeTruncated: false,
+          description: "Research\nEngineering society",
+          descriptionTruncated: true,
+          location: "London, UK",
+          locationTruncated: false,
+          name: "University of London",
+          startDate: { precision: "year", value: "2020" },
+        },
+      ],
+      collectionEvidence: {
+        currentEmployment: {
+          invalidWithinLimitCount: 0,
+          omittedByLimitCount: 2,
+          receivedCount: 12,
+        },
+        pastEmployment: {
+          invalidWithinLimitCount: 0,
+          omittedByLimitCount: 0,
+          receivedCount: 0,
+        },
+        schools: {
+          invalidWithinLimitCount: 0,
+          omittedByLimitCount: 0,
+          receivedCount: 1,
+        },
+      },
+    });
+    expect(profile?.richerDetailsSaved).toBe(true);
+    expect(profile?.schools[0]).toMatchObject({
+      degree: "Bachelor of Science",
+      description: "Research\nEngineering society",
+      descriptionTruncated: true,
+      location: "London, UK",
+    });
+    // The supplied current-history evidence contradicts the one saved entry,
+    // so the reader declines to make a loss claim.
+    expect(
+      profile?.collectionEvidence.currentEmployment.receivedCount,
+    ).toBeNull();
+    expect(profile?.collectionEvidence.schools.receivedCount).toBe(1);
+  });
+
+  it("requires an embedded v3 tag and degrades malformed optional details", () => {
+    expect(
+      decodeCandidateReviewProfile(3, { fullName: "Ada", schemaVersion: 2 }),
+    ).toBeNull();
+    expect(
+      decodeCandidateReviewProfile(2, { fullName: "Ada", schemaVersion: 3 }),
+    ).toBeNull();
+    const profile = decodeCandidateReviewProfile(3, {
+      schemaVersion: 3,
+      fullName: "Ada",
+      schools: [
+        {
+          degree: "x".repeat(301),
+          degreeTruncated: false,
+          description: { unexpected: true },
+          descriptionTruncated: true,
+          location: null,
+          locationTruncated: true,
+          name: "University",
+        },
+      ],
+    });
+    expect(profile?.schools[0]).toMatchObject({
+      degree: null,
+      degreeTruncated: null,
+      description: null,
+      descriptionTruncated: null,
+      location: null,
+      locationTruncated: null,
+    });
+  });
+});

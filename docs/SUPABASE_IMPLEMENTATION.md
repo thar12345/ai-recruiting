@@ -430,17 +430,31 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260923010000`, SLK-03's (PRO-274)
-`slack_channels_and_delivery` revision: it adds the Slack channel and
-submission delivery doors, which only a newer web or worker calls, and
-reshapes `load_role_identity`'s body without changing its columns, so it
-raises the head alone. Both runtime minimums and the database compatibility
-floor stay at `20260920150000`, F13's (PRO-263) `sourcing_profile_judgement`
-revision: it widens `complete_sourcing_run`'s return outcome set (a new
+The checked maximum and both runtime minimums are `20260923120000`,
+SLK-07’s delivery recovery revision. The database compatibility floor is
+`20260923041845`, PRO-295’s active-only Sourcing revision; later Slack
+migrations preserve that floor. The four review migrations add protected reads
+(`20260921164625`), approval (`20260921200113`), rejection with feedback
+(`20260921221332`) and Skip/resume (`20260922004517`) in that order. Apply
+them before deploying the web build that requires their commands. The final
+migration retains the earlier five-argument queue read as a wrapper, while
+the current web uses its pass-aware overload.
+
+Review rollback may remove the UI but must preserve review actions, feedback,
+state events, replay receipts, snapshots and publication history. Do not delete
+decisions or reset dispositions to make an older interface appear unchanged.
+Check the selected rollback build's compatibility window and its support for
+v3 profile snapshots; schema overlap alone does not prove profile-reader
+compatibility. The [Approval Flow acceptance plan](plans/pro-271-approval-flow-acceptance.md)
+records the rollout and verification boundary. Hosted execution remains a
+separate operator action.
+
+F13's (PRO-263) `sourcing_profile_judgement` revision established an earlier
+worker/database floor: it widens `complete_sourcing_run`'s return outcome set (a new
 `evaluating` value) and reshapes `load_sourcing_run_results_page`
 (`judgementCriteriaCount`, `tier`, `rankingReason`, `fullyScored`), both doors
 either runtime calling the older shape would misread, so it raises the floor
-to itself rather than to the revision it replaces. Before it, the checked
+to itself rather than to the revision it replaces. Before F13, the checked
 maximum and both runtime minimums were `20260920140000`, F12's `web_search`
 revision; the database compatibility floor was `20260920130000`, F11's
 `find_companies` revision. The four sourcing chat tool revisions

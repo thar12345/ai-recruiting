@@ -11,9 +11,11 @@
  * `employer_name`, and `start_date`/`end_date` are ISO datetimes Crustdata
  * reports at month granularity (always the first calendar day of the
  * month) -- never a bare `YYYY-MM` string. A school entry carries only a
- * bare `start_year`/`end_year` integer, with no full date at all.
+ * bare `start_year`/`end_year` integer, with no full date at all. The degree
+ * key is additionally established by official Search response examples; it
+ * was present in this synthetic fixture before PRO-269.
  * `packages/application/src/sourcing-run-normalizer.ts` reads exactly this
- * shape (`profileJson.schemaVersion: 2`).
+ * shape (`profileJson.schemaVersion: 3`).
  */
 export const syntheticSourcingSearchRow = Object.freeze({
   basic_profile: Object.freeze({

@@ -69,7 +69,7 @@ describe("controlled Publish preparation dialog", () => {
     ).toEqual(["Synthetic candidate 2", "Synthetic candidate 1"]);
     const firstCandidate = await loaded();
     await waitFor(() => expect(firstCandidate).toHaveFocus());
-    expect(screen.getByText(/Publishing runs paid enrichment/u)).toBeVisible();
+    expect(screen.getByText(/queues paid contact enrichment/u)).toBeVisible();
   });
   it("has only Close actions when the pool is unreadable", async () => {
     renderWithIntl(
@@ -133,7 +133,9 @@ describe("controlled Publish preparation dialog", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
     expect(screen.getByRole("checkbox", { name: "Select all" })).toBeChecked();
     expect(
-      screen.getByText(/No email is sent; sending starts at Launch/),
+      screen.getByText(
+        /It does not send email. Sending still requires a verified email, an active campaign, sending enabled, and the configured hours and daily limits/,
+      ),
     ).toBeVisible();
     fireEvent.click(confirmButton());
     await waitFor(() => expect(value.onPublished).toHaveBeenCalledOnce());
@@ -164,7 +166,7 @@ describe("controlled Publish preparation dialog", () => {
     expect(await loaded()).toBeChecked();
     expect(
       screen.getByText(
-        /Members with a verified email join the queue and are released under the daily cap/,
+        /It does not itself send email. Sending still requires a verified email, an active campaign, sending enabled, and the configured hours and daily limits/,
       ),
     ).toBeVisible();
   });

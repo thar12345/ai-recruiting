@@ -55,7 +55,24 @@ function database(batchCount: number): SourcingRunEvaluationPort {
           rows: [
             {
               profileJson: {
+                currentEmployment: [
+                  {
+                    companyId: 42,
+                    description: "Model-excluded role description",
+                    employerName: "Ledgerline",
+                    startDate: { precision: "month", value: "2024-01" },
+                    title: "Payments Engineer",
+                  },
+                ],
                 headline: `Payments engineer at Ledgerline, batch-${batchIndex}`,
+                schools: [
+                  {
+                    degree: "Model-excluded degree",
+                    description: "Model-excluded school description",
+                    location: "Model-excluded location",
+                    name: "Example University",
+                  },
+                ],
               },
               resultId: `result-${batchIndex}`,
               signalScoresJson: signalScores,
@@ -166,6 +183,35 @@ describe("evaluate-sourcing-run-v1", () => {
     expect(batchIndexes(db)).toEqual([0, 1, 2, 3, 4, 5]);
     expect(db.failSourcingJudgementBatch).not.toHaveBeenCalled();
     expect(db.finalizeSourcingRunEvaluation).toHaveBeenCalledWith(ids.job);
+    expect(JSON.stringify(judge.judge.mock.calls)).not.toContain(
+      "Model-excluded",
+    );
+    expect(judge.judge).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rows: expect.arrayContaining([
+          expect.objectContaining({
+            profileJson: expect.objectContaining({
+              currentEmployment: [
+                {
+                  companyId: 42,
+                  employerName: "Ledgerline",
+                  endDate: null,
+                  startDate: { precision: "month", value: "2024-01" },
+                  title: "Payments Engineer",
+                },
+              ],
+              schools: [
+                {
+                  endDate: null,
+                  name: "Example University",
+                  startDate: null,
+                },
+              ],
+            }),
+          }),
+        ]),
+      }),
+    );
     expect(JSON.stringify(result)).not.toContain("Ledgerline");
     expect(JSON.stringify(result)).not.toContain("payments infrastructure");
   });
@@ -221,6 +267,22 @@ describe("evaluate-sourcing-run-v1", () => {
     const result = await workflow(db, judge).execute({ events: [event()] });
 
     expect(result.result).toEqual({ outcome: "already_settled" });
+    expect(judge.judge).not.toHaveBeenCalled();
+    expect(db.finalizeSourcingRunEvaluation).not.toHaveBeenCalled();
+  });
+
+  it("does not judge an evaluation fenced by inactive Role admission", async () => {
+    const db = database(3);
+    (
+      db.beginSourcingRunEvaluation as ReturnType<typeof vi.fn>
+    ).mockResolvedValue({
+      outcome: "role_inactive",
+    });
+    const judge = { judge: vi.fn() };
+
+    const result = await workflow(db, judge).execute({ events: [event()] });
+
+    expect(result.result).toEqual({ outcome: "role_inactive" });
     expect(judge.judge).not.toHaveBeenCalled();
     expect(db.finalizeSourcingRunEvaluation).not.toHaveBeenCalled();
   });

@@ -9,7 +9,22 @@ Provena OS is internal recruiting operations software for one role end to end:
 intake, sourcing, CPL review, outreach, reply triage, and client approval through
 a Slack-native experience.
 
-Keep current behavior distinct from target architecture. Most checked web routes
+Keep current behavior distinct from target architecture. Completed Sourcing runs
+can be browsed through their persisted, run-pinned candidate profiles and scoring
+evidence; an active Member can approve an eligible pending or skipped result into the
+existing Ready pool or reject it with a required standard, approved Role Brain,
+or custom reason. Rejection atomically saves feedback and a terminal decision
+for that Role's candidacy, without suppression or outreach. Skip records an
+attributed review action and defers the result while leaving the candidacy
+surfaced. Pending and skipped review passes share persisted run-wide counts;
+the skipped pass advances through a finite cursor and requires an explicit new
+pass to revisit deferred candidates. Sourcing lists unfinished completed runs
+so older work remains resumable after a newer run finishes. Approval enters Ready;
+only the separate, explicit Publish selection creates campaign memberships and
+enrichment intent. Saved rejection feedback does not automatically change the
+sourcing strategy. Review reads the run's saved profile without paid profile
+enrichment; bulk decisions, AI highlights and company logos remain deferred.
+Most other checked web routes
 still render deterministic fixture-backed product states, and the database layer
 is the generic foundation plus a precreated, default-deny V1 relational
 baseline: a table existing does not make product persistence or a business
@@ -551,7 +566,12 @@ requires the matching Membership source before a Candidacy can become published.
 Ready, Members and batch reads are active-Member scoped, and the Members adapter
 coordinates one repeatable-read, read-only connection with savepoints for
 independently unavailable reads. Counts and batch summaries remain available
-independently of page rows. The Outreach Members card reads that protected
+independently of page rows. Approval and publication remain explicit steps:
+approving a reviewed candidate puts it
+in Ready without publishing, and completed or partial review links to the
+Role-wide selector without filtering or preselecting the source run. A Member
+then selects and confirms the exact publication subset.
+The Outreach Members card reads that protected
 snapshot in its own loading/failure boundary, with 50-row pages, complete
 campaign totals and persisted batch/exclusion history. Per-Member batch dismissal
 survives reload and preserves that history. Pending rows refresh every twenty
@@ -565,9 +585,12 @@ stays labelled unavailable; export history is stored truth. The campaign-wide
 HeyReach entry uses a protected whole-campaign count of current LinkedIn-only
 members with no export-row lineage, independently of the visible page; bounced
 manual exports and repeat exports do not distort it. Archived history is
-readable without mutation controls. No production candidate creation command is
-wired; publishing operates only on the persisted Ready pool, and the enrichment
-workers below consume only canonical publication intent and durable work.
+readable without mutation controls. The sourcing worker creates persisted
+surfaced candidacies; the protected review commands can move those candidacies
+into Ready. Publishing operates only on that persisted pool, and the enrichment
+workers below consume only canonical publication intent and durable work. This
+does not activate the fixture-backed Candidates tab or a generic candidate
+creation/override command.
 
 HeyReach export persistence is implemented through five active-Member-pair-checked
 functions: replay, eligible snapshot, atomic export commit, history, and committed
@@ -1391,13 +1414,21 @@ a spec with no ranking criteria degenerates to exactly F6's provider order.
 `private.persist_sourcing_run_chunk` validates and writes the three new
 `app.sourcing_run_results` columns and reads `profile_schema_version` from
 the row's own `profileJson.schemaVersion` (defaulting to 1) rather than a
-hardcoded literal. The normalizer's schema v2 keeps a person's dated job
-history -- `packages/application/src/sourcing-run-normalizer.ts` reads an
+hardcoded literal. The normalizer's schema v3 keeps a person's dated job
+history and bounded education detail -- `packages/application/src/sourcing-run-normalizer.ts` reads an
 employment entry's company name from `name` (not the F6-era `employer_name`
 guess an owner-authorized, bounded probe corrected), its provider company id
 from `crustdata_company_id`, and `start_date`/`end_date` at month precision;
-a school entry carries only a bare `start_year`/`end_year`, read at year
-precision. `years_at_company_raw` and `company_headcount_latest` are
+a school entry carries bare `start_year`/`end_year` at year precision plus
+verified `degree`, `description`, and `location.raw` source text. It records
+field truncation and collection loss within the existing first-ten limits;
+v1/v2 snapshots remain readable with unknown loss metadata. Review renders
+the saved school detail as plain source text from the run-pinned snapshot and
+makes no enrichment call. The scorer and the chat-preview/profile-judgement
+paths retain their previous structural inputs through an explicit nested
+allow-list. Search role descriptions and `field_of_study` remain excluded
+until their returned shapes are proven. `years_at_company_raw`,
+`company_headcount_latest`, contact fields and unrelated provider data are
 deliberately never stored. The Sourcing tab's results table adds Match,
 Growth trajectory and Tenure columns beside Candidate, Current role and
 Status; a ranking criterion the scorer could not evaluate shows "Needs
@@ -1694,7 +1725,13 @@ and the model's next round.
 
 A completed run's plain-English _judgement_ ranking criteria are scored too
 now (F13, PRO-263), the pass F7 counted as `judgementPending` and the
-Sourcing tab labelled "Scored in a later pass". Once F6/F7's search and
+Sourcing tab labelled "Scored in a later pass". Strategy approval leaves a
+new Role Draft; a separate guarded Activate Role command checks the reviewed
+time zone and current Brain/strategy pointers, writes the Role transition,
+idempotency record and redacted audit, and never requests a search. Run admission and saved-run review require
+Active. Historical completed Draft runs remain readable and can be reviewed
+after normal activation without searching again. Unfinished Draft jobs fail
+with `role_inactive` before dispatch or completion. Once F6/F7's search and
 code-only ranking persist a run's rows, `private.complete_sourcing_run`
 checks the pinned version's ranking for a judgement criterion and at least
 one eligible row; when both hold, the run moves to `evaluating` instead of

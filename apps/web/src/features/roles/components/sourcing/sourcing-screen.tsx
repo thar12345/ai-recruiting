@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
+import type { SourcingActivationData } from "@/features/roles/sourcing-activation-data";
 import { SourcingChat } from "@/features/roles/components/sourcing/sourcing-chat";
 import { SourcingControls } from "@/features/roles/components/sourcing/sourcing-controls";
 import { SourcingStrategy } from "@/features/roles/components/sourcing/sourcing-strategy";
@@ -20,10 +21,12 @@ import { SourcingUnavailableCard } from "@/features/roles/components/sourcing/so
  * above it from rendering.
  */
 export function SourcingScreen({
+  activation,
   archived,
   data,
   resultsSection,
 }: {
+  activation: SourcingActivationData;
   archived: boolean;
   data: SourcingWorkspaceData;
   resultsSection: ReactNode;
@@ -45,7 +48,11 @@ export function SourcingScreen({
         <SourcingStrategy view={data.view} archived={archived} />
       </div>
 
-      <SourcingControls archived={archived} view={data.view} />
+      <SourcingControls
+        activation={activation}
+        archived={archived}
+        view={data.view}
+      />
 
       {resultsSection}
     </section>

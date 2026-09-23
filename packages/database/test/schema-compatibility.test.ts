@@ -13,7 +13,7 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("requires scoped Sending workers while retaining the current Sourcing web floor", () => {
+  it("requires the activation and active-only Sourcing seam on both runtimes", () => {
     // F6 adds `request_sourcing_run`, `claim_sourcing_run`,
     // `persist_sourcing_run_chunk`, `complete_sourcing_run`,
     // `fail_sourcing_run`, `dead_letter_sourcing_run` and the recreated
@@ -68,10 +68,12 @@ describe("schema compatibility", () => {
     // and submission delivery doors, which only a newer web or worker calls,
     // and reshapes `load_role_identity`'s body without changing its columns,
     // so neither runtime window moves with it.
+    // PRO-295 raises the database floor to preserve active-only Sourcing.
+    // SLK-07 requires its delivery recovery doors on both runtimes.
     expect(MAX_SCHEMA_REVISION).toBe("20260923120000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923120000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923120000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260920150000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923041845");
   });
   it.each([
     {
