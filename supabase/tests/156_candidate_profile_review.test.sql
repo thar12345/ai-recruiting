@@ -1,6 +1,6 @@
 begin;
 
-select plan(64);
+select plan(70);
 
 select has_function('private','load_candidate_review_queue',array['uuid','uuid','uuid','uuid','uuid'],'candidate review queue function exists');
 select has_function('private','load_candidate_review_detail',array['uuid','uuid','uuid','uuid','uuid'],'candidate review detail function exists');
@@ -99,6 +99,14 @@ select id from app.sourcing_run_results where sourcing_run_id=:'review_run_id'::
 
 select is(:'review_persist_persisted_count'::integer,55,'the production ingestion door persists all 55 ranked rows');
 select is(:'review_complete_outcome'::text,'completed','the fixture run reaches completed');
+select is((select eligible_count::text||':'||scored_count::text||':'||missing_count::text
+  from private.sourcing_run_evaluation_coverage(:'review_run_id'::uuid)),
+  '55:55:0','every eligible result has one complete run-pinned evaluation');
+select is((select pg_catalog.count(*)::integer from app.candidate_evaluations ce
+  join app.sourcing_run_results rr on rr.id=ce.sourcing_run_result_id
+  where rr.sourcing_run_id=:'review_run_id'::uuid and ce.evaluation_kind='deterministic'
+    and ce.ai_run_id is null and ce.score=rr.match_score),55,
+  'the no-judgement fixture records honest deterministic scores without AI lineage');
 select is(
   (select pg_catalog.count(*)::integer from app.person_profile_snapshots
    where external_profile_id='review-person-1' and profile_schema_version=3
@@ -363,10 +371,47 @@ set local role provena_migrator;
 -- writer constraint prevents creating one, but this proves the read fails
 -- closed if historical data predates that invariant.
 alter table app.sourcing_run_results drop constraint sourcing_run_results_candidacy_check;
+-- A completed eligible result now owns an evaluation with a composite FK to
+-- its candidacy. These two rows are new to this synthetic Role, have no
+-- judgement criterion evaluations or Candidacy evaluation projection, and
+-- have no Review action yet. Remove their local evidence before changing
+-- either result key. Lift only the immutable-evaluation trigger within this
+-- rolled-back fixture transaction; keep every production FK in force.
+select is((select pg_catalog.count(*)::integer from app.criterion_evaluations criterion
+  join app.candidate_evaluations evaluation
+    on evaluation.id=criterion.candidate_evaluation_id
+  join app.sourcing_run_results result on result.id=evaluation.sourcing_run_result_id
+  where result.sourcing_run_id=:'review_run_id'::uuid and result.match_rank in (4,5)),
+  0,'the synthetic no-judgement rows have no dependent criterion history');
+select is((select pg_catalog.count(*)::integer from app.candidacies candidacy
+  join app.candidate_evaluations evaluation on evaluation.id=candidacy.latest_evaluation_id
+  join app.sourcing_run_results result on result.id=evaluation.sourcing_run_result_id
+  where result.sourcing_run_id=:'review_run_id'::uuid and result.match_rank in (4,5)),
+  0,'the synthetic rows have no Candidacy evaluation projection');
+alter table app.candidate_evaluations disable trigger candidate_evaluations_immutable;
+delete from app.candidate_evaluations
+where sourcing_run_result_id in (select id from app.sourcing_run_results
+  where sourcing_run_id=:'review_run_id'::uuid and match_rank in (4,5));
+alter table app.candidate_evaluations enable trigger candidate_evaluations_immutable;
+select is((select guard.tgenabled::text from pg_catalog.pg_trigger guard
+  where guard.tgrelid='app.candidate_evaluations'::regclass
+    and guard.tgname='candidate_evaluations_immutable'),
+  'O','the immutable product-history guard is enabled again immediately');
 update app.sourcing_run_results
 set eligibility='duplicate',candidacy_id=null,review_disposition='not_reviewable'
 where sourcing_run_id=:'review_run_id'::uuid and match_rank=4;
 update app.sourcing_run_results set candidacy_id=null
+where sourcing_run_id=:'review_run_id'::uuid and match_rank=5;
+set local role provena_web;
+select is((select outcome from private.load_candidate_review_queue(
+  '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601',
+  '00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,null)),
+  'run_not_finished','a completed run with corrupt eligible evidence refuses review');
+set local role provena_migrator;
+-- Keep the older queue-filter scenario: an unlinked duplicate is unavailable
+-- but is not an eligible profile that could make a completed run scoreless.
+update app.sourcing_run_results
+set eligibility='duplicate',review_disposition='not_reviewable'
 where sourcing_run_id=:'review_run_id'::uuid and match_rank=5;
 insert into app.company_suppressions (
   id,company_id,person_id,reason,source_type,is_active,created_by_actor_kind,created_by_member_id

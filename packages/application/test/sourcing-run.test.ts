@@ -45,6 +45,7 @@ function fakePort(overrides: Partial<SourcingRunPort> = {}): SourcingRunPort {
     loadSourcingRunResultsPage: vi.fn(),
     persistSourcingRunChunk: vi.fn(),
     requestSourcingRun: vi.fn(),
+    requestSourcingRunRescore: vi.fn(),
     ...overrides,
   };
 }
@@ -388,6 +389,10 @@ describe("loadSourcingRunResultsPage", () => {
         completedAt: new Date(),
         createdAt: new Date(),
         failureCode: null,
+        eligibleCount: 0,
+        scoredCount: 0,
+        missingCount: 0,
+        evaluationJobId: null,
         id: "run-1",
         judgementCriteriaCount: 0,
         netNewCount: 0,

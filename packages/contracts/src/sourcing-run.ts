@@ -29,6 +29,7 @@ export const sourcingRunFailureCodes = [
   "provider_response_invalid",
   "sourcing_search_outcome_unknown",
   "sourcing_run_spec_invalid",
+  "sourcing_scoring_incomplete",
   "role_inactive",
   "workflow_retries_exhausted",
 ] as const;
@@ -37,7 +38,10 @@ export type SourcingRunFailureCode = (typeof sourcingRunFailureCodes)[number];
 
 /** The codes `private.fail_sourcing_run` itself accepts. */
 export const sourcingRunFailFunctionCodes = sourcingRunFailureCodes.filter(
-  (code) => code !== "workflow_retries_exhausted" && code !== "role_inactive",
+  (code) =>
+    code !== "workflow_retries_exhausted" &&
+    code !== "role_inactive" &&
+    code !== "sourcing_scoring_incomplete",
 );
 
 export type SourcingRunFailFunctionCode =

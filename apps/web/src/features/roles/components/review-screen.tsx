@@ -295,13 +295,17 @@ function Profile({
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <div className="flex flex-wrap gap-2">
-            {detail.evaluation ? (
+            {detail.evaluation?.score !== null &&
+            detail.evaluation?.score !== undefined &&
+            detail.evaluation.tier !== null ? (
               <Badge variant="info">
                 {t("profile.tierScore", {
                   tier: detail.evaluation.tier,
                   score: Math.round(detail.evaluation.score),
                 })}
               </Badge>
+            ) : detail.evaluation?.evaluationKind === "not_ranked" ? (
+              <Badge variant="outline">{t("profile.notRanked")}</Badge>
             ) : detail.matchScore !== null ? (
               <Badge variant="secondary">
                 {t("profile.signalScore", {
@@ -528,7 +532,13 @@ function Profile({
               </p>
             ) : (
               <>
-                <p className="text-sm">{detail.evaluation.rankingReason}</p>
+                <p className="text-sm">
+                  {detail.evaluation.evaluationKind === "not_ranked"
+                    ? t("evidence.notRanked")
+                    : detail.evaluation.evaluationKind === "deterministic"
+                      ? t("evidence.signalOnly")
+                      : detail.evaluation.rankingReason}
+                </p>
                 <ul className="mt-3 flex flex-col gap-3">
                   {detail.evaluation.criteria.map((c) => (
                     <li key={c.criterionId}>

@@ -1,23 +1,15 @@
 /**
  * F13 (PRO-263). The worker-side flow that scores one batch of a run's
- * eligible rows against its judgement criteria: begin (claim the batch and
- * load its criteria/rows) -> judge (one OpenAI call) -> validate the output
- * covers exactly the supplied refs and criterion indices -> blend in code
- * (`sourcing-judgement-blend.ts`) -> persist (write candidate_evaluations,
- * criterion_evaluations and the Candidacy projection).
+ * eligible rows against its judgement criteria: claim one durable attempt,
+ * judge only its unresolved profiles, validate each response independently,
+ * then atomically retain valid evaluations and settle the attempt.
  *
- * A retryable provider failure throws an opaque error -- never a message
- * containing profile text or a criterion's plain English, since Inngest
- * persists a thrown step's error message. A non-retryable failure (missing
- * configuration, exhausted credits, a refusal, invalid output) settles the
- * batch's AI run failed and returns a value instead: the caller (the worker
- * function) decides whether that failure should short-circuit the run's
- * remaining batches.
+ * The database owns the three-attempt budget across duplicate delivery and
+ * crashes. Failures return closed codes and safe counts; neither rejected
+ * model text nor profile data reaches a worker step result or error.
  */
 
 import {
-  sourcingProfileJudgementOutputSchema,
-  type SourcingProfileJudgementVerdict,
   type SourcingSearchCriterionWeight,
   type SourcingSignalScores,
 } from "@provena/contracts";
@@ -27,6 +19,10 @@ import {
   type SourcingCriterionEvaluationOutcome,
 } from "./sourcing-judgement-blend.ts";
 import { toModelPreviewSample } from "./sourcing-profile-projection.ts";
+import {
+  validateSourcingJudgementOutput,
+  type SourcingJudgementDiagnostics,
+} from "./sourcing-judgement-validation.ts";
 
 // ---------------------------------------------------------------------------
 // The profile judge port -- the OpenAI adapter's shape, modelled on
@@ -86,6 +82,10 @@ export type SourcingProfileJudgeOutcome =
       errorCode: SourcingProfileJudgementFailureCode;
       outcome: "failed";
       retryable: boolean;
+      diagnostics?: SourcingJudgementDiagnostics;
+      inputTokenCount?: number;
+      outputTokenCount?: number;
+      costMinor?: number;
     }>;
 
 export interface SourcingProfileJudgePort {
@@ -131,10 +131,17 @@ export type SourcingJudgementBatchRow = Readonly<{
 export type BeginSourcingJudgementBatchPortResult =
   | Readonly<{
       outcome:
-        "already_scored" | "prompt_unavailable" | "stale" | "role_inactive";
+        | "already_scored"
+        | "busy"
+        | "retry_exhausted"
+        | "prompt_unavailable"
+        | "stale"
+        | "role_inactive";
     }>
   | Readonly<{
       aiRunId: string;
+      attemptNumber: number;
+      claimToken: string;
       criteria: readonly SourcingJudgementBatchCriterion[];
       model: string;
       outcome: "claimed";
@@ -157,28 +164,23 @@ export type SourcingJudgementCandidateRowCommand = Readonly<{
   tier: number;
 }>;
 
-export type CompleteSourcingJudgementBatchCommand = Readonly<{
+export type SettleSourcingJudgementBatchCommand = Readonly<{
   aiRunId: string;
+  batchIndex: number;
+  claimToken: string;
   costMinor: number;
+  diagnostics: SourcingJudgementDiagnostics;
+  errorCode: SourcingProfileJudgementFailureCode | null;
   inputTokenCount: number;
   jobId: string;
   outputTokenCount: number;
+  retryable: boolean;
   rows: readonly SourcingJudgementCandidateRowCommand[];
 }>;
 
-export type CompleteSourcingJudgementBatchPortResult = Readonly<{
-  outcome: "completed" | "not_found" | "replayed" | "stale";
+export type SettleSourcingJudgementBatchPortResult = Readonly<{
+  outcome: "settled" | "not_found" | "replayed" | "stale";
   scoredCount: number | null;
-}>;
-
-export type FailSourcingJudgementBatchCommand = Readonly<{
-  aiRunId: string;
-  errorCode: SourcingProfileJudgementFailureCode;
-  jobId: string;
-}>;
-
-export type FailSourcingJudgementBatchPortResult = Readonly<{
-  outcome: "failed" | "not_found" | "replayed" | "stale";
 }>;
 
 export type FinalizeSourcingRunEvaluationPortResult = Readonly<{
@@ -186,6 +188,8 @@ export type FinalizeSourcingRunEvaluationPortResult = Readonly<{
   outcome:
     | "already_settled"
     | "completed"
+    | "failed"
+    | "busy"
     | "not_found"
     | "replayed"
     | "role_inactive";
@@ -200,12 +204,9 @@ export interface SourcingRunEvaluationPort {
   readonly beginSourcingRunEvaluation: (
     jobId: string,
   ) => Promise<BeginSourcingRunEvaluationPortResult>;
-  readonly completeSourcingJudgementBatch: (
-    command: CompleteSourcingJudgementBatchCommand,
-  ) => Promise<CompleteSourcingJudgementBatchPortResult>;
-  readonly failSourcingJudgementBatch: (
-    command: FailSourcingJudgementBatchCommand,
-  ) => Promise<FailSourcingJudgementBatchPortResult>;
+  readonly settleSourcingJudgementBatch: (
+    command: SettleSourcingJudgementBatchCommand,
+  ) => Promise<SettleSourcingJudgementBatchPortResult>;
   readonly finalizeSourcingRunEvaluation: (
     jobId: string,
   ) => Promise<FinalizeSourcingRunEvaluationPortResult>;
@@ -216,7 +217,14 @@ export interface SourcingRunEvaluationPort {
 // ---------------------------------------------------------------------------
 
 export type RunSourcingJudgementBatchOutcome =
-  | Readonly<{ outcome: "already_scored" | "stale" | "role_inactive" }>
+  | Readonly<{
+      outcome:
+        | "already_scored"
+        | "busy"
+        | "retry_exhausted"
+        | "stale"
+        | "role_inactive";
+    }>
   | Readonly<{
       errorCode: SourcingProfileJudgementFailureCode;
       outcome: "unscored";
@@ -236,64 +244,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function verdictOf(value: unknown): SourcingProfileJudgementVerdict | null {
-  return value === "met" ||
-    value === "partly" ||
-    value === "not" ||
-    value === "not_enough_evidence"
-    ? value
-    : null;
-}
-
-/**
- * Validates that the model addressed exactly the supplied profile refs, and
- * that every profile assessed exactly the supplied criterion indices once
- * each and no others -- anything else is invalid output. This is the guard
- * the model is never trusted to enforce on itself.
- */
-function coversBatchExactly(
-  output: {
-    profiles: readonly {
-      assessments: readonly { criterion: number; verdict: string }[];
-      ref: string;
-    }[];
-  },
-  expectedRefs: ReadonlySet<string>,
-  criterionCount: number,
-): boolean {
-  const returnedRefs = new Set(output.profiles.map((profile) => profile.ref));
-  if (
-    returnedRefs.size !== output.profiles.length ||
-    returnedRefs.size !== expectedRefs.size ||
-    ![...expectedRefs].every((ref) => returnedRefs.has(ref))
-  ) {
-    return false;
-  }
-  return output.profiles.every((profile) => {
-    const indices = new Set(profile.assessments.map((a) => a.criterion));
-    return (
-      indices.size === profile.assessments.length &&
-      indices.size === criterionCount &&
-      profile.assessments.every(
-        (assessment) =>
-          assessment.criterion >= 0 &&
-          assessment.criterion < criterionCount &&
-          verdictOf(assessment.verdict) !== null,
-      )
-    );
-  });
-}
-
 /**
  * Runs one batch attempt to completion: begin, judge, validate, blend,
  * persist. Every exit -- scored, already scored, stale, or a settled
  * failure -- returns a value; nothing here throws for an expected outcome,
  * so no profile text or plain-English criterion can ever reach a thrown
- * error message Inngest would persist. A retryable failure still settles
- * this attempt's AI run failed (a fresh attempt gets its own AI run row,
- * per `begin_sourcing_judgement_batch`'s own idempotency key), and reports
- * `retryable: true` so `runSourcingJudgementBatchWithRetries` can decide to
- * spend another attempt entirely inside its own step.
+ * error message Inngest would persist. A retryable failure settles the
+ * attempt and lets the caller ask the protected claim door for another
+ * attempt against only unresolved rows.
  */
 export async function runSourcingJudgementBatch(
   port: SourcingRunEvaluationPort,
@@ -302,7 +260,6 @@ export async function runSourcingJudgementBatch(
   batchIndex: number,
 ): Promise<RunSourcingJudgementBatchOutcome> {
   const begin = await port.beginSourcingJudgementBatch({ batchIndex, jobId });
-
   if (begin.outcome !== "claimed") {
     if (begin.outcome === "prompt_unavailable") {
       return Object.freeze({
@@ -314,24 +271,18 @@ export async function runSourcingJudgementBatch(
     return Object.freeze({ outcome: begin.outcome });
   }
 
-  const { aiRunId, criteria, model, outputSchemaJson, promptTemplate, rows } =
-    begin;
+  const {
+    aiRunId,
+    claimToken,
+    criteria,
+    model,
+    outputSchemaJson,
+    promptTemplate,
+    rows,
+  } = begin;
   const resultIdByRef = new Map(
     rows.map((row, index) => [batchRef(index), row.resultId]),
   );
-
-  const settleFailed = async (
-    errorCode: SourcingProfileJudgementFailureCode,
-    retryable: boolean,
-  ): Promise<RunSourcingJudgementBatchOutcome> => {
-    await port.failSourcingJudgementBatch({ aiRunId, errorCode, jobId });
-    return Object.freeze({
-      errorCode,
-      outcome: "unscored" as const,
-      retryable,
-    });
-  };
-
   let judged: SourcingProfileJudgeOutcome;
   try {
     judged = await judge.judge({
@@ -340,8 +291,6 @@ export async function runSourcingJudgementBatch(
       model,
       promptTemplate,
       rows: rows.map((row, index) => ({
-        // Identity-stripped before it ever reaches the model -- the same
-        // seven-key projection F9's preview_people tool trusts.
         profileJson: toModelPreviewSample(
           isRecord(row.profileJson) ? row.profileJson : {},
         ),
@@ -349,8 +298,6 @@ export async function runSourcingJudgementBatch(
       })),
     });
   } catch {
-    // The adapter is never trusted not to throw; an unclassified throw is
-    // worth one retry, exactly like the reply classifier's own contract.
     judged = Object.freeze({
       errorCode: "provider_unknown_failure" as const,
       outcome: "failed" as const,
@@ -358,42 +305,25 @@ export async function runSourcingJudgementBatch(
     });
   }
 
-  if (judged.outcome === "failed") {
-    return settleFailed(judged.errorCode, judged.retryable);
-  }
-
-  const parsed = sourcingProfileJudgementOutputSchema.safeParse(judged.output);
-  if (
-    !parsed.success ||
-    !coversBatchExactly(
-      parsed.data,
-      new Set(resultIdByRef.keys()),
-      criteria.length,
-    )
-  ) {
-    return settleFailed("sourcing_profile_judgement_output_invalid", false);
-  }
-
-  const commandRows: SourcingJudgementCandidateRowCommand[] =
-    parsed.data.profiles.map((profile) => {
-      const resultId = resultIdByRef.get(profile.ref);
-      const row = rows.find((candidate) => candidate.resultId === resultId);
-      if (resultId === undefined || row === undefined) {
-        throw new Error("sourcing_judgement_batch_ref_unresolved");
-      }
+  const validation =
+    judged.outcome === "succeeded"
+      ? validateSourcingJudgementOutput(
+          judged.output,
+          [...resultIdByRef.keys()],
+          criteria.length,
+        )
+      : null;
+  const commandRows: SourcingJudgementCandidateRowCommand[] = [];
+  if (validation !== null) {
+    for (const profile of validation.profiles) {
+      const resultId = resultIdByRef.get(profile.ref)!;
+      const row = rows.find((candidate) => candidate.resultId === resultId)!;
       const assessmentInputs = profile.assessments.map((assessment) => {
-        const criterion = criteria[assessment.criterion];
-        if (criterion === undefined) {
-          throw new Error("sourcing_judgement_batch_criterion_unresolved");
-        }
-        const verdict = verdictOf(assessment.verdict);
-        if (verdict === null) {
-          throw new Error("sourcing_judgement_batch_verdict_invalid");
-        }
+        const criterion = criteria[assessment.criterion]!;
         return Object.freeze({
           explanation: assessment.explanation,
           strategyCriterionId: criterion.strategyCriterionId,
-          verdict,
+          verdict: assessment.verdict,
           weight: criterion.weight,
         });
       });
@@ -401,32 +331,68 @@ export async function runSourcingJudgementBatch(
         row.signalScoresJson,
         assessmentInputs,
       );
-      return Object.freeze({
-        assessments: blend.criteria,
-        rankingReason: profile.reason,
-        resultId,
-        score: blend.score,
-        thresholdsVersion: blend.thresholdsVersion,
-        tier: blend.tier,
-      });
-    });
-
-  const completed = await port.completeSourcingJudgementBatch({
+      commandRows.push(
+        Object.freeze({
+          assessments: blend.criteria,
+          rankingReason: profile.reason,
+          resultId,
+          score: blend.score,
+          thresholdsVersion: blend.thresholdsVersion,
+          tier: blend.tier,
+        }),
+      );
+    }
+  }
+  const diagnostics: SourcingJudgementDiagnostics =
+    validation?.diagnostics ??
+    (judged.outcome === "failed" && judged.diagnostics !== undefined
+      ? Object.freeze({
+          expectedCount: rows.length,
+          validCount: 0,
+          missingCount: rows.length,
+          invalidCount: 0,
+          reasons: judged.diagnostics.reasons,
+        })
+      : Object.freeze({
+          expectedCount: rows.length,
+          validCount: 0,
+          missingCount: rows.length,
+          invalidCount: 0,
+          reasons: Object.freeze({}),
+        }));
+  const errorCode =
+    judged.outcome === "failed"
+      ? judged.errorCode
+      : diagnostics.missingCount > 0
+        ? ("sourcing_profile_judgement_output_invalid" as const)
+        : null;
+  const settled = await port.settleSourcingJudgementBatch({
     aiRunId,
-    costMinor: judged.costMinor,
-    inputTokenCount: judged.inputTokenCount,
+    batchIndex,
+    claimToken,
+    costMinor: judged.costMinor ?? 0,
+    diagnostics,
+    errorCode,
+    inputTokenCount: judged.inputTokenCount ?? 0,
     jobId,
-    outputTokenCount: judged.outputTokenCount,
+    outputTokenCount: judged.outputTokenCount ?? 0,
+    retryable: judged.outcome === "succeeded" || judged.retryable,
     rows: commandRows,
   });
-
-  if (completed.outcome === "completed" || completed.outcome === "replayed") {
+  if (settled.outcome !== "settled" && settled.outcome !== "replayed") {
+    return Object.freeze({ outcome: "stale" as const });
+  }
+  if (errorCode !== null) {
     return Object.freeze({
-      outcome: "scored" as const,
-      scoredCount: completed.scoredCount ?? 0,
+      errorCode,
+      outcome: "unscored" as const,
+      retryable: judged.outcome === "succeeded" || judged.retryable,
     });
   }
-  return Object.freeze({ outcome: "stale" as const });
+  return Object.freeze({
+    outcome: "scored" as const,
+    scoredCount: settled.scoredCount ?? 0,
+  });
 }
 
 /** At most this many attempts of one batch index, including the first. */
@@ -436,9 +402,8 @@ export const sourcingJudgementBatchMaxAttempts = 3;
  * `evaluate-sourcing-run-v1`'s own `score-judgement-batch-${i}` step calls
  * this once: every attempt happens inside the one step, so a transient
  * provider failure is retried here rather than by Inngest re-invoking the
- * whole function. A permanent (non-retryable) failure or an exhausted
- * retryable one both leave the batch's rows on their F7 code score -- this
- * never throws for an expected outcome.
+ * whole function. Exhaustion leaves successfully scored peers intact and
+ * causes run finalization to fail closed.
  */
 export async function runSourcingJudgementBatchWithRetries(
   port: SourcingRunEvaluationPort,
@@ -452,7 +417,10 @@ export async function runSourcingJudgementBatchWithRetries(
     outcome: "unscored" as const,
     retryable: false,
   });
-  for (let attempt = 0; attempt < Math.max(1, maxAttempts); attempt += 1) {
+  const localLimit = Number.isSafeInteger(maxAttempts)
+    ? Math.min(sourcingJudgementBatchMaxAttempts, Math.max(1, maxAttempts))
+    : sourcingJudgementBatchMaxAttempts;
+  for (let attempt = 0; attempt < localLimit; attempt += 1) {
     last = await runSourcingJudgementBatch(port, judge, jobId, batchIndex);
     if (last.outcome !== "unscored" || !last.retryable) return last;
   }
