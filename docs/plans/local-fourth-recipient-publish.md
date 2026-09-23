@@ -1,15 +1,15 @@
 # Fourth controlled recipient through Publish more
 
-| Field                    | Value                                                                    |
-| ------------------------ | ------------------------------------------------------------------------ |
-| Status                   | Active                                                                   |
-| Owner                    | Local Sending QA session                                                 |
-| Tracking                 | User-authorized fourth controlled recipient; draft PR #558               |
-| Target                   | Local Publish more → normal workers → Instantly lead upload              |
-| Target branch            | feat/sending-triage-local-qa                                             |
-| Verified repository base | 7670c41b8cb77fa5a5729106ea06a143df10a749, with existing local QA changes |
-| Last verified            | 2026-09-23                                                               |
-| Review cadence           | Before each local migration and recipient admission                      |
+| Field                    | Value                                                       |
+| ------------------------ | ----------------------------------------------------------- |
+| Status                   | Publish-to-first-send verified; reply acceptance pending    |
+| Owner                    | Local Sending QA session                                    |
+| Tracking                 | User-authorized fourth controlled recipient; draft PR #558  |
+| Target                   | Local Publish more → normal workers → Instantly lead upload |
+| Target branch            | feat/sending-triage-local-qa                                |
+| Verified repository base | 8aa6229d plus SQL21–23 continuation                         |
+| Last verified            | 2026-09-23                                                  |
+| Review cadence           | Before each local migration and recipient admission         |
 
 ## Outcome and scope
 
@@ -26,9 +26,10 @@ Initial inspection found an empty Ready pool. The scoped grant has three immutab
 members and nine reserved sequence-email liability units. The campaign is
 active at generation five. Contact enrichment is unconfigured; the original
 parent probed discovery before any child could reuse an already verified contact.
-The exact-address known-contact route was selected by the user. A synthetic
-Tharda QA candidate is now Ready, with a user-confirmed controlled contact,
-without fabricated provider evidence or a campaign membership.
+The user selected known-contact reuse, then published the synthetic Tharda QA
+candidate through the normal UI at 03:20 UTC on September 23. Normal workers
+completed reuse at 03:26; an exact operator amendment admitted the fourth
+contact without altering the original grant. No external lookup was claimed.
 
 ## Changes
 
@@ -47,21 +48,36 @@ without fabricated provider evidence or a campaign membership.
 
 ## Verification and remaining work
 
-Implemented and applied locally: migrations 20260923020000 and 20260923030000.
-All 237 migrations replayed on the isolated database; 121 SQL suites / 5,744
-assertions and schema drift passed. Unit/script tests: 12,225 passed. Both
-production builds passed in a provider-free snapshot. Browser/foundation
-validation continues separately.
+The real flow reached publication, normal known-contact reuse, exact fourth
+admission, ordinary release, provider lead readback and the first sent email.
+Instantly confirmed the correct lead in the existing campaign at 03:52 UTC and
+its first sent message at 03:54:49 UTC. The browser showed In sequence and
+mailbox health 1 released of 4. Original Not interested and Declined decisions
+remain intact. Inbox receipt and a new reply still require separate evidence.
 
-The Ready setup passed a rolled-back rehearsal, then committed locally. A
-browser read confirmed Tharda QA in Publish more; no publication was performed.
-All original membership, enrollment, reply, message, grant and policy hashes
-were unchanged by setup. Both local apps remain ready at head 20260923030000
-with floor 20260923020000. Migration and setup receipts remain private in /tmp.
+The initial three-email allowance was already allocated to two measured sends
+and one outstanding follow-up. The user explicitly authorized one more email
+for the current day. SQL21 adds a default-empty operator-only amendment; the
+actual local receipt raises only that day's allowance from three to four.
+Normal Pause/Resume then confirmed the new provider limit. Original counters,
+future days, expiry and stop obligations were preserved. The active override,
+recipient data and receipts are not committed.
 
-Pending: user Publish action, normal enrichment reuse, exact fourth-recipient
-admission, release and Instantly lead readback. The grant still has three
-members; the fourth is not authorized to send until explicitly admitted. No
-end-to-end fourth-recipient result is claimed.
-Existing policy restoration and pending-reply recipient Submit acceptance remain outstanding.
-No service restarts, environment edits, operator resets or hosted mutations.
+SQL20 corrects the missing-work enrichment read. SQL22/SQL23 correct release
+selection after Resume: the latest acknowledged serialization may be reused
+only when generation, version, payload, step mapping and pinned source match
+the latest preparation. Older superseded evidence cannot reopen release.
+Focused suites pass 30 allowance and 203 release assertions. Final isolated
+clean replay passes all 241 migrations and 122 SQL suites / 5,781 assertions.
+The final full source/foundation checks are being completed; broader browser
+and live Triage acceptance are tracked in the local Instantly acceptance plan.
+
+A missing Inngest development container delayed initial dispatch; the pinned
+service was restored. Neither app nor the operator database was stopped or
+reset. Local migrations were applied with exact target/head/hash guards and
+preserved evidence. Operator source and schema now include 20260923070000 with
+runtime floor 20260923020000. One-time receipts stay private; do not rerun them.
+
+Pending: recipient Inbox/reply, live Submit with the delayed controlled reply,
+remaining browser/Triage checks and temporary policy restoration. No staging
+deploy, hosted sending activation, unrelated provider order or PR merge occurred.

@@ -410,6 +410,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.scoped_sending_daily_allowance_amendments",
+      "disposition": "exported"
+    },
+    {
       "name": "app.scoped_sending_day_planning_repairs",
       "disposition": "exported"
     },

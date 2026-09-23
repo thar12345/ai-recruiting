@@ -1,15 +1,15 @@
 # Local Provena and real Instantly acceptance
 
-| Field                    | Value                                                                                    |
-| ------------------------ | ---------------------------------------------------------------------------------------- |
-| Status                   | `Active` — SQL16 and isolated validation complete; live next-window/expiry cases pending |
-| Owner                    | Sending QA session                                                                       |
-| Tracking                 | User-reported campaign-create readback mismatch                                          |
-| Target                   | Running local web/workflow apps with real Instantly                                      |
-| Target branch            | `feat/sending-triage-local-qa`; draft PR #558; no staging rollout                        |
-| Verified repository base | `7670c41b` plus the uncommitted local QA continuation                                    |
-| Last verified            | 2026-09-22 UTC                                                                           |
-| Review cadence           | After each code correction and real provider observation                                 |
+| Field                    | Value                                                                            |
+| ------------------------ | -------------------------------------------------------------------------------- |
+| Status                   | `Active` — live fourth-recipient release in progress; full acceptance incomplete |
+| Owner                    | Sending QA session                                                               |
+| Tracking                 | User-reported campaign-create readback mismatch                                  |
+| Target                   | Running local web/workflow apps with real Instantly                              |
+| Target branch            | `feat/sending-triage-local-qa`; draft PR #558; no staging rollout                |
+| Verified repository base | `8aa6229d` plus the allowance and serialization continuation                     |
+| Last verified            | 2026-09-23 UTC                                                                   |
+| Review cadence           | After each code correction and real provider observation                         |
 
 ## Outcome
 
@@ -723,3 +723,39 @@ the pending-reply recipient's delayed inbound reply and Submit acceptance; remai
 behavior; sending-policy restoration (temporary calendar expires September 24
 07:00 UTC). Keep draft PR #558 unmerged until live acceptance and required
 checks are complete. No staging deployment or hosted sending was activated.
+
+## September 23: fourth recipient and one-day allowance
+
+The user authorized a fourth controlled mailbox and exercised Publish more.
+Normal workers reused its already verified contact without an external lookup.
+A disappeared local Inngest development container initially delayed dispatch;
+the pinned development service was restored without stopping either app or the
+operator database. The published member reached email-eligible, and the exact
+fourth-recipient operator amendment was recorded without changing the original
+grant. Its address and all local receipts remain private.
+
+SQL20 corrects the pre-registration enrichment projection: missing work is not a
+failed attempt with a null identifier. SQL21 adds a default-empty, immutable
+operator allowance amendment. The user explicitly approved increasing only the
+current controlled day from three to four emails. The normal Pause/Resume flow
+confirmed the four-email provider limit while preserving existing counters,
+original grant history, next-day limits and expiry.
+
+That live flow exposed a release bug: a later unacknowledged Resume preparation
+hid identical copy already acknowledged by day authorization. SQL22/SQL23 reuse only the latest
+an acknowledged row with the exact same generation, source version, payload,
+step map and pinned source. Different copy/source/generation remains refused.
+The isolated release suite passes 203 assertions; the allowance suite passes 30.
+These additive migrations were applied locally with pinned target/head/hash
+checks and evidence-preservation receipts. A rolled-back canonical release then
+admitted the exact fourth member, and the normal release worker was invoked.
+At 03:52 UTC the exact fourth member was enrolled and a bounded Instantly read
+confirmed the corresponding lead in the existing campaign. Instantly subsequently confirmed its first send at 03:54:49 UTC. Recipient Inbox
+receipt and a new reply remain separate live checks.
+
+Earlier full source validation passed on SQL20; full checks and clean schema
+replay for this final delta remain in progress. The prior full production browser
+run passed 222 cases and failed one fake-clock Members Stop refresh assertion;
+that failure remains unresolved. Do not count focused checks as full acceptance.
+Shivam's inbound/Submit test, remaining Triage behavior and temporary policy
+restoration remain pending. No hosted activation, deploy or merge occurred.

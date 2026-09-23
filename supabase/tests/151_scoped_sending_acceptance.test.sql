@@ -12,8 +12,8 @@ create temporary table scoped_results(name text primary key,value jsonb) on comm
 grant select,insert,update on scoped_results to provena_web,provena_worker,provena_migrator,provena_release_operator;
 
 select is((select count(*)::integer from pg_catalog.pg_class
- where relnamespace='app'::regnamespace and relname like 'scoped_sending_%' and relkind='r' and relrowsecurity),18,
- 'all eighteen scoped ledgers have default-deny RLS');
+ where relnamespace='app'::regnamespace and relname like 'scoped_sending_%' and relkind='r' and relrowsecurity),19,
+ 'all nineteen scoped ledgers have default-deny RLS');
 select ok(not exists(select 1 from pg_catalog.pg_class relation
  cross join unnest(array['public','anon','authenticated','service_role','provena_web','provena_worker','provena_release_operator']) caller(name)
  where relation.relnamespace='app'::regnamespace and relation.relname like 'scoped_sending_%' and relation.relkind='r'
@@ -22,8 +22,8 @@ select ok(not exists(select 1 from pg_catalog.pg_class relation
 select is((select count(*)::integer from pg_catalog.pg_class relation
  where relation.relnamespace='app'::regnamespace and relation.relname like 'scoped_sending_%' and relation.relkind='r'
  and has_table_privilege('provena_backup',relation.oid,'SELECT')
- and not has_table_privilege('provena_backup',relation.oid,'INSERT,UPDATE,DELETE')),18,
- 'backup may restore all eighteen ledgers through its read-only export');
+ and not has_table_privilege('provena_backup',relation.oid,'INSERT,UPDATE,DELETE')),19,
+ 'backup may restore all nineteen ledgers through its read-only export');
 select ok(not exists(select 1 from (values
  ('private.recheck_sending_launch_control_pre_scoped(uuid,uuid,bigint,uuid,bigint)'),
  ('private.recheck_sending_day_control_pre_scoped(uuid,uuid,bigint,uuid,bigint)'),

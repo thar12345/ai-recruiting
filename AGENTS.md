@@ -1968,7 +1968,16 @@ recipient on an existing three-member scoped grant. An immutable operator
 receipt preserves the original contacts, copy, daily cap, expiry and stop
 obligations while reserving three additional email liabilities. New grants
 still cap at three, and no fifth recipient or replacement is admitted. These
-migrations carry no recipient data, grant, policy override or hosted activation.
+migrations carry no recipient data, grant, policy override or hosted activation. A
+separate operator-only amendment can increase the current three-email day to
+four after the fourth recipient is admitted. It preserves measured sends,
+reservations, future-day limits and original grant history; normal provider
+reauthorization must confirm four before release. No amendment is seeded.
+
+Release can reuse the latest acknowledged serialization when a later Resume preparation
+has the same generation, version, payload, step mapping and pinned source. It
+pins the acknowledged row rather than inventing an acknowledgment for the newer
+preparation; changed copy or generation still blocks release.
 
 For publication batches whose contacts are all already fresh and verified,
 the protected registration read lets normal child workers proceed without an

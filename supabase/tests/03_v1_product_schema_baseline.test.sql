@@ -110,6 +110,7 @@ values
   ('scoped_sending_calendar_checks'),
   ('scoped_sending_calendar_restorations'),
   ('scoped_sending_campaign_bindings'),
+  ('scoped_sending_daily_allowance_amendments'),
   ('scoped_sending_day_planning_repairs'),
   ('scoped_sending_effect_admissions'),
   ('scoped_sending_enrollment_bindings'),
