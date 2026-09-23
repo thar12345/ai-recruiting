@@ -7,7 +7,7 @@
 | Tracking                 | User-authorized fourth controlled recipient; draft PR #558  |
 | Target                   | Local Publish more → normal workers → Instantly lead upload |
 | Target branch            | feat/sending-triage-local-qa                                |
-| Verified repository base | 8aa6229d plus SQL21–23 continuation                         |
+| Verified repository base | bd25438f — SQL21–23 continuation                            |
 | Last verified            | 2026-09-23                                                  |
 | Review cadence           | Before each local migration and recipient admission         |
 
@@ -69,8 +69,10 @@ only when generation, version, payload, step mapping and pinned source match
 the latest preparation. Older superseded evidence cannot reopen release.
 Focused suites pass 30 allowance and 203 release assertions. Final isolated
 clean replay passes all 241 migrations and 122 SQL suites / 5,781 assertions.
-The final full source/foundation checks are being completed; broader browser
-and live Triage acceptance are tracked in the local Instantly acceptance plan.
+Final `pnpm check` passed 12,225 unit/script tests and both builds. The isolated
+foundation sequence also passed schema drift, Auth/worker/prompt checks,
+concurrency checks, backup recovery, workflow integration and Triage acceptance.
+Broader browser and live Triage acceptance remain tracked separately.
 
 A missing Inngest development container delayed initial dispatch; the pinned
 service was restored. Neither app nor the operator database was stopped or

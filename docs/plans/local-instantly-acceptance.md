@@ -7,7 +7,7 @@
 | Tracking                 | User-reported campaign-create readback mismatch                                  |
 | Target                   | Running local web/workflow apps with real Instantly                              |
 | Target branch            | `feat/sending-triage-local-qa`; draft PR #558; no staging rollout                |
-| Verified repository base | `8aa6229d` plus the allowance and serialization continuation                     |
+| Verified repository base | `bd25438f` — allowance and serialization continuation                            |
 | Last verified            | 2026-09-23 UTC                                                                   |
 | Review cadence           | After each code correction and real provider observation                         |
 
@@ -753,8 +753,13 @@ At 03:52 UTC the exact fourth member was enrolled and a bounded Instantly read
 confirmed the corresponding lead in the existing campaign. Instantly subsequently confirmed its first send at 03:54:49 UTC. Recipient Inbox
 receipt and a new reply remain separate live checks.
 
-Earlier full source validation passed on SQL20; full checks and clean schema
-replay for this final delta remain in progress. The prior full production browser
+Final provider-free `pnpm check` passed with 12,225 unit/script tests and both
+builds. The isolated foundation sequence passed clean replay of 241 migrations,
+122 SQL files / 5,781 assertions, schema drift, Auth/worker/prompt checks, all
+admission/release/observation/enrollment races, backup recovery, workflow
+integration and Triage acceptance. An outdated table-count assertion and an
+internal revision model accidentally included by introspection were corrected.
+The prior full production browser
 run passed 222 cases and failed one fake-clock Members Stop refresh assertion;
 that failure remains unresolved. Do not count focused checks as full acceptance.
 Shivam's inbound/Submit test, remaining Triage behavior and temporary policy
