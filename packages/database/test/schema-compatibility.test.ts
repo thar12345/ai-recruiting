@@ -63,7 +63,12 @@ describe("schema compatibility", () => {
     // runtime code reading either result would fail closed rather than
     // silently misreading it, so both floors and the head raise to this
     // revision itself.
-    expect(MAX_SCHEMA_REVISION).toBe("20260920150000");
+    //
+    // SLK-03 (PRO-274) then raises the head alone: it adds the Slack channel
+    // and submission delivery doors, which only a newer web or worker calls,
+    // and reshapes `load_role_identity`'s body without changing its columns,
+    // so neither runtime window moves with it.
+    expect(MAX_SCHEMA_REVISION).toBe("20260923010000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260920150000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260920150000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260920150000");

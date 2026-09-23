@@ -1595,6 +1595,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 217"]),
     version: "20260920150000",
   }),
+  Object.freeze({
+    filename: "20260923010000_slack_channels_and_delivery.sql",
+    name: "slack_channels_and_delivery",
+    statements: Object.freeze(["select 218"]),
+    version: "20260923010000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2072,7 +2078,7 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
   }
 });
 
-test("scoped staging maintenance admits only the reviewed path to the checked sourcing head", async () => {
+test("scoped staging maintenance admits only the reviewed path to the checked Slack head", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20260914020000";
   let floor = "20260908022000";
@@ -2131,6 +2137,7 @@ test("scoped staging maintenance admits only the reviewed path to the checked so
       ["20260920130000", "20260920120000"],
       ["20260920140000", "20260920130000"],
       ["20260920150000", "20260920150000"],
+      ["20260923010000", "20260920150000"],
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;
@@ -2167,6 +2174,7 @@ test("scoped staging maintenance admits only the reviewed path to the checked so
       ["20260920020000", "20260920010000"],
       ["20260920130000", "20260920110000"],
       ["20260920150000", "20260920140000"],
+      ["20260923010000", "20260920140000"],
     ]) {
       revision = invalidRevision!;
       floor = invalidFloor!;

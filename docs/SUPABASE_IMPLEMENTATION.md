@@ -430,8 +430,12 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum, both runtime minimums and the database compatibility
-floor are all `20260920150000`, F13's (PRO-263) `sourcing_profile_judgement`
+The checked maximum is `20260923010000`, SLK-03's (PRO-274)
+`slack_channels_and_delivery` revision: it adds the Slack channel and
+submission delivery doors, which only a newer web or worker calls, and
+reshapes `load_role_identity`'s body without changing its columns, so it
+raises the head alone. Both runtime minimums and the database compatibility
+floor stay at `20260920150000`, F13's (PRO-263) `sourcing_profile_judgement`
 revision: it widens `complete_sourcing_run`'s return outcome set (a new
 `evaluating` value) and reshapes `load_sourcing_run_results_page`
 (`judgementCriteriaCount`, `tier`, `rankingReason`, `fullyScored`), both doors

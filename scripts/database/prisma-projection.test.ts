@@ -191,6 +191,13 @@ model reply_label_events {
   reply_label_event_notes reply_label_event_notes?
 
   @@schema("app")
+}
+
+model companies {
+  slack_channel_requests slack_channel_requests?
+  slack_channels         slack_channels?
+
+  @@schema("app")
 }`;
 
 function schema(...blocks: readonly string[]): string {
@@ -274,6 +281,7 @@ test("normalizes every reviewed many-side relation including historical sourcing
     sanitized,
     /reply_label_event_notes\s+reply_label_event_notes\[\]/u,
   );
+  assert.match(sanitized, /slack_channels\s+slack_channels\[\]/u);
   assert.match(
     sanitized,
     /model sourcing_run_results \{\n\s+id\s+String\s+@id/u,
@@ -281,7 +289,7 @@ test("normalizes every reviewed many-side relation including historical sourcing
   assert.doesNotMatch(sanitized, /sourcing_runs\s+sourcing_runs\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    21,
+    23,
   );
 });
 
