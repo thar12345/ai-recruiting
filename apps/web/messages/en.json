@@ -1041,8 +1041,6 @@
         "states": {
           "changedDescription": "This result is no longer available for review. Continue to the next reviewable candidate without changing the saved run.",
           "changedTitle": "Candidate is no longer reviewable",
-          "completeDescription": "This run has no candidates currently awaiting review.",
-          "completeTitle": "Nothing remains to review",
           "detailDescription": "The saved profile or scoring evidence could not be read. Run counts and navigation are still available.",
           "detailTitle": "Profile detail is unavailable",
           "emptyDescription": "The completed run stored no candidate results.",
