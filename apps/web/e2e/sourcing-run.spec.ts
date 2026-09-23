@@ -526,6 +526,9 @@ test.describe("the Sourcing tab's Run", () => {
     await page.reload();
     const before = await readCandidateRejectionFootprint(fixture.roleId);
     await page.getByRole("link", { name: "Review · 3 remaining" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Candidate 1" }),
+    ).toBeFocused();
     const firstUrl = page.url();
 
     await page.getByRole("button", { name: rejection.trigger }).click();
