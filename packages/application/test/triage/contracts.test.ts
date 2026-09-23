@@ -172,6 +172,8 @@ describe("triage closed sets", () => {
       "thread_closed",
       "thread_unmatched",
       "no_inbound_to_answer",
+      "intro_not_approved",
+      "intro_already_sent",
       "recipient_unverified",
     ]);
     expect(triageReplySendClaimRefusals).toStrictEqual([

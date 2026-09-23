@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   requestSourcingChatTurn: vi.fn(),
   requestSourcingRun: vi.fn(),
+  requestSourcingRunRescore: vi.fn(),
   requireActiveMember: vi.fn(),
   revalidatePath: vi.fn(),
   saveSourcingStrategyEdit: vi.fn(),
@@ -50,6 +51,7 @@ import {
   activateRoleForSourcingAction,
   removeSourcingStrategyFilterAction,
   runSourcingSearchAction,
+  requestSourcingRunRescoreAction,
   sendSourcingMessageAction,
   setSourcingStrategyApprovalAction,
 } from "./sourcing-actions";
@@ -59,6 +61,7 @@ import {
   idleSourcingApprovalActionState,
   idleSourcingChatActionState,
   idleSourcingRunActionState,
+  idleSourcingRescoreActionState,
 } from "./sourcing-action-state";
 
 const actorMemberId = "00000000-0000-4000-8000-000000000101";
@@ -159,6 +162,7 @@ function setUpDatabase() {
       loadSourcingWorkspace: mocks.loadSourcingWorkspace,
       requestSourcingChatTurn: mocks.requestSourcingChatTurn,
       requestSourcingRun: mocks.requestSourcingRun,
+      requestSourcingRunRescore: mocks.requestSourcingRunRescore,
       saveSourcingStrategyEdit: mocks.saveSourcingStrategyEdit,
       setSourcingStrategyApproval: mocks.setSourcingStrategyApproval,
     }),
@@ -825,5 +829,136 @@ describe("runSourcingSearchAction", () => {
       `/roles/${roleId}/sourcing`,
     );
     expect(mocks.refresh).toHaveBeenCalledOnce();
+  });
+});
+
+function rescoreForm(overrides: Readonly<Record<string, string>> = {}) {
+  const form = new FormData();
+  for (const [key, value] of Object.entries({
+    roleId,
+    runId,
+    expectedEvaluationJobId: runJobId,
+    idempotencyKey,
+    ...overrides,
+  }))
+    form.set(key, value);
+  return form;
+}
+
+describe("requestSourcingRunRescoreAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setUpDatabase();
+  });
+
+  it("posts only the exact run and job fence, wakes one new outbox event, and refreshes review", async () => {
+    mocks.requestSourcingRunRescore.mockResolvedValue({
+      outcome: "created",
+      runId,
+      jobId: runJobId,
+      outboxEventId: runOutboxEventId,
+      wasReplayed: false,
+    });
+    const result = await requestSourcingRunRescoreAction(
+      idleSourcingRescoreActionState,
+      rescoreForm(),
+    );
+    expect(result).toEqual({
+      status: "queued",
+      jobId: runJobId,
+      runId,
+      expectedEvaluationJobId: runJobId,
+    });
+    expect(mocks.requestSourcingRunRescore).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorMemberId,
+        actorAuthUserId,
+        roleId,
+        runId,
+        expectedEvaluationJobId: runJobId,
+        idempotencyKey,
+      }),
+    );
+    expect(mocks.scheduleCommittedOutboxWake).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ outboxEventId: runOutboxEventId }),
+    );
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/review`,
+    );
+  });
+
+  it("replays a receipt without waking a second outbox event", async () => {
+    mocks.requestSourcingRunRescore.mockResolvedValue({
+      outcome: "replayed",
+      runId,
+      jobId: runJobId,
+      outboxEventId: runOutboxEventId,
+      wasReplayed: true,
+    });
+    expect(
+      await requestSourcingRunRescoreAction(
+        idleSourcingRescoreActionState,
+        rescoreForm(),
+      ),
+    ).toMatchObject({ status: "queued" });
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+  });
+
+  it("rejects extra or malformed fields before opening a database handle", async () => {
+    const form = rescoreForm();
+    form.set("unexpected", "value");
+    expect(
+      await requestSourcingRunRescoreAction(
+        idleSourcingRescoreActionState,
+        form,
+      ),
+    ).toEqual({ status: "error", code: "invalid-request" });
+    expect(
+      await requestSourcingRunRescoreAction(
+        idleSourcingRescoreActionState,
+        rescoreForm({ expectedEvaluationJobId: "not-a-uuid" }),
+      ),
+    ).toEqual({ status: "error", code: "invalid-request" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["conflict", "conflict"],
+    ["run_active", "run-active"],
+    ["source_unavailable", "source-unavailable"],
+    ["not_repairable", "not-repairable"],
+  ] as const)(
+    "reports %s without scheduling a worker",
+    async (outcome, code) => {
+      mocks.requestSourcingRunRescore.mockResolvedValue({
+        outcome,
+        runId: null,
+        jobId: null,
+        outboxEventId: null,
+        wasReplayed: false,
+      });
+      expect(
+        await requestSourcingRunRescoreAction(
+          idleSourcingRescoreActionState,
+          rescoreForm(),
+        ),
+      ).toEqual({ status: "error", code });
+      expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+    },
+  );
+
+  it("redirects a forbidden actor", async () => {
+    mocks.requestSourcingRunRescore.mockResolvedValue({
+      outcome: "actor_forbidden",
+      runId: null,
+      jobId: null,
+      outboxEventId: null,
+      wasReplayed: false,
+    });
+    await requestSourcingRunRescoreAction(
+      idleSourcingRescoreActionState,
+      rescoreForm(),
+    );
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
   });
 });

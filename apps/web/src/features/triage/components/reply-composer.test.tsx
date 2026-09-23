@@ -89,6 +89,7 @@ function thread(messages = [message(), firstReply]): TriageThreadView {
     acknowledgement: { handoffState: null, outcome: null, refused: false },
     actionRow: {
       latestReplySend: null,
+      introSendEligible: false,
       mailboxUsable: true,
       providerConnected: true,
       recipientSuppressed: false,
@@ -113,6 +114,8 @@ function thread(messages = [message(), firstReply]): TriageThreadView {
       unmatchedLinking: true,
     },
     candidacyId: "c0000000-0000-4000-8000-000000000001",
+    roleSchedulingUrl: null,
+    introSentAt: null,
     candidate: {
       currentCompanyName: "Plaid",
       currentTitle: "SDR II",

@@ -12,6 +12,7 @@ import {
   createOperatorAlertRepository,
   createOutboxRepository,
   createProviderEffectRepository,
+  createSlackClientThreadRepository,
   createSlackChannelRepository,
   createSlackSubmissionRepository,
   providerIdempotencyFor,
@@ -22,6 +23,7 @@ import { createPostSubmissionCard } from "../src/inngest/post-submission-card.js
 import { createUpdateSubmissionCard } from "../src/inngest/update-submission-card.js";
 import { createOutboxPublisher } from "../src/inngest/outbox-publisher.js";
 import { slackSubmissionComposer } from "../src/lib/slack-submission.js";
+import { createSlackThreadRuntime } from "../src/lib/slack-threads.js";
 import { executor, inngest } from "./verify-triage-phase1-acceptance.js";
 import { slackJourneyFake } from "./slack-journey-fake.js";
 
@@ -34,6 +36,7 @@ const commands = [
   "gate_off",
   "fail",
   "withdraw",
+  "update_card",
   "inspect",
 ] as const;
 export type SlackJourneyInput = Readonly<{
@@ -135,6 +138,10 @@ export async function runSlackJourney(
     const store = createSlackSubmissionRepository(
       executor(worker),
       () => new Error("slack_journey_store_failed"),
+    );
+    const threadStore = createSlackClientThreadRepository(
+      executor(worker),
+      () => new Error("slack_journey_thread_store_failed"),
     );
     const fake = slackJourneyFake(input.command === "fail");
     const clock = () => new Date();
@@ -291,9 +298,16 @@ export async function runSlackJourney(
         ),
         { name: "inngest/scheduled.timer", data: {} },
       );
-    } else if (input.command === "withdraw") {
+    } else if (
+      input.command === "withdraw" ||
+      input.command === "update_card"
+    ) {
       await execute(
-        createUpdateSubmissionCard(app, ports),
+        createUpdateSubmissionCard(
+          app,
+          ports,
+          createSlackThreadRuntime(ports, { ...store, ...threadStore }),
+        ),
         await event(events.withdraw),
       );
     } else if (

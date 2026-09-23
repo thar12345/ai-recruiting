@@ -350,6 +350,7 @@ export {
 export {
   sourcingProfileJudgementJsonSchema,
   sourcingProfileJudgementOutputSchema,
+  sourcingProfileJudgementProfileSchema,
   sourcingProfileJudgementRefPattern,
   sourcingProfileJudgementThresholdsVersion,
   sourcingProfileJudgementTierHighScore,

@@ -1,6 +1,6 @@
 begin;
 
-select plan(46);
+select plan(47);
 
 select has_function('private','reject_reviewed_candidate',array[
   'uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid',
@@ -57,6 +57,9 @@ select outcome from private.persist_sourcing_run_chunk(:'reject_job_id'::uuid,:'
       'trajectory',pg_catalog.jsonb_build_object('label','unknown','promotions',0,'spanMonths',null)))) order by n)
    from pg_catalog.generate_series(1,5)n));
 select outcome from private.complete_sourcing_run(:'reject_job_id'::uuid,:'reject_claim_claim_token'::uuid,5,5,null);
+select is((select eligible_count::text||':'||scored_count::text||':'||missing_count::text
+  from private.sourcing_run_evaluation_coverage(:'reject_run_id'::uuid)),
+  '5:5:0','rejection fixtures use fully evaluated completed-run evidence');
 select id r1,candidacy_id c1,profile_snapshot_id p1,person_id person1 from app.sourcing_run_results where sourcing_run_id=:'reject_run_id'::uuid and match_rank=1 \gset
 select id r2,candidacy_id c2,profile_snapshot_id p2 from app.sourcing_run_results where sourcing_run_id=:'reject_run_id'::uuid and match_rank=2 \gset
 select id r3,candidacy_id c3,profile_snapshot_id p3 from app.sourcing_run_results where sourcing_run_id=:'reject_run_id'::uuid and match_rank=3 \gset

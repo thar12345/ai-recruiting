@@ -59,6 +59,7 @@ export type ReadyPoolMember = Readonly<{
   currentCompanyName: string | null;
   currentTier: number | null;
   currentRankingReason: string | null;
+  scoringComplete: boolean;
   updatedAt: Date;
   suppression: Readonly<{
     id: string;

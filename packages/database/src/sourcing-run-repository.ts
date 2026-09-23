@@ -5,6 +5,8 @@ import type {
   PersistSourcingRunChunkPortResult,
   RequestSourcingRunCommand,
   RequestSourcingRunPortResult,
+  RequestSourcingRunRescoreCommand,
+  RequestSourcingRunRescorePortResult,
   SourcingRunClaim,
   SourcingRunFailFunctionCode,
   SourcingRunPort,
@@ -148,6 +150,58 @@ function mapRequest(value: unknown): RequestSourcingRunPortResult {
     runId,
     runNumber: row.runNumber,
     wasReplayed: row.wasReplayed,
+  });
+}
+
+function mapRescore(value: unknown): RequestSourcingRunRescorePortResult {
+  const rows = exactRows(value, [
+    "outcome",
+    "runId",
+    "jobId",
+    "wasReplayed",
+    "outboxEventId",
+  ]);
+  if (rows === null || rows.length !== 1) {
+    throw new Error("Invalid sourcing rescore result.");
+  }
+  const row = rows[0]!;
+  const allowed = [
+    "created",
+    "replayed",
+    "already_complete",
+    "completed",
+    "actor_forbidden",
+    "invalid_request",
+    "role_not_found",
+    "role_inactive",
+    "run_not_found",
+    "run_active",
+    "source_unavailable",
+    "not_repairable",
+    "conflict",
+  ] as const;
+  if (
+    typeof row.outcome !== "string" ||
+    !allowed.includes(row.outcome as (typeof allowed)[number]) ||
+    typeof row.wasReplayed !== "boolean"
+  )
+    throw new Error("Invalid sourcing rescore result.");
+  const runId = readNullableUuid(row.runId);
+  const jobId = readNullableUuid(row.jobId);
+  const outboxEventId = readNullableUuid(row.outboxEventId);
+  if (
+    runId === undefined ||
+    jobId === undefined ||
+    outboxEventId === undefined
+  ) {
+    throw new Error("Invalid sourcing rescore result.");
+  }
+  return Object.freeze({
+    outcome: row.outcome as RequestSourcingRunRescorePortResult["outcome"],
+    runId,
+    jobId,
+    wasReplayed: row.wasReplayed,
+    outboxEventId,
   });
 }
 
@@ -316,6 +370,10 @@ function mapComplete(value: unknown): CompleteSourcingRunPortResult {
 }
 
 const resultsPageKeys = [
+  "eligibleCount",
+  "scoredCount",
+  "missingCount",
+  "latestEvaluationJobId",
   "failureCode",
   "hasNext",
   "hasPrevious",
@@ -435,6 +493,7 @@ function mapResultsPage(value: unknown): LoadSourcingRunResultsPagePortResult {
   }
   const runId = readUuid(first.runId);
   const runCreatedAt = readTimestamp(first.runCreatedAt);
+  const latestEvaluationJobId = readNullableUuid(first.latestEvaluationJobId);
   if (
     runId === null ||
     typeof first.runNumber !== "number" ||
@@ -443,6 +502,10 @@ function mapResultsPage(value: unknown): LoadSourcingRunResultsPagePortResult {
     typeof first.returnedCount !== "number" ||
     typeof first.netNewCount !== "number" ||
     typeof first.judgementCriteriaCount !== "number" ||
+    !Number.isSafeInteger(first.eligibleCount) ||
+    !Number.isSafeInteger(first.scoredCount) ||
+    !Number.isSafeInteger(first.missingCount) ||
+    latestEvaluationJobId === undefined ||
     typeof first.hasPrevious !== "boolean" ||
     typeof first.hasNext !== "boolean" ||
     runCreatedAt === null
@@ -455,6 +518,10 @@ function mapResultsPage(value: unknown): LoadSourcingRunResultsPagePortResult {
     createdAt: runCreatedAt,
     failureCode:
       typeof first.failureCode === "string" ? first.failureCode : null,
+    eligibleCount: first.eligibleCount as number,
+    scoredCount: first.scoredCount as number,
+    missingCount: first.missingCount as number,
+    evaluationJobId: latestEvaluationJobId,
     id: runId,
     judgementCriteriaCount: first.judgementCriteriaCount,
     netNewCount: first.netNewCount,
@@ -494,6 +561,49 @@ export function createSourcingRunRepository(
     new Error("Sourcing run database unavailable."),
 ): SourcingRunPort {
   return Object.freeze({
+    async requestSourcingRunRescore(command: RequestSourcingRunRescoreCommand) {
+      try {
+        const identifiers = [
+          command.actorMemberId,
+          command.actorAuthUserId,
+          command.roleId,
+          command.runId,
+          command.idempotencyKey,
+          command.correlationId,
+        ].map(normalizeUuid);
+        const expectedJobId =
+          command.expectedEvaluationJobId === null
+            ? null
+            : normalizeUuid(command.expectedEvaluationJobId);
+        if (
+          identifiers.some((value) => value === null) ||
+          (command.expectedEvaluationJobId !== null && expectedJobId === null)
+        ) {
+          return Object.freeze({
+            outcome: "invalid_request" as const,
+            runId: null,
+            jobId: null,
+            wasReplayed: false,
+            outboxEventId: null,
+          });
+        }
+        const rows = await execute`
+          select outcome, run_id as "runId", job_id as "jobId",
+            was_replayed as "wasReplayed", outbox_event_id as "outboxEventId"
+          from private.request_sourcing_run_rescore(
+            ${identifiers[0]}::pg_catalog.uuid,
+            ${identifiers[1]}::pg_catalog.uuid,
+            ${identifiers[2]}::pg_catalog.uuid,
+            ${identifiers[3]}::pg_catalog.uuid,
+            ${expectedJobId}::pg_catalog.uuid,
+            ${identifiers[4]}::pg_catalog.uuid,
+            ${identifiers[5]}::pg_catalog.uuid)
+        `;
+        return mapRescore(rows);
+      } catch {
+        throw createError();
+      }
+    },
     async requestSourcingRun(command: RequestSourcingRunCommand) {
       try {
         const identifiers = [
@@ -749,6 +859,7 @@ export function createSourcingRunRepository(
           const createdAt = new Date(String(run.createdAt));
           const completedAt =
             run.completedAt === null ? null : new Date(String(run.completedAt));
+          const evaluationJobId = readNullableUuid(run.evaluationJobId);
           if (
             runId === null ||
             runId !== identifiers[3] ||
@@ -758,6 +869,10 @@ export function createSourcingRunRepository(
             !Number.isSafeInteger(run.returnedCount) ||
             !Number.isSafeInteger(run.netNewCount) ||
             !Number.isSafeInteger(run.judgementCriteriaCount) ||
+            !Number.isSafeInteger(run.eligibleCount) ||
+            !Number.isSafeInteger(run.scoredCount) ||
+            !Number.isSafeInteger(run.missingCount) ||
+            evaluationJobId === undefined ||
             Number.isNaN(createdAt.getTime()) ||
             (completedAt !== null && Number.isNaN(completedAt.getTime()))
           )
@@ -788,6 +903,10 @@ export function createSourcingRunRepository(
               returnedCount: run.returnedCount as number,
               netNewCount: run.netNewCount as number,
               judgementCriteriaCount: run.judgementCriteriaCount as number,
+              eligibleCount: run.eligibleCount as number,
+              scoredCount: run.scoredCount as number,
+              missingCount: run.missingCount as number,
+              evaluationJobId,
               failureCode:
                 typeof run.failureCode === "string" ? run.failureCode : null,
               createdAt,
@@ -805,6 +924,10 @@ export function createSourcingRunRepository(
             run_created_at as "runCreatedAt",
             run_completed_at as "runCompletedAt",
             judgement_criteria_count as "judgementCriteriaCount",
+            eligible_count as "eligibleCount",
+            scored_count as "scoredCount",
+            missing_count as "missingCount",
+            latest_evaluation_job_id as "latestEvaluationJobId",
             row_json as "rowJson",
             has_previous as "hasPrevious", has_next as "hasNext"
           from private.load_sourcing_run_results_page(

@@ -41,6 +41,8 @@ export const triageReplySendRequestRefusals = Object.freeze([
   "thread_closed",
   "thread_unmatched",
   "no_inbound_to_answer",
+  "intro_not_approved",
+  "intro_already_sent",
   /**
    * The reply came from an address nobody stored, so suppression cannot be
    * checked against the address it would go back to.
@@ -107,6 +109,8 @@ export type RequestTriageReplySendCommand = Readonly<{
   draftId: string | null;
   expectedLockVersion: number;
   idempotencyKey: string;
+  /** True only for the post-approval intro. Omitted by legacy reply callers. */
+  intro?: boolean;
   /** The worker-side gate, passed because the database cannot read it. */
   replySendEnabled: boolean;
 }>;
@@ -129,7 +133,8 @@ export type RequestTriageReplySendPortResult =
 
 /**
  * The frozen inputs of one send. `bodyText` is what the CPL wrote; the worker
- * appends the composed closing for `sender` before the call.
+ * appends the composed closing for ordinary replies. An intro template already
+ * includes the sender's first name and is delivered verbatim.
  */
 export type TriageReplySendClaim = Readonly<{
   bodyText: string;
@@ -138,6 +143,7 @@ export type TriageReplySendClaim = Readonly<{
   companyId: string;
   /** The Company the composed closing names. */
   companyName: string;
+  isIntro: boolean;
   conversationId: string;
   leaseExpiresAt: string;
   mailboxAddress: string;
@@ -233,6 +239,7 @@ export type SettleUnmatchedAmbiguousTriageReplySendPortResult =
 export type AmbiguousTriageReplySendDue = Readonly<{
   ambiguousAt: string;
   bodyText: string;
+  isIntro: boolean;
   companyName: string;
   expectedProviderThreadId: string | null;
   mailboxAddress: string;
@@ -390,9 +397,11 @@ export function composeTriageReplyDeliveredText(
   input: Readonly<{
     bodyText: string;
     companyName: string;
+    isIntro?: boolean;
     sender: Readonly<{ firstName: string; lastName: string; title: string }>;
   }>,
 ): string {
+  if (input.isIntro === true) return input.bodyText;
   return `${input.bodyText}\n\n${composeSenderClosing({
     ...input.sender,
     companyName: input.companyName,

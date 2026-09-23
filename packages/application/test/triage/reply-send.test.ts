@@ -35,6 +35,7 @@ const claim: TriageReplySendClaim = Object.freeze({
   companyId: ids.company,
   companyName: "Warp",
   conversationId: ids.conversation,
+  isIntro: false,
   leaseExpiresAt: "2026-09-17T12:02:00.000Z",
   mailboxAddress: "sam@warp-talent.example",
   replyToExternalEmailId: "0199a1b2-0000-7000-8000-000000000001",
@@ -111,6 +112,15 @@ function harness(
 }
 
 describe("composeTriageReplyDeliveredText", () => {
+  it("delivers an intro template with its sender name exactly once", () => {
+    expect(
+      composeTriageReplyDeliveredText({
+        ...claim,
+        bodyText: "Looking forward to it, Sam",
+        isIntro: true,
+      }),
+    ).toBe("Looking forward to it, Sam");
+  });
   it("lays the text out exactly as private.triage_reply_delivered_text does", () => {
     // SQL: body, two newlines, first and last name, newline, title " @ "
     // Company, each part's whitespace runs collapsed and trimmed. A takeover

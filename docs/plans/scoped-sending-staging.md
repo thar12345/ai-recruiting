@@ -32,18 +32,23 @@ internal service token, were present. No secret values were inspected. These
 are dated observations, not permission to call a provider or proof the
 credentials remain valid.
 
-The reviewed release now ends at schema head `20260923120000` with web
-and worker minimums `20260923120000` and global floor `20260920150000`. It includes the
+The previously reviewed transition targeted schema head `20260923120000`
+with web and worker minimums at that head and a global floor of
+`20260920150000`. It included the
 five Sourcing chat/profile revisions after the original scoped-Sending
 acceptance revision and the Slack channel and delivery-recovery revisions above them. The existing
 serving apps cannot overlap that floor. An ordinary additive release must
 refuse this upgrade. The historical September 14 bridge has different pins and
-must not be selected as a shortcut. Production has no new exception.
+must not be selected as a shortcut. Production has no new exception. The
+merged migration path now includes `20260923073824` as its runtime floor;
+although the checked head is `20260923120000`, this historical bridge is no
+longer selectable without a new review.
 
 ## Prepare the exact maintenance transition
 
-The explicit `scoped_sending_contract_bridge` input selects only the reviewed
-`20260914020000` / `20260908022000` to `20260923120000` / `20260920150000`
+Historically, the explicit `scoped_sending_contract_bridge` input selected only
+the reviewed `20260914020000` / `20260908022000` to
+`20260923120000` / `20260920150000`
 transition. The path includes the original `20260920010000` scoped-Sending
 boundary, the exact `20260920110000` through `20260920150000` Sourcing
 boundaries and the `20260923010000` Slack channel and `20260923120000`

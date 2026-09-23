@@ -20,6 +20,7 @@ playwright/.auth/
 /.provena-local-members.json
 /.provena-local-members.json.*.tmp
 /.provena-a5-canaries/
+/.spike/
 
 # Tooling
 *.tsbuildinfo

@@ -68,12 +68,12 @@ describe("schema compatibility", () => {
     // and submission delivery doors, which only a newer web or worker calls,
     // and reshapes `load_role_identity`'s body without changing its columns,
     // so neither runtime window moves with it.
-    // PRO-295 raises the database floor to preserve active-only Sourcing.
-    // SLK-09 requires its decision and thread doors on both runtimes.
-    expect(MAX_SCHEMA_REVISION).toBe("20260923140000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923140000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923140000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923041845");
+    // Sourcing activation and scoring raise the prior floor to 73824;
+    // SLK-15 requires the intro-send door on both runtimes.
+    expect(MAX_SCHEMA_REVISION).toBe("20260923160000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923160000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923160000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923140000");
   });
   it.each([
     {
