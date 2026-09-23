@@ -430,14 +430,20 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and web minimum are `20260922004517`, the Skip/resume
-review revision. The worker minimum and database compatibility floor remain
-`20260920150000`. The four review migrations add protected reads
+The checked maximum and both runtime minimums are `20260923073824`, the
+sourcing profile scoring revision. The four review migrations add protected reads
 (`20260921164625`), approval (`20260921200113`), rejection with feedback
 (`20260921221332`) and Skip/resume (`20260922004517`) in that order. Apply
 them before deploying the web build that requires their commands. The final
 migration retains the earlier five-argument queue read as a wrapper, while
 the current web uses its pass-aware overload.
+
+SLK-03's (PRO-274) `20260923010000` revision follows the review migrations
+and precedes sourcing activation and scoring. It adds Slack channel and
+submission delivery doors and reshapes `load_role_identity` without changing
+its columns. At that revision it raises the head alone, leaving the then-current
+`20260920150000` floor intact. The later sourcing revisions raise both runtime
+minimums and the database floor to the checked maximum.
 
 Review rollback may remove the UI but must preserve review actions, feedback,
 state events, replay receipts, snapshots and publication history. Do not delete
@@ -448,7 +454,7 @@ compatibility. The [Approval Flow acceptance plan](plans/pro-271-approval-flow-a
 records the rollout and verification boundary. Hosted execution remains a
 separate operator action.
 
-F13's (PRO-263) `sourcing_profile_judgement` revision established the current
+F13's (PRO-263) `sourcing_profile_judgement` revision established the earlier
 worker/database floor: it widens `complete_sourcing_run`'s return outcome set (a new
 `evaluating` value) and reshapes `load_sourcing_run_results_page`
 (`judgementCriteriaCount`, `tier`, `rankingReason`, `fullyScored`), both doors

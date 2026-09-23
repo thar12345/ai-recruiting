@@ -168,8 +168,9 @@ select is(
 select is(
   (select pg_catalog.array_agg(label.enumlabel::text order by label.enumsortorder)
    from pg_catalog.pg_enum as label where label.enumtypid = 'app.submission_status'::regtype),
-  array['draft', 'posting', 'pending', 'approved', 'passed', 'bypassed', 'post_failed', 'awaiting_delivery'],
-  'submission_status keeps its seven labels in order and appends awaiting_delivery');
+  array['draft', 'posting', 'pending', 'approved', 'passed', 'bypassed', 'post_failed', 'awaiting_delivery',
+    'withdrawn'],
+  'submission_status keeps its seven labels in order and appends awaiting_delivery, then SLK-03''s withdrawn');
 
 select is(
   (select pg_catalog.array_agg(label.enumlabel::text order by label.enumsortorder)

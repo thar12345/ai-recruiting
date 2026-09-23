@@ -491,6 +491,7 @@ model companies {
   sending_domains                sending_domains[]
   sending_inboxes                sending_inboxes[]
   sequence_enrollments           sequence_enrollments[]
+  slack_channel_requests         slack_channel_requests[]
   slack_channels                 slack_channels[]
   sourcing_chat_turns            sourcing_chat_turns[]
 
@@ -1612,6 +1613,8 @@ model members {
   sending_release_authorization_revocations                               sending_release_authorization_revocations[]
   sending_release_authorizations                                          sending_release_authorizations[]
   sending_release_capability_evidence                                     sending_release_capability_evidence[]
+  slack_channel_requests                                                  slack_channel_requests[]
+  slack_channels                                                          slack_channels[]
   sourcing_chat_turns                                                     sourcing_chat_turns[]
   sourcing_runs                                                           sourcing_runs[]
   strategy_approvals                                                      strategy_approvals[]
@@ -1620,6 +1623,7 @@ model members {
   strategy_versions                                                       strategy_versions[]
   submission_decisions                                                    submission_decisions[]
   submissions                                                             submissions[]
+  submissions_submissions_withdrawn_by_member_idTomembers                 submissions[]                               @relation("submissions_withdrawn_by_member_idTomembers")
   suppression_events                                                      suppression_events[]
   triage_edge_cases                                                       triage_edge_cases[]
   triage_reply_sends                                                      triage_reply_sends[]
@@ -2762,24 +2766,66 @@ model sequence_slot_fulfillments {
   @@schema("app")
 }
 
+model slack_channel_requests {
+  id                                                                        String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                                                                String          @unique(map: "slack_channel_requests_one_open_per_company_key", where: raw("(status = 'requested'::text)")) @db.Uuid
+  requested_name                                                            String
+  invite_email                                                              String          @db.Citext
+  requested_by_member_id                                                    String          @db.Uuid
+  replaces_channel_id                                                       String?         @db.Uuid
+  status                                                                    String          @default("requested")
+  failure_code                                                              String?
+  slack_channel_id                                                          String?         @db.Uuid
+  idempotency_key                                                           String          @db.Uuid
+  correlation_id                                                            String          @db.Uuid
+  created_at                                                                DateTime        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                                                                DateTime?       @db.Timestamptz(6)
+  companies                                                                 companies       @relation(fields: [company_id], references: [id], onUpdate: NoAction)
+  slack_channels_slack_channel_requests_replaces_channel_idToslack_channels slack_channels? @relation("slack_channel_requests_replaces_channel_idToslack_channels", fields: [replaces_channel_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "slack_channel_requests_replaces_channel_fkey")
+  members                                                                   members         @relation(fields: [requested_by_member_id], references: [id], onUpdate: NoAction, map: "slack_channel_requests_requested_by_fkey")
+  slack_channels_slack_channel_requests_slack_channel_idToslack_channels    slack_channels? @relation("slack_channel_requests_slack_channel_idToslack_channels", fields: [slack_channel_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "slack_channel_requests_slack_channel_fkey")
+
+  @@unique([company_id, idempotency_key], map: "slack_channel_requests_company_idempotency_key")
+  @@index([company_id, created_at(sort: Desc)], map: "slack_channel_requests_company_created_idx")
+  @@schema("app")
+}
+
 model slack_channels {
-  id                         String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  company_id                 String              @db.Uuid
-  slack_installation_id      String              @db.Uuid
-  channel_id                 String
-  channel_name               String?
-  is_slack_connect           Boolean             @default(false)
-  remote_team_ids_json       Json
-  status                     connection_status   @default(pending)
-  bot_membership_verified_at DateTime?           @db.Timestamptz(6)
-  last_event_at              DateTime?           @db.Timestamptz(6)
-  created_at                 DateTime            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                 DateTime            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  role_requests              role_requests[]
-  roles                      roles[]
-  companies                  companies           @relation(fields: [company_id], references: [id], onUpdate: NoAction)
-  slack_installations        slack_installations @relation(fields: [slack_installation_id], references: [id], onUpdate: NoAction, map: "slack_channels_installation_id_fkey")
-  submissions                submissions[]
+  id                                                                                String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                                                                        String                   @unique(map: "slack_channels_one_live_per_company_key", where: raw("(retired_at IS NULL)")) @db.Uuid
+  slack_installation_id                                                             String                   @db.Uuid
+  channel_id                                                                        String
+  channel_name                                                                      String?
+  is_slack_connect                                                                  Boolean                  @default(false)
+  remote_team_ids_json                                                              Json
+  status                                                                            connection_status        @default(pending)
+  bot_membership_verified_at                                                        DateTime?                @db.Timestamptz(6)
+  last_event_at                                                                     DateTime?                @db.Timestamptz(6)
+  created_at                                                                        DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                        DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  invite_id                                                                         String?
+  invited_email                                                                     String?                  @db.Citext
+  invite_state                                                                      String?
+  invite_sent_at                                                                    DateTime?                @db.Timestamptz(6)
+  invite_last_sent_at                                                               DateTime?                @db.Timestamptz(6)
+  health_reason                                                                     String?
+  last_checked_at                                                                   DateTime?                @db.Timestamptz(6)
+  client_permission_granted_at                                                      DateTime?                @db.Timestamptz(6)
+  client_joined_at                                                                  DateTime?                @db.Timestamptz(6)
+  retired_at                                                                        DateTime?                @db.Timestamptz(6)
+  replaced_by_channel_id                                                            String?                  @db.Uuid
+  requested_by_member_id                                                            String?                  @db.Uuid
+  pending_member_user_ids_json                                                      Json                     @default("[]")
+  role_requests                                                                     role_requests[]
+  roles                                                                             roles[]
+  slack_channel_requests_slack_channel_requests_replaces_channel_idToslack_channels slack_channel_requests[] @relation("slack_channel_requests_replaces_channel_idToslack_channels")
+  slack_channel_requests_slack_channel_requests_slack_channel_idToslack_channels    slack_channel_requests[] @relation("slack_channel_requests_slack_channel_idToslack_channels")
+  companies                                                                         companies                @relation(fields: [company_id], references: [id], onUpdate: NoAction)
+  slack_installations                                                               slack_installations      @relation(fields: [slack_installation_id], references: [id], onUpdate: NoAction, map: "slack_channels_installation_id_fkey")
+  slack_channels                                                                    slack_channels?          @relation("slack_channelsToslack_channels", fields: [replaced_by_channel_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "slack_channels_replaced_by_fkey")
+  other_slack_channels                                                              slack_channels[]         @relation("slack_channelsToslack_channels")
+  members                                                                           members?                 @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "slack_channels_requested_by_fkey")
+  submissions                                                                       submissions[]
 
   @@unique([id, company_id], map: "slack_channels_id_company_key")
   @@unique([slack_installation_id, channel_id], map: "slack_channels_installation_channel_key")
@@ -3145,7 +3191,7 @@ model submission_decisions {
 
 model submissions {
   id                                                                                             String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  candidacy_id                                                                                   String                           @unique(map: "submissions_one_open_post_idx", where: raw("(status <> ALL (ARRAY['draft'::app.submission_status, 'approved'::app.submission_status, 'passed'::app.submission_status, 'bypassed'::app.submission_status, 'post_failed'::app.submission_status]))")) @db.Uuid
+  candidacy_id                                                                                   String                           @unique(map: "submissions_one_open_post_idx", where: raw("(status <> ALL (ARRAY['draft'::app.submission_status, 'approved'::app.submission_status, 'passed'::app.submission_status, 'bypassed'::app.submission_status, 'post_failed'::app.submission_status, 'withdrawn'::app.submission_status]))")) @db.Uuid
   attempt_number                                                                                 Int                              @db.SmallInt
   role_id                                                                                        String                           @db.Uuid
   company_id                                                                                     String                           @db.Uuid
@@ -3166,6 +3212,16 @@ model submissions {
   updated_at                                                                                     DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   linkedin_url_snapshot                                                                          String?
   submitted_from_reply_message_id                                                                String?                          @db.Uuid
+  delivery_hold_reason                                                                           String?
+  delivery_attempts                                                                              Int                              @default(0) @db.SmallInt
+  delivery_request_count                                                                         Int                              @default(0)
+  delivery_last_error                                                                            String?
+  delivery_claim_token                                                                           String?                          @db.Uuid
+  delivery_lease_expires_at                                                                      DateTime?                        @db.Timestamptz(6)
+  transcript_posted_at                                                                           DateTime?                        @db.Timestamptz(6)
+  withdrawn_at                                                                                   DateTime?                        @db.Timestamptz(6)
+  withdrawn_by_member_id                                                                         String?                          @db.Uuid
+  action_reference_nonce                                                                         String                           @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   conversations_conversations_submission_id_company_id_role_id_candidacy_idTosubmissions         conversations[]                  @relation("conversations_submission_id_company_id_role_id_candidacy_idTosubmissions")
   feedback_events                                                                                feedback_events[]
   message_drafts_message_drafts_submission_id_company_id_role_id_candidacy_idTosubmissions       message_drafts[]                 @relation("message_drafts_submission_id_company_id_role_id_candidacy_idTosubmissions")
@@ -3180,6 +3236,7 @@ model submissions {
   message_drafts_submissions_source_draft_id_company_id_role_id_candidacy_idTomessage_drafts     message_drafts?                  @relation("submissions_source_draft_id_company_id_role_id_candidacy_idTomessage_drafts", fields: [source_draft_id, company_id, role_id, candidacy_id], references: [id, company_id, role_id, candidacy_id], onUpdate: NoAction, map: "submissions_source_draft_id_fkey")
   members                                                                                        members                          @relation(fields: [submitted_by_member_id], references: [id], onUpdate: NoAction)
   replies                                                                                        replies?                         @relation(fields: [submitted_from_reply_message_id], references: [message_id], onDelete: Restrict, onUpdate: NoAction, map: "submissions_submitted_from_reply_fkey")
+  members_submissions_withdrawn_by_member_idTomembers                                            members?                         @relation("submissions_withdrawn_by_member_idTomembers", fields: [withdrawn_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "submissions_withdrawn_by_fkey")
 
   @@unique([candidacy_id, attempt_number], map: "submissions_candidacy_attempt_key")
   @@unique([id, role_id, company_id], map: "submissions_id_role_company_key")
@@ -3188,6 +3245,8 @@ model submissions {
   @@index([role_id, post_requested_at], map: "submissions_role_post_requested_idx")
   @@index([role_id, post_requested_at(sort: Desc), id(sort: Desc)], map: "submissions_role_awaiting_delivery_idx", where: raw("(submitted_from_reply_message_id IS NOT NULL)"))
   @@index([submitted_from_reply_message_id], map: "submissions_submitted_from_reply_idx")
+  @@index([company_id], map: "submissions_awaiting_delivery_company_idx", where: raw("(status = 'awaiting_delivery'::app.submission_status)"))
+  @@index([delivery_hold_reason], map: "submissions_delivery_hold_idx", where: raw("(delivery_hold_reason IS NOT NULL)"))
   @@schema("app")
 }
 
@@ -4312,6 +4371,7 @@ enum submission_status {
   bypassed
   post_failed
   awaiting_delivery
+  withdrawn
 
   @@schema("app")
 }
