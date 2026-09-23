@@ -103,6 +103,36 @@ export type RequestSourcingRunResult =
       ok: false;
     }>;
 
+export type RequestSourcingRunRescoreCommand = SourcingRunActor &
+  Readonly<{
+    correlationId: string;
+    expectedEvaluationJobId: string | null;
+    idempotencyKey: string;
+    roleId: string;
+    runId: string;
+  }>;
+
+export type RequestSourcingRunRescorePortResult = Readonly<{
+  outcome:
+    | "created"
+    | "replayed"
+    | "already_complete"
+    | "completed"
+    | "actor_forbidden"
+    | "invalid_request"
+    | "role_not_found"
+    | "role_inactive"
+    | "run_not_found"
+    | "run_active"
+    | "source_unavailable"
+    | "not_repairable"
+    | "conflict";
+  runId: string | null;
+  jobId: string | null;
+  wasReplayed: boolean;
+  outboxEventId: string | null;
+}>;
+
 // -----------------------------------------------------------------------
 // Running one search (worker)
 // -----------------------------------------------------------------------
@@ -197,6 +227,9 @@ export interface SourcingRunPort {
   readonly requestSourcingRun: (
     command: RequestSourcingRunCommand,
   ) => Promise<RequestSourcingRunPortResult>;
+  readonly requestSourcingRunRescore: (
+    command: RequestSourcingRunRescoreCommand,
+  ) => Promise<RequestSourcingRunRescorePortResult>;
 }
 
 export type RunSourcingRunClock = Readonly<{ now: () => Date }>;
@@ -460,6 +493,10 @@ export type SourcingRunResultsPageRunSummary = Readonly<{
   completedAt: Date | null;
   createdAt: Date;
   failureCode: string | null;
+  eligibleCount: number;
+  scoredCount: number;
+  missingCount: number;
+  evaluationJobId: string | null;
   id: string;
   /** F13 (PRO-263): how many judgement ranking criteria the pinned version
    * carries -- 0 means this run never enters `evaluating` at all. */
@@ -627,6 +664,35 @@ export async function requestSourcingRun(
     error: Object.freeze(requestErrors[result.outcome]),
     ok: false,
   });
+}
+
+/** Reuses the exact run's saved profiles and strategy; no search is invoked. */
+export async function requestSourcingRunRescore(
+  port: SourcingRunPort,
+  command: RequestSourcingRunRescoreCommand,
+): Promise<RequestSourcingRunRescorePortResult> {
+  const identifiers = [
+    command.actorAuthUserId,
+    command.actorMemberId,
+    command.correlationId,
+    command.idempotencyKey,
+    command.roleId,
+    command.runId,
+  ];
+  if (
+    !identifiers.every((value) => uuidPattern.test(value)) ||
+    (command.expectedEvaluationJobId !== null &&
+      !uuidPattern.test(command.expectedEvaluationJobId))
+  ) {
+    return Object.freeze({
+      outcome: "invalid_request" as const,
+      runId: null,
+      jobId: null,
+      wasReplayed: false,
+      outboxEventId: null,
+    });
+  }
+  return port.requestSourcingRunRescore(command);
 }
 
 export {

@@ -80,10 +80,10 @@ function databaseHandle(
     loadSourcingRunResultsPage: vi.fn(),
     persistSourcingRunChunk: vi.fn(),
     requestSourcingRun: vi.fn(),
+    requestSourcingRunRescore: vi.fn(),
     beginSourcingRunEvaluation: vi.fn(),
     beginSourcingJudgementBatch: vi.fn(),
-    completeSourcingJudgementBatch: vi.fn(),
-    failSourcingJudgementBatch: vi.fn(),
+    settleSourcingJudgementBatch: vi.fn(),
     finalizeSourcingRunEvaluation: vi.fn(),
     claimCompanyBrainGeneration: vi.fn().mockResolvedValue({
       outcome: "not_found",

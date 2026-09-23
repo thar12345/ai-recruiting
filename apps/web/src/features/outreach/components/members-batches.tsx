@@ -25,6 +25,7 @@ const exclusionKeys = {
   suppressed: "exclusions.suppressed",
   already_published: "exclusions.alreadyPublished",
   not_in_ready_pool: "exclusions.notReady",
+  scoring_incomplete: "exclusions.scoringIncomplete",
 } as const;
 const batchCountKeys = {
   pending_enrichment: "batchCounts.pending",

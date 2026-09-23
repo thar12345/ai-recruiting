@@ -106,6 +106,7 @@ function detail(overrides: Record<string, unknown> = {}) {
     },
     evaluation: {
       id: ids.evaluationId,
+      evaluationKind: "judgement",
       score: "80.5",
       tier: 1,
       rankingReason: "Saved model assessment.",
@@ -291,6 +292,34 @@ describe("candidate review detail database boundary", () => {
     if (result.outcome !== "loaded") return;
     expect(result.detail.matchScore).toBeNull();
     expect(result.detail.evaluation).toBeNull();
+  });
+
+  it("reads complete not-ranked evidence without inventing a score, tier or AI judgement", async () => {
+    const { port } = repository([
+      {
+        outcome: "loaded",
+        detailJson: detail({
+          matchScore: null,
+          evaluation: {
+            id: ids.evaluationId,
+            evaluationKind: "not_ranked",
+            score: null,
+            tier: null,
+            rankingReason: "no_scorable_ranking_criteria",
+            criteria: [],
+          },
+        }),
+      },
+    ]);
+    const result = await port.loadCandidateReviewDetail(command);
+    expect(result.outcome).toBe("loaded");
+    if (result.outcome !== "loaded") return;
+    expect(result.detail.evaluation).toMatchObject({
+      evaluationKind: "not_ranked",
+      score: null,
+      tier: null,
+      criteria: [],
+    });
   });
 
   it("can still render supported legacy profiles", async () => {
