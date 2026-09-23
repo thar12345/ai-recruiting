@@ -7,6 +7,50 @@ you cannot open), the exact state of the code, every open PR, what to do next,
 and the rules you must work under. Read it top to bottom once before touching
 anything.
 
+### Latest continuation — 2026-09-23
+
+Read this update with [PROGRESS.md](handoff/PROGRESS.md), then the full handoff
+below; several older status sentences below are historical. The owner chose
+Approve→Pass correction to move a candidate to Passed before intro and to
+refuse it after intro. The SLK-09 migration/pgTAP amendment is in
+`/private/tmp/provena-slack09-decisions`; it also closes the original Triage
+reply only when still latest, preserves the correction note
+on the Pass task, gives note-only original Pass tasks a truthful reason, and
+prioritizes open Tasks over dismissed ones in the bounded feed. Those fixes are
+implemented, and the newer-reply regression passed focused pgTAP on private
+55832 (178 assertions). Full `pnpm check` then passed with two Vitest workers,
+including 2,835 web and 709 workflow tests and both builds. Push PR #572 and
+propagate that exact head to SLK-10/11/12.
+
+#557 merged as `a150c7a3b` after Database foundation and Verify passed at
+reviewed head `3a98c9533`. #563 has a main-merge conflict being resolved in
+its isolated worktree. #568's reviewed accessibility fix is `7803ffc70` and
+both exact-head jobs passed. #572
+is open on #569, and its SQL amendment will require fresh exact-head CI. SLK-10
+passed full `pnpm check` at integrated head `dbe678e51`; no PR yet. SLK-11's
+thread fixes `992d821f2` and owner-approved shared registration `877f38462`
+are committed on their isolated branch. The owner
+approved SLK-12's shared hourly chase registration; the independently reviewed
+route and exact staging/production manifests are committed on its isolated
+branch as `86d2d5829`, with staging test follow-up `fbc4aa1cb`. SLK-13 UI is
+committed as `5aa8980c2` in separate `/private/tmp/provena-slack13-ui`
+(`feat/slack-13-ui`); its full check and integration review remain pending, but
+an independent review of its committed UI diff found no actionable issue.
+SLK-11's full `pnpm check` passed (731 workflow and 2,835 web tests, both
+builds), as did SLK-12's after its staging test correction (713 workflow and
+2,866 web tests, both builds). Their final integration reviews remain.
+
+The owner approved a narrow HTTPS HG-1 tunnel and existing owner work-account
+sign-in, including its CAPTCHA. The private rig on 55920–55926 is running;
+an external UI GET returns 404 and unsigned callback POST returns 401. The
+approved tunnel's app callback URLs were verified. The owner-approved private
+channel invitation to Thar Test was sent: the OS showed waiting (OS3), then
+connected (OS5), and Settings showed Slack connected. A user-ID invitation to
+the Warp owner succeeded at the provider but remains pending in Slack. Bot
+removal/replacement and the gate-off checklist remain unfinished. No real
+client or candidate message was sent, and no hosted activation occurred.
+The tunnel is temporary and must be shut down after the gate run.
+
 ### Codex takeover — 2026-09-23
 
 The required five read-only context passes are complete. Current #566 head is
