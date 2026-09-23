@@ -402,7 +402,7 @@ describe("Slack channel repository", () => {
       {
         outcome: "recorded",
         reRequestedDeliveryCount: 1,
-        transitioned: "healthy",
+        transitioned: "pending->connected",
       },
     ]);
     const repository = createSlackChannelRepository(execute);
@@ -418,7 +418,7 @@ describe("Slack channel repository", () => {
     ).resolves.toEqual({
       outcome: "recorded",
       reRequestedDeliveryCount: 1,
-      transitioned: "healthy",
+      transitioned: "pending->connected",
     });
     expect(sqlText(execute)).toContain(
       "private.record_slack_channel_observation(",
@@ -440,6 +440,61 @@ describe("Slack channel repository", () => {
         remoteTeamIds: [],
       }),
       "invalid_input",
+    );
+  });
+
+  it.each([
+    "pending->connected",
+    "connected->disconnected",
+    "disconnected->pending",
+    "disconnected->connected",
+    "revoked->connected",
+    null,
+  ])("reads the SQL channel transition %s", async (transitioned) => {
+    const execute = vi.fn<SlackChannelQueryExecutor>(async () => [
+      {
+        outcome: "recorded",
+        reRequestedDeliveryCount: 0,
+        transitioned,
+      },
+    ]);
+    const result = await createSlackChannelRepository(
+      execute,
+    ).recordSlackChannelObservation({
+      channelId,
+      correlationId,
+      healthReason: null,
+      observed: "healthy",
+      remoteTeamIds: ["T0CLIENTCO"],
+    });
+    expect(result.transitioned).toBe(transitioned);
+  });
+
+  it.each([
+    "healthy",
+    "unknown->connected",
+    "connected->unknown",
+    "connected->connected",
+    "pending->connected\n",
+    1,
+    undefined,
+  ])("refuses an invalid SQL channel transition %s", async (transitioned) => {
+    const execute = vi.fn<SlackChannelQueryExecutor>(async () => [
+      {
+        outcome: "recorded",
+        reRequestedDeliveryCount: 0,
+        transitioned,
+      },
+    ]);
+    await expectRepositoryError(
+      createSlackChannelRepository(execute).recordSlackChannelObservation({
+        channelId,
+        correlationId,
+        healthReason: null,
+        observed: "healthy",
+        remoteTeamIds: ["T0CLIENTCO"],
+      }),
+      "invalid_result",
     );
   });
 
