@@ -56,6 +56,12 @@ import { useTriageRefresher } from "./triage-refresher";
 import type { UnmatchedLinkOutcome } from "./unmatched-link-card";
 import { UnmatchedWorkspace } from "./unmatched-workspace";
 
+const awaitingClientDeliveryStatuses = new Set([
+  "awaiting_delivery",
+  "posting",
+  "post_failed",
+]);
+
 type Intent = { discriminator: string; key: string };
 
 /**
@@ -583,7 +589,7 @@ function ReadyThread({
           awaitingClientDelivery={
             model.clientDelivery?.status === "ready"
               ? model.clientDelivery.delivery !== null &&
-                ["awaiting_delivery", "posting", "post_failed"].includes(
+                awaitingClientDeliveryStatuses.has(
                   model.clientDelivery.delivery.status,
                 )
               : model.clientDelivery?.status !== "unavailable"
