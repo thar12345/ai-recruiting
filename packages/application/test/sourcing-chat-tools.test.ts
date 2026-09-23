@@ -119,7 +119,16 @@ const syntheticPreviewRow = Object.freeze({
     name: "Synthetic Sample Person",
   }),
   crustdata_person_id: "crust-synthetic-preview-1",
-  education: Object.freeze({ schools: Object.freeze([]) }),
+  education: Object.freeze({
+    schools: Object.freeze([
+      Object.freeze({
+        degree: "Model-excluded degree",
+        description: "Model-excluded school description",
+        location: Object.freeze({ raw: "Model-excluded school location" }),
+        school: "Synthetic University",
+      }),
+    ]),
+  }),
   experience: Object.freeze({
     employment_details: Object.freeze({
       current: Object.freeze([]),
@@ -608,9 +617,17 @@ describe("preview_people (F9, PRO-259)", () => {
       expect(output.samples[0]).not.toHaveProperty("fullName");
       expect(output.samples[0]).not.toHaveProperty("linkedinUrl");
       expect(output.samples[0]).not.toHaveProperty("providerPersonId");
+      expect(JSON.stringify(output.samples[0])).not.toContain("Model-excluded");
       expect(output.samples[0]).toMatchObject({
         currentTitle: "Founding Account Executive",
         headline: "Founding AE @ Synthetic Fintech Co",
+        schools: [
+          {
+            endDate: null,
+            name: "Synthetic University",
+            startDate: null,
+          },
+        ],
       });
     }
   });

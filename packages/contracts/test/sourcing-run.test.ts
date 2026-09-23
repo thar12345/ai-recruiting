@@ -6,6 +6,7 @@ import {
   sourcingRunFailureCodes,
   sourcingRunLinkedInUrlPattern,
   sourcingRunNormalizedRowSchema,
+  sourcingProfileV3Schema,
 } from "../src/index.js";
 
 const checksum =
@@ -98,6 +99,91 @@ describe("sourcing run normalized row contract", () => {
     expect(
       sourcingRunNormalizedRowSchema.safeParse(baseRow({ providerRank: 0 }))
         .success,
+    ).toBe(false);
+  });
+
+  it("accepts legacy snapshots but never lets malformed v3 fall through", () => {
+    expect(
+      sourcingRunNormalizedRowSchema.safeParse(
+        baseRow({ profileJson: { fullName: "Legacy", schemaVersion: 2 } }),
+      ).success,
+    ).toBe(true);
+    expect(
+      sourcingRunNormalizedRowSchema.safeParse(
+        baseRow({ profileJson: { fullName: "Broken", schemaVersion: 3 } }),
+      ).success,
+    ).toBe(false);
+  });
+});
+
+describe("sourcing profile v3 contract", () => {
+  const collectionEvidence = {
+    invalidWithinLimitCount: 0,
+    omittedByLimitCount: 0,
+    receivedCount: 0,
+  };
+  const profile = () => ({
+    collectionEvidence: {
+      currentEmployment: collectionEvidence,
+      pastEmployment: collectionEvidence,
+      schools: {
+        invalidWithinLimitCount: 0,
+        omittedByLimitCount: 0,
+        receivedCount: 1,
+      },
+    },
+    currentCompanyName: null,
+    currentEmployment: [],
+    currentTitle: null,
+    fullName: "Synthetic Person",
+    headline: null,
+    linkedinUrl: "https://www.linkedin.com/in/synthetic-person",
+    location: null,
+    pastEmployment: [],
+    photoUrl: null,
+    schemaVersion: 3,
+    schools: [
+      {
+        degree: "Bachelor of Science",
+        degreeTruncated: false,
+        description: "Research\nSociety",
+        descriptionTruncated: false,
+        endDate: { precision: "year", value: "2020" },
+        location: "Toronto, Canada",
+        locationTruncated: false,
+        name: "Example University",
+        startDate: { precision: "year", value: "2016" },
+      },
+    ],
+  });
+
+  it("accepts the bounded education details and partial dates", () => {
+    expect(sourcingProfileV3Schema.safeParse(profile()).success).toBe(true);
+  });
+
+  it("refuses contradictory collection-loss evidence", () => {
+    expect(
+      sourcingProfileV3Schema.safeParse({
+        ...profile(),
+        collectionEvidence: {
+          ...profile().collectionEvidence,
+          schools: {
+            invalidWithinLimitCount: 0,
+            omittedByLimitCount: 4,
+            receivedCount: 1,
+          },
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("refuses arbitrary nested and unsolicited contact fields", () => {
+    const value = profile();
+    expect(
+      sourcingProfileV3Schema.safeParse({
+        ...value,
+        schools: [{ ...value.schools[0], email: "person@example.test" }],
+      }).success,
     ).toBe(false);
   });
 });

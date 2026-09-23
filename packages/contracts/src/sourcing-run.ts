@@ -4,6 +4,7 @@ import {
   sourcingSearchSignals,
   sourcingSearchCriterionWeights,
 } from "./sourcing-search-spec.ts";
+import { sourcingProfileSnapshotSchema } from "./sourcing-profile.ts";
 
 /**
  * F6 (PRO-256). The normalized shape `packages/application/src/sourcing-run-normalizer.ts`
@@ -91,7 +92,7 @@ export const sourcingRunNormalizedRowSchema = z
     lastName: z.string().trim().min(1).max(150).nullable(),
     linkedinUrl: z.string().regex(sourcingRunLinkedInUrlPattern).nullable(),
     photoUrl: z.url().max(2048).nullable(),
-    profileJson: z.record(z.string(), z.unknown()),
+    profileJson: sourcingProfileSnapshotSchema,
     providerPersonId: z.string().trim().min(1).max(200).nullable(),
     providerRank: z.number().int().positive(),
   })
@@ -224,7 +225,7 @@ export const sourcingRunScoredRowSchema = z
     matchRank: z.number().int().positive(),
     matchScore: z.number().min(0).max(100).nullable(),
     photoUrl: z.url().max(2048).nullable(),
-    profileJson: z.record(z.string(), z.unknown()),
+    profileJson: sourcingProfileSnapshotSchema,
     providerPersonId: z.string().trim().min(1).max(200).nullable(),
     providerRank: z.number().int().positive(),
     signalScores: sourcingSignalScoresSchema,

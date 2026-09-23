@@ -51,6 +51,7 @@
     "test:auth-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-auth-member-access.ts",
     "test:ai-prompt-foundation": "tsx scripts/local/verify-ai-prompt-lifecycle.ts",
     "test:campaign-sequence-concurrency-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-campaign-sequence-concurrency.ts",
+    "test:candidate-review-concurrency": "pnpm local:members:require-empty && tsx scripts/local/verify-candidate-review-concurrency.ts",
     "test:local-outreach-acceptance-concurrency": "pnpm local:members:require-empty && tsx scripts/local/verify-local-outreach-acceptance-concurrency.ts",
     "test:sending-launch-recovery": "tsx scripts/local/verify-sending-launch-recovery.ts",
     "test:enrollment-control-concurrency": "tsx scripts/local/verify-enrollment-control-concurrency.ts --database-port=54322 && tsx scripts/local/verify-reply-handoff-concurrency.ts --database-port=54322 --confirm-disposable-local && tsx scripts/local/verify-triage-decision-concurrency.ts --database-port=54322 --confirm-disposable-local && tsx scripts/local/verify-triage-reply-send-concurrency.ts --database-port=54322 --confirm-disposable-local",
@@ -82,7 +83,7 @@
     "format": "prettier . --write",
     "format:check": "prettier . --check",
     "check": "pnpm db:generate:check && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build:test && pnpm build:workflows:test",
-    "check:foundation": "pnpm check && pnpm local:setup && pnpm local:health && pnpm test:auth-foundation && pnpm test:worker-foundation && pnpm test:ai-prompt-foundation && pnpm db:test && pnpm test:staging-ready-pool-admission-concurrency --confirm-disposable-local && pnpm test:sending-release-authority-concurrency --confirm-disposable-local && pnpm test:sending-release-effect-admission-concurrency --confirm-disposable-local && pnpm test:local-outreach-acceptance-concurrency && pnpm test:campaign-sequence-concurrency-foundation && pnpm db:drift && pnpm local:setup && pnpm test:sending-observation-concurrency && pnpm backup:recovery:smoke && pnpm local:setup && pnpm test:integration && pnpm test:enrollment-control-concurrency && pnpm test:triage-acceptance",
+    "check:foundation": "pnpm check && pnpm local:setup && pnpm local:health && pnpm test:auth-foundation && pnpm test:worker-foundation && pnpm test:ai-prompt-foundation && pnpm db:test && pnpm test:candidate-review-concurrency --confirm-disposable-local && pnpm local:setup && pnpm test:staging-ready-pool-admission-concurrency --confirm-disposable-local && pnpm test:sending-release-authority-concurrency --confirm-disposable-local && pnpm test:sending-release-effect-admission-concurrency --confirm-disposable-local && pnpm test:local-outreach-acceptance-concurrency && pnpm test:campaign-sequence-concurrency-foundation && pnpm db:drift && pnpm local:setup && pnpm test:sending-observation-concurrency && pnpm backup:recovery:smoke && pnpm local:setup && pnpm test:integration && pnpm test:enrollment-control-concurrency && pnpm test:triage-acceptance",
     "sending:scoped-authority": "tsx scripts/operators/scoped-sending-authority.ts"
   },
   "engines": {

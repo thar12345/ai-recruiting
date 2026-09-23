@@ -1,6 +1,11 @@
 // @vitest-environment node
 
-import { isValidElement, type ReactElement } from "react";
+import {
+  Children,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { RoleWorkspaceDataState } from "@/features/roles/role-workspace-data";
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
@@ -55,6 +60,10 @@ const readySourcing = {
 } satisfies SourcingWorkspaceData;
 
 const mocks = vi.hoisted(() => ({
+  loadCandidateReviewRunsData: vi.fn(async () => ({
+    status: "ready" as const,
+    view: { nextBeforeRunNumber: null, runs: [] },
+  })),
   loadRoleWorkspaceData: vi.fn<() => Promise<RoleWorkspaceDataState>>(),
   loadSourcingResultsData: vi.fn(async () => ({
     status: "ready" as const,
@@ -67,6 +76,9 @@ const mocks = vi.hoisted(() => ({
   requireMember: vi.fn(async () => undefined),
 }));
 
+vi.mock("@/features/roles/candidate-review-runs-data", () => ({
+  loadCandidateReviewRunsData: mocks.loadCandidateReviewRunsData,
+}));
 vi.mock("@/features/roles/role-workspace-data", () => ({
   loadRoleWorkspaceData: mocks.loadRoleWorkspaceData,
 }));
@@ -90,6 +102,9 @@ vi.mock("@/features/roles/components/sourcing/sourcing-skeleton", () => ({
   SourcingResultsSkeleton: () => null,
   SourcingSkeleton: () => null,
 }));
+vi.mock("@/features/roles/components/sourcing/unfinished-review-runs", () => ({
+  UnfinishedReviewRuns: () => null,
+}));
 vi.mock("@/lib/auth/require-member", () => ({
   requireMember: mocks.requireMember,
 }));
@@ -105,14 +120,17 @@ async function renderPage(
     searchParams: Promise.resolve(searchParams),
   });
   expect(isValidElement(result)).toBe(true);
-  return result as ReactElement<{ children: ReactElement }>;
+  return result as ReactElement<{ children: ReactNode }>;
 }
 
 async function renderSection(
   searchParams: Readonly<Record<string, string | string[] | undefined>> = {},
 ) {
-  const suspense = await renderPage(searchParams);
-  const section = suspense.props.children;
+  const page = await renderPage(searchParams);
+  const suspense = Children.toArray(page.props.children)[0];
+  expect(isValidElement(suspense)).toBe(true);
+  const section = (suspense as ReactElement<{ children: ReactElement }>).props
+    .children;
   return (section.type as (props: unknown) => Promise<unknown>)(section.props);
 }
 

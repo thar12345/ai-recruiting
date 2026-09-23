@@ -893,7 +893,24 @@
             "previous": "Previous",
             "next": "Next"
           },
-          "caption": "Candidates from the newest completed search, {returnedCount, number} returned."
+          "review": {
+            "action": "Review · {count, number} remaining",
+            "reviewSkipped": "Review skipped · {count, number}",
+            "description": "Open the saved profiles from completed Run {run, number}.",
+            "counts": "{pending, number} pending · {skipped, number} skipped"
+          },
+          "caption": "Candidates from this completed search, {returnedCount, number} returned."
+        },
+        "reviewRuns": {
+          "title": "Unfinished candidate reviews",
+          "run": "Run {run, number}",
+          "counts": "{pending, number} pending · {skipped, number} skipped",
+          "resume": "Resume review",
+          "reviewSkipped": "Review skipped",
+          "results": "View results",
+          "more": "Show older runs",
+          "unavailableTitle": "Saved review runs aren't available right now",
+          "unavailableDescription": "Results above remain available. Reload to try this review history again."
         },
         "unavailableTitle": "The Sourcing tab isn't available right now",
         "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
@@ -908,78 +925,168 @@
         }
       },
       "review": {
-        "actions": {
+        "approval": {
+          "title": "Review decision",
+          "description": "Approve this candidate into the Ready pool or reject them with a saved reason.",
           "approve": "Approve",
-          "reject": "Reject",
-          "skip": "Skip"
-        },
-        "card": {
-          "tier": "Tier {tier, number}",
-          "tierScore": "{score, number} · Tier {tier, number}",
-          "currentRole": "{role} at {company} · {tenure}",
-          "linkedin": "View LinkedIn",
-          "whyTitle": "Why this candidate",
-          "matchedTitle": "Matched criteria",
-          "missedTitle": "Missed criteria",
-          "criteria": {
-            "earlyStageGrowth": "Early-stage growth experience",
-            "outboundHeavy": "Outbound-heavy motion",
-            "fintechDomain": "Fintech domain knowledge",
-            "promotedInSeat": "Promoted within the seat",
-            "tenureOutsideMidpoint": "Tenure falls outside the preferred midpoint"
+          "saving": "Approving…",
+          "saved": "This candidate was approved into the Ready pool.",
+          "rejected": "This candidate was rejected in CPL review.",
+          "success": "Approval recorded.",
+          "navigationUnavailable": "Approval recorded. Reload this run to continue to the next candidate.",
+          "conflictTitle": "Candidate changed",
+          "conflictDescription": "Another reviewer or workflow changed this candidate. Refresh to continue.",
+          "existingApproved": "This candidate was already approved.",
+          "existingRejected": "This candidate was already rejected: {reason}",
+          "savedReasonUnavailable": "saved reason unavailable",
+          "savedReasonWithNote": " — {note}",
+          "errorTitle": "Could not confirm approval",
+          "errorDescription": "We could not confirm whether the approval was recorded. Retry this same request to check without creating a duplicate.",
+          "reasons": {
+            "already_decided": "A review decision is already stored for this candidate.",
+            "role_inactive": "This Role is not active.",
+            "role_brain_not_approved": "Approve the current Role Brain before reviewing candidates.",
+            "ineligible": "This result is not eligible for approval.",
+            "candidate_changed": "This candidate is no longer awaiting review.",
+            "suppressed": "This person is suppressed for this Company."
           }
         },
-        "rejection": {
-          "title": "Rejection feedback",
-          "description": "Choose at least one reason or add detail so future rankings can improve.",
-          "required": "Required",
-          "reasonLegend": "Rejection reasons",
-          "reasons": {
-            "alreadyAe": "Already an AE",
-            "tooSenior": "Too senior",
-            "tooJunior": "Too junior",
-            "wrongIndustry": "Wrong industry",
-            "tenureTooLong": "Tenure too long",
-            "exactRole": "Not in the exact role",
-            "agencyOnly": "Agency-only background"
-          },
-          "detailLabel": "Additional rejection detail",
-          "detailPlaceholder": "Add optional context…",
-          "feedbackHint": "Feedback adjusts future sourcing runs only after review.",
-          "saveNext": "Save and next"
+        "skip": {
+          "action": "Skip for now",
+          "saving": "Skipping…",
+          "saved": "Candidate skipped. They remain available for a later review pass.",
+          "previous": "This candidate was skipped earlier and remains open for a decision.",
+          "navigationUnavailable": "Skip recorded. Reload this run to continue.",
+          "errorTitle": "Could not confirm Skip",
+          "errorDescription": "We could not confirm whether Skip was recorded. Retry this same request to check without creating a duplicate.",
+          "refusedTitle": "Candidate could not be skipped",
+          "refusedDescription": "The saved candidate or Role state no longer permits this review action. Refresh to continue."
         },
-        "table": {
-          "title": "Batch review",
-          "description": "Scan the full batch and apply tier-level actions with confirmation.",
-          "remaining": "{count, number} remaining",
-          "caption": "Candidates awaiting CPL review",
-          "columns": {
-            "candidate": "Candidate",
-            "company": "Company",
-            "tier": "Tier",
-            "score": "Score",
-            "why": "Why"
+        "finish": {
+          "pendingCompleteTitle": "Pending review is complete",
+          "pendingCompleteDescription": "Every pending candidate was reviewed. Deferred candidates remain available in a separate pass.",
+          "skippedPassTitle": "Skipped pass complete",
+          "skippedPassDescription": "You reached the end of this skipped pass. Deferred candidates remain saved for another pass.",
+          "pendingRemainsTitle": "Pending candidates remain",
+          "pendingRemainsDescription": "Shared review work changed while this pass was open. Resume the pending queue to continue.",
+          "allDecidedTitle": "Run review complete",
+          "allDecidedDescription": "Every reviewable candidate has an approval or rejection decision.",
+          "publishGuidance": "Approving puts candidates in Ready. Outreach opens the Role-wide Ready pool, where you choose who to publish; approval alone does not start enrichment or sending.",
+          "resumePending": "Resume pending ({count, number})",
+          "reviewSkipped": "Review skipped ({count, number})",
+          "outreach": "Go to Outreach · {count, number} Ready from this run",
+          "exit": "View this run's results"
+        },
+        "evidence": {
+          "description": "Provider facts, deterministic signals and model judgement are shown separately.",
+          "judgement": "Model judgement",
+          "judgementUnavailable": "No model judgement was stored for this result. That does not mean the candidate is a poor fit.",
+          "signalScore": "The stored blended match score is {score, number}.",
+          "signals": "Deterministic signals",
+          "signalsUnavailable": "No final match score was stored.",
+          "signalStatuses": {
+            "notScorable": "Not scorable",
+            "unknown": "Unknown"
           },
-          "confirmHint": "Bulk actions always require confirmation.",
-          "rejectTierThree": "Reject all Tier 3",
-          "approveTierOne": "Approve all Tier 1",
-          "confirmation": {
-            "close": "Close confirmation dialog",
-            "cancel": "Cancel",
-            "rejectTitle": "Reject all Tier 3 candidates?",
-            "rejectDescription": "This rejects every Tier 3 candidate in the selected batch and records the decision for future sourcing feedback.",
-            "rejectConfirm": "Reject all Tier 3",
-            "approveTitle": "Approve all Tier 1 candidates?",
-            "approveDescription": "This moves every Tier 1 candidate in the selected batch into the CPL-approved pool.",
-            "approveConfirm": "Approve all Tier 1"
+          "title": "Match evidence",
+          "signalFulfilment": "{percent, number}% fulfilment · {weight} weight",
+          "judgementOutcomes": {
+            "matched": "Matched",
+            "partial": "Partial match",
+            "missed": "Missed",
+            "unknown": "Unknown"
+          },
+          "unknown": "Not recorded",
+          "months": "{count, number} months",
+          "currentTenure": "Current tenure when saved",
+          "averageTenure": "Average company tenure",
+          "trajectory": "Growth trajectory",
+          "promotions": "Observed promotions",
+          "trajectories": {
+            "fast": "Fast",
+            "steady": "Steady",
+            "flat": "Flat",
+            "unknown": "Unknown"
+          }
+        },
+        "navigation": {
+          "label": "Candidate review navigation",
+          "next": "Next",
+          "nextAvailable": "Open next available",
+          "previous": "Previous"
+        },
+        "profile": {
+          "currentWhenObserved": "Current when saved",
+          "currentWork": "Current work when saved",
+          "detailsNotSaved": "Degree, location, and school description details were not saved in this older profile.",
+          "education": "Education",
+          "invalidHistory": "{count, plural, one {# returned entry was incomplete or unreadable and could not be saved.} other {# returned entries were incomplete or unreadable and could not be saved.}}",
+          "linkedin": "View saved LinkedIn profile",
+          "missingEducation": "No schools were present in this saved search profile.",
+          "missingHeadline": "No headline was present in this saved search profile.",
+          "missingLinkedin": "No valid LinkedIn profile link was stored.",
+          "missingWork": "No positions were present in this saved search profile.",
+          "omittedHistory": "{count, plural, one {# additional returned entry was omitted by the saved-profile limit.} other {# additional returned entries were omitted by the saved-profile limit.}}",
+          "pastWork": "Past experience",
+          "position": "{current, number} of {total, number} reviewable",
+          "skippedPass": "Skipped pass · {count, number} deferred in this run",
+          "signalScore": "Match {score, number}",
+          "schoolDegree": "Degree: {degree}",
+          "schoolLocation": "Location: {location}",
+          "shortenedText": "Saved source text was shortened by Provena.",
+          "tierScore": "{score, number} · Tier {tier, number}",
+          "unknownCompany": "Company not recorded",
+          "unknownEnd": "End date not recorded",
+          "unknownTitle": "Title not recorded",
+          "unscored": "Score unavailable",
+          "unknownStart": "Start date not recorded"
+        },
+        "provenance": {
+          "description": "Observed {date} against pinned strategy v{strategy, number}. This is saved search data, not a complete or currently verified profile.",
+          "title": "Run {run, number} saved evidence"
+        },
+        "states": {
+          "changedDescription": "This result is no longer available for review. Continue to the next reviewable candidate without changing the saved run.",
+          "changedTitle": "Candidate is no longer reviewable",
+          "detailDescription": "The saved profile or scoring evidence could not be read. Run counts and navigation are still available.",
+          "detailTitle": "Profile detail is unavailable",
+          "emptyDescription": "The completed run stored no candidate results.",
+          "emptyTitle": "This run is empty",
+          "notFinishedDescription": "This run is {status} and cannot be reviewed until it completes.",
+          "notFinishedTitle": "Run is not finished",
+          "notFoundDescription": "The requested run or candidate does not belong to this role.",
+          "notFoundTitle": "Review selection not found",
+          "noReviewableDescription": "The run has stored results, but none are currently eligible and surfaced without suppression.",
+          "noReviewableTitle": "No reviewable candidates",
+          "unavailableDescription": "The saved review queue could not be read. Reload the page to try again.",
+          "unavailableTitle": "Candidate review is unavailable",
+          "unsupportedDescription": "This profile was stored in a version this build cannot safely display.",
+          "runStatuses": {
+            "queued": "queued",
+            "running": "running",
+            "evaluating": "being evaluated",
+            "partially_completed": "partially completed",
+            "completed": "completed",
+            "failed": "failed",
+            "cancelled": "cancelled",
+            "unknown": "unavailable"
           }
         },
         "topbar": {
           "exit": "Exit Run {run, number}",
+          "outreach": "Outreach · {count, number} Ready from this run",
           "breadcrumb": "{company} · {role}",
-          "progress": "Candidate {current, number} of {total, number}",
-          "tableView": "Table view",
-          "focusView": "Focus view"
+          "title": "Run {run, number} review"
+        },
+        "counts": {
+          "label": "Whole-run review counts",
+          "stored": "Stored results",
+          "pending": "Awaiting review",
+          "approved": "Approved",
+          "rejected": "Rejected",
+          "skipped": "Skipped",
+          "unavailable": "Unavailable for review",
+          "ready": "Ready from this run"
         }
       },
       "candidates": {
@@ -1084,6 +1191,44 @@
         "timeline": {
           "title": "Pipeline timeline"
         }
+      }
+    },
+    "rejection": {
+      "trigger": "Reject",
+      "title": "Why are you rejecting this candidate?",
+      "description": "Choose a review standard or current Role Brain anti-pattern to save immediately. Add a note first if useful, or write a custom reason.",
+      "standardsTitle": "Review standards",
+      "standards": {
+        "too_senior": "Too senior",
+        "too_junior": "Too junior",
+        "wrong_industry": "Wrong industry",
+        "tenure_too_long": "Tenure too long",
+        "already_done_exact_role": "Already done this exact role"
+      },
+      "brainTitle": "Role Brain anti-patterns",
+      "brainDescription": "These are the anti-patterns from the current approved Role Brain.",
+      "customLabel": "Note or custom reason",
+      "customPlaceholder": "Add context or write a custom reason",
+      "customDescription": "A note is included with a quick pick. Save & next uses it as the full custom reason.",
+      "characterCount": "{count, number} of {maximum, number} characters",
+      "saveNext": "Save & next",
+      "cancel": "Cancel",
+      "saving": "Saving rejection…",
+      "retry": "Retry same request",
+      "saved": "Rejection recorded.",
+      "navigationUnavailable": "Rejection recorded. Reload this run to continue to the next candidate.",
+      "savedReasonUnavailable": "saved reason unavailable",
+      "errors": {
+        "title": "Could not record rejection",
+        "invalid": "The submitted rejection was invalid. Reopen the picker and try again.",
+        "reason": "Enter a reason no longer than 2,000 characters, or choose one of the available reasons.",
+        "stale_reason": "The Role Brain reasons changed. Your note is still here; choose a current reason and try again.",
+        "conflict": "Another reviewer or workflow changed this candidate. Refresh to continue.",
+        "refused": "This candidate is no longer eligible for rejection. Close the picker and reload the review.",
+        "forbidden": "Your Member access changed. Reload before continuing.",
+        "unavailable": "We could not confirm whether the rejection was recorded. Retry this same request to check without creating a duplicate.",
+        "existingApproved": "This candidate was already approved.",
+        "existingRejected": "This candidate was already rejected: {reason}"
       }
     },
     "Companies": {
@@ -1749,7 +1894,7 @@
         "gateUnavailable": "Sequence and client-review readiness could not be confirmed.",
         "campaignPaused": "Campaign paused",
         "noSequence": "Draft or write the sequence first.",
-        "poolWaiting": "{count, plural, one {# CPL-approved candidate is ready to publish.} other {# CPL-approved candidates are ready to publish.}}",
+        "poolWaiting": "{count, plural, one {# approved candidate is in the Ready pool.} other {# approved candidates are in the Ready pool.}} Open Publish to choose eligible candidates; suppressed candidates remain visible but cannot be selected.",
         "poolEmpty": "No candidates in the Ready pool yet. Candidates you approve in the review queue land here.",
         "noMembers": "No candidates have been published into this campaign.",
         "enrichmentUnavailable": "Enrichment details could not be loaded. Stored membership states remain visible; no failure or retry is inferred.",
@@ -1764,7 +1909,7 @@
           "open": "Publish candidates",
           "openMore": "Publish more",
           "title": "Publish candidates",
-          "description": "Choose candidates from the Ready pool. Suppression and eligibility are checked again when you confirm.",
+          "description": "Choose candidates from this Role’s Ready pool. Suppression and eligibility are checked again when you confirm.",
           "close": "Close",
           "loading": "Loading the Ready pool",
           "poolUnavailable": "The Ready pool could not be loaded — nothing was published.",
@@ -1778,8 +1923,8 @@
           "publishing": "Publishing…",
           "retryCheck": "Retry to check",
           "gateUnavailable": "The publish requirements could not be confirmed. Close and try again.",
-          "beforeLaunch": "Publishing runs paid enrichment on {count, plural, one {this candidate} other {these # candidates}} — it finds and verifies a personal email for each. No email is sent; sending starts at Launch.",
-          "afterLaunch": "Publishing runs paid enrichment on {count, plural, one {this candidate} other {these # candidates}} — it finds and verifies a personal email for each. Members with a verified email join the queue and are released under the daily cap.",
+          "beforeLaunch": "Publishing starts {count, plural, one {this candidate} other {these # candidates}} as pending enrichment and queues paid contact enrichment. It does not send email. Sending still requires a verified email, an active campaign, sending enabled, and the configured hours and daily limits.",
+          "afterLaunch": "Publishing starts {count, plural, one {this candidate} other {these # candidates}} as pending enrichment and queues paid contact enrichment. It does not itself send email. Sending still requires a verified email, an active campaign, sending enabled, and the configured hours and daily limits.",
           "candidateMeta": "{title} at {company}",
           "tier": "Tier {tier, number}",
           "otherRole": "Also in {role}’s campaign",
