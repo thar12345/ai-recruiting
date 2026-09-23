@@ -2821,8 +2821,8 @@ model slack_channels {
   slack_channels                                                                    slack_channels?          @relation("slack_channelsToslack_channels", fields: [replaced_by_channel_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "slack_channels_replaced_by_fkey")
   other_slack_channels                                                              slack_channels[]         @relation("slack_channelsToslack_channels")
   members                                                                           members?                 @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "slack_channels_requested_by_fkey")
-  submissions_submissions_slack_channel_id_company_idToslack_channels               submissions[]            @relation("submissions_slack_channel_id_company_idToslack_channels")
   submissions_submissions_delivery_channel_id_company_idToslack_channels            submissions[]            @relation("submissions_delivery_channel_id_company_idToslack_channels")
+  submissions_submissions_slack_channel_id_company_idToslack_channels               submissions[]            @relation("submissions_slack_channel_id_company_idToslack_channels")
 
   @@unique([id, company_id], map: "slack_channels_id_company_key")
   @@unique([slack_installation_id, channel_id], map: "slack_channels_installation_channel_key")
@@ -3198,20 +3198,20 @@ model submissions {
   action_reference_nonce                                                                         String                               @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   delivery_channel_id                                                                            String?                              @db.Uuid
   delivery_snapshot_json                                                                         Json?
+  card_updated_at                                                                                DateTime?                            @db.Timestamptz(6)
   delivery_resume_after                                                                          DateTime?                            @db.Timestamptz(6)
   card_permalink                                                                                 String?
-  card_updated_at                                                                                DateTime?                            @db.Timestamptz(6)
   withdrawal_notice_external_id                                                                  String?
-  slack_channels_submissions_delivery_channel_id_company_idToslack_channels                      slack_channels?                      @relation("submissions_delivery_channel_id_company_idToslack_channels", fields: [delivery_channel_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "submissions_delivery_channel_company_fkey")
-  submission_slack_transcript_chunks                                                             submission_slack_transcript_chunks[]
   conversations_conversations_submission_id_company_id_role_id_candidacy_idTosubmissions         conversations[]                      @relation("conversations_submission_id_company_id_role_id_candidacy_idTosubmissions")
   feedback_events                                                                                feedback_events[]
   message_drafts_message_drafts_submission_id_company_id_role_id_candidacy_idTosubmissions       message_drafts[]                     @relation("message_drafts_submission_id_company_id_role_id_candidacy_idTosubmissions")
   operator_tasks                                                                                 operator_tasks[]
   submission_decisions                                                                           submission_decisions?
+  submission_slack_transcript_chunks                                                             submission_slack_transcript_chunks[]
   submission_transcript_messages                                                                 submission_transcript_messages[]
   candidacies                                                                                    candidacies                          @relation(fields: [candidacy_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "submissions_candidacy_role_fkey")
   roles                                                                                          roles                                @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "submissions_company_role_fkey")
+  slack_channels_submissions_delivery_channel_id_company_idToslack_channels                      slack_channels?                      @relation("submissions_delivery_channel_id_company_idToslack_channels", fields: [delivery_channel_id, company_id], references: [id, company_id], onDelete: NoAction, onUpdate: NoAction, map: "submissions_delivery_channel_company_fkey")
   role_brain_versions                                                                            role_brain_versions                  @relation(fields: [role_brain_version_id], references: [id], onUpdate: NoAction)
   slack_channels_submissions_slack_channel_id_company_idToslack_channels                         slack_channels?                      @relation("submissions_slack_channel_id_company_idToslack_channels", fields: [slack_channel_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "submissions_slack_channel_company_fkey")
   conversations_submissions_slack_conversation_id_company_id_role_id_candidacy_idToconversations conversations?                       @relation("submissions_slack_conversation_id_company_id_role_id_candidacy_idToconversations", fields: [slack_conversation_id, company_id, role_id, candidacy_id], references: [id, company_id, role_id, candidacy_id], onUpdate: NoAction, map: "submissions_slack_conversation_id_fkey")
@@ -4517,7 +4517,7 @@ model submission_slack_transcript_chunks {
   message_ts    String
   body_text     String
   created_at    DateTime    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  submissions   submissions @relation(fields: [submission_id], references: [id], onUpdate: NoAction)
+  submissions   submissions @relation(fields: [submission_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@id([submission_id, ordinal])
   @@unique([submission_id, message_ts])
