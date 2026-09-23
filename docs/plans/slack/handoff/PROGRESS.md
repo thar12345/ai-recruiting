@@ -641,3 +641,77 @@ remain uncompleted.
   worktree. The review found the production Playwright suite omitted the phase-2
   CI-only spec from `testIgnore`; #577's owner is correcting that before its
   merge, and SLK-17 will also exclude phase 3 from the production suite.
+- #577's reviewed production-suite exclusion and browser-contract assertion
+  passed full Node24 check (2,918 web, 737 workflow tests and both builds),
+  then were pushed as `f4cedfb90`; fresh Verify and Database jobs attached.
+  #578 stages that exact head with only the two reviewed inherited lines;
+  its isolated full check is next. #568's independently reviewed, tree-identical
+  #566 restack passed full Node24 check and was pushed as `05baf415d`, with
+  fresh CI attaching. #569 is next to absorb exact #568. SLK-17's executable
+  diff and docs lane were independently reviewed and committed separately; its
+  branch includes exact corrected #577 and both phase-2/phase-3 production
+  suite exclusions but still awaits the final #578/#579 heads and full check.
+
+## 2026-09-23 22:29 UTC — phase-3 database CI repair
+
+- #578's Database foundation failed six legacy pgTAP assertions after its intro
+  migration; the new 174 intro suite passed. Read-only log triage identified
+  stale exact projection keys in suites 136/140/144 and an expected schema head
+  `20260923140000` in suite 63 instead of `20260923160000`. The SLK-15 lane is
+  updating those contract assertions, rehearsing the four suites privately,
+  obtaining independent review and rerunning full checks before a fresh CI
+  head. No PR will merge on the red run.
+- A read-only, sanitized Slack `conversations.listConnectInvites` check on the
+  isolated developer sandbox returned two outgoing `sent` pending invitations
+  for the retired HG-1 channel and one for its replacement. It did not identify
+  the recipients, and the Warp-owner UI still has no current-channel invite;
+  HG-1's Add-a-person item remains unverified. PRO-278 records the observation.
+- A second recipient-redacted read identified the retired channel's user-ID
+  invite as targeted to the Warp owner: Slack reports a matching accepting
+  actor and `approval_status=approved`, but still reports the invite `sent`.
+  The owner's Slack UI says the earlier invitation was accepted and the owner
+  is no longer a channel member. The replacement invite targets Thar Test.
+  This is evidence of an earlier acceptance, not current membership; keep
+  HG-1 open. PRO-278 has the sanitized result.
+
+## 2026-09-23 22:36 UTC — corrected intro head under fresh CI
+
+- #578's four stale pgTAP expectation files passed independent review and
+  private rehearsal: all 227 migrations replayed, focused tests 404/404, and
+  suite 140 rerun 78/78. Its final Node24 `pnpm check` passed 2,918 web and
+  737 workflow tests plus both builds. Corrected `4c42c8edd` is pushed on
+  exact #577 `f4cedfb90`; fresh Database foundation and Verify are required.
+  PRO-291 records the corrected head and evidence.
+- #579 has the exact #578 head staged as a clean ancestry merge, with only the
+  six inherited paths and no SLK-16 UI overlap. Independent review and a full
+  check remain before its next push. #569's previously reviewed exact #568
+  restack is running its full check. #565's exact-head Database foundation is
+  green; Verify remains active, so no merge has been made on stale CI.
+
+## 2026-09-23 22:39 UTC — phase-one acceptance restacked
+
+- #569's independently reviewed tree-identical merge of exact #568 passed the
+  full Node24 `pnpm check`, including both production builds. Exact head
+  `80c31f9bf` is pushed on #568; fresh Verify 35929500012 and Database
+  foundation 35929500004 are queued. #572 is being staged on this head for
+  independent review. #579's exact #578 restack has passed independent review
+  and takes the next isolated full-check slot.
+
+## 2026-09-23 22:42 UTC — intro UI restacked
+
+- #579's exact #578 restack passed independent review and the full Node24
+  `pnpm check`: 2,928 web tests, 737 workflow tests and both builds. The new
+  head `60208615c` is pushed on exact #578 `4c42c8edd`, with fresh CI
+  required. SLK-17 is staging this head for independent review and final docs
+  sync. #572 takes the next isolated full-check slot.
+
+## 2026-09-23 22:45 UTC — phase-three acceptance ancestry
+
+- SLK-17's executable journey `fb568de38` and documentation lane are
+  independently reviewed. Exact corrected #577 `f4cedfb90` is inherited;
+  exact #579 `60208615c` was merged as independently reviewed `704688172`.
+  The staged #579 delta added only four previously reviewed intro pgTAP
+  expectation files. HANDOFF/PROGRESS now include the current root checkpoint;
+  this sync awaits review and commit. Full Node24 check, exact-head CI and the
+  HG-4 local fake-send gate record remain. No hosted activation, real client
+  connection or real candidate message occurred.

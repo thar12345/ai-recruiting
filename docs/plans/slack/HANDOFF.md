@@ -7,7 +7,56 @@ you cannot open), the exact state of the code, every open PR, what to do next,
 and the rules you must work under. Read it top to bottom once before touching
 anything.
 
-### Live checkpoint — 2026-09-23 22:18 UTC
+### Live checkpoint — 2026-09-23 22:45 UTC
+
+SLK-17's reviewed executable journey is `fb568de38`; its reviewed docs lane
+was merged as `f13014ed4`. Exact #577 `f4cedfb90` and exact #579
+`60208615c` are now in the branch, the latter through independently reviewed
+merge `704688172`. The final handoff/progress sync is under review. A full
+Node24 check, exact-head CI and HG-4 local fake-send record still remain
+before phase-3 acceptance can close. Hosted Slack stays off, and the owner-only
+staging intro and first real client connection remain separate decisions.
+
+### Earlier live checkpoint — 2026-09-23 22:42 UTC
+
+#579's independently reviewed exact #578 restack passed full Node24
+`pnpm check` (2,928 web tests, 737 workflow tests and both builds) and was
+pushed as `60208615c` on #578 `4c42c8edd`; fresh exact-head CI is required.
+SLK-17 is staging that head and will copy this handoff/progress record into
+its final documentation lane before independent review, full check and PR.
+#572's independently reviewed exact #569 ancestry-only restack is taking the
+next isolated full-check slot. #565 still waits on its browser Verify.
+
+### Earlier live checkpoint — 2026-09-23 22:39 UTC
+
+#569's independently reviewed exact #568 restack passed the full Node24
+`pnpm check`, including both production builds, and was pushed as
+`80c31f9bf` on #568. Fresh exact-head Verify 35929500012 and Database
+foundation 35929500004 are queued; prior green checks cannot authorize its
+merge. #572 is being staged on that exact head for independent review. #579's
+exact #578 restack independently passed review and is taking the next isolated
+full-check slot. #565 still awaits its long-running browser Verify before any
+merge. The HG-1 rig remains at the step-1 Connect dialog.
+
+### Earlier live checkpoint — 2026-09-23 22:36 UTC
+
+#578's corrected intro-contract head `4c42c8edd` is pushed on exact #577
+`f4cedfb90`. Private database replay covered all 227 migrations; focused
+pgTAP passed 404/404 and the corrected suite 140 rerun passed 78/78. An
+independent review cleared the four expectation-file repairs, and the final
+Node24 `pnpm check` passed (2,918 web tests, 737 workflow tests and both
+builds). Fresh Database foundation and Verify are required at this new head;
+the prior red Database run must not be used. PRO-291 is In Review with the
+corrected validation record. #579 has staged an exact, clean #578 ancestry
+merge: six inherited paths, 12 insertions and nine deletions, no SLK-16 UI
+overlap. Its independent review and then full check are next. #569 has staged
+its exact #568 predecessor and is running the full check. #565's Database
+foundation is green at `0e0796e33`; Verify remains active, so the next merge
+still waits for exact-head Verify. The HG-1 replacement and Thar Test sandbox
+invitation are complete, but current Warp-owner channel membership is still
+unverified; the rig remains parked at the step-1 Connect dialog.
+
+### Earlier live checkpoint — 2026-09-23 22:29 UTC
 
 This paragraph supersedes older status sentences below. #564's reviewed
 retarget `97131a882` passed exact-head Verify and Database foundation and
@@ -17,7 +66,8 @@ independently reviewed tree-identical ancestry merge `0e0796e33` is pushed
 for fresh exact-head CI; Database foundation passed and Verify remains active.
 #566 absorbed that exact #565 head in independently reviewed, tree-identical
 merge `e4c59f6ac`; full Node24 check passed and fresh CI attached. #568
-`c126db28c` has reviewed retarget merge and fresh CI; its
+absorbed exact #566 in a reviewed, tree-identical merge `05baf415d`;
+full Node24 check passed and fresh CI attached. Its
 Database foundation is green. #569's exact #568 retarget `7d87ab2a0` passed
 full `pnpm check`, is pushed, and has Database foundation green with Verify in
 progress. #572's reviewed #569 merge and sourcing-export correction passed
@@ -44,6 +94,10 @@ claim alias and an archive race. The
 effective corrected decision must govern eligibility while
 the original decision stays immutable; an in-flight or ambiguous intro fences
 Approve→Pass until the send outcome is certain.
+Its Database foundation CI is red on six stale legacy pgTAP expected-shape and
+schema-head assertions; new intro suite 174 passed. The lane is fixing suites
+63, 136, 140 and 144, rehearsing privately, independently reviewing and
+rerunning full check before a new exact-head push. Do not merge on the red run.
 SLK-16 is [PR #579](https://github.com/provena-eng/provena-os/pull/579)
 at `8f185bd30`, stacked on exact #578 `f3c5755`. Its editable fixed intro
 template, auto-open, no-link, queued/uncertain/failed and sent states passed
@@ -51,8 +105,10 @@ independent final review and full `pnpm check` (2,928 web tests, 737 workflow
 tests, both builds). The thread-pane tests passed 88/88. Fresh CI is running.
 SLK-17 executable and documentation lanes are active in separate worktrees.
 Independent review found the production Playwright suite omitted the phase-2
-CI-only spec from `testIgnore`; #577 is fixing that, and SLK-17 will add the
-phase-3 exclusion. A
+CI-only spec from `testIgnore`; #577 fixed it at reviewed `f4cedfb90` after
+full Node24 check and fresh CI is running. SLK-17 already carries that exact
+head and its own phase-3 exclusion; it awaits final #578/#579 ancestry and
+full check. #578 has the #577 fix staged under independent review. A
 review found that Submit leaves the Triage thread handled, and the ordinary
 Reply claim refuses handled threads. SLK-15 is adding an exact approved-intro
 send door and a dedicated read eligibility fact; SLK-16 must use that fact,
