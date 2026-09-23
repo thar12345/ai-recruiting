@@ -17,6 +17,7 @@ import {
 } from "./interactions";
 
 import { webLogger } from "@/observability";
+import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
 
 const responseHeaders = { "Cache-Control": "no-store" } as const;
 
@@ -69,6 +70,7 @@ export const productionSlackEventsDependencies: Omit<
   createStore: (databaseUrl: string) =>
     createDatabase(databaseUrl, { runtime: "web" }),
   loadConfig: loadWebServerConfig,
+  scheduleOutboxWake: scheduleCommittedOutboxWake,
   log: (fields: SlackIngressLogFields) =>
     webLogger.info(fields, "slack_ingress"),
   now: () => new Date(),

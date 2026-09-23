@@ -64,6 +64,7 @@ function rig(signingKey = key, clockOffsetSeconds = 0) {
       close: async () => undefined,
     })),
     createInteractive: () => ({ postEphemeral, openView: vi.fn() }),
+    scheduleOutboxWake: vi.fn(),
     createDecisionStore: vi.fn(),
     log: vi.fn(),
     now: () =>

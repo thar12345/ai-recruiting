@@ -89,6 +89,7 @@ function makeDependencies() {
   };
   const dependencies = {
     createInteractive: vi.fn(() => ({ postEphemeral, openView: vi.fn() })),
+    scheduleOutboxWake: vi.fn(),
     createDecisionStore: vi.fn(),
     createStore: vi.fn(() => ({ acceptSlackEvent, close })),
     loadConfig: vi.fn(() => config),

@@ -85,6 +85,7 @@ async function rig() {
       slackSigningSecret: key,
       slackBotToken: "synthetic",
     }),
+    scheduleOutboxWake: vi.fn(),
     createDecisionStore: vi.fn(() => ({
       authorizeSlackAction,
       recordSubmissionDecision,
@@ -191,6 +192,58 @@ async function rig() {
 }
 
 describe("signed Slack decisions", () => {
+  it.each(["recorded", "replayed"] as const)(
+    "schedules an IDs-only wake after %s without waiting for its send",
+    async (outcome) => {
+      const r = await rig();
+      r.recordSubmissionDecision.mockResolvedValue({ ...committed, outcome });
+      let finish: () => void = () => undefined;
+      const slowSend = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const send = vi.fn(() => slowSend);
+      vi.mocked(r.deps.scheduleOutboxWake).mockImplementation((wake) => {
+        r.deps.schedule(async () => {
+          expect(wake).toEqual({ correlationId: id, outboxEventId: id });
+          await send();
+        });
+      });
+      expect(await (await r.send(r.view())).text()).toBe("");
+      expect(r.deps.scheduleOutboxWake).toHaveBeenCalledExactlyOnceWith({
+        correlationId: id,
+        outboxEventId: id,
+      });
+      expect(send).not.toHaveBeenCalled();
+      const completing = r.drain();
+      expect(send).toHaveBeenCalledOnce();
+      finish();
+      await completing;
+    },
+  );
+  it("preserves the successful ACK if immediate wake scheduling fails", async () => {
+    const r = await rig();
+    vi.mocked(r.deps.scheduleOutboxWake).mockImplementation(() => {
+      throw new Error("private transport detail");
+    });
+    expect(await (await r.send(r.view())).text()).toBe("");
+    expect(r.postEphemeral).not.toHaveBeenCalled();
+    expect(JSON.stringify(vi.mocked(r.deps.log).mock.calls)).not.toContain(
+      "private transport detail",
+    );
+    await r.drain();
+  });
+  it("does not wake for missing event receipts or refused decisions", async () => {
+    const r = await rig();
+    r.recordSubmissionDecision
+      .mockResolvedValueOnce({ ...committed, outboxEventId: null })
+      .mockResolvedValueOnce({ ...committed, outcome: "already_decided" })
+      .mockResolvedValueOnce({ schemaVersion: 1, outcome: "withdrawn" });
+    for (let index = 0; index < 3; index++)
+      expect((await r.send(r.view())).status).toBe(200);
+    expect(r.deps.scheduleOutboxWake).not.toHaveBeenCalled();
+    await r.drain();
+  });
+
   it("refuses before a write if preprocessing consumed its reserved commit window", async () => {
     const r = await rig();
     let elapsed = 0;

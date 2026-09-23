@@ -44,6 +44,10 @@ export type SlackInteractionDependencies = Readonly<{
   now: () => Date;
   randomId: () => string;
   schedule: (task: () => Promise<void>) => void;
+  /** Schedules an IDs-only dispatcher wake after the response. Never publishes the business event. */
+  scheduleOutboxWake: (
+    wake: Readonly<{ correlationId: string; outboxEventId: string }>,
+  ) => void;
   log: (fields: InteractionLogFields) => void;
 }>;
 export type SlackInteractionConfig = Readonly<{
@@ -276,6 +280,7 @@ export async function handleSlackView(
     store = deps.createDecisionStore(config.databaseUrl);
     // One protected command commits before the ACK. It validates the same pin
     // and actor as authorization; no extra preflight adds latency or bypasses replay.
+    const correlationId = deps.randomId();
     const recorded = await store.recordSubmissionDecision({
       ...command,
       triggerId: intent.triggerId,
@@ -283,10 +288,28 @@ export async function handleSlackView(
       decision: intent.decision,
       reasonCodes: intent.reasonCodes,
       noteText: intent.noteText,
-      correlationId: deps.randomId(),
+      correlationId,
     });
-    if (recorded.outcome === "recorded" || recorded.outcome === "replayed")
+    if (recorded.outcome === "recorded" || recorded.outcome === "replayed") {
+      if (recorded.outboxEventId !== null) {
+        try {
+          deps.scheduleOutboxWake({
+            correlationId,
+            outboxEventId: recorded.outboxEventId,
+          });
+        } catch {
+          // The committed row and scheduled sweep own recovery if the latency
+          // optimization cannot be scheduled. Never turn a commit into a refusal.
+          deps.log({
+            elapsed_ms: deps.now().getTime() - started,
+            event_type: kind,
+            outcome: "outbox_wake_not_scheduled",
+            reason: "wake_unavailable",
+          });
+        }
+      }
       return result(kind, "decision_committed", recorded.outcome);
+    }
     if (recorded.outcome === "empty_pass")
       return fieldError(
         kind,
