@@ -87,6 +87,10 @@ describe("toSourcingResultsView", () => {
       ],
       run: {
         batchSize: 300,
+        eligibleCount: 1,
+        scoredCount: 1,
+        missingCount: 0,
+        evaluationJobId: null,
         completedAt: new Date("2026-09-18T09:12:00.000Z"),
         createdAt: new Date("2026-09-18T09:10:00.000Z"),
         failureCode: null,
@@ -125,6 +129,10 @@ describe("toSourcingResultsView", () => {
       ],
       run: {
         batchSize: 300,
+        eligibleCount: 1,
+        scoredCount: 1,
+        missingCount: 0,
+        evaluationJobId: null,
         completedAt: "2026-09-18T09:12:00.000Z",
         createdAt: "2026-09-18T09:10:00.000Z",
         failureCode: null,
@@ -146,6 +154,10 @@ describe("toSourcingResultsView", () => {
       rows: [],
       run: {
         batchSize: 300,
+        eligibleCount: 0,
+        scoredCount: 0,
+        missingCount: 0,
+        evaluationJobId: null,
         completedAt: new Date("2026-09-18T09:12:00.000Z"),
         createdAt: new Date("2026-09-18T09:10:00.000Z"),
         failureCode: null,

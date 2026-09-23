@@ -2,8 +2,9 @@
 -- reachable: the dropped tables and functions do not exist, no surviving
 -- `private` function body still names one of them, and the eleven restored
 -- baseline shell tables carry exactly their baseline columns, plus F6's
--- three additive columns on `sourcing_runs` (20260918222914) and F7's three on
--- `sourcing_run_results` (20260919120000).
+-- three additive columns on `sourcing_runs` (20260918222914), F7's three on
+-- `sourcing_run_results` (20260919120000), and PRO-296's evaluation_kind on
+-- `candidate_evaluations` (20260923073824).
 begin;
 
 select no_plan();
@@ -258,6 +259,7 @@ values
   ('candidate_evaluations', 11, 'ranking_reason'),
   ('candidate_evaluations', 12, 'thresholds_version'),
   ('candidate_evaluations', 13, 'created_at'),
+  ('candidate_evaluations', 14, 'evaluation_kind'),
   ('criterion_evaluations', 1, 'id'),
   ('criterion_evaluations', 2, 'candidate_evaluation_id'),
   ('criterion_evaluations', 3, 'strategy_criterion_id'),
@@ -301,7 +303,7 @@ select ok(
         where other.table_schema = 'app' and other.table_name = actual.table_name
       ) <> expected.expected_count
   ),
-  'every checked restored shell table has exactly its baseline column count'
+  'every checked restored shell table has exactly its accepted column count'
 );
 
 create temporary table dropped_v1_functions (

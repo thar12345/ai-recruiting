@@ -13,7 +13,7 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("requires scoped Sending workers while retaining the current Sourcing web floor", () => {
+  it("requires the activation and active-only Sourcing seam on both runtimes", () => {
     // F6 adds `request_sourcing_run`, `claim_sourcing_run`,
     // `persist_sourcing_run_chunk`, `complete_sourcing_run`,
     // `fail_sourcing_run`, `dead_letter_sourcing_run` and the recreated
@@ -64,14 +64,13 @@ describe("schema compatibility", () => {
     // silently misreading it, so both floors and the head raise to this
     // revision itself.
     //
-    // SLK-03 (PRO-274) then raises the head alone: it adds the Slack channel
-    // and submission delivery doors, which only a newer web or worker calls,
-    // and reshapes `load_role_identity`'s body without changing its columns,
-    // so neither runtime window moves with it.
+    // SLK-03 adds Slack channel doors; later sourcing activation and scoring
+    // raise the shared floor to 20260923073824. SLK-07 adds delivery recovery
+    // doors and raises both runtime minimums to its new head.
     expect(MAX_SCHEMA_REVISION).toBe("20260923120000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923120000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923120000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260920150000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923073824");
   });
   it.each([
     {

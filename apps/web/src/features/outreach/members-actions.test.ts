@@ -223,7 +223,8 @@ describe("public Publish command", () => {
       correlationId: expect.any(String),
     });
     expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${membersRoleId}/outreach`,
+      `/roles/${membersRoleId}`,
+      "layout",
     );
     expect(mocks.close).toHaveBeenCalledOnce();
   });

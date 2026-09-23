@@ -100,3 +100,49 @@ export type SourcingRunActionState =
 export const idleSourcingRunActionState = Object.freeze({
   status: "idle",
 } as const satisfies SourcingRunActionState);
+
+export type SourcingRescoreActionState =
+  | Readonly<{ status: "idle" | "complete" }>
+  | Readonly<{
+      status: "queued";
+      jobId: string;
+      runId: string;
+      expectedEvaluationJobId: string | null;
+    }>
+  | Readonly<{
+      code:
+        | "invalid-request"
+        | "not-found"
+        | "conflict"
+        | "run-active"
+        | "source-unavailable"
+        | "not-repairable"
+        | "unavailable";
+      status: "error";
+    }>;
+
+export const idleSourcingRescoreActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingRescoreActionState);
+
+export type SourcingActivationActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ status: "success" }>
+  | Readonly<{
+      status: "error";
+      code:
+        | "invalid-request"
+        | "conflict"
+        | "not-found"
+        | "role-inactive"
+        | "company-inactive"
+        | "time-zone-missing"
+        | "role-brain-not-approved"
+        | "strategy-not-approved"
+        | "strategy-empty"
+        | "unavailable";
+    }>;
+
+export const idleSourcingActivationActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingActivationActionState);

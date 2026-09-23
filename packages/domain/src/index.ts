@@ -112,6 +112,16 @@ export {
   type NormalizedCandidateTransition,
 } from "./candidate-pipeline.ts";
 export {
+  candidateReviewReasonTextMaxLength,
+  candidateReviewReasonCatalogVersion,
+  candidateReviewStandardReasonCodes,
+  validateCandidateReviewRejectionReason,
+  type CandidateReviewRejectionReason,
+  type CandidateReviewRejectionReasonInput,
+  type CandidateReviewRejectionReasonResult,
+  type CandidateReviewStandardReasonCode,
+} from "./candidate-review-reason.ts";
+export {
   projectRoleHealthSignals,
   roleDashboardFilters,
   roleLifecycleStatuses,

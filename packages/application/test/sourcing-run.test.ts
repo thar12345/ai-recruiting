@@ -45,6 +45,7 @@ function fakePort(overrides: Partial<SourcingRunPort> = {}): SourcingRunPort {
     loadSourcingRunResultsPage: vi.fn(),
     persistSourcingRunChunk: vi.fn(),
     requestSourcingRun: vi.fn(),
+    requestSourcingRunRescore: vi.fn(),
     ...overrides,
   };
 }
@@ -145,6 +146,22 @@ describe("runSourcingRun", () => {
     });
     const result = await runSourcingRun(port, search, "job-1", clock);
     expect(result).toEqual({ outcome: "busy" });
+    expect(search.search).not.toHaveBeenCalled();
+  });
+
+  it("never calls the search adapter after inactive Role claim settlement", async () => {
+    const port = fakePort({
+      claimSourcingRun: vi.fn().mockResolvedValue({ outcome: "role_inactive" }),
+    });
+    const search = fakeSearch({
+      dispatched: false,
+      metadata: { creditsUsedMilli: null },
+      outcome: "failed",
+      errorCode: "provider_not_configured",
+    });
+    expect(await runSourcingRun(port, search, "job-1", clock)).toEqual({
+      outcome: "role_inactive",
+    });
     expect(search.search).not.toHaveBeenCalled();
   });
 
@@ -372,6 +389,10 @@ describe("loadSourcingRunResultsPage", () => {
         completedAt: new Date(),
         createdAt: new Date(),
         failureCode: null,
+        eligibleCount: 0,
+        scoredCount: 0,
+        missingCount: 0,
+        evaluationJobId: null,
         id: "run-1",
         judgementCriteriaCount: 0,
         netNewCount: 0,

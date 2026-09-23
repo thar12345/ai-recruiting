@@ -4,10 +4,47 @@ import test from "node:test";
 import {
   createPrismaMultiSchemaIntrospectionSeed,
   parsePrismaBlocks,
+  prismaProjectionDifferenceCoordinates,
   PrismaProjectionError,
   sanitizePrismaMultiSchemaIntrospection,
   verifyPrismaProjection,
 } from "./prisma-projection.js";
+
+test("projection diagnostics bound differences and redact unreviewed names and literals", () => {
+  const models = Array.from(
+    { length: 12 },
+    (_, index) =>
+      `model Checked${index} {\n  id String @id\n  label String\n  @@schema("app")\n}`,
+  );
+  const liveModels = Array.from(
+    { length: 12 },
+    (_, index) =>
+      `model Checked${index} {\n  id String @id\n  label String? @default("postgresql://secret@host/@Cascade")\n  @@schema("app")\n}`,
+  );
+  const checked = `${scaffolding}\n\n${models.join("\n\n")}\n`;
+  const live = `${scaffolding}\n\n${protectedRevision}\n\n${liveModels.join("\n\n")}\n\nmodel UnreviewedSecret {\n  id String @id\n  @@schema("app")\n}\n`;
+  const differences = prismaProjectionDifferenceCoordinates(
+    checked,
+    live,
+    live,
+  );
+
+  assert.equal(differences.length, 8);
+  assert.match(differences[0] ?? "", /model:app\.Checked0:line=3/u);
+  assert.match(differences[0] ?? "", /arity=required.*arity=optional/u);
+  assert.doesNotMatch(
+    differences.join("\n"),
+    /postgresql|secret|UnreviewedSecret|Cascade/u,
+  );
+});
+
+test("projection diagnostics label whitespace-only differences explicitly", () => {
+  const checked = `${scaffolding}\n\n${widget}\n`;
+  const live = `${scaffolding}\n\n${protectedRevision}\n\n${widget.replace("id    String", "id String")}\n`;
+  assert.deepEqual(prismaProjectionDifferenceCoordinates(checked, live, live), [
+    "model:app.widgets:formatting_only",
+  ]);
+});
 
 const scaffolding = `generator client {
   provider = "prisma-client"
@@ -133,6 +170,8 @@ model person_profile_snapshots {
 model sourcing_run_results {
   id             String @id
   review_actions review_actions?
+  candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results candidate_evaluations? @relation("candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results")
+  unrelated_evaluations candidate_evaluations?
 
   @@schema("app")
 }
@@ -286,10 +325,29 @@ test("normalizes every reviewed many-side relation including historical sourcing
     sanitized,
     /model sourcing_run_results \{\n\s+id\s+String\s+@id/u,
   );
+  assert.match(
+    sanitized,
+    /candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results\s+candidate_evaluations\[\]/u,
+  );
   assert.doesNotMatch(sanitized, /sourcing_runs\s+sourcing_runs\?/u);
+  assert.match(sanitized, /unrelated_evaluations\s+candidate_evaluations\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
     23,
+  );
+  const checked = sanitized.replace(`${protectedRevision}\n\n`, "");
+  assert.doesNotThrow(() => verify(checked, sanitized, sanitized));
+  assert.throws(
+    () =>
+      verify(
+        checked,
+        sanitized,
+        sanitized.replace(
+          /(unrelated_evaluations\s+candidate_evaluations)\?/u,
+          "$1[]",
+        ),
+      ),
+    /Repeated Prisma introspection/u,
   );
 });
 
