@@ -20,6 +20,21 @@ select ok(not pg_catalog.has_function_privilege('provena_web',
   'private.claim_sourcing_run_unchecked(uuid)','EXECUTE'),
   'unchecked historical bodies have no runtime grant');
 
+-- The harness reads app rows beside command results. Give only its postgres
+-- session temporary EXECUTE after asserting the production ACL above; rollback
+-- removes these grants at the end of this file.
+set local role provena_migrator;
+grant execute on function
+  private.load_role_sourcing_activation(uuid,uuid,uuid),
+  private.activate_role_for_sourcing(uuid,uuid,uuid,bigint,text,uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid),
+  private.request_sourcing_run(uuid,uuid,uuid,uuid,bigint,integer,jsonb,text,uuid),
+  private.claim_sourcing_run(uuid),
+  private.complete_sourcing_run(uuid,uuid,integer,integer,bigint),
+  private.begin_sourcing_run_evaluation(uuid),
+  private.finalize_sourcing_run_evaluation(uuid)
+to postgres;
+reset role;
+
 insert into auth.users(id) values('00000000-0000-4000-8000-000000015601');
 set local role provena_migrator;
 insert into app.members(id,auth_user_id,email,display_name) values
