@@ -170,6 +170,8 @@ model person_profile_snapshots {
 model sourcing_run_results {
   id             String @id
   review_actions review_actions?
+  candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results candidate_evaluations? @relation("candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results")
+  unrelated_evaluations candidate_evaluations?
 
   @@schema("app")
 }
@@ -315,10 +317,29 @@ test("normalizes every reviewed many-side relation including historical sourcing
     sanitized,
     /model sourcing_run_results \{\n\s+id\s+String\s+@id/u,
   );
+  assert.match(
+    sanitized,
+    /candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results\s+candidate_evaluations\[\]/u,
+  );
   assert.doesNotMatch(sanitized, /sourcing_runs\s+sourcing_runs\?/u);
+  assert.match(sanitized, /unrelated_evaluations\s+candidate_evaluations\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
     21,
+  );
+  const checked = sanitized.replace(`${protectedRevision}\n\n`, "");
+  assert.doesNotThrow(() => verify(checked, sanitized, sanitized));
+  assert.throws(
+    () =>
+      verify(
+        checked,
+        sanitized,
+        sanitized.replace(
+          /(unrelated_evaluations\s+candidate_evaluations)\?/u,
+          "$1[]",
+        ),
+      ),
+    /Repeated Prisma introspection/u,
   );
 });
 

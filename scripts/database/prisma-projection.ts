@@ -43,6 +43,14 @@ const inferredManyRelationCorrections = Object.freeze([
     "people",
   ],
   ["sourcing_run_results", "review_actions", "review_actions"],
+  // The result+strategy uniqueness implies at most one evaluation, but Prisma
+  // cannot validate the inferred optional inverse without an exact five-column
+  // unique key on the evaluation FK. Keep the checked Client's many-side shape.
+  [
+    "sourcing_run_results",
+    "candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results",
+    "candidate_evaluations",
+  ],
   [
     "role_brain_versions",
     "role_brains_role_brains_current_version_id_idTorole_brain_versions",

@@ -89,10 +89,10 @@ model ai_runs {
   role_brain_change_sets       role_brain_change_sets?
   role_brain_versions          role_brain_versions?
   sourcing_chat_turns          sourcing_chat_turns?
+  sourcing_judgement_batches   sourcing_judgement_batches[]
   strategy_expansion_proposals strategy_expansion_proposals[]
   strategy_feedback_reviews    strategy_feedback_reviews[]
   strategy_versions            strategy_versions[]
-  sourcing_judgement_batches   sourcing_judgement_batches[]
 
   @@unique([capability, idempotency_key], map: "ai_runs_capability_idempotency_key")
   @@unique([job_run_id, execution_attempt_number], map: "ai_runs_job_execution_key", where: raw("(job_run_id IS NOT NULL)"))
@@ -1354,8 +1354,8 @@ model job_runs {
   message_draft_jobs              message_draft_jobs?
   reply_classification_jobs       reply_classification_jobs?
   sourcing_chat_turns             sourcing_chat_turns?
-  sourcing_runs                   sourcing_runs?
   sourcing_judgement_batches      sourcing_judgement_batches[]
+  sourcing_runs                   sourcing_runs?
 
   @@unique([job_type, idempotency_key, attempt_number], map: "job_runs_job_idempotency_attempt_key")
   @@index([workload_lane, status, created_at], map: "job_runs_lane_status_created_idx")
@@ -2904,9 +2904,9 @@ model sourcing_judgement_batches {
   lease_expires_at    DateTime?     @db.Timestamptz(6)
   created_at          DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at          DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  ai_runs             ai_runs?      @relation(fields: [current_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   job_runs            job_runs      @relation(fields: [evaluation_job_id], references: [id], onUpdate: NoAction)
   sourcing_runs       sourcing_runs @relation(fields: [run_id], references: [id], onUpdate: NoAction)
-  ai_runs             ai_runs?      @relation(fields: [current_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@id([evaluation_job_id, batch_index])
   @@index([lease_expires_at], map: "sourcing_judgement_batches_due_idx", where: raw("(status = 'processing'::text)"))
@@ -2941,8 +2941,8 @@ model sourcing_runs {
   job_run_id                                                                                     String                         @unique @db.Uuid
   correlation_id                                                                                 String                         @db.Uuid
   review_bulk_operations                                                                         review_bulk_operations[]
-  sourcing_run_results                                                                           sourcing_run_results[]
   sourcing_judgement_batches                                                                     sourcing_judgement_batches[]
+  sourcing_run_results                                                                           sourcing_run_results[]
   company_brain_versions                                                                         company_brain_versions?        @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   strategy_feedback_reviews_sourcing_runs_strategy_feedback_review_idTostrategy_feedback_reviews strategy_feedback_reviews?     @relation("sourcing_runs_strategy_feedback_review_idTostrategy_feedback_reviews", fields: [strategy_feedback_review_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_runs_feedback_review_id_fkey")
   job_runs                                                                                       job_runs                       @relation(fields: [job_run_id], references: [id], onUpdate: NoAction)
