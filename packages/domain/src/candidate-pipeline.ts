@@ -106,8 +106,9 @@ export const initialCandidatePipelineState = "surfaced" as const;
  * corrected by a new, explicitly modelled edge rather than by silently walking
  * the pipeline backwards, which would make the event log stop explaining what
  * happened. A marked client correction adds the explicit
- * `client_passed -> client_approved` edge; the original decision remains in
- * history. Two other edges look like shortcuts and are not:
+ * `client_passed -> client_approved` and `client_approved -> client_passed`
+ * edges before an introduction; the original decision remains in history.
+ * Two other edges look like shortcuts and are not:
  *
  * - `published -> replied` carries LinkedIn-only candidates, who are published
  *   and worked in HeyReach but never enter an email sequence.
@@ -116,7 +117,7 @@ export const initialCandidatePipelineState = "surfaced" as const;
  *   decision is ever taken.
  */
 const legalTransitions = Object.freeze({
-  client_approved: Object.freeze(["introduced"] as const),
+  client_approved: Object.freeze(["client_passed", "introduced"] as const),
   client_passed: Object.freeze(["client_approved"] as const),
   cpl_approved: Object.freeze(["published"] as const),
   cpl_rejected: Object.freeze([] as const),
