@@ -284,170 +284,197 @@ describe("deadLetterSourcingRun", () => {
 });
 
 describe("loadSourcingRunResultsPage", () => {
-  const pageCommand = Object.freeze({
+  const command = Object.freeze({
     actorAuthUserId: ids.authUser,
     actorMemberId: ids.member,
-    afterRank: null,
-    beforeRank: null,
-    limit: 50,
     roleId: ids.role,
+    runId: ids.run,
+    page: 2,
+    pageSize: 25 as const,
+    company: "name:ramp",
+    tier: "2" as const,
+    score: "50_to_80" as const,
   });
-
-  it("maps a page with rows", async () => {
-    const { port } = repository([
+  const signalScores = {
+    criteria: [],
+    facts: {
+      tenure: { averageMonths: null, currentMonths: null, employers: 0 },
+      trajectory: { label: "unknown", promotions: 0, spanMonths: null },
+    },
+    judgementPending: 1,
+    schemaVersion: 1,
+  };
+  const row = {
+    resultId: ids.claim,
+    candidacyId: ids.member,
+    currentCompanyName: "Ramp",
+    currentTitle: "AE",
+    eligibility: "eligible",
+    fullName: "Jane Doe",
+    fullyScored: true,
+    headline: "Sales",
+    linkedinUrl: null,
+    matchRank: 26,
+    matchScore: 80,
+    providerRank: 26,
+    rankingReason: "Strong experience",
+    signalScores,
+    tier: 2,
+    evaluationKind: "judgement",
+    evaluatedScore: 79.9999,
+  };
+  const run = {
+    batchSize: 300,
+    completedAt: new Date("2026-09-18T00:12:00.000Z"),
+    createdAt: new Date("2026-09-18T00:11:00.000Z"),
+    eligibleCount: 124,
+    evaluationJobId: ids.job,
+    failureCode: null,
+    id: ids.run,
+    judgementCriteriaCount: 1,
+    missingCount: 0,
+    netNewCount: 5,
+    returnedCount: 124,
+    runNumber: 1,
+    scoredCount: 124,
+    status: "completed",
+  };
+  const pagination = {
+    page: 2,
+    pageSize: 25,
+    totalCount: 26,
+    totalPages: 2,
+    rangeStart: 26,
+    rangeEnd: 26,
+    hasPrevious: true,
+    hasNext: false,
+  };
+  function envelope(overrides: Record<string, unknown> = {}) {
+    return [
       {
-        failureCode: null,
-        eligibleCount: 1,
-        hasNext: false,
-        hasPrevious: false,
-        judgementCriteriaCount: 1,
-        latestEvaluationJobId: ids.job,
-        missingCount: 0,
-        netNewCount: 1,
         outcome: "loaded",
-        requestedBatchSize: 300,
-        returnedCount: 1,
-        scoredCount: 1,
-        rowJson: {
-          candidacyId: null,
-          currentCompanyName: "Ramp",
-          currentTitle: "AE",
-          eligibility: "eligible",
-          fullName: "Jane Doe",
+        runJson: run,
+        rowsJson: [row],
+        paginationJson: pagination,
+        companyOptionsJson: [{ value: "name:ramp", label: "Ramp" }],
+        ...overrides,
+      },
+    ];
+  }
+
+  it("maps the one protected envelope, exact run, page and persisted evidence", async () => {
+    const { port, execute } = repository(envelope());
+    const result = await port.loadSourcingRunResultsPage(command);
+    expect(result).toMatchObject({
+      outcome: "loaded",
+      run: { id: ids.run, eligibleCount: 124, scoredCount: 124 },
+      pagination: { page: 2, totalCount: 26 },
+      rows: [
+        {
+          resultId: ids.claim,
+          evaluatedScore: 79.9999,
+          tier: 2,
+          evaluationKind: "judgement",
           fullyScored: true,
-          headline: "Sales",
-          linkedinUrl: "https://www.linkedin.com/in/jane-doe",
-          matchRank: 1,
-          matchScore: 82.5,
-          providerRank: 1,
-          rankingReason: "Built payments infrastructure.",
-          signalScores: {
-            criteria: [],
-            facts: {
-              tenure: {
-                averageMonths: null,
-                currentMonths: null,
-                employers: 0,
-              },
-              trajectory: { label: "unknown", promotions: 0, spanMonths: null },
-            },
-            judgementPending: 0,
-            schemaVersion: 1,
-          },
-          tier: 1,
         },
-        runCompletedAt: new Date("2026-09-18T00:12:00.000Z"),
-        runCreatedAt: new Date("2026-09-18T00:11:00.000Z"),
-        runId: ids.run,
-        runNumber: 1,
-        runStatus: "completed",
-      },
-    ]);
-    const result = await port.loadSourcingRunResultsPage(pageCommand);
-    expect(result.outcome).toBe("loaded");
-    if (result.outcome !== "loaded") return;
-    expect(result.rows).toHaveLength(1);
-    expect(result.rows[0]).toMatchObject({
-      fullName: "Jane Doe",
-      fullyScored: true,
-      matchRank: 1,
-      matchScore: 82.5,
-      providerRank: 1,
-      rankingReason: "Built payments infrastructure.",
-      tier: 1,
+      ],
     });
-    expect(result.run).toMatchObject({
-      id: ids.run,
-      judgementCriteriaCount: 1,
-      status: "completed",
+    expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0]).toContain("name:ramp");
+  });
+
+  it("maps the empty filtered set without treating it as an absent run", async () => {
+    const { port } = repository(
+      envelope({
+        rowsJson: [],
+        paginationJson: {
+          page: 1,
+          pageSize: 25,
+          totalCount: 0,
+          totalPages: 0,
+          rangeStart: 0,
+          rangeEnd: 0,
+          hasPrevious: false,
+          hasNext: false,
+        },
+      }),
+    );
+    const result = await port.loadSourcingRunResultsPage({
+      ...command,
+      page: 1,
+    });
+    expect(result).toMatchObject({
+      outcome: "loaded",
+      rows: [],
+      run: { eligibleCount: 124 },
+      pagination: { totalCount: 0 },
     });
   });
 
-  it("maps an empty page (loaded, null rowJson) to zero rows", async () => {
+  it("maps a no-run refusal from a single exact envelope", async () => {
     const { port } = repository([
       {
-        failureCode: null,
-        eligibleCount: 0,
-        hasNext: false,
-        hasPrevious: false,
-        judgementCriteriaCount: 0,
-        latestEvaluationJobId: ids.job,
-        missingCount: 0,
-        netNewCount: 0,
-        outcome: "loaded",
-        requestedBatchSize: 300,
-        returnedCount: 0,
-        scoredCount: 0,
-        rowJson: null,
-        runCompletedAt: new Date("2026-09-18T00:12:00.000Z"),
-        runCreatedAt: new Date("2026-09-18T00:11:00.000Z"),
-        runId: ids.run,
-        runNumber: 1,
-        runStatus: "completed",
-      },
-    ]);
-    const result = await port.loadSourcingRunResultsPage(pageCommand);
-    expect(result).toMatchObject({ outcome: "loaded", rows: [] });
-  });
-
-  it("maps no_completed_run", async () => {
-    const { port } = repository([
-      {
-        failureCode: null,
-        eligibleCount: null,
-        hasNext: null,
-        hasPrevious: null,
-        judgementCriteriaCount: null,
-        latestEvaluationJobId: null,
-        missingCount: null,
-        netNewCount: null,
         outcome: "no_completed_run",
-        requestedBatchSize: null,
-        returnedCount: null,
-        scoredCount: null,
-        rowJson: null,
-        runCompletedAt: null,
-        runCreatedAt: null,
-        runId: null,
-        runNumber: null,
-        runStatus: null,
+        runJson: null,
+        rowsJson: null,
+        paginationJson: null,
+        companyOptionsJson: null,
       },
     ]);
-    const result = await port.loadSourcingRunResultsPage(pageCommand);
-    expect(result).toEqual({ outcome: "no_completed_run" });
+    expect(
+      await port.loadSourcingRunResultsPage({ ...command, runId: null }),
+    ).toEqual({ outcome: "no_completed_run" });
   });
 
-  it("rejects a scoped envelope for a different run", async () => {
-    const { port } = repository([
-      {
-        hasNext: false,
-        hasPrevious: false,
-        outcome: "loaded",
-        rowJson: null,
-        runJson: {
-          batchSize: 300,
-          completedAt: "2026-09-18T00:12:00.000Z",
-          createdAt: "2026-09-18T00:11:00.000Z",
-          failureCode: null,
-          id: ids.job,
-          judgementCriteriaCount: 0,
-          netNewCount: 0,
-          runNumber: 1,
-          returnedCount: 0,
-          status: "completed",
-        },
-      },
-    ]);
+  it("refuses mismatched run identity and dishonest score evidence", async () => {
+    const { port } = repository(envelope({ runJson: { ...run, id: ids.job } }));
+    await expect(port.loadSourcingRunResultsPage(command)).rejects.toThrow(
+      safeDatabaseError,
+    );
+    const altered = repository(
+      envelope({ rowsJson: [{ ...row, evaluatedScore: 79.9999, tier: 1 }] }),
+    );
     await expect(
-      port.loadSourcingRunResultsPage({ ...pageCommand, runId: ids.run }),
+      altered.port.loadSourcingRunResultsPage(command),
     ).rejects.toThrow(safeDatabaseError);
   });
 
-  it("does not treat an explicitly malformed run as absent", async () => {
-    const { execute, port } = repository([]);
-    await expect(
-      port.loadSourcingRunResultsPage({ ...pageCommand, runId: "" }),
-    ).resolves.toEqual({ outcome: "role_not_found" });
-    expect(execute).not.toHaveBeenCalled();
+  it("refuses inconsistent count, order, and filter option envelopes", async () => {
+    const samples = [
+      { runJson: { ...run, scoredCount: 123 } },
+      { paginationJson: { ...pagination, rangeEnd: 27 } },
+      { rowsJson: [row, row] },
+      {
+        companyOptionsJson: [
+          { value: "name:ramp", label: "Ramp" },
+          { value: "name:ramp", label: "Ramp" },
+        ],
+      },
+    ];
+    for (const sample of samples) {
+      const { port } = repository(envelope(sample));
+      await expect(port.loadSourcingRunResultsPage(command)).rejects.toThrow(
+        safeDatabaseError,
+      );
+    }
+  });
+
+  it("rejects malformed identity, page and company before SQL", async () => {
+    for (const invalid of [
+      { runId: "" },
+      { page: 2_147_483_648 },
+      { pageSize: 75 },
+      { company: "name: Bad " },
+      { company: "name:Bad\nName" },
+    ]) {
+      const { port, execute } = repository([]);
+      expect(
+        await port.loadSourcingRunResultsPage({
+          ...command,
+          ...invalid,
+        } as typeof command),
+      ).toEqual({ outcome: "role_not_found" });
+      expect(execute).not.toHaveBeenCalled();
+    }
   });
 });

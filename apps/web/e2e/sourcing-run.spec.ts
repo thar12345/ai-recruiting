@@ -222,10 +222,37 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
   });
 
-  test("F7/F13: a lower-scored provider-rank-1 row renders after a higher-scored provider-rank-2 row, with derived trajectory/tenure, and the judgement pass re-orders the table once it finishes", async ({
+  test("a complete no-criteria evaluation is Not ranked, not missing scoring", async ({
     page,
     syntheticSession,
   }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedRole(page, fixture.roleId, fixture.memberId);
+    await requestRun(page);
+    await settleQueuedSourcingRun(fixture.roleId, [fixtureRow(1)]);
+    await page.reload();
+    await expect(
+      page.getByText("Not ranked", { exact: true }).first(),
+    ).toBeVisible();
+    await expect(
+      page.getByText("1 of 1 candidates fully scored"),
+    ).toBeVisible();
+    await expect(page.getByText("Not fully scored")).toHaveCount(0);
+    await page
+      .getByRole("combobox", { name: sourcing.results.filters.tier })
+      .click();
+    await page
+      .getByRole("option", { name: sourcing.results.tier.notFullyScored })
+      .click();
+    await expect(
+      page.getByText(sourcing.results.filters.noMatchesTitle),
+    ).toBeVisible();
+  });
+
+  test("F7/F13: a lower-scored provider-rank-1 row renders after a higher-scored provider-rank-2 row, with derived trajectory/tenure, and the judgement pass re-orders the table once it finishes", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
     await seedApprovedRole(
       page,
@@ -238,26 +265,26 @@ test.describe("the Sourcing tab's Run", () => {
 
     await settleQueuedSourcingRun(fixture.roleId, [
       {
-        currentCompanyName: "Acme",
-        currentTitle: "Founding AE",
+        currentCompanyName: "Acme Corporation With A Long Saved Company Name",
+        currentTitle: "Founding AE With A Long Current Role Description",
         employment: {
           current: [
             {
               companyId: 7_001,
-              employerName: "Acme",
+              employerName: "Acme Corporation With A Long Saved Company Name",
               endDate: null,
               startDate: { precision: "month", value: "2024-01" },
               title: "Founding AE",
             },
           ],
         },
-        fullName: "No Match Nadia",
+        fullName: "No Match Nadia With An Exceptionally Long Candidate Name",
         linkedinUrl: "https://www.linkedin.com/in/no-match-nadia",
         providerRank: 1,
       },
       {
         currentCompanyName: "Notion",
-        currentTitle: "Founding AE",
+        currentTitle: "Founding AE With A Long Current Role Description",
         employment: {
           current: [
             {
@@ -278,7 +305,8 @@ test.describe("the Sourcing tab's Run", () => {
             },
           ],
         },
-        fullName: "Notion Match Priya",
+        fullName:
+          "Notion Match Priya With An Exceptionally Long Candidate Name",
         linkedinUrl: "https://www.linkedin.com/in/notion-match-priya",
         providerRank: 2,
       },
@@ -327,6 +355,26 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(unmatchedRow).toContainText("Tier 3");
     await expect(unmatchedRow).toContainText("Synthetic reason for p1.");
     await expect(page.getByText("Not fully scored")).toHaveCount(0);
+    await page
+      .getByRole("combobox", { name: sourcing.results.filters.score })
+      .click();
+    await page
+      .getByRole("option", { name: sourcing.results.filters.score80Plus })
+      .click();
+    await expect(page.getByRole("table").getByRole("columnheader")).toHaveCount(
+      8,
+    );
+    await expect(
+      page.getByRole("combobox", { name: sourcing.results.filters.score }),
+    ).toContainText(sourcing.results.filters.score80Plus);
+    const judgedScreenshot = testInfo.outputPath(
+      "synthetic-sourcing-results-judged-eight-columns.png",
+    );
+    await page.screenshot({ path: judgedScreenshot, fullPage: true });
+    await testInfo.attach("sourcing-results-judged-eight-columns", {
+      path: judgedScreenshot,
+      contentType: "image/png",
+    });
   });
 
   test("recovers a partly invalid judgement batch by sending only the missing profile", async ({
@@ -591,7 +639,7 @@ test.describe("the Sourcing tab's Run", () => {
     expect(refreshes).toBe(refreshesAtSettlement);
   });
 
-  test("pages 120 results 50 at a time and survives reload on the second page", async ({
+  test("defaults to 25, pages 120 at 50 after selection, and survives reload", async ({
     page,
     syntheticSession,
   }) => {
@@ -606,12 +654,23 @@ test.describe("the Sourcing tab's Run", () => {
     await page.reload();
 
     await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
-    await expect(page.getByText("Candidate 50", { exact: true })).toBeVisible();
-    await expect(page.getByText("Candidate 51")).not.toBeVisible();
-    const previousLink = page.getByRole("link", {
+    await expect(page.getByText("Candidate 25", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Candidate 26", { exact: true }),
+    ).not.toBeVisible();
+    await expect(
+      page.getByRole("status").filter({ hasText: "1–25 of 120 candidates" }),
+    ).toBeVisible();
+    const previousButton = page.getByRole("button", {
       name: sourcing.results.pagination.previous,
     });
-    await expect(previousLink).toHaveAttribute("aria-disabled", "true");
+    await expect(previousButton).toBeDisabled();
+    await page
+      .getByRole("combobox", { name: sourcing.results.filters.pageSize })
+      .click();
+    await page.getByRole("option", { name: "50", exact: true }).click();
+    await expect(page.getByText("Candidate 50", { exact: true })).toBeVisible();
+    await expect(page.getByText("Candidate 51")).not.toBeVisible();
 
     await page
       .getByRole("link", { name: sourcing.results.pagination.next })

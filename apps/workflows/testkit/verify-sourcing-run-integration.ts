@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import {
   loadSourcingWorkspace,
+  loadSourcingRunResultsPage,
   requestSourcingRun,
   unavailableSourcingProfileJudge,
   type RequestedSourcingRun,
@@ -342,6 +343,48 @@ async function exercise(
   ) {
     fail();
   }
+  // Exercise the production application/repository projection against these
+  // persisted results, including exact-run filtering and empty metadata.
+  const page = await loadSourcingRunResultsPage(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    roleId: input.roleId,
+    runId: first.run.runId,
+    page: 1,
+    pageSize: 25,
+    company: "name:notion",
+    tier: "all",
+    score: "all",
+  });
+  if (
+    !page.ok ||
+    page.pagination.totalCount !== 1 ||
+    page.rows.length !== 1 ||
+    page.rows[0]?.currentCompanyName !== "Notion" ||
+    page.run.eligibleCount !== 2 ||
+    page.run.scoredCount !== 2 ||
+    page.companyOptions.length !== 2
+  )
+    fail();
+  const emptyPage = await loadSourcingRunResultsPage(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    roleId: input.roleId,
+    runId: first.run.runId,
+    page: 99,
+    pageSize: 50,
+    company: "name:absent",
+    tier: "all",
+    score: "all",
+  });
+  if (
+    !emptyPage.ok ||
+    emptyPage.rows.length !== 0 ||
+    emptyPage.pagination.page !== 1 ||
+    emptyPage.pagination.totalCount !== 0 ||
+    emptyPage.run.eligibleCount !== 2
+  )
+    fail();
   // F7 (PRO-257): the second profile (Sam Rivera, at Notion) outscores the
   // first (Jane Doe, at Ramp) against the fixture's "Notion" company_set
   // criterion, so match_rank inverts provider order and every score is
@@ -848,6 +891,30 @@ async function exerciseJudgement(
   ) {
     fail();
   }
+  const incompletePage = await loadSourcingRunResultsPage(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    roleId: failedBatchRole.roleId,
+    runId: second.run.runId,
+    page: 1,
+    pageSize: 25,
+    company: null,
+    tier: "not_fully_scored",
+    score: "all",
+  });
+  if (
+    !incompletePage.ok ||
+    incompletePage.run.status !== "failed" ||
+    incompletePage.run.failureCode !== "sourcing_scoring_incomplete" ||
+    incompletePage.pagination.totalCount !== 2 ||
+    incompletePage.run.eligibleCount !== 2 ||
+    incompletePage.run.scoredCount !== 0 ||
+    incompletePage.run.missingCount !== 2 ||
+    incompletePage.rows.some(
+      (row) => row.fullyScored || row.evaluatedScore !== null,
+    )
+  )
+    fail();
   const failedWorkspace = await loadSourcingWorkspace(
     web,
     {

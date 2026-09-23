@@ -873,6 +873,23 @@
           "emptyDescription": "Run a search to see candidates here.",
           "emptyAfterRunTitle": "No candidates found",
           "emptyAfterRunDescription": "This search returned no eligible candidates.",
+          "tableScrollLabel": "Candidate results table; scroll horizontally for all columns",
+          "filters": {
+            "title": "Filter candidates",
+            "company": "Company",
+            "tier": "Tier",
+            "score": "Score",
+            "pageSize": "Rows per page",
+            "all": "All",
+            "companyNotRecorded": "Company not recorded",
+            "unknownSelectedCompany": "Selected company (not in this run)",
+            "score80Plus": "80 and above",
+            "score50To80": "50 to below 80",
+            "scoreBelow50": "Below 50",
+            "clear": "Clear filters",
+            "noMatchesTitle": "No matching candidates",
+            "noMatchesDescription": "Try changing or clearing the filters."
+          },
           "unavailableTitle": "Results aren't available right now",
           "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
           "summary": "Run {runNumber, number} · {returnedCount, number} returned · {netNewCount, number} new",
@@ -903,9 +920,10 @@
             "status": "Status"
           },
           "match": {
-            "score": "{score, number}",
+            "score": "{score}",
             "notRanked": "Not ranked",
-            "provisionalScore": "{score, number} · signal-only, scoring incomplete",
+            "notJudged": "Not judged",
+            "provisionalScore": "{score} · signal-only, scoring incomplete",
             "provisionalNotRanked": "Not ranked · scoring incomplete"
           },
           "tier": {
@@ -943,6 +961,10 @@
           "linkedinLink": "LinkedIn profile for {name}",
           "noCurrentRole": "Not available",
           "pagination": {
+            "label": "Candidate result pages",
+            "pageLabel": "Page",
+            "ofPages": "of {pages, number}",
+            "range": "{start, number}–{end, number} of {total, number} candidates",
             "previous": "Previous",
             "next": "Next"
           },

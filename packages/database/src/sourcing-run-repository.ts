@@ -12,7 +12,6 @@ import type {
   SourcingRunPort,
   SourcingRunResultRow,
   SourcingRunResultsPageCommand,
-  SourcingRunResultsPageRunSummary,
   SourcingRunScoredRow,
   SourcingSignalScores,
 } from "@provena/application";
@@ -370,24 +369,11 @@ function mapComplete(value: unknown): CompleteSourcingRunPortResult {
 }
 
 const resultsPageKeys = [
-  "eligibleCount",
-  "scoredCount",
-  "missingCount",
-  "latestEvaluationJobId",
-  "failureCode",
-  "hasNext",
-  "hasPrevious",
-  "judgementCriteriaCount",
-  "netNewCount",
+  "companyOptionsJson",
   "outcome",
-  "requestedBatchSize",
-  "returnedCount",
-  "rowJson",
-  "runCompletedAt",
-  "runCreatedAt",
-  "runId",
-  "runNumber",
-  "runStatus",
+  "paginationJson",
+  "rowsJson",
+  "runJson",
 ] as const;
 
 const eligibilities: ReadonlySet<string> = new Set([
@@ -421,133 +407,319 @@ function readSignalScores(value: unknown): SourcingSignalScores {
   return value as unknown as SourcingSignalScores;
 }
 
+function hasKeys(
+  value: unknown,
+  keys: readonly string[],
+): value is Record<string, unknown> {
+  return (
+    isRecord(value) &&
+    Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.hasOwn(value, key))
+  );
+}
+
+function validCompanyToken(value: string): boolean {
+  if (value === "unknown") return true;
+  if (!value.startsWith("name:")) return false;
+  const name = value.slice(5);
+  return (
+    name.length > 0 &&
+    Array.from(name).length <= 300 &&
+    name.replace(/^ +| +$/gu, "") === name &&
+    !/[\u0000-\u001f\u007f]/u.test(name)
+  );
+}
+
+const resultRowKeys = [
+  "resultId",
+  "candidacyId",
+  "currentCompanyName",
+  "currentTitle",
+  "eligibility",
+  "fullName",
+  "fullyScored",
+  "headline",
+  "linkedinUrl",
+  "matchRank",
+  "matchScore",
+  "providerRank",
+  "rankingReason",
+  "signalScores",
+  "tier",
+  "evaluationKind",
+  "evaluatedScore",
+] as const;
+
 function readResultRow(value: unknown): SourcingRunResultRow {
   if (
-    !isRecord(value) ||
+    !hasKeys(value, resultRowKeys) ||
     typeof value.fullName !== "string" ||
-    typeof value.providerRank !== "number" ||
-    typeof value.matchRank !== "number" ||
+    !Number.isSafeInteger(value.providerRank) ||
+    (value.providerRank as number) < 1 ||
+    !Number.isSafeInteger(value.matchRank) ||
+    (value.matchRank as number) < 1 ||
     typeof value.eligibility !== "string" ||
-    !eligibilities.has(value.eligibility)
+    !eligibilities.has(value.eligibility) ||
+    typeof value.fullyScored !== "boolean"
   ) {
-    throw new Error("Invalid sourcing run result row.");
+    throw new Error("Invalid sourcing result row.");
   }
-  const candidacyId = readNullableUuid(value.candidacyId ?? null);
-  if (candidacyId === undefined) {
-    throw new Error("Invalid sourcing run result row.");
+  const resultId = readUuid(value.resultId);
+  const candidacyId = readNullableUuid(value.candidacyId);
+  if (
+    resultId === null ||
+    candidacyId === undefined ||
+    (value.currentCompanyName !== null &&
+      (typeof value.currentCompanyName !== "string" ||
+        value.currentCompanyName.length > 300)) ||
+    (value.currentTitle !== null && typeof value.currentTitle !== "string") ||
+    (value.headline !== null && typeof value.headline !== "string") ||
+    (value.linkedinUrl !== null && typeof value.linkedinUrl !== "string") ||
+    (value.matchScore !== null &&
+      (typeof value.matchScore !== "number" ||
+        !Number.isFinite(value.matchScore))) ||
+    (value.rankingReason !== null && typeof value.rankingReason !== "string")
+  ) {
+    throw new Error("Invalid sourcing result row.");
   }
-  if (value.matchScore !== null && typeof value.matchScore !== "number") {
-    throw new Error("Invalid sourcing run result row.");
+  const kind = value.evaluationKind;
+  const score = value.evaluatedScore;
+  const tier = value.tier;
+  if (
+    kind !== null &&
+    kind !== "judgement" &&
+    kind !== "deterministic" &&
+    kind !== "not_ranked"
+  )
+    throw new Error("Invalid sourcing evaluation kind.");
+  if (
+    (value.eligibility !== "eligible" && value.fullyScored) ||
+    (value.fullyScored && kind === null) ||
+    (!value.fullyScored &&
+      (kind !== null ||
+        score !== null ||
+        tier !== null ||
+        value.rankingReason !== null)) ||
+    (kind === "not_ranked" && (score !== null || tier !== null)) ||
+    ((kind === "judgement" || kind === "deterministic") &&
+      (typeof score !== "number" ||
+        !Number.isFinite(score) ||
+        score < 0 ||
+        score > 100 ||
+        !Number.isInteger(tier) ||
+        tier !== (score >= 80 ? 1 : score >= 50 ? 2 : 3)))
+  ) {
+    throw new Error("Invalid sourcing evaluation evidence.");
   }
-  if (value.tier !== null && typeof value.tier !== "number") {
-    throw new Error("Invalid sourcing run result row.");
-  }
-  if (value.rankingReason !== null && typeof value.rankingReason !== "string") {
-    throw new Error("Invalid sourcing run result row.");
-  }
-  if (typeof value.fullyScored !== "boolean") {
-    throw new Error("Invalid sourcing run result row.");
-  }
-  const signalScores = readSignalScores(value.signalScores);
   return Object.freeze({
+    resultId,
     candidacyId,
-    currentCompanyName:
-      typeof value.currentCompanyName === "string"
-        ? value.currentCompanyName
-        : null,
-    currentTitle:
-      typeof value.currentTitle === "string" ? value.currentTitle : null,
+    currentCompanyName: value.currentCompanyName as string | null,
+    currentTitle: value.currentTitle as string | null,
     eligibility: value.eligibility as SourcingRunResultRow["eligibility"],
+    evaluationKind: kind as SourcingRunResultRow["evaluationKind"],
+    evaluatedScore: score as number | null,
     fullName: value.fullName,
     fullyScored: value.fullyScored,
-    headline: typeof value.headline === "string" ? value.headline : null,
-    linkedinUrl:
-      typeof value.linkedinUrl === "string" ? value.linkedinUrl : null,
-    matchRank: value.matchRank,
-    matchScore: value.matchScore,
-    providerRank: value.providerRank,
-    rankingReason:
-      typeof value.rankingReason === "string" ? value.rankingReason : null,
-    signalScores,
-    tier: typeof value.tier === "number" ? value.tier : null,
+    headline: value.headline as string | null,
+    linkedinUrl: value.linkedinUrl as string | null,
+    matchRank: value.matchRank as number,
+    matchScore: value.matchScore as number | null,
+    providerRank: value.providerRank as number,
+    rankingReason: value.rankingReason as string | null,
+    signalScores: readSignalScores(value.signalScores),
+    tier: tier as number | null,
   });
 }
 
-function mapResultsPage(value: unknown): LoadSourcingRunResultsPagePortResult {
+const runSummaryKeys = [
+  "id",
+  "runNumber",
+  "status",
+  "batchSize",
+  "returnedCount",
+  "netNewCount",
+  "failureCode",
+  "createdAt",
+  "completedAt",
+  "eligibleCount",
+  "scoredCount",
+  "missingCount",
+  "evaluationJobId",
+  "judgementCriteriaCount",
+] as const;
+const paginationKeys = [
+  "page",
+  "pageSize",
+  "totalCount",
+  "totalPages",
+  "rangeStart",
+  "rangeEnd",
+  "hasPrevious",
+  "hasNext",
+] as const;
+
+function mapResultsPage(
+  value: unknown,
+  requestedPageSize: 25 | 50 | 100,
+  expectedRunId: string | null,
+): LoadSourcingRunResultsPagePortResult {
   const rows = exactRows(value, resultsPageKeys);
-  if (rows === null || rows.length === 0) {
-    throw new Error("Invalid sourcing run results page result.");
-  }
-  const first = rows[0]!;
+  if (rows === null || rows.length !== 1)
+    throw new Error("Invalid sourcing results envelope.");
+  const envelope = rows[0]!;
   if (
-    first.outcome === "actor_forbidden" ||
-    first.outcome === "role_not_found"
+    envelope.outcome === "actor_forbidden" ||
+    envelope.outcome === "role_not_found" ||
+    envelope.outcome === "run_not_found" ||
+    envelope.outcome === "no_completed_run"
   ) {
-    return Object.freeze({ outcome: first.outcome });
-  }
-  if (first.outcome === "no_completed_run") {
-    return Object.freeze({ outcome: "no_completed_run" as const });
-  }
-  if (first.outcome !== "loaded") {
-    throw new Error("Invalid sourcing run results page result.");
-  }
-  const runId = readUuid(first.runId);
-  const runCreatedAt = readTimestamp(first.runCreatedAt);
-  const latestEvaluationJobId = readNullableUuid(first.latestEvaluationJobId);
-  if (
-    runId === null ||
-    typeof first.runNumber !== "number" ||
-    typeof first.runStatus !== "string" ||
-    typeof first.requestedBatchSize !== "number" ||
-    typeof first.returnedCount !== "number" ||
-    typeof first.netNewCount !== "number" ||
-    typeof first.judgementCriteriaCount !== "number" ||
-    !Number.isSafeInteger(first.eligibleCount) ||
-    !Number.isSafeInteger(first.scoredCount) ||
-    !Number.isSafeInteger(first.missingCount) ||
-    latestEvaluationJobId === undefined ||
-    typeof first.hasPrevious !== "boolean" ||
-    typeof first.hasNext !== "boolean" ||
-    runCreatedAt === null
-  ) {
-    throw new Error("Invalid sourcing run results page result.");
-  }
-  const run: SourcingRunResultsPageRunSummary = Object.freeze({
-    batchSize: first.requestedBatchSize,
-    completedAt: readTimestamp(first.runCompletedAt),
-    createdAt: runCreatedAt,
-    failureCode:
-      typeof first.failureCode === "string" ? first.failureCode : null,
-    eligibleCount: first.eligibleCount as number,
-    scoredCount: first.scoredCount as number,
-    missingCount: first.missingCount as number,
-    evaluationJobId: latestEvaluationJobId,
-    id: runId,
-    judgementCriteriaCount: first.judgementCriteriaCount,
-    netNewCount: first.netNewCount,
-    returnedCount: first.returnedCount,
-    runNumber: first.runNumber,
-    status: first.runStatus,
-  });
-  const resultRows: SourcingRunResultRow[] = [];
-  for (const row of rows) {
     if (
-      row.outcome !== "loaded" ||
-      row.runId !== first.runId ||
-      row.hasPrevious !== first.hasPrevious ||
-      row.hasNext !== first.hasNext
-    ) {
-      throw new Error("Invalid sourcing run results page result.");
-    }
-    if (row.rowJson === null) continue;
-    resultRows.push(readResultRow(row.rowJson));
+      envelope.runJson !== null ||
+      envelope.rowsJson !== null ||
+      envelope.paginationJson !== null ||
+      envelope.companyOptionsJson !== null
+    )
+      throw new Error("Invalid sourcing results refusal.");
+    return Object.freeze({ outcome: envelope.outcome });
   }
+  if (
+    envelope.outcome !== "loaded" ||
+    !hasKeys(envelope.runJson, runSummaryKeys) ||
+    !hasKeys(envelope.paginationJson, paginationKeys) ||
+    !Array.isArray(envelope.rowsJson) ||
+    !Array.isArray(envelope.companyOptionsJson)
+  )
+    throw new Error("Invalid sourcing results envelope.");
+  const run = envelope.runJson;
+  const id = readUuid(run.id);
+  const evaluationJobId = readNullableUuid(run.evaluationJobId);
+  const createdAt = readTimestamp(run.createdAt);
+  const completedAt =
+    run.completedAt === null ? null : readTimestamp(run.completedAt);
+  if (
+    id === null ||
+    (expectedRunId !== null && id !== expectedRunId) ||
+    evaluationJobId === undefined ||
+    createdAt === null ||
+    (run.completedAt !== null && completedAt === null) ||
+    !Number.isSafeInteger(run.runNumber) ||
+    (run.status !== "completed" &&
+      run.status !== "evaluating" &&
+      run.status !== "failed") ||
+    !Number.isSafeInteger(run.batchSize) ||
+    !Number.isSafeInteger(run.returnedCount) ||
+    !Number.isSafeInteger(run.netNewCount) ||
+    !Number.isSafeInteger(run.eligibleCount) ||
+    !Number.isSafeInteger(run.scoredCount) ||
+    !Number.isSafeInteger(run.missingCount) ||
+    !Number.isSafeInteger(run.judgementCriteriaCount) ||
+    (run.runNumber as number) < 1 ||
+    (run.batchSize as number) < 1 ||
+    (run.returnedCount as number) < 0 ||
+    (run.netNewCount as number) < 0 ||
+    (run.eligibleCount as number) < 0 ||
+    (run.scoredCount as number) < 0 ||
+    (run.missingCount as number) < 0 ||
+    (run.scoredCount as number) + (run.missingCount as number) !==
+      run.eligibleCount ||
+    (run.failureCode !== null && typeof run.failureCode !== "string")
+  )
+    throw new Error("Invalid sourcing run summary.");
+  const pagination = envelope.paginationJson;
+  if (
+    !Number.isSafeInteger(pagination.page) ||
+    !Number.isSafeInteger(pagination.pageSize) ||
+    pagination.pageSize !== requestedPageSize ||
+    !Number.isSafeInteger(pagination.totalCount) ||
+    !Number.isSafeInteger(pagination.totalPages) ||
+    !Number.isSafeInteger(pagination.rangeStart) ||
+    !Number.isSafeInteger(pagination.rangeEnd) ||
+    typeof pagination.hasPrevious !== "boolean" ||
+    typeof pagination.hasNext !== "boolean"
+  )
+    throw new Error("Invalid sourcing pagination.");
+  const totalCount = pagination.totalCount as number;
+  const totalPages = pagination.totalPages as number;
+  const page = pagination.page as number;
+  const rangeStart = pagination.rangeStart as number;
+  const rangeEnd = pagination.rangeEnd as number;
+  if (
+    totalCount < 0 ||
+    totalCount > 500 ||
+    totalPages !== Math.ceil(totalCount / requestedPageSize) ||
+    page < 1 ||
+    page > Math.max(1, totalPages) ||
+    rangeStart !==
+      (totalCount === 0 ? 0 : (page - 1) * requestedPageSize + 1) ||
+    rangeEnd !== Math.min(page * requestedPageSize, totalCount) ||
+    pagination.hasPrevious !== page > 1 ||
+    pagination.hasNext !== page < totalPages ||
+    envelope.rowsJson.length !==
+      (totalCount === 0 ? 0 : rangeEnd - rangeStart + 1)
+  )
+    throw new Error("Invalid sourcing pagination.");
+  const resultRows = Object.freeze(envelope.rowsJson.map(readResultRow));
+  if (
+    new Set(resultRows.map((row) => row.resultId)).size !== resultRows.length ||
+    resultRows.some(
+      (row, index) =>
+        index > 0 &&
+        (row.matchRank < resultRows[index - 1]!.matchRank ||
+          (row.matchRank === resultRows[index - 1]!.matchRank &&
+            row.resultId <= resultRows[index - 1]!.resultId)),
+    )
+  )
+    throw new Error("Invalid sourcing result ordering.");
+  const seenOptions = new Set<string>();
+  if (envelope.companyOptionsJson.length > 500)
+    throw new Error("Invalid sourcing company options.");
+  const options = Object.freeze(
+    envelope.companyOptionsJson.map((option: unknown) => {
+      if (
+        !hasKeys(option, ["value", "label"]) ||
+        typeof option.value !== "string" ||
+        typeof option.label !== "string" ||
+        option.label.length < 1 ||
+        option.label.length > 300 ||
+        !validCompanyToken(option.value) ||
+        seenOptions.has(option.value)
+      )
+        throw new Error("Invalid sourcing company option.");
+      seenOptions.add(option.value);
+      return Object.freeze({ value: option.value, label: option.label });
+    }),
+  );
   return Object.freeze({
-    hasNext: first.hasNext,
-    hasPrevious: first.hasPrevious,
     outcome: "loaded" as const,
-    rows: Object.freeze(resultRows),
-    run,
+    rows: resultRows,
+    companyOptions: options,
+    pagination: Object.freeze({
+      page,
+      pageSize: requestedPageSize,
+      totalCount,
+      totalPages,
+      rangeStart,
+      rangeEnd,
+      hasPrevious: pagination.hasPrevious as boolean,
+      hasNext: pagination.hasNext as boolean,
+    }),
+    run: Object.freeze({
+      id,
+      runNumber: run.runNumber as number,
+      status: run.status,
+      batchSize: run.batchSize as number,
+      returnedCount: run.returnedCount as number,
+      netNewCount: run.netNewCount as number,
+      failureCode: run.failureCode as string | null,
+      createdAt,
+      completedAt,
+      eligibleCount: run.eligibleCount as number,
+      scoredCount: run.scoredCount as number,
+      missingCount: run.missingCount as number,
+      evaluationJobId,
+      judgementCriteriaCount: run.judgementCriteriaCount as number,
+    }),
   });
 }
 
@@ -816,130 +988,34 @@ export function createSourcingRunRepository(
         ].map(normalizeUuid);
         if (
           identifiers.some((value) => value === null) ||
-          !Number.isSafeInteger(command.limit) ||
-          command.limit < 1 ||
-          command.limit > 50 ||
-          (command.afterRank !== null && command.beforeRank !== null)
+          !Number.isSafeInteger(command.page) ||
+          command.page < 1 ||
+          command.page > 2_147_483_647 ||
+          (command.pageSize !== 25 &&
+            command.pageSize !== 50 &&
+            command.pageSize !== 100) ||
+          !["all", "1", "2", "3", "not_fully_scored"].includes(command.tier) ||
+          !["all", "80_plus", "50_to_80", "below_50"].includes(command.score) ||
+          (command.company !== null && !validCompanyToken(command.company))
         ) {
           return Object.freeze({ outcome: "role_not_found" as const });
         }
-        if (typeof command.runId === "string") {
-          const scopedRows = await execute`
-            select outcome, run_json as "runJson", row_json as "rowJson",
-              has_previous as "hasPrevious", has_next as "hasNext"
-            from private.load_sourcing_run_results_for_run_page(
-              ${identifiers[0]}::pg_catalog.uuid,
-              ${identifiers[1]}::pg_catalog.uuid,
-              ${identifiers[2]}::pg_catalog.uuid,
-              ${identifiers[3]}::pg_catalog.uuid,
-              ${command.afterRank}::pg_catalog.int4,
-              ${command.beforeRank}::pg_catalog.int4,
-              ${command.limit}::pg_catalog.int4
-            )`;
-          if (
-            !Array.isArray(scopedRows) ||
-            scopedRows.length === 0 ||
-            !isRecord(scopedRows[0])
-          )
-            throw new Error();
-          const first = scopedRows[0];
-          if (first.outcome === "actor_forbidden")
-            return Object.freeze({ outcome: "actor_forbidden" as const });
-          if (first.outcome === "run_not_found")
-            return Object.freeze({ outcome: "run_not_found" as const });
-          if (
-            first.outcome !== "loaded" ||
-            !isRecord(first.runJson) ||
-            typeof first.hasPrevious !== "boolean" ||
-            typeof first.hasNext !== "boolean"
-          )
-            throw new Error();
-          const run = first.runJson;
-          const runId = readUuid(run.id);
-          const createdAt = new Date(String(run.createdAt));
-          const completedAt =
-            run.completedAt === null ? null : new Date(String(run.completedAt));
-          const evaluationJobId = readNullableUuid(run.evaluationJobId);
-          if (
-            runId === null ||
-            runId !== identifiers[3] ||
-            !Number.isSafeInteger(run.runNumber) ||
-            typeof run.status !== "string" ||
-            !Number.isSafeInteger(run.batchSize) ||
-            !Number.isSafeInteger(run.returnedCount) ||
-            !Number.isSafeInteger(run.netNewCount) ||
-            !Number.isSafeInteger(run.judgementCriteriaCount) ||
-            !Number.isSafeInteger(run.eligibleCount) ||
-            !Number.isSafeInteger(run.scoredCount) ||
-            !Number.isSafeInteger(run.missingCount) ||
-            evaluationJobId === undefined ||
-            Number.isNaN(createdAt.getTime()) ||
-            (completedAt !== null && Number.isNaN(completedAt.getTime()))
-          )
-            throw new Error();
-          const resultRows: SourcingRunResultRow[] = [];
-          for (const raw of scopedRows) {
-            if (
-              !isRecord(raw) ||
-              raw.outcome !== "loaded" ||
-              !isRecord(raw.runJson) ||
-              raw.runJson.id !== run.id ||
-              raw.hasPrevious !== first.hasPrevious ||
-              raw.hasNext !== first.hasNext
-            )
-              throw new Error();
-            if (raw.rowJson !== null)
-              resultRows.push(readResultRow(raw.rowJson));
-          }
-          return Object.freeze({
-            outcome: "loaded" as const,
-            hasPrevious: first.hasPrevious,
-            hasNext: first.hasNext,
-            run: Object.freeze({
-              id: runId,
-              runNumber: run.runNumber as number,
-              status: run.status,
-              batchSize: run.batchSize as number,
-              returnedCount: run.returnedCount as number,
-              netNewCount: run.netNewCount as number,
-              judgementCriteriaCount: run.judgementCriteriaCount as number,
-              eligibleCount: run.eligibleCount as number,
-              scoredCount: run.scoredCount as number,
-              missingCount: run.missingCount as number,
-              evaluationJobId,
-              failureCode:
-                typeof run.failureCode === "string" ? run.failureCode : null,
-              createdAt,
-              completedAt,
-            }),
-            rows: Object.freeze(resultRows),
-          });
-        }
         const rows = await execute`
-          select outcome, run_id as "runId", run_number as "runNumber",
-            run_status as "runStatus",
-            requested_batch_size as "requestedBatchSize",
-            returned_count as "returnedCount",
-            net_new_count as "netNewCount", failure_code as "failureCode",
-            run_created_at as "runCreatedAt",
-            run_completed_at as "runCompletedAt",
-            judgement_criteria_count as "judgementCriteriaCount",
-            eligible_count as "eligibleCount",
-            scored_count as "scoredCount",
-            missing_count as "missingCount",
-            latest_evaluation_job_id as "latestEvaluationJobId",
-            row_json as "rowJson",
-            has_previous as "hasPrevious", has_next as "hasNext"
-          from private.load_sourcing_run_results_page(
+          select outcome, run_json as "runJson", rows_json as "rowsJson",
+            pagination_json as "paginationJson",
+            company_options_json as "companyOptionsJson"
+          from private.load_sourcing_run_results_filtered_page(
             ${identifiers[0]}::pg_catalog.uuid,
             ${identifiers[1]}::pg_catalog.uuid,
             ${identifiers[2]}::pg_catalog.uuid,
-            ${command.afterRank}::pg_catalog.int4,
-            ${command.beforeRank}::pg_catalog.int4,
-            ${command.limit}::pg_catalog.int4
-          )
-        `;
-        return mapResultsPage(rows);
+            ${identifiers[3] ?? null}::pg_catalog.uuid,
+            ${command.page}::pg_catalog.int4,
+            ${command.pageSize}::pg_catalog.int4,
+            ${command.company}::pg_catalog.text,
+            ${command.tier}::pg_catalog.text,
+            ${command.score}::pg_catalog.text
+          )`;
+        return mapResultsPage(rows, command.pageSize, identifiers[3] ?? null);
       } catch {
         throw createError();
       }

@@ -1,15 +1,23 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useTransition } from "react";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import type { Route } from "next";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { CircleAlertIcon, UsersIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Empty,
   EmptyDescription,
@@ -29,8 +37,13 @@ import {
 
 import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
 import type {
+  SourcingResultsPageQuery,
   SourcingResultsRowView,
   SourcingResultsView,
+} from "@/features/roles/sourcing-results-view-model";
+import {
+  sourcingResultsHref,
+  sourcingResultsQuerySignature,
 } from "@/features/roles/sourcing-results-view-model";
 import { candidateReviewHref } from "@/features/roles/scoped-review-query";
 import { requestSourcingRunRescoreAction } from "@/features/roles/sourcing-actions";
@@ -61,6 +74,7 @@ function eligibilityText(
   fullyScored: boolean,
 ): string {
   if (eligibility === "eligible" && runStatus === "evaluating") {
+    if (fullyScored) return t("results.status.scoredRunIncomplete");
     return t("results.status.scoring");
   }
   if (eligibility === "eligible" && runStatus === "failed") {
@@ -73,27 +87,29 @@ function eligibilityText(
   return t(`results.status.${eligibilityKeys[eligibility]}`);
 }
 
-function matchText(
-  t: Translate,
-  row: SourcingResultsRowView,
-  provisional: boolean,
-): string {
-  if (provisional) {
+function matchText(t: Translate, row: SourcingResultsRowView): string {
+  if (row.eligibility !== "eligible") return t("results.match.notJudged");
+  if (!row.fullyScored) {
     return row.matchScore === null
       ? t("results.match.provisionalNotRanked")
       : t("results.match.provisionalScore", {
-          score: Math.round(row.matchScore),
+          score: scoreText(row.matchScore),
         });
   }
-  return row.matchScore === null
+  return row.evaluatedScore === null
     ? t("results.match.notRanked")
-    : t("results.match.score", { score: Math.round(row.matchScore) });
+    : t("results.match.score", { score: scoreText(row.evaluatedScore) });
 }
 
-/** F13 (PRO-263). Why a row in a judged run has no tier: the pass is still
- * running, the row was never eligible to be judged, or its batch permanently
- * failed. Only the last is "not fully scored". A run with no judgement
- * criteria never shows these columns at all (see `hasJudgement`). */
+/** Stored scores have four decimal places; preserve threshold-neighbor values. */
+function scoreText(score: number): string {
+  return new Intl.NumberFormat("en", { maximumFractionDigits: 4 }).format(
+    score,
+  );
+}
+
+/** A row without saved Tier evidence may still be evaluating, may be
+ * ineligible, or may be missing a complete evaluation. */
 function unscoredKind(
   row: SourcingResultsRowView,
   runStatus: string,
@@ -108,7 +124,9 @@ function tierText(
   runStatus: string,
 ): string {
   return row.tier === null
-    ? t(`results.tier.${unscoredKind(row, runStatus)}`)
+    ? row.fullyScored && row.evaluationKind === "not_ranked"
+      ? t("results.match.notRanked")
+      : t(`results.tier.${unscoredKind(row, runStatus)}`)
     : t("results.tier.value", { tier: row.tier });
 }
 
@@ -168,120 +186,321 @@ function EmptyCard({
   );
 }
 
-function pageHref(
-  roleId: string,
-  runId: string,
-  rank: number,
-  direction: "after" | "before",
-) {
-  const param = direction === "after" ? "resultsAfter" : "resultsBefore";
-  return `/roles/${roleId}/sourcing?run=${runId}&${param}=${rank}` as const;
+function ResultsFilters({
+  query,
+  view,
+  navigate,
+  t,
+  busy,
+}: Readonly<{
+  query: SourcingResultsPageQuery;
+  view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
+  navigate: (next: SourcingResultsPageQuery) => void;
+  t: Translate;
+  busy: boolean;
+}>) {
+  const companyOptions = [...view.companyOptions];
+  if (
+    query.company !== null &&
+    !companyOptions.some((item) => item.value === query.company)
+  ) {
+    companyOptions.push({
+      value: query.company,
+      label: t("results.filters.unknownSelectedCompany"),
+    });
+  }
+  const change = (patch: Partial<SourcingResultsPageQuery>) =>
+    navigate({ ...query, ...patch, page: 1 });
+  const hasFilters =
+    query.company !== null || query.tier !== "all" || query.score !== "all";
+  const companyItems = [
+    { value: "all", label: t("results.filters.all") },
+    ...companyOptions.map((option) => ({
+      value: option.value,
+      label:
+        option.value === "unknown"
+          ? t("results.filters.companyNotRecorded")
+          : option.label,
+    })),
+  ];
+  const tierItems = [
+    { value: "all", label: t("results.filters.all") },
+    ...([1, 2, 3] as const).map((tier) => ({
+      value: String(tier),
+      label: t("results.tier.value", { tier }),
+    })),
+    { value: "not_fully_scored", label: t("results.tier.notFullyScored") },
+  ];
+  const scoreItems = [
+    { value: "all", label: t("results.filters.all") },
+    { value: "80_plus", label: t("results.filters.score80Plus") },
+    { value: "50_to_80", label: t("results.filters.score50To80") },
+    { value: "below_50", label: t("results.filters.scoreBelow50") },
+  ];
+  const pageSizeItems = ([25, 50, 100] as const).map((size) => ({
+    value: String(size),
+    label: String(size),
+  }));
+  return (
+    <div
+      className="flex flex-wrap items-end gap-3"
+      role="group"
+      aria-label={t("results.filters.title")}
+    >
+      <div className="min-w-40 flex-1 space-y-1 sm:max-w-64">
+        <label
+          className="type-label font-medium"
+          htmlFor="sourcing-results-company"
+        >
+          {t("results.filters.company")}
+        </label>
+        <Select
+          disabled={busy}
+          items={companyItems}
+          value={query.company ?? "all"}
+          onValueChange={(value) =>
+            change({ company: value === "all" ? null : value })
+          }
+        >
+          <SelectTrigger
+            className="w-full"
+            id="sourcing-results-company"
+            size="sm"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="start">
+            {companyItems.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="min-w-36 space-y-1">
+        <label
+          className="type-label font-medium"
+          htmlFor="sourcing-results-tier"
+        >
+          {t("results.filters.tier")}
+        </label>
+        <Select
+          disabled={busy}
+          items={tierItems}
+          value={query.tier}
+          onValueChange={(value) =>
+            change({ tier: value as SourcingResultsPageQuery["tier"] })
+          }
+        >
+          <SelectTrigger
+            className="w-full"
+            id="sourcing-results-tier"
+            size="sm"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="start">
+            {tierItems.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="min-w-40 space-y-1">
+        <label
+          className="type-label font-medium"
+          htmlFor="sourcing-results-score"
+        >
+          {t("results.filters.score")}
+        </label>
+        <Select
+          disabled={busy}
+          items={scoreItems}
+          value={query.score}
+          onValueChange={(value) =>
+            change({ score: value as SourcingResultsPageQuery["score"] })
+          }
+        >
+          <SelectTrigger
+            className="w-full"
+            id="sourcing-results-score"
+            size="sm"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="start">
+            {scoreItems.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="min-w-32 space-y-1">
+        <label
+          className="type-label font-medium"
+          htmlFor="sourcing-results-size"
+        >
+          {t("results.filters.pageSize")}
+        </label>
+        <Select
+          disabled={busy}
+          items={pageSizeItems}
+          value={String(query.pageSize)}
+          onValueChange={(value) =>
+            change({
+              pageSize: Number(value) as SourcingResultsPageQuery["pageSize"],
+            })
+          }
+        >
+          <SelectTrigger
+            className="w-full"
+            id="sourcing-results-size"
+            size="sm"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="start">
+            {pageSizeItems.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {hasFilters ? (
+        <Button
+          disabled={busy}
+          onClick={() => change({ company: null, tier: "all", score: "all" })}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          {t("results.filters.clear")}
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 function ResultsPagination({
-  hasNext,
-  hasPrevious,
-  roleId,
-  rows,
-  runId,
+  query,
+  view,
+  href,
+  navigate,
   t,
+  busy,
 }: Readonly<{
-  hasNext: boolean;
-  hasPrevious: boolean;
-  roleId: string;
-  rows: readonly SourcingResultsRowView[];
-  runId: string;
+  query: SourcingResultsPageQuery;
+  view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
+  href: (page: number) => string;
+  navigate: (next: SourcingResultsPageQuery) => void;
   t: Translate;
+  busy: boolean;
 }>) {
-  const firstRank = rows[0]?.matchRank;
-  const lastRank = rows.at(-1)?.matchRank;
-
+  const { pagination } = view;
+  const pageNumbers = Array.from(
+    { length: pagination.totalPages },
+    (_, index) => index + 1,
+  );
   return (
     <nav
-      aria-label={t("results.title")}
-      className="flex flex-wrap justify-end gap-2"
+      aria-label={t("results.pagination.label")}
+      className="flex flex-wrap items-center justify-between gap-3"
     >
-      <Button
-        aria-disabled={!hasPrevious || firstRank === undefined}
-        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-        nativeButton={false}
-        render={
+      <p className="type-caption text-muted-foreground" role="status">
+        {t("results.pagination.range", {
+          start: pagination.rangeStart,
+          end: pagination.rangeEnd,
+          total: pagination.totalCount,
+        })}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        {pagination.hasPrevious && !busy ? (
           <Link
-            href={
-              firstRank === undefined
-                ? `/roles/${roleId}/sourcing`
-                : pageHref(roleId, runId, firstRank, "before")
-            }
-            onClick={(event) => {
-              if (!hasPrevious || firstRank === undefined) {
-                event.preventDefault();
-              }
-            }}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+            href={href(pagination.page - 1) as Route}
             prefetch={false}
             scroll={false}
-          />
-        }
-        role="link"
-        size="sm"
-        variant="outline"
-      >
-        {t("results.pagination.previous")}
-      </Button>
-      <Button
-        aria-disabled={!hasNext || lastRank === undefined}
-        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-        nativeButton={false}
-        render={
+          >
+            {t("results.pagination.previous")}
+          </Link>
+        ) : (
+          <Button disabled size="sm" type="button" variant="outline">
+            {t("results.pagination.previous")}
+          </Button>
+        )}
+        <label className="type-label" htmlFor="sourcing-results-page">
+          {t("results.pagination.pageLabel")}
+        </label>
+        <Select
+          items={pageNumbers.map((page) => ({
+            value: String(page),
+            label: String(page),
+          }))}
+          value={String(pagination.page)}
+          disabled={pagination.totalPages === 0 || busy}
+          onValueChange={(value) => navigate({ ...query, page: Number(value) })}
+        >
+          <SelectTrigger id="sourcing-results-page" size="sm">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="start">
+            {pageNumbers.map((page) => (
+              <SelectItem key={page} value={String(page)}>
+                {page}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <span className="type-caption text-muted-foreground">
+          {t("results.pagination.ofPages", { pages: pagination.totalPages })}
+        </span>
+        {pagination.hasNext && !busy ? (
           <Link
-            href={
-              lastRank === undefined
-                ? `/roles/${roleId}/sourcing`
-                : pageHref(roleId, runId, lastRank, "after")
-            }
-            onClick={(event) => {
-              if (!hasNext || lastRank === undefined) {
-                event.preventDefault();
-              }
-            }}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+            href={href(pagination.page + 1) as Route}
             prefetch={false}
             scroll={false}
-          />
-        }
-        role="link"
-        size="sm"
-        variant="outline"
-      >
-        {t("results.pagination.next")}
-      </Button>
+          >
+            {t("results.pagination.next")}
+          </Link>
+        ) : (
+          <Button disabled size="sm" type="button" variant="outline">
+            {t("results.pagination.next")}
+          </Button>
+        )}
+      </div>
     </nav>
   );
 }
 
 function ResultsTable({
-  roleId,
+  query,
+  navigate,
+  href,
   t,
   view,
+  busy,
 }: Readonly<{
-  roleId: string;
+  query: SourcingResultsPageQuery;
+  navigate: (next: SourcingResultsPageQuery) => void;
+  href: (page: number) => string;
   t: Translate;
   view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
+  busy: boolean;
 }>) {
-  if (view.rows.length === 0) {
-    return (
-      <EmptyCard
-        description={t("results.emptyAfterRunDescription")}
-        title={t("results.emptyAfterRunTitle")}
-      />
-    );
-  }
-
-  // F13 (PRO-263): the Tier and Reason columns only make sense for a run
-  // whose pinned version actually carries a judgement criterion -- most
-  // runs never do, and this run-level flag is the same for every row.
+  // Judgement-only reasons are absent in signal-only runs; deterministic Tier
+  // is still real saved evaluation evidence and remains visible.
   const hasJudgement = view.run.judgementCriteriaCount > 0;
 
   return (
-    <div className="@container/results min-w-0 space-y-3">
+    <div aria-busy={busy} className="@container/results min-w-0 space-y-3">
       <p className="type-caption text-muted-foreground">
         {t("results.summary", {
           netNewCount: view.run.netNewCount,
@@ -290,92 +509,132 @@ function ResultsTable({
         })}
         {view.run.status === "evaluating" ? t("results.scoringNote") : null}
       </p>
-      <Table className="block table-fixed @2xl/results:table" role="table">
-        <TableCaption className="sr-only">
-          {t("results.caption", { returnedCount: view.run.returnedCount })}
-        </TableCaption>
-        <TableHeader
-          className="sr-only @2xl/results:not-sr-only @2xl/results:table-header-group"
-          role="rowgroup"
+      <ResultsFilters
+        busy={busy}
+        query={query}
+        view={view}
+        navigate={navigate}
+        t={t}
+      />
+      {view.rows.length === 0 ? (
+        <EmptyCard
+          description={
+            view.pagination.totalCount === 0 &&
+            (query.company !== null ||
+              query.tier !== "all" ||
+              query.score !== "all")
+              ? t("results.filters.noMatchesDescription")
+              : t("results.emptyAfterRunDescription")
+          }
+          title={
+            view.pagination.totalCount === 0 &&
+            (query.company !== null ||
+              query.tier !== "all" ||
+              query.score !== "all")
+              ? t("results.filters.noMatchesTitle")
+              : t("results.emptyAfterRunTitle")
+          }
+        />
+      ) : (
+        <Table
+          className="block @2xl/results:table @2xl/results:min-w-[1080px] @2xl/results:table-auto"
+          role="table"
+          scrollRegionLabel={t("results.tableScrollLabel")}
         >
-          <TableRow role="row">
-            <TableHead className="w-1/3" role="columnheader" scope="col">
-              {t("results.columns.candidate")}
-            </TableHead>
-            <TableHead role="columnheader" scope="col">
-              {t("results.columns.currentRole")}
-            </TableHead>
-            <TableHead role="columnheader" scope="col">
-              {t("results.columns.match")}
-            </TableHead>
-            {hasJudgement ? (
+          <TableCaption className="sr-only">
+            {t("results.caption", { returnedCount: view.run.returnedCount })}
+          </TableCaption>
+          <TableHeader
+            className="sr-only @2xl/results:not-sr-only @2xl/results:table-header-group"
+            role="rowgroup"
+          >
+            <TableRow role="row">
+              <TableHead
+                className="w-[20%] min-w-44 whitespace-normal"
+                role="columnheader"
+                scope="col"
+              >
+                {t("results.columns.candidate")}
+              </TableHead>
               <TableHead role="columnheader" scope="col">
+                {t("results.columns.currentRole")}
+              </TableHead>
+              <TableHead role="columnheader" scope="col">
+                {t("results.columns.match")}
+              </TableHead>
+              <TableHead
+                className="min-w-20 whitespace-normal"
+                role="columnheader"
+                scope="col"
+              >
                 {t("results.columns.tier")}
               </TableHead>
-            ) : null}
-            {hasJudgement ? (
-              <TableHead role="columnheader" scope="col">
-                {t("results.columns.reason")}
-              </TableHead>
-            ) : null}
-            <TableHead role="columnheader" scope="col">
-              {t("results.columns.trajectory")}
-            </TableHead>
-            <TableHead role="columnheader" scope="col">
-              {t("results.columns.tenure")}
-            </TableHead>
-            <TableHead role="columnheader" scope="col">
-              {t("results.columns.status")}
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody
-          className="block @2xl/results:table-row-group"
-          role="rowgroup"
-        >
-          {view.rows.map((row) => {
-            return (
-              <TableRow
-                className="block py-3 @2xl/results:table-row @2xl/results:py-0"
-                key={row.matchRank}
-                role="row"
+              {hasJudgement ? (
+                <TableHead role="columnheader" scope="col">
+                  {t("results.columns.reason")}
+                </TableHead>
+              ) : null}
+              <TableHead
+                className="min-w-36 whitespace-normal"
+                role="columnheader"
+                scope="col"
               >
-                <TableCell
-                  className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
-                  role="cell"
+                {t("results.columns.trajectory")}
+              </TableHead>
+              <TableHead
+                className="min-w-28 whitespace-normal"
+                role="columnheader"
+                scope="col"
+              >
+                {t("results.columns.tenure")}
+              </TableHead>
+              <TableHead role="columnheader" scope="col">
+                {t("results.columns.status")}
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody
+            className="block @2xl/results:table-row-group"
+            role="rowgroup"
+          >
+            {view.rows.map((row) => {
+              return (
+                <TableRow
+                  className="block py-3 @2xl/results:table-row @2xl/results:py-0"
+                  key={row.resultId}
+                  role="row"
                 >
-                  <p className="font-medium">{row.fullName}</p>
-                  {row.linkedinUrl === null ? null : (
-                    <a
-                      className="type-caption text-muted-foreground underline underline-offset-2"
-                      href={row.linkedinUrl}
-                      rel="noreferrer"
-                      target="_blank"
-                    >
-                      {t("results.linkedinLink", { name: row.fullName })}
-                    </a>
-                  )}
-                </TableCell>
-                <TableCell
-                  className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
-                  role="cell"
-                >
-                  {currentRoleText(row) ?? t("results.noCurrentRole")}
-                </TableCell>
-                <TableCell
-                  className="block whitespace-normal @2xl/results:table-cell"
-                  role="cell"
-                >
-                  <span className="sr-only @2xl/results:hidden">
-                    {t("results.columns.match")}
-                  </span>
-                  {matchText(
-                    t,
-                    row,
-                    hasJudgement && view.run.status !== "completed",
-                  )}
-                </TableCell>
-                {hasJudgement ? (
+                  <TableCell
+                    className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
+                    role="cell"
+                  >
+                    <p className="font-medium">{row.fullName}</p>
+                    {row.linkedinUrl === null ? null : (
+                      <a
+                        className="type-caption text-muted-foreground underline underline-offset-2"
+                        href={row.linkedinUrl}
+                        rel="noreferrer"
+                        target="_blank"
+                      >
+                        {t("results.linkedinLink", { name: row.fullName })}
+                      </a>
+                    )}
+                  </TableCell>
+                  <TableCell
+                    className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
+                    role="cell"
+                  >
+                    {currentRoleText(row) ?? t("results.noCurrentRole")}
+                  </TableCell>
+                  <TableCell
+                    className="block whitespace-normal @2xl/results:table-cell"
+                    role="cell"
+                  >
+                    <span className="sr-only @2xl/results:hidden">
+                      {t("results.columns.match")}
+                    </span>
+                    {matchText(t, row)}
+                  </TableCell>
                   <TableCell
                     className="block whitespace-normal @2xl/results:table-cell"
                     role="cell"
@@ -385,61 +644,61 @@ function ResultsTable({
                     </span>
                     {tierText(t, row, view.run.status)}
                   </TableCell>
-                ) : null}
-                {hasJudgement ? (
+                  {hasJudgement ? (
+                    <TableCell
+                      className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
+                      role="cell"
+                    >
+                      <span className="sr-only @2xl/results:hidden">
+                        {t("results.columns.reason")}
+                      </span>
+                      {reasonText(t, row, view.run.status)}
+                    </TableCell>
+                  ) : null}
                   <TableCell
-                    className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
+                    className="block whitespace-normal @2xl/results:table-cell"
                     role="cell"
                   >
                     <span className="sr-only @2xl/results:hidden">
-                      {t("results.columns.reason")}
+                      {t("results.columns.trajectory")}
                     </span>
-                    {reasonText(t, row, view.run.status)}
+                    {trajectoryText(t, row)}
                   </TableCell>
-                ) : null}
-                <TableCell
-                  className="block whitespace-normal @2xl/results:table-cell"
-                  role="cell"
-                >
-                  <span className="sr-only @2xl/results:hidden">
-                    {t("results.columns.trajectory")}
-                  </span>
-                  {trajectoryText(t, row)}
-                </TableCell>
-                <TableCell
-                  className="block whitespace-normal @2xl/results:table-cell"
-                  role="cell"
-                >
-                  <span className="sr-only @2xl/results:hidden">
-                    {t("results.columns.tenure")}
-                  </span>
-                  {tenureText(t, row)}
-                </TableCell>
-                <TableCell
-                  className="block whitespace-normal @2xl/results:table-cell"
-                  role="cell"
-                >
-                  <span className="sr-only @2xl/results:hidden">
-                    {t("results.columns.status")}
-                  </span>
-                  {eligibilityText(
-                    t,
-                    row.eligibility,
-                    view.run.status,
-                    row.fullyScored,
-                  )}
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
+                  <TableCell
+                    className="block whitespace-normal @2xl/results:table-cell"
+                    role="cell"
+                  >
+                    <span className="sr-only @2xl/results:hidden">
+                      {t("results.columns.tenure")}
+                    </span>
+                    {tenureText(t, row)}
+                  </TableCell>
+                  <TableCell
+                    className="block whitespace-normal @2xl/results:table-cell"
+                    role="cell"
+                  >
+                    <span className="sr-only @2xl/results:hidden">
+                      {t("results.columns.status")}
+                    </span>
+                    {eligibilityText(
+                      t,
+                      row.eligibility,
+                      view.run.status,
+                      row.fullyScored,
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
       <ResultsPagination
-        hasNext={view.hasNext}
-        hasPrevious={view.hasPrevious}
-        roleId={roleId}
-        runId={view.run.id}
-        rows={view.rows}
+        busy={busy}
+        href={href}
+        navigate={navigate}
+        query={query}
+        view={view}
         t={t}
       />
     </div>
@@ -447,17 +706,29 @@ function ResultsTable({
 }
 
 /**
- * F6's candidates table: the newest completed `crust_search` run's summary
- * and up to fifty rows in provider order, independently of the strategy and
- * Run controls above it -- a failed read here shows its own unavailable
- * state rather than taking the whole tab down.
+ * The selected run's summary and one stable, server-filtered result page,
+ * independently of the strategy and Run controls above it. A failed read
+ * shows its own unavailable state.
  */
 export function SourcingResults({
   data,
   roleId,
-}: Readonly<{ data: SourcingResultsData; roleId: string }>) {
+  query,
+  querySignature,
+}: Readonly<{
+  data: SourcingResultsData;
+  roleId: string;
+  query: SourcingResultsPageQuery;
+  querySignature: string;
+}>) {
   const t = useTranslations("Product.Role.sourcing");
   const router = useRouter();
+  const [navigationPending, startNavigation] = useTransition();
+  const liveSearchParams = useSearchParams();
+  const currentSearch = liveSearchParams?.toString() ?? "";
+  const liveSignature = sourcingResultsQuerySignature(
+    new URLSearchParams(currentSearch),
+  );
   const [rescoreState, rescoreAction, rescorePending] = useActionState(
     (previousState: SourcingRescoreActionState, formData: FormData) => {
       formData.set("idempotencyKey", crypto.randomUUID());
@@ -474,6 +745,44 @@ export function SourcingResults({
     loadedRun?.id === rescoreState.runId &&
     loadedRun.status === "failed" &&
     loadedRun.evaluationJobId === rescoreState.expectedEvaluationJobId;
+
+  const loadedView =
+    data.status === "ready" && data.view.outcome === "loaded"
+      ? data.view
+      : null;
+  const navigate = (next: SourcingResultsPageQuery) => {
+    if (loadedView === null) return;
+    startNavigation(() =>
+      router.push(
+        sourcingResultsHref(
+          roleId,
+          currentSearch,
+          next,
+          loadedView.run.id,
+        ) as Route,
+        { scroll: false },
+      ),
+    );
+  };
+
+  useEffect(() => {
+    if (loadedView === null || liveSignature !== querySignature) return;
+    const canonical = sourcingResultsHref(roleId, currentSearch, {
+      ...query,
+      page: loadedView.pagination.page,
+    });
+    const current = `/roles/${roleId}/sourcing${currentSearch ? `?${currentSearch}` : ""}`;
+    if (canonical !== current)
+      router.replace(canonical as Route, { scroll: false });
+  }, [
+    currentSearch,
+    liveSignature,
+    loadedView,
+    query,
+    querySignature,
+    roleId,
+    router,
+  ]);
 
   useEffect(() => {
     if (loadedRun?.status !== "evaluating" && !queuedRepairAwaitingRead) return;
@@ -508,9 +817,22 @@ export function SourcingResults({
         />
       ) : (
         <div className="flex flex-col gap-4">
-          <ResultsTable roleId={roleId} t={t} view={data.view} />
-          {data.view.run.judgementCriteriaCount > 0 &&
-          data.view.run.eligibleCount > 0 ? (
+          <ResultsTable
+            busy={navigationPending}
+            href={(page) =>
+              sourcingResultsHref(
+                roleId,
+                currentSearch,
+                { ...query, page },
+                loadedView!.run.id,
+              )
+            }
+            navigate={navigate}
+            query={query}
+            t={t}
+            view={data.view}
+          />
+          {data.view.run.eligibleCount > 0 ? (
             <p className="px-4 text-sm text-muted-foreground">
               {t("results.scoredCount", {
                 scored: data.view.run.scoredCount,

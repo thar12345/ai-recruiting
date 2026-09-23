@@ -914,6 +914,23 @@ function fixtureNormalizedRow(
   };
 }
 
+/** Browser expectations use the same pure, pinned scorer as worker settlement. */
+export function scoreSourcingFixtureRows(
+  specInput: unknown,
+  rows: readonly SourcingRunResultFixtureRow[],
+) {
+  const spec = sourcingSearchSpecSchema.parse(specInput);
+  const normalizedRows = rows.map((row) => fixtureNormalizedRow(row));
+  return scoreSourcingRunRows(
+    spec,
+    normalizedRows.map((row) => ({
+      profileJson: row.profileJson as Record<string, unknown>,
+      providerRank: row.providerRank as number,
+    })),
+    { asOfDateUtc: new Date().toISOString().slice(0, 10) },
+  );
+}
+
 /**
  * F6. Claim the newest run the real Run button just queued, persist its
  * result rows and complete it through the exact worker-only doors
@@ -950,16 +967,8 @@ export async function settleQueuedSourcingRun(
       // F7 (PRO-257): the real, pure scorer -- not a fixture approximation --
       // ranks every row against the run's own pinned spec before persisting,
       // exactly as `runSourcingRun` does in production.
-      const spec = sourcingSearchSpecSchema.parse(specJson);
       const normalizedRows = rows.map((row) => fixtureNormalizedRow(row));
-      const scores = scoreSourcingRunRows(
-        spec,
-        normalizedRows.map((row) => ({
-          profileJson: row.profileJson as Record<string, unknown>,
-          providerRank: row.providerRank as number,
-        })),
-        { asOfDateUtc: new Date().toISOString().slice(0, 10) },
-      );
+      const scores = scoreSourcingFixtureRows(specJson, rows);
       const scoreByProviderRank = new Map(
         scores.map((score) => [score.providerRank, score]),
       );
