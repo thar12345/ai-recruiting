@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 
+import type { SourcingRunScoredRow } from "@provena/application";
+
 import {
   sourcingCanaryCases,
   type SourcingCanaryCaseId,
@@ -8,10 +10,208 @@ import {
   type SourcingCanaryPreflight,
 } from "./sourcing-canary-core.js";
 import {
+  createCanaryRunEvaluationPort,
   evidenceContents,
   runSourcingCanaryCli,
   sourcingCanarySyntheticInputs,
 } from "./sourcing-canary.js";
+
+const judgementPrompt = {
+  capability: "sourcing_profile_judgement" as const,
+  id: "00000000-0000-4000-8000-000000000105",
+  model: "gpt-5.6-luna",
+  outputSchema: {},
+  promptTemplate: "Stored synthetic prompt",
+  schemaHash: "schema-hash",
+  templateHash: "template-hash",
+  version: 1,
+};
+
+function canaryEvaluationFixture() {
+  const ids = [
+    "00000000-0000-4000-8000-000000000101",
+    "00000000-0000-4000-8000-000000000102",
+  ];
+  const port = createCanaryRunEvaluationPort(
+    "00000000-0000-4000-8000-000000000103",
+    "00000000-0000-4000-8000-000000000104",
+    [
+      {
+        strategyCriterionId: "00000000-0000-4000-8000-000000000106",
+        text: "Relevant experience",
+        weight: "high",
+      },
+    ],
+    [
+      ids.map((id) => ({
+        id,
+        row: {
+          profileJson: { fullName: "Synthetic Person" },
+          signalScores: {
+            schemaVersion: 1,
+            criteria: [],
+            judgementPending: 1,
+            facts: {
+              tenure: {
+                averageMonths: null,
+                currentMonths: null,
+                employers: 0,
+              },
+              trajectory: { label: "unknown", promotions: 0, spanMonths: null },
+            },
+          },
+        } as unknown as SourcingRunScoredRow,
+      })),
+    ],
+    judgementPrompt,
+  );
+  return { ids, port };
+}
+
+it("the offline judgement port retains valid partial rows and retries only missing profiles", async () => {
+  const { ids, port } = canaryEvaluationFixture();
+  const jobId = "00000000-0000-4000-8000-000000000103";
+  const first = await port.beginSourcingJudgementBatch({
+    batchIndex: 0,
+    jobId,
+  });
+  assert.equal(first.outcome, "claimed");
+  if (first.outcome !== "claimed") return;
+  assert.equal(first.attemptNumber, 1);
+  assert.equal(
+    (await port.beginSourcingJudgementBatch({ batchIndex: 0, jobId })).outcome,
+    "busy",
+  );
+  const firstSettlement = {
+    aiRunId: first.aiRunId,
+    batchIndex: 0,
+    claimToken: first.claimToken,
+    costMinor: 0,
+    diagnostics: {
+      expectedCount: 2,
+      validCount: 1,
+      missingCount: 1,
+      invalidCount: 1,
+      reasons: { invalid_profile_shape: 1 },
+    },
+    errorCode: "sourcing_profile_judgement_output_invalid" as const,
+    inputTokenCount: 10,
+    jobId,
+    outputTokenCount: 5,
+    retryable: true,
+    rows: [
+      {
+        resultId: ids[0]!,
+        score: 80,
+        tier: 1,
+        rankingReason: "Relevant experience",
+        thresholdsVersion: 1,
+        assessments: [],
+      },
+    ],
+  };
+  assert.deepEqual(await port.settleSourcingJudgementBatch(firstSettlement), {
+    outcome: "settled",
+    scoredCount: 1,
+  });
+  assert.equal(
+    (await port.finalizeSourcingRunEvaluation(jobId)).outcome,
+    "failed",
+  );
+  assert.deepEqual(await port.settleSourcingJudgementBatch(firstSettlement), {
+    outcome: "replayed",
+    scoredCount: 1,
+  });
+  const second = await port.beginSourcingJudgementBatch({
+    batchIndex: 0,
+    jobId,
+  });
+  assert.equal(second.outcome, "claimed");
+  if (second.outcome !== "claimed") return;
+  assert.equal(second.attemptNumber, 2);
+  assert.deepEqual(
+    second.rows.map((row) => row.resultId),
+    [ids[1]],
+  );
+  assert.deepEqual(
+    await port.settleSourcingJudgementBatch({
+      ...firstSettlement,
+      aiRunId: second.aiRunId,
+      claimToken: second.claimToken,
+      diagnostics: {
+        expectedCount: 1,
+        validCount: 1,
+        missingCount: 0,
+        invalidCount: 0,
+        reasons: {},
+      },
+      errorCode: null,
+      rows: [{ ...firstSettlement.rows[0]!, resultId: ids[1]! }],
+    }),
+    { outcome: "settled", scoredCount: 1 },
+  );
+  assert.equal(
+    (await port.finalizeSourcingRunEvaluation(jobId)).outcome,
+    "completed",
+  );
+  assert.equal(
+    (await port.beginSourcingJudgementBatch({ batchIndex: 0, jobId })).outcome,
+    "already_scored",
+  );
+});
+
+it("the offline judgement port fences stale claims and caps paid attempts at three", async () => {
+  const { port } = canaryEvaluationFixture();
+  const jobId = "00000000-0000-4000-8000-000000000103";
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const claim = await port.beginSourcingJudgementBatch({
+      batchIndex: 0,
+      jobId,
+    });
+    assert.equal(claim.outcome, "claimed");
+    if (claim.outcome !== "claimed") return;
+    assert.equal(claim.attemptNumber, attempt);
+    const refused = {
+      aiRunId: claim.aiRunId,
+      batchIndex: 0,
+      claimToken: claim.claimToken,
+      costMinor: 0,
+      diagnostics: {
+        expectedCount: 2,
+        validCount: 0,
+        missingCount: 2,
+        invalidCount: 0,
+        reasons: {},
+      },
+      errorCode: "provider_timeout" as const,
+      inputTokenCount: 0,
+      jobId,
+      outputTokenCount: 0,
+      retryable: true,
+      rows: [],
+    };
+    assert.deepEqual(
+      await port.settleSourcingJudgementBatch({
+        ...refused,
+        claimToken: "stale-token",
+      }),
+      { outcome: "stale", scoredCount: null },
+    );
+    assert.deepEqual(await port.settleSourcingJudgementBatch(refused), {
+      outcome: "settled",
+      scoredCount: 0,
+    });
+  }
+  assert.equal(
+    (await port.beginSourcingJudgementBatch({ batchIndex: 0, jobId })).outcome,
+    "retry_exhausted",
+  );
+  assert.equal(
+    (await port.finalizeSourcingRunEvaluation(jobId)).outcome,
+    "failed",
+  );
+  assert.equal(port.settlements().length, 3);
+});
 
 const commit = "c".repeat(40);
 const authorizedArguments = [

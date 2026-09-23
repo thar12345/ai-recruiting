@@ -65,10 +65,10 @@ describe("schema compatibility", () => {
     // revision itself.
     // PRO-295 adds the activation command/read and replaces the run and
     // worker settlement doors. Both runtimes now require this head revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20260923041845");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923041845");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923041845");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923041845");
+    expect(MAX_SCHEMA_REVISION).toBe("20260923073824");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923073824");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923073824");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923073824");
   });
   it.each([
     {

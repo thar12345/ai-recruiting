@@ -850,6 +850,7 @@
             "providerResponseInvalid": "The search provider's answer couldn't be used.",
             "sourcingSearchOutcomeUnknown": "The search's outcome couldn't be confirmed.",
             "sourcingRunSpecInvalid": "The strategy couldn't be compiled into a search.",
+            "sourcingScoringIncomplete": "Candidate scoring did not finish. Review the saved results and retry scoring there.",
             "roleInactive": "This search stopped because its Role is no longer active. Review the Role state before requesting another search.",
             "workflowRetriesExhausted": "The search couldn't be reached.",
             "unknown": "The search could not finish."
@@ -876,6 +877,21 @@
           "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
           "summary": "Run {runNumber, number} · {returnedCount, number} returned · {netNewCount, number} new",
           "scoringNote": " · Scoring candidates…",
+          "scoredCount": "{scored, number} of {eligible, number} candidates fully scored",
+          "incomplete": {
+            "title": "Scoring incomplete",
+            "description": "Some candidates have no saved evaluation. Review and publishing stay closed until this run is fully scored.",
+            "retry": "Retry scoring",
+            "errors": {
+              "invalid-request": "Reload this run and try again.",
+              "not-found": "This run is no longer available.",
+              "conflict": "This run changed. Reload it before retrying.",
+              "run-active": "Scoring is already running for this Role.",
+              "source-unavailable": "The saved source needed for this run is unavailable.",
+              "not-repairable": "This run cannot be retried.",
+              "unavailable": "Scoring could not be queued. Try again."
+            }
+          },
           "columns": {
             "candidate": "Candidate",
             "currentRole": "Current role",
@@ -888,7 +904,9 @@
           },
           "match": {
             "score": "{score, number}",
-            "notRanked": "Not ranked"
+            "notRanked": "Not ranked",
+            "provisionalScore": "{score, number} · signal-only, scoring incomplete",
+            "provisionalNotRanked": "Not ranked · scoring incomplete"
           },
           "tier": {
             "value": "Tier {tier, number}",
@@ -914,6 +932,9 @@
           },
           "status": {
             "eligible": "Ready to publish",
+            "scoring": "Scoring…",
+            "scoredRunIncomplete": "Scored — run incomplete",
+            "scoringIncomplete": "Scoring incomplete",
             "duplicate": "Already a candidacy",
             "suppressed": "Suppressed",
             "recentContact": "Recently contacted",
@@ -1014,6 +1035,8 @@
           "description": "Provider facts, deterministic signals and model judgement are shown separately.",
           "judgement": "Model judgement",
           "judgementUnavailable": "No model judgement was stored for this result. That does not mean the candidate is a poor fit.",
+          "notRanked": "The saved criteria could not produce a score. This candidate was not ranked.",
+          "signalOnly": "Ranked from saved, deterministic signals. No model judgement was needed.",
           "signalScore": "The stored blended match score is {score, number}.",
           "signals": "Deterministic signals",
           "signalsUnavailable": "No final match score was stored.",
@@ -1068,6 +1091,7 @@
           "schoolLocation": "Location: {location}",
           "shortenedText": "Saved source text was shortened by Provena.",
           "tierScore": "{score, number} · Tier {tier, number}",
+          "notRanked": "Not ranked",
           "unknownCompany": "Company not recorded",
           "unknownEnd": "End date not recorded",
           "unknownTitle": "Title not recorded",
@@ -1844,7 +1868,8 @@
         "exclusions": {
           "suppressed": "Suppressed at this Company",
           "alreadyPublished": "Already published",
-          "notReady": "No longer in the Ready pool"
+          "notReady": "No longer in the Ready pool",
+          "scoringIncomplete": "Scoring incomplete for the approval's Sourcing run"
         },
         "dismissBatch": "Dismiss summary",
         "dismissedSuccess": "Summary dismissed. The batch and its exclusions remain in Batches.",
@@ -1960,8 +1985,10 @@
           "afterLaunch": "Publishing starts {count, plural, one {this candidate} other {these # candidates}} as pending enrichment and queues paid contact enrichment. It does not itself send email. Sending still requires a verified email, an active campaign, sending enabled, and the configured hours and daily limits.",
           "candidateMeta": "{title} at {company}",
           "tier": "Tier {tier, number}",
+          "notRanked": "Not ranked",
           "otherRole": "Also in {role}’s campaign",
           "suppressed": "Suppressed — cannot be published",
+          "scoringIncomplete": "Scoring incomplete — cannot be published",
           "suppressedBy": "Added by {name} · {date} · {reason}",
           "memberUnavailable": "Member name unavailable",
           "reasonUnavailable": "Suppression reason unavailable",

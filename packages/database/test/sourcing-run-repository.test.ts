@@ -297,13 +297,17 @@ describe("loadSourcingRunResultsPage", () => {
     const { port } = repository([
       {
         failureCode: null,
+        eligibleCount: 1,
         hasNext: false,
         hasPrevious: false,
         judgementCriteriaCount: 1,
+        latestEvaluationJobId: ids.job,
+        missingCount: 0,
         netNewCount: 1,
         outcome: "loaded",
         requestedBatchSize: 300,
         returnedCount: 1,
+        scoredCount: 1,
         rowJson: {
           candidacyId: null,
           currentCompanyName: "Ramp",
@@ -363,13 +367,17 @@ describe("loadSourcingRunResultsPage", () => {
     const { port } = repository([
       {
         failureCode: null,
+        eligibleCount: 0,
         hasNext: false,
         hasPrevious: false,
         judgementCriteriaCount: 0,
+        latestEvaluationJobId: ids.job,
+        missingCount: 0,
         netNewCount: 0,
         outcome: "loaded",
         requestedBatchSize: 300,
         returnedCount: 0,
+        scoredCount: 0,
         rowJson: null,
         runCompletedAt: new Date("2026-09-18T00:12:00.000Z"),
         runCreatedAt: new Date("2026-09-18T00:11:00.000Z"),
@@ -386,13 +394,17 @@ describe("loadSourcingRunResultsPage", () => {
     const { port } = repository([
       {
         failureCode: null,
+        eligibleCount: null,
         hasNext: null,
         hasPrevious: null,
         judgementCriteriaCount: null,
+        latestEvaluationJobId: null,
+        missingCount: null,
         netNewCount: null,
         outcome: "no_completed_run",
         requestedBatchSize: null,
         returnedCount: null,
+        scoredCount: null,
         rowJson: null,
         runCompletedAt: null,
         runCreatedAt: null,
