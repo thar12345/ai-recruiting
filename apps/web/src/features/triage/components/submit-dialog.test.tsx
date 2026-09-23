@@ -866,6 +866,20 @@ describe("what goes with it and the press (flows S3, S7–S10)", () => {
     expect(props.onSettled).not.toHaveBeenCalled();
   });
 
+  it("names a client Pass refusal and keeps the submission note", async () => {
+    actions.submitFromTriageAction.mockResolvedValue({
+      code: "client_passed_for_role",
+      status: "error",
+    });
+    const { dialog } = await readyDialog();
+    fireEvent.click(submitButton(dialog));
+    expect(
+      await within(dialog).findByText("Warp passed on Dana for this Role."),
+    ).toBeVisible();
+    expect(note(dialog)).toHaveValue(draftA.text);
+    expect(props.onSettled).not.toHaveBeenCalled();
+  });
+
   it("keeps the note and drops a spent draft before submitting again", async () => {
     actions.submitFromTriageAction
       .mockResolvedValueOnce({ code: "draft_not_usable", status: "error" })

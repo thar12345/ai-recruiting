@@ -321,6 +321,7 @@ describe("triage decisions and unmatched replies", () => {
     expect(submitFromTriageOutcomes).toStrictEqual([
       "submitted",
       "submission_in_flight",
+      "client_passed_for_role",
       "triage_conflict",
       "thread_closed",
       "thread_unmatched",

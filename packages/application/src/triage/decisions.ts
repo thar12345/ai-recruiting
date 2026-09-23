@@ -73,6 +73,7 @@ export type TriageSuppressionOutcome =
 export const submitFromTriageOutcomes = Object.freeze([
   "submitted",
   "submission_in_flight",
+  "client_passed_for_role",
   "triage_conflict",
   "thread_closed",
   "thread_unmatched",

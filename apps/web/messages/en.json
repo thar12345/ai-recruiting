@@ -3542,6 +3542,7 @@
         "pending": "Submitting…",
         "waiting": "Submit turns on when the note is ready.",
         "recordedNow": "This is recorded now, and delivered to the client's Slack once that connection is set up.",
+        "clientPassedForRole": "{company} passed on {first} for this Role.",
         "roleBrainUnapproved": "Submit is off until the Role Brain is approved.",
         "draftNotUsable": "That draft can no longer be used. Your note is kept."
       },

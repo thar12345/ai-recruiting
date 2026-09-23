@@ -200,6 +200,7 @@ function mapSubmit(value: unknown): SubmitFromTriagePortResult {
     "draft_not_usable",
     "role_brain_unapproved",
     "submission_in_flight",
+    "client_passed_for_role",
   ]);
   assertBareRefusal(row, "submissionId");
   return Object.freeze({ outcome });

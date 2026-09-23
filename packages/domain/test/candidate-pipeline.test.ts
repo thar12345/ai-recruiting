@@ -28,7 +28,7 @@ const expectedGraph: Readonly<
   Record<CandidatePipelineState, readonly CandidatePipelineState[]>
 > = Object.freeze({
   client_approved: ["introduced"],
-  client_passed: [],
+  client_passed: ["client_approved"],
   cpl_approved: ["published"],
   cpl_rejected: [],
   in_sequence: ["replied"],
@@ -56,6 +56,11 @@ const legalPaths: readonly (readonly CandidatePipelineState[])[] = [
     "replied",
     "submitted",
     "client_passed",
+    "client_approved",
+    "introduced",
+    "scheduled",
+    "interviewing",
+    "offer",
   ],
   [
     "surfaced",
@@ -132,11 +137,11 @@ describe("candidate pipeline graph", () => {
     }
   });
 
-  it("treats the three outcome states as terminal", () => {
+  it("keeps rejection and offer terminal while a client pass can be corrected", () => {
     const terminal = candidatePipelineStates.filter(
       isTerminalCandidatePipelineState,
     );
-    expect(terminal).toEqual(["client_passed", "cpl_rejected", "offer"]);
+    expect(terminal).toEqual(["cpl_rejected", "offer"]);
   });
 
   it("reaches every state from the initial state", () => {

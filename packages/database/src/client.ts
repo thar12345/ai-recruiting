@@ -1,3 +1,8 @@
+import { createSlackClientDecisionRepository } from "./slack-client-decision-repository.ts";
+import { createSlackClientThreadRepository } from "./slack-client-thread-repository.ts";
+import { createSlackOperatorTasksRepository } from "./slack-operator-tasks-repository.ts";
+import { createSlackClientReadRepository } from "./slack-client-read-repository.ts";
+import { createSlackMemberClientFacetsRepository } from "./slack-member-client-facets-repository.ts";
 import { ReadDiagnosticPool } from "./read-diagnostic-pool.ts";
 import {
   diagnoseReadFailure,
@@ -56,6 +61,13 @@ import type {
   ProviderIdempotencyPort,
   ProvisioningStore,
   SlackChannelWebPort,
+  SlackDecisionIngressPort,
+  SlackDecisionCorrectionPort,
+  SlackClientStateReadPort,
+  TriageClientStateReadPort,
+  SlackThreadStore,
+  OperatorTasksPort,
+  SendingMemberClientDecisionsPort,
   SlackChannelWorkerStore,
   SlackSubmissionWorkerStore,
   SubmissionDeliveryReadPort,
@@ -342,6 +354,13 @@ export interface Database
     SubmissionDeliveryReadPort,
     SubmissionDeliveryCommandPort,
     SlackChannelWebPort,
+    SlackDecisionIngressPort,
+    SlackDecisionCorrectionPort,
+    SlackClientStateReadPort,
+    TriageClientStateReadPort,
+    SlackThreadStore,
+    OperatorTasksPort,
+    SendingMemberClientDecisionsPort,
     RoleBrainDiffPort,
     RoleBrainGenerationPort,
     RoleBrainPort,
@@ -831,6 +850,25 @@ export function createDatabase(
   const provisioning = createProvisioningRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
+  );
+  const slackClientDecisions = createSlackClientDecisionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const slackClientThreads = createSlackClientThreadRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const slackOperatorTasks = createSlackOperatorTasksRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const slackClientReads = createSlackClientReadRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const slackClientFacets = createSlackMemberClientFacetsRepository(
+    executeMemberAccessQuery,
   );
   const slackSubmissionWeb = createSlackSubmissionWebRepository(
     executeMemberAccessQuery,
@@ -2624,6 +2662,136 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return slackChannelWeb.requestSlackChannelCheck(...arguments_);
+    },
+    authorizeSlackAction: async (
+      ...arguments_: Parameters<
+        SlackDecisionIngressPort["authorizeSlackAction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackClientDecisions.authorizeSlackAction(...arguments_);
+    },
+    recordSubmissionDecision: async (
+      ...arguments_: Parameters<
+        SlackDecisionIngressPort["recordSubmissionDecision"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackClientDecisions.recordSubmissionDecision(...arguments_);
+    },
+    recordSubmissionDecisionCorrection: async (
+      ...arguments_: Parameters<
+        SlackDecisionCorrectionPort["recordSubmissionDecisionCorrection"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackClientDecisions.recordSubmissionDecisionCorrection(
+        ...arguments_,
+      );
+    },
+    loadSubmissionClientState: async (
+      ...arguments_: Parameters<
+        SlackClientStateReadPort["loadSubmissionClientState"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackClientReads.loadSubmissionClientState(...arguments_);
+    },
+    loadRoleSubmissions: async (
+      ...arguments_: Parameters<SlackClientStateReadPort["loadRoleSubmissions"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackClientReads.loadRoleSubmissions(...arguments_);
+    },
+    loadTriageThreadWithClientState: async (
+      ...arguments_: Parameters<
+        TriageClientStateReadPort["loadTriageThreadWithClientState"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackClientReads.loadTriageThreadWithClientState(...arguments_);
+    },
+    loadOperatorTasks: async (
+      ...arguments_: Parameters<OperatorTasksPort["loadOperatorTasks"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackOperatorTasks.loadOperatorTasks(...arguments_);
+    },
+    countOpenOperatorTasks: async (
+      ...arguments_: Parameters<OperatorTasksPort["countOpenOperatorTasks"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackOperatorTasks.countOpenOperatorTasks(...arguments_);
+    },
+    dismissOperatorTask: async (
+      ...arguments_: Parameters<OperatorTasksPort["dismissOperatorTask"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackOperatorTasks.dismissOperatorTask(...arguments_);
+    },
+    restoreOperatorTask: async (
+      ...arguments_: Parameters<OperatorTasksPort["restoreOperatorTask"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackOperatorTasks.restoreOperatorTask(...arguments_);
+    },
+    loadSubmissionDecisionCard: async (
+      ...arguments_: Parameters<SlackThreadStore["loadSubmissionDecisionCard"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackClientThreads.loadSubmissionDecisionCard(...arguments_);
+    },
+    recordSlackThreadMessage: async (
+      ...arguments_: Parameters<SlackThreadStore["recordSlackThreadMessage"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackClientThreads.recordSlackThreadMessage(...arguments_);
+    },
+    recordSlackMessageRevision: async (
+      ...arguments_: Parameters<SlackThreadStore["recordSlackMessageRevision"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackClientThreads.recordSlackMessageRevision(...arguments_);
+    },
+    markSubmissionDecisionCardUpdated: async (
+      ...arguments_: Parameters<
+        SlackThreadStore["markSubmissionDecisionCardUpdated"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackClientThreads.markSubmissionDecisionCardUpdated(
+        ...arguments_,
+      );
+    },
+    listSlackSubmissionThreads: async (
+      ...arguments_: Parameters<SlackThreadStore["listSlackSubmissionThreads"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackClientThreads.listSlackSubmissionThreads(...arguments_);
+    },
+    raisePendingClientChaseTasks: async (
+      ...arguments_: Parameters<
+        SlackThreadStore["raisePendingClientChaseTasks"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackClientThreads.raisePendingClientChaseTasks(...arguments_);
+    },
+    loadMemberSendingFacetsWithClientDecisions: async (
+      ...arguments_: Parameters<
+        SendingMemberClientDecisionsPort["loadMemberSendingFacetsWithClientDecisions"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackClientFacets.loadMemberSendingFacetsWithClientDecisions(
+        ...arguments_,
+      );
     },
     loadSubmissionDeliveryState: async (
       ...arguments_: Parameters<
