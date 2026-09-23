@@ -430,8 +430,26 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and web, worker, and database compatibility floors are
-`20260921150000`. Its Triage recovery pass settles an exact pending or expired
+The checked maximum is `20260923030000`; the web and worker read floors remain
+`20260921150000`, while the database compatibility floor is `20260923020000`
+because enrichment registration now returns an additional result field. Revision 16 keeps an exact durable
+ambiguous create readable after sender-identity drift, while the positive-effect
+recheck still requires fresh identity verification and current scope.
+
+Revision `20260923020000` projects an all-contacts-reusable hint from canonical
+enrichment registration. The parent skips provider discovery only for this
+positive hint; child workers retain all freshness, suppression and admission
+checks. Revision `20260923030000` adds an operator-only, one-time fourth-recipient
+amendment to an existing three-member scoped grant. It preserves the original
+grant, calendar and stop obligations, and reserves three additional liability
+units. No migration adds a recipient or activates a provider.
+
+Revision `20260923010000` adds classification state to the protected Members
+reply projection. It changes no message, reply, enrollment, or policy rows.
+The new web parser accepts older projection shapes conservatively as Reply
+received with Triage readiness unavailable; the global runtime floor stays put.
+
+Revision `20260921150000`’s Triage recovery pass settles an exact pending or expired
 classification job whose own publication ended terminally, retaining the
 outbox failure and source history. `publication_failed` queues no AI successor;
 the visible failure permits a Member to Classify again. Live claims, healthy

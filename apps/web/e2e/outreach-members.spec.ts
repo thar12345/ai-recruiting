@@ -16,6 +16,7 @@ import {
   readMembersDismissals,
   readMemberSendingControlState,
   seedMailboxHealthHalt,
+  seedMemberMailboxUnusable,
   seedMemberSendingEnrollments,
   seedMemberSendingObservationEvidence,
   settlePendingMembers,
@@ -296,6 +297,9 @@ test.describe("stored Outreach Members", () => {
         state: "completed_no_response",
       },
     ]);
+
+    // A historical hold alone must not block Resume once readiness recovers.
+    await seedMemberMailboxUnusable(fixture.roleId);
 
     await page.goto(`/roles/${fixture.roleId}/outreach`);
     const card = page.getByRole("region", { name: members.title, exact: true });

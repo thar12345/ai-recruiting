@@ -1,7 +1,7 @@
 -- SND-06 blocking-review recovery: frozen launch input and fenced finalization.
 -- Synthetic fixtures only. No provider is contacted and nothing sends.
 begin;
-select plan(39);
+select plan(44);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.s6(n integer) returns uuid language sql immutable as $fn$
@@ -106,6 +106,17 @@ update app.sending_inboxes set warmup_status='ready',warmup_started_at=now()-int
 
 update app.sending_inboxes set first_name='Corrected',title='Changed title' where id=pg_temp.s6(61);
 update app.sending_policy set inbox_daily_send_cap=15,window_start_minute=540 where id;
+create temporary table fixture_edited_identity as select * from app.sending_inboxes where id=pg_temp.s6(61);
+grant select on fixture_edited_identity to provena_worker;
+set local role provena_worker;
+select is(private.load_sending_launch_event(pg_temp.s6(101),
+  (select (value->>'correlationId')::uuid from s6_results where name='event'))->>'outcome',
+  'blocked','a sender edit closes positive loading until its exact identity is observed');
+select is(private.record_sending_mailbox_identity_observation(i.id,i.identity_revision,
+  i.provider_mapping_id,i.email::text,i.first_name,i.last_name,clock_timestamp()),'verified',
+  'the worker verifies the edited identity before retrying positive readiness')
+from fixture_edited_identity i;
+
 set local role provena_worker;
 insert into s6_results select 'reloaded',private.load_sending_launch_event(pg_temp.s6(101),
   (value->>'correlationId')::uuid) from s6_results where name='event';
@@ -189,6 +200,18 @@ insert into s6_results select 'ambiguous-settled',private.settle_sending_launch_
 insert into s6_results select 'dead-letter-ambiguous',private.fail_sending_launch(
   pg_temp.s6(101),'retries_exhausted');
 set local role provena_migrator;
+update app.sending_inboxes set first_name='Changed again' where id=pg_temp.s6(61);
+set local role provena_worker;
+select is(private.load_sending_launch_event(pg_temp.s6(101),pg_temp.s6(9999))->>'outcome',
+  'missing','identity drift never bypasses exact outbox correlation during recovery');
+select is(private.recheck_sending_launch_control(
+  (select (value->>'requestId')::uuid from s6_results where name='event'),
+  (select (value->>'owner_token')::uuid from s6_results where name='reclaim'),
+  (select (value->>'owner_generation')::bigint from s6_results where name='reclaim'),
+  (select (value->>'effect_token')::uuid from s6_results where name='reclaim'),
+  (select (value->>'effect_generation')::bigint from s6_results where name='reclaim'))->>'outcome',
+  'blocked','historical recovery cannot admit a new create using the released old fence');
+set local role provena_migrator;
 update app.sending_inboxes set warmup_status='not_started',warmup_started_at=null,
   warmup_health_score=null where id=pg_temp.s6(61);
 set local role provena_worker;
@@ -203,6 +226,18 @@ insert into s6_results select 'reconcile-claim',pg_catalog.to_jsonb(claimed) fro
   private.claim_provider_campaign_control(
     (select (value->>'requestId')::uuid from s6_results where name='event'),
     pg_temp.s6(115),pg_temp.s6(116),120) claimed;
+set local role provena_migrator;
+update app.sending_inboxes set warmup_status='ready',warmup_started_at=now()-interval '500 hours',
+  warmup_health_score=99 where id=pg_temp.s6(61);
+set local role provena_worker;
+select is(private.recheck_sending_launch_control(
+  (select (value->>'requestId')::uuid from s6_results where name='event'),
+  (select (value->>'owner_token')::uuid from s6_results where name='reconcile-claim'),
+  (select (value->>'owner_generation')::bigint from s6_results where name='reconcile-claim'),
+  (select (value->>'effect_token')::uuid from s6_results where name='reconcile-claim'),
+  (select (value->>'effect_generation')::bigint from s6_results where name='reconcile-claim'))->>'reason',
+  'release_authority_authorization_missing',
+  'even the current recovery fence cannot admit a positive correction with unverified identity');
 insert into s6_results select 'settled',private.settle_sending_launch_control(
   (select (value->>'requestId')::uuid from s6_results where name='event'),
   (select (value->>'owner_token')::uuid from s6_results where name='reconcile-claim'),
@@ -225,7 +260,7 @@ select is((select value->>'outcome' from s6_results where name='ambiguous-settle
 select is((select value->>'outcome' from s6_results where name='dead-letter-ambiguous'),
   'recovery_required','retry exhaustion cannot fail a queued control with an ambiguous provider effect');
 select is((select value->>'outcome' from s6_results where name='cold-recovery-load'),'loaded',
-  'a durable possible create remains loadable for read-only reconciliation after warm-up truthfully drifts');
+  'a durable possible create remains loadable for read-only reconciliation after sender identity and warm-up truthfully drift');
 select is((select value->'source' from s6_results where name='cold-recovery-load'),
   (select value->'source' from s6_results where name='loaded'),
   'cold recovery returns only the immutable source pinned before the provider attempt');

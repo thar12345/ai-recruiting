@@ -405,7 +405,7 @@ export function createScopedSendingRepository(
         r.grantId !== input.grantId ||
         !Array.isArray(r.memberIds) ||
         r.memberIds.length < 1 ||
-        r.memberIds.length > 3 ||
+        r.memberIds.length > 4 ||
         !Array.isArray(r.pendingTransitions) ||
         (r.currentDay !== null &&
           (typeof r.currentDay !== "string" ||
@@ -448,7 +448,7 @@ export function createScopedSendingRepository(
         !/^[a-f0-9]{64}$/u.test(r.payloadSha256) ||
         !Array.isArray(r.members) ||
         r.members.length < 1 ||
-        r.members.length > 3
+        r.members.length > 4
       )
         throw invalid();
       const members = r.members.map((v) => {

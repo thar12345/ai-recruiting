@@ -34,10 +34,11 @@ type SendingFacts = Readonly<{
 
 /**
  * The Triage outcome a replied row describes (T29). Only a submission and a
- * decline read as a line: Not interested already shows through the suppression
- * cascade, and a dismissal belongs to an unmatched thread no row carries.
+ * decline or confirmed Not interested decision read as a line; a dismissal
+ * belongs to an unmatched thread no row carries.
  */
 export type SendingMemberTriageLine =
+  | Readonly<{ kind: "not_interested"; handledAt: string }>
   | Readonly<{ kind: "submitted"; handledAt: string }>
   | Readonly<{
       kind: "declined";
@@ -76,7 +77,12 @@ export type SendingMemberView =
       Readonly<{
         kind: "replied";
         receivedAt: string | null;
-        triage: "pending" | "accepted" | "unavailable";
+        triage:
+          | "pending"
+          | "processing"
+          | "needs_review"
+          | "accepted"
+          | "unavailable";
         outcome: SendingMemberTriageLine | null;
       }>)
   | (SendingFacts & Readonly<{ kind: "completed" }>)
@@ -119,6 +125,8 @@ function triageLine(
   outcome: SendingMemberTriageOutcome | null,
 ): SendingMemberTriageLine | null {
   if (outcome === null || outcome.outcome.kind !== "known") return null;
+  if (outcome.outcome.value === "not_interested")
+    return { kind: "not_interested", handledAt: outcome.handledAt };
   if (outcome.outcome.value === "submitted")
     return { kind: "submitted", handledAt: outcome.handledAt };
   if (outcome.outcome.value !== "declined") return null;
@@ -263,6 +271,9 @@ export function projectSendingMember(
     ["matched", "manually_matched"].includes(replyMatch.value);
   if (state === "replied" || hasCompletedMemberReply) {
     const handoff = enrollment.reply?.handoffState;
+    const classification = enrollment.reply?.classificationState;
+    const classificationState =
+      classification?.kind === "known" ? classification.value : null;
     return {
       ...facts(row, noActions)!,
       kind: "replied",
@@ -271,9 +282,26 @@ export function projectSendingMember(
         handoff?.kind === "known" && handoff.value === "pending"
           ? "pending"
           : handoff?.kind === "known" && handoff.value === "accepted"
-            ? "accepted"
+            ? classificationState === "labelled"
+              ? "accepted"
+              : classificationState === "requested" ||
+                  classificationState === "awaiting_content"
+                ? "processing"
+                : classificationState === "failed" ||
+                    classificationState === "not_enabled" ||
+                    classificationState === "not_requested"
+                  ? "needs_review"
+                  : "unavailable"
             : "unavailable",
-      outcome: triageLine(enrollment.triageOutcome),
+      outcome:
+        enrollment.triageOutcome?.outcome.kind === "known" &&
+        enrollment.triageOutcome.outcome.value === "not_interested" &&
+        !(
+          enrollment.reply?.triageStatus.kind === "known" &&
+          enrollment.reply.triageStatus.value === "handled"
+        )
+          ? null
+          : triageLine(enrollment.triageOutcome),
     };
   }
   if (state === "completed_no_response")

@@ -1069,7 +1069,7 @@ describe("Enrichment's words on the row", () => {
     };
   }
 
-  it("T29 reads a submission on the row while the badge stays Replied", () => {
+  it("shows Submitted with the pending-delivery detail after submission", () => {
     render(
       row({
         sending: replied({
@@ -1078,13 +1078,58 @@ describe("Enrichment's words on the row", () => {
         }),
       }),
     );
-    expect(screen.getByText("Replied")).toBeVisible();
+    expect(screen.getByText("Submitted")).toBeVisible();
+    expect(screen.queryByText("Replied")).toBeNull();
     expect(
       screen.getAllByText("Submitted Sep 4 · awaiting client delivery.")[0],
     ).toBeVisible();
     expect(
       screen.queryByText("Reply recorded; Triage unavailable."),
     ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["accepted", "Replied"],
+    ["pending", "Processing reply"],
+    ["processing", "Processing reply"],
+  ] as const)(
+    "shows the %s later reply instead of the previous Submitted badge",
+    (triage, badge) => {
+      const sending = replied({
+        kind: "submitted",
+        handledAt: "2026-09-04T15:00:00.000Z",
+      });
+      if (sending.kind !== "replied")
+        throw new Error("Expected a reply fixture");
+      render(
+        row({
+          sending: {
+            ...sending,
+            receivedAt: "2026-09-05T09:00:00.000Z",
+            triage,
+          },
+        }),
+      );
+      expect(screen.getByText(badge)).toBeVisible();
+      expect(screen.queryByText("Submitted")).toBeNull();
+      expect(
+        screen.getAllByText("Submitted Sep 4 · awaiting client delivery.")[0],
+      ).toBeVisible();
+    },
+  );
+
+  it("shows the confirmed Not interested decision instead of the generic replied badge", () => {
+    render(
+      row({
+        sending: replied({
+          kind: "not_interested",
+          handledAt: "2026-09-04T15:00:00.000Z",
+        }),
+      }),
+    );
+    expect(screen.getByText("Not interested")).toBeVisible();
+    expect(screen.queryByText("Replied")).toBeNull();
+    expect(screen.getAllByText(/Marked not interested/)[0]).toBeVisible();
   });
 
   it.each([
@@ -1104,13 +1149,35 @@ describe("Enrichment's words on the row", () => {
         }),
       }),
     );
-    expect(screen.getByText("Replied")).toBeVisible();
+    expect(screen.getByText("Declined")).toBeVisible();
+    expect(screen.queryByText("Replied")).toBeNull();
     expect(screen.getAllByText(line)[0]).toBeVisible();
+  });
+
+  it("does not label a later reply with the previous decline decision", () => {
+    const sending = replied({
+      kind: "declined",
+      handledAt: "2026-09-04T23:30:00.000Z",
+      reason: null,
+    });
+    if (sending.kind !== "replied") throw new Error("Expected a reply fixture");
+    render(
+      row({
+        sending: {
+          ...sending,
+          receivedAt: "2026-09-05T09:00:00.000Z",
+          triage: "accepted",
+        },
+      }),
+    );
+    expect(screen.getByText("Replied")).toBeVisible();
+    expect(screen.queryByText("Declined")).toBeNull();
+    expect(screen.getAllByText("Declined Sep 4.")[0]).toBeVisible();
   });
 
   it("keeps the Triage line when no outcome is recorded", () => {
     render(row({ sending: replied(null) }));
-    expect(screen.getByText("Replied")).toBeVisible();
+    expect(screen.getByText("Reply received")).toBeVisible();
     expect(
       screen.getAllByText("Reply recorded; Triage unavailable.")[0],
     ).toBeVisible();

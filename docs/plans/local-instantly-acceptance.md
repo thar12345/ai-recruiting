@@ -1,15 +1,15 @@
 # Local Provena and real Instantly acceptance
 
-| Field                    | Value                                                                         |
-| ------------------------ | ----------------------------------------------------------------------------- |
-| Status                   | `Active` — TRI-17 and Resume intent confirmed; next-window activation pending |
-| Owner                    | Sending QA session                                                            |
-| Tracking                 | User-reported campaign-create readback mismatch                               |
-| Target                   | Running local web/workflow apps with real Instantly                           |
-| Target branch            | Current local checkout; no publication or staging rollout claimed             |
-| Verified repository base | `4822acb746942364fbbbad6023a8a246c1fbe8fe`                                    |
-| Last verified            | 2026-09-22 UTC                                                                |
-| Review cadence           | After each code correction and real provider observation                      |
+| Field                    | Value                                                                                    |
+| ------------------------ | ---------------------------------------------------------------------------------------- |
+| Status                   | `Active` — SQL16 and isolated validation complete; live next-window/expiry cases pending |
+| Owner                    | Sending QA session                                                                       |
+| Tracking                 | User-reported campaign-create readback mismatch                                          |
+| Target                   | Running local web/workflow apps with real Instantly                                      |
+| Target branch            | `feat/sending-triage-local-qa`; draft PR #558; no staging rollout                        |
+| Verified repository base | `7670c41b` plus the uncommitted local QA continuation                                    |
+| Last verified            | 2026-09-22 UTC                                                                           |
+| Review cadence           | After each code correction and real provider observation                                 |
 
 ## Outcome
 
@@ -363,10 +363,83 @@ reply-send count remains two. The content-free private evidence is
 `provena-local-draft-recovery-14-evidence.json`. This closes the normal local
 drafting-recovery check without sending another email.
 
-SQL15 is being implemented for a separate classification failure: terminal
-outbox publication could otherwise leave a reply hidden as pending forever.
-Its verification is synthetic; no such failure has been induced on the real
-thread, and no SQL15 completion is claimed here.
+SQL15 repairs a separate classification failure: terminal outbox publication
+could otherwise leave a reply hidden as pending forever. Its final SHA matches
+`52812dad05a30f394cde78ef705acdbe34af8bcb21fa1efd246d0178902e098c`.
+It was applied atomically with its migration-ledger entry to the exact local
+operator database at 08:42:58 UTC on September 22. Both authenticated readiness
+routes returned HTTP 200 at revision 15 afterward. Hashes of the checked message,
+AI-source, classification, reply, campaign, enrollment and policy rows were
+unchanged. The content-free receipt is
+`/private/tmp/provena-local-classification-15-evidence.json`. No provider call or
+real terminal classification failure was induced by this application.
+
+The five outstanding suite-62 failures were reproduced on the separate SQL15
+synthetic target. Three reflected a fixture editing sender identity without a
+fresh observation before positive admission. The other two exposed a product
+regression: the scoped loader rejected an exact ambiguous-create liability
+before the historical-recovery loader could validate it. The additive SQL16
+moves that gate after the canonical exact-liability check; positive admission
+and corrective PATCH still require the existing fenced recheck. Suite 62 now
+passes 44 assertions in a rolled-back synthetic run, including fresh identity
+observation, invalid correlation, frozen source, reconcile-only claiming and
+positive-correction refusal after identity drift. SQL16 was then applied atomically to the exact local operator database at
+09:02:42 UTC, with SHA256
+`501f03730710f85c744be55e86e4610c2b879f66312b724fd16360dd5db33955`.
+It is now immutable. Both readiness routes returned HTTP 200 at head 16 with
+floor 15, and the evidence hashes remained unchanged. Receipt:
+`/private/tmp/provena-local-launch-recovery-16-evidence.json`.
+
+The subsequent full isolated SQL run passed 120 files / 5,725 assertions.
+SQL15 also passed three genuine two-client schedules on a separate synthetic
+database: completion before recovery (`already_labelled`), recovery before a
+late claim (`stale`), and two recovery sweeps (`publication_failed` replay).
+Each schedule observed actual row-lock blocking; all five original fixture jobs
+remained the only jobs and no provider was contacted. Evidence:
+`/private/tmp/provena-local-classification-races-20260922.json`.
+
+The SQL16 source checkpoint passed provider-free `pnpm check`, including 12,205 tests (1,443 script and 10,762 package tests)
+and both production builds, in `/private/tmp/provena-check-head16-20260922`;
+its log is `test-results/current-head16-pnpm-check-r5.log` (final fixture source, exit 0). The earlier 4 GiB
+validation-container check exited 137 during concurrent TypeScript checks; it
+is retained as failed evidence, not counted as green. The separate foundation
+run has passed staging-pool, release-authority, effect-admission,
+local-outreach, campaign-sequence and observation races, schema drift and the
+backup-recovery smoke test. The remaining foundation lanes also passed:
+full workflow integration, all four enrollment/Triage concurrency lanes, and both
+Triage acceptance phases. Synthetic positive-send fixtures now record the
+mailbox identity through the canonical worker command; pending-classification
+stories assert hidden replies before classification and visible replies afterward.
+The current results ledger is
+`/private/tmp/provena-foundation-dind-20260922/foundation-results.json`.
+
+Playwright's production configuration has now passed all 223 distinct checks
+across preserved runs of 121, 100 and 2 passes. Development (1), Publish (12),
+Sending controls (11), Triage (28), and reply-disabled Triage (2) each passed
+in a single configuration run: **277 distinct browser checks** in total. The first run lost its server while the 4 GiB container recorded
+OOM kills. A bounded 768 MiB Node heap kept the retry running. The unusable-mailbox
+case now explicitly seeds an unusable current mailbox rather than relying on a
+historical hold; one Sourcing polling assertion passed unchanged on its focused
+retry and remains recorded as a timing flake.
+
+The container's production build also exceeded its memory cap before testing.
+The successful provider-free host build was copied after comparing 716
+production-source files; all 716 still match the final source. Its six generated
+relative module links resolve to the same pinned Linux dependencies. Build and
+source evidence is retained in `verified-host-web-build.json` beside the results
+ledger. Browser execution remains entirely inside the disposable container.
+This workaround does not turn the failed top-level build/test invocation into
+a pass; individual configuration results are recorded separately.
+
+A read-only live checkpoint at 09:20 UTC still found Instantly paused with slow
+ramp enabled, the exact frozen sender identity, and campaign allowance three.
+Provena showed the mailbox Ready and the campaign Not sending; Triage retained
+one Interested thread with five visible messages. No real message was sent and
+no live control, policy or provider setting changed during these checks. Evidence:
+`/private/tmp/provena-local-qa-read-checkpoint-20260922.json`. A second readiness
+read at 09:52 UTC returned 200 for both apps at SQL16, floor SQL15; provider
+observations still said paused and the next Resume remained pending outside the
+approved window.
 
 SQL13 passed 267 isolated SQL assertions, including 38 in suite 163, two genuine
 two-session concurrency schedules, two independent Prisma pulls, database
@@ -391,7 +464,7 @@ was preserved and excluded from that isolated checkout. Through SQL7, affected d
 synthetic database; SQL8's narrower composed-path validation is recorded above;
 none of those tests reset or seeded the operator database.
 
-Final assembled source validation: the isolated `pnpm check` completed with
+Earlier assembled-source checkpoint (before SQL14–16): the isolated `pnpm check` completed with
 exit code 0, including 12,191 tests (1,443 script and 10,748 package tests) and
 both provider-free production test builds. A subsequent four-file worker delta
 passed separately: 617 workflow tests across 53 files, workflow typecheck and
@@ -409,15 +482,19 @@ Operator configuration and private SQL remained excluded; these checks did not
 reset or access the operator database. This records local validation, not
 publication or green remote CI.
 
-The repository's full foundation and Playwright lanes remain a separate
-validation gap for the current changes. An isolated foundation run is underway
-against the captured 146-path snapshot; no passing result is claimed yet. These checks require a disposable
-Supabase/Auth/Storage and workflow environment; the checked harness uses fixed
-local database and workflow ports, so another checkout on the operator's host
-alone is insufficient isolation. Run the checked CI/Database workflows against
-the final source, or their documented commands in a dedicated disposable Linux
-VM with its own Docker daemon. Preserve the running operator environment. The
-real browser and TRI-17 evidence above does not stand in for those full suites.
+The historical 146-path manifests above do not cover SQL14–16 or the latest
+fixtures. The final **195-task-path / 2,209-source-file** snapshot is
+`/private/tmp/provena-foundation-dind-20260922/final-source-20260922.json`,
+compared against both isolated checkouts with operator configuration and private
+material excluded. The previous task manifest is preserved as
+`/private/tmp/provena-local-sending-qa-task-manifest-pre-sql16-20260922.json`.
+`browser-production-combined-evidence.json` records all 223 production test names
+and their latest passing outcomes, including the unchanged Sourcing polling retry.
+All six browser configurations and the final provider-free source check have
+passing evidence; that does not complete the live flow. Do not declare local QA
+complete before the remaining live cases below. These suites use fixed ports and reset-based fixtures, so
+keep them inside their own disposable Docker/Supabase environment. Real browser
+and TRI-17 evidence does not replace the full suites.
 
 ## Scope and constraints
 
@@ -468,8 +545,9 @@ real browser and TRI-17 evidence above does not stand in for those full suites.
       with outcomes and limitations recorded.
 - [x] Verify normal automatic reply drafting after the source-history correction;
       preserve prior failures and leave the new draft unsent.
-- [ ] Complete current-source foundation and full Playwright validation in a
-      separate disposable environment.
+- [x] Complete SQL16 foundation validation in the separate disposable environment.
+- [x] Complete all Playwright configurations and capture the final source manifest
+      with the resource failures and unchanged polling retry explicitly retained.
 
 ## Failure and recovery
 
@@ -487,3 +565,161 @@ item above.
 - [Scoped Sending policy](scoped-sending-acceptance.md)
 - [TRI-17 evidence requirements](triage/tri-17-runbook.md)
 - [Instantly campaign schema](https://developer.instantly.ai/api-reference/schemas/campaign)
+
+## September 23 01:57 UTC: live reply decision and display fixes
+
+the negative-reply recipient's 21:40:02 UTC reply was imported by Instantly at 01:38:45 UTC (3h 58m
+43s later), then ingested by Provena. Classification succeeded as Not interested
+at 01:42:04 UTC. His remaining third step is cancelled; the provider stop is
+confirmed. The user pressed Not interested at 01:52:55.768 UTC: the thread is
+handled, its close outcome is not_interested, and Warp suppression
+`b13130c6-4028-4011-a422-f16a4290b1a9` is active with source triage. Receipt:
+`/private/tmp/provena-hayk-not-interested-2026-09-23T01-53-38.961Z.json`.
+the negative-reply recipient's unwanted step-2 send before detection remains a failed end-to-end reply
+stop outcome with an apparent provider detection cause; subsequent successful
+processing does not erase it. the pending-reply recipient's first send is confirmed at 00:16:54 UTC;
+his user-confirmed Gmail reply was still missing at the 01:40 provider check.
+
+Local display fixes after the frozen 10:05 validation snapshot:
+
+- Members distinguishes Processing reply from Replied using persisted
+  classification evidence. Failed/disabled classification reads Reply needs
+  review; an older projection with no classification evidence reads Reply
+  received conservatively. Immediate reply-stop behavior is unchanged.
+- A confirmed handled Not interested decision now changes the row badge and
+  shows its decision date. Aggregate replied counts still include that reply.
+- Outbound Triage previews parse historical sequence HTML on the server into
+  plain text, including truncated fragments. Inbound literal text is preserved.
+  Browser inspection confirmed the negative-reply recipient's preview no longer prints HTML and his
+  Members row reads Not interested / Marked not interested Sep 23.
+
+Additive migration `20260923010000_project_member_reply_classification.sql`
+was rehearsed on the isolated DinD QA database and applied to the operator at
+01:51:48.789 UTC. SHA256:
+`e3ff85e661f80b0bad3ef93d869399604a1deed39cc2424ca53c331eb3d9f633`.
+Receipt: `/private/tmp/provena-local-member-reply-classification-20260923-evidence.json`.
+Message, reply, AI-source/job, campaign, enrollment and sending-policy hashes
+were unchanged by the migration. Both serving apps remain ready at this head
+with floor 20260921150000. Never rerun its one-time application wrapper.
+
+Validation: 162 targeted web tests, 19 application parser tests, 22 database
+adapter/compatibility tests, 33 migration-inventory tests, and 129 isolated
+pgTAP Members assertions passed; web TypeScript and targeted ESLint passed.
+The isolated pgTAP run required installing pgTAP and clearing conflicting
+synthetic provider fixtures inside its rolled-back transaction. No operator
+fixture was reset. A transient development navigation error cleared on a full
+page reload; the final live page rendered correctly. No app/service was stopped.
+
+These changes are uncommitted and newer than the earlier 12,205-test / 277-browser
+full-source evidence. Those receipts remain historical, not a full rerun on
+this new source. No commit, push, deployment, hosted activation or new email was
+performed by the agent. Sending-policy restoration and remaining live QA are
+still outstanding. The new behavior is documented in README and AGENTS.
+
+### Decline badge follow-up — September 23 02:03 UTC
+
+Members now shows Declined after a confirmed Decline decision, retaining the
+decision date and reason in Detail. Aggregate replied counts remain unchanged.
+A later reply does not inherit the old Declined badge; the old decision remains
+visible as history. Seventy targeted Members component tests pass, including
+chip/text reasons and a later reply after decline. No real Decline decision was
+performed, and no database migration or sending behavior changed for this fix.
+
+### Operator Decline live verification — September 23 02:07 UTC
+
+The user confirmed Decline on the controlled operator Interested thread at
+02:05:53.828677 UTC with reason `Controlled QA: testing role-specific decline.`
+Thread `4d12833a-5aa6-46c3-92e7-8b3608f19db3` is handled/declined, with its
+Interested label retained as independent classification history. No company
+suppression exists for that person; one sent sequence step and two cancelled
+steps remain, with the original provider stop still confirmed. Receipt:
+`/private/tmp/provena-operator-decline-2026-09-23T02-06-49.681Z.json`.
+The exact protected Members facet and application projection both return the
+Decline outcome/date/reason and accepted, labelled reply. A fresh browser load
+confirmed the badge `Declined` and detail `Declined Sep 23 · Controlled QA:
+testing role-specific decline.` The user's screenshot showed the earlier
+Replied badge; full-page reload was advised after fresh UI verification. No
+additional implementation change was needed for this report.
+
+### Submit badge follow-up — September 23 02:18 UTC
+
+At the user's request, Outreach Members now shows Submitted for a confirmed
+submission, keeping the existing Submitted [date] · awaiting client delivery
+detail. A later reply shows Replied or Processing reply instead of inheriting
+the old Submitted badge; submission history stays visible. Aggregate replied
+counts, pipeline state, sending controls and submission persistence are unchanged.
+No new migration or real Submit was performed. The Role overview Submissions
+card remains fixture-backed; Slack integration is being implemented separately.
+
+Validation: 122 tests passed across Members card, Members sending binding and
+Triage Submit actions. Web TypeScript, targeted ESLint, formatting and diff
+checks passed. This is targeted verification, not a full-source rerun or live
+Submit acceptance. The user plans to test Submit when the pending-reply recipient's reply reaches
+Triage; do not reopen or submit the already closed the negative-reply recipient/operator threads for it.
+
+### Fourth-recipient Publish more request — September 23, local investigation
+
+The user explicitly requested a fourth controlled recipient via the real
+Publish more flow and normal Instantly lead upload. The exact address remains
+in conversation/private operator state, not this document. Read-only operator
+inspection confirmed the existing grant still has three members, lifetime
+liability nine, current provider generation five active/live, and no live
+campaign controls. The Role Ready pool is empty and the requested new address
+has no contact row. No candidate, contact, publication or grant was created.
+
+Current blockers: the scoped grant schema, domain parser, database projection
+and provider wrapper cap scope at three recipients. No supported recipient
+amendment exists; immutable grant history must not be edited or a completed
+recipient swapped out. An explicit bounded extension requires implementation,
+isolated validation and reviewed additive migration before a fourth can send.
+The current workflow environment also has CONTACT_ENRICHMENT_ENABLED off and
+no CRUSTDATA_API_KEY. Although claim_enrichment_attempt can reuse a fresh
+verified personal contact, enrichPublication probes provider discovery before
+child fanout and halts on provider_not_configured. Seeding a known contact
+alone therefore does not establish a working normal publication flow.
+
+Clarification pending: exact controlled-address Publish-to-Instantly acceptance
+using known-contact reuse versus additionally exercising a real external
+contact lookup. The latter cannot guarantee the selected Gmail result. No
+provider calls, environment changes or application/source changes were made
+for this investigation. Submit acceptance with the pending-reply recipient remains pending.
+
+### Durable fixes and fourth-recipient preparation — September 23 02:50 UTC
+
+The user selected exact controlled-address reuse and authorized a fourth local
+QA recipient. Migrations 20260923020000 (known-contact reuse before provider
+discovery) and 20260923030000 (one operator-only recipient amendment) passed a
+clean isolated replay and were applied locally at 02:47:31 UTC. Both apps remain
+ready at head 20260923030000 / floor 20260923020000. Existing runtime evidence,
+grants, recipients and sending-policy hashes were unchanged by the migrations.
+The one-time receipt is
+`/private/tmp/provena-local-fourth-recipient-migrations-20260923-evidence.json`;
+do not rerun its application wrapper. Original grants remain immutable. The
+amendment grants no authority until an operator explicitly selects one exact
+new published membership and verified contact; it preserves expiry, daily caps
+and stop obligations and reserves three additional lifetime email units.
+
+A synthetic Tharda QA person with a user-confirmed controlled contact was
+prepared locally through open_candidacy and transition_candidate, following a
+rolled-back rehearsal. No external lookup/verification evidence was invented.
+The browser confirms it appears in Publish more. Existing membership,
+enrollment, reply, message, grant and policy hashes are unchanged. Setup receipt:
+`/private/tmp/provena-fourth-ready-20260923-evidence.json`. The actual address,
+fixture script, contact row and grant admission stay private/local. The user
+will click Publish; no fourth membership, enrollment or provider lead exists yet.
+
+Current validation: all 237 migrations replay; 121 SQL suites / 5,744 assertions
+and schema drift pass, including the previously failing suite 62. The pnpm check
+run passed generation, format, lint, architecture and TypeScript; an outdated
+backup table count failed in script tests and was corrected. The remaining
+`pnpm test && pnpm build:test && pnpm build:workflows:test` then passed, with
+12,225 unit/script tests. Current browser/foundation follow-up remains pending.
+The isolated browser build initially exceeded its memory budget; standalone
+TypeScript passed, and retry is in progress. Operator services were not stopped.
+
+Outstanding live work: user Publish more, known-contact worker completion,
+explicit fourth-recipient admission, ordinary release and provider lead readback;
+the pending-reply recipient's delayed inbound reply and Submit acceptance; remaining Triage reply
+behavior; sending-policy restoration (temporary calendar expires September 24
+07:00 UTC). Keep draft PR #558 unmerged until live acceptance and required
+checks are complete. No staging deployment or hosted sending was activated.

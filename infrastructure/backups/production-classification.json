@@ -446,6 +446,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.scoped_sending_recipient_amendments",
+      "disposition": "exported"
+    },
+    {
       "name": "app.scoped_sending_stop_obligations",
       "disposition": "exported"
     },

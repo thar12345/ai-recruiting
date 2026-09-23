@@ -56,6 +56,43 @@ function view(
 }
 
 describe("PUB-11 Sending row binding", () => {
+  it.each([
+    ["requested", "Processing reply"],
+    ["awaiting_content", "Processing reply"],
+    ["failed", "Reply needs review"],
+    ["not_enabled", "Reply needs review"],
+    ["labelled", "Replied"],
+  ] as const)(
+    "distinguishes %s from a classified reply without offering Resume",
+    (classificationState, label) => {
+      renderWithIntl(
+        <MembersTable
+          view={view(
+            sendingEnrollmentFixture({
+              state: { kind: "known", value: "replied" },
+              reply: {
+                messageId: "00000000-0000-4000-8000-000000000900",
+                matchStatus: { kind: "known", value: "matched" },
+                triageStatus: { kind: "known", value: "unread" },
+                handoffState: { kind: "known", value: "accepted" },
+                classificationState: {
+                  kind: "known",
+                  value: classificationState,
+                },
+                receivedAt: "2026-09-10T11:30:00.000Z",
+              },
+            }),
+          )}
+        />,
+      );
+      const row = screen.getByRole("row", { name: /Synthetic candidate 1/u });
+      expect(within(row).getByText(label)).toBeVisible();
+      if (classificationState !== "labelled")
+        expect(within(row).queryByText("Replied")).toBeNull();
+      expect(within(row).queryByRole("button", { name: "Resume" })).toBeNull();
+    },
+  );
+
   it("renders exact active progress with Stop and no invented next date", () => {
     renderWithIntl(<MembersTable view={view()} />);
     const row = screen.getByRole("row", { name: /Synthetic candidate 1/u });
@@ -193,6 +230,7 @@ describe("PUB-11 Sending row binding", () => {
               matchStatus: { kind: "known", value: "matched" },
               triageStatus: { kind: "known", value: "unread" },
               handoffState: { kind: "known", value: "accepted" },
+              classificationState: { kind: "known", value: "labelled" },
               receivedAt: "2026-09-10T11:30:00.000Z",
             },
           }),

@@ -225,7 +225,7 @@ ready mailbox, exact campaign generation and a healthy global Instantly
 connection. If creation may have committed, its exact settlement fence crosses
 durable workflow retries and is reconciled before changed admission can fail
 the transition or permit another create. A matching durable ambiguous-create
-effect can reload its immutable serialization after later warm-up drift, but
+effect can reload its immutable serialization after later warm-up or sender-identity drift, but
 only through reconciliation mode; without that exact liability the current
 readiness gate still holds the work. A unique exact Draft whose only differences
 are safety switches (including an omitted evergreen flag) can receive one
@@ -736,7 +736,15 @@ Submit dialog is the one screen that requests a draft. The
 default off. Closed, it renders the read-only unavailable boundary, the shell
 makes no badge read, and the Outreach Members card and Settings sending health
 keep their unmatched-reply copy. Open, it loads the persisted inbox, counts,
-filter options and a `?thread=` deep link as independent regions, the sidebar
+filter options and a `?thread=` deep link as independent regions. Outbound list
+previews convert stored sequence HTML to plain text on the server. Members shows
+Processing reply until classification finishes, Reply needs review for failed or
+disabled classification, and Replied after labelling; reply intake still stops
+follow-ups immediately. Confirmed Not interested, Decline and Submit decisions replace the generic
+row badge and show their decision date (plus the reason for Decline and pending
+client delivery for Submit), while the
+replied count still counts that response. A later reply is not labelled with
+the previous decline or submission decision. The sidebar
 badge counts unread open threads plus unmatched ones under the Member's scope
 (absent at zero or when unavailable), and both unmatched-reply counts link into
 the Unmatched tab. With the inbox gate open, opening a thread (marking it read),
@@ -1522,9 +1530,24 @@ database; ordinary releases continue to require compatible serving applications.
 
 ### Scoped Sending acceptance under development
 
+The local Publish-more QA extension allows one explicitly approved fourth
+recipient on an existing three-member scoped grant. An immutable operator
+receipt preserves the original contacts, copy, daily cap, expiry and stop
+obligations while reserving three additional email liabilities. New grants
+still cap at three, and no fifth recipient or replacement is admitted. These
+migrations carry no recipient data, grant, policy override or hosted activation.
+
+For publication batches whose contacts are all already fresh and verified,
+the protected registration read lets normal child workers proceed without an
+external enrichment discovery probe. The children recheck reuse, suppression,
+publication order and admission; missing or stale contacts do not gain paid-call
+permission from that hint. This supports controlled known-contact QA without
+claiming a real external lookup.
+
 A separate default-off `scoped_acceptance_v1` implementation is being verified
-for one campaign/mailbox, up to three frozen recipients and at most nine
-lifetime email obligations. It does not supply general capability evidence.
+for one campaign/mailbox, initially up to three frozen recipients and nine
+lifetime email obligations (four and twelve only after the explicit amendment
+described above). It does not supply general capability evidence.
 Saved-copy approval while paused leaves client review pending; ordinary Resume
 must attest that exact version before positive work. A controlled local grant and
 runtime have been exercised; the [local acceptance record](docs/plans/local-instantly-acceptance.md)

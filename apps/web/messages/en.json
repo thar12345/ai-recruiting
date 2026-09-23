@@ -2633,6 +2633,12 @@
             "waiting": "Waiting",
             "stopping": "Stopping…",
             "replied": "Replied",
+            "processingReply": "Processing reply",
+            "notInterested": "Not interested",
+            "declined": "Declined",
+            "submitted": "Submitted",
+            "replyNeedsReview": "Reply needs review",
+            "replyReceived": "Reply received",
             "completed": "Completed · no response",
             "stopped": "Stopped",
             "unknown": "Status unavailable"
@@ -2691,6 +2697,9 @@
           "reply": {
             "received": "Reply recorded {date} UTC.",
             "triagePending": "Waiting for Triage.",
+            "triageProcessing": "Classifying the reply.",
+            "triageNeedsReview": "Needs a label in Triage’s Other tab.",
+            "notInterested": "Marked not interested {date}.",
             "triageAccepted": "Reply received in Triage.",
             "triageUnavailable": "Reply recorded; Triage unavailable.",
             "submitted": "Submitted {date} · awaiting client delivery.",

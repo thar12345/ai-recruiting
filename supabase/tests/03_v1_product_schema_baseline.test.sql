@@ -119,6 +119,7 @@ values
   ('scoped_sending_grant_revocations'),
   ('scoped_sending_grants'),
   ('scoped_sending_lead_bindings'),
+  ('scoped_sending_recipient_amendments'),
   ('scoped_sending_stop_obligations'),
   ('scoped_sending_stop_receipts'),
   ('send_execution_reservations'),

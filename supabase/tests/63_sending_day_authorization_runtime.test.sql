@@ -5,7 +5,7 @@ grant provena_worker to postgres with inherit false, set true;
 
 select is(
   (select revision from app.schema_revisions order by revision desc limit 1),
-  '20260921150000',
+  '20260923030000',
   'the database head includes scoped adoption of an existing inactive campaign after F13''s judgement scoring after F12''s web_search tool after F11''s find_companies tool after F10''s explore_values tool after F9''s preview_people tool after scoped Sending authority and durable stop recovery after the Triage reply send ambiguity dwell after F8''s resolve tool after F7 code-signal ranking after one bounded sourcing run''s execution after the gate-free Triage reply send sweep and the per-outcome closing chip sets, bounds the shared history cooldown and derives the Triage admission deadline from the database clock, and includes shared Triage/Sending endpoint admission and cooldown, boolean evidence for unobserved sending generations, the enrollment control read-back millisecond fix, the Triage pre-staging hardening, the reply composer sender address, the submission note prompt activation, the Triage outcome on Members rows, Triage reply sends, the reply classification prompt activation, Triage decisions and submission, late reply content attachment and the receiving-mailbox unmatched count after the Sourcing workspace read and strategy edit, the removal of the Strategy and Sourcing lanes, Triage intake and inbox, the extracted reply stop cascade, shared Sending history admission, remaining-plan recovery and attribution, Company primary-domain identity, and ambiguous-launch recovery'
 );
 

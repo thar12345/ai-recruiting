@@ -101,7 +101,7 @@ connection. An unknown create settlement is retained as a durable fence and is
 reconciled before a later retry can reject changed launch admission or mark the
 transition failed. An exact durable ambiguous create remains loadable from its
 immutable serialization if a later provider observation truthfully downgrades
-mailbox warm-up; that path cannot create another provider campaign. Read-only
+mailbox warm-up or invalidates sender identity; that path cannot create another provider campaign. Read-only
 reconciliation may settle historical success without current readiness. A unique
 exact Draft differing only in safety switches may receive one corrective PATCH
 only after a fresh exact-fence readiness and applicable authority check; fresh
@@ -186,7 +186,16 @@ uses the first confirmed email send, while in-sequence counts non-terminal
 enrollments. Publish composes these reads with its sibling facets on one
 read-only repeatable-read database handle and binds the result to the persisted
 Members table. Unknown states and multiple holds remain visible; reply evidence
-does not invent a Triage destination. Exact eligible rows expose the protected
+does not invent a Triage destination. The reply's classification evidence now
+distinguishes Processing reply and Reply needs review from Replied; reply intake
+still stops sequence work immediately. Outbound Triage list previews convert
+stored sequence HTML to plain text on the server, preserving inbound literal
+text. Confirmed Not interested, Decline and Submit decisions replace the generic Members
+reply badge and name their decision date, with the Decline reason retained and
+Submit explicitly awaiting client delivery.
+Reply counts still include those responses; a later reply is not labelled with
+the previous decline or submission decision.
+Exact eligible rows expose the protected
 Stop and Resume controls, but a Role-level campaign pause never offers
 per-member Resume and mailbox-health rows offer Stop only. Reassign is shown
 only for an exact mailbox-unusable enrollment and opens an explicit unavailable
@@ -1954,9 +1963,24 @@ run, any remaining uncertainty, and any follow-up explicitly.
 
 ### Scoped Sending acceptance under development
 
+The local Publish-more QA extension allows one explicitly approved fourth
+recipient on an existing three-member scoped grant. An immutable operator
+receipt preserves the original contacts, copy, daily cap, expiry and stop
+obligations while reserving three additional email liabilities. New grants
+still cap at three, and no fifth recipient or replacement is admitted. These
+migrations carry no recipient data, grant, policy override or hosted activation.
+
+For publication batches whose contacts are all already fresh and verified,
+the protected registration read lets normal child workers proceed without an
+external enrichment discovery probe. The children recheck reuse, suppression,
+publication order and admission; missing or stale contacts do not gain paid-call
+permission from that hint. This supports controlled known-contact QA without
+claiming a real external lookup.
+
 A separate default-off `scoped_acceptance_v1` implementation is being verified
-for one campaign/mailbox, up to three frozen recipients and at most nine
-lifetime email obligations. It does not supply general capability evidence.
+for one campaign/mailbox, initially up to three frozen recipients and nine
+lifetime email obligations (four and twelve only after the explicit amendment
+described above). It does not supply general capability evidence.
 Saved-copy approval while paused leaves client review pending; ordinary Resume
 must attest that exact version before positive work. A controlled local grant and
 runtime have been exercised; the [local acceptance record](docs/plans/local-instantly-acceptance.md)

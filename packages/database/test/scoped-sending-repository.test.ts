@@ -166,6 +166,24 @@ describe("scoped Sending protected repository", () => {
       "private.load_scoped_sending_provider_scope",
     );
   });
+  it("decodes the amended four-contact scope but refuses a fifth", async () => {
+    const members = Array.from({ length: 5 }, (_, i) => ({
+      ...readyScope.members[0]!,
+      campaignMembershipId: id(100 + i),
+      contactMethodId: id(200 + i),
+      contactValue: `recipient-${i}@example.test`,
+    }));
+    expect(
+      await store([
+        { value: { ...readyScope, members: members.slice(0, 4) } },
+      ]).repository.loadScopedSendingProviderScope(scope),
+    ).toMatchObject({ members: members.slice(0, 4) });
+    await expect(
+      store([
+        { value: { ...readyScope, members } },
+      ]).repository.loadScopedSendingProviderScope(scope),
+    ).rejects.toThrow("scoped_sending_invalid_result");
+  });
   it.each([
     { ...readyScope, grantId: id(99) },
     { ...readyScope, members: [] },

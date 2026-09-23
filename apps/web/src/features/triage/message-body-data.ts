@@ -19,6 +19,35 @@ function inlineText(nodes: readonly CampaignBodyInline[]): string {
     .join("");
 }
 
+/** The database bounds previews before they reach the web. Sequence previews
+ * can therefore be incomplete HTML fragments; parse them on the server just
+ * like the full sequence body, and send only plain text to the inbox row. */
+export function triageInboxSnippet(
+  snippet: string | null,
+  direction: string | null,
+): string | null {
+  if (
+    snippet === null ||
+    direction !== "outbound" ||
+    !snippet.trimStart().startsWith("<")
+  )
+    return snippet;
+  const sanitized = campaignBodySanitizer.sanitizeBody(snippet);
+  if (!sanitized.ok) return null;
+  return (
+    sanitized.model
+      .map((block) =>
+        block.kind === "paragraph"
+          ? inlineText(block.children)
+          : block.items.map((item) => inlineText(item.children)).join(" "),
+      )
+      .join(" ")
+      .replace(/\s+/gu, " ")
+      .trim()
+      .slice(0, 120) || null
+  );
+}
+
 /** Only stored sequence HTML enters the parser. Inbound and member reply bodies
  * are plain text and retain their literal characters and quoted-tail behavior. */
 export function toTriageMessageBodies(

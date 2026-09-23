@@ -15,10 +15,10 @@ const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 describe("schema compatibility", () => {
   it("requires controlled draft-input and classification-publication outcomes for both runtimes", () => {
     // Draft request, claim, and state readers must decode the new outcomes.
-    expect(MAX_SCHEMA_REVISION).toBe("20260921150000");
+    expect(MAX_SCHEMA_REVISION).toBe("20260923030000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260921150000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260921150000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260921150000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923020000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
@@ -104,13 +104,13 @@ describe("schema compatibility", () => {
       evaluateSchemaCompatibility(
         {
           currentRevision: WORKER_MIN_SCHEMA_REVISION,
-          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+          minimumRuntimeRevision: WORKER_MIN_SCHEMA_REVISION,
         },
         WORKER_MIN_SCHEMA_REVISION,
       ),
     ).toEqual({
       currentRevision: WORKER_MIN_SCHEMA_REVISION,
-      minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+      minimumRuntimeRevision: WORKER_MIN_SCHEMA_REVISION,
       status: "compatible",
     });
   });
