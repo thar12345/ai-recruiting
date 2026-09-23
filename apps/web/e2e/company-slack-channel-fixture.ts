@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
+import { localWorkerDatabaseUrl } from "../../../scripts/local/environment.js";
 
 const fixtureFailureMessage = "Synthetic Slack channel fixture failed.";
 
@@ -35,6 +36,35 @@ export const slackFixtureInviteEmail = "jane.doe@example.test";
  * written through the worker's own probe function, so they exist exactly as a
  * check would have left them and are shared, idempotently, by every test.
  */
+/**
+ * The connection and installation rows are written by the real worker login,
+ * the way `check-slack-channels-v1` writes them: the fixture owner may not
+ * assume `provena_worker`. The probe is an upsert, so every fixture shares the
+ * one synthetic workspace.
+ */
+async function recordSyntheticProbe(): Promise<string> {
+  const worker = new Client({
+    application_name: "provena_e2e_company_slack_channel_probe",
+    connectionString: localWorkerDatabaseUrl,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+  try {
+    await worker.connect();
+    const probed = await worker.query<{ installation_id: string | null }>(
+      `select installation_id from private.record_slack_connection_probe(
+         'connected', null, 'T0SYNTH01', null, 'U0SYNTHBOT', 'Provena', 'provena')`,
+    );
+    const installationId = probed.rows[0]?.installation_id;
+    if (installationId === undefined || installationId === null) {
+      throw new Error(fixtureFailureMessage);
+    }
+    return installationId;
+  } finally {
+    await worker.end().catch(() => undefined);
+  }
+}
+
 export async function createCompanySlackChannelFixture(
   memberId: string,
   state: SlackChannelFixtureState,
@@ -82,14 +112,7 @@ export async function createCompanySlackChannelFixture(
         ],
       );
     } else if (state !== "none") {
-      await owner.query("set local role provena_worker");
-      const probed = await owner.query<{ installation_id: string }>(
-        `select installation_id from private.record_slack_connection_probe(
-           'connected', null, 'T0SYNTH01', null, 'U0SYNTHBOT', 'Provena', 'provena')`,
-      );
-      await owner.query("set local role provena_migrator");
-      const installationId = probed.rows[0]?.installation_id;
-      if (installationId === undefined) throw new Error(fixtureFailureMessage);
+      const installationId = await recordSyntheticProbe();
 
       const connected = state === "connected" || state === "unhealthy";
       await owner.query(
