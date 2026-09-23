@@ -723,7 +723,7 @@ remain uncompleted.
   on #569 `80c31f9bf`; fresh Verify 35930144469 and Database foundation
   35930144446 are queued. #573 is staging that head for independent review.
 - SLK-17 committed its independently reviewed final HANDOFF/PROGRESS sync at
-  `6af95ced0` on exact #579 ancestry. Its full Node24 check is next in the
+  `6af95ced0` on exact #579 ancestry. Its full Node24 check is taking the
   isolated check slot before PR #580. HG-1 and HG-4 remain open; no hosted
   Slack activation or real intro occurred.
 
@@ -732,6 +732,32 @@ remain uncompleted.
 - #565 exact reviewed head `0e0796e33` passed [Verify](https://github.com/provena-eng/provena-os/actions/runs/35925451298)
   and [Database foundation](https://github.com/provena-eng/provena-os/actions/runs/35925451313).
   It merged at 22:47:05 UTC as main `50f2935a9`; PRO-275's completion record
-  is in progress. #566 automatically retargeted to that commit and needs
-  reviewed ancestry integration and fresh exact-head CI before its own merge.
-  No successor merged on predecessor-only checks.
+  is in progress. #566 automatically retargeted to that commit and remains
+  MERGEABLE, but needs reviewed ancestry integration and fresh exact-head CI
+  before its own merge. No successor merged on predecessor-only checks.
+
+## 2026-09-23 22:50 UTC — intro Prisma drift repair required
+
+- #578's fresh Database foundation run 35929150476 failed at `pnpm db:drift`
+  after focused private pgTAP and the full local check had passed. Prisma
+  introspection inferred a one-to-one candidacy relation from the new partial
+  unique index on `triage_reply_sends(candidacy_id)`, while the checked query
+  projection expects one-to-many. The owner is changing that to a composite
+  partial unique key that still enforces one sent intro per candidacy, then
+  rehearsing actual private introspection/drift, obtaining independent review,
+  rerunning full check and pushing a fresh CI head. The red run blocks #578.
+- PRO-275 is Done with #565's merged PR and exact green check links. #566 has
+  the new main commit staged as an independently reviewed ancestry-only merge;
+  its full check follows SLK-17's isolated check slot.
+
+## 2026-09-23 22:55 UTC — phase-three acceptance PR opened
+
+- SLK-17 exact head `a2e8cf282` passed full Node24 `pnpm check`: 2,928 web
+  tests, 737 workflow tests, both production builds. [PR #580](https://github.com/provena-eng/provena-os/pull/580)
+  is stacked on exact #579 `60208615c`, with fresh Verify and Database
+  foundation running. PRO-294 is moving to In Review. This branch inherits
+  #578's unresolved Prisma drift until the predecessor is repaired/restacked.
+- #566's independently reviewed exact-new-main ancestry merge is running its
+  isolated full check. The #578 composite-index repair replayed all 227
+  migrations in the private database; live Prisma projection validation is
+  still in progress before independent review and push.
