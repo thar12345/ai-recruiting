@@ -11,8 +11,6 @@ import { Inngest } from "inngest";
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
-import { prepareLocalSupabaseSession } from "../../../scripts/database/local-supabase-session.js";
-import { verifyLocalSupabaseTopology } from "../../../scripts/database/local-supabase-topology.js";
 import { localWorkerDatabaseUrl } from "../../../scripts/local/environment.js";
 import { createEvaluateSourcingRun } from "../src/inngest/evaluate-sourcing-run.js";
 import { createExecuteSourcingRun } from "../src/inngest/execute-sourcing-run.js";
@@ -187,15 +185,9 @@ async function dispatch(
 }
 
 async function runFixture(request: FixtureRequest) {
-  const prepared = prepareLocalSupabaseSession();
-  if (!("session" in prepared)) {
-    throw new Error("Disposable local database session unavailable");
-  }
-  const topology = await verifyLocalSupabaseTopology(prepared.session.runtime);
-  if (!("state" in topology) || topology.state !== "ready") {
-    prepared.session.dispose();
-    throw new Error("Disposable local database topology is not ready");
-  }
+  // The authenticated Playwright worker owns and verifies the disposable local
+  // Supabase session before this child can be forked. Acquiring that exclusive
+  // lifecycle lock again here would reject the worker that already guards us.
   const owner = new Client({
     application_name: "provena_e2e_approval_flow_worker_owner",
     connectionString: resolveLocalDatabaseConnectionUrl(),
@@ -371,9 +363,6 @@ async function runFixture(request: FixtureRequest) {
   } finally {
     await worker.close().catch(() => undefined);
     await owner.end().catch(() => undefined);
-    if (!prepared.session.dispose()) {
-      throw new Error("Disposable local database session cleanup failed");
-    }
   }
 }
 

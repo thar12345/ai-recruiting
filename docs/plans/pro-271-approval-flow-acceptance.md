@@ -288,10 +288,12 @@ defects exposed by integrated replay/authorization scenarios.
   [sourcing-worker-bridge.ts](../../apps/web/e2e/sourcing-worker-bridge.ts)
   starts the worker-only
   [sourcing-run-browser-fixture.ts](../../apps/workflows/testkit/sourcing-run-browser-fixture.ts)
-  with a strict IDs-and-counts IPC contract. The child proves a ready,
-  disposable local topology before connecting, consumes the exact queued run
-  through the real outbox dispatcher and sourcing/evaluation workers, and
-  injects namespaced synthetic search rows and a fake judge. Its asserted
+  with a strict IDs-and-counts IPC contract. The authenticated Playwright
+  worker owns and proves the ready, disposable local topology for the lifetime
+  of the child; the child reuses that guarded session instead of competing for
+  its exclusive lifecycle lock. It consumes the exact queued run through the
+  real outbox dispatcher and sourcing/evaluation workers, and injects
+  namespaced synthetic search rows and a fake judge. Its asserted
   network-attempt counter must remain zero; this is a provider-free fake
   composition, not paid-provider evidence.
 - The integrated case in
