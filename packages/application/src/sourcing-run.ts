@@ -103,6 +103,36 @@ export type RequestSourcingRunResult =
       ok: false;
     }>;
 
+export type RequestSourcingRunRescoreCommand = SourcingRunActor &
+  Readonly<{
+    correlationId: string;
+    expectedEvaluationJobId: string | null;
+    idempotencyKey: string;
+    roleId: string;
+    runId: string;
+  }>;
+
+export type RequestSourcingRunRescorePortResult = Readonly<{
+  outcome:
+    | "created"
+    | "replayed"
+    | "already_complete"
+    | "completed"
+    | "actor_forbidden"
+    | "invalid_request"
+    | "role_not_found"
+    | "role_inactive"
+    | "run_not_found"
+    | "run_active"
+    | "source_unavailable"
+    | "not_repairable"
+    | "conflict";
+  runId: string | null;
+  jobId: string | null;
+  wasReplayed: boolean;
+  outboxEventId: string | null;
+}>;
+
 // -----------------------------------------------------------------------
 // Running one search (worker)
 // -----------------------------------------------------------------------
@@ -122,7 +152,12 @@ export type SourcingRunClaim = Readonly<{
 export type ClaimSourcingRunPortResult =
   | Readonly<{
       outcome:
-        "abandoned" | "already_settled" | "busy" | "not_found" | "rate_limited";
+        | "abandoned"
+        | "already_settled"
+        | "busy"
+        | "not_found"
+        | "rate_limited"
+        | "role_inactive";
     }>
   | Readonly<{ claim: SourcingRunClaim; outcome: "claimed" }>;
 
@@ -138,7 +173,13 @@ export type CompleteSourcingRunPortResult = Readonly<{
    * criterion and at least one eligible row -- the search job itself still
    * succeeded, exactly like "completed"; a separate evaluate-sourcing-run-v1
    * job now owns finishing the run. */
-  outcome: "completed" | "evaluating" | "replayed" | "stale" | "lease_expired";
+  outcome:
+    | "completed"
+    | "evaluating"
+    | "replayed"
+    | "stale"
+    | "lease_expired"
+    | "role_inactive";
   runId: string | null;
 }>;
 
@@ -186,6 +227,9 @@ export interface SourcingRunPort {
   readonly requestSourcingRun: (
     command: RequestSourcingRunCommand,
   ) => Promise<RequestSourcingRunPortResult>;
+  readonly requestSourcingRunRescore: (
+    command: RequestSourcingRunRescoreCommand,
+  ) => Promise<RequestSourcingRunRescorePortResult>;
 }
 
 export type RunSourcingRunClock = Readonly<{ now: () => Date }>;
@@ -197,7 +241,12 @@ export type RunSourcingRunOutcome =
    * job, or a token-pace refusal) -- nothing further to do. */
   | Readonly<{
       outcome:
-        "abandoned" | "already_settled" | "busy" | "not_found" | "rate_limited";
+        | "abandoned"
+        | "already_settled"
+        | "busy"
+        | "not_found"
+        | "rate_limited"
+        | "role_inactive";
     }>
   /** A chunk write or the completion call found a stale or expired lease
    * mid-attempt: the paid call already ran, but neither the run nor its job
@@ -380,6 +429,10 @@ export async function runSourcingRun(
     returnedCount: searchOutcome.profiles.length,
   });
 
+  if (completeResult.outcome === "role_inactive") {
+    return Object.freeze({ outcome: "role_inactive" as const });
+  }
+
   if (
     (completeResult.outcome === "completed" ||
       completeResult.outcome === "evaluating" ||
@@ -407,6 +460,7 @@ export type SourcingRunResultsPageCommand = SourcingRunActor &
     beforeRank: number | null;
     limit: number;
     roleId: string;
+    runId?: string | null;
   }>;
 
 export type SourcingRunResultRow = Readonly<{
@@ -439,6 +493,10 @@ export type SourcingRunResultsPageRunSummary = Readonly<{
   completedAt: Date | null;
   createdAt: Date;
   failureCode: string | null;
+  eligibleCount: number;
+  scoredCount: number;
+  missingCount: number;
+  evaluationJobId: string | null;
   id: string;
   /** F13 (PRO-263): how many judgement ranking criteria the pinned version
    * carries -- 0 means this run never enters `evaluating` at all. */
@@ -458,7 +516,11 @@ export type LoadSourcingRunResultsPagePortResult =
       run: SourcingRunResultsPageRunSummary;
     }>
   | Readonly<{
-      outcome: "actor_forbidden" | "no_completed_run" | "role_not_found";
+      outcome:
+        | "actor_forbidden"
+        | "no_completed_run"
+        | "role_not_found"
+        | "run_not_found";
     }>;
 
 export type SourcingRunResultsPageResult =
@@ -474,7 +536,8 @@ export type SourcingRunResultsPageResult =
         code:
           | "sourcing_run_results_forbidden"
           | "sourcing_run_results_no_completed_run"
-          | "sourcing_run_results_role_not_found";
+          | "sourcing_run_results_role_not_found"
+          | "sourcing_run_results_run_not_found";
         kind: "forbidden" | "not_found";
       }>;
       ok: false;
@@ -505,6 +568,10 @@ export async function loadSourcingRunResultsPage(
     },
     role_not_found: {
       code: "sourcing_run_results_role_not_found" as const,
+      kind: "not_found" as const,
+    },
+    run_not_found: {
+      code: "sourcing_run_results_run_not_found" as const,
       kind: "not_found" as const,
     },
   } as const;
@@ -597,6 +664,35 @@ export async function requestSourcingRun(
     error: Object.freeze(requestErrors[result.outcome]),
     ok: false,
   });
+}
+
+/** Reuses the exact run's saved profiles and strategy; no search is invoked. */
+export async function requestSourcingRunRescore(
+  port: SourcingRunPort,
+  command: RequestSourcingRunRescoreCommand,
+): Promise<RequestSourcingRunRescorePortResult> {
+  const identifiers = [
+    command.actorAuthUserId,
+    command.actorMemberId,
+    command.correlationId,
+    command.idempotencyKey,
+    command.roleId,
+    command.runId,
+  ];
+  if (
+    !identifiers.every((value) => uuidPattern.test(value)) ||
+    (command.expectedEvaluationJobId !== null &&
+      !uuidPattern.test(command.expectedEvaluationJobId))
+  ) {
+    return Object.freeze({
+      outcome: "invalid_request" as const,
+      runId: null,
+      jobId: null,
+      wasReplayed: false,
+      outboxEventId: null,
+    });
+  }
+  return port.requestSourcingRunRescore(command);
 }
 
 export {

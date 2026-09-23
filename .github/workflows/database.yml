@@ -73,6 +73,12 @@ jobs:
       - name: Run database contract tests
         run: pnpm db:test
 
+      - name: Verify Candidate Review approval concurrency
+        run: pnpm test:candidate-review-concurrency --confirm-disposable-local
+
+      - name: Reset after disposable Candidate Review concurrency
+        run: pnpm local:setup
+
       - name: Verify staging Ready pool admission concurrency
         run: pnpm test:staging-ready-pool-admission-concurrency --confirm-disposable-local
 

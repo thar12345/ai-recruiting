@@ -12,7 +12,7 @@
 -- through the ordinary door already proves out for the no-ranking case below.
 begin;
 
-select plan(20);
+select plan(21);
 
 select ok(
   exists (
@@ -241,8 +241,8 @@ select outcome, persisted_count from private.persist_sourcing_run_chunk(
   :'first_job_id'::uuid, :'first_claim_claim_token'::uuid,
   ('[' ||
     -- Provider rank 1: does not match the pinned company_set criterion,
-    -- carries schema v2 (explicit schemaVersion).
-    '{"providerRank":1,"providerPersonId":"crust-149-a","linkedinUrl":null,"firstName":null,"lastName":null,"fullName":"No Match A","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"schemaVersion":2,"currentEmployment":[]},"contentChecksum":"3333333333333333333333333333333333333333333333333333333333333333","matchRank":2,"matchScore":0,"signalScores":{"schemaVersion":1,"criteria":[{"key":"signal|company_set","signal":"company_set","weight":"high","status":"unknown","fulfilment":0}],"judgementPending":0,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}},' ||
+    -- carries schema v3 with bounded education source text and loss evidence.
+    '{"providerRank":1,"providerPersonId":"crust-149-a","linkedinUrl":null,"firstName":null,"lastName":null,"fullName":"No Match A","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"schemaVersion":3,"fullName":"No Match A","headline":null,"currentTitle":null,"currentCompanyName":null,"location":null,"photoUrl":null,"linkedinUrl":null,"currentEmployment":[],"pastEmployment":[],"schools":[{"name":"Example University","startDate":{"precision":"year","value":"2014"},"endDate":{"precision":"year","value":"2018"},"degree":"Bachelor of Science","degreeTruncated":false,"description":"Robotics lab\nEngineering society","descriptionTruncated":false,"location":"Toronto, Canada","locationTruncated":false}],"collectionEvidence":{"currentEmployment":{"receivedCount":0,"omittedByLimitCount":0,"invalidWithinLimitCount":0},"pastEmployment":{"receivedCount":0,"omittedByLimitCount":0,"invalidWithinLimitCount":0},"schools":{"receivedCount":1,"omittedByLimitCount":0,"invalidWithinLimitCount":0}}},"contentChecksum":"3333333333333333333333333333333333333333333333333333333333333333","matchRank":2,"matchScore":0,"signalScores":{"schemaVersion":1,"criteria":[{"key":"signal|company_set","signal":"company_set","weight":"high","status":"unknown","fulfilment":0}],"judgementPending":0,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}},' ||
     -- Provider rank 2: matches the pinned criterion and outranks provider
     -- rank 1 -- match_rank inverts provider order. profileJson carries no
     -- schemaVersion key at all, so profile_schema_version defaults to 1.
@@ -278,8 +278,19 @@ select is(
     from app.person_profile_snapshots as snapshot_row
     where snapshot_row.external_profile_id in ('crust-149-a', 'crust-149-b')
   ),
-  array['2', '1']::text[],
+  array['3', '1']::text[],
   'profile_schema_version reads the row''s own profileJson.schemaVersion, defaulting to 1 when absent'
+);
+
+select is(
+  (
+    select snapshot_row.profile_json #>> '{schools,0,description}'
+      || ':' || snapshot_row.content_checksum
+    from app.person_profile_snapshots as snapshot_row
+    where snapshot_row.external_profile_id = 'crust-149-a'
+  ),
+  'Robotics lab' || chr(10) || 'Engineering society:3333333333333333333333333333333333333333333333333333333333333333',
+  'the v3 education source text and exact checksum survive persistence'
 );
 
 select is(

@@ -815,7 +815,12 @@ has no mutation controls. The protected campaign-wide HeyReach operand counts
 current LinkedIn-only Memberships with no export-row lineage independently of
 pagination; bounced manual exports and repeat exports do not alter that count.
 The protected public Publish action on the Members card writes this durable
-intent and contacts no provider in its transaction. The registered enrichment parent and child
+intent and contacts no provider in its transaction. Enrichment is reached only
+after a Member explicitly selects Ready candidates and confirms
+Publish; review approval itself creates no Membership or enrichment intent. The
+completed and partial review states link to Outreach, whose selector remains
+Role-wide rather than filtering or preselecting the source run.
+The registered enrichment parent and child
 are described below. The mutually exclusive generic, A2,
 and A3 durable dispatchers are checked; `pnpm test:integration` proves a
 registered generic row goes `pending → succeeded` through the local Inngest
@@ -1161,8 +1166,8 @@ effect.
 | `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                                                                                            |
 | `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                                                                                              |
 | `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real agent, `resolve` + `preview_people` + `explore_values` + `find_companies` + `web_search` tools + approval + run + results |
-| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                                                                                                          |
-| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                                                                                                 |
+| `/roles/[roleId]/review`           | persisted, run-pinned profiles and evidence; Approve writes Ready; Reject saves a required reason; Skip defers into a resumable, finite review pass               |
+| `/roles/[roleId]/candidates`       | fixture-backed candidate table and detail drawer                                                                                                                  |
 | `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                                                                                               |
 | `/triage`                          | grouped reply list and thread workspace                                                                                                                           |
 | `/companies`                       | live persisted Company listing and detail links                                                                                                                   |
@@ -1170,6 +1175,34 @@ effect.
 | `/settings`                        | live member allowlist + stored provider health and Crust capability evidence                                                                                      |
 | `/settings/company-events`         | live attributed company-event CSV import and recent events                                                                                                        |
 | `/dev/design-system` (development) | colour, typography, and component reference                                                                                                                       |
+
+Candidate review shares persisted progress across Members. Skip records the
+reviewer and audit evidence without moving the candidacy out of surfaced or
+creating feedback, enrichment or outreach work. After pending work ends,
+Review skipped starts an explicit pass that ends even if every candidate is
+skipped again. Approve and Reject remain available for skipped candidates.
+Sourcing lists unfinished completed runs with run-wide pending/skipped counts
+and links to resume review or open that run's results; a newer run does not
+replace those links or the run pinned in an open review. Sourcing strategy
+approval leaves a newly created Role in Draft. A Member explicitly
+activates it on Sourcing after reviewing its stored time zone, current approved
+Role Brain and approved nonempty strategy. Activation records the Role
+transition, an idempotency receipt and a redacted audit; it starts no provider search, enrichment or publication.
+Run and decisions on saved completed runs require the Role to be Active. A
+historical completed Draft run stays readable and becomes reviewable through
+the same activation control, without another search. The finish screen's
+Ready count names candidates from that run currently in Ready; Publish remains
+a separate action. The sourcing worker creates the surfaced candidacies that
+review can approve. A Member then selects the publication subset from Outreach's
+Role-wide Ready pool; unselected approvals remain Ready, while rejected and
+skipped candidates are absent from that selection. Review records rejection
+feedback without automatically changing the sourcing strategy or creating
+suppression. Bulk decisions, AI highlights, company logos and paid per-card
+profile enrichment remain deferred. The separate Candidates tab is still
+fixture-backed. See the [Approval Flow acceptance plan](docs/plans/pro-271-approval-flow-acceptance.md)
+for test coverage, validation status, rollout order and history-preserving
+rollback, and the [Skip/resume contract](docs/plans/pro-268-skip-and-resume-review-runs.md)
+for the finite-pass behavior.
 
 The chat-driven Sourcing rebuild's search spec, field catalog, compiler and
 diff (`packages/contracts/src/sourcing-search-spec.ts`,
@@ -1199,7 +1232,8 @@ is live too (F5): `private.set_sourcing_strategy_approval` points
 `app.strategies.latest_approved_version_id` at an exact version rather than a
 boolean, so any later edit or completed turn withdraws approval by arithmetic
 with no separate write, approving refuses an empty spec, and withdrawing is
-refused only while a search is active. Running the search is live too (F6,
+refused only while a search is active. Approval does not activate the Role.
+Running the search is live too (F6,
 PRO-256): Run compiles the approved version through the same F1 compiler,
 `private.request_sourcing_run` takes the strategy's row lock to serialize
 against approval and writes one durable run, job and outbox row, and
@@ -1224,8 +1258,14 @@ tenure across a promotion rather than resetting the way the provider's own
 per-position counter does, and always computes a Growth trajectory and Tenure
 fact pair the results table renders in two new columns alongside Match;
 judgement criteria are scored by F13's later pass, described below. The
-normalizer's schema v2 keeps those employment dates, reading the shape an
-owner-authorized, bounded probe confirmed against the real account.
+normalizer's schema v3 keeps those employment dates plus bounded school
+degree, description and `location.raw` source text. It records actual
+field/collection truncation inside the unchanged first-ten limits, while v1/v2
+snapshots remain readable. Candidate review renders this evidence from the
+run-pinned snapshot as plain text with no enrichment request. The scorer and
+model paths retain their prior structural fields through explicit nested
+allow-lists; role descriptions and `field_of_study` stay excluded until a
+returned Search shape is established.
 The agent's first tool is live too (F8, PRO-258): a free, strict
 `resolve(kind, queries[])` function tool covering company, school, title,
 location, skill, industry and investor, offered only when a Crust resolve
@@ -1336,12 +1376,17 @@ identity-stripped through the same seven-key projection F9's
 `preview_people` tool trusts. `sourcing-judgement-blend.ts` blends each
 verdict with the row's own persisted F7 signal scores into a `0..100`
 score and a `1..3` tier, and `finalize_sourcing_run_evaluation` rewrites
-`match_score`/`match_rank` once and completes the run. The results table
+`match_score`/`match_rank` only after every eligible result has one complete,
+run-pinned evaluation. A no-judgement strategy stores honest deterministic
+or Not ranked evidence without an AI run. The results table
 adds Tier and Reason columns once a run's pinned version carries a
 judgement criterion, shows a quiet "Scoring candidates…" note while the run
-is `evaluating`, and re-orders once when the pass finishes. A permanently
-failed batch leaves its rows on their F7 code score, readable as "Not
-fully scored" -- the run still completes either way.
+is `evaluating`, and re-orders once when the pass finishes. A missing or
+invalid model result retains independently valid peer evaluations and gets
+at most three durable attempts per original twenty-five-result cohort. If
+coverage remains incomplete, the run fails visibly with exact scored counts;
+Retry scoring reuses the saved profiles and strategy without another search.
+Review and publication require complete evidence from the approval's run.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

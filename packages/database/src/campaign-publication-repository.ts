@@ -34,6 +34,7 @@ function readyMember(value: unknown): ReadyPoolMember {
     "currentCompanyName",
     "currentTier",
     "currentRankingReason",
+    "scoringComplete",
     "updatedAt",
     "suppression",
     "otherRoleTitle",
@@ -55,6 +56,12 @@ function readyMember(value: unknown): ReadyPoolMember {
       row.currentRankingReason,
       publicationString,
     ),
+    scoringComplete:
+      typeof row.scoringComplete === "boolean"
+        ? row.scoringComplete
+        : (() => {
+            throw new TypeError("Invalid scoring completeness.");
+          })(),
     updatedAt: publicationDate(row.updatedAt),
     otherRoleTitle: publicationNullable(row.otherRoleTitle, publicationString),
     suppression: publicationNullable(row.suppression, (value) => {
