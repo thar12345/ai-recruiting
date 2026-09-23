@@ -1031,6 +1031,9 @@ withdrawal notice. Both workers also require `SLACK_SIGNING_SECRET`. Triage
 shows delivery state with Withdraw/Retry, and Outreach Members shows the
 protected client-delivery projection. No decision or intro is implemented;
 buttons still return the phase-1 refusal, and the gate is off everywhere hosted.
+The provider-free browser/worker acceptance journey and synthetic signed replay
+fixtures are documented in [phase-1 acceptance](docs/plans/slack/handoff/phase1-acceptance.md),
+which separately records pending CI and sandbox gates.
 Revocation
 blocks the next guarded request but does not globally delete Supabase Auth
 sessions. Recruiting mutations and provider calls beyond the checked slices

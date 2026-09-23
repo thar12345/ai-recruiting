@@ -32,12 +32,20 @@ schema `666e7795`, worker `c918cacb`, web `3a2afb0d` and browser fixtures
 The new migration is `20260923120000`; private replay and focused tests passed.
 Combined `pnpm check` passed at `3e381139`; manual browser verification then
 found and fixed native-bigint withdrawal decoding (`6dea71df`) and a stale
-delivery footer (`24c1cf02`). Their final combined check and a PR stacked on
-#566 remain. PRO-279 is In Progress. SLK-08 signed-fixture preparation is separate at
+delivery footer (`24c1cf02`). Final `pnpm check` passed at `a43a1ff5`, including
+both builds, 2,715 web, 702 workflow and 2,109 database unit tests. SLK-07 is
+[PR #568](https://github.com/provena-eng/provena-os/pull/568), stacked on #566;
+PRO-279 is In Review. Required exact-head CI is pending. SLK-08 signed-fixture preparation is separate at
 `/private/tmp/provena-slack08-fixtures` (`feat/slack-08-fixtures`, `c8057ddb`),
 reviewed and integrated with journey `d8df9ac3` in
 `/private/tmp/provena-slack08-acceptance` (`feat/slack-08-acceptance`,
-`23eaeaeb` before final SLK-07 fixes). PRO-283 is In Progress; no PR yet.
+`23eaeaeb` before final SLK-07 fixes). PRO-283 is In Progress; no PR yet. Its acceptance implementation is now
+integrated at `4186c460`, including all reviewed SLK-07 browser fixes. See
+[phase-1 acceptance](handoff/phase1-acceptance.md) for test provenance and
+pending gate records. Phase-2 worktrees `provena-slack09-schema`,
+`provena-slack09-ports` and `provena-slack09-tests` are based on the reviewed
+acceptance implementation. The schema lead owns migration `20260923140000`
+and freezes `handoff/phase2-db-sheet.md` before dependent lane code.
 
 HG rig `/private/tmp/provena-slack-hg-rig` (`chore/slack-hg-rig`, `06b2df22`)
 uses private Supabase project `provena-slack-hg` on 55920–55924, web/workflows

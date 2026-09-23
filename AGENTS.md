@@ -1044,7 +1044,13 @@ secret; content stays inside sensitive steps and events carry identifiers only.
 Triage shows held, sending, failed, delivered and withdrawn state with protected
 Withdraw and Retry actions. Outreach Members adds the client-delivery line from
 `load_member_sending_facets_with_client_delivery`, without inventing enrollment.
-Local tests inject provider fakes. Buttons still return the phase-1 refusal;
+Local tests inject provider fakes. The GitHub-CI-only
+`slack-phase1-journey.spec.ts` drives the real browser actions, protected
+repositories, generic dispatcher and worker factories with an injected fake;
+its runner excludes unrelated outbox intent and rejects shared local database
+access. Signed request fixtures explicitly record reconstruction provenance,
+because the spike retained summaries rather than raw payloads.
+Buttons still return the phase-1 refusal;
 no decision or intro is implemented, and the gate is off in every hosted
 environment.
 
