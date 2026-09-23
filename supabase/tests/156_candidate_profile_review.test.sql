@@ -1,6 +1,6 @@
 begin;
 
-select plan(67);
+select plan(70);
 
 select has_function('private','load_candidate_review_queue',array['uuid','uuid','uuid','uuid','uuid'],'candidate review queue function exists');
 select has_function('private','load_candidate_review_detail',array['uuid','uuid','uuid','uuid','uuid'],'candidate review detail function exists');
@@ -375,10 +375,28 @@ alter table app.sourcing_run_results drop constraint sourcing_run_results_candid
 -- its candidacy. These two rows are new to this synthetic Role, have no
 -- judgement criterion evaluations or Candidacy evaluation projection, and
 -- have no Review action yet. Remove their local evidence before changing
--- either result key, without weakening the production FK in this transaction.
+-- either result key. Lift only the immutable-evaluation trigger within this
+-- rolled-back fixture transaction; keep every production FK in force.
+select is((select pg_catalog.count(*)::integer from app.criterion_evaluations criterion
+  join app.candidate_evaluations evaluation
+    on evaluation.id=criterion.candidate_evaluation_id
+  join app.sourcing_run_results result on result.id=evaluation.sourcing_run_result_id
+  where result.sourcing_run_id=:'review_run_id'::uuid and result.match_rank in (4,5)),
+  0,'the synthetic no-judgement rows have no dependent criterion history');
+select is((select pg_catalog.count(*)::integer from app.candidacies candidacy
+  join app.candidate_evaluations evaluation on evaluation.id=candidacy.latest_evaluation_id
+  join app.sourcing_run_results result on result.id=evaluation.sourcing_run_result_id
+  where result.sourcing_run_id=:'review_run_id'::uuid and result.match_rank in (4,5)),
+  0,'the synthetic rows have no Candidacy evaluation projection');
+alter table app.candidate_evaluations disable trigger candidate_evaluations_immutable;
 delete from app.candidate_evaluations
 where sourcing_run_result_id in (select id from app.sourcing_run_results
   where sourcing_run_id=:'review_run_id'::uuid and match_rank in (4,5));
+alter table app.candidate_evaluations enable trigger candidate_evaluations_immutable;
+select is((select guard.tgenabled::text from pg_catalog.pg_trigger guard
+  where guard.tgrelid='app.candidate_evaluations'::regclass
+    and guard.tgname='candidate_evaluations_immutable'),
+  'O','the immutable product-history guard is enabled again immediately');
 update app.sourcing_run_results
 set eligibility='duplicate',candidacy_id=null,review_disposition='not_reviewable'
 where sourcing_run_id=:'review_run_id'::uuid and match_rank=4;
