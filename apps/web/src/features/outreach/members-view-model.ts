@@ -3,6 +3,7 @@ import type {
   ReadyPoolResult,
   SendingMemberFacetRow,
   SendingMemberFacets,
+  SendingMemberClientDelivery,
 } from "@provena/application";
 import {
   campaignMemberSummaryBuckets,
@@ -77,6 +78,8 @@ export type MemberView = Readonly<{
   exportedAt: string | null;
   /** Sending's rich, exact-page projection; unavailable never borrows base state. */
   sending: SendingMemberView;
+  clientDelivery?: SendingMemberClientDelivery | null;
+  clientDeliveryObservedAt?: string;
 }>;
 export type MembersBatchView = Readonly<{
   id: string;
@@ -246,6 +249,13 @@ export function toMembersView(
       exportId: row.exportId,
       exportedAt: row.exportedAt?.toISOString() ?? null,
       sending: sendingView,
+      clientDelivery:
+        sendingReadable && sendingRow?.baseStatus === row.status
+          ? (sendingRow.clientDelivery ?? null)
+          : null,
+      ...(sendingFacet === null
+        ? {}
+        : { clientDeliveryObservedAt: sendingFacet.observedAt }),
     };
   });
   const summary: MembersSummary = base.roleArchived

@@ -87,6 +87,49 @@ const facet = {
 };
 
 describe("Sending member facet boundary", () => {
+  it("keeps schema-v1 compatibility while requiring exact delivery evidence on schema-v2", () => {
+    expect(
+      parseSendingMemberFacets(facet, query)?.members[0]?.clientDelivery,
+    ).toBeNull();
+    const clientDelivery = {
+      submissionId: id(70),
+      conversationId: id(80),
+      status: "pending",
+      holdReason: null,
+      errorCode: null,
+      companyName: "Example Company",
+      postRequestedAt: "2026-09-10T11:30:00.000Z",
+      postedAt: "2026-09-10T11:35:00.000Z",
+      withdrawnAt: null,
+    };
+    const current = {
+      ...facet,
+      schemaVersion: 2,
+      members: facet.members.map((row) => ({ ...row, clientDelivery })),
+    };
+    expect(
+      parseSendingMemberFacets(current, query)?.members[0]?.clientDelivery,
+    ).toEqual(clientDelivery);
+    expect(
+      parseSendingMemberFacets({ ...facet, schemaVersion: 2 }, query),
+    ).toBeNull();
+    expect(
+      parseSendingMemberFacets(
+        {
+          ...current,
+          members: current.members.map((row) => ({
+            ...row,
+            clientDelivery: { ...clientDelivery, conversationId: "untrusted" },
+          })),
+        },
+        query,
+      ),
+    ).toBeNull();
+    expect(
+      parseSendingMemberFacets({ ...current, schemaVersion: 1 }, query),
+    ).toBeNull();
+  });
+
   it("accepts exact protected page scope only", () => {
     expect(parseSendingMemberFacetsQuery(query)).toEqual(query);
     expect(

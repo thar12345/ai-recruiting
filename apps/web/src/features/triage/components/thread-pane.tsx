@@ -42,6 +42,7 @@ import {
   type TriageTagSubmission,
 } from "./tag-popover";
 import { ThreadBanners } from "./thread-banners";
+import { SubmissionDeliveryBanner } from "./submission-delivery-banner";
 import { ThreadBackLink, ThreadHeader } from "./thread-header";
 import { ThreadOverflow } from "./thread-overflow";
 import {
@@ -182,6 +183,9 @@ function ReadyThread({
       : toTriageThreadView(latest.thread, latest.generatedAt, {
           conflict,
           replySendEnabled: latest.replySendEnabled,
+          ...(latest.clientDelivery === undefined
+            ? {}
+            : { clientDelivery: latest.clientDelivery }),
         });
   const { thread } = model;
   const { conversationId, triageLockVersion, triageState } = thread;
@@ -397,26 +401,37 @@ function ReadyThread({
       : null;
   const history = <MessageHistory thread={thread} />;
   const banners = (
-    <ThreadBanners
-      banners={model.banners.filter(
-        (banner) =>
-          banner.kind !== "reply_not_sent" ||
-          !settledKeptSendIds.has(banner.sendId),
-      )}
-      changeTagOffered={tagOffered}
-      changeTagRef={changeTagRef}
-      classifyAgainPending={classifyPending}
-      onEditKeptReply={
-        editKeptReply === null
-          ? null
-          : (trigger) => {
-              replyTrigger.current = trigger;
-              setReplyOpen({ kept: editKeptReply });
-            }
-      }
-      onChangeTag={() => openTag(changeTagRef.current)}
-      onTryAgain={() => void classifyAgain()}
-    />
+    <>
+      <SubmissionDeliveryBanner
+        state={model.clientDelivery}
+        generatedAt={model.generatedAt}
+        submittedByName={model.thread.closing.handledByDisplayName}
+        candidateName={model.thread.candidate?.name ?? null}
+      />
+      <ThreadBanners
+        banners={model.banners.filter(
+          (banner) =>
+            (banner.kind !== "reply_not_sent" ||
+              !settledKeptSendIds.has(banner.sendId)) &&
+            (banner.kind !== "submitted" ||
+              model.clientDelivery?.status !== "ready" ||
+              model.clientDelivery.delivery === null),
+        )}
+        changeTagOffered={tagOffered}
+        changeTagRef={changeTagRef}
+        classifyAgainPending={classifyPending}
+        onEditKeptReply={
+          editKeptReply === null
+            ? null
+            : (trigger) => {
+                replyTrigger.current = trigger;
+                setReplyOpen({ kept: editKeptReply });
+              }
+        }
+        onChangeTag={() => openTag(changeTagRef.current)}
+        onTryAgain={() => void classifyAgain()}
+      />
+    </>
   );
   const threadErrorLine =
     threadError === null ? null : (
