@@ -63,7 +63,8 @@ function rig(signingKey = key, clockOffsetSeconds = 0) {
       acceptSlackEvent,
       close: async () => undefined,
     })),
-    createInteractive: () => ({ postEphemeral }),
+    createInteractive: () => ({ postEphemeral, openView: vi.fn() }),
+    createDecisionStore: vi.fn(),
     log: vi.fn(),
     now: () =>
       new Date(
