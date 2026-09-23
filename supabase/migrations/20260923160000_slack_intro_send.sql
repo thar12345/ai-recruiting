@@ -18,7 +18,7 @@ alter table app.triage_reply_sends
     foreign key (intro_submission_id, role_id, company_id)
     references app.submissions(id, role_id, company_id);
 create unique index triage_reply_sends_one_sent_intro
-  on app.triage_reply_sends(candidacy_id)
+  on app.triage_reply_sends(candidacy_id, status)
   where is_intro and status = 'sent';
 
 -- The existing request inserts a queued row before its caller can label it.
