@@ -2,7 +2,7 @@
 -- complete-evidence review admission. All provider data below is synthetic.
 begin;
 
-select plan(84);
+select plan(85);
 
 select ok(exists (select 1 from app.schema_revisions
   where revision='20260923073824'
@@ -247,6 +247,13 @@ select is((select id from app.candidate_evaluations
 -- approval and queue must still refuse it, before any Ready transition.
 update app.sourcing_runs set status='completed',failure_code=null
 where id=:'judged_run_id'::uuid;
+select is((select outcome from private.approve_reviewed_candidate(
+  '00000000-0000-4000-8000-000000015911','00000000-0000-4000-8000-000000015901',
+  '00000000-0000-4000-8000-000000015931',:'judged_run_id'::uuid,
+  pg_catalog.gen_random_uuid(),:'first_candidacy_id'::uuid,
+  :'first_profile_snapshot_id'::uuid,:'first_strategy_version_id'::uuid,
+  1,'pending',pg_catalog.gen_random_uuid(),pg_catalog.gen_random_uuid())),
+  'evidence_conflict','unknown result keeps its typed refusal before run-wide coverage');
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015911','00000000-0000-4000-8000-000000015901',
   '00000000-0000-4000-8000-000000015931',:'judged_run_id'::uuid,

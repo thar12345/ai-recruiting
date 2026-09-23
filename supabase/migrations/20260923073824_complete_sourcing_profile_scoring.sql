@@ -1786,7 +1786,8 @@ declare company_record app.companies%rowtype; role_record app.roles%rowtype;
 begin
   if p_idempotency_key is null or p_correlation_id is null
     or p_expected_lock_version is null or p_expected_lock_version<0
-    or p_expected_review_disposition is distinct from 'pending' then
+    or p_expected_review_disposition is null
+    or p_expected_review_disposition not in ('pending','skipped') then
     return query select 'invalid_request'::text,null::jsonb; return;
   end if;
   if not exists (select 1 from app.members m
@@ -1828,6 +1829,16 @@ begin
   select sr.* into run_record from app.sourcing_runs sr
     where sr.id=p_run_id and sr.role_id=p_role_id for share;
   if run_record.id is not null and run_record.status='completed'::app.run_status then
+    -- Preserve the established typed evidence refusal for a result that does
+    -- not belong to this exact run. Coverage is meaningful only after that
+    -- identity has been established.
+    if not exists (select 1 from app.sourcing_run_results rr
+      where rr.id=p_result_id and rr.sourcing_run_id=p_run_id
+        and rr.role_id=p_role_id and rr.candidacy_id=p_candidacy_id
+        and rr.profile_snapshot_id=p_profile_snapshot_id
+        and rr.strategy_version_id=p_strategy_version_id) then
+      return query select 'evidence_conflict'::text,null::jsonb; return;
+    end if;
     select * into coverage_record from private.sourcing_run_evaluation_coverage(p_run_id);
     if coverage_record.missing_count>0 or coverage_record.inconsistent_evidence
       or not private.sourcing_run_result_evaluation_complete(p_result_id) then

@@ -1,6 +1,6 @@
 begin;
 
-select plan(66);
+select plan(67);
 
 select has_function('private','load_candidate_review_queue',array['uuid','uuid','uuid','uuid','uuid'],'candidate review queue function exists');
 select has_function('private','load_candidate_review_detail',array['uuid','uuid','uuid','uuid','uuid'],'candidate review detail function exists');
@@ -371,10 +371,29 @@ set local role provena_migrator;
 -- writer constraint prevents creating one, but this proves the read fails
 -- closed if historical data predates that invariant.
 alter table app.sourcing_run_results drop constraint sourcing_run_results_candidacy_check;
+-- A completed eligible result now owns an evaluation with a composite FK to
+-- its candidacy. These two rows are new to this synthetic Role, have no
+-- judgement criterion evaluations or Candidacy evaluation projection, and
+-- have no Review action yet. Remove their local evidence before changing
+-- either result key, without weakening the production FK in this transaction.
+delete from app.candidate_evaluations
+where sourcing_run_result_id in (select id from app.sourcing_run_results
+  where sourcing_run_id=:'review_run_id'::uuid and match_rank in (4,5));
 update app.sourcing_run_results
 set eligibility='duplicate',candidacy_id=null,review_disposition='not_reviewable'
 where sourcing_run_id=:'review_run_id'::uuid and match_rank=4;
 update app.sourcing_run_results set candidacy_id=null
+where sourcing_run_id=:'review_run_id'::uuid and match_rank=5;
+set local role provena_web;
+select is((select outcome from private.load_candidate_review_queue(
+  '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601',
+  '00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,null)),
+  'run_not_finished','a completed run with corrupt eligible evidence refuses review');
+set local role provena_migrator;
+-- Keep the older queue-filter scenario: an unlinked duplicate is unavailable
+-- but is not an eligible profile that could make a completed run scoreless.
+update app.sourcing_run_results
+set eligibility='duplicate',review_disposition='not_reviewable'
 where sourcing_run_id=:'review_run_id'::uuid and match_rank=5;
 insert into app.company_suppressions (
   id,company_id,person_id,reason,source_type,is_active,created_by_actor_kind,created_by_member_id

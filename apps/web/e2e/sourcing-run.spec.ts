@@ -428,7 +428,7 @@ test.describe("the Sourcing tab's Run", () => {
 
     await page.reload();
     await expect(
-      page.getByText("Scoring incomplete", { exact: true }),
+      page.getByRole("alert").getByText("Scoring incomplete", { exact: true }),
     ).toBeVisible();
     await expect(
       page.getByText("1 of 2 candidates fully scored", { exact: true }),
