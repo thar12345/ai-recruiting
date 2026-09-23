@@ -3,8 +3,8 @@ import { createBrowserSuite } from "./playwright.shared";
 const baseURL = "http://127.0.0.1:3102";
 
 /**
- * The Company page's Slack channel card and the Settings Slack card with the
- * client-approval gate open. The gate is the server process's environment, so
+ * The Company and Settings Slack cards plus Triage delivery state with the
+ * client-approval and Triage gates open. Gates belong to the server, so
  * this cannot share a server with the production suite, which proves the
  * gate-off boundary in `company-slack-channel-gate-off.spec.ts`. It reuses
  * the Triage suites' port once they have stopped, so no new origin is
@@ -22,9 +22,12 @@ export default createBrowserSuite({
     SLACK_BOT_TOKEN: "fake-local-only",
     SLACK_CLIENT_APPROVAL_ENABLED: "1",
     SLACK_SIGNING_SECRET: "fake-local-only",
-    TRIAGE_INBOX_ENABLED: "",
+    TRIAGE_INBOX_ENABLED: "1",
   },
   readinessPath: "/api/health",
   reportName: "slack",
-  testMatch: "**/company-slack-channel.spec.ts",
+  testMatch: [
+    "**/company-slack-channel.spec.ts",
+    "**/slack-submission-delivery.spec.ts",
+  ],
 });

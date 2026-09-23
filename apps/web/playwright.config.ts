@@ -22,6 +22,7 @@ export default createBrowserSuite({
     "**/campaign-client-review.spec.ts",
     "**/campaign-resume-reflow.spec.ts",
     "**/company-slack-channel.spec.ts",
+    "**/slack-submission-delivery.spec.ts",
     "**/publish-candidates.spec.ts",
     "**/triage-*.spec.ts",
   ],
