@@ -24,6 +24,7 @@ export default createBrowserSuite({
     "**/company-slack-channel.spec.ts",
     "**/slack-submission-delivery.spec.ts",
     "**/slack-phase1-journey.spec.ts",
+    "**/slack-tasks.spec.ts",
     "**/publish-candidates.spec.ts",
     "**/triage-*.spec.ts",
   ],
