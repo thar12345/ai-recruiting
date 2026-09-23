@@ -57,6 +57,7 @@ describe("Slack browser suite", () => {
       "**/slack-submission-delivery.spec.ts",
     );
     expect(production.testIgnore).toContain("**/slack-phase1-journey.spec.ts");
+    expect(production.testIgnore).toContain("**/slack-phase2-journey.spec.ts");
     expect(production.testIgnore).toContain("**/slack-phase3-journey.spec.ts");
     expect(production.testIgnore).toContain("**/slack-tasks.spec.ts");
     expect(triage.testMatch).toBe("**/triage-*.spec.ts");
