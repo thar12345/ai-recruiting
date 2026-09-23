@@ -1,4 +1,10 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithIntl } from "@/test/render-with-intl";
@@ -9,6 +15,11 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   resend: vi.fn(),
   search: vi.fn(),
+  refresh: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: mocks.refresh }),
 }));
 
 vi.mock("@/features/companies/slack-channel-actions", () => ({
@@ -28,6 +39,7 @@ import {
   CompanySlackChannelCard,
   resolveSlackChannelCardState,
 } from "./company-slack-channel-card";
+import { slackPendingRefreshIntervalMs } from "./slack-state-refresher";
 
 /** Every identifier here is synthetic; `example.test` is reserved by RFC 2606. */
 const companyId = "00000000-0000-4000-8000-000000000301";
@@ -147,6 +159,30 @@ describe("resolveSlackChannelCardState", () => {
 });
 
 describe("CompanySlackChannelCard", () => {
+  it("refreshes an outstanding worker request without a Member click", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    mocks.refresh.mockClear();
+    const rendered = renderCard(
+      view({
+        request: {
+          failureCode: null,
+          requestedName: "provena-warp",
+          status: "requested",
+        },
+      }),
+    );
+    try {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(slackPendingRefreshIntervalMs);
+      });
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      rendered.unmount();
+      vi.useRealTimers();
+    }
+  });
+
   beforeEach(() => {
     mocks.check.mockReset();
     mocks.member.mockReset();

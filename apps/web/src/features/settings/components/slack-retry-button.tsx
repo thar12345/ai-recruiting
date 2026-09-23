@@ -18,6 +18,8 @@ export function SlackRetryButton({ label }: Readonly<{ label: string }>) {
       type="button"
       size="sm"
       variant="outline"
+      aria-busy={pending}
+      data-slack-mutation=""
       disabled={pending}
       onClick={() => startRefresh(() => router.refresh())}
     >

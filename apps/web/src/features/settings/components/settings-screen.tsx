@@ -28,6 +28,10 @@ import {
 } from "@/features/settings/components/member-allowlist";
 import { SendingHealth } from "@/features/settings/components/sending-health";
 import { SlackRetryButton } from "@/features/settings/components/slack-retry-button";
+import {
+  SlackStateRefresher,
+  slackHealthRefreshIntervalMs,
+} from "@/features/companies/components/slack-state-refresher";
 import type { SettingsConnectionView } from "@/features/settings/settings-connection-data";
 import type {
   SettingsCrustCapabilityStatus,
@@ -524,6 +528,9 @@ function SlackConnectionCard({ view }: Readonly<{ view: SettingsSlackView }>) {
         className="flex min-w-0 flex-col gap-3 wrap-anywhere"
         data-slack-connection={view.status}
       >
+        {view.status === "not_configured" ? null : (
+          <SlackStateRefresher intervalMs={slackHealthRefreshIntervalMs} />
+        )}
         {view.status === "unavailable" ? (
           <>
             <Alert variant="destructive">

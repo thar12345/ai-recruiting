@@ -37,6 +37,11 @@ import type {
 import { SlackAddPersonDialog } from "@/features/companies/components/slack-add-person-dialog";
 import { SlackChannelRequestDialog } from "@/features/companies/components/slack-channel-request-dialog";
 import {
+  SlackStateRefresher,
+  slackHealthRefreshIntervalMs,
+  slackPendingRefreshIntervalMs,
+} from "@/features/companies/components/slack-state-refresher";
+import {
   idleSlackChannelActionState,
   type SlackChannelActionState,
 } from "@/features/companies/slack-channel-action-state";
@@ -208,7 +213,12 @@ function ResendInvitationForm({
     new Date(generatedAt),
   );
   return (
-    <form action={submit} className="flex flex-wrap items-center gap-2">
+    <form
+      action={submit}
+      aria-busy={pending}
+      data-slack-mutation=""
+      className="flex flex-wrap items-center gap-2"
+    >
       <input type="hidden" name="channelId" value={channel.id} />
       <input type="hidden" name="companySlug" value={companySlug} />
       <input
@@ -258,7 +268,7 @@ function CheckAgainForm({
     idleSlackChannelActionState,
   );
   return (
-    <form action={submit}>
+    <form action={submit} aria-busy={pending} data-slack-mutation="">
       <input type="hidden" name="channelId" value={channel.id} />
       <input type="hidden" name="companySlug" value={companySlug} />
       <Button type="submit" size="sm" variant="outline" disabled={pending}>
@@ -572,6 +582,15 @@ export function CompanySlackChannelCard({
 
   return (
     <Card data-slack-channel-card={state.kind}>
+      <SlackStateRefresher
+        intervalMs={
+          state.kind === "none" || state.kind === "failed"
+            ? null
+            : state.kind === "connected" || state.kind === "declined"
+              ? slackHealthRefreshIntervalMs
+              : slackPendingRefreshIntervalMs
+        }
+      />
       <CardHeader>
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>

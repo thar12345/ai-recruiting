@@ -339,6 +339,11 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
     "apps/web/src/features/triage/components/triage-refresher.tsx",
     new Set(["getComputedStyle", "setInterval", "clearInterval"]),
   ],
+  // Slack cards read worker results without interrupting an open dialog or form.
+  [
+    "apps/web/src/features/companies/components/slack-state-refresher.tsx",
+    new Set(["getComputedStyle", "setInterval", "clearInterval"]),
+  ],
   // TS1 selects a thread only where the list and thread sit side by side.
   [
     "apps/web/src/features/triage/components/inbox-list.tsx",
