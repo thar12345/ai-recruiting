@@ -807,15 +807,30 @@ async function submitAndHold(harness: Harness): Promise<void> {
     [reply.conversationId],
   );
   assert.equal(submission.transcript_messages, threadMessages.count);
-  // Submit-and-hold: the candidacy stays put and nothing is queued to deliver.
+  // Submit-and-hold: the candidacy stays put; the one thing queued is the
+  // identifiers-only delivery request the Slack worker will claim, which holds
+  // again until the Company has a connected channel.
   assert.equal(await pipelineState(harness, story), pipelineBefore);
-  const queued = await one<{ count: number }>(
+  const queued = await one<{
+    count: number;
+    event_names: string[];
+    personal_keys: number;
+  }>(
     harness.owner,
-    `select pg_catalog.count(*)::int4 as count from app.outbox_events
+    `select pg_catalog.count(*)::int4 as count,
+       pg_catalog.array_agg(event_type order by event_type) as event_names,
+       pg_catalog.count(*) filter (
+         where payload_json ?| array['noteText', 'candidateName', 'email', 'transcript']
+       )::int4 as personal_keys
+     from app.outbox_events
      where aggregate_id=$1::uuid`,
     [submitted.submissionId],
   );
-  assert.equal(queued.count, 0);
+  assert.equal(queued.count, 1);
+  assert.deepEqual(queued.event_names, [
+    "provena/submission.delivery.requested.v1",
+  ]);
+  assert.equal(queued.personal_keys, 0);
 
   const closedThread = await thread(harness, story.actor, reply.conversationId);
   assert.equal(closedThread.closing.closeOutcome, "submitted");
