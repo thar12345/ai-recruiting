@@ -1,6 +1,6 @@
 -- SLK-09 uses real protected Triage and delivery producers for pending-card lineage.
 begin;
-select plan(64);
+select plan(73);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -367,6 +367,12 @@ select ok(has_function_privilege('provena_web',
 select ok(not has_function_privilege('provena_web',
   'private.complete_operator_task_for(text,uuid,text,text,uuid)','EXECUTE'),
   'Members cannot directly mark unfinished work completed');
+select ok(has_function_privilege('provena_worker','private.load_submission_decision_card(uuid)','EXECUTE')
+  and not has_function_privilege('provena_web','private.load_submission_decision_card(uuid)','EXECUTE'),
+  'only workers may load the original decision card receipt');
+set local role provena_worker;
+select is(private.load_submission_decision_card(pg_temp.k('sub-1')),
+  '{"schemaVersion":1,"outcome":"not_found"}'::jsonb,'pending submissions expose no decision card facts');
 
 set local role provena_web;
 insert into tr values ('auth',private.authorize_slack_action(pg_temp.k('sub-1'),pg_temp.k('nonce-1'),'C0SYNCH01','T0CLIENT1','U0CLIENT1'));
@@ -381,6 +387,13 @@ select is(private.authorize_slack_action(pg_temp.k('sub-1'),pg_temp.k('nonce-1')
   'channel_mismatch','a foreign team cannot act');
 select is(private.authorize_slack_action(pg_temp.k('sub-1'),pg_temp.k('nonce-1'),'C0SYNCH01','T0SYNTH01','U0MEMBER1')->>'outcome',
   'provena_member','Provena workspace users cannot decide for a client');
+select is(private.authorize_slack_action(pg_temp.k('sub-1'),pg_temp.k('nonce-1'),'C0SYNCH01','T0SYNTH01','U0MEMBER1'),
+  '{"schemaVersion":1,"outcome":"provena_member","companyName":"Delivery Company A"}'::jsonb,
+  'a verified Provena press receives only the Company needed by its private explanation');
+select is(private.authorize_slack_action(pg_temp.k('sub-1'),pg_temp.k('nonce-1'),'C0OTHER01','T0CLIENT1','U0CLIENT1'),
+  '{"schemaVersion":1,"outcome":"channel_mismatch"}'::jsonb,'a wrong-channel press receives no product identity');
+select is(private.authorize_slack_action(pg_temp.k('sub-1'),pg_temp.tid(9999),'C0SYNCH01','T0CLIENT1','U0CLIENT1'),
+  '{"schemaVersion":1,"outcome":"stale_reference"}'::jsonb,'a stale nonce receives no product identity');
 select throws_ok(format('select private.authorize_slack_action(null,%L,%L,%L,%L)',pg_temp.k('nonce-1'),'C0SYNCH01','T0CLIENT1','U0CLIENT1'),
   '22023',null,'malformed authorization fails before storage');
 select is(pg_temp.decide(1,'empty-pass','pass','{}','   ')->>'outcome','empty_pass','Pass requires feedback');
@@ -404,6 +417,9 @@ select is(pg_temp.dv('approve-replay','outcome'),'replayed','identical trigger r
 select is(pg_temp.d('approve-replay')->'decision',pg_temp.d('approve')->'decision','replay retains original actor and timestamp');
 select is(pg_temp.dv('approve-loser','outcome'),'already_decided','another trigger cannot overwrite the winner');
 select is(pg_temp.d('approve-loser')#>>'{decision,actorName}','Synthetic client','the losing request names the first decider');
+select is(private.authorize_slack_action(pg_temp.k('sub-1'),pg_temp.k('nonce-1'),'C0SYNCH01','T0CLIENT1','U0CLIENT1'),
+  jsonb_build_object('schemaVersion',1,'outcome','not_pending','candidateName','Delivery person 1','decision',pg_temp.d('approve')->'decision'),
+  'a verified decided-card press receives exact candidate and original decision facts');
 select is(pg_temp.decide(1,'approve-once','approve','{}','Changed text')->>'outcome','idempotency_conflict','trigger reuse with changed content is refused');
 insert into tr values ('passed',pg_temp.decide(2,'pass-once','pass',array['too_senior','location','brain:'||pg_temp.tid(4999)::text],'Synthetic review note.'));
 select is(pg_temp.dv('passed','outcome'),'recorded','Pass records feedback with its decision');
@@ -418,6 +434,10 @@ insert into tr values ('known',pg_temp.decide(3,'known-once','pass',array['alrea
 select is(pg_temp.dv('known','outcome'),'recorded','code-only already-known feedback is valid');
 select isnt(pg_temp.d('known')->'suppressionId','null'::jsonb,'already-known stores Company suppression atomically');
 set local role provena_worker;
+select is(private.load_submission_decision_card(pg_temp.k('sub-1')),
+  jsonb_build_object('schemaVersion',1,'outcome','loaded','submissionId',pg_temp.k('sub-1'),
+    'decision',pg_temp.d('approve')->'decision','cardUpdatedAt',null,'noticeTs',null),
+  'worker decision read reloads original history before a provider receipt exists');
 select is(private.mark_submission_decision_card_updated(pg_temp.k('sub-1'),
   (pg_temp.d('approve')#>>'{decision,id}')::uuid,'1999999999.000001','1700000002.000001','Synthetic approval notice.',now())->>'outcome',
   'stale','decision receipt cannot replace a different root card');
@@ -430,6 +450,10 @@ select is(private.mark_submission_decision_card_updated(pg_temp.k('sub-1'),
 select is(private.mark_submission_decision_card_updated(pg_temp.k('sub-1'),
   (pg_temp.d('approve')#>>'{decision,id}')::uuid,'1700000000.000001','1700000002.000001','Changed notice.',now())->>'outcome',
   'conflict','receipt replay must preserve the original composer text');
+select is(private.load_submission_decision_card(pg_temp.k('sub-1')),
+  jsonb_build_object('schemaVersion',1,'outcome','loaded','submissionId',pg_temp.k('sub-1'),
+    'decision',pg_temp.d('approve')->'decision','cardUpdatedAt',now(),'noticeTs','1700000002.000001'),
+  'worker decision read returns the separately persisted exact provider receipt');
 select ok(exists(select 1 from jsonb_array_elements(private.list_slack_submission_threads(100,now())->'rows') row
   where row->>'submissionId'=pg_temp.k('sub-1')::text),'catch-up includes recently decided cards');
 insert into tr values('poll-first',private.list_slack_submission_threads(1,now()+interval '1 second'));
@@ -486,6 +510,9 @@ select is(pg_temp.decide(4,'retired-approve','approve','{}',null)->>'outcome','r
 select * from private.withdraw_submission(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('sub-5'),pg_temp.kn('nonce-5'),pg_temp.tid(9201),pg_temp.tid(900));
 select is(private.authorize_slack_action(pg_temp.k('sub-5'),pg_temp.k('nonce-5'),'C0SYNCH01','T0CLIENT1','U0CLIENT1')->>'outcome',
   'withdrawn','withdrawn authorization is named');
+select is(private.authorize_slack_action(pg_temp.k('sub-5'),pg_temp.k('nonce-5'),'C0SYNCH01','T0CLIENT1','U0CLIENT1'),
+  '{"schemaVersion":1,"outcome":"withdrawn","candidateName":"Delivery person 5"}'::jsonb,
+  'a verified withdrawn-card press receives only the candidate needed by its private explanation');
 select is(pg_temp.decide(5,'after-withdraw','approve','{}',null)->>'outcome','withdrawn','a client decision cannot revive a withdrawn card');
 select is(private.load_submission_client_state(pg_temp.tid(13),pg_temp.tid(3),pg_temp.k('sub-1'))->>'outcome',
   'actor_forbidden','a revoked actor cannot read decision history');

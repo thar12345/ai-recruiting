@@ -1,6 +1,6 @@
 -- SLK-09 uses real protected Triage and delivery producers for pending-card lineage.
 begin;
-select plan(59);
+select plan(61);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -424,6 +424,7 @@ select throws_ok(format('delete from app.message_revisions where message_id=%L',
   '55000',null,'revision history is immutable');
 
 update app.submissions set posted_at='2026-03-06T23:00:00-05:00' where id=pg_temp.k('sub-1');
+update app.roles set hiring_manager_name='Jane Synthetic' where id=pg_temp.s(1,'role_id');
 select is(private.slack_business_days('2026-03-06T23:00:00-05:00','2026-03-09T00:00:00-04:00'),1,
   'Friday to Monday counts one Eastern business day across DST');
 select is(private.slack_business_days('2026-03-06T23:00:00-05:00','2026-03-10T00:00:00-04:00'),2,
@@ -448,6 +449,10 @@ insert into tr values ('pass-task',pg_temp.decide(2,'task-pass','pass',array['lo
 insert into tr values ('tasks-one',private.load_operator_tasks(pg_temp.tid(11),pg_temp.tid(1),100));
 insert into tr values ('count-one',private.count_open_operator_tasks(pg_temp.tid(11),pg_temp.tid(1)));
 select is(pg_temp.dv('tasks-one','outcome'),'loaded','active Members load task projections');
+select is((select row->>'hiringManagerName' from jsonb_array_elements(pg_temp.d('tasks-one')->'rows') row
+  where row->>'submissionId'=pg_temp.k('sub-1')::text),'Jane Synthetic','chase copy receives the stored Role hiring-manager name');
+select is((select row->'hiringManagerName' from jsonb_array_elements(pg_temp.d('tasks-one')->'rows') row
+  where row->>'id'=pg_temp.k('channel-task')::text),'null'::jsonb,'Company-only tasks invent no hiring-manager identity');
 select ok(not exists(select 1 from jsonb_array_elements(pg_temp.d('tasks-one')->'rows') row
   where row->>'submissionId'=pg_temp.k('sub-2')::text),'task reads exclude another Member current Role');
 select is(pg_temp.dv('count-one','count'),'2','badge counts own chase plus Company-only channel attention');
