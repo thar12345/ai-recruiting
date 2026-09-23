@@ -325,8 +325,8 @@ describe("loadSourcingRunResultsPage", () => {
   };
   const run = {
     batchSize: 300,
-    completedAt: new Date("2026-09-18T00:12:00.000Z"),
-    createdAt: new Date("2026-09-18T00:11:00.000Z"),
+    completedAt: "2026-09-18T00:12:00+00:00",
+    createdAt: "2026-09-18T00:11:00.123456+00:00",
     eligibleCount: 124,
     evaluationJobId: ids.job,
     failureCode: null,
@@ -367,7 +367,13 @@ describe("loadSourcingRunResultsPage", () => {
     const result = await port.loadSourcingRunResultsPage(command);
     expect(result).toMatchObject({
       outcome: "loaded",
-      run: { id: ids.run, eligibleCount: 124, scoredCount: 124 },
+      run: {
+        id: ids.run,
+        createdAt: new Date("2026-09-18T00:11:00.123Z"),
+        completedAt: new Date("2026-09-18T00:12:00.000Z"),
+        eligibleCount: 124,
+        scoredCount: 124,
+      },
       pagination: { page: 2, totalCount: 26 },
       rows: [
         {
@@ -381,6 +387,48 @@ describe("loadSourcingRunResultsPage", () => {
     });
     expect(execute).toHaveBeenCalledOnce();
     expect(execute.mock.calls[0]).toContain("name:ramp");
+  });
+
+  it("maps a null completed timestamp while a run is evaluating", async () => {
+    const { port } = repository(
+      envelope({
+        runJson: {
+          ...run,
+          completedAt: null,
+          missingCount: 123,
+          scoredCount: 1,
+          status: "evaluating",
+        },
+      }),
+    );
+    const result = await port.loadSourcingRunResultsPage(command);
+    expect(result).toMatchObject({
+      outcome: "loaded",
+      run: { completedAt: null, status: "evaluating" },
+    });
+  });
+
+  it("refuses malformed JSON timestamps while preserving the safe error", async () => {
+    for (const timestamp of [
+      new Date("2026-09-18T00:11:00.000Z"),
+      "2026-09-18T00:11:00",
+      "2026-13-18T00:11:00+00:00",
+      "not a timestamp",
+      42,
+    ]) {
+      const { port } = repository(
+        envelope({ runJson: { ...run, createdAt: timestamp } }),
+      );
+      await expect(port.loadSourcingRunResultsPage(command)).rejects.toThrow(
+        safeDatabaseError,
+      );
+    }
+    const { port } = repository(
+      envelope({ runJson: { ...run, completedAt: "bad timestamp" } }),
+    );
+    await expect(port.loadSourcingRunResultsPage(command)).rejects.toThrow(
+      safeDatabaseError,
+    );
   });
 
   it("maps the empty filtered set without treating it as an absent run", async () => {

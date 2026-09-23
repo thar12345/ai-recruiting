@@ -77,6 +77,25 @@ function readTimestamp(value: unknown): Date | null {
   return value;
 }
 
+/** PostgreSQL returns table timestamps as Date, but timestamps inside the
+ * filtered reader's jsonb envelope arrive as ISO strings. */
+function readJsonTimestamp(value: unknown): Date | null {
+  if (value === null) return null;
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u.test(
+      value,
+    )
+  ) {
+    throw new Error("Invalid sourcing run JSON timestamp.");
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new Error("Invalid sourcing run JSON timestamp.");
+  }
+  return parsed;
+}
+
 const requestKeys = [
   "companyId",
   "jobId",
@@ -594,9 +613,9 @@ function mapResultsPage(
   const run = envelope.runJson;
   const id = readUuid(run.id);
   const evaluationJobId = readNullableUuid(run.evaluationJobId);
-  const createdAt = readTimestamp(run.createdAt);
+  const createdAt = readJsonTimestamp(run.createdAt);
   const completedAt =
-    run.completedAt === null ? null : readTimestamp(run.completedAt);
+    run.completedAt === null ? null : readJsonTimestamp(run.completedAt);
   if (
     id === null ||
     (expectedRunId !== null && id !== expectedRunId) ||
