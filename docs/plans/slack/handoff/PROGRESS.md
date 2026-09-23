@@ -206,3 +206,54 @@ remain uncompleted.
   on 3100/3103 with database55922 is restored at Company Connect step 1.
   No invitation has been sent; public callback exposure and app-admin login
   remain pending owner permissions.
+
+## 2026-09-23 — phase-2 integration and next parallel lanes
+
+- #566 exact-head Verify and Database foundation both passed at `0433621e`.
+  PRO-277 has both run links. #557’s fresh Database job also passed; Verify
+  remains running, so the merge train has not started merging.
+- #568’s reviewed Prisma correction is pushed as `2ddeb543`. #569 includes it
+  at `d88a8610`; its new synthetic-fixture secret-scan step passed. Both require
+  fresh complete CI. PRO-279 and PRO-283 have repair records.
+- Main compatibility `93afcf28` passed full `pnpm check`, including both builds
+  and 2,825 web / 704 workflow / 2,275 database unit tests.
+- Integrated SLK-09 source schema `8774b6ae0`, ports `d587e726f`, tests
+  `bba59920`/`378d4ee45`, and CI wiring `4a81ed09`. Every source and conflict
+  resolution had independent review. Lead schema commit is `88c046dfe`;
+  boundary documentation and exact CLI allowlist are `1417126d2`.
+- Private integrated replay passed all 225 migrations. Foundation/pipeline
+  suites passed 161 assertions and Slack 170–174 passed 277, for 438 total.
+  Two independent Prisma reads match exactly. Source-lane full pgTAP passed
+  113 complete suites / 5,558 assertions; the two known Auth/Storage stub
+  exceptions remain explicitly excluded. Logs are under
+  `/private/tmp/slk09-integrated-*` and `/private/tmp/slk09-release-*`.
+- Final consumer audits found required trusted refusal names, hiring-manager
+  greeting data, exact decision-card receipts, and Slack actor context. These
+  belong in the protected09 contract before its PR; no Member impersonation
+  or user-editable identity shortcut is used. The last two worker fields are
+  being reviewed in their own fix lane. Combined checks remain pending.
+- SLK-10/11/12 implementation is parallel in three new isolated worktrees from
+  `88c046dfe`. Their Linear tickets are In Progress; none is marked complete.
+  Root reconciles shared worker registration and stacked PR bases.
+
+## 2026-09-23 — real channel transition and final worker identity reads
+
+- #568’s repaired Prisma projection passed CI drift verification. The next
+  real acceptance step exposed a pre-existing channel adapter mismatch: SQL
+  returns `pending->connected`, but the label parser rejected the arrow.
+  Independent review plus 23 adapter tests and lint passed for `f4f1f32cf`;
+  it is pushed to #565 (`5d885fe1f`), #566 (`33dc1f74b`) and #568 (`8f19c11d0`)
+  and propagated into #569 and the phase-2 lead. All affected heads need fresh
+  CI; #566’s previously recorded green result remains historical evidence.
+- SLK-09 full `pnpm check` passed at `1417126d2`, including both builds.
+  Final reviewed read additions are `d7cf67609` (lead `53801930e`): an exact
+  worker-only decision Slack ID and protected original-thread identity context.
+  Wrong connection/channel/root remains content-free; ambiguous workspace
+  identity returns unknown; retired original cards remain valid. Scoped
+  checks passed 82 decision pgTAP, 15 application and 23 database tests.
+- Integrated 225-migration concurrency passed once more with the newer main
+  compatibility state, before the read-only followup additions. Full combined `pnpm check` then passed at `53801930e` after both reviewed
+  fixes. SQL-only followup `cba06e3a7` keeps missing decision-card update receipts
+  recoverable beyond seven days while reply capture stays bounded; its decision
+  suite passed 84 assertions. A final clean replay is running. No SLK-09 PR or
+  merge yet.
