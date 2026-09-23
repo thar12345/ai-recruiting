@@ -1601,6 +1601,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 218"]),
     version: "20260923010000",
   }),
+  Object.freeze({
+    filename: "20260923120000_slack_submission_delivery_runtime.sql",
+    name: "slack_submission_delivery_runtime",
+    statements: Object.freeze(["select 219"]),
+    version: "20260923120000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2138,6 +2144,7 @@ test("scoped staging maintenance admits only the reviewed path to the checked Sl
       ["20260920140000", "20260920130000"],
       ["20260920150000", "20260920150000"],
       ["20260923010000", "20260920150000"],
+      ["20260923120000", "20260920150000"],
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;

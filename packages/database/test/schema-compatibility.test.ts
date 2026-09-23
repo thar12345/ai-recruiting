@@ -68,9 +68,9 @@ describe("schema compatibility", () => {
     // and submission delivery doors, which only a newer web or worker calls,
     // and reshapes `load_role_identity`'s body without changing its columns,
     // so neither runtime window moves with it.
-    expect(MAX_SCHEMA_REVISION).toBe("20260923010000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260920150000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260920150000");
+    expect(MAX_SCHEMA_REVISION).toBe("20260923120000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923120000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923120000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260920150000");
   });
   it.each([

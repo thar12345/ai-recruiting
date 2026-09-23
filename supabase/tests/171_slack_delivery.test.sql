@@ -857,11 +857,11 @@ select ok(
        from app.submissions where id = pg_temp.k('sub-2'))
   and (select idempotency_key = 'submission.delivery.requested.v1:' || pg_temp.k('sub-2')::text || ':7'
        from app.outbox_events where id = pg_temp.du('rt-2', 'outbox_event_id'))
-  and (select status = 'completed' from app.operator_tasks
+  and (select status = 'open' from app.operator_tasks
        where dedupe_key = 'submission_delivery_failed:' || pg_temp.k('sub-2')::text)
   and exists(select 1 from app.audit_events where action = 'submission.delivery_retried'
        and resource_id = pg_temp.k('sub-2') and after_json ->> 'previousAttempts' = '5'),
-  'once the channel is healthy a retry resets the attempts, requests a seventh delivery under a new key and completes the task');
+  'once the channel is healthy a retry resets the attempts, requests a seventh delivery under a new key and keeps its task open until delivery succeeds');
 
 set local role provena_worker;
 insert into tr select 'cl-2f', to_jsonb(r) from private.claim_submission_delivery(
@@ -875,9 +875,9 @@ select ok(
   and (select status = 'post_failed' and delivery_attempts = 1 and delivery_last_error = 'slack_channel_not_found'
        from app.submissions where id = pg_temp.k('sub-2'))
   and (select pg_catalog.count(*) filter (where status = 'open') = 1
-         and pg_catalog.count(*) filter (where status = 'completed') = 1
+         and pg_catalog.count(*) filter (where status = 'completed') = 0
        from app.operator_tasks where dedupe_key = 'submission_delivery_failed:' || pg_temp.k('sub-2')::text),
-  'a definite failure is final on the first attempt and raises the task again');
+  'a definite failure is final on the first attempt and retains the same open task');
 
 -- ---------------------------------------------------------------------------
 -- Schema rules the commands rely on

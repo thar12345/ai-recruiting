@@ -28,7 +28,7 @@ export function createSendingMemberFacetsRepository(
       const query = parseSendingMemberFacetsQuery(input);
       if (query === null) return unavailable;
       try {
-        const rows = await execute`select private.load_member_sending_facets(
+        const rows = await execute`select private.load_member_sending_facets_with_client_delivery(
           ${query.actorMemberId}::uuid,${query.actorAuthUserId}::uuid,
           ${query.campaignId}::uuid,${query.pageMembershipIds}::uuid[]
         ) as result`;

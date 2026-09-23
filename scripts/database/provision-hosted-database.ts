@@ -328,7 +328,7 @@ function isReviewedScopedSendingContractBridge(
   toMinimum: string,
 ): boolean {
   if (
-    toCurrent !== "20260923010000" ||
+    toCurrent !== "20260923120000" ||
     toMinimum !== "20260920150000" ||
     fromCurrent === null ||
     fromMinimum === null
@@ -351,6 +351,7 @@ function isReviewedScopedSendingContractBridge(
     ["20260920140000", "20260920130000"],
     ["20260920150000", "20260920150000"],
     ["20260923010000", "20260920150000"],
+    ["20260923120000", "20260920150000"],
   ] as const;
   const boundary = boundaries.findLast(([revision]) => revision <= fromCurrent);
   return (
@@ -390,7 +391,7 @@ export async function verifyHostedReleaseCompatibility(
   const checkedFloor: string = MINIMUM_RUNTIME_SCHEMA_REVISION;
   if (
     scopedSendingContractBridge &&
-    (checkedHead !== "20260923010000" || checkedFloor !== "20260920150000")
+    (checkedHead !== "20260923120000" || checkedFloor !== "20260920150000")
   )
     fail();
   const versions = inventory.map(({ version }) => version);
