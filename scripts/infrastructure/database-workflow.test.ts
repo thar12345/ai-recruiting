@@ -48,11 +48,12 @@ test("the Database workflow re-provisions after drift, after the recovery drill 
     step === "local:setup" ? [index] : [],
   );
   assert.deepEqual(setups.map((index) => steps[index - 1]).slice(1), [
+    "test:candidate-review-concurrency --confirm-disposable-local",
     "db:drift",
     "backup:recovery:smoke",
   ]);
-  assert.equal(setups.length, 3);
-  assert.equal(steps[(setups[2] ?? -2) + 1], "test:integration");
+  assert.equal(setups.length, 4);
+  assert.equal(steps[(setups[3] ?? -2) + 1], "test:integration");
   assert.match(
     databaseWorkflow,
     /run: pnpm local:setup\s+- name: Install the acceptance browser\s+run: pnpm --filter @provena\/web exec playwright install --with-deps chromium\s+- name: Smoke-test the local workflow runtime\s+run: pnpm test:integration/u,

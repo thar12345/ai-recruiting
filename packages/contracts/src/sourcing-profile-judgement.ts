@@ -26,7 +26,7 @@ export type SourcingProfileJudgementVerdict =
  * addressed by. Never a name or a UUID -- see `sourcing-profile-projection.ts`. */
 export const sourcingProfileJudgementRefPattern = /^p([1-9]|1[0-9]|2[0-5])$/u;
 
-const sourcingProfileJudgementAssessmentSchema = z
+export const sourcingProfileJudgementAssessmentSchema = z
   .object({
     criterion: z.number().int().min(0).max(11),
     explanation: z.string().trim().min(1).max(300),
@@ -34,23 +34,20 @@ const sourcingProfileJudgementAssessmentSchema = z
   })
   .strict();
 
+export const sourcingProfileJudgementProfileSchema = z
+  .object({
+    assessments: z
+      .array(sourcingProfileJudgementAssessmentSchema)
+      .min(1)
+      .max(12),
+    reason: z.string().trim().min(1).max(400),
+    ref: z.string().regex(sourcingProfileJudgementRefPattern),
+  })
+  .strict();
+
 export const sourcingProfileJudgementOutputSchema = z
   .object({
-    profiles: z
-      .array(
-        z
-          .object({
-            assessments: z
-              .array(sourcingProfileJudgementAssessmentSchema)
-              .min(1)
-              .max(12),
-            reason: z.string().trim().min(1).max(400),
-            ref: z.string().regex(sourcingProfileJudgementRefPattern),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(25),
+    profiles: z.array(sourcingProfileJudgementProfileSchema).min(1).max(25),
   })
   .strict();
 

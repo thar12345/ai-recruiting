@@ -193,10 +193,10 @@ context for **ranking**; the agent may suggest a filter from them but never appl
 - F13 (PRO-263): an ineligible run result (duplicate, suppressed) is never judged and keeps its F7
   code score without a "not fully scored" marker -- the ticket's own acceptance names "eligible
   results" only, so this is by design, not a gap.
-- F13 (PRO-263): a row a permanently failed batch never reached carries a code-only `match_score`
-  computed over a smaller denominator (signal criteria alone) than a blended row's (signal plus
-  judgement); the two are not on a comparable scale, which is the ticket's own accepted trade-off
-  for letting the run complete rather than blocking on a stuck batch.
+- PRO-296 supersedes F13's accepted partial-success behavior: a run cannot complete while an
+  eligible result lacks exact evaluation evidence. Valid peers survive invalid model output;
+  three durable attempts per original cohort retry only missing profiles. Exhaustion fails the
+  run visibly and an exact-run Retry scoring action reuses saved profiles without a new search.
 - F13 (PRO-263): no live OpenAI call was made in this implementing session -- `pnpm check`,
   `pnpm check:foundation` (pgTAP suite 155, drift, the recovery drill, `pnpm test:integration` with
   `FakeSourcingProfileJudge`) and a provider-free Playwright case all exercise the real doors and the

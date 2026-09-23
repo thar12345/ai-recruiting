@@ -1,20 +1,18 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
+import { scoreSourcingRunRows } from "@provena/application";
 import {
-  blendSourcingJudgement,
-  scoreSourcingRunRows,
-} from "@provena/application";
-import { sourcingSearchSpecSchema } from "@provena/contracts";
-import type {
-  SourcingProfileJudgementVerdict,
-  SourcingSignalScores,
+  sourcingProfileV3Schema,
+  sourcingSearchSpecSchema,
 } from "@provena/contracts";
 import type { RoleBrainCoverage, RoleBrainSection } from "@provena/domain";
+import { z } from "zod";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
 import { localWorkerDatabaseUrl } from "../../../scripts/local/environment.js";
 import { createStoredRoleFixture } from "./roles-dashboard-fixture";
+import { runSourcingScoringRepairBridge } from "./sourcing-worker-bridge";
 
 /**
  * PRO-252 (F2). A Role with an approved Role Brain and a stored sourcing
@@ -28,6 +26,273 @@ import { createStoredRoleFixture } from "./roles-dashboard-fixture";
  */
 
 const fixtureFailureMessage = "Synthetic sourcing fixture setup failed.";
+const reviewPublicationFootprintSchema = z
+  .object({
+    batches: z.number().int().nonnegative(),
+    candidacies: z.array(
+      z.object({ fullName: z.string(), state: z.string() }).strict(),
+    ),
+    memberships: z.array(
+      z
+        .object({
+          fullName: z.string(),
+          membershipId: z.uuid(),
+          batchId: z.uuid(),
+          campaignVersionId: z.uuid(),
+          batchCampaignVersionId: z.uuid(),
+          status: z.string(),
+        })
+        .strict(),
+    ),
+    publicationOutbox: z.array(
+      z
+        .object({
+          aggregateId: z.uuid(),
+          payloadKeys: z.array(z.string()),
+          recordId: z.uuid(),
+          candidacyId: z.null(),
+        })
+        .strict(),
+    ),
+    reviewResults: z.array(
+      z
+        .object({
+          fullName: z.string(),
+          disposition: z.enum([
+            "pending",
+            "approved",
+            "rejected",
+            "skipped",
+            "not_reviewable",
+          ]),
+        })
+        .strict(),
+    ),
+    transitions: z.array(
+      z
+        .object({
+          fullName: z.string(),
+          toState: z.literal("published"),
+          sourceType: z.string(),
+          sourceId: z.uuid(),
+          membershipId: z.uuid(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+export async function readCandidateApprovalFootprint(roleId: string) {
+  return withOwnerClient(
+    "provena-e2e-candidate-approval-footprint",
+    async (client) => {
+      const result = await client.query<{
+        reviewActions: number;
+        ready: number;
+        memberships: number;
+        enrichmentOutbox: number;
+      }>(
+        `select
+      (select count(*)::int from app.review_actions ra join app.sourcing_run_results rr on rr.id=ra.sourcing_run_result_id where rr.role_id=$1) "reviewActions",
+      (select count(*)::int from app.candidacies where role_id=$1 and current_pipeline_state='cpl_approved') ready,
+      (select count(*)::int from app.campaign_memberships where role_id=$1) memberships,
+      (select count(*)::int from app.outbox_events where event_type='provena/publication.enrich.requested.v1' and payload_json->>'roleId'=$1::text) "enrichmentOutbox"`,
+        [roleId],
+      );
+      const row = result.rows[0];
+      if (!row) throw new Error(fixtureFailureMessage);
+      return row;
+    },
+  );
+}
+
+/**
+ * Read back the review-to-publication seam without treating Sourcing's own
+ * jobs or outbox rows as publication effects. The payload projection exposes
+ * keys and identifiers only, so this assertion cannot print candidate data.
+ */
+export async function readReviewPublicationFootprint(roleId: string) {
+  return withOwnerClient(
+    "provena-e2e-review-publication-footprint",
+    async (client) => {
+      const result = await client.query<{
+        batches: number;
+        candidacies: unknown;
+        memberships: unknown;
+        publicationOutbox: unknown;
+        reviewResults: unknown;
+        transitions: unknown;
+      }>(
+        `select
+          (select count(*)::int
+             from app.campaign_publication_batches as batch
+             join app.campaigns as campaign on campaign.id=batch.campaign_id
+            where campaign.role_id=$1::uuid) batches,
+          (select coalesce(jsonb_agg(jsonb_build_object(
+                    'fullName',person.full_name,
+                    'state',candidacy.current_pipeline_state
+                  ) order by person.full_name),'[]'::jsonb)
+             from app.candidacies as candidacy
+             join app.people as person on person.id=candidacy.person_id
+            where candidacy.role_id=$1::uuid) candidacies,
+          (select coalesce(jsonb_agg(jsonb_build_object(
+                    'fullName',person.full_name,
+                    'membershipId',membership.id,
+                    'batchId',membership.publication_batch_id,
+                    'campaignVersionId',membership.campaign_version_id,
+                    'batchCampaignVersionId',batch.campaign_version_id,
+                    'status',membership.status
+                  ) order by person.full_name),'[]'::jsonb)
+             from app.campaign_memberships as membership
+             join app.people as person on person.id=membership.person_id
+             join app.campaign_publication_batches as batch
+               on batch.id=membership.publication_batch_id
+            where membership.role_id=$1::uuid) memberships,
+          (select coalesce(jsonb_agg(jsonb_build_object(
+                    'aggregateId',event_row.aggregate_id,
+                    'payloadKeys',(select jsonb_agg(key order by key)
+                                     from jsonb_object_keys(event_row.payload_json) key),
+                    'recordId',event_row.payload_json->>'recordId',
+                    'candidacyId',event_row.payload_json->'candidacyId'
+                  ) order by event_row.id),'[]'::jsonb)
+             from app.outbox_events as event_row
+            where event_row.event_type='provena/publication.enrich.requested.v1'
+              and event_row.payload_json->>'roleId'=$1::text) "publicationOutbox",
+          (select coalesce(jsonb_agg(jsonb_build_object(
+                    'fullName',person.full_name,
+                    'disposition',result_row.review_disposition
+                  ) order by person.full_name),'[]'::jsonb)
+             from app.sourcing_run_results as result_row
+             join app.people as person on person.id=result_row.person_id
+            where result_row.role_id=$1::uuid) "reviewResults",
+          (select coalesce(jsonb_agg(jsonb_build_object(
+                    'fullName',person.full_name,
+                    'toState',state_event.to_state,
+                    'sourceType',state_event.source_type,
+                    'sourceId',state_event.source_id,
+                    'membershipId',membership.id
+                  ) order by person.full_name),'[]'::jsonb)
+             from app.candidate_state_events as state_event
+             join app.candidacies as candidacy on candidacy.id=state_event.candidacy_id
+             join app.people as person on person.id=candidacy.person_id
+             left join app.campaign_memberships as membership
+               on membership.id=state_event.source_id
+            where state_event.role_id=$1::uuid
+              and state_event.to_state='published') transitions`,
+        [roleId],
+      );
+      const row = result.rows[0];
+      if (!row) throw new Error(fixtureFailureMessage);
+      const parsed = reviewPublicationFootprintSchema.safeParse(row);
+      if (!parsed.success) throw new Error(fixtureFailureMessage);
+      return parsed.data;
+    },
+  );
+}
+
+export async function readCandidateReviewReadFootprint(roleId: string) {
+  return withOwnerClient(
+    "provena-e2e-candidate-review-read-footprint",
+    async (client) => {
+      const result = await client.query<{
+        jobs: number;
+        outboxEvents: number;
+        runs: number;
+        storedSearchEvidence: unknown;
+      }>(
+        `select
+          (select count(*)::int
+             from app.sourcing_runs as run
+            where run.role_id=$1::uuid) runs,
+          (select count(*)::int
+             from app.job_runs as job
+             join app.sourcing_runs as run on run.id=job.subject_id
+            where job.subject_type='sourcing_run' and run.role_id=$1::uuid) jobs,
+          (select count(*)::int
+             from app.outbox_events as event
+             join app.sourcing_runs as run on run.id=event.aggregate_id
+            where event.aggregate_type='sourcing_run' and run.role_id=$1::uuid) "outboxEvents",
+          (select coalesce(
+             jsonb_agg(jsonb_build_object(
+               'runId', run.id,
+               'providerQuery', run.provider_query_json,
+               'providerCursor', run.provider_cursor_json,
+               'creditsUsedMilli', run.credits_used_milli
+             ) order by run.run_number),
+             '[]'::jsonb
+           )
+             from app.sourcing_runs as run
+            where run.role_id=$1::uuid) "storedSearchEvidence"`,
+        [roleId],
+      );
+      const row = result.rows[0];
+      if (!row) throw new Error(fixtureFailureMessage);
+      return row;
+    },
+  );
+}
+
+export async function readCandidateRejectionFootprint(roleId: string) {
+  return withOwnerClient(
+    "provena-e2e-candidate-rejection-footprint",
+    async (client) => {
+      const result = await client.query<{
+        reviewActions: number;
+        rejectionFeedback: number;
+        rejected: number;
+        ready: number;
+        memberships: number;
+        enrichmentOutbox: number;
+        suppressions: number;
+      }>(
+        `select
+      (select count(*)::int from app.review_actions ra join app.sourcing_run_results rr on rr.id=ra.sourcing_run_result_id where rr.role_id=$1) "reviewActions",
+      (select count(*)::int from app.feedback_events where role_id=$1 and kind='cpl_rejection') "rejectionFeedback",
+      (select count(*)::int from app.candidacies where role_id=$1 and current_pipeline_state='cpl_rejected') rejected,
+      (select count(*)::int from app.candidacies where role_id=$1 and current_pipeline_state='cpl_approved') ready,
+      (select count(*)::int from app.campaign_memberships where role_id=$1) memberships,
+      (select count(*)::int from app.outbox_events where event_type='provena/publication.enrich.requested.v1' and payload_json->>'roleId'=$1::text) "enrichmentOutbox",
+      (select count(*)::int from app.company_suppressions cs join app.roles r on r.company_id=cs.company_id where r.id=$1) suppressions`,
+        [roleId],
+      );
+      const row = result.rows[0];
+      if (!row) throw new Error(fixtureFailureMessage);
+      return row;
+    },
+  );
+}
+
+/** Open Publish's ordinary sequence gate without publishing or calling a provider. */
+export async function saveCandidateReviewPublicationSequence(
+  roleId: string,
+  memberId: string,
+): Promise<void> {
+  await withOwnerClient(
+    "provena-e2e-review-publication-sequence",
+    async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        const saved = await owner.query<{ outcome: string }>(
+          `select saved.outcome from app.members m
+         cross join lateral private.save_campaign_sequence(
+           m.id,m.auth_user_id,$1::uuid,0::bigint,null::uuid,
+           '[{"dayOffset":0,"subject":"A role to consider","body":"<p>Would you like to hear about this role?</p>"},
+             {"dayOffset":3,"subject":null,"body":"<p>Following up on the role.</p>"}]'::jsonb,
+           'cpl_edited',null::uuid,null::jsonb,$3::text,$4::uuid
+         ) saved where m.id=$2::uuid`,
+          [roleId, memberId, randomUUID(), randomUUID()],
+        );
+        if (saved.rows.length !== 1 || saved.rows[0]?.outcome !== "saved")
+          throw new Error(fixtureFailureMessage);
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback");
+        throw error;
+      }
+    },
+  );
+}
 
 function fail(cause: unknown): never {
   throw new Error(fixtureFailureMessage, { cause });
@@ -167,6 +432,63 @@ export async function createSourcingFixture(
   );
   if (companyId === undefined) fail(new Error("Role was not found"));
   return Object.freeze({ ...role, companyId, memberId });
+}
+
+/** Reproduces a completed run created before PRO-295 on a still-Draft Role.
+ * This isolated upgrade fixture preserves the run, results and search audit;
+ * it is separate from the create-to-review acceptance journey. */
+export async function markHistoricalCompletedRunDraft(
+  roleId: string,
+  runId: string,
+) {
+  return withOwnerClient("provena-e2e-historical-draft-run", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      const run = await owner.query<{ status: string }>(
+        `select status::text from app.sourcing_runs where id=$1::uuid and role_id=$2::uuid for update`,
+        [runId, roleId],
+      );
+      if (run.rows[0]?.status !== "completed")
+        throw new Error(fixtureFailureMessage);
+      const updated = await owner.query(
+        `update app.roles set status='draft'::app.role_status, activated_at=null,
+          lock_version=lock_version+1 where id=$1::uuid and status='active'::app.role_status`,
+        [roleId],
+      );
+      if (updated.rowCount !== 1) throw new Error(fixtureFailureMessage);
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      throw error;
+    }
+  });
+}
+
+export async function readRoleActivationFootprint(roleId: string) {
+  return withOwnerClient(
+    "provena-e2e-role-activation-footprint",
+    async (owner) => {
+      const result = await owner.query<{
+        status: string;
+        runCount: number;
+        activationAudits: number;
+        searchJobs: number;
+      }>(
+        `select r.status::text status,
+      (select count(*)::int from app.sourcing_runs sr where sr.role_id=r.id) "runCount",
+      (select count(*)::int from app.audit_events ae where ae.resource_id=r.id
+        and ae.action='role.activated_for_sourcing') "activationAudits",
+      (select count(*)::int from app.job_runs j join app.sourcing_runs sr
+        on sr.job_run_id=j.id where sr.role_id=r.id) "searchJobs"
+      from app.roles r where r.id=$1::uuid`,
+        [roleId],
+      );
+      const row = result.rows[0];
+      if (!row) throw new Error(fixtureFailureMessage);
+      return row;
+    },
+  );
 }
 
 /**
@@ -438,7 +760,16 @@ async function newestSourcingRunJob(
   return row;
 }
 
-/** F7 (PRO-257): one job-history entry in the normalizer's schema v2 shape
+export async function readNewestSourcingRunIdentity(
+  roleId: string,
+): Promise<Readonly<{ jobId: string; runId: string }>> {
+  return withOwnerClient("provena_e2e_sourcing_run_identity", async (owner) => {
+    const run = await newestSourcingRunJob(owner, roleId);
+    return Object.freeze({ jobId: run.jobId, runId: run.runId });
+  });
+}
+
+/** F7 (PRO-257): one job-history entry in the normalizer's persisted shape
  * (`packages/application/src/sourcing-run-normalizer.ts`) -- dates are
  * already `PartialCalendarDate`, since this fixture builds `profileJson`
  * directly rather than running a raw provider row through the normalizer. */
@@ -470,41 +801,98 @@ export type SourcingRunResultFixtureRow = Readonly<{
   headline?: string | null;
   lastName?: string | null;
   linkedinUrl: string;
+  location?: string | null;
+  photoUrl?: string | null;
   providerRank: number;
+  profileSchemaVersion?: 1 | 2 | 3;
+  schools?: readonly Readonly<{
+    degree?: string | null;
+    degreeTruncated?: boolean;
+    description?: string | null;
+    descriptionTruncated?: boolean;
+    location?: string | null;
+    locationTruncated?: boolean;
+    name: string;
+    startDate?: Readonly<{ precision: "year"; value: string }> | null;
+    endDate?: Readonly<{ precision: "year"; value: string }> | null;
+  }>[];
 }>;
 
 function fixtureChecksum(row: SourcingRunResultFixtureRow): string {
   return createHash("sha256")
-    .update(`${row.linkedinUrl}:${row.providerRank}`)
+    .update(JSON.stringify(fixtureProfileJson(row)))
     .digest("hex");
 }
 
 function fixtureProfileJson(
   row: SourcingRunResultFixtureRow,
 ): Record<string, unknown> {
-  if (row.employment === undefined) {
-    return { fullName: row.fullName, linkedinUrl: row.linkedinUrl };
-  }
-  return {
-    currentEmployment: (row.employment.current ?? []).map((entry) => ({
-      companyId: entry.companyId ?? null,
-      employerName: entry.employerName,
-      endDate: entry.endDate ?? null,
-      startDate: entry.startDate ?? null,
-      title: entry.title,
-    })),
+  const schemaVersion = row.profileSchemaVersion ?? 2;
+  const currentEmployment = (row.employment?.current ?? []).map((entry) => ({
+    companyId: entry.companyId ?? null,
+    employerName: entry.employerName,
+    endDate: entry.endDate ?? null,
+    startDate: entry.startDate ?? null,
+    title: entry.title,
+  }));
+  const pastEmployment = (row.employment?.past ?? []).map((entry) => ({
+    companyId: entry.companyId ?? null,
+    employerName: entry.employerName,
+    endDate: entry.endDate ?? null,
+    startDate: entry.startDate ?? null,
+    title: entry.title,
+  }));
+  const schools = (row.schools ?? []).map((school) => ({
+    ...(schemaVersion === 3
+      ? {
+          degree: school.degree ?? null,
+          degreeTruncated: school.degreeTruncated ?? false,
+          description: school.description ?? null,
+          descriptionTruncated: school.descriptionTruncated ?? false,
+          location: school.location ?? null,
+          locationTruncated: school.locationTruncated ?? false,
+        }
+      : {}),
+    name: school.name,
+    startDate: school.startDate ?? null,
+    endDate: school.endDate ?? null,
+  }));
+  const profile = {
+    currentCompanyName: row.currentCompanyName ?? null,
+    currentEmployment,
+    currentTitle: row.currentTitle ?? null,
     fullName: row.fullName,
+    headline: row.headline ?? null,
     linkedinUrl: row.linkedinUrl,
-    pastEmployment: (row.employment.past ?? []).map((entry) => ({
-      companyId: entry.companyId ?? null,
-      employerName: entry.employerName,
-      endDate: entry.endDate ?? null,
-      startDate: entry.startDate ?? null,
-      title: entry.title,
-    })),
-    schemaVersion: 2,
-    schools: [],
+    pastEmployment,
+    schemaVersion,
+    location: row.location ?? null,
+    photoUrl: row.photoUrl ?? null,
+    schools,
+    ...(schemaVersion === 3
+      ? {
+          collectionEvidence: {
+            currentEmployment: {
+              invalidWithinLimitCount: 0,
+              omittedByLimitCount: 0,
+              receivedCount: currentEmployment.length,
+            },
+            pastEmployment: {
+              invalidWithinLimitCount: 0,
+              omittedByLimitCount: 0,
+              receivedCount: pastEmployment.length,
+            },
+            schools: {
+              invalidWithinLimitCount: 0,
+              omittedByLimitCount: 0,
+              receivedCount: schools.length,
+            },
+          },
+        }
+      : {}),
   };
+  if (schemaVersion === 3) sourcingProfileV3Schema.parse(profile);
+  return profile;
 }
 
 function fixtureNormalizedRow(
@@ -519,7 +907,7 @@ function fixtureNormalizedRow(
     headline: row.headline ?? null,
     lastName: row.lastName ?? null,
     linkedinUrl: row.linkedinUrl,
-    photoUrl: null,
+    photoUrl: row.photoUrl ?? null,
     profileJson: fixtureProfileJson(row),
     providerPersonId: null,
     providerRank: row.providerRank,
@@ -642,209 +1030,35 @@ export async function settleQueuedSourcingRun(
   });
 }
 
-/**
- * F13 (PRO-263). What a fixture-supplied judge decides for one profile ref
- * against the batch's criteria -- the same shape
- * `packages/testkit/src/sourcing-run-fakes.ts`'s `FakeSourcingProfileJudge`
- * returns, kept independent so a Playwright spec can compose its own verdicts
- * without importing a worker-only test double.
- */
-export type SourcingRunEvaluationFixtureJudge = (
-  ref: string,
-  criteria: readonly Readonly<{
-    strategyCriterionId: string;
-    text: string;
-    weight: "high" | "low" | "medium";
-  }>[],
-) => Readonly<{
-  assessments: readonly Readonly<{
-    criterion: number;
-    explanation: string;
-    verdict: SourcingProfileJudgementVerdict;
-  }>[];
-  reason: string;
-}>;
-
-/** `p1` (a batch's first row) reads "not"; every other ref reads "met" --
- * the same deterministic split `FakeSourcingProfileJudge`'s own default
- * scenario uses, so a spec can prove re-ordering without supplying its own
- * judge. */
-const defaultSourcingRunEvaluationJudge: SourcingRunEvaluationFixtureJudge = (
-  ref,
-  criteria,
-) => ({
-  assessments: criteria.map((_criterion, index) => ({
-    criterion: index,
-    explanation: `Synthetic explanation for ${ref}, criterion ${index}.`,
-    verdict: ref === "p1" ? "not" : "met",
-  })),
-  reason: `Synthetic reason for ${ref}.`,
-});
-
-/**
- * F13 (PRO-263). Claim and score the run's evaluation job the real
- * `evaluate-sourcing-run-v1` worker would, through the exact five
- * worker-only doors -- there is no worker in the Playwright lane, so this
- * stands in for it the way `settleQueuedSourcingRun` stands in for
- * `execute-sourcing-run-v1`. The blend itself is the real, pure
- * `blendSourcingJudgement`, not a fixture approximation.
- */
+/** Settle the exact pending evaluation job through the real provider-free worker. */
 export async function settleSourcingRunEvaluation(
   roleId: string,
-  judge: SourcingRunEvaluationFixtureJudge = defaultSourcingRunEvaluationJudge,
 ): Promise<Readonly<{ runId: string }>> {
-  return withWorkerClient(
-    "provena_e2e_sourcing_run_evaluation_settle",
-    async (worker) => {
-      await worker.query("begin");
-      try {
-        // The worker role has no table grants, so the job is found as owner.
-        const { jobId, runId } = await withOwnerClient(
-          "provena_e2e_sourcing_run_evaluation_lookup",
-          async (owner) => {
-            const found = await owner.query<{ jobId: string; runId: string }>(
-              `select job_row.id as "jobId", run_row.id as "runId"
-               from app.sourcing_runs as run_row
-               join app.job_runs as job_row
-                 on job_row.job_type = 'evaluate-sourcing-run-v1'
-                and job_row.idempotency_key = run_row.id::text
-               where run_row.role_id = $1::uuid
-               order by run_row.run_number desc limit 1`,
-              [roleId],
-            );
-            const foundRow = found.rows[0];
-            if (foundRow === undefined) {
-              fail(
-                new Error(`No evaluation job exists yet for Role ${roleId}`),
-              );
-            }
-            return foundRow;
-          },
-        );
-
-        const begin = await worker.query<{
-          batchCount: number | null;
-          outcome: string;
-        }>(
-          `select outcome, batch_count as "batchCount"
-           from private.begin_sourcing_run_evaluation($1::uuid)`,
-          [jobId],
-        );
-        const batchCount = begin.rows[0]?.batchCount;
-        if (
-          begin.rows[0]?.outcome !== "claimed" ||
-          batchCount === null ||
-          batchCount === undefined
-        ) {
-          fail(
-            new Error(
-              `Could not begin sourcing run evaluation ${jobId}: ${begin.rows[0]?.outcome}`,
-            ),
-          );
-        }
-
-        for (let batchIndex = 0; batchIndex < batchCount; batchIndex += 1) {
-          const batch = await worker.query<{
-            aiRunId: string | null;
-            criteriaJson: unknown;
-            outcome: string;
-            rowsJson: unknown;
-          }>(
-            `select outcome, ai_run_id as "aiRunId",
-               criteria_json as "criteriaJson", rows_json as "rowsJson"
-             from private.begin_sourcing_judgement_batch($1::uuid, $2::integer)`,
-            [jobId, batchIndex],
-          );
-          const batchRow = batch.rows[0];
-          if (
-            batchRow === undefined ||
-            batchRow.outcome !== "claimed" ||
-            batchRow.aiRunId === null
-          ) {
-            fail(
-              new Error(
-                `Could not begin judgement batch ${batchIndex}: ${batchRow?.outcome}`,
-              ),
-            );
-          }
-          const criteria = batchRow.criteriaJson as readonly Readonly<{
-            strategyCriterionId: string;
-            text: string;
-            weight: "high" | "low" | "medium";
-          }>[];
-          const rows = batchRow.rowsJson as readonly Readonly<{
-            profileJson: unknown;
-            resultId: string;
-            signalScoresJson: SourcingSignalScores;
-          }>[];
-
-          const commandRows = rows.map((row, index) => {
-            const ref = `p${index + 1}`;
-            const judged = judge(ref, criteria);
-            const assessmentInputs = judged.assessments.map((assessment) => {
-              const criterion = criteria[assessment.criterion];
-              if (criterion === undefined) {
-                fail(
-                  new Error(
-                    `Judge referenced unknown criterion ${assessment.criterion}`,
-                  ),
-                );
-              }
-              return {
-                explanation: assessment.explanation,
-                strategyCriterionId: criterion.strategyCriterionId,
-                verdict: assessment.verdict,
-                weight: criterion.weight,
-              };
-            });
-            const blend = blendSourcingJudgement(
-              row.signalScoresJson,
-              assessmentInputs,
-            );
-            return {
-              assessments: blend.criteria,
-              rankingReason: judged.reason,
-              resultId: row.resultId,
-              score: blend.score,
-              thresholdsVersion: blend.thresholdsVersion,
-              tier: blend.tier,
-            };
-          });
-
-          const completedBatch = await worker.query<{ outcome: string }>(
-            `select outcome from private.complete_sourcing_judgement_batch(
-               $1::uuid, $2::uuid, $3::jsonb, $4::integer, $5::integer, $6::bigint
-             )`,
-            [jobId, batchRow.aiRunId, JSON.stringify(commandRows), 10, 10, 0],
-          );
-          if (completedBatch.rows[0]?.outcome !== "completed") {
-            fail(
-              new Error(
-                `Could not complete judgement batch ${batchIndex}: ${completedBatch.rows[0]?.outcome}`,
-              ),
-            );
-          }
-        }
-
-        const finalized = await worker.query<{ outcome: string }>(
-          `select outcome from private.finalize_sourcing_run_evaluation($1::uuid)`,
-          [jobId],
-        );
-        if (finalized.rows[0]?.outcome !== "completed") {
-          fail(
-            new Error(
-              `Could not finalize sourcing run evaluation ${jobId}: ${finalized.rows[0]?.outcome}`,
-            ),
-          );
-        }
-        await worker.query("commit");
-        return { runId };
-      } catch (error) {
-        await worker.query("rollback").catch(() => undefined);
-        fail(error);
-      }
+  const { jobId, runId } = await withOwnerClient(
+    "provena_e2e_sourcing_run_evaluation_lookup",
+    async (owner) => {
+      const found = await owner.query<{ jobId: string; runId: string }>(
+        `select job_row.id as "jobId", run_row.id as "runId"
+         from app.sourcing_runs as run_row
+         join app.job_runs as job_row
+           on job_row.job_type = 'evaluate-sourcing-run-v1'
+          and job_row.subject_id = run_row.id
+         where run_row.role_id = $1::uuid
+           and run_row.status = 'evaluating'
+         order by run_row.run_number desc,
+           job_row.attempt_number desc,
+           job_row.created_at desc,
+           job_row.id desc
+         limit 1`,
+        [roleId],
+      );
+      const row = found.rows[0];
+      if (row === undefined) fail(new Error("Exact evaluation job missing"));
+      return row;
     },
   );
+  await runSourcingScoringRepairBridge(roleId, runId, jobId);
+  return { runId };
 }
 
 /**

@@ -530,8 +530,8 @@ What the review card needs, mapped to where it comes from:
 | --------------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------- |
 | Name, headline, current company + tenure (V1-REV-2)             | Search                    | Documented — the lightweight identity/profile view.                                                  |
 | Role timeline: company, title, dates, duration (V1-REV-12)      | Search `experience` block | Documented — the sourcing request already names `experience` in its `fields` array.                  |
-| **Per-role `description`** (V1-REV-12)                          | Search `experience`       | Searchable, but withheld on the observed account; store `not_entitled` and show no invented prose.   |
-| Education (V1-REV-12)                                           | Search `education`        | Documented.                                                                                          |
+| **Per-role `description`** (V1-REV-12)                          | Search `experience`       | Filterable, but its returned Search shape is not established; do not persist or display it yet.      |
+| Education (V1-REV-12)                                           | Search `education`        | Search returns school, degree, location and description; v3 preserves the verified text fields.      |
 | Structural signals: founded, promotions, trajectory (V1-REV-13) | Derived from the above    | No provider work — computed from employment history.                                                 |
 | Profile photo (V1-REV-11)                                       | Search when entitled      | Nullable on the observed account; use initials when absent and never make a fill call for the batch. |
 | Company logo (V1-REV-11)                                        | Crunchbase                | Blocked on the Crunchbase contractual gate; placeholder fallback already specified.                  |
@@ -543,6 +543,27 @@ enabled but nullable. This is dated response-entitlement evidence, not proof for
 the workflows-selected key and not a filter grant. Any future consumer must
 obtain fresh selected-key endpoint/projection proof before a paid call, and
 calibrate actual sparse-profile scoring quality before activation.
+
+#### Search education response evidence (verified 2026-09-21)
+
+The current official [Person Search response-field reference](https://docs.crustdata.com/person-docs/search/reference#response-fields)
+lists each returned `education.schools[]` entry with `school`, `degree`,
+`location`, `description`, and `institute_logo_permalink`. The official
+[education response example](https://docs.crustdata.com/person-docs/search/introduction#read-normalized-titles-and-education-details)
+shows `degree` as a string and `location.raw` as a string; it also states that
+school `description` is returned for display. The existing synthetic Search
+fixture already contains `education.schools[].degree`; its location and
+description coverage is separately documentation-backed and synthetic. Neither
+fixture is presented as a local provider response.
+
+Profile snapshot v3 therefore accepts bounded source text only from
+`education.schools[].degree`, `.description`, and `.location.raw`. The
+normalizer does not persist the institute logo or unsolicited contact fields.
+`education.schools.field_of_study` and employment `description` paths are
+documented as filterable, but the response-field table and checked response
+fixtures do not establish their returned shape. They remain unsupported rather
+than being inferred or labelled `not_entitled`; no paid call or credential
+inspection was used to close this evidence ledger.
 
 ### Personal-email contract
 
@@ -2199,7 +2220,7 @@ This register is the handoff artifact to update during F5.
 | Crustdata profile payload         | Match envelope plus optional profile sections.                                                                                                                                                                        | Selected field response, nullable/union cases, freshness.                                                                                                                          | A                |
 | Crustdata personal email          | Separate personal array with deliverable/catch_all/invalid/unknown.                                                                                                                                                   | Enterprise entitlement, ownership/classification precision, TTL, cohort fill.                                                                                                      | A                |
 | Crustdata batch callback          | webhook_url exists; security/delivery contract absent.                                                                                                                                                                | Written contract or use polling.                                                                                                                                                   | A                |
-| Crustdata role descriptions       | `description` documented beside `current.title`; `experience` block already requested.                                                                                                                                | Whether Search returns it, and for past roles or only current. Blocks V1-REV-12 wording.                                                                                           | A                |
+| Crustdata role descriptions       | Current/past/all-role `description` paths are documented as filterable; the returned Search shape is not established.                                                                                                 | A returned response schema or sanitized current/past response example. Until then v3 omits it and V1-REV-12 wording stays limited.                                                 | A                |
 | Crustdata profile image           | No image field named anywhere in documented Search output.                                                                                                                                                            | Presence or absence confirmed. Blocks V1-REV-11 photo path.                                                                                                                        | A                |
 | Crustdata review-time enrich      | Profile Enrich documented at 1–7 credits per record.                                                                                                                                                                  | Measured cost and latency at real Tier-1 volume, not one record.                                                                                                                   | A                |
 | Slack external buttons            | Documented interaction delivery is plausible.                                                                                                                                                                         | Real external member click with verified team/install identity.                                                                                                                    | B                |
