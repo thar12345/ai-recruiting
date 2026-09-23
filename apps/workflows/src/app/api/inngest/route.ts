@@ -75,7 +75,9 @@ import { createCheckSlackChannels } from "../../../inngest/check-slack-channels"
 import { createInviteSlackChannelMember } from "../../../inngest/invite-slack-channel-member";
 import { createPostSubmissionCard } from "../../../inngest/post-submission-card";
 import { createUpdateSubmissionCard } from "../../../inngest/update-submission-card";
+import { createSyncSlackThreads } from "../../../inngest/sync-slack-threads";
 import { createSlackSubmissionRuntime } from "../../../lib/slack-submission";
+import { createSlackThreadRuntime } from "../../../lib/slack-threads";
 import { createProvisionSlackChannel } from "../../../inngest/provision-slack-channel";
 import { createSlack } from "../../../lib/slack";
 import {
@@ -183,6 +185,7 @@ function createHandlers(config: WorkflowsConfig) {
     database,
     slack,
   );
+  const slackThreads = createSlackThreadRuntime(slackSubmissions, database);
   const scopedCampaign = createScopedSendingCampaign(
     config,
     { fetchApi: fetch },
@@ -362,7 +365,13 @@ function createHandlers(config: WorkflowsConfig) {
           sendingReleaseAdmission,
         ),
         createProcessWebhookInbox(client, database),
-        createProcessSlackInbox(client, database),
+        createProcessSlackInbox(
+          client,
+          database,
+          undefined,
+          undefined,
+          slackThreads,
+        ),
         createRedactWebhookPayloads(client, database),
         createProviderCampaignControl(client, sendingDayControl),
         createRenewSendingDays(client, sendingDayControl),
@@ -397,7 +406,8 @@ function createHandlers(config: WorkflowsConfig) {
           },
         }),
         createPostSubmissionCard(client, slackSubmissions),
-        createUpdateSubmissionCard(client, slackSubmissions),
+        createUpdateSubmissionCard(client, slackSubmissions, slackThreads),
+        createSyncSlackThreads(client, slackThreads),
         createProvisionSlackChannel(client, database, slack),
         createInviteSlackChannelMember(client, database, slack),
         createCheckSlackChannels(client, database, slack),

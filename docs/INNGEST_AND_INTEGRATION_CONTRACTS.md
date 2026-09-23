@@ -252,6 +252,7 @@ The exact registered function IDs are:
 - `invite-slack-channel-member-v1` and `invite-slack-channel-member-v1-failure` (`provena/slack-channel.invite.requested.v1`)
 - `check-slack-channels-v1` (`provena/slack-channel.check.requested.v1` plus a five-minute cron)
 - `process-slack-inbox-v1` (the shared `provena/webhook.process.requested.v1` wake plus a one-minute cron; claims only `provider = 'slack'` rows through the six-argument `claim_webhook_deliveries` overload)
+- `sync-slack-threads-v1` (ten-minute cron; catches up selected card threads from their root through `conversations.replies`, with message and revision receipts)
 
 This is a checked local/release contract, not evidence that these functions
 were synced to a hosted environment, that enrichment capability
