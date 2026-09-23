@@ -52,6 +52,40 @@ const state: SubmissionClientState = {
 describe("Triage client decision", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it("shows the missing scheduling link on an approved thread and then the sent intro receipt", () => {
+    const approved: SubmissionClientState = {
+      ...state,
+      status: "approved",
+      decision: {
+        ...state.decision!,
+        decision: "approve",
+        reasonCodes: [],
+        reasonLabels: [],
+      },
+    };
+    const view = renderWithIntl(
+      <ClientDecisionPanel state={approved} roleId={id} schedulingUrl={null} />,
+    );
+    expect(
+      screen.getByText("This Role has no scheduling link yet."),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Add one on the Role overview" }),
+    ).toHaveAttribute("href", `/roles/${id}`);
+    view.rerender(
+      <ClientDecisionPanel
+        state={approved}
+        roleId={id}
+        schedulingUrl="https://synthetic.example.invalid/schedule"
+        introSentAt="2026-09-24T12:00:00Z"
+      />,
+    );
+    expect(
+      screen.queryByText("This Role has no scheduling link yet."),
+    ).toBeNull();
+    expect(screen.getByText(/Intro sent Sep 24\./u)).toBeVisible();
+  });
+
   it("keeps the original Pass visible and records a correction to Approve", async () => {
     mocks.correct.mockResolvedValue({ status: "success" });
     renderWithIntl(<ClientDecisionPanel state={state} />);
@@ -102,7 +136,7 @@ describe("Triage client decision", () => {
     );
     expect(
       screen.getByText(
-        "This candidate's intro has already been sent. The decision cannot be changed to Pass.",
+        "An intro is being sent or has already been sent. The decision cannot be changed to Pass.",
       ),
     ).toBeVisible();
     expect(mocks.refresh).not.toHaveBeenCalled();

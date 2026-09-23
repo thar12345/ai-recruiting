@@ -673,7 +673,7 @@ function replySendBanner(thread: TriageThreadView): TriageBanner | null {
       kind: "reply_not_sent",
       reason: toTriageReplyNotSentReason(send.errorCode),
       sendId: send.sendId,
-      textKept: !isTriageThreadClosed(thread.facts),
+      textKept: send.isIntro || !isTriageThreadClosed(thread.facts),
     });
   }
   return null;
@@ -1063,12 +1063,17 @@ function toRecordedReasons(
  * confirmed, then what would refuse a new one. A health halt or a paused
  * campaign blocks nothing (T24): the read's `mailboxUsable` already allows both.
  */
-function replyButton(
+function sendButton(
   thread: TriageThreadView,
   replySendEnabled: boolean,
+  kind: "reply" | "intro",
 ): TriageActionButton {
   const { actionRow } = thread;
-  if (!thread.availability.replySend) return notAvailableYet;
+  if (kind === "intro") {
+    if (!actionRow.introSendEligible) return notAvailableYet;
+  } else if (!thread.availability.replySend) {
+    return notAvailableYet;
+  }
   if (!replySendEnabled) {
     return disabled({
       kind: "reply_send_disabled",
@@ -1113,6 +1118,21 @@ function replyButton(
     return disabled({ kind: "no_inbound_to_answer" });
   }
   return enabled;
+}
+
+export function replyButton(
+  thread: TriageThreadView,
+  replySendEnabled: boolean,
+): TriageActionButton {
+  return sendButton(thread, replySendEnabled, "reply");
+}
+
+/** The approved intro has its own server-side eligibility on a handled thread. */
+export function introSendButton(
+  thread: TriageThreadView,
+  replySendEnabled: boolean,
+): TriageActionButton {
+  return sendButton(thread, replySendEnabled, "intro");
 }
 
 function toFooter(

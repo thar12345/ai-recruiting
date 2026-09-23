@@ -79,6 +79,7 @@ const sendSchema = z
     bodyText: z.string().max(maximumRawTextLength),
     conversationId: z.guid(),
     draftId: z.guid().nullable(),
+    intro: z.boolean().optional().default(false),
     expectedLockVersion: z
       .number()
       .int()
@@ -325,6 +326,7 @@ export async function sendTriageReplyAction(
         draftId: parsed.data.draftId,
         expectedLockVersion: parsed.data.expectedLockVersion,
         idempotencyKey: parsed.data.idempotencyKey,
+        intro: parsed.data.intro,
         replySendEnabled,
       });
       switch (result.outcome) {

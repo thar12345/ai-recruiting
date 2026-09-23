@@ -2,6 +2,8 @@
 
 import { useRef, useState, useTransition } from "react";
 import type { SubmissionClientState } from "@provena/application";
+import type { Route } from "next";
+import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { CircleAlertIcon, CircleCheckIcon, InfoIcon } from "lucide-react";
 
@@ -22,11 +24,18 @@ import { triageMutationAttribute } from "./triage-page-props";
 import { useTriageRefresher } from "./triage-refresher";
 
 export function ClientDecisionPanel({
+  introSentAt = null,
+  roleId = null,
+  schedulingUrl = null,
   state,
 }: {
+  introSentAt?: string | null;
+  roleId?: string | null;
+  schedulingUrl?: string | null;
   state: SubmissionClientState | null | undefined;
 }) {
   const t = useTranslations("Product.Triage.client");
+  const introT = useTranslations("Product.Triage.intro");
   const format = useFormatter();
   const { refreshNow } = useTriageRefresher();
   const [open, setOpen] = useState(false);
@@ -52,6 +61,7 @@ export function ClientDecisionPanel({
   const known = decision?.reasonCodes.includes("already_known") ?? false;
   const reasons = decision?.reasonLabels.join(", ") ?? "";
   const tone = decision?.decision === "pass" ? "warning" : "success";
+  const effectiveDecision = correction?.decision ?? decision?.decision ?? null;
 
   function setDialogOpen(next: boolean) {
     if (!next) {
@@ -172,6 +182,32 @@ export function ClientDecisionPanel({
                   ? t("correction.approveLower")
                   : t("correction.passLower"),
             })}
+          </AlertDescription>
+        </Alert>
+      )}
+      {effectiveDecision === "approve" &&
+      introSentAt === null &&
+      schedulingUrl === null ? (
+        <Alert variant="warning" role="status">
+          <CircleAlertIcon aria-hidden="true" />
+          <AlertDescription>
+            {introT("noSchedulingLink")}{" "}
+            {roleId === null ? null : (
+              <Link
+                className="underline underline-offset-2"
+                href={`/roles/${roleId}` as Route}
+              >
+                {introT("addSchedulingLink")}
+              </Link>
+            )}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {introSentAt === null ? null : (
+        <Alert variant="success" role="status">
+          <CircleCheckIcon aria-hidden="true" />
+          <AlertDescription>
+            {introT("sent", { date: date(introSentAt) })}
           </AlertDescription>
         </Alert>
       )}

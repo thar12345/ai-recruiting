@@ -3606,6 +3606,15 @@
         "pending": "Sending…",
         "draftReplaced": "That draft was already replaced. Your text is kept; send it or write it yourself."
       },
+      "intro": {
+        "template": "Hi {first}, good news — {company} would like to meet you. You can pick a time that suits you here: {schedulingUrl}. Looking forward to it, {senderFirst}",
+        "templatePill": "Intro from the template",
+        "editFreely": "Edit freely",
+        "sendBelow": "Send the intro below.",
+        "noSchedulingLink": "This Role has no scheduling link yet.",
+        "addSchedulingLink": "Add one on the Role overview",
+        "sent": "Intro sent {date}."
+      },
       "unmatched": {
         "header": "{name} · {address}",
         "headerQuoted": "“{name}” · {address}",
@@ -3680,7 +3689,7 @@
           "pass": "Pass",
           "approveLower": "approve",
           "passLower": "pass",
-          "passAfterIntro": "This candidate's intro has already been sent. The decision cannot be changed to Pass.",
+          "passAfterIntro": "An intro is being sent or has already been sent. The decision cannot be changed to Pass.",
           "noteLabel": "What {company} said",
           "noteRequired": "Write what the client said.",
           "cancel": "Cancel",
