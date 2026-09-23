@@ -22,12 +22,32 @@ export type SlackInteractive = Pick<
   "listTeamUsers" | "openView" | "postEphemeral"
 >;
 
-export type SlackInteractiveOptions = SlackClientOptions;
+export type SlackInteractiveOptions = SlackClientOptions &
+  Readonly<{
+    /** The interaction root bounds the complete fetch, including response bytes. */
+    timeoutMs?: number;
+  }>;
 
 export function createSlackInteractive(
   options: SlackInteractiveOptions,
 ): SlackInteractive {
-  const call = createSlackCall(options);
+  const timeoutMs = options.timeoutMs;
+  if (
+    timeoutMs !== undefined &&
+    (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2500)
+  )
+    throw new RangeError("Slack interaction timeout is invalid.");
+  const call = createSlackCall({
+    ...options,
+    fetchApi:
+      timeoutMs === undefined
+        ? options.fetchApi
+        : (url, init) =>
+            options.fetchApi(url, {
+              ...init,
+              signal: AbortSignal.timeout(timeoutMs),
+            }),
+  });
   return Object.freeze({
     listTeamUsers: listTeamUsersWith(call),
     openView: openViewWith(call),

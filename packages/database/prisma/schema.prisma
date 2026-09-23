@@ -4593,24 +4593,26 @@ model slack_thread_events {
 }
 
 model submission_decision_corrections {
-  id                   String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  submission_id        String               @db.Uuid
-  original_decision_id String               @db.Uuid
-  role_id              String               @db.Uuid
-  company_id           String               @db.Uuid
-  decision             String
-  note_text            String
-  actor_member_id      String               @db.Uuid
-  occurred_at          DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  recorded_at          DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  idempotency_key      String               @db.Uuid
-  request_hash         String
-  correlation_id       String               @db.Uuid
-  submissions          submissions          @relation(fields: [submission_id, role_id, company_id], references: [id, role_id, company_id], onDelete: NoAction, onUpdate: NoAction, map: "submission_decision_correctio_submission_id_role_id_compan_fkey")
-  members              members              @relation(fields: [actor_member_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  submission_decisions submission_decisions @relation(fields: [original_decision_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id                      String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  submission_id           String               @db.Uuid
+  original_decision_id    String               @db.Uuid
+  role_id                 String               @db.Uuid
+  company_id              String               @db.Uuid
+  decision                String
+  note_text               String
+  actor_member_id         String               @db.Uuid
+  submission_lock_version BigInt
+  occurred_at             DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  recorded_at             DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  idempotency_key         String               @db.Uuid
+  request_hash            String
+  correlation_id          String               @db.Uuid
+  submissions             submissions          @relation(fields: [submission_id, role_id, company_id], references: [id, role_id, company_id], onDelete: NoAction, onUpdate: NoAction, map: "submission_decision_correctio_submission_id_role_id_compan_fkey")
+  members                 members              @relation(fields: [actor_member_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  submission_decisions    submission_decisions @relation(fields: [original_decision_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([actor_member_id, idempotency_key], map: "submission_decision_correctio_actor_member_id_idempotency_k_key")
-  @@index([submission_id, occurred_at(sort: Desc), id(sort: Desc)], map: "submission_decision_corrections_latest_idx")
+  @@unique([submission_id, submission_lock_version], map: "submission_decision_correctio_submission_id_submission_lock_key")
+  @@index([submission_id, submission_lock_version(sort: Desc)], map: "submission_decision_corrections_latest_idx")
   @@schema("app")
 }

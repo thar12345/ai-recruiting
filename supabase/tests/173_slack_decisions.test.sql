@@ -1,6 +1,6 @@
 -- SLK-09 uses real protected Triage and delivery producers for pending-card lineage.
 begin;
-select plan(84);
+select plan(111);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -519,6 +519,10 @@ select throws_ok(format('update app.submission_decisions set note_text=%L where 
   '55000',null,'the original client decision is immutable');
 select pg_temp.keep('pass-lock',pg_temp.k('sub-2'),(pg_temp.sub('sub-2')).lock_version);
 select pg_temp.keep('approve-lock',pg_temp.k('sub-1'),(pg_temp.sub('sub-1')).lock_version);
+select ok((select triage_state='open' from app.conversations where id=pg_temp.k('c1'))
+  and (select submitted_from_reply_message_id=pg_temp.m('d1b') from app.submissions where id=pg_temp.k('sub-1'))
+  and (select triage_status='open' from app.replies where message_id=pg_temp.m('d1b')),
+  'client Approve reopened the submitted Triage thread and reply');
 
 set local role provena_web;
 select is(private.record_submission_decision_correction(pg_temp.tid(13),pg_temp.tid(3),pg_temp.k('sub-2'),'approve','Reason',pg_temp.kn('pass-lock'),pg_temp.tid(9100),pg_temp.tid(900))->>'outcome',
@@ -532,15 +536,65 @@ insert into tr values ('correction-replay',private.record_submission_decision_co
 select is(pg_temp.dv('correction','outcome'),'recorded','Pass may be corrected to Approve');
 select is(pg_temp.dv('correction-replay','outcome'),'replayed','correction is replay-safe');
 select is(pg_temp.d('correction')->'correction',pg_temp.d('correction-replay')->'correction','correction replay preserves its own history row');
-select is(private.record_submission_decision_correction(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('sub-1'),'pass','Pending product choice',pg_temp.kn('approve-lock'),pg_temp.tid(9104),pg_temp.tid(900))->>'outcome',
-  'correction_not_supported','reverse correction remains unavailable until the owner decides');
+insert into tr values ('reverse-correction',private.record_submission_decision_correction(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('sub-1'),'pass','Warp changed its mind before an introduction.',pg_temp.kn('approve-lock'),pg_temp.tid(9104),pg_temp.tid(900)));
+insert into tr values ('reverse-correction-replay',private.record_submission_decision_correction(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('sub-1'),'pass','Warp changed its mind before an introduction.',pg_temp.kn('approve-lock'),pg_temp.tid(9104),pg_temp.tid(900)));
+select is(pg_temp.dv('reverse-correction','outcome'),'recorded','Approve may be corrected to Pass before an introduction');
+select is(pg_temp.dv('reverse-correction-replay','outcome'),'replayed','reverse correction replays without a second write');
+select is(pg_temp.d('reverse-correction')->'correction',pg_temp.d('reverse-correction-replay')->'correction','reverse replay returns its exact correction');
 set local role provena_migrator;
 select is((select decision from app.submission_decisions where submission_id=pg_temp.k('sub-2')),'pass','correction never rewrites the original Pass');
 select is((select count(*)::integer from app.submission_decision_corrections where submission_id=pg_temp.k('sub-2')),1,'replay appends no second correction');
 select is((select current_pipeline_state::text from app.candidacies where id=pg_temp.s(2,'candidacy_id')),'client_approved','corrected Approve advances the candidate');
-select ok(exists(select 1 from app.operator_tasks where submission_id=pg_temp.k('sub-2') and type='client_passed' and status='open')
+select ok(exists(select 1 from app.operator_tasks where submission_id=pg_temp.k('sub-2') and type='client_passed' and status='completed')
   and exists(select 1 from app.operator_tasks where submission_id=pg_temp.k('sub-2') and type='post_approval_intro' and status='open'),
-  'Pass attention stays open while correction raises the intro task');
+  'corrected Approve completes Pass attention and raises the intro task');
+select is((select current_pipeline_state::text from app.candidacies where id=pg_temp.s(1,'candidacy_id')),'client_passed','corrected Pass advances the candidate');
+select ok(exists(select 1 from app.operator_tasks where submission_id=pg_temp.k('sub-1') and type='post_approval_intro' and status='completed')
+  and exists(select 1 from app.operator_tasks where submission_id=pg_temp.k('sub-1') and type='client_passed' and status='open'),
+  'corrected Pass completes intro work and raises Pass attention');
+select is((select triage_state::text from app.conversations where id=pg_temp.k('c1')),'handled','corrected Pass closes the original Triage thread');
+select is((select triage_status::text from app.replies where message_id=pg_temp.m('d1b')),'handled','corrected Pass closes the submitted reply');
+select is((select private.slack_task_document(id)->>'reason' from app.operator_tasks
+  where submission_id=pg_temp.k('sub-1') and type='client_passed' and status='open'),
+  'Warp changed its mind before an introduction.','Pass task shows the Member correction note, not invented client feedback');
+select is((select decision from app.submission_decisions where submission_id=pg_temp.k('sub-1')),'approve','reverse correction preserves the client Approve');
+select is((select count(*)::integer from app.feedback_events where submission_id=pg_temp.k('sub-1')),0,'Member correction invents no client feedback');
+select is((select count(*)::integer from app.submission_decision_corrections where submission_id=pg_temp.k('sub-1')),1,'reverse replay appends no second correction');
+select is((select count(*)::integer from app.audit_events where action='submission.correction_recorded' and resource_id=pg_temp.k('sub-1')),1,'reverse correction has one Member audit');
+set local role provena_web;
+insert into tr values ('same-pass-correction',private.record_submission_decision_correction(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('sub-1'),'pass','Warp clarified why it passed.',(pg_temp.d('reverse-correction')->>'lockVersion')::bigint,pg_temp.tid(9107),pg_temp.tid(900)));
+select is(pg_temp.dv('same-pass-correction','outcome'),'recorded','same-direction Pass clarification appends its own correction');
+set local role provena_migrator;
+select is((select private.slack_task_document(id)->>'reason' from app.operator_tasks
+  where submission_id=pg_temp.k('sub-1') and type='client_passed' and status='open'),
+  'Warp clarified why it passed.','open Pass task reads the newest same-direction correction note');
+select is((select count(*)::integer from app.operator_tasks where submission_id=pg_temp.k('sub-1') and type='client_passed' and status='open'),1,'same-direction clarification does not duplicate Pass work');
+set local role provena_web;
+insert into tr values ('later-approve-correction',private.record_submission_decision_correction(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('sub-1'),'approve','Warp corrected the correction before an introduction.',(pg_temp.d('same-pass-correction')->>'lockVersion')::bigint,pg_temp.tid(9106),pg_temp.tid(900)));
+select is(pg_temp.dv('later-approve-correction','outcome'),'recorded','a later clarification can restore Approve before introduction');
+set local role provena_migrator;
+select is((select current_pipeline_state::text from app.candidacies where id=pg_temp.s(1,'candidacy_id')),'client_approved','later clarification restores the approved candidate state');
+select is((select count(*)::integer from app.operator_tasks where submission_id=pg_temp.k('sub-1') and type='post_approval_intro' and status='open'),1,'later Approve raises a fresh intro task');
+select is((select count(*)::integer from app.operator_tasks where submission_id=pg_temp.k('sub-1') and type='client_passed' and status='completed'),1,'later Approve completes Pass attention');
+set local role provena_worker;
+select pg_temp.reply(1,'d1c','A later candidate reply still needs attention.',now()-interval '1 hour');
+set local role provena_migrator;
+update app.replies set triage_status='open' where message_id=pg_temp.m('d1c');
+update app.conversations set triage_state='open' where id=pg_temp.k('c1');
+select ok(pg_temp.conv(pg_temp.m('d1c'))=pg_temp.k('c1')
+  and (select triage_state='open' from app.conversations where id=pg_temp.k('c1')),
+  'a later candidate reply is on the reopened submitted Triage thread');
+set local role provena_web;
+select is(private.record_submission_decision_correction(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('sub-1'),'pass','Warp changed its mind again while a newer reply was open.',
+  (pg_temp.d('later-approve-correction')->>'lockVersion')::bigint,pg_temp.tid(9108),pg_temp.tid(900))->>'outcome',
+  'recorded','a later Pass correction is allowed before intro with a newer candidate reply');
+set local role provena_migrator;
+select is((select current_pipeline_state::text from app.candidacies where id=pg_temp.s(1,'candidacy_id')),'client_passed',
+  'later Pass correction still moves the candidate to Passed');
+select is((select triage_state::text from app.conversations where id=pg_temp.k('c1')),'open',
+  'later candidate reply keeps its Triage thread open');
+select is((select triage_status::text from app.replies where message_id=pg_temp.m('d1c')),'open',
+  'later candidate reply remains open for a Member');
 
 update app.slack_channels set status='revoked',retired_at=now() where id=pg_temp.du('st','slack_channel_id');
 set local role provena_worker;
@@ -550,6 +604,16 @@ set local role provena_web;
 select is(private.authorize_slack_action(pg_temp.k('sub-4'),pg_temp.k('nonce-4'),'C0SYNCH01','T0CLIENT1','U0CLIENT1')->>'outcome',
   'ok','retiring the original channel does not invalidate its existing card');
 select is(pg_temp.decide(4,'retired-approve','approve','{}',null)->>'outcome','recorded','existing retired-channel cards remain decidable');
+set local role provena_migrator;
+select * from private.transition_candidate(pg_temp.s(4,'candidacy_id'),'introduced'::app.candidate_pipeline_state,
+  'system'::app.actor_kind,null,null,null,null,'submission',pg_temp.k('sub-4'),null,null,now(),pg_temp.tid(900),null,'{}'::jsonb);
+select pg_temp.keep('introduced-lock',pg_temp.k('sub-4'),(pg_temp.sub('sub-4')).lock_version);
+set local role provena_web;
+select is(private.record_submission_decision_correction(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('sub-4'),'pass','Warp changed its mind after the intro.',pg_temp.kn('introduced-lock'),pg_temp.tid(9105),pg_temp.tid(900))->>'outcome',
+  'correction_not_supported','a sent introduction prevents reverse correction');
+set local role provena_migrator;
+select is((select current_pipeline_state::text from app.candidacies where id=pg_temp.s(4,'candidacy_id')),'introduced','refused reverse correction leaves the introduced candidate untouched');
+select is((select count(*)::integer from app.submission_decision_corrections where submission_id=pg_temp.k('sub-4')),0,'refused reverse correction appends no history');
 select * from private.withdraw_submission(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('sub-5'),pg_temp.kn('nonce-5'),pg_temp.tid(9201),pg_temp.tid(900));
 select is(private.authorize_slack_action(pg_temp.k('sub-5'),pg_temp.k('nonce-5'),'C0SYNCH01','T0CLIENT1','U0CLIENT1')->>'outcome',
   'withdrawn','withdrawn authorization is named');

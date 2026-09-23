@@ -18,3 +18,10 @@ export {
   type SlackSignatureCheck,
   type SlackSignatureHeaders,
 } from "./signature.ts";
+export {
+  parseSlackButtonIntent,
+  parseSlackViewIntent,
+  composeSlackModalMetadata,
+  type SlackInteractionIntent,
+  type SlackViewIntent,
+} from "./interactions.ts";
