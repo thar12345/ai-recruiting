@@ -440,6 +440,12 @@ function databaseHandle(
     resumeEnrollment: vi.fn(),
     reassignEnrollment: vi.fn(),
     resumeMailboxSends: vi.fn(),
+    loadCandidateReviewQueue: vi.fn(),
+    loadCandidateReviewDetail: vi.fn(),
+    loadUnfinishedCandidateReviewRuns: vi.fn(),
+    approveReviewedCandidate: vi.fn(),
+    rejectReviewedCandidate: vi.fn(),
+    skipReviewedCandidate: vi.fn(),
     loadMailboxSendingBlock: vi.fn(),
     listMailboxHealthEvaluationCandidates: vi.fn().mockResolvedValue([]),
     evaluateMailboxHealth: vi.fn().mockResolvedValue({

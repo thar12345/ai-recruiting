@@ -318,7 +318,7 @@ describe("SourcingResults", () => {
     expect(next).toHaveAttribute("aria-disabled", "false");
     expect(next).toHaveAttribute(
       "href",
-      `/roles/${roleId}/sourcing?resultsAfter=1`,
+      `/roles/${roleId}/sourcing?run=${loadedRun.id}&resultsAfter=1`,
     );
   });
 });

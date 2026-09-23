@@ -1595,6 +1595,30 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 217"]),
     version: "20260920150000",
   }),
+  Object.freeze({
+    filename: "20260921164625_candidate_profile_review_reads.sql",
+    name: "candidate_profile_review_reads",
+    statements: Object.freeze(["select 218"]),
+    version: "20260921164625",
+  }),
+  Object.freeze({
+    filename: "20260921200113_approve_reviewed_candidate.sql",
+    name: "approve_reviewed_candidate",
+    statements: Object.freeze(["select 219"]),
+    version: "20260921200113",
+  }),
+  Object.freeze({
+    filename: "20260921221332_reject_reviewed_candidate.sql",
+    name: "reject_reviewed_candidate",
+    statements: Object.freeze(["select 220"]),
+    version: "20260921221332",
+  }),
+  Object.freeze({
+    filename: "20260922004517_skip_and_resume_candidate_review.sql",
+    name: "skip_and_resume_candidate_review",
+    statements: Object.freeze(["select 221"]),
+    version: "20260922004517",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2072,7 +2096,7 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
   }
 });
 
-test("scoped staging maintenance refuses once the checked head passes its release", async () => {
+test("scoped staging maintenance refuses once the checked head passes its reviewed release", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20260914020000";
   let floor = "20260908022000";
@@ -2114,10 +2138,10 @@ test("scoped staging maintenance refuses once the checked head passes its releas
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
-    // The bridge was reviewed for the transition that ends at the scoped
-    // Sending acceptance revision. The sourcing chat tool revisions merged
-    // above it, so every source it once accepted is refused until an operator
-    // reviews the transition that ends at the current checked head.
+    // The bridge was reviewed only through the 20260920150000 release. The
+    // candidate-review migration moves the checked head beyond that release,
+    // so every source it once accepted must fail closed until a new transition
+    // is explicitly reviewed.
     for (const [nextRevision, nextFloor] of [
       ["20260914020000", "20260908022000"],
       ["20260915090000", "20260908022000"],
@@ -2128,6 +2152,11 @@ test("scoped staging maintenance refuses once the checked head passes its releas
       ["20260919120000", "20260918222914"],
       ["20260919130000", "20260919120000"],
       ["20260920010000", "20260920010000"],
+      ["20260920110000", "20260920010000"],
+      ["20260920120000", "20260920110000"],
+      ["20260920130000", "20260920120000"],
+      ["20260920140000", "20260920130000"],
+      ["20260920150000", "20260920150000"],
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;
@@ -2162,6 +2191,8 @@ test("scoped staging maintenance refuses once the checked head passes its releas
       ["20260919120000", "20260919120000"],
       ["20260918160000", "20260917042941"],
       ["20260920020000", "20260920010000"],
+      ["20260920130000", "20260920110000"],
+      ["20260920150000", "20260920140000"],
     ]) {
       revision = invalidRevision!;
       floor = invalidFloor!;

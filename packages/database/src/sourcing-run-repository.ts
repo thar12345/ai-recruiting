@@ -696,6 +696,7 @@ export function createSourcingRunRepository(
           command.actorMemberId,
           command.actorAuthUserId,
           command.roleId,
+          ...(typeof command.runId === "string" ? [command.runId] : []),
         ].map(normalizeUuid);
         if (
           identifiers.some((value) => value === null) ||
@@ -705,6 +706,89 @@ export function createSourcingRunRepository(
           (command.afterRank !== null && command.beforeRank !== null)
         ) {
           return Object.freeze({ outcome: "role_not_found" as const });
+        }
+        if (typeof command.runId === "string") {
+          const scopedRows = await execute`
+            select outcome, run_json as "runJson", row_json as "rowJson",
+              has_previous as "hasPrevious", has_next as "hasNext"
+            from private.load_sourcing_run_results_for_run_page(
+              ${identifiers[0]}::pg_catalog.uuid,
+              ${identifiers[1]}::pg_catalog.uuid,
+              ${identifiers[2]}::pg_catalog.uuid,
+              ${identifiers[3]}::pg_catalog.uuid,
+              ${command.afterRank}::pg_catalog.int4,
+              ${command.beforeRank}::pg_catalog.int4,
+              ${command.limit}::pg_catalog.int4
+            )`;
+          if (
+            !Array.isArray(scopedRows) ||
+            scopedRows.length === 0 ||
+            !isRecord(scopedRows[0])
+          )
+            throw new Error();
+          const first = scopedRows[0];
+          if (first.outcome === "actor_forbidden")
+            return Object.freeze({ outcome: "actor_forbidden" as const });
+          if (first.outcome === "run_not_found")
+            return Object.freeze({ outcome: "run_not_found" as const });
+          if (
+            first.outcome !== "loaded" ||
+            !isRecord(first.runJson) ||
+            typeof first.hasPrevious !== "boolean" ||
+            typeof first.hasNext !== "boolean"
+          )
+            throw new Error();
+          const run = first.runJson;
+          const runId = readUuid(run.id);
+          const createdAt = new Date(String(run.createdAt));
+          const completedAt =
+            run.completedAt === null ? null : new Date(String(run.completedAt));
+          if (
+            runId === null ||
+            runId !== identifiers[3] ||
+            !Number.isSafeInteger(run.runNumber) ||
+            typeof run.status !== "string" ||
+            !Number.isSafeInteger(run.batchSize) ||
+            !Number.isSafeInteger(run.returnedCount) ||
+            !Number.isSafeInteger(run.netNewCount) ||
+            !Number.isSafeInteger(run.judgementCriteriaCount) ||
+            Number.isNaN(createdAt.getTime()) ||
+            (completedAt !== null && Number.isNaN(completedAt.getTime()))
+          )
+            throw new Error();
+          const resultRows: SourcingRunResultRow[] = [];
+          for (const raw of scopedRows) {
+            if (
+              !isRecord(raw) ||
+              raw.outcome !== "loaded" ||
+              !isRecord(raw.runJson) ||
+              raw.runJson.id !== run.id ||
+              raw.hasPrevious !== first.hasPrevious ||
+              raw.hasNext !== first.hasNext
+            )
+              throw new Error();
+            if (raw.rowJson !== null)
+              resultRows.push(readResultRow(raw.rowJson));
+          }
+          return Object.freeze({
+            outcome: "loaded" as const,
+            hasPrevious: first.hasPrevious,
+            hasNext: first.hasNext,
+            run: Object.freeze({
+              id: runId,
+              runNumber: run.runNumber as number,
+              status: run.status,
+              batchSize: run.batchSize as number,
+              returnedCount: run.returnedCount as number,
+              netNewCount: run.netNewCount as number,
+              judgementCriteriaCount: run.judgementCriteriaCount as number,
+              failureCode:
+                typeof run.failureCode === "string" ? run.failureCode : null,
+              createdAt,
+              completedAt,
+            }),
+            rows: Object.freeze(resultRows),
+          });
         }
         const rows = await execute`
           select outcome, run_id as "runId", run_number as "runNumber",

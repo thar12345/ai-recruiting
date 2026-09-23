@@ -12,12 +12,31 @@ import { loadSourcingResultsData } from "@/features/roles/sourcing-results-data"
 import { parseSourcingResultsPage } from "@/features/roles/sourcing-results-view-model";
 import { loadSourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import { requireMember } from "@/lib/auth/require-member";
+import { parseScopedId } from "@/features/roles/scoped-review-query";
+import { loadCandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
+import { UnfinishedReviewRuns } from "@/features/roles/components/sourcing/unfinished-review-runs";
+
+async function UnfinishedReviewRunsSection({
+  beforeRunNumber,
+  roleId,
+}: {
+  beforeRunNumber: number | null;
+  roleId: string;
+}) {
+  const data = await loadCandidateReviewRunsData(roleId, beforeRunNumber);
+  return <UnfinishedReviewRuns data={data} roleId={roleId} />;
+}
 
 async function SourcingResultsSection({
   page,
   roleId,
 }: {
-  page: Readonly<{ afterRank: number | null; beforeRank: number | null }>;
+  page: Readonly<{
+    afterRank: number | null;
+    beforeRank: number | null;
+    runId: string | null;
+    runInvalid: boolean;
+  }>;
   roleId: string;
 }) {
   const data = await loadSourcingResultsData(roleId, page);
@@ -67,18 +86,37 @@ export default async function RoleSourcingPage(
   await requireMember();
   const { roleId } = await props.params;
   const searchParams = await props.searchParams;
-  const page = parseSourcingResultsPage(searchParams);
+  const pagination = parseSourcingResultsPage(searchParams);
+  const parsedRun = parseScopedId(searchParams.run);
+  const beforeReviewRun =
+    typeof searchParams.reviewRunsBefore === "string" &&
+    /^[1-9]\d{0,9}$/u.test(searchParams.reviewRunsBefore)
+      ? Number(searchParams.reviewRunsBefore)
+      : null;
+  const page = Object.freeze({
+    ...pagination,
+    runId: parsedRun.kind === "valid" ? parsedRun.value : null,
+    runInvalid: parsedRun.kind === "invalid",
+  });
 
   return (
-    <Suspense fallback={<SourcingSkeleton />}>
-      <SourcingSection
-        resultsSection={
-          <Suspense fallback={<SourcingResultsSkeleton />}>
-            <SourcingResultsSection page={page} roleId={roleId} />
-          </Suspense>
-        }
-        roleId={roleId}
-      />
-    </Suspense>
+    <div className="flex min-w-0 flex-col gap-4">
+      <Suspense fallback={<SourcingSkeleton />}>
+        <SourcingSection
+          resultsSection={
+            <Suspense fallback={<SourcingResultsSkeleton />}>
+              <SourcingResultsSection page={page} roleId={roleId} />
+            </Suspense>
+          }
+          roleId={roleId}
+        />
+      </Suspense>
+      <Suspense fallback={null}>
+        <UnfinishedReviewRunsSection
+          beforeRunNumber={beforeReviewRun}
+          roleId={roleId}
+        />
+      </Suspense>
+    </div>
   );
 }

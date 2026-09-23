@@ -205,4 +205,53 @@ describe("sourcing signal scorer, direct cases", () => {
     expect(byProviderRank.get(1)!.matchScore).toBe(0);
     expect(byProviderRank.get(1)!.matchRank).toBe(2);
   });
+
+  it("keeps scores and ranks unchanged when v3 adds education display details", () => {
+    const spec = baseSpec([
+      {
+        kind: "signal",
+        signal: "school_set",
+        text: null,
+        values: ["Example University"],
+        weight: "high",
+      },
+    ]);
+    const structural = {
+      schools: [
+        {
+          endDate: { precision: "year", value: "2020" },
+          name: "Example University",
+          startDate: { precision: "year", value: "2016" },
+        },
+      ],
+    };
+    const v2 = scoreSourcingRunRows(
+      spec,
+      [{ providerRank: 1, profileJson: { ...structural, schemaVersion: 2 } }],
+      { asOfDateUtc: "2026-01-01" },
+    );
+    const v3 = scoreSourcingRunRows(
+      spec,
+      [
+        {
+          providerRank: 1,
+          profileJson: {
+            ...structural,
+            schemaVersion: 3,
+            schools: structural.schools.map((school) => ({
+              ...school,
+              degree: "Bachelor of Science",
+              degreeTruncated: false,
+              description: "Robotics lab",
+              descriptionTruncated: false,
+              location: "Toronto, Canada",
+              locationTruncated: false,
+            })),
+          },
+        },
+      ],
+      { asOfDateUtc: "2026-01-01" },
+    );
+    expect(v3).toEqual(v2);
+  });
 });
