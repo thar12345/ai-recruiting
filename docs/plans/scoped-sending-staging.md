@@ -43,9 +43,12 @@ own exact grant and activate only the reviewed gates after maintenance.
 
 The prepared combined release ends at schema head `20260923200000`, with web
 minimum, worker minimum and global floor `20260923073824`. It includes the
-Sending/Triage QA corrections, current Sourcing revisions, the stored Slack
-schema and the lasting 09:00–20:00 Toronto weekday sending-window change.
-Slack runtime activation is reserved for a later release. The existing
+Sending/Triage QA corrections, current Sourcing revisions, the Slack channel
+and delivery substrate, and the lasting 09:00–20:00 Toronto weekday
+sending-window change. Slack workers are registered by this source, but
+`SLACK_CLIENT_APPROVAL_ENABLED` stays off and the Slack credentials stay absent
+for this staging deployment. Slack runtime activation is reserved for a later
+release. The existing
 serving apps cannot overlap that floor. An ordinary additive release must
 refuse this upgrade. The historical September 14 bridge has different pins and
 must not be selected as a shortcut. Production has no new exception.
@@ -55,7 +58,7 @@ must not be selected as a shortcut. Production has no new exception.
 The explicit `scoped_sending_contract_bridge` input selects only the reviewed
 `20260914020000` / `20260908022000` to `20260923200000` / `20260923073824`
 transition. The path includes the scoped-Sending, Triage, Sourcing and stored
-Slack revisions
+Slack revisions, including its registered workers,
 through that head. It defaults off and cannot be combined with either historical
 bridge mode or the bootstrap flag. The provisioner accepts only checked
 migration revisions and the exact intervening floor boundaries for forward
