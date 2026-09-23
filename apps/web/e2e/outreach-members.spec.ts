@@ -398,7 +398,7 @@ test.describe("stored Outreach Members", () => {
       .toBe(true);
     const card = page.getByRole("region", { name: members.title, exact: true });
     const replied = card.getByRole("row", { name: /Synthetic route reply/u });
-    await expect(replied).toContainText("Replied");
+    await expect(replied).toContainText("Reply received");
     await expect(replied).toContainText("Reply recorded; Triage unavailable.");
     await expect(replied.getByRole("link")).toHaveCount(0);
 
@@ -650,8 +650,12 @@ test.describe("stored Outreach Members", () => {
     // A recorded reply is not proof that Instantly has stopped its remaining
     // follow-up. Settle the queued Stop through its protected readback port.
     await confirmSyntheticMemberReplyStop(fixture.roleId, repliedId);
+    // Provider Stop is settled, but this fixture has not classified the reply.
+    // Keep that distinction visible through refresh and reload.
     await page.clock.runFor(60_000);
-    await expect(replied.getByText("Replied", { exact: true })).toBeVisible();
+    await expect(
+      replied.getByText("Processing reply", { exact: true }),
+    ).toBeVisible();
     await expect(replied).toContainText(
       englishMessages.Product.Outreach.sending.memberRows.reply.triagePending,
     );
@@ -674,7 +678,9 @@ test.describe("stored Outreach Members", () => {
     ).toHaveCount(0);
     await expect(completed).not.toContainText("Step 1 of 2");
     await expect(completed.getByRole("button")).toHaveCount(0);
-    await expect(replied.getByText("Replied", { exact: true })).toBeVisible();
+    await expect(
+      replied.getByText("Processing reply", { exact: true }),
+    ).toBeVisible();
     await expect(
       card.getByText("1 no response", { exact: true }),
     ).toBeVisible();
@@ -692,7 +698,9 @@ test.describe("stored Outreach Members", () => {
       "reply",
     );
     await page.clock.runFor(60_000);
-    await expect(completed.getByText("Replied", { exact: true })).toBeVisible();
+    await expect(
+      completed.getByText("Processing reply", { exact: true }),
+    ).toBeVisible();
     await expect(completed).toContainText(
       englishMessages.Product.Outreach.sending.memberRows.reply.triagePending,
     );
@@ -702,7 +710,9 @@ test.describe("stored Outreach Members", () => {
       0,
     );
     await page.reload();
-    await expect(completed.getByText("Replied", { exact: true })).toBeVisible();
+    await expect(
+      completed.getByText("Processing reply", { exact: true }),
+    ).toBeVisible();
     await expect(card.getByText("2 replied", { exact: true })).toBeVisible();
     await expect(card.getByText("1 no response", { exact: true })).toHaveCount(
       0,
