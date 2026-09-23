@@ -65,11 +65,16 @@ import {
 } from "../../../inngest/provider-campaign-control";
 import { createStopEnrollment } from "../../../inngest/stop-enrollment";
 import { createProcessWebhookInbox } from "../../../inngest/process-webhook-inbox";
+import { createProcessSlackInbox } from "../../../inngest/process-slack-inbox";
 import { createRedactWebhookPayloads } from "../../../inngest/redact-webhook-payloads";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
 import { createReconcileSending } from "../../../inngest/reconcile-sending";
 import { createReleaseSends } from "../../../inngest/release-sends";
 import { createSendTriageReply } from "../../../inngest/send-triage-reply";
+import { createCheckSlackChannels } from "../../../inngest/check-slack-channels";
+import { createInviteSlackChannelMember } from "../../../inngest/invite-slack-channel-member";
+import { createProvisionSlackChannel } from "../../../inngest/provision-slack-channel";
+import { createSlack } from "../../../lib/slack";
 import {
   createSendingInfrastructure,
   createSendingCampaign,
@@ -169,6 +174,7 @@ function createHandlers(config: WorkflowsConfig) {
     fetchApi: fetch,
     telemetry: instantlyTelemetry,
   });
+  const slack = createSlack(config, { fetchApi: fetch });
   const scopedCampaign = createScopedSendingCampaign(
     config,
     { fetchApi: fetch },
@@ -348,6 +354,7 @@ function createHandlers(config: WorkflowsConfig) {
           sendingReleaseAdmission,
         ),
         createProcessWebhookInbox(client, database),
+        createProcessSlackInbox(client, database),
         createRedactWebhookPayloads(client, database),
         createProviderCampaignControl(client, sendingDayControl),
         createRenewSendingDays(client, sendingDayControl),
@@ -381,6 +388,9 @@ function createHandlers(config: WorkflowsConfig) {
             store: database,
           },
         }),
+        createProvisionSlackChannel(client, database, slack),
+        createInviteSlackChannelMember(client, database, slack),
+        createCheckSlackChannels(client, database, slack),
       ],
     }),
   };

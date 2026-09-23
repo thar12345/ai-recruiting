@@ -322,6 +322,7 @@ export function createSendingWebhookRepository(
           claimed.received_at as "receivedAt",
           claimed.provider_workspace_id as "providerWorkspaceId"
         from private.claim_webhook_deliveries(
+            'instantly'::pg_catalog.text,
             ${input.workerId}::pg_catalog.text,
             ${input.batchSize}::pg_catalog.int4,
             ${input.leaseSeconds}::pg_catalog.int4,

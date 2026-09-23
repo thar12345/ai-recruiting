@@ -67,8 +67,27 @@ describe("web authorization inventory", () => {
       "(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts",
       "api/health/route.ts",
       "api/ready/route.ts",
+      "api/slack/events/route.ts",
       "auth/callback/route.ts",
     ]);
+  });
+
+  it("authenticates the Slack ingress by signature over the bounded body before parsing", () => {
+    const source = readFileSync(
+      path.join(appDirectory, "api/slack/events/handler.ts"),
+      "utf8",
+    );
+    const gate = source.indexOf("config.slackClientApprovalEnabled");
+    const read = source.indexOf("await readBoundedBody(");
+    const verify = source.indexOf("verifySlackSignature(");
+    const parse = source.indexOf("parseSlackRequest(");
+    const store = source.indexOf("store.acceptSlackEvent(");
+    expect(gate).toBeGreaterThan(-1);
+    expect(gate).toBeLessThan(read);
+    expect(read).toBeLessThan(verify);
+    expect(verify).toBeLessThan(parse);
+    expect(source).not.toContain("@provena/integrations/slack/execution");
+    expect(store).toBeGreaterThan(-1);
   });
 
   it("guards the private export attachment before resolving params or opening resources", () => {

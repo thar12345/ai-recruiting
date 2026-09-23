@@ -308,3 +308,17 @@ export type {
 } from "./scoped-sending-repository.ts";
 
 export { createScopedSendingRepository } from "./scoped-sending-repository.ts";
+
+export {
+  createSlackInboxRepository,
+  SlackInboxRepositoryError,
+  type SlackInboxQueryExecutor,
+  type SlackInboxRepositoryErrorCode,
+  type SlackInboxStore,
+} from "./slack-inbox-repository.ts";
+export {
+  createSlackChannelRepository,
+  SlackChannelRepositoryError,
+  type SlackChannelQueryExecutor,
+  type SlackChannelRepositoryErrorCode,
+} from "./slack-channel-repository.ts";
