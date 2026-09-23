@@ -1,0 +1,380 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "SL1.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 760,
+      "h": 556,
+      "title": "SL1 \u00b7 Card, pending"
+    },
+    "SL1b.dc.html": {
+      "x": 840,
+      "y": 0,
+      "w": 760,
+      "h": 556,
+      "title": "SL1b \u00b7 Card, no headline"
+    },
+    "SL2.dc.html": {
+      "x": 1680,
+      "y": 0,
+      "w": 760,
+      "h": 556,
+      "title": "SL2 \u00b7 Card, approved"
+    },
+    "SL3.dc.html": {
+      "x": 0,
+      "y": 636,
+      "w": 760,
+      "h": 556,
+      "title": "SL3 \u00b7 Card, passed"
+    },
+    "SL4.dc.html": {
+      "x": 840,
+      "y": 636,
+      "w": 760,
+      "h": 556,
+      "title": "SL4 \u00b7 Card, withdrawn"
+    },
+    "SL5.dc.html": {
+      "x": 1680,
+      "y": 636,
+      "w": 760,
+      "h": 796,
+      "title": "SL5 \u00b7 Transcript thread"
+    },
+    "SL7.dc.html": {
+      "x": 0,
+      "y": 1512,
+      "w": 760,
+      "h": 596,
+      "title": "SL7 \u00b7 Decision line in thread"
+    },
+    "SL10.dc.html": {
+      "x": 0,
+      "y": 2468,
+      "w": 760,
+      "h": 756,
+      "title": "SL10 \u00b7 Approve window"
+    },
+    "SL13.dc.html": {
+      "x": 840,
+      "y": 2468,
+      "w": 760,
+      "h": 896,
+      "title": "SL13 \u00b7 Pass window, open"
+    },
+    "SL15.dc.html": {
+      "x": 1680,
+      "y": 2468,
+      "w": 760,
+      "h": 896,
+      "title": "SL15 \u00b7 Pass window, empty submit refused"
+    },
+    "SL16.dc.html": {
+      "x": 0,
+      "y": 3444,
+      "w": 760,
+      "h": 896,
+      "title": "SL16 \u00b7 Pass window, filled"
+    },
+    "SL19.dc.html": {
+      "x": 840,
+      "y": 3444,
+      "w": 760,
+      "h": 656,
+      "title": "SL19 \u00b7 Private reply, Provena member pressed"
+    },
+    "SL20.dc.html": {
+      "x": 1680,
+      "y": 3444,
+      "w": 760,
+      "h": 656,
+      "title": "SL20 \u00b7 Private reply, already decided"
+    },
+    "OS1.dc.html": {
+      "x": 0,
+      "y": 4700,
+      "w": 1440,
+      "h": 972,
+      "title": "OS1 \u00b7 Company page, not connected"
+    },
+    "OS2.dc.html": {
+      "x": 1520,
+      "y": 4700,
+      "w": 1440,
+      "h": 972,
+      "title": "OS2 \u00b7 Connect dialog"
+    },
+    "OS3.dc.html": {
+      "x": 3040,
+      "y": 4700,
+      "w": 1440,
+      "h": 972,
+      "title": "OS3 \u00b7 Invitation pending"
+    },
+    "OS4.dc.html": {
+      "x": 0,
+      "y": 5752,
+      "w": 1440,
+      "h": 972,
+      "title": "OS4 \u00b7 Invitation declined"
+    },
+    "OS5.dc.html": {
+      "x": 1520,
+      "y": 5752,
+      "w": 1440,
+      "h": 972,
+      "title": "OS5 \u00b7 Connected"
+    },
+    "OS6.dc.html": {
+      "x": 3040,
+      "y": 5752,
+      "w": 1440,
+      "h": 972,
+      "title": "OS6 \u00b7 Add person dialog"
+    },
+    "OS7.dc.html": {
+      "x": 0,
+      "y": 6804,
+      "w": 1440,
+      "h": 972,
+      "title": "OS7 \u00b7 Unhealthy, bot removed"
+    },
+    "OS8.dc.html": {
+      "x": 1520,
+      "y": 6804,
+      "w": 1440,
+      "h": 972,
+      "title": "OS8 \u00b7 Replace dialog"
+    },
+    "OS11.dc.html": {
+      "x": 0,
+      "y": 8136,
+      "w": 1440,
+      "h": 972,
+      "title": "OS11 \u00b7 Tasks page"
+    },
+    "OS12.dc.html": {
+      "x": 1520,
+      "y": 8136,
+      "w": 1440,
+      "h": 972,
+      "title": "OS12 \u00b7 Tasks page, empty"
+    },
+    "OS15.dc.html": {
+      "x": 0,
+      "y": 9468,
+      "w": 1440,
+      "h": 972,
+      "title": "OS15 \u00b7 Triage thread, waiting for the channel"
+    },
+    "OS16.dc.html": {
+      "x": 1520,
+      "y": 9468,
+      "w": 1440,
+      "h": 972,
+      "title": "OS16 \u00b7 Triage thread, posting"
+    },
+    "OS17.dc.html": {
+      "x": 3040,
+      "y": 9468,
+      "w": 1440,
+      "h": 972,
+      "title": "OS17 \u00b7 Triage thread, could not deliver"
+    },
+    "OS18.dc.html": {
+      "x": 0,
+      "y": 10520,
+      "w": 1440,
+      "h": 972,
+      "title": "OS18 \u00b7 Triage thread, with Warp"
+    },
+    "OS18w.dc.html": {
+      "x": 1520,
+      "y": 10520,
+      "w": 1440,
+      "h": 972,
+      "title": "OS18w \u00b7 Withdraw confirmation"
+    },
+    "OS20.dc.html": {
+      "x": 3040,
+      "y": 10520,
+      "w": 1440,
+      "h": 972,
+      "title": "OS20 \u00b7 Triage thread, approved + intro composer"
+    },
+    "OS25.dc.html": {
+      "x": 0,
+      "y": 11572,
+      "w": 1440,
+      "h": 972,
+      "title": "OS25 \u00b7 Triage thread, approved, no scheduling link"
+    },
+    "OS26.dc.html": {
+      "x": 1520,
+      "y": 11572,
+      "w": 1440,
+      "h": 972,
+      "title": "OS26 \u00b7 Triage thread, intro sent"
+    },
+    "OS21.dc.html": {
+      "x": 3040,
+      "y": 11572,
+      "w": 1440,
+      "h": 972,
+      "title": "OS21 \u00b7 Triage thread, passed"
+    },
+    "OS21b.dc.html": {
+      "x": 0,
+      "y": 12624,
+      "w": 1440,
+      "h": 972,
+      "title": "OS21b \u00b7 Triage thread, passed as already known"
+    },
+    "OS22.dc.html": {
+      "x": 1520,
+      "y": 12624,
+      "w": 1440,
+      "h": 972,
+      "title": "OS22 \u00b7 Triage thread, withdrawn"
+    },
+    "OS23.dc.html": {
+      "x": 3040,
+      "y": 12624,
+      "w": 1440,
+      "h": 972,
+      "title": "OS23 \u00b7 Triage thread, correction recorded"
+    },
+    "OS23d.dc.html": {
+      "x": 0,
+      "y": 13676,
+      "w": 1440,
+      "h": 972,
+      "title": "OS23d \u00b7 Correction dialog"
+    },
+    "OS36.dc.html": {
+      "x": 0,
+      "y": 15008,
+      "w": 1440,
+      "h": 972,
+      "title": "OS36 \u00b7 Settings, Slack card"
+    },
+    "OS35.dc.html": {
+      "x": 1520,
+      "y": 15008,
+      "w": 1440,
+      "h": 972,
+      "title": "OS35 \u00b7 Settings, Slack not configured"
+    },
+    "OS30.dc.html": {
+      "x": 3040,
+      "y": 15008,
+      "w": 1440,
+      "h": 972,
+      "title": "OS30 \u00b7 Outreach Members row, detail lines"
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-09-22T08:12:19.545Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "view": "canvas"
+  },
+  "notes": {
+    "n1": {
+      "x": 0,
+      "y": -240,
+      "text": "Slack \u2014 the card",
+      "kind": "title1",
+      "maxW": 4600,
+      "w": 240
+    },
+    "n2": {
+      "x": 0,
+      "y": 2228,
+      "text": "Slack \u2014 the windows and private replies",
+      "kind": "title1",
+      "maxW": 4600,
+      "w": 240
+    },
+    "n3": {
+      "x": 0,
+      "y": 4460,
+      "text": "OS \u2014 Company page, Slack channel card",
+      "kind": "title1",
+      "maxW": 4600,
+      "w": 240
+    },
+    "n4": {
+      "x": 0,
+      "y": 7896,
+      "text": "OS \u2014 Tasks",
+      "kind": "title1",
+      "maxW": 4600,
+      "w": 240
+    },
+    "n5": {
+      "x": 0,
+      "y": 9228,
+      "text": "OS \u2014 Triage thread after Submit",
+      "kind": "title1",
+      "maxW": 4600,
+      "w": 240
+    },
+    "n6": {
+      "x": 0,
+      "y": 14768,
+      "text": "OS \u2014 Settings and Outreach",
+      "kind": "title1",
+      "maxW": 4600,
+      "w": 240
+    }
+  },
+  "order": [
+    "SL1.dc.html",
+    "SL1b.dc.html",
+    "SL2.dc.html",
+    "SL3.dc.html",
+    "SL4.dc.html",
+    "SL5.dc.html",
+    "SL7.dc.html",
+    "SL10.dc.html",
+    "SL13.dc.html",
+    "SL15.dc.html",
+    "SL16.dc.html",
+    "SL19.dc.html",
+    "SL20.dc.html",
+    "OS1.dc.html",
+    "OS2.dc.html",
+    "OS3.dc.html",
+    "OS4.dc.html",
+    "OS5.dc.html",
+    "OS6.dc.html",
+    "OS7.dc.html",
+    "OS8.dc.html",
+    "OS11.dc.html",
+    "OS12.dc.html",
+    "OS15.dc.html",
+    "OS16.dc.html",
+    "OS17.dc.html",
+    "OS18.dc.html",
+    "OS18w.dc.html",
+    "OS20.dc.html",
+    "OS25.dc.html",
+    "OS26.dc.html",
+    "OS21.dc.html",
+    "OS21b.dc.html",
+    "OS22.dc.html",
+    "OS23.dc.html",
+    "OS23d.dc.html",
+    "OS36.dc.html",
+    "OS35.dc.html",
+    "OS30.dc.html"
+  ],
+  "pages": [],
+  "title": "Slack Integration Mockups"
+}

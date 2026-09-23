@@ -1,0 +1,509 @@
+# Slack integration — handoff for the next implementer (Codex)
+
+Written 2026-09-23 by the Claude Code session that planned and built phases 0–1.
+Owner: Tharsihan (`tharsihan-provena`). This file is the single entry point: it
+carries everything the planning documents said (they live in Claude Docs, which
+you cannot open), the exact state of the code, every open PR, what to do next,
+and the rules you must work under. Read it top to bottom once before touching
+anything.
+
+## 0. How to work from this document
+
+1. Read this whole file. Then read, in the repository: `AGENTS.md` (whole file —
+   especially "Slack client approval (phase 1…)", the architecture rules, the
+   validation contract, the Git rules), `README.md`'s matching paragraph,
+   `docs/INNGEST_AND_INTEGRATION_CONTRACTS.md`, `docs/DATABASE_ARCHITECTURE.md`,
+   `docs/adr/0004-*` (Slack Connect), and the three sibling files in this folder:
+   `handoff/phase0-contract-sheet.md`, `handoff/phase1-db-sheet.md` (the
+   database contract the migration implements, plus the additions folded in
+   later — the migration file itself is the authority where they differ),
+   `handoff/rehearse.sh` (the private migration rig).
+2. Deploy sub-agents to load the codebase into context before you change it.
+   The build so far was done by parallel lanes on disjoint paths with one lead
+   reconciling; do the same. Suggested first fan-out (read-only, report back):
+   - one agent reads every `packages/*/src/slack*`, `packages/integrations/src/slack/**`,
+     and `packages/application/src/slack-*.ts` and summarises the port, fakes,
+     composers and their tests;
+   - one agent reads `supabase/migrations/20260923010000_slack_channels_and_delivery.sql`
+     end to end and produces a function/column index with signatures and outcomes;
+   - one agent reads `apps/workflows/src/inngest/{provision-slack-channel,invite-slack-channel-member,check-slack-channels,process-slack-inbox}.ts`,
+     `apps/workflows/src/lib/slack.ts`, `packages/database/src/slack-*.ts` and the
+     `client.ts` blocks;
+   - one agent reads `apps/web/src/app/api/slack/events/**`, `apps/web/src/proxy.ts`,
+     `apps/web/src/features/companies/{company-slack-channel-data,slack-channel-actions,slack-directory}.ts`,
+     the card/dialog components, `apps/web/src/features/settings/settings-slack-data.ts`,
+     and the two Playwright specs + `playwright.slack.config.ts`;
+   - one agent reads the reference implementations the Slack code copies:
+     `apps/workflows/src/inngest/{provision-role-sending,reconcile-provider,process-webhook-inbox,send-triage-reply}.ts`,
+     `apps/workflows/src/app/api/webhooks/instantly/[connectionPublicId]/handler.ts`,
+     and `supabase/migrations/20260917050000_triage_decisions_and_submission.sql`
+     (`submit_from_triage`, enum swap pattern).
+     Then implement each ticket as a lane (one agent per disjoint path set), with an
+     independent reviewer agent on every diff before you commit. Every review so
+     far found real defects; do not skip it.
+3. Never run anything against the shared local Supabase stack (ports
+   54321/54322, `/private/tmp/provena-tri17`, running QA services) — see §9.
+   Rehearse migrations on the private rig (`handoff/rehearse.sh`), unit-test
+   with fakes, and treat CI's `Database foundation` job as the integration
+   evidence. Playwright can only run in CI or on a rig you build yourself on
+   other ports.
+4. Keep the owner's rules (§9) verbatim. Human gates are checkpoints, not
+   blockers: keep building; when a gate's predecessor merges, run its checklist
+   yourself in a browser against the Slack sandboxes, record it, leave the rig
+   ready, and let the owner walk it when he is on.
+
+## 1. What the project is
+
+Provena OS submits candidates to a client for approval inside Slack Connect.
+Provena runs one Slack app in its own workspace; for each client Company the OS
+creates one private channel (`#provena-<slug>`), invites the hiring manager by
+email, and posts one **card** per Submission (name, headline if stored, the
+CPL's note, LinkedIn link, `Approve intro` / `Pass`), with the email transcript
+as the first thread reply. The client decides in Slack (Approve window with an
+optional note; Pass window with reasons — the Role Brain's anti-patterns, five
+fixed reasons, and "We already know this person"). Decisions, thread messages,
+edits and deletions are persisted in PostgreSQL; a Pass is client feedback and
+"already known" suppresses the person at that Company. An Approve raises a task
+for the CPL; the CPL sends a fixed-template intro email from Triage's reply
+composer, which moves the candidate to Introduced. Nothing sends by itself; the
+bot never chases; a Provena member's button press is refused.
+
+Three phases: **1** channel + delivery substrate (built, in review), **2**
+decisions/threads/tasks, **3** the intro. Everything sits behind the exact-`1`,
+default-off gate `SLACK_CLIENT_APPROVAL_ENABLED` plus `SLACK_BOT_TOKEN` (both
+apps) and `SLACK_SIGNING_SECRET` (web). No hosted environment sets them. No real
+client is ever connected during the build.
+
+### Owner decisions (K1–K19) — binding
+
+| #   | Decision                                                                                                                                                                                                                                                                                                                                                                |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| K1  | One shared channel per client Company (`#provena-warp`); every Role of that Company posts into it, each card names its Role.                                                                                                                                                                                                                                            |
+| K2  | The card shows name, headline, the CPL's note and the LinkedIn link. No work history.                                                                                                                                                                                                                                                                                   |
+| K3  | Anyone from the client's side who is in the channel can Approve or Pass. No named-approver list.                                                                                                                                                                                                                                                                        |
+| K4  | After an Approve the CPL handles the handover and sends the first scheduling email. The bot posts no contact details.                                                                                                                                                                                                                                                   |
+| K5  | No AI-drafted intro; the CPL sends a fixed template from Triage's existing reply (K18).                                                                                                                                                                                                                                                                                 |
+| K6  | This project persists feedback and thread messages; using them to improve the AI is Shivam's.                                                                                                                                                                                                                                                                           |
+| K7  | One Provena-owned Slack app; the bot is invited to each Slack Connect channel. Clients install nothing.                                                                                                                                                                                                                                                                 |
+| K8  | The card stays short; the full email thread goes in the first reply under it.                                                                                                                                                                                                                                                                                           |
+| K9  | The transcript is posted as stored, contact details included. No redaction (overrides PRD V1-CLI-13 and Triage E5).                                                                                                                                                                                                                                                     |
+| K10 | Pass feedback is required, never skippable. Approve takes an optional note.                                                                                                                                                                                                                                                                                             |
+| K11 | Thread messages are shown in the OS but are not feedback in V1; only the structured Pass reason is.                                                                                                                                                                                                                                                                     |
+| K12 | A candidate counts as "submitted" only once the card really appeared in Slack; Triage holds the Submission until then.                                                                                                                                                                                                                                                  |
+| K13 | Channel setup lives on the Company page. Create Role's inactive Slack field comes out.                                                                                                                                                                                                                                                                                  |
+| K14 | Every client wants review; no per-Role "client review off" switch.                                                                                                                                                                                                                                                                                                      |
+| K15 | Repeat candidates: refuse a same-Role resubmit after a Pass; store every Pass per person and Company; an "already know this person" Pass adds them to the Company's do-not-contact list; elsewhere warn, never block. No time-based suppression.                                                                                                                        |
+| K16 | Provena members are refused on the buttons; a CPL can record a marked correction in the OS; the Pass window offers a short fixed list plus the Brain's anti-patterns; a pending card can be withdrawn; the chase is a fixed template; no keyword alert; no CPL DM.                                                                                                      |
+| K17 | The decided card shows the ticked Pass reasons only; typed text is stored and shown in the OS alone. Cards ship without a headline until stored profiles return with the Sourcing rework; no typed headline field.                                                                                                                                                      |
+| K18 | The OS creates each client channel through the Slack API and emails the Connect invitation; a Tasks entry tells the CPL what Slack made necessary; an Approve reopens the Triage thread with a template intro ready to send. One card per candidate; no bot posting of later candidate emails; archiving withdraws pending cards; business days are US Eastern Mon–Fri. |
+| K19 | The intro email goes to the candidate only; no hiring manager is CC'd. The CPL answers everything the candidate writes afterwards, in Triage.                                                                                                                                                                                                                           |
+
+## 2. Requirements (verbatim distillation of the requirements doc)
+
+**A. Connecting a client.** A1 A CPL connects a client from the Company page by pressing one button; the OS creates the channel in our workspace, adds the bot, sends the Slack Connect invitation to the hiring manager's email; the card shows the invitation state (sent, accepted, declined, expired) and lets the CPL resend. A2 One connected channel per Company at a time; every Role uses it. A3 The Role's publish checklist "Slack channel" item is met when the Company has a healthy connected channel. A4 The OS notices when a channel stops working: archive/unshare arrive as events; bot removal does not (spike-proven), so the OS checks each channel on a schedule and after every failed post (`channel_not_found`); the channel is marked unhealthy, cards are held, the reason is named. A5 A channel can be replaced; old cards stay decidable in the old channel, new cards go to the new one. A6 Settings Slack card shows real state: bot connected, last check, every channel with Company, invitation state and health. A7 The channel is private; when created the OS grants the client org "can post and invite" (without it the client cannot add colleagues). A8 Cards are held until the client accepted and someone from their side is in the channel; the Submission reads "waiting for Warp to join Slack". A9 Invitation pending until accepted; a real org may need admin approval of Connect invitations; the card explains that and allows resend. A10 Once connected, the CPL can add another client person from the client's directory with no second email (invite by user id, spike-proven).
+
+**B. Posting.** B1 Every held Submission is posted automatically once the channel is healthy; Submit in Triage is the only human click. B2 Card: Role title, name, headline, note, LinkedIn link, who submitted, `Approve intro` and `Pass`; "No LinkedIn on file" when none. B3 Never invent a fact; no headline → line absent. B4 First reply = the email thread as of Submit, both directions, in order, with sender and time; long threads split across replies. B5 Posted exactly as stored (K9). B6 Candidate becomes Submitted and the clock starts only after Slack confirms and we stored where the card is. B7 A failed post retries itself and never produces two cards; when retries run out the OS shows "could not deliver", the reason and Retry. B8 Card posted but transcript failed → card stands, transcript retries; the client can decide meanwhile. B9 A CPL can withdraw a pending card; it reads "Withdrawn by Provena", loses its buttons; the thread stays captured. B10 One card per candidate, posted as soon as ready; no digest. B11 Transcript is as of Submit; later candidate emails are not posted by the bot. B12 Archiving a Role withdraws its pending cards; a withdrawn candidate can be resubmitted as a fresh attempt; a passed one cannot.
+
+**C. Approve.** C1 Approve opens a small confirmation window naming candidate and Role with an optional note. C2 Stores Approve, who (Slack identity, name, workspace), when, note, and time since the card went up. C3 Card becomes "Approved by Jane Doe · 20 Sep", loses buttons; the bot adds one thread line saying the CPL takes the intro from here. C4 Candidate → client-approved; CPL task "Warp approved Alex Kim — send the intro"; nothing sends by itself.
+
+**D. Pass.** D1 Pass opens the feedback window: quick-pick reasons plus free text. D2 Quick-picks are the Role Brain's anti-patterns as they stood at Submit. D3 Feedback required: at least one reason or real text, else the window errors in place and stays open; closing leaves the card pending. D4 Stored as decision + feedback record (reasons, text, who, when, Role, candidate, Submission, Brain version), marked as the client's own judgement. D5 Card becomes "Passed by Jane Doe · 20 Sep" with the picked reasons; free text stays in the OS. D6 Candidate → client-passed; CPL task with the reason. D7 Fixed list beside the anti-patterns plus the standing pick "We already know this person". D8 That pick adds the person to the Company's do-not-contact list (same list a CSV feeds), reason = the client's decision. D9 Every Pass is findable by person and Company. D10 A client-passed candidacy cannot be submitted to that Role again; Submit refuses it by name.
+
+**E. Keeping it honest.** E1 One decision per Submission, first wins; a second person gets "Alex Kim was already approved by Jane Doe." E2 Double clicks / duplicate deliveries never create two decisions or feedback records. E3 Every click is checked: right channel for the Company, Submission still pending, clicker is client-side; a failing click gets a short private message and records nothing. E4 Buttons carry no candidate information, only a signed reference. E5 Slack gives three seconds; the window opens inside that; a decision is acknowledged only after it is stored. E6 A Provena member pressing either button is refused privately. E7 No undo in Slack; a CPL records a correction in the OS, marked as entered by Provena on the client's word, with a note; it creates no client feedback and the original Pass feedback stays.
+
+**F. Capturing the thread.** F1 Every message in a card's thread is stored against the Submission and candidate (who, when, what), client side and ours; bot transcript replies are not stored twice. F2 Capture runs for the life of the card, before and after the decision. F3 An edit keeps the original and records the edit; a deletion marks deleted and keeps the text; edit/delete events lack the author, so match by message id. F4 Attachments as name, type and link; no download; no reactions. F5 Authors remembered as people (Slack identity, display name, workspace); no client logins. F6 A regular catch-up re-reads threads of pending and recently active cards; duplicates stored once. F7 Only card threads are captured. F8 Thread text is conversation, never feedback.
+
+**G. What the OS shows.** G1 Every Submission surface becomes real: awaiting delivery, could not deliver (Retry), with the client (age), approved, passed (reason). G2 The Triage thread shows the client side: decision, who, reason/note, the captured Slack thread, a link to the card. G3 Members row detail line: "With client · 2d", "Approved 22 Sep", "Passed 22 Sep · too senior". G4 Pending decisions show age per Role: "2 pending · 2d". G5 After 3 business days the CPL gets a task with a suggested chase message to copy; the bot never chases. G6 Decisions reach the OS within seconds without a refresh being the only way. G7 Business days = Mon–Fri US Eastern, no holidays.
+
+**H. Safety.** H1 Every Slack request verified genuine and recent before anything is read. H2 Nothing about a candidate reaches Slack except the card and the transcript. H3 The integration sits behind an off-by-default switch; off or unconfigured, Submissions stay held and nothing errors. H4 Credentials stored like Instantly's, never in code, logs or tables. H5 No candidate data or message body in the job system; jobs carry references. H6 The two-workspace Slack Connect test passed 22 Sep; a real client is connected only on a build that keeps its fixtures green.
+
+**I. Tasks.** I1 A Tasks sidebar entry with a count pill like Triage's shows the Member's open tasks; it opens a page listing them newest first, one line each, with Role and age. I2 Fixed sentences, one per kind (see §3 task table). I3 Pressing a task goes where the work is: the Triage thread for an intro or a pass, the Company channel card for a delivery failure, the Slack thread for a chase. I4 A task closes itself when its work is done; can be dismissed by hand; dismissed stays visible a week. I5 Tasks go to the Role's assigned CPL; unassigned Role → every active Member.
+
+**J. After an Approve.** J1 The approved candidate's Triage thread shows "Approved by Jane Doe · 22 Sep" with the client's note, from any entry point. J2 The thread is reopened with the reply box prefilled from a fixed template (short intro + the Role's scheduling link), sent from the thread's own mailbox through the existing Triage reply; editable; no AI. J3 No scheduling link → banner says so with a link to the Role overview, box empty. J4 Sending closes the task and moves the candidate to Introduced; later stages stay manual. J5 A passed thread shows the same kind of banner with reasons and typed text, and stays closed. J6 A candidate writing after the intro reopens the thread under Triage's rule with the banners kept; the CPL answers with the ordinary Reply; Submit stays off; no card, task or Slack post; the classifier skips the message. J7 The intro goes to the candidate alone (K19).
+
+## 3. Screens — every state and every verbatim string
+
+Bold = verbatim copy (OS strings live in `apps/web/messages/en.json`; Slack
+strings in `packages/integrations/src/slack/compose/**`). Sample data: Company
+Warp, Role Senior Account Executive, hiring manager Jane Doe, CPL Hayk,
+candidate Alex Kim, headline "Account Executive at Vanta". OS dates follow the
+app's existing format (the app renders "Dec 30"-style, not "22 Sep").
+
+### In Slack: the card (SL1–SL4)
+
+Anatomy top to bottom: (1) grey context line **{roleTitle} · submitted by {cplFirstName} at Provena**; (2) **candidate name** bold, headline on the next line, absent when none; (3) the CPL's note as written (up to ~600 chars — the composer splits at Slack's 3,000-char section limit); (4) grey line **LinkedIn** as a link or **No LinkedIn on file**; (5) the decision block, the only part that changes. Plain-text fallback: **Alex Kim for Senior Account Executive**, then **: approved** / **: passed** / **: withdrawn**.
+
+| Id  | State     | Decision block                                                                                            | When                                             |
+| --- | --------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| SL1 | Pending   | Two buttons: **Approve intro** (green, primary) and **Pass** (plain).                                     | From post until decision, withdrawal or archive. |
+| SL2 | Approved  | **✅ Approved by @Jane Doe · 22 Sep**. No buttons.                                                        | After an Approve; the @mention is Slack's own.   |
+| SL3 | Passed    | **⛔ Passed by @Jane Doe · 22 Sep · Too senior, Compensation mismatch**. No buttons. Picked reasons only. | After a Pass.                                    |
+| SL4 | Withdrawn | **⏹ Withdrawn by Provena · 22 Sep**. No buttons.                                                          | CPL withdraws, or the Role is archived.          |
+
+### Transcript thread (SL5–SL9)
+
+| Id  | State               | What is in the thread                                                                                                                                                                                                                                                  |
+| --- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SL5 | Transcript posted   | First reply, from the bot, headed **Email thread with Alex Kim, as of 22 Sep**, each message as **Hayk · 12 Sep 09:02** then the body, oldest first, both directions. Over ~4,000 chars continues in further replies headed **(continued, 2 of 3)**. Posted as stored. |
+| SL6 | Transcript delayed  | Card up, transcript not yet; nothing shown in Slack; the OS shows OS19; the client can decide meanwhile.                                                                                                                                                               |
+| SL7 | Decision line       | After a decision the bot adds one thread reply: **Approved. Hayk will send the intro from here.** or **Passed. Thank you, the reason is recorded.**                                                                                                                    |
+| SL8 | Withdrawal line     | **Withdrawn by Provena. No action needed.**                                                                                                                                                                                                                            |
+| SL9 | Client conversation | Anything anyone writes in the thread; captured, not drawn.                                                                                                                                                                                                             |
+
+### Approve window (SL10–SL12)
+
+| Id   | State      | Layout                                                                                                                                                                                                             |
+| ---- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| SL10 | Open       | Title **Approve intro**. **Approve an intro to Alex Kim for Senior Account Executive? Hayk at Provena will send it.** One optional multi-line field **Note for Hayk (optional)**. Buttons **Cancel**, **Approve**. |
+| SL11 | Submitting | Slack's spinner; window closes on success; card → SL2.                                                                                                                                                             |
+| SL12 | Stale      | Decided/withdrawn between open and submit → window closes, person gets SL20.                                                                                                                                       |
+
+### Pass window (SL13–SL18)
+
+| Id   | State                | Layout                                                                                                                                                                                                                                                                              |
+| ---- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SL13 | Open                 | Title **Pass**. **Passing on Alex Kim. Tell us why, so the next candidates are closer.** Checkbox group **Reasons**, multi-line **Anything else (optional)**. Buttons **Cancel**, **Pass**.                                                                                         |
+| SL14 | Reasons list         | One checkbox list, in order: the Role Brain's anti-patterns as at Submit (at most 4, Slack caps a group at 10); then **Too senior**, **Too junior**, **Not the right background**, **Compensation mismatch**, **Location**; then last **We already know this person**. No headings. |
+| SL15 | Empty submit refused | Nothing ticked or typed → red error under **Reasons**: **Pick a reason or tell us why below.** Window stays open.                                                                                                                                                                   |
+| SL16 | Already-known ticked | No visible change; on submit the person is added to Warp's do-not-contact list; the OS shows that, Slack does not.                                                                                                                                                                  |
+| SL17 | Submitting           | Spinner; closes; card → SL3.                                                                                                                                                                                                                                                        |
+| SL18 | Stale                | As SL12 → SL20.                                                                                                                                                                                                                                                                     |
+
+Both windows keep the signed Submission reference in `private_metadata`; the actor's identity comes from Slack's payload, never the window.
+
+### Private replies (SL19–SL22) — ephemeral, one sentence
+
+| Id   | Who pressed                     | Copy                                                                                                            |
+| ---- | ------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| SL19 | A Provena Member, either button | **Only the client decides on a candidate. If Warp told you their decision, record it in Provena OS.**           |
+| SL20 | Anyone, decided card            | **Alex Kim was already approved by Jane Doe.** / **Alex Kim was already passed on by Jane Doe.**                |
+| SL21 | Anyone, withdrawn card          | **Provena withdrew Alex Kim. No decision is needed.**                                                           |
+| SL22 | Anyone, OS unreachable          | **Provena could not record that just now. Please try again in a minute.** Click not stored; card stays pending. |
+
+No private reply on success; the card change and SL7 are the confirmation.
+
+### OS: Company page — Slack channel card (OS1–OS9) — BUILT in PR #566
+
+| Id   | State               | What the card shows                                                                                                                                                                                                                                                                       | Control                                                                 |
+| ---- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| OS1  | Not connected       | **No Slack channel yet.** **Provena creates a private channel and invites Warp's hiring manager by email. Cards for this Company are held until they join.**                                                                                                                              | **Connect Slack channel** → OS2                                         |
+| OS2  | Connect dialog      | Title **Connect Warp's Slack channel**. **Channel name** prefilled **provena-warp** (letters, digits, dashes); **Invite by email** prefilled from the Company's hiring manager. Footer **Cancel**, **Create and invite**. Validation on blur and submit.                                  | Creates the channel and sends the invitation in one action.             |
+| (2b) | Creating… / failed  | While a request is open: **Creating the channel…**; a failed request names the reason with **Try again**.                                                                                                                                                                                 |
+| OS3  | Invitation pending  | **#provena-warp** with **Waiting for Warp** pill (warning). **Invitation sent to jane@warp.com on 22 Sep. Cards are held until someone from Warp joins.** Note: **If Warp's Slack admin has to approve connections, ask them to accept Provena.**                                         | **Resend invitation** (secondary), once an hour.                        |
+| OS4  | Invitation declined | **Declined** pill (destructive). **Warp declined the invitation on 22 Sep.**                                                                                                                                                                                                              | **Send a new invitation** → OS2 with the name locked, address editable. |
+| OS5  | Connected           | **Connected** pill (success). **Warp joined on 22 Sep · 2 people from Warp · checked 5 minutes ago.** **Open in Slack** external link.                                                                                                                                                    | **Add a person from Warp** → OS6; overflow **Replace channel** → OS8.   |
+| OS6  | Add person dialog   | Title **Add a person from Warp**; search over the client org's directory (name, greyed title). Footer **Cancel**, **Add to channel**.                                                                                                                                                     |
+| OS7  | Unhealthy           | **Needs attention** pill (destructive). One reason: **Provena's bot was removed from the channel.** / **The channel was archived in Slack.** / **Warp disconnected from the channel.** / **Slack refused the bot's token: {code}.** Then **Cards for Warp are held until this is fixed.** | **Check again**; **Replace channel** → OS8.                             |
+| OS8  | Replace dialog      | Title **Replace Warp's Slack channel**. **Cards already posted stay in the old channel and can still be decided there. New cards go to the new channel.** Then the OS2 fields.                                                                                                            |
+| OS9  | Not configured      | **Slack is not configured in this environment.** No control (gate off).                                                                                                                                                                                                                   |
+
+### OS: Tasks (OS10–OS14) — phase 2
+
+| Id   | State             | What is shown                                                                                                                                                                                         |
+| ---- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OS10 | Sidebar entry     | **Tasks** with a primary-fill count pill of the Member's open tasks; absent at zero; accessible name **Tasks, 3 open**; refreshes on navigation and every 20 s while `/tasks` is open.                |
+| OS11 | Page, with tasks  | Title **Tasks**. Single list, newest first. Row: one fixed sentence, Role and Company beneath muted, age at right (**2h**, **3d**), a **Dismiss** icon button. The whole row links where the work is. |
+| OS12 | Page, empty       | **Nothing needs you right now.** Muted: **Client decisions, deliveries that failed and cards waiting too long show up here.**                                                                         |
+| OS13 | Dismissed section | Collapsed by default: **Dismissed this week (2)**; rows muted, keep their link; **Restore**.                                                                                                          |
+| OS14 | Unavailable       | **Tasks could not be loaded.** with **Try again**. Sidebar pill absent, not zero.                                                                                                                     |
+
+Task sentences (verbatim; the domain's `composeTaskSentence` already produces them):
+
+| Kind                       | Sentence                                                   | Links to                                                    | Closes itself when               |
+| -------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------- |
+| post_approval_intro        | **Warp approved Alex Kim — send the intro**                | Triage thread (OS20)                                        | the intro is sent                |
+| client_passed              | **Warp passed on Alex Kim — too senior**                   | Triage thread (OS21)                                        | never; the CPL dismisses         |
+| pending_client_chase       | **Alex Kim's card has waited 3 days — chase Warp**         | the card in Slack, row expands with the template + **Copy** | client decides or card withdrawn |
+| submission_delivery_failed | **Could not deliver Alex Kim's card — bot not in channel** | Company channel card (OS7)                                  | the card is delivered            |
+| slack_channel_unhealthy    | **Warp's Slack channel needs attention — bot removed**     | Company channel card (OS7)                                  | channel healthy again            |
+
+Chase template: **Hi Jane, Alex Kim has been waiting for a decision since 19 Sep. Could you take a look when you get a moment?**
+
+### OS: Triage thread after Submit (OS15–OS27) — OS15–OS19/OS22 phase 1 (SLK-07), OS20–OS23 phase 2, OS24–OS27 phase 3
+
+| Id   | Tone    | Banner                                                                                                                                                             | Inline action                     | When                                     |
+| ---- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- | ---------------------------------------- |
+| OS15 | Info    | **Submitted by Hayk on 22 Sep · Waiting for Warp to join Slack.**                                                                                                  | **Open Company page**             | held, channel not connected              |
+| OS16 | Info    | **Submitted by Hayk on 22 Sep · Posting to Slack…**                                                                                                                | none                              | posting/retrying                         |
+| OS17 | Warning | **Submitted by Hayk on 22 Sep · Could not deliver: bot not in channel.**                                                                                           | **Retry** · **Open Company page** | retries exhausted; reason from OS7's set |
+| OS18 | Success | **With Warp since 22 Sep · 2 days.** and **Open card in Slack** link                                                                                               | **Withdraw**                      | card pending                             |
+| OS19 | Info    | **With Warp since 22 Sep · The email thread is still being posted.**                                                                                               | none                              | card up, transcript not yet              |
+| OS20 | Success | **Approved by Jane Doe on 24 Sep.** + client note quoted **“Let's move fast on this one.”**                                                                        | none (composer opens, OS24)       | Approve stored                           |
+| OS21 | Warning | **Passed by Jane Doe on 24 Sep · Too senior, Compensation mismatch.** + typed text quoted; if already-known: **Alex Kim was added to Warp's do-not-contact list.** | none                              | Pass stored; thread stays closed         |
+| OS22 | Info    | **Withdrawn by Hayk on 23 Sep.**                                                                                                                                   | none                              | after withdrawal; Submit available again |
+| OS23 | Info    | **Correction recorded by Hayk on 25 Sep on Warp's word: approve.** beneath the original banner                                                                     | none                              | after a correction                       |
+
+Withdraw confirmation: title **Withdraw Alex Kim's card?**, line **The card in Slack will show as withdrawn and lose its buttons. The thread stays. You can submit Alex again later.**, footer **Cancel**, **Withdraw**.
+
+Correction: a **Record a correction** link under OS20/OS21 opens: title **Record Warp's correction**, radio **Approve** / **Pass**, required multi-line **What Warp said**, footer **Cancel**, **Record**. A corrected approve opens the intro composer; creates no client feedback.
+
+Intro composer (phase 3):
+
+| Id   | State              | What is shown                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OS24 | Composer prefilled | Triage's reply composer opened automatically on an approved thread with no intro sent, prefilled: **Hi Alex, good news — Warp would like to meet you. You can pick a time that suits you here: {scheduling link}. Looking forward to it, Hayk**. Where Triage shows its Assistant-draft pill the composer shows **Intro from the template** with **Edit freely**. Send goes through Triage's reply send; the other decision buttons are off with **Send the intro below.** |
+| OS25 | No scheduling link | Composer opens empty; OS20 gains **This Role has no scheduling link yet.** with **Add one on the Role overview** link.                                                                                                                                                                                                                                                                                                                                                     |
+| OS26 | Intro sent         | Triage's sent state; OS20 gains **Intro sent 24 Sep.**; task closes; candidate reads Introduced.                                                                                                                                                                                                                                                                                                                                                                           |
+| OS27 | Reply not possible | Triage's existing reasons apply unchanged; banner and task stay.                                                                                                                                                                                                                                                                                                                                                                                                           |
+
+Submit is off with Triage's reason line while a card is pending, returns after a withdrawal or a Pass that was not "already known"; after a Pass the reason reads **Warp passed on Alex for this Role.**
+
+### OS: Outreach Members row detail line (OS28–OS33) — OS28–30/33 phase 1 (SLK-07), OS31/32 phase 2
+
+| Id   | Line                                                   | When                        |
+| ---- | ------------------------------------------------------ | --------------------------- |
+| OS28 | **Submitted 22 Sep · waiting for Warp to join Slack.** | held for the channel        |
+| OS29 | **Submitted 22 Sep · could not deliver.**              | OS17                        |
+| OS30 | **With Warp · 2d.**                                    | pending                     |
+| OS31 | **Approved 24 Sep.**                                   | approved                    |
+| OS32 | **Passed 24 Sep · too senior.**                        | passed; first picked reason |
+| OS33 | **Withdrawn 23 Sep.**                                  | withdrawn                   |
+
+Badge stays **Replied** throughout; each line links to the Triage thread. OS34 (Role overview Submissions card) is drawn but belongs to Shivam's Roles lane, not this project.
+
+### OS: Settings Slack card (OS35–OS38) — BUILT in PR #566
+
+| Id   | State          | What is shown                                                                                                                                                                                                     |
+| ---- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OS35 | Not configured | **Slack** · **Not configured** pill. **Set SLACK_BOT_TOKEN and SLACK_SIGNING_SECRET on the web deployment to enable client approvals.**                                                                           |
+| OS36 | Connected      | **Connected** pill. **Provena bot in workspace Provena · checked 5 minutes ago.** Then one row per Company channel: **#provena-warp**, the Company, its pill; each row links to the Company page.                 |
+| OS37 | Disconnected   | **Disconnected** pill. **Slack refused the bot's token: invalid_auth. Cards for every Company are held.** Company rows still shown (built: each row keeps its stored pill; a token_invalid probe marks them all). |
+| OS38 | Unavailable    | **Slack status could not be loaded.** with **Try again**. Instantly and HeyReach cards unaffected.                                                                                                                |
+
+### Flows
+
+1. **Connect a client**: OS1 → OS2 → OS3 (Settings OS36 lists it) → hiring manager accepts in Slack → OS5. Held Submissions post by themselves.
+2. **Submit to approve**: Submit → OS16 → SL1 + SL5, OS18 → Approve (SL10) → SL2, SL7 → OS20, task → CPL opens task → OS24 → send → OS26, task closes, Members OS31.
+3. **Submit to pass**: … → Pass (SL13) → empty → SL15 → two reasons + a line → SL3, SL7 → OS21, task → CPL dismisses → Members OS32. Already-known → OS21 second line + Company suppression card.
+4. **Nobody decides**: OS18 ages → at 3 business days chase task → CPL copies template, posts in the thread → client decides or CPL withdraws.
+5. **Withdraw**: OS18 Withdraw → confirmation → SL4, SL8 → OS22, Members OS33, Submit again. Archiving a Role does the same without the dialog.
+6. **Delivery fails**: Submit → OS16 → bot removed → retries out → OS17 + task + Company card OS7 → CPL fixes in Slack or Replace channel → Retry or automatic re-post → OS18.
+7. **Wrong press**: Provena member → SL19; client on a decided card → SL20; OS unreachable → SL22, nothing stored.
+8. **Candidate writes after the intro**: OS26 → candidate replies → Triage's reopen rule; CPL replies with the plain composer; Submit off; no card, task or Slack post; classifier skips.
+
+### Screen decisions (accepted)
+
+1 Tasks is a sidebar entry with a count pill and `/tasks`, not a bell. 2 The five fixed Pass reasons as above. 3 Decided card uses a Slack @mention. 4 Card context names the CPL by first name. 5 A Pass's typed text is quoted only in the OS. 6 A passed task never closes itself. 7 The intro composer opens automatically from any entry point. 8 Connect prefills `provena-{slug}` and the stored hiring-manager email. 9 Resend rate-limited to once an hour. 10 OS34 drawn, not built. 11 A Provena member's press gets the one-line private reply, even the submitting CPL. 12 Health check every five minutes, shown as "checked N minutes ago". 13 Intro to the candidate alone.
+
+Mockups: `handoff/mockups/*.dc.html` (39 artboards, generated by `handoff/mockups/build.mjs`, which reuses `docs/plans/triage/mockups/css.mjs` + `ui.mjs`; `canvas.json` is the artboard layout). Open the HTML in a browser.
+
+## 4. Architecture (accepted 2026-09-22)
+
+### Decisions AD1–AD13
+
+- **AD1** One ingress route, `POST /api/slack/events` on the web app, for Events API and interactivity: verifies the signature over the raw body, answers the URL challenge, opens a window synchronously on a button press, writes a window submission or event durably and acknowledges.
+- **AD2** Decisions commit synchronously in the route (`private.record_submission_decision`) before Slack is answered; everything after (card update, thread line, task) is an outbox event a worker consumes. Thread messages and channel events go through the existing webhook inbox (`accept_webhook_event` → `process-slack-inbox-v1`).
+- **AD3** Card delivery is a worker (`post-submission-card-v1`) consuming `provena/submission.delivery.requested.v1`; `submit_from_triage` appends it (X1). Claim → re-check channel health → post card → transcript → `awaiting_delivery → posting → pending` and candidacy `replied → submitted` only after the message reference is stored. Held Submissions stay `awaiting_delivery` with a hold reason; the channel becoming healthy re-requests them.
+- **AD4** Bot token and signing secret are static deployment secrets (`SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`) behind `SLACK_CLIENT_APPROVAL_ENABLED` on both apps; not Vault.
+- **AD5** The channel is created by a worker from durable intent (a `slack_channel_requests` row + outbox event); `provision-slack-channel-v1` creates it, sends the Connect invitation, records the invite id. Short "Creating…" state on the card.
+- **AD6** Channel health is observed, not inferred: `check-slack-channels-v1` every five minutes over every non-retired channel and after every failed post, via `conversations.info`; Slack's own events are applied but not relied on.
+- **AD7** Thread capture reuses the unified message model: one `conversations` row per card, one `messages` row per Slack message (`channel='slack'`, `ts` as external id), `external_actors` per client author; edits/deletions applied by external id keeping the prior text (`message_revisions`).
+- **AD8** Tasks are `app.operator_tasks` (existing, dedupe key, `raise_operator_task`); this project adds types, the assignee rule, self-closing rules, the first reads and Dismiss.
+- **AD9** A Pass writes one `feedback_events` row kind `client_pass`, `actor_kind='external_actor'`, codes in `structured_feedback_json`, text in `reason_text`, the Submission's `role_brain_version_id`; already-known calls `apply_company_suppression` with reason `client_dnc` in the same transaction.
+- **AD10** A correction is its own append-only row `submission_decision_corrections`, never a second `submission_decisions` row; a corrected approve moves the candidacy and opens the intro; no feedback event.
+- **AD11** The intro is Triage's reply send with a template: `request_triage_reply_send` gains `p_intro`; an `is_intro` send settling `sent` closes the task and moves `client_approved → introduced` (X2).
+- **AD12** Card, windows and every bot string are composed in `packages/integrations/src/slack/` from typed inputs behind an application port; button values carry an opaque signed action reference.
+- **AD13** Withdrawal is a Submission status `withdrawn`; archiving a Role withdraws its pending cards via a trigger consequence (X4); a withdrawn candidacy stays `submitted` in the pipeline; Submit accepts a candidacy at `submitted` when its only open Submission is withdrawn, opening a new attempt.
+
+### Commands — web role (Member; all `(p_actor_member_id, p_actor_auth_user_id, …, p_idempotency_key, p_correlation_id)`, active-pair checked, idempotency per `submit_from_triage`'s pattern, `22023` for malformed input)
+
+Phase 1 (built): `request_slack_channel(company, name, invite_email, replaces_channel_id)` → `slack_channel_requests` row + `slack-channel.provision.requested.v1`; refuses `name_claimed` (Slack never frees a name), `channel_request_open`, `channel_live`, `company_archived`, invalid input. `resend_slack_invitation(channel, …, p_invite_email default null)` → `slack-channel.invite.requested.v1` (`too_soon` under an hour, `not_pending`; a new address replaces the stored one). `request_slack_channel_member(channel, external_user_id)` → id appended to `slack_channels.pending_member_user_ids_json` + invite event (`not_connected`). `request_slack_channel_check(channel)` → check event. `withdraw_submission(submission, expected_lock_version)` → `withdrawn`, card-update event, reopens the Triage thread. `retry_submission_delivery(submission)` → `post_failed → awaiting_delivery` (`not_failed`, `channel_unhealthy` by name).
+
+Phase 2: `record_submission_decision_correction(submission, decision, note)` (`not_decided`, `note_required`); `dismiss_operator_task` / `restore_operator_task` (`not_open` / `not_dismissed`).
+
+### Commands — ingress (web role, called by the route)
+
+Phase 1 (built): `accept_slack_event(p_event_type, p_external_event_id, p_payload, p_payload_sha256, p_received_at, p_correlation_id)` — resolves/creates the global `slack` provider connection (absent ⇒ `disconnected`/`not_probed`) and delegates to the worker-only `accept_webhook_event('slack', …, 'slack:event:<id>' dedupe)`; event type pattern `^[a-z][a-z0-9_]{0,63}(:[a-z][a-z0-9_]{0,63})?$`.
+
+Phase 2: `authorize_slack_action(submission, nonce, channel_id, team_id, user_id)` — verifies pending, channel matches and is live, actor team ≠ installation team; returns candidate name, Role title, the Brain version's anti-pattern labels, the upserted `external_actors` id. Refuses `not_pending` (→ SL20 with the decider), `withdrawn` (→ SL21), `provena_member` (→ SL19), `channel_mismatch`, `stale_reference`. `record_submission_decision(submission, nonce, trigger_id, team_id, user_id, display_name, decision, reasons[], note)` — one transaction: actor upsert; Pass → `feedback_events` + `client_dnc` suppression when already-known; `submission_decisions` row (`slack_interaction_id` = trigger_id); `pending → approved/passed`, `decided_at`; `transition_candidate` to `client_approved/client_passed`; task `post_approval_intro` or `client_passed` assigned to the Role's CPL; `submission.card.update.requested`. Refuses `already_decided` (repeated trigger_id replays; a different one answers with the existing decision), `not_pending`, `provena_member`, `empty_pass` (backstop), `stale_reference`.
+
+### Commands — worker role
+
+Phase 1 (built): `settle_slack_channel_request`, `record_slack_channel_observation` (an observation with no remote team never promotes to `connected`, completes the task or re-requests deliveries; only one carrying a remote team, or a remote `member_joined`, does), `record_slack_invite_event` (`ignored_bot`, `ignored_retired`, `unmatched`), `record_slack_invite_resent`, `settle_slack_channel_member_invite`, `record_slack_connection_probe(p_status, p_error_code, p_team_id, p_enterprise_id, p_bot_user_id, p_team_name, p_app_id)` (returns `outcome, connection_id, installation_id, re_requested_delivery_count`; `token_invalid` fans out to every channel; connected re-requests `gate_off` holds), `claim_submission_delivery(…, p_gate_enabled)` (outcomes `claimed | held(no_channel|channel_unhealthy|gate_off) | not_awaiting | already_claimed | not_found`, returns the card facts and transcript), `settle_submission_delivery(…)` (`posted | replayed | withdrawn | retry_requested | failed | claim_lost | not_found`; `posted` creates the `conversations` row, sets `pending`, transitions the candidacy), `record_submission_transcript_posted(…, p_chunks jsonb)` (accepted on `pending` with the kept claim token), `claim_webhook_deliveries('slack', …)` six-argument overload (the five-argument one wraps `'instantly'`), worker reads `load_slack_channel_request`, `load_slack_channel_for_worker`, `list_slack_channels_to_check` (jsonb, `schemaVersion: 1`). Delivery events are keyed on `submissions.delivery_request_count`.
+
+Phase 2: `record_slack_thread_message(...)`, `record_slack_message_revision(...)` (match by `(provider_connection, 'slack', thread_ts)` and `external_message_id`; unknown thread → `unmatched`), `mark_submission_card_updated(submission)`, `raise_pending_client_chase_tasks(now)` (3 US-Eastern business days, deduped per Submission), `complete_operator_task_for(subject, type)`.
+
+### Reads (web role)
+
+Built: `load_company_slack_channel(actor, actor_auth, company_id)` (channel document incl. `installationTeamId`, `remoteTeamIds`, `inviteStateChangedAt`, `pendingMemberUserIds`…; the open/failed request; `suggestedName`, `suggestedInviteEmail`), `load_slack_connection_summary(actor, actor_auth)`; `load_role_identity.slack_channel_configured` (X8) true only for a connected channel. Phase 2: `load_operator_tasks`, `count_open_operator_tasks`, `load_submission_client_state`; `load_triage_thread` carries the client state (X3); `load_member_sending_facets.clientDelivery` (X6); `load_role_submissions` (X7).
+
+### Workers and schedules (all on the workflows app's `functions` array, generic outbox lane)
+
+| Function                                                                     | Trigger                                                                              | Retries | Does                                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provision-slack-channel-v1` (built)                                         | `slack-channel.provision.requested.v1`                                               | 8       | find-by-name (never adopts the replaced channel) → `conversations.create` private → `inviteShared` by email (`external_limited:false`) → settle; `name_taken` settles failed, no retry.                                                                                                                                                                                                 |
+| `invite-slack-channel-member-v1` (built)                                     | `slack-channel.invite.requested.v1` (`inviteKind` email/user)                        | 8       | resend by email (records the new invite id) or invite the pending user ids and settle exactly those.                                                                                                                                                                                                                                                                                    |
+| `check-slack-channels-v1` (built)                                            | cron `*/5 * * * *` + `slack-channel.check.requested.v1`                              | —       | `auth.test` probe (maps Slack auth errors → `token_invalid`; gate/token absent → `provider_not_configured`), then `conversations.info` per channel → observation (`not_found` ⇒ bot_removed, archived, or healthy with the remote team list).                                                                                                                                           |
+| `process-slack-inbox-v1` (built, channel events only)                        | `provena/webhook.process.requested.v1` (no filter — claims by provider) + cron `*/1` | 8       | routes invite/member/unshare/archive events to `record_slack_invite_event`; every `message*` finalises informational until phase 2.                                                                                                                                                                                                                                                     |
+| `post-submission-card-v1` (SLK-07)                                           | `submission.delivery.requested.v1`                                                   | 5       | claim → health at claim (hold) → compose card with the action reference → `chat.postMessage` (metadata `provena_submission` + nonce) → settle `pending` → transcript replies ≤4,000 chars → `record_submission_transcript_posted`. Concurrency key: the Submission. Crash between post and settle: find the card by its nonce in `conversations.history` metadata before posting again. |
+| `update-submission-card-v1` (SLK-07 withdraw branch, SLK-11 decision branch) | `submission.card.update.requested.v1` (`reason` decision/withdrawn)                  | 5       | `chat.update` → thread line → `mark_submission_card_updated`.                                                                                                                                                                                                                                                                                                                           |
+| `sync-slack-threads-v1` (SLK-11)                                             | cron `*/10`                                                                          | 1       | `conversations.replies` over cards pending or decided in the last 7 days, reconciled by `external_message_id`.                                                                                                                                                                                                                                                                          |
+| `raise-pending-client-chases-v1` (SLK-12)                                    | cron `0 * * * *`                                                                     | 1       | `raise_pending_client_chase_tasks(now)`.                                                                                                                                                                                                                                                                                                                                                |
+
+Rate limits: HTTP 429 → `ratelimited` with `Retry-After` → `RetryAfterError`. No worker calls Slack inside a database transaction. Every call is a recorded provider effect keyed on the event (`providerIdempotencyFor`).
+
+### Cross-lane changes X1–X9
+
+X1 (done) `submit_from_triage` appends the delivery event; `withdrawn` treated as closed. Still to do in phase 2: refuse `client_passed` by name (`client_passed_for_role`, D10). X2 (phase 3) `request_triage_reply_send` gains `p_intro`; `triage_reply_sends.is_intro`; settlement → `introduced` + task close; classifier skips introduced. X3 (phase 2) `load_triage_thread` carries the client state. X4 (phase 3) archive consequence as a trigger on `roles.status`. X5 (phase 2) `candidate_transition_is_legal` gains `client_passed → client_approved`. X6 (phases 1–2) `load_member_sending_facets.clientDelivery`. X7 (phase 2) `load_role_submissions` over every status. X8 (done) `load_role_identity.slack_channel_configured` = live connected channel — **tell Shivam** (his Roles overview reads it). X9 (done differently) a dedicated `record_slack_connection_probe` rather than widening the Instantly probe.
+
+### Migrations
+
+1. `20260923010000_slack_channels_and_delivery` — done (PR #564). Floor unchanged (`20260920150000`).
+2. `slack_decisions_and_threads` (SLK-09): `submission_decision_corrections`, `message_revisions`, `operator_tasks` type widening + `dismissed_at/by`, the phase-2 commands and reads, X3, X5, X6 part two, X7. Worker floor moves for the inbox processor's new outcomes.
+3. `slack_intro_send` (SLK-15): `triage_reply_sends.is_intro`, the `request_triage_reply_send` overload (old signature kept one revision), the settlement hook, X2, X4.
+
+Every migration also: `packages/database/src/schema-compatibility.ts` MAX (+ its test), suites `01`/`02` revision pins, suite `03` table lists, `infrastructure/backups/production-classification.json` (+ `scripts/backup/classification.test.ts` count), Prisma projection (`prisma format`/`validate`, `verify-drift`), `scripts/database/provision-hosted-database.ts` inventory + test pins, and — as PR #564 did following commit c07d4474 — the staging scoped-sending contract bridge (`isReviewedScopedSendingContractBridge`, `deploy-staging.yml` head literals, `scripts/infrastructure/staging-deployment-workflow.test.ts`, `docs/plans/scoped-sending-staging.md`, `infrastructure/vercel/README.md`). Mint the timestamp above every ref's highest (`git log --all -m --diff-filter=AR --name-only -- 'supabase/migrations/*'`), never lower the floor, and use the asserted enum-swap pattern.
+
+### Configuration
+
+`SLACK_CLIENT_APPROVAL_ENABLED` (exact `1`, both apps), `SLACK_SIGNING_SECRET` (web), `SLACK_BOT_TOKEN` (both) in `packages/config/src/internal/runtime-env.ts`; readiness reports `slackClientApprovalEnabled`; deploy workflows forward the secrets only while the repository variable is `1`; the provider-free lane blanks all three. The manifest is `packages/integrations/src/slack/manifest.yaml` (spike manifest minus `users:read.email`, plus `channel_unarchive`). The web ESLint boundary admits `@provena/integrations/slack/{ingress,interactive,compose}` and refuses `slack/execution` (`scripts/architecture/verify-boundaries.ts` proves it).
+
+## 5. State of the code (2026-09-23 01:00 EDT)
+
+Worktrees under `.claude/worktrees/` (each has `pnpm install` done):
+
+| Worktree       | Branch                     | Base                   | Content                                                                                                                                                                                                                 |
+| -------------- | -------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `slack-spike`  | `feat/slack-connect-spike` | main                   | The owner-run Slack Connect spike (`scripts/local/slack-connect-spike*.ts`, `docs/plans/slack/spike.md`). **PR #557 is still OPEN**, CI green — merge it too (docs + a script; no runtime).                             |
+| `slack-build`  | `feat/slack-01-contracts`  | `origin/main` 5ccd8d81 | Phase 0 (SLK-01 + SLK-02). Commits d8d53916, 300a0ff1. **PR #563**, CI green.                                                                                                                                           |
+| `slack-schema` | `feat/slack-03-schema`     | #563                   | Migration 1 (SLK-03). Commits d314989d, bf65f214, 8e2970fe, 0223430e, 37857ab9, and the `inviteStateChangedAt` + `p_invite_email` commits. **PR #564**, CI green as of the last run (re-check after the final commits). |
+| `slack-phase1` | `feat/slack-04-workers`    | #564                   | SLK-04 + SLK-05 (workers, route, inbox processor, manifests, boundary docs). **PR #565**, CI green as of the last run.                                                                                                  |
+| `slack-cards`  | `feat/slack-06-cards`      | #565                   | SLK-06 (Company card, Settings card). **PR #566**: `Database foundation` green; `Verify` failed twice on one Playwright test (see §6 step 1). This branch also carries this handoff.                                    |
+
+Merge order (each PR's base is the one above it): #557 (independent) → #563 → #564 → #565 → #566. Merge top-down; after each merge retarget the next PR's base to `main` (GitHub does this automatically when the base branch is deleted, but verify) and let CI re-run. **Coordination rule from the owner**: tell him before merging anything that touches the outbox registry, worker registration or migrations, because a parallel Codex session (Sending/Triage QA) owns the shared local stack — he said he'd be told once and then "just merge"; confirm with him at the start.
+
+Linear: project "Slack Integration" (P-PRO-13). PRO-272…277 are In Review with PR links; PRO-278…294 Backlog. Update the ticket state and add the PR link when you open a PR; write the completion record on close.
+
+What each PR contains, in one line each — read the PR descriptions for the full validation records:
+
+- **#563** domain closed sets, `SlackPort` + fakes + `unavailableSlackPort`, signed action reference (WebCrypto HMAC, base64url), contracts (five outbox events on the generic lane; zod for every Slack payload and Web API response; `maximumSlackRequestBodyBytes`), integrations (`slack/ingress` verify-over-bytes + bounded body + parser; `slack/execution` client with shared `call.ts`; `slack/interactive` = openView/postEphemeral/listTeamUsers; `slack/compose` card/windows/replies/transcript with Slack's 75-char option and 3,000-char section limits), config gate + readiness + deploy forwarding + ESLint boundary.
+- **#564** the migration described in §4 plus companions; Triage phase-2 acceptance story updated to expect the one delivery event.
+- **#565** the three channel workers, `apps/workflows/src/lib/slack.ts` composition (real client only with gate AND token), `POST /api/slack/events` (proxy exemption by exact path; 503 before read with gate off; 413/400/401; challenge; events → `accept_slack_event`; interactions → 200 + "could not record" ephemeral in `after()`), `process-slack-inbox-v1`, deploy manifests + `verify-workflow-runtime.ts` pins (staging 44→50, production 42→48 function ids), AGENTS/README boundary text.
+- **#566** the cards, five Server Actions in `slack-channel-actions.ts` (guard → gate → strict zod → repository → typed outcome; idempotency key + correlation id; revalidate + best-effort outbox wake), `slack-directory.ts` (60 s per-team in-process cache, submit-driven, real names only, deleted/bots/Slackbot filtered), `slack-channel-web-repository.ts`, Settings card, `en.json`, Playwright specs + `playwright.slack.config.ts` (port 3102, `test:e2e:slack` in the chain).
+
+Facts learned the hard way (already encoded in the code; do not undo):
+
+- The outbox personal-data scanner refuses uppercase Slack ids in `payload_json` → events carry Provena UUIDs only; invite targets live on `slack_channels.pending_member_user_ids_json`.
+- `claim_webhook_deliveries` claimed every provider → the six-argument `p_provider` overload; the Slack processor wakes on the shared event with no `if` filter and exits on an empty batch.
+- Slack reports an unshared channel as `is_ext_shared: false`; a health observation without a remote team must never promote a channel to `connected` or the poll undoes `channel_unshared`.
+- Slack never frees a channel name (archived included) → `name_claimed` at request time, and the worker never adopts the channel a request replaces.
+- `submit_from_triage`'s in-flight predicate must literally equal `submissions_one_open_post_idx`'s; `load_triage_thread`'s `submissionInFlight` fragment was patched to include `withdrawn`.
+- A settle replayed after a withdraw-during-posting answers `withdrawn` without writing (the `conversations` unique would otherwise fire).
+- The Slack Web API read methods refuse JSON bodies → everything is form-encoded (`encodeSlackForm`).
+- Sub-agents die at the claude.ai usage limit around 22:50 local; a worktree survives, respawn with the same brief.
+- `pnpm check` web tests time out when two agents run the web suite concurrently; run it alone.
+
+### Uncommitted work and the state of every checkout (verified 2026-09-23 01:10 EDT)
+
+| Checkout                                                             | Branch @ HEAD                                                                                                                                 | Uncommitted                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| main checkout `/Users/tharsihanariyanayagam/code/provena/provena-os` | `docs/outreach-publishing-and-sending-plans` @ b417ec04 (the Sending/Triage QA Codex session's branch — **not ours; do not touch its files**) | `M docs/plans/outreach/implementation-state.json`, untracked `.claude/`, `docs/plans/SESSION_HANDOFF_LOCAL_SENDING_TRIAGE_2026-09-22.md`, `docs/plans/sending-qa-handoff.md`, `docs/plans/triage/` — all belong to the other session. The only Slack file there is an untracked copy of this handoff at `docs/plans/slack/HANDOFF.md` so you can find it from the default checkout. |
+| `.claude/worktrees/slack-spike`                                      | `feat/slack-connect-spike` @ 9da72226                                                                                                         | clean; PR #557 open. Holds the gitignored `.env.slack-spike.local` with the two Slack secrets (never print/commit). Also tracks `docs/plans/triage/mockups/` (the Triage mockup helpers).                                                                                                                                                                                           |
+| `.claude/worktrees/slack-build`                                      | `feat/slack-01-contracts` @ 300a0ff1                                                                                                          | clean; PR #563.                                                                                                                                                                                                                                                                                                                                                                     |
+| `.claude/worktrees/slack-schema`                                     | `feat/slack-03-schema` @ 3fecf964                                                                                                             | clean; PR #564.                                                                                                                                                                                                                                                                                                                                                                     |
+| `.claude/worktrees/slack-phase1`                                     | `feat/slack-04-workers` @ 0f840993                                                                                                            | clean; PR #565.                                                                                                                                                                                                                                                                                                                                                                     |
+| `.claude/worktrees/slack-cards`                                      | `feat/slack-06-cards` @ 7e1c8ac8 + the handoff commit                                                                                         | PR #566. The Playwright fixture fix in §6 step 1 is **not yet made** — that is the one piece of known-pending code work.                                                                                                                                                                                                                                                            |
+
+The private migration rig may still be running: Docker container `provena-slack-rig` on port 55832 (`docker rm -f provena-slack-rig` to drop it; `bash handoff/rehearse.sh up` rebuilds it). No web/workflows/Inngest dev server was started by this session. No hosted environment, provider account or Slack workspace was changed; the sandboxes hold only the spike's channels.
+
+Scratchpad artefacts of the building session (not needed, listed for completeness) live under `/private/tmp/claude-501/-Users-tharsihanariyanayagam-code-provena-provena-os/79e0812a-f05b-4aeb-93d3-aef0004d5dd9/scratchpad/` (check logs, review logs, the original contract sheets); everything Codex needs from there is copied into `docs/plans/slack/handoff/`.
+
+Sub-agent transcripts (lane reports, the four review reports with their full findings) are at `~/.claude/projects/-Users-tharsihanariyanayagam-code-provena-provena-os/79e0812a-f05b-4aeb-93d3-aef0004d5dd9/subagents/agent-a<name>-*.jsonl`; `jq -r 'select(.type=="assistant") | .message.content[]? | select(.type=="text") | .text' <file>` prints an agent's prose. Names: `lane-a-domain`, `lane-b-contracts`, `lane-c-integrations`, `lane-d-config`, `phase0-review`, `lane-slk03-migration`, `slk03-review`, `lane-slk04-workers`, `lane-slk05-ingress`, `phase1-review`, `lane-slk06-cards-2`, `slk06-review`.
+
+## 6. Immediate next actions, in order
+
+1. **Fix PR #566's one failing Playwright test.** `apps/web/e2e/company-slack-channel-fixture.ts` → `recordSyntheticProbe()` calls `private.record_slack_connection_probe('connected', null, 'T0SYNTH01', null, 'U0SYNTHBOT', 'Provena', 'provena')`; the function validates `p_app_id ~ '^A[A-Z0-9]{1,31}$'` and refuses `'provena'` with "Slack connection probe input is invalid." Pass `null` for the app id (accepted on `connected`) — or `'A0SYNTH01'`. Commit as `test(web): …`, push, wait for Verify (~45 min). 223 of 224 browser tests already passed.
+2. **Ask the owner for the merge nod** (or the standing "just merge"), then run the merge train #557, #563, #564, #565, #566, re-checking CI after each retarget. Tell Shivam about X8 before #564 merges.
+3. **HG-1 checkpoint** (PRO-278). Build a private rig on ports that do not collide with the shared stack (the shared local Supabase is 54321/54322; web 3000 is likely taken by the QA session): a throwaway Postgres (see `handoff/rehearse.sh` for the container recipe; you need the app's `pnpm local:setup`-equivalent logins — read `scripts/local/setup.ts` and `scripts/local/environment.ts` to point `DATABASE_URL`/`WORKER_DATABASE_URL`/`DIRECT_URL` at your rig), the web app on e.g. 3100, workflows + Inngest dev, `ngrok http 3100`, the Slack spike app's Event Subscriptions and Interactivity request URLs re-pointed at `<ngrok>/api/slack/events`, `SLACK_CLIENT_APPROVAL_ENABLED=1` and the two secrets from the gitignored `.claude/worktrees/slack-spike/.env.slack-spike.local` (never commit or print them). Walk the checklist in PRO-278 in a browser against the sandboxes (Provena Spike team `T0C3J5DQNAW`, Warp Spike team `T0C4CK0BW7J`; hiring manager "Thar Test" `thardapower@gmail.com` is in Warp Spike; `tharsihan019@gmail.com` is the owner's _candidate_ address — keep them separate). Use a fresh channel name (`provena-warp-hg1`). Record what you saw per step (screenshots) in the PRO-278 ticket and in this folder's progress log (`handoff/PROGRESS.md`, create it). Leave the rig at step 1.
+4. **SLK-07** (PRO-279): `post-submission-card-v1`, `update-submission-card-v1` withdraw branch, Triage banners OS15–OS19/OS22 + Withdraw dialog, `withdrawSubmissionAction`, `retrySubmissionDeliveryAction`, X6 part one (Members lines OS28–30/33). The database side already exists in migration 1 (`claim_submission_delivery`, `settle_submission_delivery`, `record_submission_transcript_posted`, `withdraw_submission`, `retry_submission_delivery`); the card/transcript composers exist in `slack/compose`; the action reference signer is in `@provena/application`. Branch `feat/slack-07-delivery` off #566's branch. Then HG-2 (PRO-282), then SLK-08 (PRO-283).
+5. Phase 2: SLK-09 (migration 2, rehearse on the rig) → SLK-10, SLK-11, SLK-12 in parallel → SLK-13 → HG-3 → SLK-14. Phase 3: SLK-15 → SLK-16 → HG-4 → SLK-17 (which also moves the planning docs into `docs/plans/slack/` as markdown — this folder is the start of that).
+
+## 7. Remaining tickets (full text as minted; the Linear ids are the source of truth)
+
+### SLK-07 (PRO-279) — Card delivery: post and update workers, delivery states in Triage and Outreach
+
+Outcome: a held Submission becomes a card with its transcript in the client's channel; withdrawal and delivery failure are visible and actionable in Triage and on the Members row.
+Owned paths: `apps/workflows/src/inngest/post-submission-card.ts`, `update-submission-card.ts`; Triage banners OS15–OS19 and OS22 and the Withdraw dialog in `apps/web/src/features/triage/`; `withdrawSubmissionAction`, `retrySubmissionDeliveryAction`; X6 part one (`clientDelivery` on `load_member_sending_facets`, parsed in `sending-member-facets.ts`; OS28–OS30 and OS33 in `members-status.tsx`); `en.json` `Product.Triage.client`, `Product.Outreach.sending.memberRows.client`.
+Acceptance: claim → channel health at claim (held with the reason if not) → card composed with the action reference → `chat.postMessage` → settled `pending` with the `ts`, the `conversations` row and `posted_at` in one update satisfying `submissions_posted_check` → candidacy `replied → submitted` → transcript in ≤4,000-char replies → `transcript_posted_at`. A crash between post and settle is recovered by finding the card by its nonce in message metadata; one Submission never gets two cards. Attempts exhausted → `post_failed`, task `submission_delivery_failed`, OS17. Withdraw → `withdrawn`, card SL4 and thread line SL8 through `update-submission-card-v1`, OS22, Submit available again. Retry from OS17 re-queues; a still-unhealthy channel is refused by name. Members lines OS28/29/30/33 from the facet; badge stays Replied. Delivery keyed on the Submission; the provider-free runtime proves a duplicate delivery of the event posts once.
+Validation: workflows vitest; `pnpm test:integration` (CI); component tests; `pnpm test:e2e` for the banners and lines; `pnpm check`. Exit: HG-2. Gate off holds every Submission with `gate_off`.
+
+### HG-1 (PRO-278), HG-2 (PRO-282), HG-3 (PRO-289), HG-4 (PRO-293) — checklists
+
+Reproduced from Linear; run them yourself, record, leave the rig ready.
+
+- **HG-1**: Company page → Connect → dialog prefilled → Create and invite → OS3 within seconds; channel exists in Provena Spike with the bot. Accept as Thar Test → OS5 within the next poll; Settings lists it Connected. Add a person from Warp → the Warp owner joins without an email. Kick the bot → OS7 "bot removed" within five minutes or after Check again; re-add → Check again → OS5. Replace channel → OS8 → new channel created, old retired and still visible in Slack. Gate off → OS9 and OS35; nothing errors. Must never connect a real client's workspace or flip a hosted gate.
+- **HG-2** (after SLK-07): Submit in Triage → OS16 → SL1 with SL5 under it → OS18 with the Open card link → Members OS30. Press a button as Thar Test → SL22 text, nothing changes. Withdraw → confirmation → SL4/SL8 → OS22 → Submit again posts a second card for attempt 2. Kick the bot, Submit a second candidate → OS15/OS17 with the reason and a `submission_delivery_failed` task row → re-add the bot → the card posts by itself within five minutes or at once after Retry. A candidate with no LinkedIn → "No LinkedIn on file"; a long thread → continued replies numbered. Must never put a real person on a card.
+- **HG-3** (after SLK-13): three cards posted from Triage's fixture, chase threshold lowered to minutes. Card 1 as Thar Test: Pass → empty → error stays open → two reasons + a line → SL3/SL7 → OS21 with the text → Tasks "Warp passed on …" → Members OS32 → dismiss. Card 2: Approve with a note → SL2 → OS20 → task "Warp approved …" → OS31; then as the Warp owner press Pass → SL20; then as yourself in Provena Spike press Approve → SL19. Card 3: Pass with only "We already know this person" → OS21 second line → Company suppression list shows the person with reason client do-not-contact → Sending's readback observes the suppression. In card 1's thread: reply, edit, delete → all visible on the Triage thread within a minute. Record a correction (approve, note) → OS23 beneath OS21 → intro task. Wait past the chase threshold → chase task with the template → Copy → post in the Slack thread → shows on the Triage thread.
+- **HG-4** (after SLK-16), local with the injected fake reply send: Approve as Thar Test → task → composer prefilled → edit → Send → sent, task gone, Introduced, Members still Approved → reply as the candidate (fixture) → thread reopens with the banner and the plain composer. A Role with no scheduling link → banner + empty composer → add the link → prefilled. Archive a Role with a pending card (via the database until Shivam's command exists) → SL4. Staging step is the owner's alone (one real intro to his own address through the existing reply-send drill).
+
+### SLK-08 (PRO-283) — Phase 1 acceptance
+
+A provider-free Playwright journey (connect with fake Slack, Submit, card posted, withdraw, delivery failure and retry) through the real Server Actions and workers with the injected fake; the spike's recorded payloads committed as signed fixtures for the route and processor; README/AGENTS describe the boundary (live behind the gate, off everywhere, no client connected, buttons answer SL22 until phase 2); `pnpm check`, `pnpm check:foundation`, `pnpm test:e2e` green locally (or CI-attributed); HG-1 and HG-2 records linked. Closes only after the owner records the gates.
+
+### SLK-09 (PRO-284) — Migration 2
+
+Owned: the migration and pgTAP; `submission_decision_corrections`, `message_revisions`; `operator_tasks` type widening (`client_passed`, `submission_delivery_failed`, `slack_channel_unhealthy` — note phase 1 already widened the type check for `slack_channel_unhealthy` and `submission_delivery_failed`; verify before adding) and `dismissed_at/by`; commands `authorize_slack_action`, `record_submission_decision`, `record_submission_decision_correction`, `record_slack_thread_message`, `record_slack_message_revision`, `mark_submission_card_updated`, `raise_pending_client_chase_tasks`, `complete_operator_task_for`, `dismiss_operator_task`, `restore_operator_task`; reads `load_submission_client_state`, `load_operator_tasks`, `count_open_operator_tasks`; X3, X5, X6 part two, X7; repositories and ports; a concurrency script in `scripts/local/`. Acceptance as in the Linear ticket (one-transaction decision; replay on `trigger_id`; `already_decided` naming the first; empty Pass refused; `authorize_slack_action` outcomes; corrections never touch `submission_decisions`; thread messages matched by thread_ts + external id, edits keep prior text, deletions append a revision, unknown thread `unmatched`, duplicate event id no-op; tasks with dedupe, self-closing, dismiss/restore within seven days, `load_operator_tasks` scoped to the Member's Roles plus unassigned; chase sweep once per Submission after three US-Eastern business days tested across a weekend; concurrency script: two decisions serialise and one wins, a decision racing a withdrawal is refused; grants/RLS/Prisma/classification). Cross-lane X7 — tell Shivam.
+
+### SLK-10 (PRO-285) — Ingress interactivity
+
+The handler's `block_actions`/`view_submission` branches: client press → `authorize_slack_action` → the right window (anti-patterns first, fixed five, already-known) → 200 within budget; Provena member → SL19; decided → SL20 with the decider; withdrawn → SL21; database outage or bad/expired reference → SL22 and nothing stored; Approve submission → commit then 200; Pass empty → 200 with `response_action: errors` on `pass_reasons`; Pass with content → commit then 200. Replayed-payload tests signed with the test secret; timing test. The action reference is verified before any database read; the actor comes from Slack's payload. `slack/interactive` (openView, postEphemeral) is the one place the web calls Slack.
+
+### SLK-11 (PRO-286) — Thread capture and the decided-card update
+
+`process-slack-inbox-v1` message branches with `users.info` on a first-seen author; `update-submission-card.ts` decision branch (SL2/SL3 + SL7); `sync-slack-threads.ts` ten-minute cron over `conversations.replies` for cards pending or decided in the last seven days. New/edited/deleted messages from both orgs → `messages` + `message_revisions`; bot posts recorded once as the bot's; attachments as name/type/link; ordinary channel messages `unmatched`. Catch-up reconciles three missed messages storing none twice. Card update retried until `chat.update` succeeds, keyed on the Submission; thread line posts once; `mark_submission_card_updated` closes it. Every Slack call a recorded effect; duplicate event delivery a no-op.
+
+### SLK-12 (PRO-287) — Tasks
+
+`apps/web/src/components/product/app-shell.tsx` (fifth `navigationItems` entry; `ShellRoute`/`labelKey` widened), `app/(workspace)/layout.tsx` (`loadTasksBadgeCountAction` beside the Triage badge), `app/(workspace)/tasks/page.tsx`, `features/tasks/**` (loaders, view model, components, `dismissTaskAction`, `restoreTaskAction`), `en.json` `Product.Shell.tasks`, `Product.Tasks`; `apps/workflows/src/inngest/raise-pending-client-chases.ts` cron `0 * * * *`. Badge counts the Member's open tasks (their Roles plus unassigned), absent at zero/unavailable, refreshed on navigation and every 20 s on `/tasks`, accessible name "Tasks, N open". Page renders the five sentences with Role, Company, age; rows link per I3; chase row expands with template + Copy; Dismiss/Restore; dismissed section collapses; OS12/OS14. Gate off: no entry, page unavailable. Chase threshold a stored value overridable in local config. Axe/landmarks at 1440/768/390 and 200 %. Heads-up to Shivam (his shell).
+
+### SLK-13 (PRO-288) — Triage thread client states, correction, Members lines
+
+Triage's banner slot (`features/triage/components/thread-banners.tsx`) with OS20–OS23; the correction dialog and `recordSubmissionDecisionCorrectionAction`; the Slack thread rendered under the email thread with author names and edit/deleted markers; OS31/OS32 in `members-status.tsx`; Submit's reason line after a Pass reads exactly D10's string; after a withdrawal Submit returns; `en.json` `Product.Triage.client`. Exit: HG-3, SLK-14.
+
+### SLK-14 (PRO-290) — Phase 2 acceptance
+
+Playwright journey through approve, pass, already-known, wrong presses, a thread edit/deletion, the Tasks page; sandbox re-run of S1, S4–S7 against the real route and workers recorded in the progress log; README/AGENTS updated; all gates green; HG-3 linked.
+
+### SLK-15 (PRO-291) — Migration 3 and the intro send hook (X2, X4)
+
+`triage_reply_sends.is_intro`; the `request_triage_reply_send` overload with `p_intro` (old signature kept one revision); the settlement hook in `send-triage-reply-v1`'s settle step calling `transition_candidate` to `introduced` and `complete_operator_task_for(submission, 'post_approval_intro')`; the classifier's skip for candidacies at `introduced` or later; X4's trigger on `roles.status` withdrawing pending Submissions through `withdraw_submission_internal` and appending their card-update events (Shivam owns the archive command — tell him). Replay-safe on the send id; refused/failed/ambiguous sends leave both alone; a corrected approve behaves the same. Compatibility floors set for the overload.
+
+### SLK-16 (PRO-292) — Intro composer mode
+
+`features/triage/components/reply-composer.tsx` gains an `intro` mode: **Intro from the template** pill, **Edit freely** caption, prefilled text with the Role's scheduling link, other decisions off with **Send the intro below.**; the send action passes `intro = true`; `en.json` `Product.Triage.intro` incl. the template. Opens automatically on an approved thread with no intro sent from any entry point; without a scheduling link OS25; send → OS26 without reload; Triage's refusals (OS27); a later candidate reply reopens with the intro banner kept and the plain composer. Exit: HG-4, SLK-17.
+
+### SLK-17 (PRO-294) — Phase 3 acceptance, staging gate record, documentation
+
+Playwright journey through the intro with the fake send and the archive consequence; README/AGENTS describe the whole slice as live behind the gate with the staging gate record; ADR 0004 gains its "gate passed" note; the planning documents land in `docs/plans/slack/` as markdown with a README, reconciled with what was built (this folder is the seed); all gates green; HG-4 linked; the first real client connection recorded as a separate owner decision.
+
+## 8. Validation contract you must follow
+
+- Per package during development: `pnpm --filter @provena/<pkg> test|typecheck|lint`; ESLint and Prettier on touched files; `pnpm lint:architecture` (includes the outbox producer check, pg_catalog names, environment access, boundaries).
+- Before handing off: `pnpm check` (run it alone — concurrent web suites time out).
+- Database objects: rehearse on the private rig (`bash handoff/rehearse.sh up`, `replay <worktree>`, `test <worktree> '17*.test.sql'`, full `test`; baseline is 110/112 suites — `04` needs `auth.identities`, `42`'s last five need the Storage service). `pnpm check:foundation` / `pnpm test:integration` / Playwright cannot run against the shared stack; CI's `Database foundation` and `Verify` jobs are that evidence. Every PR waits for both.
+- Commit as `tharsihan-provena` (repo-local git config; never `--author`), follow `.github/COMMIT_MESSAGE_TEMPLATE.md`, end commit messages with `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>` only if you are Claude — Codex should follow the owner's instruction for its own attribution. PR body per `.github/PULL_REQUEST_TEMPLATE.md`; stack PRs on their predecessor.
+
+## 9. Rules from the owner — keep verbatim
+
+From the Sending/Triage QA Codex session (relayed by the owner 2026-09-22):
+
+- Use a separate Git worktree and branch.
+- Use an isolated test database and different ports.
+- Don't modify /private/tmp/provena-tri17, the operator database, local configuration, or running QA services.
+- Coordinate any changes to shared workflow registration, outbox dispatch, or migrations with this Sending/Triage work before integrating.
+- Keep hosted activation and real Slack messages disabled unless you separately authorize them.
+
+Also: never paste, print or commit the Slack secrets (they live only in the gitignored `.claude/worktrees/slack-spike/.env.slack-spike.local`); never connect a real client workspace; never email anyone but the owner's own address (and only at the HG-4 staging step, which is his alone); `SLACK_CLIENT_APPROVAL_ENABLED` stays off in every hosted environment; human gates are checkpoints — keep building, run them yourself, leave the rig ready.
+
+## 10. Reference ids
+
+- Linear project P-PRO-13 (uuid 445702c5-2538-4be4-8e5f-cea0a3f541d5), lead/assignee Tharsihan (f532eb20-ad5e-403f-b10c-fc9da2f5118d). Milestones: Phase 0 44db952d…, Phase 1 57086c71…, Phase 2 c4503442…, Phase 3 8b4ecd7f…. Issues: SLK-01 PRO-272, SLK-02 PRO-273, SLK-03 PRO-274, SLK-04 PRO-275, SLK-05 PRO-276, SLK-06 PRO-277, HG-1 PRO-278, SLK-07 PRO-279, HG-2 PRO-282, SLK-08 PRO-283, SLK-09 PRO-284, SLK-10 PRO-285, SLK-11 PRO-286, SLK-12 PRO-287, SLK-13 PRO-288, HG-3 PRO-289, SLK-14 PRO-290, SLK-15 PRO-291, SLK-16 PRO-292, HG-4 PRO-293, SLK-17 PRO-294.
+- PRs: #557 spike (open), #563 phase 0, #564 migration 1, #565 workers/route, #566 cards.
+- Slack sandboxes: Provena Spike (team T0C3J5DQNAW, enterprise E0C3G9TRWDC, owner user U0C3C1U8R3M); Warp Spike (team T0C4CK0BW7J); hiring manager "Thar Test" thardapower@gmail.com (user U0C3GAZQ0AJ). Spike evidence: `docs/plans/slack/spike.md` on `feat/slack-connect-spike` (S1–S11 pass; slowest ack 427 ms; findings: bot gets no event when kicked; read methods refuse JSON; `external_limited:false` needed; edit/delete events lack the author).
+- Claude Docs (owner-readable only; everything they say is in §1–§4): requirements https://claude.ai/code/artifact/69f010c2-d695-4425-8fc4-011b40702535, screens https://claude.ai/code/artifact/a9f7e49c-3d51-4094-8de5-50eeb5a6870b, mockups https://claude.ai/artifact/ST5qvVZycyfegoW7dvc5RG, architecture https://claude.ai/code/artifact/fe3892f3-29d7-465a-9977-02ce7ff0c0df, plan https://claude.ai/code/artifact/64cd15cf-47d7-4013-b4fe-be129d5df34c.
+
+## 11. Files in `docs/plans/slack/handoff/`
+
+- `phase0-contract-sheet.md` — the names every phase-0 lane coded against (some shapes drifted; the code wins: e.g. `chunkTranscript({candidate, date, lines})`, `readBoundedBody` `{ok, reason}`).
+- `phase1-db-sheet.md` — the migration-1 contract with its later additions; the SQL file is the authority.
+- `rehearse.sh` — the private migration rig (Docker, port 55832, `supabase/postgres:17.6.1.159`, Storage stub, pgTAP via `prove`).
+- `mockups/` — `build.mjs` (self-contained generator: `node build.mjs` writes `out/project/`; `css.mjs`, `ui.mjs`, `data.mjs` are the Triage mockup helpers copied beside it), `canvas.json` (artboard layout), and the 39 rendered artboards `*.dc.html` — open them in a browser.
