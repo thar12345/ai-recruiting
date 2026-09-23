@@ -35,45 +35,51 @@ describe("Slack submission Member repository", () => {
     ).rejects.toThrow("safe database error");
     expect(execute).not.toHaveBeenCalled();
   });
-  it("normalizes bigint locks and retains replay evidence", async () => {
-    const execute = vi.fn<SlackChannelQueryExecutor>(async () => [
-      {
+  it.each([3n, "3", 3])(
+    "normalizes driver lock %s and retains replay evidence",
+    async (lockVersion) => {
+      const execute = vi.fn<SlackChannelQueryExecutor>(async () => [
+        {
+          outcome: "withdrawn",
+          lockVersion,
+          outboxEventId: id,
+          wasReplayed: true,
+        },
+      ]);
+      await expect(
+        createSlackSubmissionWebRepository(execute, fail).withdrawSubmission({
+          ...command,
+          expectedLockVersion: 2,
+        }),
+      ).resolves.toEqual({
         outcome: "withdrawn",
-        lockVersion: "3",
+        lockVersion: 3,
         outboxEventId: id,
         wasReplayed: true,
-      },
-    ]);
-    await expect(
-      createSlackSubmissionWebRepository(execute, fail).withdrawSubmission({
-        ...command,
-        expectedLockVersion: 2,
-      }),
-    ).resolves.toEqual({
-      outcome: "withdrawn",
-      lockVersion: 3,
-      outboxEventId: id,
-      wasReplayed: true,
-    });
-    expect(execute.mock.calls[0]?.slice(1)).toEqual([id, id, id, 2, id, id]);
-  });
-  it("returns safe conflict versions without irrelevant command fields", async () => {
-    const execute = vi.fn<SlackChannelQueryExecutor>(async () => [
-      {
-        outcome: "conflict",
-        lockVersion: "4",
-        outboxEventId: null,
-        wasReplayed: false,
-      },
-    ]);
-    await expect(
-      createSlackSubmissionWebRepository(execute, fail).withdrawSubmission({
-        ...command,
-        expectedLockVersion: 2,
-      }),
-    ).resolves.toEqual({ outcome: "conflict", lockVersion: 4 });
-  });
-  it.each(["9007199254740992", "3.2", "-1"])(
+      });
+      expect(execute.mock.calls[0]?.slice(1)).toEqual([id, id, id, 2, id, id]);
+    },
+  );
+  it.each([4n, "4", 4])(
+    "returns safe conflict version %s without irrelevant command fields",
+    async (lockVersion) => {
+      const execute = vi.fn<SlackChannelQueryExecutor>(async () => [
+        {
+          outcome: "conflict",
+          lockVersion,
+          outboxEventId: null,
+          wasReplayed: false,
+        },
+      ]);
+      await expect(
+        createSlackSubmissionWebRepository(execute, fail).withdrawSubmission({
+          ...command,
+          expectedLockVersion: 2,
+        }),
+      ).resolves.toEqual({ outcome: "conflict", lockVersion: 4 });
+    },
+  );
+  it.each(["9007199254740992", 9007199254740992n, -1n, "3.2", "-1"])(
     "refuses an unsafe lock %s",
     async (lockVersion) => {
       const execute = vi.fn<SlackChannelQueryExecutor>(async () => [

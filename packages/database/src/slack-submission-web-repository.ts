@@ -40,7 +40,8 @@ export function createSlackSubmissionWebRepository(
   function lockVersion(value: unknown): number | null {
     if (value === null) return null;
     const parsed =
-      typeof value === "string" && /^(0|[1-9][0-9]*)$/u.test(value)
+      (typeof value === "string" && /^(0|[1-9][0-9]*)$/u.test(value)) ||
+      typeof value === "bigint"
         ? Number(value)
         : value;
     return typeof parsed === "number" &&

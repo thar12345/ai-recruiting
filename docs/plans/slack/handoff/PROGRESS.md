@@ -116,3 +116,40 @@ Next: finish SLK-07 combined checks and open its PR on #566. Merge #557 when
 current CI passes, then retarget/update and validate each successor in order.
 Run HG-1 after #566 merges and required sandbox access is approved; record each
 checklist result and restore step 1. Prepare SLK-08 on its own lanes meanwhile.
+
+## 2026-09-23 — browser findings and final checks
+
+- Combined `pnpm check` passed in full at `3e381139` (log
+  `/private/tmp/provena-slack07-check5.log`), including 2,708 web tests, 702
+  workflow tests and both builds. Earlier runs found stale backup count,
+  readiness-head and action/browser inventories; the reviewed fixes strengthen
+  the new table, schema minimum and action guard assertions.
+- Manual private browser checks then found two real issues: Withdraw committed
+  but native PostgreSQL bigint response parsing showed a failure, and delivered
+  cards retained a stale awaiting-delivery footer. Reviewed fixes are
+  `6dea71df` and `24c1cf02`. All 17 adapter and 88 focused web tests passed.
+  Browser recheck confirms successful withdrawal refresh, Submit restored,
+  Retry queues the same submission, and Members shows the withdrawn line.
+  [Screenshots and exact limits](evidence/slk07/README.md) are committed.
+- The separate UI rig is `/private/tmp/provena-slack07-visual`
+  (`chore/slack-07-visual`, `1880193e`), using guarded fixture copies under
+  `/private/tmp/provena-slack-hg-delivery-seed`. Auth remains on 55921 but its
+  synthetic active Member is bound on 55832. No workflows run against those
+  queued synthetic intents; do not point real Slack workers at 55832.
+- SLK-08 now integrates signed fixtures and the independently reviewed browser
+  journey in `/private/tmp/provena-slack08-acceptance`, branch
+  `feat/slack-08-acceptance`, currently `23eaeaeb` before final SLK-07 updates.
+  The journey rejects shared local database access, locks unrelated outbox
+  rows while dispatching only its own intent, and injects the Slack fake at
+  worker factories. Source journey `d8df9ac3` passed nine focused tests,
+  both app typechecks, lint, environment scan and Playwright discovery.
+  Actual browser/database execution remains pending CI. PRO-283 is In Progress.
+- A phase-2 product question is pending: what a recorded Pass correction after
+  Approve should do, including after Introduced. The handoff only specifies
+  the reverse correction. Do not silently choose that behavior; other work can
+  continue while the owner decides.
+
+Next: rerun combined checks after the browser-found fixes, open SLK-07 stacked
+on #566, then finish SLK-08 checks and PR. The approved merge train still waits
+on current-head Verify. Both sandbox-access questions remain pending; HG-1/2
+remain uncompleted.

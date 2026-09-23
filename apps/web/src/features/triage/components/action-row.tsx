@@ -168,8 +168,10 @@ function RecordedReasons({ reasons }: { reasons: TriageRecordedReasons }) {
 /** TS35: the row is replaced by the outcome, with only View reasons to press. */
 function ClosedFooter({
   footer,
+  awaitingClientDelivery,
 }: {
   footer: Extract<TriageThreadFooter, { kind: "closed" }>;
+  awaitingClientDelivery: boolean;
 }) {
   const t = useTranslations("Product.Triage");
   const format = useFormatter();
@@ -179,7 +181,12 @@ function ClosedFooter({
       ? null
       : format.dateTime(new Date(footer.handledAt), "dayMonth");
   let text: string;
-  if (
+  if (footer.outcome === "submitted" && !awaitingClientDelivery) {
+    text =
+      date === null
+        ? t("actions.submittedReceiptNoDate", { name })
+        : t("actions.submittedReceipt", { name, date });
+  } else if (
     footer.reason !== null &&
     (footer.outcome === "declined" || footer.outcome === "not_interested")
   ) {
@@ -231,11 +238,14 @@ function ClosedFooter({
  */
 export function ActionRow({
   footer,
+  awaitingClientDelivery = true,
   onDecide,
   onReload,
   onReply,
 }: {
   footer: Exclude<TriageThreadFooter, { kind: "unmatched" }>;
+  /** The delivery projection supersedes the original phase-1 receipt suffix. */
+  awaitingClientDelivery?: boolean;
   /** Absent where no decision can be offered: the unmatched workspace. */
   onDecide?: (
     decision: TriageDecisionDialogName,
@@ -250,7 +260,12 @@ export function ActionRow({
 
   let content;
   if (footer.kind === "closed") {
-    content = <ClosedFooter footer={footer} />;
+    content = (
+      <ClosedFooter
+        footer={footer}
+        awaitingClientDelivery={awaitingClientDelivery}
+      />
+    );
   } else {
     const reasons = new Map<string, TriageActionDisabledReason>();
     for (const name of triageActionButtons) {
