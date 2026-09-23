@@ -1,6 +1,6 @@
 -- SLK-09 uses real protected Triage and delivery producers for pending-card lineage.
 begin;
-select plan(109);
+select plan(110);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -672,6 +672,21 @@ select is((select current_pipeline_state::text from app.candidacies where id=pg_
 select is((select status from app.operator_tasks where submission_id=pg_temp.k('sub-1')
     and type='post_approval_intro' order by created_at desc limit 1),'completed',
   'the same send-record transaction completes the intro task');
+-- Bypass only the immutable-intent trigger inside this rolled-back test so the
+-- database index itself proves a second confirmed intro cannot be stored.
+alter table app.triage_reply_sends disable trigger triage_reply_sends_protected;
+select throws_ok('update app.triage_reply_sends failed
+    set status = ''sent'', error_code = null,
+      provider_email_id = sent.provider_email_id,
+      provider_thread_id = sent.provider_thread_id,
+      sent_message_id = sent.sent_message_id,
+      sent_at = sent.sent_at
+    from app.triage_reply_sends sent
+    where failed.is_intro and failed.status = ''failed''
+      and sent.is_intro and sent.status = ''sent''
+      and failed.candidacy_id = sent.candidacy_id',
+  '23505', null, 'a second sent intro for the same candidacy violates the durable unique index');
+alter table app.triage_reply_sends enable trigger triage_reply_sends_protected;
 select ok((select intro_sent_at is not null from (select
     (private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))#>>'{thread,introSentAt}')::timestamptz intro_sent_at) x),
   'thread read retains a durable confirmed intro timestamp');
