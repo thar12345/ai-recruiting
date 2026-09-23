@@ -493,6 +493,13 @@ insert into tr values('poll-first',private.list_slack_submission_threads(1,now()
 insert into tr values('poll-second',private.list_slack_submission_threads(1,now()+interval '2 seconds'));
 select isnt(pg_temp.d('poll-first')#>>'{rows,0,submissionId}',pg_temp.d('poll-second')#>>'{rows,0,submissionId}',
   'successive bounded polls advance beyond the first thread');
+insert into tr values ('old-card-recovery',private.list_slack_submission_threads(100,now()+interval '14 days'));
+select ok(exists(select 1 from jsonb_array_elements(pg_temp.d('old-card-recovery')->'rows') row
+  where row->>'submissionId'=pg_temp.k('sub-2')::text),
+  'an old decided card without its update receipt remains recoverable');
+select ok(not exists(select 1 from jsonb_array_elements(pg_temp.d('old-card-recovery')->'rows') row
+  where row->>'submissionId'=pg_temp.k('sub-1')::text),
+  'an old decided card with its update receipt leaves the seven-day catch-up window');
 select throws_ok($$select private.list_slack_submission_threads(101,now())$$,'22023',null,'catch-up has a hard database bound');
 set local role provena_migrator;
 select is((select count(*)::integer from app.submission_decisions where submission_id=pg_temp.k('sub-1')),1,'only one original Approve exists');

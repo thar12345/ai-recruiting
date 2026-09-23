@@ -956,8 +956,22 @@ the card receipt and candidate transition atomically; per-chunk receipts permit
 recovery after settlement. Uncertain attempts retain their original channel
 through replacement. Protected Triage reads and the additive
 `load_member_sending_facets_with_client_delivery` projection expose this state
-without changing the older facet contract. Decision, correction and thread-sync
-commands remain later slices.
+without changing the older facet contract.
+
+Migration `20260923140000` adds the protected phase-2 decision and thread
+contracts. A client decision serializes against withdrawal, binds the original
+card nonce/channel and external workspace, and persists its request hash,
+actor snapshot and pinned reason labels. A code-only Pass is valid feedback;
+`already_known` also writes Company suppression with external-user attribution
+and invokes the existing safety consequence. A Member correction appends to
+`submission_decision_corrections`; corrected Approve changes the pipeline and
+raises intro work while preserving the original decision and feedback. Reverse
+correction remains unsupported pending a product decision. `message_revisions`
+preserves prior text and attachments on edit/deletion, and event/message keys
+make replay and catch-up idempotent. New tables are default-deny and included in
+backup classification. [The phase-2 wire sheet](plans/slack/handoff/phase2-db-sheet.md)
+owns the exact outcome shapes and additive reader versions. No new Slack
+interactivity or thread worker is activated by this migration alone.
 
 | Column                      | Type                | Rules                                                            |
 | --------------------------- | ------------------- | ---------------------------------------------------------------- |
@@ -990,7 +1004,17 @@ Immutable single effective decision. Columns: `id`, UQ `submission_id`, `decisio
 
 #### `operator_tasks`
 
-Actionable CPL work and in-app notifications. Columns: `id`, `type` (`role_request_alert`, `post_approval_intro`, `pending_client_chase`, `manual_triage`, `provider_failure`), nullable `assigned_member_id`, `company_id`, `role_request_id`, `role_id`, `candidacy_id`, `submission_id`, and `message_draft_id`, `status` (`open`, `completed`, `dismissed`), `due_at`, `created_at`, `completed_at`, `dedupe_key`. The subject IDs are nullable individually and type-specific checks require the relevant one. A partial UQ on `dedupe_key WHERE status = 'open'` prevents duplicate active tasks; index `(assigned_member_id, status, due_at)`. For example, a role-request alert uses `role_request_id` and can exist before a Role does. The >3-business-day chase job creates one deduplicated Task and suggested draft, not repeated Slack noise.
+Actionable CPL work and in-app notifications. Columns: `id`, `type` (`role_request_alert`, `post_approval_intro`, `pending_client_chase`, `manual_triage`, `provider_failure`, `client_passed`, `submission_delivery_failed`, `slack_channel_unhealthy`), nullable `assigned_member_id`, `company_id`, `role_request_id`, `role_id`, `candidacy_id`, `submission_id`, and `message_draft_id`, `status` (`open`, `completed`, `dismissed`), `due_at`, `created_at`, `completed_at`, `dedupe_key`. The subject IDs are nullable individually and type-specific checks require the relevant one. A partial UQ on `dedupe_key WHERE status = 'open'` prevents duplicate active tasks; index `(assigned_member_id, status, due_at)`. For example, a role-request alert uses `role_request_id` and can exist before a Role does. The protected chase command raises one deduplicated Task at three US-Eastern business-day boundaries. This slice registers no chase cron and persists no suggested draft.
+
+The checked Slack task commands use the Role’s current assignee, or every active
+Member for an unassigned Role or Company-only task, consistently for reads,
+counts and mutations. Dismissal retains history; restoration is limited to less
+than seven elapsed days and refuses work already completed. Actual recovery
+closes even a dismissed failure task. The persisted chase policy counts
+US-Eastern weekday boundaries after the posting date, and its sweep raises one
+chase per Submission across all historical task states. The local delay override
+is reserved for disposable gate rigs. Pass tasks never self-close; intro work
+waits for the later confirmed-send hook.
 
 ### 8. Provider connections and Slack topology
 
